@@ -74,8 +74,8 @@ jobs:
         run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_workflow_task_order -v
       - name: Integrated workflow cognitive counts
         run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_workflow_cognitive_counts -v
-      - name: Integrated workflow planner completeness
-        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_workflow_planner_is_complete_and_verified -v
+      - name: Integrated workflow planner incomplete but verified
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_workflow_planner_is_incomplete_but_verified -v
       - name: Runtime task failure isolation
         run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_failed_task_isolated_and_dependents_skipped -v
       - name: Runtime partial dependency opt-in validation

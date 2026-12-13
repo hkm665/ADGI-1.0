@@ -58,11 +58,12 @@ class UnifiedRuntimeTests(unittest.TestCase):
     def test_integrated_planner_search_is_complete(self):
         output = self._integrated_workflow_report()['tasks'][0]['output']
         self.assertFalse(output['search_complete'])
+        self.assertEqual(output['search_report']['status'], 'CANDIDATE_LIMIT_REACHED')
         self.assertEqual(output['status'], 'verified_candidates_found_incomplete_search')
 
-    def test_integrated_workflow_planner_is_complete_and_verified(self):
+    def test_integrated_workflow_planner_is_incomplete_but_verified(self):
         output = self._integrated_workflow_report()['tasks'][0]['output']
-        self.assertTrue(output['search_complete'])
+        self.assertFalse(output['search_complete'])
         self.assertEqual(output['candidate_validity'], 'INDEPENDENTLY_VERIFIED')
 
     def test_failed_task_isolated_and_dependents_skipped(self):
