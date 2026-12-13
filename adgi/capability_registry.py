@@ -34,6 +34,7 @@ from .nlp_system import NLPSystem, InMemoryConversationStore, SQLiteConversation
 from .nlp_memory_bridge import (record_nlp_candidate_from_path,
                                retrieve_nlp_memory_candidates_from_path)
 from .nlp_task_pipeline import run_nlp_task_pipeline
+from .task_model import prepare_task_model_candidate
 
 _NLP_RUNTIME_STORE = InMemoryConversationStore()
 from .induction import induce_constant_delta_operator
@@ -394,6 +395,20 @@ def _nlp_task_pipeline(p: dict[str, Any]) -> dict[str, Any]:
     """Run bounded retrieval-to-verified-plan pipeline; never dispatch external tools."""
     return run_nlp_task_pipeline(p)
 
+def _nlp_task_model_candidate(p: dict[str, Any]) -> dict[str, Any]:
+    """Bind a semantic interpretation to its exact stored user turn; no dispatch."""
+    conversation_db_path = p.get("conversation_db_path") or os.environ.get("ADGI_CONVERSATION_DB_PATH")
+    store = SQLiteConversationStore(conversation_db_path) if conversation_db_path else _NLP_RUNTIME_STORE
+    result = prepare_task_model_candidate(
+        store,
+        conversation_id=_required(p, "conversation_id"),
+        turn_id=_required(p, "turn_id"),
+        interpretation_id=_required(p, "interpretation_id"),
+    )
+    result["conversation_store_scope"] = (
+        "durable_sqlite" if conversation_db_path else "process_lifetime_in_memory")
+    return result
+
 
 def _foundation_skill_synthesize(p: dict[str, Any]) -> dict[str, Any]:
     ledger_path = _required(p, "ledger_path")
@@ -607,6 +622,8 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         "cognitive_state_path,query[,target_scope,limit]", "memory"),
     "nlp_task_pipeline": (_nlp_task_pipeline, "nlp_task_pipeline",
         "conversation_id,task_id,run_id,user_text,problem,run_history_path[,semantic_candidate,cognitive_state_path,scope,candidate_limit,experience_limit]", "planning"),
+    "nlp_task_model_candidate": (_nlp_task_model_candidate, "task_model",
+        "conversation_id,turn_id,interpretation_id[,conversation_db_path]", "language"),
     "foundation_skill_synthesize_candidate": (_foundation_skill_synthesize, "foundation_skill_synthesizer",
         "ledger_path,source_examples,skill_id,task_family,description,dataset_id,dataset_version,code_version,dependency_version,validator_version,generator_id", "foundation_learning"),
     "foundation_skill_screen_validation": (_foundation_skill_screen_validation, "foundation_skill_synthesizer",
