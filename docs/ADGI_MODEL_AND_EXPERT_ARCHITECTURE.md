@@ -108,3 +108,15 @@ Current routing is a deterministic keyword baseline over the user-authored `sour
 - `no_supported_expert`: no registered expert matches.
 
 This is not a trained classifier, embedding router, model-internal MoE router, probability estimate, or final domain determination. Every result requires human review and has no capability ID, execution authority, confirmation, or side effect. Next increments should add a held-out routing corpus, false-positive/false-negative metrics, multilingual paraphrase tests, then a learned semantic router whose outputs remain proposals checked against the same registry and safety gates.
+
+
+## Bounded expert orchestration and result reconciliation
+
+The first orchestration increment is implemented in `adgi/expert_orchestration.py` and exposed through Runtime capabilities:
+
+- `nlp_expert_orchestration_plan`: accepts a provenance-bound task candidate, its routing proposal, and an explicit list of work items. It validates expert IDs and exact descriptor versions against the current proposal/registry; validates unique work-item IDs and dependency references; rejects cycles; and produces deterministic topological execution waves. The DAG is bounded to 12 work items.
+- `nlp_expert_result_reconciliation`: validates the orchestration-plan digest and each result's work-item, expert/version, and task-candidate provenance. It preserves conflicting values for the same claim ID instead of selecting a winner, reports missing or invalid work results, and distinguishes evidence-backed claims from unsupported claims.
+
+The work-item decomposition remains explicit input in this increment; the scheduler does not pretend to have generated a semantically correct decomposition. It does not invoke experts or external capabilities. The returned waves are a proposed schedule, not proof that parallel execution is safe. A future executor must enforce dependency completion, bounded concurrency, time/resource budgets, cancellation, retry/idempotency policy, and per-expert isolation.
+
+Reconciliation is not truth certification. Evidence references are caller-supplied identifiers and are not independently fetched or authenticated here. Conflicts require human or independent evidence review. The output remains non-executable with no dispatch authority and no world-state mutation.
