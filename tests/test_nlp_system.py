@@ -79,6 +79,22 @@ class NLPSystemTests(unittest.TestCase):
         result = nlp.process("c-5", "第二轮")
         self.assertTrue(result["context_truncated"])
 
+    def test_runtime_registry_exposes_integrated_nlp_entry(self):
+        from adgi.capability_registry import CAPABILITIES
+        from adgi.language_provider import configure_language_provider
+        configure_language_provider(self.provider)
+        try:
+            handler = CAPABILITIES["nlp_system_process"][0]
+            first = handler({"conversation_id": "runtime-c1", "text": "员工 E-100 在销售部"})
+            second = handler({"conversation_id": "runtime-c1", "text": "他现在在哪个部门？"})
+            self.assertEqual(first["conversation_version"], 1)
+            self.assertEqual(second["conversation_version"], 2)
+            self.assertEqual(second["runtime_store_scope"], "process_lifetime_in_memory")
+            self.assertEqual(self.provider.requests[-1].context["recent_turns"][0]["content"],
+                             "员工 E-100 在销售部")
+        finally:
+            configure_language_provider(None)
+
     def test_conversation_state_keeps_user_and_model_claims_separate(self):
         result = self.nlp.process("c-6", "用户明确陈述")
         state = self.nlp.get_conversation("c-6")
