@@ -101,12 +101,21 @@ def generate_lesson_task_candidates(curriculum: dict[str, Any], *, source_url: s
             seen_task_hashes[task_hash] = task_id
             verification = lesson.get("verification")
             verification_method = verification.get("method") if isinstance(verification, dict) else None
+            negative_case = task.get("negative_case")
+            verification_record = {"status": "not_run",
+                                   "method": verification_method or "requires_domain_specific_verifier",
+                                   "evidence": None}
+            if isinstance(negative_case, dict):
+                verification_record["negative_case"] = {
+                    "input": negative_case.get("input"),
+                    "expected_failure_kind": negative_case.get("expected_failure_kind"),
+                    "status": "not_run", "evidence": None}
             candidates.append({
                 "id": task_id, "domain": str(lesson["domain"]), "topic": str(lesson["topic"]),
                 "task_type": task_type.strip(), "difficulty": str(lesson.get("level") or "unspecified"),
                 "scenario": f"{lesson['title']}：{lesson['concept']}", "prompt": prompt.strip(),
                 "reference_answer": answer.strip(), "constraints": constraints,
-                "verification": {"status": "not_run", "method": verification_method or "requires_domain_specific_verifier", "evidence": None},
+                "verification": verification_record,
                 "provenance": {"source_id": lesson_id, "source_url": source_url, "source_version": version,
                                "lesson_sha256": lesson_hash, "content_hash": task_hash,
                                "transformation": "deterministic_lesson_practice_extraction_v2"},
