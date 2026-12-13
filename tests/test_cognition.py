@@ -123,9 +123,11 @@ class CognitiveStateTests(unittest.TestCase):
         self.store.challenge_claim("challenged", "counter", "contradictory independent observation")
         with self.assertRaises(CognitiveStateError):
             self.store.set_claim_status("challenged", "conditional", "attempted reopen")
+        # Simulate a legacy or manually corrupted record that bypassed the transition API.
+        self.store.data["claims"]["challenged"]["status"] = "conditional"
         result = self.store.find_reusable_knowledge("pressure stable")
         self.assertEqual(result["returned_count"], 0)
-        self.assertEqual(result["excluded_claim_counts"]["rejected"], 1)
+        self.assertEqual(result["excluded_claim_counts"]["counterevidence_unresolved"], 1)
 
     def test_cross_task_retrieval_supports_chinese_queries(self):
         self.store.add_evidence("ev-cn", "高负荷条件下压力漂移增加", "传感器甲", "设备组甲")
