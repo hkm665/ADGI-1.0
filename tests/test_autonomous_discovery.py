@@ -138,6 +138,20 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         self.assertEqual(report['holdout_ids_immutable'], ['o4', 'o5'])
         self.assertEqual(report['rounds'][-1]['holdout_observation_ids'], ['o4', 'o5'])
 
+    def test_all_feedback_batches_are_validated_before_cognitive_state_writes(self):
+        mission = sample_mission()
+        mission["feedback_batches"] = [
+            [{"id": "valid_external", "state": {"x": 3, "z": 1}, "value": 10,
+              "source": "supplied test measurement"}],
+            [{"id": "invalid_external", "state": {"x": 4}, "value": 11,
+              "source": "malformed test measurement"}],
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            state_path = Path(temp) / "state.json"
+            with self.assertRaises(DiscoveryMissionError):
+                run_discovery_mission(mission, state_path=state_path)
+            self.assertFalse(state_path.exists())
+
     def test_too_many_feedback_rounds_rejected(self):
         mission = sample_mission()
         mission['feedback_batches'] = [[] for _ in range(21)]
