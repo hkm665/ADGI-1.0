@@ -119,6 +119,17 @@ def generate_scenario_task_candidates(
             rejected.append({"index": str(index), "reason": "duplicate_task_content:" + seen_task_hashes[task_hash]})
             continue
         seen_task_hashes[task_hash] = rid
+        negative_case = raw.get("negative_case") or verification.get("negative_case")
+        verification_record = {
+            "status": "not_run", "method": verification["method"],
+            "evidence": None, "acceptance": verification.get("acceptance"),
+        }
+        if isinstance(negative_case, dict):
+            verification_record["negative_case"] = {
+                "input": negative_case.get("input"),
+                "expected_failure_kind": negative_case.get("expected_failure_kind"),
+                "status": "not_run", "evidence": None,
+            }
         record = {
             "id": f"{rid}-TASK-01",
             "domain": raw["domain"],
@@ -134,12 +145,7 @@ def generate_scenario_task_candidates(
                 "must_not_assume_unstated_runtime_or_version": True,
                 "verification_acceptance": verification.get("acceptance"),
             },
-            "verification": {
-                "status": "not_run",
-                "method": verification["method"],
-                "evidence": None,
-                "acceptance": verification.get("acceptance"),
-            },
+            "verification": verification_record,
             "provenance": {
                 "source_id": rid,
                 "source_url": source_url,
