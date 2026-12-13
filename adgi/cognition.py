@@ -475,14 +475,14 @@ class CognitiveStateStore:
             claim_scope = claim.get("scope") or {}
             scope_assessment = "not_requested"
             if target_scope is not None:
-                if not claim_scope or any(key not in claim_scope for key in target_scope):
+                if not claim_scope or set(claim_scope) != set(target_scope):
                     excluded["scope_unverified"] += 1
                     continue
                 mismatches = [key for key, value in target_scope.items() if claim_scope.get(key) != value]
                 if mismatches:
                     excluded["scope_mismatch"] += 1
                     continue
-                scope_assessment = "matched_declared_dimensions_only"
+                scope_assessment = "exact_declared_scope_match"
             searchable = " ".join(
                 [claim.get("content", ""), claim.get("reason", "")]
                 + [item["content"] for item in evidence_items]
