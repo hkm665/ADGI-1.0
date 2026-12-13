@@ -40,6 +40,7 @@ def _features_for(chars: list[str], i: int, prev_label: str, profile: str) -> li
     c=chars[i]; p=chars[i-1] if i else '<BOS>'; n=chars[i+1] if i+1<len(chars) else '<EOS>'
     p2=chars[i-2] if i>1 else '<BOS2>'; n2=chars[i+2] if i+2<len(chars) else '<EOS2>'
     p3=chars[i-3] if i>2 else '<BOS3>'; n3=chars[i+3] if i+3<len(chars) else '<EOS3>'
+    is_cjk = int("\\u4e00" <= c <= "\\u9fff")
     extras=[f'p2={p2}',f'n2={n2}',f'p3={p3}',f'n3={n3}',f'p2c={p2}{c}',f'pcn={p}{c}{n}',
             f'cn2={c}{n}{n2}',f'p2pc={p2}{p}{c}',f'pcnn={p}{c}{n}{n2}',
             f'cat_c={_char_class(c)}',f'cat_p={_char_class(p)}',f'cat_n={_char_class(n)}',
