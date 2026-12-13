@@ -16,6 +16,14 @@ from .models import Plan, Problem
 from .planner import NoPlanError
 
 
+# A proof basis is a property of the search algorithm, not merely its objective
+# label. Any new strategy must declare and test its proof basis explicitly.
+OPTIMALITY_BASIS_BY_STRATEGY = {
+    "breadth_first": ("steps", "BFS_FIRST_GOAL_MINIMUM_STEPS"),
+    "uniform_cost": ("total_cost", "UCS_FIRST_GOAL_MINIMUM_POSITIVE_TOTAL_COST"),
+}
+
+
 @dataclass(frozen=True)
 class SearchReport:
     candidates: tuple[Plan, ...]
@@ -24,6 +32,7 @@ class SearchReport:
     search_complete: bool
     candidate_validity: str
     optimality_status: str
+    optimality_basis: str | None
     optimality_scope: str
     objective: str
     candidate_limit: int
@@ -42,6 +51,19 @@ class SearchReport:
     frontier_remaining: int
     operator_order: tuple[str, ...]
 
+    def __post_init__(self) -> None:
+        if self.optimality_status == "PROVEN_OPTIMAL_FOR_OBJECTIVE":
+            if not self.optimality_basis:
+                raise ValueError("proven optimality requires an explicit algorithm proof basis")
+            expected = {
+                "BFS_FIRST_GOAL_MINIMUM_STEPS": "steps",
+                "UCS_FIRST_GOAL_MINIMUM_POSITIVE_TOTAL_COST": "total_cost",
+            }.get(self.optimality_basis)
+            if expected is None or self.objective != expected:
+                raise ValueError("optimality proof basis does not support the declared objective")
+        elif self.optimality_basis is not None:
+            raise ValueError("an optimality proof basis cannot be set without proven optimality")
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "status": self.status,
@@ -51,7 +73,7 @@ class SearchReport:
             "optimality_status": self.optimality_status,
             "optimality_scope": self.optimality_scope,
             "optimality_proven_for_objective": self.optimality_status == "PROVEN_OPTIMAL_FOR_OBJECTIVE",
-            "optimality_basis": ("BFS_FIRST_GOAL_MINIMUM_STEPS" if self.optimality_status == "PROVEN_OPTIMAL_FOR_OBJECTIVE" and self.objective == "steps" else "UCS_FIRST_GOAL_MINIMUM_POSITIVE_TOTAL_COST" if self.optimality_status == "PROVEN_OPTIMAL_FOR_OBJECTIVE" and self.objective == "total_cost" else None),
+            "optimality_basis": self.optimality_basis,
             "candidate_set_completeness": ("COMPLETE_WITHIN_DECLARED_BOUNDS" if self.search_complete else "INCOMPLETE_RESOURCE_LIMIT" if self.termination_reason == "NODE_BUDGET_EXHAUSTED" else "INCOMPLETE_CANDIDATE_CAP" if self.termination_reason == "CANDIDATE_LIMIT_REACHED" else "INCOMPLETE_OR_UNKNOWN"),
             "objective": self.objective,
             "candidate_limit": self.candidate_limit,
@@ -124,7 +146,9 @@ def generate_candidates_report(problem: Problem, limit: int = 5) -> SearchReport
     strategy = problem.metadata.get("search_strategy", "breadth_first")
     if strategy not in {"breadth_first", "uniform_cost"}:
         raise ValueError(f"unsupported search strategy: {strategy!r}")
-    objective = "total_cost" if strategy == "uniform_cost" else "steps"
+    if strategy not in OPTIMALITY_BASIS_BY_STRATEGY:
+        raise ValueError(f"search strategy has no registered optimality proof basis: {strategy!r}")
+    objective, optimality_basis = OPTIMALITY_BASIS_BY_STRATEGY[strategy]
     operator_order = tuple(op.name for op in problem.operators)
 
     if problem.goal_test(problem.initial):
@@ -132,7 +156,7 @@ def generate_candidates_report(problem: Problem, limit: int = 5) -> SearchReport
         return SearchReport(
             (candidate,), "FOUND", "INITIAL_STATE_IS_GOAL", True,
             "PENDING_INDEPENDENT_VERIFICATION", "PROVEN_OPTIMAL_FOR_OBJECTIVE",
-            "FIRST_CANDIDATE_ONLY_WITHIN_DECLARED_DEPTH_BOUND", objective,
+            optimality_basis, "FIRST_CANDIDATE_ONLY_WITHIN_DECLARED_DEPTH_BOUND", objective,
             limit, max_nodes, max_depth, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
             operator_order,
         )
@@ -286,7 +310,9 @@ def generate_candidates_report(problem: Problem, limit: int = 5) -> SearchReport
 
     return SearchReport(
         ordered, status, reason, complete,
-        "PENDING_INDEPENDENT_VERIFICATION", optimality, optimality_scope, objective,
+        "PENDING_INDEPENDENT_VERIFICATION", optimality,
+        optimality_basis if optimality == "PROVEN_OPTIMAL_FOR_OBJECTIVE" else None,
+        optimality_scope, objective,
         limit, max_nodes, max_depth, expanded, generated, len(seen_states),
         duplicate_states, duplicate_labels, cycle_pruned, dominated_pruned,
         depth_hits, operator_evaluations, cache_hits, len(active), operator_order,
