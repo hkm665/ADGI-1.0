@@ -59,6 +59,15 @@ class FoundationScenarioAdapterTests(unittest.TestCase):
         self.assertFalse(result["candidates"][0]["license"]["reuse_allowed"])
         self.assertEqual(result["candidates"][0]["license"]["status"], "review_required")
 
+    def test_dataset_level_license_cannot_replace_missing_record_license(self):
+        row = self.record()
+        del row["provenance"]["license"]
+        result = generate_scenario_task_candidates(
+            {"license": "CC0-1.0", "records": [row]},
+            source_url="https://example.invalid/scenarios.json")
+        self.assertFalse(result["candidates"][0]["license"]["reuse_allowed"])
+        self.assertEqual(result["candidates"][0]["license"]["spdx"], "NOASSERTION")
+
     def test_cc0_without_explicit_reuse_permission_is_not_approved(self):
         row = self.record()
         row["provenance"]["reuse_allowed"] = False
