@@ -42,6 +42,10 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         self.assertTrue(report['rounds'][-1]['probe_design']['proposal']['is_extrapolation'])
         self.assertGreater(report['rounds'][-1]['survivor_count'], 1)
         self.assertEqual(report['holdout_ids_immutable'], ['o4', 'o5'])
+        self.assertEqual(report['holdout_integrity'],
+                         'original holdout IDs were never changed or used for candidate generation or probe selection; holdout results are report-only, and all supplied feedback was added to training only')
+        self.assertEqual(report['rounds'][0]['probe_selection_basis'],
+                         'TRAIN_CONSISTENT_CANDIDATES_ONLY')
         self.assertEqual(report['rounds'][1]['training_observation_ids'][-1], 'external_1')
         self.assertEqual(report['rounds'][1]['holdout_observation_ids'], ['o4', 'o5'])
 
