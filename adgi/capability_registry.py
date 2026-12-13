@@ -398,8 +398,8 @@ def _nlp_task_pipeline(p: dict[str, Any]) -> dict[str, Any]:
     """Run bounded retrieval-to-verified-plan pipeline; never dispatch external tools."""
     return run_nlp_task_pipeline(p)
 
-def _nlp_task_model_candidate(p: dict[str, Any]) -> dict[str, Any]:
-    """Bind a semantic interpretation to its exact stored user turn; no dispatch."""
+def _prepare_task_candidate_from_payload(p: dict[str, Any]) -> dict[str, Any]:
+    """Load the authoritative conversation and bind its exact latest user turn."""
     conversation_db_path = p.get("conversation_db_path") or os.environ.get("ADGI_CONVERSATION_DB_PATH")
     store = SQLiteConversationStore(conversation_db_path) if conversation_db_path else _NLP_RUNTIME_STORE
     result = prepare_task_model_candidate(
@@ -413,9 +413,52 @@ def _nlp_task_model_candidate(p: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _nlp_task_model_candidate(p: dict[str, Any]) -> dict[str, Any]:
+    """Bind a semantic interpretation to its exact stored user turn; no dispatch."""
+    return _prepare_task_candidate_from_payload(p)
+
+
 def _nlp_expert_route_proposal(p: dict[str, Any]) -> dict[str, Any]:
-    """Propose domain experts from a provenance-bound task candidate; never dispatch."""
+    """Propose domain experts from a caller-supplied, provenance-bound candidate."""
     return propose_expert_routes(_required(p, "task_candidate"))
+
+
+def _nlp_task_expert_route_proposal(p: dict[str, Any]) -> dict[str, Any]:
+    """Build the task candidate from stored conversation, then propose experts.
+
+    Clarification-incomplete candidates are returned as blocked; they are never
+    routed using an unresolved interpretation.
+    """
+    candidate = _prepare_task_candidate_from_payload(p)
+    if candidate.get("review_status") != "awaiting_user_confirmation":
+        return {
+            "schema": "adgi-task-expert-routing-result-v1",
+            "routing_status": "task_clarification_required",
+            "task_candidate": candidate,
+            "proposals": [],
+            "selected_expert_id": None,
+            "human_review_required": True,
+            "executable": False,
+            "capability_id": None,
+            "user_confirmed": False,
+            "dispatch_authority": "none",
+            "world_state_mutated": False,
+        }
+    route = propose_expert_routes(candidate)
+    return {
+        "schema": "adgi-task-expert-routing-result-v1",
+        "routing_status": route["routing_status"],
+        "task_candidate": candidate,
+        "routing_proposal": route,
+        "proposals": route["proposals"],
+        "selected_expert_id": route["selected_expert_id"],
+        "human_review_required": True,
+        "executable": False,
+        "capability_id": None,
+        "user_confirmed": False,
+        "dispatch_authority": "none",
+        "world_state_mutated": False,
+    }
 
 
 def _nlp_capability_binding_candidate(p: dict[str, Any]) -> dict[str, Any]:
@@ -648,6 +691,8 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         "task_candidate,capability_id,arguments", "planning"),
     "nlp_expert_route_proposal": (_nlp_expert_route_proposal, "expert_routing",
         "task_candidate", "expert_orchestration"),
+    "nlp_task_expert_route_proposal": (_nlp_task_expert_route_proposal, "task_expert_routing",
+        "conversation_id,turn_id,interpretation_id[,conversation_db_path]", "expert_orchestration"),
     "foundation_skill_synthesize_candidate": (_foundation_skill_synthesize, "foundation_skill_synthesizer",
         "ledger_path,source_examples,skill_id,task_family,description,dataset_id,dataset_version,code_version,dependency_version,validator_version,generator_id", "foundation_learning"),
     "foundation_skill_screen_validation": (_foundation_skill_screen_validation, "foundation_skill_synthesizer",
