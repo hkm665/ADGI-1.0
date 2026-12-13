@@ -40,6 +40,13 @@ class StructureCompetitionTests(unittest.TestCase):
         self.assertTrue(any(m["coefficients"]["x"] == "2" and m["constant"] == "1"
                             for m in result["surviving_candidates"]))
 
+    def test_no_prior_rejects_zero_candidate_budget(self):
+        from adgi.structure_revision import revise_model_structure
+        with self.assertRaises(RelationReasoningError):
+            revise_model_structure({"variables": ["x"], "models": []},
+                                   [{"id": "a", "state": {"x": "0"}, "value": "1", "source": "train"}],
+                                   max_candidates=0)
+
     def test_no_prior_candidates_do_not_depend_on_validation_values(self):
         no_prior = {"variables": ["x"], "models": []}
         train = [

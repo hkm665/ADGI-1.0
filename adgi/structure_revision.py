@@ -156,7 +156,7 @@ def revise_model_structure(dataset: dict[str, Any], observations: list[dict[str,
         raise RelationReasoningError("prior_free_max_features must be between 0 and min(8, variable_count)")
     if not isinstance(max_joint_edits, int) or isinstance(max_joint_edits, bool) or max_joint_edits < 1 or max_joint_edits > 4:
         raise RelationReasoningError("max_joint_edits must be an integer from 1 to 4")
-    if not isinstance(max_candidates, int) or isinstance(max_candidates, bool) or max_candidates < len(seeds) or max_candidates > 10000:
+    if not isinstance(max_candidates, int) or isinstance(max_candidates, bool) or max_candidates < max(1, len(seeds)) or max_candidates > 10000:
         raise RelationReasoningError("max_candidates must be between seed count and 10000")
     if not isinstance(max_piecewise_candidates, int) or isinstance(max_piecewise_candidates, bool) or max_piecewise_candidates < 0 or max_piecewise_candidates > 5000:
         raise RelationReasoningError("max_piecewise_candidates must be between 0 and 5000")
