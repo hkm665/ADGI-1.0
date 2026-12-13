@@ -100,9 +100,24 @@ def discover_adaptive_representation(data: dict[str, Any], max_features: int = 2
         signals.append((f, abs(signal), signal))
     signals.sort(key=lambda z: (-z[1], _name(z[0])))
     prioritized = [x[0] for x in signals[:max_candidates]]
+    feature_priority_truncated = len(signals) > len(prioritized)
+    candidate_space_size = sum(
+        __import__("math").comb(len(prioritized), count)
+        for count in range(1, min(max_features, len(prioritized)) + 1)
+    )
+    full_candidate_space_size = sum(
+        __import__("math").comb(len(signals), count)
+        for count in range(1, min(max_features, len(signals)) + 1)
+    )
     evaluated, skipped = [], []
+    candidate_count = 0
+    candidate_limit_reached = False
     for count in range(1, min(max_features, len(prioritized))+1):
         for chosen in itertools.combinations(prioritized, count):
+            if candidate_count >= max_candidates:
+                candidate_limit_reached = True
+                break
+            candidate_count += 1
             features = [("base", v) for v in variables] + [("generated", _name(f)) for f in chosen] + [("constant", "1")]
             def row(obs): return [*[obs["state"][v] for v in variables], *[_value(f, obs["state"]) for f in chosen], Fraction(1)]
             matrix = [row(o) for o in train]
@@ -128,11 +143,24 @@ def discover_adaptive_representation(data: dict[str, Any], max_features: int = 2
                 "complexity_score":len(variables)+1+2*len(chosen),"holdout_match_count":sum(x["match"] for x in checks),
                 "holdout_count":len(checks),"holdout_checks":checks,
                 "status":"passed_holdout" if all(x["match"] for x in checks) else "failed_holdout"})
-            if len(evaluated)+len(skipped)>=max_candidates: break
-        if len(evaluated)+len(skipped)>=max_candidates: break
+        if candidate_limit_reached:
+            break
+    # Candidate generation is complete only when both the feature-priority
+    # shortlist and every combination within that shortlist were exhausted.
+    search_truncated = feature_priority_truncated or candidate_limit_reached
+    search_complete = not search_truncated
     evaluated.sort(key=lambda x:(-x["holdout_match_count"],x["complexity_score"],x["generated_features"]))
     survivors=[x for x in evaluated if x["status"]=="passed_holdout"]
-    return {"status":"adaptive_representation_survives" if survivors else "no_adaptive_representation_survives",
+    status = (
+        "adaptive_representation_survives" if search_complete else "adaptive_representation_survives_in_incomplete_search"
+    ) if survivors else (
+        "no_adaptive_representation_survives" if search_complete else "no_adaptive_representation_survives_in_incomplete_search"
+    )
+    return {"status":status,"search_complete":search_complete,"search_truncated":search_truncated,
+        "candidate_limit_reached":candidate_limit_reached,
+        "feature_priority_truncated":feature_priority_truncated,
+        "candidate_count":candidate_count,"candidate_space_size":candidate_space_size,
+        "full_candidate_space_size_before_feature_priority_limit":full_candidate_space_size,
         "training_observation_ids":[o["id"] for o in train],"holdout_observation_ids":[o["id"] for o in holdout],
         "grammar":{"operators":["pairwise_sum","pairwise_difference","pairwise_ratio","square_of_pairwise_sum","square_of_pairwise_difference"],"allow_ratio":allow_ratio,"max_generated_features_per_candidate":max_features},
         "candidate_feature_signals":[{"feature":_name(f),"training_residual_covariance":str(s)} for f,_,s in signals[:max_candidates]],
