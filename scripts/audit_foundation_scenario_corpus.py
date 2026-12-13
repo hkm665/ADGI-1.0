@@ -44,6 +44,7 @@ def audit_scenario_corpus(dataset: dict[str, Any], *, near_duplicate_threshold: 
     review_counts: Counter[str] = Counter()
     verification_counts: Counter[str] = Counter()
     acceptance_counts: Counter[str] = Counter()
+    pitfall_counts: Counter[str] = Counter()
     malformed = 0
 
     def get(row: dict[str, Any], path: str) -> Any:
@@ -87,6 +88,32 @@ def audit_scenario_corpus(dataset: dict[str, Any], *, near_duplicate_threshold: 
         acceptance = _norm(get(row, "verification.acceptance"))
         if acceptance:
             acceptance_counts[acceptance] += 1
+        # Accept the legacy singular string or canonical plural list.
+        # Missing or malformed values are errors, never silently counted as zero.
+        if "pitfalls" in row:
+            pitfalls = row["pitfalls"]
+            if not isinstance(pitfalls, list) or not pitfalls or any(
+                not isinstance(item, str) or not item.strip() for item in pitfalls
+            ):
+                malformed += 1
+                issues.append({"severity": "error", "code": "invalid_pitfalls_field", "id": rid})
+                pitfall_values = []
+            else:
+                pitfall_values = pitfalls
+        elif "pitfall" in row:
+            legacy = row["pitfall"]
+            if isinstance(legacy, str) and legacy.strip():
+                pitfall_values = [legacy]
+            else:
+                malformed += 1
+                issues.append({"severity": "error", "code": "invalid_pitfall_field", "id": rid})
+                pitfall_values = []
+        else:
+            malformed += 1
+            issues.append({"severity": "error", "code": "missing_pitfall_or_pitfalls", "id": rid})
+            pitfall_values = []
+        for pitfall in pitfall_values:
+            pitfall_counts[_norm(pitfall)] += 1
         for field in exact_fields:
             value = _norm(get(row, field))
             if value:
@@ -120,6 +147,11 @@ def audit_scenario_corpus(dataset: dict[str, Any], *, near_duplicate_threshold: 
 
     total = len(records)
     repeated_acceptance = max(acceptance_counts.values(), default=0)
+    repeated_pitfall = max(pitfall_counts.values(), default=0)
+    if repeated_pitfall > 1:
+        issues.append({"severity": "warning", "code": "repeated_pitfall_text",
+                       "dominant_count": repeated_pitfall,
+                       "unique_pitfall_count": len(pitfall_counts)})
     if total and repeated_acceptance / total >= 0.5:
         issues.append({"severity": "warning", "code": "boilerplate_acceptance_text",
                        "dominant_count": repeated_acceptance, "total": total})
@@ -152,6 +184,9 @@ def audit_scenario_corpus(dataset: dict[str, Any], *, near_duplicate_threshold: 
         "verification_status_counts": dict(sorted(verification_counts.items())),
         "exact_duplicate_counts": duplicate_counts,
         "dominant_acceptance_count": repeated_acceptance,
+        "unique_pitfall_count": len(pitfall_counts),
+        "pitfall_occurrence_count": sum(pitfall_counts.values()),
+        "dominant_pitfall_count": repeated_pitfall,
         "near_duplicate_prompt_pair_count": len(near_duplicate_pairs),
         "error_count": errors,
         "warning_count": warnings,
