@@ -54,8 +54,20 @@ jobs:
         run: python -m unittest tests.test_runtime.RuntimeSearchReportTests.test_planning_runtime_preserves_resource_limit_without_candidate -v
       - name: Sealed discovery integration suite
         run: python -m unittest discover -s tests -p 'test_discovery_sealed_protocol.py' -v
-      - name: Runtime legacy regression suite
-        run: python -m unittest discover -s tests -p 'test_runtime.py' -v
+      - name: Runtime integrated workflow regression
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_four_domain_workflow -v
+      - name: Runtime task failure isolation
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_failed_task_isolated_and_dependents_skipped -v
+      - name: Runtime dependency order validation
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_dependency_must_reference_earlier_task -v
+      - name: Runtime duplicate task validation
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_duplicate_task_ids_rejected -v
+      - name: Runtime autonomous discovery mission
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_autonomous_discovery_mission_runs_inside_unified_runtime -v
+      - name: Runtime output validation boundary
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_outputs_are_not_auto_validated -v
+      - name: Runtime finite-domain integration
+        run: python -m unittest tests.test_runtime.FiniteDomainRuntimeIntegrationTests.test_finite_domain_reasoning_is_runtime_task -v
       - name: Structure competition no-prior recovery
         run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_no_prior_mode_generates_candidates_from_training_data -v
       - name: Structure competition zero-budget rejection
