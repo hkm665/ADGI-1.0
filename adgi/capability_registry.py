@@ -373,6 +373,13 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
                                   "identity_provenance"),
     "alpha83_autonomous_discovery": (lambda p: _alpha83_report(p), "acs", "[]",
                                      "autonomous_discovery"),
+    "foundation_corpus_validate": (lambda p: validate_foundation_records(_required(p, "records"),
+        near_duplicate_threshold=p.get("near_duplicate_threshold", 0.92)), "foundation_corpus",
+        "records[,near_duplicate_threshold]", "foundation_learning"),
+    "foundation_corpus_manifest": (lambda p: build_foundation_manifest(
+        validate_foundation_records(_required(p, "records"),
+            near_duplicate_threshold=p.get("near_duplicate_threshold", 0.92))),
+        "foundation_corpus", "records[,near_duplicate_threshold]", "foundation_learning"),
 }
 
 
