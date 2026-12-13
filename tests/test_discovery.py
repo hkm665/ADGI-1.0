@@ -71,6 +71,27 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn('3927/1250',coeffs)
         self.assertNotIn('pi',str(r).lower())
 
+    def test_candidate_limit_counts_only_evaluated_subsets(self):
+        d = {
+            'variables': ['x'],
+            'observations': [
+                {'id': 'a', 'state': {'x': 0}, 'value': 1, 'source': 'train'},
+                {'id': 'b', 'state': {'x': 1}, 'value': 3, 'source': 'train'},
+                {'id': 'c', 'state': {'x': 2}, 'value': 5, 'source': 'train'},
+                {'id': 'd', 'state': {'x': 3}, 'value': 7, 'source': 'train'},
+            ],
+        }
+        limited = discover(d, max_features=1, max_candidates=1, max_depth=1)
+        self.assertEqual(limited['candidate_count'], 1)
+        self.assertGreater(limited['candidate_space_size'], limited['candidate_count'])
+        self.assertTrue(limited['candidate_limit_reached'])
+        self.assertFalse(limited['search_complete'])
+
+        complete = discover(d, max_features=1, max_candidates=100, max_depth=1)
+        self.assertEqual(complete['candidate_count'], complete['candidate_space_size'])
+        self.assertFalse(complete['candidate_limit_reached'])
+        self.assertTrue(complete['search_complete'])
+
     def test_bad_holdout_rejected(self):
         with self.assertRaises(DiscoveryError): discover({'variables':['x'],'holdout_ids':['z'],'observations':[{'id':'a','state':{'x':1},'value':1},{'id':'b','state':{'x':2},'value':2}]})
 

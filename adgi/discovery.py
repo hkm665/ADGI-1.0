@@ -3,7 +3,7 @@
 This is a bounded symbolic-regression experiment, not open-ended theorem discovery.
 """
 from __future__ import annotations
-import argparse, itertools, json, hashlib
+import argparse, itertools, json, hashlib, math
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
