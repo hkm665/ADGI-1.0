@@ -96,7 +96,12 @@ class TaskModelCandidateTests(unittest.TestCase):
         self.assertEqual(current["source_text"], "补充：只查在职员工")
 
     def test_model_generated_assistant_turn_cannot_be_used_as_source(self):
-        store, result = self._make()
+        store, result = self._make({
+            "operation_hint": "query", "user_goal": "查询员工部门",
+            "arguments": {}, "response_draft": "我理解为查询员工部门，请确认。",
+            "entities": [], "constraints": [], "temporal_context": [],
+            "coreferences": [], "ambiguities": [], "clarification_questions": [],
+        })
         state = store.load("conv-1")
         assistant = next(t for t in state.turns if t.role == "assistant")
         with self.assertRaises(TaskModelCandidateError):
