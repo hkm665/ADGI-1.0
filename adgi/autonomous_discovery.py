@@ -70,11 +70,11 @@ def _predict_survivor(candidate: dict[str, Any], expanded: dict[str, Fraction]) 
         return None
 
 
-def _design_probe(variables: list[str], survivors: list[dict[str, Any]], probe_states: list[dict[str, Fraction]],
+def _design_probe(variables: list[str], hypotheses: list[dict[str, Any]], probe_states: list[dict[str, Fraction]],
                   allow_ratio: bool, training_states: list[dict[str, Fraction]] | None = None) -> dict[str, Any]:
-    if len(survivors) < 2:
-        return {"status": "no_competing_survivors", "proposal": None,
-                "reason": "At least two holdout-surviving hypotheses are required for disagreement-based probe design."}
+    if len(hypotheses) < 2:
+        return {"status": "no_competing_hypotheses", "proposal": None,
+                "reason": "At least two TRAIN-consistent hypotheses are required for disagreement-based probe design."}
     scored = []
     for index, state in enumerate(probe_states):
         expanded = _feature_values(variables, state, allow_ratio)
@@ -82,14 +82,14 @@ def _design_probe(variables: list[str], survivors: list[dict[str, Any]], probe_s
             continue
         predictions = {}
         valid = True
-        for candidate_index, candidate in enumerate(survivors, start=1):
+        for candidate_index, candidate in enumerate(hypotheses, start=1):
             prediction = _predict_survivor(candidate, expanded)
             if prediction is None:
                 valid = False
                 break
             model_id = f"hypothesis_{candidate_index}:{'+'.join(candidate.get('generated_features', []))}"
             predictions[model_id] = prediction
-        if not valid or len(predictions) != len(survivors):
+        if not valid or len(predictions) != len(hypotheses):
             continue
         values = list(predictions.values())
         spread = max(values) - min(values)
@@ -114,7 +114,7 @@ def _design_probe(variables: list[str], survivors: list[dict[str, Any]], probe_s
     scored.sort(key=lambda item: (-_frac(item["prediction_spread"]), item["probe_index"]))
     return {"status": "probe_proposed", "proposal": scored[0],
             "ranked_alternatives": scored,
-            "selection_rule": "maximum absolute prediction spread across holdout-surviving candidates",
+            "selection_rule": "maximum absolute prediction spread across TRAIN-consistent candidates; holdout results do not affect probe selection",
             "epistemic_status": "design_proposal_not_observation"}
 
 
@@ -183,7 +183,17 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         survivors = discovery.get("survivors", [])
         training_states = [{v: _frac(item["state"][v]) for v in variables}
                            for item in working["observations"] if item.get("id") not in set(immutable_holdout)]
-        proposal = _design_probe(variables, survivors, probe_states, allow_ratio, training_states)
+        # Probe design must not depend on which hypotheses happened to pass
+        # the repeatedly inspected holdout. Use the complete TRAIN-consistent
+        # candidate set and canonicalize its order before selecting a probe.
+        probe_hypotheses = sorted(
+            discovery.get("ranked_candidates", []),
+            key=lambda item: (
+                tuple(item.get("generated_features", [])),
+                tuple(sorted(item.get("coefficients", {}).items())),
+            ),
+        )
+        proposal = _design_probe(variables, probe_hypotheses, probe_states, allow_ratio, training_states)
         round_record: dict[str, Any] = {
             "round": round_index + 1,
             "training_observation_ids": discovery["training_observation_ids"],
