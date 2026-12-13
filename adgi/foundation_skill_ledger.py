@@ -93,6 +93,8 @@ def validate_skill(skill: dict[str, Any]) -> dict[str, Any]:
         raise SkillLedgerError("training_record_hashes must align one-to-one with training_record_ids")
     if any(not isinstance(x, str) or len(x) != 64 or any(ch not in "0123456789abcdef" for ch in x.lower()) for x in record_hashes):
         raise SkillLedgerError("training_record_hashes must contain SHA-256 hex digests")
+    if len(record_hashes) != len(set(record_hashes)):
+        raise SkillLedgerError("duplicate training record hashes are not allowed")
     for field in ("operators", "preconditions", "failure_boundaries"):
         if not isinstance(skill[field], list) or not skill[field]:
             raise SkillLedgerError(f"{field} must be a non-empty list")
@@ -273,7 +275,8 @@ def record_validation(ledger: dict[str, Any], skill_id: str, version: str, *,
                       verification_status: str, oracle_id: str | None,
                       evidence_ref: str | None, oracle_kind: str,
                       generator_id: str, negative_case_passed: bool,
-                      negative_case_evidence_ref: str) -> dict[str, Any]:
+                      negative_case_evidence_ref: str, reviewer_id: str,
+                      reviewer_domain: str, review_evidence_ref: str) -> dict[str, Any]:
     _validate_ledger(ledger)
     artifact = ledger["skills"].get(skill_id, {}).get(version)
     if not artifact:
@@ -289,10 +292,16 @@ def record_validation(ledger: dict[str, Any], skill_id: str, version: str, *,
     _require_text(oracle_id, "oracle_id")
     _require_text(evidence_ref, "evidence_ref")
     _require_text(generator_id, "generator_id")
+    _require_text(reviewer_id, "reviewer_id")
+    _require_text(reviewer_domain, "reviewer_domain")
+    _require_text(review_evidence_ref, "review_evidence_ref")
+    declared_generator = artifact["skill"]["provenance"]["generator_id"]
+    if generator_id != declared_generator:
+        raise SkillLedgerError("generator_id must match immutable skill provenance")
     if oracle_kind not in ALLOWED_ORACLE_KINDS:
         raise SkillLedgerError("oracle_kind is not an approved independent oracle type")
-    if generator_id == oracle_id:
-        raise SkillLedgerError("generator and oracle identities must be different")
+    if generator_id == oracle_id or generator_id == reviewer_id or oracle_id == reviewer_id:
+        raise SkillLedgerError("generator, oracle, and reviewer identities must be distinct")
     if negative_case_passed is not True:
         raise SkillLedgerError("a negative-case oracle test must pass before eligibility")
     _require_text(negative_case_evidence_ref, "negative_case_evidence_ref")
@@ -301,6 +310,8 @@ def record_validation(ledger: dict[str, Any], skill_id: str, version: str, *,
                 "verification_status": verification_status,
                 "oracle_id": oracle_id, "oracle_kind": oracle_kind,
                 "generator_id": generator_id, "evidence_ref": evidence_ref,
+                "reviewer_id": reviewer_id, "reviewer_domain": reviewer_domain,
+                "review_evidence_ref": review_evidence_ref,
                 "negative_case_passed": True,
                 "negative_case_evidence_ref": negative_case_evidence_ref,
                 "validated_at": _now()}
