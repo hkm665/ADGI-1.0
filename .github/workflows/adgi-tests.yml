@@ -166,6 +166,8 @@ jobs:
         run: python -m unittest tests.test_cognition.CognitiveStateTests.test_cross_task_retrieval_returns_provenance_and_reuse_boundary tests.test_cognition.CognitiveStateTests.test_cross_task_retrieval_excludes_unknown_and_rejected_claims tests.test_cognition.CognitiveStateTests.test_cross_task_retrieval_rejects_empty_or_invalid_queries -v
       - name: Counterevidence challenge propagation
         run: python -m unittest tests.test_cognition.CognitiveStateTests.test_counterevidence_challenge_rejects_claim_and_invalidates_dependency_chain tests.test_cognition.CognitiveStateTests.test_challenge_claim_rejects_duplicate_or_missing_counterevidence -v
+      - name: Fresh-evidence knowledge transfer proposal
+        run: python -m unittest tests.test_cognition.CognitiveStateTests.test_knowledge_transfer_creates_new_candidate_with_fresh_evidence tests.test_cognition.CognitiveStateTests.test_knowledge_transfer_rejects_scope_mismatch_or_missing_dimensions tests.test_cognition.CognitiveStateTests.test_knowledge_transfer_rejects_reuse_of_source_evidence -v
       - name: Scoped knowledge transfer and claim history
         run: python -m unittest tests.test_cognition.CognitiveStateTests.test_scoped_retrieval_only_returns_matching_declared_scope tests.test_cognition.CognitiveStateTests.test_scoped_retrieval_excludes_legacy_or_incomplete_scope tests.test_cognition.CognitiveStateTests.test_claim_status_history_records_counterevidence_invalidation tests.test_cognition.CognitiveStateTests.test_claim_scope_rejects_invalid_dimensions -v
       - name: Model misspecification fail-closed input contracts
