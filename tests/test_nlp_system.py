@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -116,10 +117,13 @@ class NLPSystemTests(unittest.TestCase):
     def test_context_limit_is_reported(self):
         nlp = NLPSystem(
             provider=self.provider, store=self.store,
-            config=NLPConfig(context_turn_limit=20, context_char_limit=300))
+            config=NLPConfig(context_turn_limit=20, context_char_limit=700))
         nlp.process("c-5", "第一轮" * 100)
         result = nlp.process("c-5", "第二轮")
         self.assertTrue(result["context_truncated"])
+        encoded_context = json.dumps(self.provider.requests[-1].context, ensure_ascii=False,
+                                     separators=(",", ":"))
+        self.assertLessEqual(len(encoded_context), 700)
 
     def test_runtime_registry_exposes_integrated_nlp_entry(self):
         from adgi.capability_registry import CAPABILITIES
