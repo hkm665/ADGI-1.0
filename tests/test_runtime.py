@@ -176,6 +176,24 @@ class UnifiedRuntimeTests(unittest.TestCase):
         self.assertTrue(seen["source"]["accepted_as_partial"])
         self.assertEqual(seen["source"]["output"]["candidate"]["operators"], ["a", "b"])
 
+    def test_dependency_output_digest_is_recorded_and_handler_cannot_mutate_it(self):
+        from unittest.mock import patch
+        def source(_payload):
+            return {"status": "succeeded", "answer": 42}
+        def sink(payload):
+            payload["dependency_results"]["source"]["output"]["answer"] = 99
+            return {"status": "succeeded"}
+        workflow = {"schema_version": 1, "tasks": [
+            {"id": "source", "type": "test_source", "input": {}},
+            {"id": "sink", "type": "test_sink", "depends_on": ["source"], "input": {}},
+        ]}
+        with tempfile.TemporaryDirectory() as temp, patch.dict(_HANDLERS, {
+            "test_source": source, "test_sink": sink
+        }):
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json", run_id="dependency-digest")
+        self.assertEqual(report["tasks"][1]["status"], "failed")
+        self.assertIn("mutated dependency_results", report["tasks"][1]["error"]["message"])
+
     def test_dependency_results_cannot_be_forged_in_task_input(self):
         workflow = {"schema_version": 1, "tasks": [
             {"id": "sink", "type": "model_competition",

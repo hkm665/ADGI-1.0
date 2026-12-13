@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import hashlib
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,6 +39,11 @@ def _now() -> str:
 
 def _json_copy(value: Any) -> Any:
     return json.loads(json.dumps(value, ensure_ascii=False))
+
+
+def _json_digest(value: Any) -> str:
+    payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _run_planning(payload: dict[str, Any]) -> dict[str, Any]:
@@ -265,6 +271,7 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
                     "task_status": dependency_status,
                     "accepted_as_partial": False,
                     "output": _json_copy(dependency_output),
+                    "output_sha256": _json_digest(dependency_output),
                 }
                 continue
             safely_usable_partial = (
@@ -293,9 +300,12 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
             continue
         try:
             handler_input = _json_copy(task.get("input", {}))
+            dependency_results_sha256 = _json_digest(dependency_results)
             if dependency_results:
                 handler_input["dependency_results"] = dependency_results
             output = _HANDLERS[task["type"]](handler_input)
+            if dependency_results and _json_digest(handler_input["dependency_results"]) != dependency_results_sha256:
+                raise RuntimeErrorADGI("task handler mutated dependency_results; dependency inputs are read-only")
             task_success = output.get("status") not in {
                 "no_adaptive_representation_survives", "rejected", "insufficient_evidence",
                 "no_plan_found", "failed", "unsatisfiable", "unknown_resource_limit", "verification_failed",
@@ -334,6 +344,10 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
                       "accepted_partial_dependencies": accepted_partial_dependencies,
                       "accepted_incomplete_search": accepted_incomplete_search,
                       "dependency_task_ids": list(dependency_results),
+                      "dependency_results_sha256": dependency_results_sha256,
+                      "dependency_output_sha256": {
+                          dep: item["output_sha256"] for dep, item in dependency_results.items()
+                      },
                       "evidence_id": evidence_id, "claim_id": claim_id}
         except Exception as exc:
             record = {"task_id": task_id, "type": task["type"], "status": "failed",

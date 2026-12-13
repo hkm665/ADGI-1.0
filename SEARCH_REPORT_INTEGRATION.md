@@ -26,3 +26,5 @@ All code changes in this patch are `PATCHED_PENDING_TEST` until the frozen commi
 ## Runtime dependency dataflow
 
 The unified workflow runtime now injects an immutable-by-copy `dependency_results` mapping into each dependent handler's input. Each declared dependency is represented by its task status, whether it was accepted under the explicit partial-dependency opt-in, and its recorded output. A partial result is passed only when the producing task has at least one independently verified candidate and the consumer explicitly opts in. Callers cannot forge this reserved field in task input.
+
+Dependency-output provenance is now content-addressed. The runtime records SHA-256 for each dependency output and the complete dependency map, and rejects handlers that mutate the injected dependency map. This protects the identity of the upstream evidence supplied to a downstream task.
