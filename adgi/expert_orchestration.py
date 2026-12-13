@@ -15,6 +15,13 @@ from .expert_routing import EXPERT_REGISTRY, ExpertRoutingError, propose_expert_
 
 ORCHESTRATOR_VERSION = "adgi-expert-orchestrator-v1"
 MAX_WORK_ITEMS = 12
+MAX_CLAIMS_PER_RESULT = 64
+MAX_EVIDENCE_REFS_PER_CLAIM = 32
+MAX_CLAIM_ID_LENGTH = 128
+MAX_EVIDENCE_REF_LENGTH = 512
+MAX_CLAIM_VALUE_BYTES = 16_384
+MAX_RESULT_BATCH_BYTES = 1_000_000
+MAX_PLAN_BYTES = 256_000
 
 
 class ExpertOrchestrationError(ValueError):
@@ -171,9 +178,63 @@ def reconcile_expert_results(
                      if key != "plan_digest"}
     if not isinstance(supplied_digest, str) or _canonical_digest(unsigned_plan) != supplied_digest:
         raise ExpertOrchestrationError("orchestration plan digest mismatch")
+    try:
+        plan_size = len(json.dumps(orchestration_plan, ensure_ascii=False,
+                                   separators=(",", ":"), allow_nan=False).encode("utf-8"))
+    except (TypeError, ValueError) as exc:
+        raise ExpertOrchestrationError("orchestration plan must contain finite JSON values") from exc
+    if plan_size > MAX_PLAN_BYTES:
+        raise ExpertOrchestrationError("orchestration plan exceeds the bounded size limit")
+    if orchestration_plan.get("orchestrator_version") != ORCHESTRATOR_VERSION:
+        raise ExpertOrchestrationError("unsupported orchestrator version")
+    plan_items = orchestration_plan.get("work_items")
+    if not isinstance(plan_items, list) or not 1 <= len(plan_items) <= MAX_WORK_ITEMS:
+        raise ExpertOrchestrationError("orchestration plan has an invalid work-item count")
+    normalized_plan_items: list[dict[str, Any]] = []
+    plan_ids: set[str] = set()
+    for index, item in enumerate(plan_items):
+        if not isinstance(item, Mapping):
+            raise ExpertOrchestrationError(f"orchestration plan work_items[{index}] must be an object")
+        item_id = item.get("work_item_id")
+        expert_id = item.get("expert_id")
+        expert_version = item.get("expert_version")
+        if (not isinstance(item_id, str) or not item_id.strip()
+                or item_id in plan_ids):
+            raise ExpertOrchestrationError("orchestration plan has missing or duplicate work-item IDs")
+        if (not isinstance(expert_id, str) or expert_id not in EXPERT_REGISTRY
+                or not isinstance(expert_version, str)
+                or expert_version != EXPERT_REGISTRY[expert_id]["version"]):
+            raise ExpertOrchestrationError("orchestration plan contains an unknown expert or stale version")
+        dependencies = item.get("depends_on")
+        if (not isinstance(dependencies, list)
+                or any(not isinstance(dep, str) or not dep.strip() for dep in dependencies)
+                or len(dependencies) != len(set(dependencies))):
+            raise ExpertOrchestrationError("orchestration plan contains invalid dependencies")
+        plan_ids.add(item_id)
+        normalized_plan_items.append({"work_item_id": item_id, "depends_on": dependencies})
+    for item in normalized_plan_items:
+        if set(item["depends_on"]) - plan_ids:
+            raise ExpertOrchestrationError("orchestration plan contains unknown dependencies")
+    expected_waves = _topological_waves(normalized_plan_items)
+    if orchestration_plan.get("execution_waves") != expected_waves:
+        raise ExpertOrchestrationError("orchestration plan execution waves do not match its dependency graph")
+    if orchestration_plan.get("max_parallel_items") != max(map(len, expected_waves)):
+        raise ExpertOrchestrationError("orchestration plan max_parallel_items is inconsistent")
+    if (orchestration_plan.get("execution_mode") != "proposal_only_no_expert_invocation"
+            or orchestration_plan.get("executable") is not False
+            or orchestration_plan.get("dispatch_authority") != "none"
+            or orchestration_plan.get("world_state_mutated") is not False):
+        raise ExpertOrchestrationError("orchestration plan carries an invalid execution state")
     if not isinstance(results, list):
         raise ExpertOrchestrationError("results must be a list")
-    expected = {item["work_item_id"]: item for item in orchestration_plan["work_items"]}
+    try:
+        result_size = len(json.dumps(results, ensure_ascii=False, separators=(",", ":"),
+                                     allow_nan=False).encode("utf-8"))
+    except (TypeError, ValueError) as exc:
+        raise ExpertOrchestrationError("results must contain finite JSON values") from exc
+    if result_size > MAX_RESULT_BATCH_BYTES:
+        raise ExpertOrchestrationError("result batch exceeds the bounded size limit")
+    expected = {item["work_item_id"]: item for item in plan_items}
     if len(results) > len(expected):
         raise ExpertOrchestrationError("results exceed the bounded work-item count")
     seen: set[str] = set()
@@ -202,19 +263,34 @@ def reconcile_expert_results(
         if not isinstance(raw_claims, list):
             invalid_results.append({"index": str(index), "reason": "claims must be a list"})
             continue
+        if len(raw_claims) > MAX_CLAIMS_PER_RESULT:
+            invalid_results.append({"index": str(index), "reason": "claims exceed per-result limit"})
+            continue
         valid_results.append(item_id)
         for claim_index, claim in enumerate(raw_claims):
             if not isinstance(claim, Mapping):
                 invalid_results.append({"index": str(index), "reason": f"claim {claim_index} must be an object"})
                 continue
             claim_id = claim.get("claim_id")
-            if not isinstance(claim_id, str) or not claim_id.strip():
-                invalid_results.append({"index": str(index), "reason": f"claim {claim_index} has no claim_id"})
+            if (not isinstance(claim_id, str) or not claim_id.strip()
+                    or len(claim_id) > MAX_CLAIM_ID_LENGTH):
+                invalid_results.append({"index": str(index), "reason": f"claim {claim_index} has an invalid claim_id"})
                 continue
             evidence = claim.get("evidence_refs", [])
             if (not isinstance(evidence, list)
-                    or any(not isinstance(ref, str) or not ref.strip() for ref in evidence)):
-                invalid_results.append({"index": str(index), "reason": f"claim {claim_id} has invalid evidence_refs"})
+                    or len(evidence) > MAX_EVIDENCE_REFS_PER_CLAIM
+                    or any(not isinstance(ref, str) or not ref.strip()
+                           or len(ref) > MAX_EVIDENCE_REF_LENGTH for ref in evidence)):
+                invalid_results.append({"index": str(index), "reason": f"claim {claim_id} has invalid or excessive evidence_refs"})
+                continue
+            try:
+                value_size = len(json.dumps(claim.get("value"), ensure_ascii=False,
+                                            separators=(",", ":"), allow_nan=False).encode("utf-8"))
+            except (TypeError, ValueError):
+                invalid_results.append({"index": str(index), "reason": f"claim {claim_id} has a non-JSON value"})
+                continue
+            if value_size > MAX_CLAIM_VALUE_BYTES:
+                invalid_results.append({"index": str(index), "reason": f"claim {claim_id} value exceeds size limit"})
                 continue
             claims.setdefault(claim_id, []).append({
                 "value": claim.get("value"),
