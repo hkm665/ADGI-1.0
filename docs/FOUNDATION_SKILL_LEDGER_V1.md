@@ -38,6 +38,12 @@ The ledger is JSON with schema version `foundation-skill-ledger.v1`. Every artif
 
 The event list records monotonically increasing ledger revisions and lifecycle actions. The event chain detects partial edits, but an attacker able to rewrite the whole ledger can recompute it. The module therefore exposes an external HMAC anchor contract (`create_ledger_anchor` / `verify_ledger_anchor`); the anchor and a key of at least 32 bytes must be held outside the repository by an independent custodian. `load_ledger(..., require_anchor=True)` refuses unanchored loading. HMAC is a shared-secret integrity mechanism, not non-repudiation; production still needs independent key custody, append-only remote audit, access control, concurrency control, backup and signed human approvals.
 
+## TRAIN-only induction prototype
+
+adgi.foundation_skill_learner is the first bounded learner. It consumes only explicitly labelled TRAIN records with verified canonical record hashes, groups them by one task family, and induces a declarative JSON payload validator from repeated positive/negative examples (field types, observed finite enums, and numeric bounds only where counterexamples support a side). A candidate is stored as synthesized; no learner operation can mark it eligible or promote it.
+
+evaluate_validation_candidate accepts only VALIDATION records and reports screening accuracy. It deliberately reports independent_oracle_required=true: the current screening interpreter is not an independent oracle. SEALED_TEST is not accepted by either induction or this evaluator, and no sealed data is read. Promotion still requires separate machine-oracle evidence, negative-case evidence, expert review and explicit human approval. This prototype is limited to JSON payload-validation task families; it is not a general Python/SQL learner.
+
 ## Runtime execution
 
 `adgi.foundation_skill_runtime` interprets only the allowlisted, declarative validators. It supports a deliberately small JSON Schema subset and rejects unknown schema keywords. `foundation_skill_execute_active` exposes execution through the unified Runtime; it loads only a hash-verified promoted version and does not mutate business state. It is not a general code execution engine.
