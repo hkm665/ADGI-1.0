@@ -43,10 +43,13 @@ class NLPSystemTests(unittest.TestCase):
         second = self.nlp.process("c-1", "不对，他现在属于市场部")
         self.assertEqual(first["conversation_version"], 1)
         self.assertEqual(second["conversation_version"], 2)
-        context = self.provider.requests[1].context
+        request = self.provider.requests[1]
+        context = request.context
+        # The current utterance is the request text; context contains only prior turns.
+        self.assertEqual(request.text, "不对，他现在属于市场部")
+        self.assertEqual(len(context["recent_turns"]), 1)
         self.assertEqual(context["recent_turns"][0]["source"], "user_input")
         self.assertEqual(context["recent_turns"][0]["content"], "员工 E-100 属于销售部")
-        self.assertEqual(context["recent_turns"][1]["content"], "不对，他现在属于市场部")
         self.assertEqual(second["epistemic_status"], "candidate_not_verified_fact")
         self.assertFalse(second["world_state_mutated"])
 
