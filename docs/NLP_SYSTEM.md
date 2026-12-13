@@ -175,3 +175,28 @@ A stable `run_id` is idempotent for sequential retries: the original RunRecord i
 returned when the request digest matches, and reuse with different inputs is rejected.
 The append-only JSONL adapter is not a cross-process transactional ledger; deployments
 must serialize writers until that adapter's concurrency contract is upgraded.
+
+
+### Provenance-bound task-model candidate
+
+The Runtime capability `nlp_task_model_candidate` loads a conversation from the same
+conversation store used by `nlp_system_process` and requires the exact
+`conversation_id`, `turn_id`, and `interpretation_id` returned by that process.
+It rejects missing IDs, cross-turn interpretation references, assistant/model-generated
+turns, and interpretations that are not in `semantic_frame_drafted` state.
+
+The resulting `adgi-task-model-candidate-v1` is a reviewable, non-executable
+normalization of the semantic frame. It preserves source text digest, turn and
+interpretation provenance, candidate entities/arguments/constraints/temporal context,
+and explicit unresolved slots. Missing goal, unknown operation hint, ambiguities, or
+clarification questions block the candidate at `needs_clarification`; otherwise it
+remains `awaiting_user_confirmation`. Both states have
+`executable=false`, `capability_id=null`, `user_confirmed=false`, and
+`dispatch_authority=none`.
+
+This stage does not bind operation hints to Runtime capability IDs and does not
+compile a Problem DSL. A separate trusted domain adapter and an explicit
+confirmation/authorization workflow are still required before any action can be
+considered. A durable conversation database must be configured consistently for
+both NLP processing and candidate preparation; otherwise the process-local store
+is used and explicitly reported.
