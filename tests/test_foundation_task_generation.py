@@ -42,7 +42,16 @@ class FoundationTaskGenerationTests(unittest.TestCase):
         self.assertEqual(first["split_family"], "lesson-family:ADV-001")
 
     def test_train_only_seed_is_split_by_lesson_family_before_augmentation(self):
-        lessons = [self.lesson(id=f"ADV-{i:03d}") for i in range(1, 80)]
+        lessons = []
+        for i in range(1, 80):
+            lesson = self.lesson(id=f"ADV-{i:03d}")
+            lesson["practice"] = [
+                {"task_type": "explain", "question": f"Explain object identity for case {i}.",
+                 "expected_answer": f"Case {i}: identity is whether names reference the same object."},
+                {"task_type": "apply_and_verify", "question": f"Design a repeated-call test for case {i}.",
+                 "expected_answer": f"Case {i}: call twice and assert state does not leak."},
+            ]
+            lessons.append(lesson)
         first = generate_lesson_task_candidates(
             {"lessons": lessons}, source_url="https://example.invalid/curriculum.json")
         second = generate_lesson_task_candidates(
