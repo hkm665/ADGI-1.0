@@ -46,8 +46,34 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_cost_optimization.py' -v
       - name: Runtime integration regression
         run: python -m unittest discover -s tests -p 'test_runtime.py' -v
-      - name: Structure competition regression
-        run: python -m unittest discover -s tests -p 'test_structure_competition.py' -v
+      - name: Structure competition no-prior recovery
+        run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_no_prior_mode_generates_candidates_from_training_data -v
+      - name: Structure competition zero-budget rejection
+        run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_no_prior_rejects_zero_candidate_budget -v
+      - name: Structure competition validation independence
+        run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_no_prior_candidates_do_not_depend_on_validation_values -v
+      - name: Structure competition piecewise recovery
+        run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_piecewise_structure_survives_holdout -v
+      - name: Structure competition holdout separation
+        run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_holdout_is_not_used_for_candidate_generation -v
+      - name: Structure competition stable candidate order
+        run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_validation_changes_do_not_reorder_training_candidates -v
+      - name: Structure competition negative holdout
+        run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_holdout_counterexample_rejects_all_if_incompatible -v
+      - name: Structure competition duplicate IDs
+        run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_duplicate_ids_across_splits_rejected -v
+      - name: Structure competition empty holdout
+        run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_empty_holdout_rejected -v
+      - name: Structure competition claim boundary
+        run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_global_truth_never_claimed -v
+      - name: Structure competition revision classification
+        run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_revisions_are_classified -v
+      - name: Structure competition failure retention
+        run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_holdout_failure_retained_in_report -v
+      - name: Structure competition non-uniqueness
+        run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_multiple_candidates_are_not_called_unique_truth -v
+      - name: Structure competition source validation
+        run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_source_required -v
       - name: Model misspecification regression
         run: python -m unittest discover -s tests -p 'test_model_misspecification.py' -v
       - name: Experiment protocol regression
