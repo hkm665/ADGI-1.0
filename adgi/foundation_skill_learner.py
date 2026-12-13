@@ -74,6 +74,7 @@ def induce_validation_skill(training_records: list[dict[str, Any]], *,
         raise FoundationLearnerError("training_records must be a non-empty list")
     ids: set[str] = set()
     hashes: set[str] = set()
+    split_families: set[str] = set()
     positives: list[dict[str, Any]] = []
     negatives: list[dict[str, Any]] = []
     for index, row in enumerate(training_records):
@@ -87,6 +88,10 @@ def induce_validation_skill(training_records: list[dict[str, Any]], *,
         if not isinstance(record_id, str) or not record_id.strip() or record_id in ids:
             raise FoundationLearnerError("record IDs must be non-empty and unique")
         ids.add(record_id)
+        split_family = row.get("split_family")
+        if not isinstance(split_family, str) or not split_family.strip():
+            raise FoundationLearnerError(f"{record_id}: split_family must be a non-empty string")
+        split_families.add(split_family)
         digest = row.get("record_sha256")
         if not isinstance(digest, str) or digest != record_digest(row):
             raise FoundationLearnerError(f"training record hash mismatch: {record_id}")
@@ -207,6 +212,7 @@ def induce_validation_skill(training_records: list[dict[str, Any]], *,
             "dataset_id": dataset_id, "dataset_version": dataset_version, "split": "train",
             "training_record_ids": [row["id"] for row in training_records],
             "training_record_hashes": [row["record_sha256"] for row in training_records],
+            "training_split_families": sorted(split_families),
             "generator_id": generator_id, "code_version": code_version,
             "dependency_version": dependency_version, "validator_version": validator_version,
         },
@@ -253,6 +259,11 @@ def evaluate_validation_candidate(skill: dict[str, Any],
     for index, row in enumerate(validation_records):
         if not isinstance(row, dict) or row.get("split") != "validation":
             raise FoundationLearnerError("candidate evaluation accepts VALIDATION records only")
+        split_family = row.get("split_family")
+        if not isinstance(split_family, str) or not split_family.strip():
+            raise FoundationLearnerError("validation split_family must be a non-empty string")
+        if split_family in set(skill.get("provenance", {}).get("training_split_families", [])):
+            raise FoundationLearnerError("validation split family overlaps TRAIN lineage")
         record_id = row.get("id")
         if not isinstance(record_id, str) or not record_id.strip() or record_id in seen:
             raise FoundationLearnerError("validation record IDs must be non-empty and unique")

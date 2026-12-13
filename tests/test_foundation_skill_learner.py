@@ -9,7 +9,8 @@ from adgi.foundation_skill_ledger import _empty_ledger, load_active_skill
 
 def record(record_id, split, payload, expected_valid):
     row = {"id": record_id, "task_family": "employee_payload",
-           "split": split, "input": payload, "expected_valid": expected_valid}
+           "split": split, "split_family": f"{split}-family-{record_id}",
+           "input": payload, "expected_valid": expected_valid}
     row["record_sha256"] = record_digest(row)
     return row
 
@@ -113,6 +114,16 @@ class FoundationSkillLearnerTests(unittest.TestCase):
         ]
         report = induce_validation_skill(rows, **learner_args())
         self.assertEqual(report["status"], "candidate_induced")
+
+
+    def test_validation_family_must_be_disjoint_from_train_families(self):
+        candidate = induce_validation_skill(training_rows(), **learner_args())["candidate"]
+        leaked = [record("va-leak", "validation",
+                         {"status": "active", "age": 28, "department": "A"}, True)]
+        leaked[0]["split_family"] = "train-family-tr-001"
+        leaked[0]["record_sha256"] = record_digest(leaked[0])
+        with self.assertRaisesRegex(FoundationLearnerError, "overlaps TRAIN lineage"):
+            evaluate_validation_candidate(candidate, leaked)
 
     def test_validation_hash_tampering_is_rejected(self):
         candidate = induce_validation_skill(training_rows(), **learner_args())["candidate"]
