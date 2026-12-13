@@ -21,3 +21,8 @@
 ## Status
 
 All code changes in this patch are `PATCHED_PENDING_TEST` until the frozen commit passes CI and independent execution. No result is represented as verified before that evidence exists.
+
+
+## Runtime dependency dataflow
+
+The unified workflow runtime now injects an immutable-by-copy `dependency_results` mapping into each dependent handler's input. Each declared dependency is represented by its task status, whether it was accepted under the explicit partial-dependency opt-in, and its recorded output. A partial result is passed only when the producing task has at least one independently verified candidate and the consumer explicitly opts in. Callers cannot forge this reserved field in task input.

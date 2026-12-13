@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from adgi.runtime import RuntimeErrorADGI, run_workflow
+from adgi.runtime import RuntimeErrorADGI, run_workflow, _HANDLERS
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -86,6 +86,65 @@ class UnifiedRuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaises(RuntimeErrorADGI):
                 run_workflow(workflow, state_path=Path(temp) / 'state.json')
+
+    def test_successful_dependency_output_is_passed_to_downstream_handler(self):
+        from unittest.mock import patch
+        seen = {}
+        def source(_payload):
+            return {"status": "succeeded", "answer": 42}
+        def sink(payload):
+            seen.update(payload.get("dependency_results", {}))
+            return {"status": "succeeded", "received": sorted(seen)}
+        workflow = {"schema_version": 1, "tasks": [
+            {"id": "source", "type": "test_source", "input": {}},
+            {"id": "sink", "type": "test_sink", "depends_on": ["source"], "input": {}},
+        ]}
+        with tempfile.TemporaryDirectory() as temp, patch.dict(_HANDLERS, {
+            "test_source": source, "test_sink": sink
+        }):
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json", run_id="dependency-output")
+        self.assertEqual(report["tasks"][1]["status"], "succeeded")
+        self.assertEqual(seen["source"]["task_status"], "succeeded")
+        self.assertFalse(seen["source"]["accepted_as_partial"])
+        self.assertEqual(seen["source"]["output"]["answer"], 42)
+        self.assertEqual(report["tasks"][1]["dependency_task_ids"], ["source"])
+
+    def test_verified_partial_dependency_output_is_passed_only_with_opt_in(self):
+        from unittest.mock import patch
+        seen = {}
+        def source(_payload):
+            return {
+                "status": "verified_candidates_found_incomplete_search",
+                "candidate_validity": "INDEPENDENTLY_VERIFIED",
+                "verified_count": 1,
+                "search_complete": False,
+                "candidate": {"operators": ["a", "b"]},
+            }
+        def sink(payload):
+            seen.update(payload.get("dependency_results", {}))
+            return {"status": "succeeded", "received": sorted(seen)}
+        workflow = {"schema_version": 1, "tasks": [
+            {"id": "source", "type": "test_source", "input": {}},
+            {"id": "sink", "type": "test_sink", "depends_on": ["source"],
+             "accept_partial_dependencies": True, "input": {}},
+        ]}
+        with tempfile.TemporaryDirectory() as temp, patch.dict(_HANDLERS, {
+            "test_source": source, "test_sink": sink
+        }):
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json", run_id="partial-dependency-output")
+        self.assertEqual(report["tasks"][0]["status"], "completed_with_negative_result")
+        self.assertEqual(report["tasks"][1]["status"], "succeeded")
+        self.assertTrue(seen["source"]["accepted_as_partial"])
+        self.assertEqual(seen["source"]["output"]["candidate"]["operators"], ["a", "b"])
+
+    def test_dependency_results_cannot_be_forged_in_task_input(self):
+        workflow = {"schema_version": 1, "tasks": [
+            {"id": "sink", "type": "model_competition",
+             "input": {"dependency_results": {"fake": {"task_status": "succeeded"}}}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(RuntimeErrorADGI):
+                run_workflow(workflow, state_path=Path(temp) / "state.json")
 
     def test_dependency_must_reference_earlier_task(self):
         workflow = {'schema_version': 1, 'tasks': [

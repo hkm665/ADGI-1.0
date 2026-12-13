@@ -222,6 +222,10 @@ def _validate_workflow(workflow: dict[str, Any]) -> list[dict[str, Any]]:
             raise RuntimeErrorADGI(f"tasks[{index}] dependencies must reference unique earlier tasks")
         if not isinstance(task.get("input", {}), dict):
             raise RuntimeErrorADGI(f"tasks[{index}].input must be an object")
+        if "dependency_results" in task.get("input", {}):
+            raise RuntimeErrorADGI(
+                f"tasks[{index}].input.dependency_results is runtime-reserved; use depends_on"
+            )
         if type(task.get("accept_partial_dependencies", False)) is not bool:
             raise RuntimeErrorADGI(f"tasks[{index}].accept_partial_dependencies must be boolean")
         seen.add(task_id)
@@ -247,19 +251,31 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
         task_id = task["id"]
         accepted_partial_dependencies = []
         blocked = []
+        dependency_results = {}
         for dep in task.get("depends_on", []):
             dependency = results.get(dep, {})
-            if dependency.get("status") == "succeeded":
-                continue
+            dependency_status = dependency.get("status")
             dependency_output = dependency.get("output", {})
+            if dependency_status == "succeeded":
+                dependency_results[dep] = {
+                    "task_status": dependency_status,
+                    "accepted_as_partial": False,
+                    "output": _json_copy(dependency_output),
+                }
+                continue
             safely_usable_partial = (
                 task.get("accept_partial_dependencies", False)
-                and dependency.get("status") == "completed_with_negative_result"
+                and dependency_status == "completed_with_negative_result"
                 and dependency_output.get("candidate_validity") == "INDEPENDENTLY_VERIFIED"
                 and dependency_output.get("verified_count", 0) > 0
             )
             if safely_usable_partial:
                 accepted_partial_dependencies.append(dep)
+                dependency_results[dep] = {
+                    "task_status": dependency_status,
+                    "accepted_as_partial": True,
+                    "output": _json_copy(dependency_output),
+                }
             else:
                 blocked.append(dep)
         started = _now()
@@ -272,7 +288,10 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
             records.append(record)
             continue
         try:
-            output = _HANDLERS[task["type"]](task.get("input", {}))
+            handler_input = _json_copy(task.get("input", {}))
+            if dependency_results:
+                handler_input["dependency_results"] = dependency_results
+            output = _HANDLERS[task["type"]](handler_input)
             task_success = output.get("status") not in {
                 "no_adaptive_representation_survives", "rejected", "insufficient_evidence",
                 "no_plan_found", "failed", "unsatisfiable", "unknown_resource_limit", "verification_failed",
@@ -296,6 +315,7 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
             record = {"task_id": task_id, "type": task["type"], "status": status,
                       "started_at": started, "finished_at": _now(), "output": output,
                       "accepted_partial_dependencies": accepted_partial_dependencies,
+                      "dependency_task_ids": list(dependency_results),
                       "evidence_id": evidence_id, "claim_id": claim_id}
         except Exception as exc:
             record = {"task_id": task_id, "type": task["type"], "status": "failed",
