@@ -39,6 +39,38 @@ class ExperimentDesignTests(unittest.TestCase):
   r=design_discriminating_observations(BASE, extrapolation=__import__('fractions').Fraction(1), top_k=100)
   self.assertIn('extrapolation', {x['design_scope'] for x in r['proposed_observations']})
 
+ def test_active_probe_selection_maximizes_information_gain_not_raw_spread(self):
+  from fractions import Fraction
+  import adgi.autonomous_discovery as module
+  hypotheses=[{"generated_features":[f"h{i}"],"coefficients":{"a":1}} for i in range(1,5)]
+  original=module._predict_survivor
+  try:
+   def fake_predict(candidate, expanded):
+    idx=int(candidate["generated_features"][0][1:])
+    if expanded["a"] == Fraction(0):
+     return Fraction(100 if idx == 4 else 0)
+    return Fraction(1 if idx in (3,4) else 0)
+   module._predict_survivor=fake_predict
+   result=module._design_probe(["a"],hypotheses,[{"a":Fraction(0)},{"a":Fraction(1)}],False,[])
+  finally:
+   module._predict_survivor=original
+  ranked=result["ranked_alternatives"]
+  self.assertEqual(ranked[0]["state"]["a"],"1")
+  self.assertAlmostEqual(ranked[0]["expected_information_gain_bits"],1.0)
+  self.assertAlmostEqual(ranked[1]["expected_information_gain_bits"],0.8112781244591328)
+  self.assertEqual(ranked[0]["information_gain_assumptions"]["prior"],
+                   "uniform_over_distinct_candidate_hypotheses")
+  self.assertEqual(ranked[0]["information_gain_assumptions"]["observation_model"],
+                   "deterministic_exact_no_measurement_noise")
+
+ def test_information_gain_zero_when_all_hypotheses_predict_same_outcome(self):
+  from fractions import Fraction
+  from adgi.autonomous_discovery import _deterministic_information_gain
+  result=_deterministic_information_gain({"h1":Fraction(2),"h2":Fraction(2),"h3":Fraction(2)})
+  self.assertEqual(result["bits"],0.0)
+  self.assertEqual(len(result["outcome_partition"]),1)
+
+
 if __name__ == '__main__': unittest.main()
 
  def test_active_probe_selection_maximizes_information_gain_not_raw_spread(self):
