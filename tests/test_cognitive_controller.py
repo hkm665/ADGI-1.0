@@ -237,3 +237,35 @@ class DeterministicBeliefUpdateTests(unittest.TestCase):
         proposal = {"predictions": {"h1": "12", "h2": "18"}}
         result = _deterministic_belief_update(proposal, "12")
         self.assertEqual(result["observation_model"], "deterministic_exact_no_measurement_noise")
+
+
+class ControllerBeliefIntegrationTests(unittest.TestCase):
+    def test_resume_persists_posterior_and_keeps_external_measurement_gate(self):
+        proposal = {"state": {"x": "6"}, "predictions": {"h1": "12", "h2": "12", "h3": "18"}}
+        with tempfile.TemporaryDirectory() as temp, patch(
+            "adgi.cognitive_controller._analyze", return_value=analysis(proposal)
+        ):
+            path = Path(temp) / "controller.json"
+            start_controller(mission_fixture(), controller_path=path)
+            result = resume_controller({"id": "obs-belief", "state": {"x": 6}, "value": 12,
+                                        "source": "independent instrument"}, controller_path=path)
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(result["status"], "awaiting_external_observation")
+        self.assertEqual(saved["belief_state"]["weights"], {"h1": "1/2", "h2": "1/2"})
+        self.assertEqual(saved["events"][-1]["belief_update"]["status"], "updated")
+        self.assertTrue(saved["events"][-1]["holdout_fingerprint_unchanged"])
+
+    def test_unexplained_observation_stops_controller_instead_of_fabricating_model(self):
+        proposal = {"state": {"x": "6"}, "predictions": {"h1": "12", "h2": "18"}}
+        with tempfile.TemporaryDirectory() as temp, patch(
+            "adgi.cognitive_controller._analyze", return_value=analysis(proposal)
+        ):
+            path = Path(temp) / "controller.json"
+            start_controller(mission_fixture(), controller_path=path)
+            result = resume_controller({"id": "obs-mismatch", "state": {"x": 6}, "value": 13,
+                                        "source": "independent instrument"}, controller_path=path)
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(result["status"], "model_misspecification_detected")
+        self.assertIsNone(saved["current_proposal"])
+        self.assertEqual(saved["belief_state"]["weights"], {})
+        self.assertEqual(saved["events"][-1]["event"], "model_misspecification_detected")
