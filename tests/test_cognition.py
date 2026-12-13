@@ -115,6 +115,14 @@ class CognitiveStateTests(unittest.TestCase):
         self.assertEqual(result["excluded_claim_counts"]["candidate"], 1)
         self.assertEqual(result["excluded_claim_counts"]["rejected"], 1)
 
+    def test_cross_task_retrieval_supports_chinese_queries(self):
+        self.store.add_evidence("ev-cn", "高负荷条件下压力漂移增加", "传感器甲", "设备组甲")
+        self.store.add_claim("claim-cn", "高负荷会导致压力漂移", ["ev-cn"])
+        self.store.set_claim_status("claim-cn", "conditional", "仅在原测试工况下成立")
+        result = self.store.find_reusable_knowledge("高负荷压力漂移")
+        self.assertEqual(result["returned_count"], 1)
+        self.assertEqual(result["results"][0]["claim_id"], "claim-cn")
+
     def test_cross_task_retrieval_rejects_empty_or_invalid_queries(self):
         for query in ("", "   ", "!!!"):
             with self.subTest(query=query):
