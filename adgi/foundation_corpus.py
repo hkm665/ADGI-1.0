@@ -91,7 +91,9 @@ def validate_records(records: Any, *, near_duplicate_threshold: float = 0.92) ->
     seen_ids: set[str] = set()
     seen_hashes: dict[str, str] = {}
     family_splits: dict[str, str] = {}
-    accepted: list[dict[str, Any]] = []
+    accepted: list[dict[str, Any]] = []  # TRAIN only; never mix evaluation partitions into this list.
+    validation_accepted: list[dict[str, Any]] = []
+    sealed_test_accepted: list[dict[str, Any]] = []
     quarantined: list[dict[str, Any]] = []
     domain_counts: Counter[str] = Counter()
     task_counts: Counter[str] = Counter()
@@ -194,27 +196,42 @@ def validate_records(records: Any, *, near_duplicate_threshold: float = 0.92) ->
 
         row["record_schema"] = SCHEMA_VERSION
         row["content_sha256"] = _sha(_canonical(raw))
-        row["eligibility"] = "training_eligible" if not reasons else "quarantined"
         row["quarantine_reasons"] = sorted(set(reasons))
         if reasons:
+            row["eligibility"] = "quarantined"
             quarantined.append(row)
-        else:
+        elif split == "train":
+            row["eligibility"] = "training_eligible"
             accepted.append(row)
             domain_counts[row["domain"]] += 1
             task_counts[row["task_type"]] += 1
+        elif split == "validation":
+            row["eligibility"] = "evaluation_eligible"
+            validation_accepted.append(row)
+        else:
+            row["eligibility"] = "sealed_evaluation_eligible"
+            sealed_test_accepted.append(row)
 
     return {
         "schema_version": SCHEMA_VERSION,
-        "status": ("failed" if errors else "no_eligible_records" if not accepted else
+        "status": ("failed" if errors else
+                   "no_eligible_records" if not (accepted or validation_accepted or sealed_test_accepted) else
+                   "no_training_records" if not accepted else
                    "passed_with_quarantine" if quarantined else "passed"),
         "input_count": len(records),
         "training_eligible_count": len(accepted),
+        "validation_eligible_count": len(validation_accepted),
+        "sealed_test_eligible_count": len(sealed_test_accepted),
+        "evaluation_eligible_count": len(validation_accepted) + len(sealed_test_accepted),
+        "eligible_count_total": len(accepted) + len(validation_accepted) + len(sealed_test_accepted),
         "quarantined_count": len(quarantined),
         "split_counts_input": dict(sorted(split_counts.items())),
         "domain_counts_eligible": dict(sorted(domain_counts.items())),
         "task_counts_eligible": dict(sorted(task_counts.items())),
         "errors": errors,
         "training_eligible": accepted,
+        "validation_eligible": validation_accepted,
+        "sealed_test_eligible": sealed_test_accepted,
         "quarantined": quarantined,
         "assurance": (
             "Structural/provenance/split/dedup gate only. It does not certify "
@@ -224,31 +241,39 @@ def validate_records(records: Any, *, near_duplicate_threshold: float = 0.92) ->
 
 
 def build_manifest(report: dict[str, Any]) -> dict[str, Any]:
-    eligible = report.get("training_eligible", [])
+    train_rows = report.get("training_eligible", [])
+    validation_rows = report.get("validation_eligible", [])
+    sealed_rows = report.get("sealed_test_eligible", [])
+    eligible = train_rows + validation_rows + sealed_rows
     quarantined = report.get("quarantined", [])
     ids = sorted(row["id"] for row in eligible)
-    input_split_counts = report.get("split_counts_input", {})
+    eligible_split_counts = dict(sorted(Counter(row["split"] for row in eligible).items()))
     required_splits = {"train", "validation", "sealed_test"}
     split_protocol_complete = required_splits.issubset(
-        {name for name, count in input_split_counts.items() if count > 0}
+        {name for name, count in eligible_split_counts.items() if count > 0}
     )
     return {
         "schema_version": SCHEMA_VERSION,
         "dataset_id": "ADGI-MTC-CANDIDATES",
         "eligible_count": len(eligible),
+        "training_eligible_count": len(train_rows),
+        "validation_eligible_count": len(validation_rows),
+        "sealed_test_eligible_count": len(sealed_rows),
         "quarantined_count": len(quarantined),
         "eligible_ids_sha256": _sha("\n".join(ids)),
+        "training_ids_sha256": _sha("\n".join(sorted(row["id"] for row in train_rows))),
         "eligible_content_sha256": _sha("\n".join(sorted(row["content_sha256"] for row in eligible))),
-        "input_split_counts": dict(sorted(input_split_counts.items())),
-        "eligible_split_counts": dict(sorted(Counter(row["split"] for row in eligible).items())),
+        "input_split_counts": dict(sorted(report.get("split_counts_input", {}).items())),
+        "eligible_split_counts": eligible_split_counts,
         "split_protocol_status": "complete" if split_protocol_complete else "incomplete",
-        "training_eligibility_status": "eligible_records_present" if eligible else "no_eligible_records",
+        "training_eligibility_status": "eligible_records_present" if train_rows else "no_training_records",
         "domain_counts": dict(sorted(Counter(row["domain"] for row in eligible).items())),
         "training_readiness": (
-            "ready_for_training_data_review" if eligible and split_protocol_complete
-            else "blocked_no_eligible_records" if not eligible
+            "ready_for_training_data_review" if train_rows and split_protocol_complete
+            else "blocked_no_training_records" if not train_rows
             else "blocked_missing_validation_or_sealed_test"
         ),
+        "training_input_scope": "TRAIN partition only; validation and sealed_test are emitted to separate files and must never be passed to a trainer.",
         "training_status": "NOT_TRAINED",
         "model_checkpoint": None,
         "claim_scope": "Prepared data manifest only; readiness requires eligible records and all three partitions. This is not parameter training or mastery.",
@@ -278,16 +303,20 @@ def prepare_file(input_path: Path, output_dir: Path) -> dict[str, Any]:
     manifest = build_manifest(report)
     output_dir.mkdir(parents=True, exist_ok=True)
     write_jsonl(output_dir / "training_eligible.jsonl", report["training_eligible"])
+    write_jsonl(output_dir / "validation_eligible.jsonl", report["validation_eligible"])
+    write_jsonl(output_dir / "sealed_test_eligible.jsonl", report["sealed_test_eligible"])
     write_jsonl(output_dir / "quarantined.jsonl", report["quarantined"])
     (output_dir / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     (output_dir / "quality_report.json").write_text(
-        json.dumps({k: v for k, v in report.items() if k not in {"training_eligible", "quarantined"}},
+        json.dumps({k: v for k, v in report.items() if k not in {"training_eligible", "validation_eligible", "sealed_test_eligible", "quarantined"}},
                    ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     return {**manifest, "quality_report": str(output_dir / "quality_report.json"),
             "training_file": str(output_dir / "training_eligible.jsonl"),
+            "validation_file": str(output_dir / "validation_eligible.jsonl"),
+            "sealed_test_file": str(output_dir / "sealed_test_eligible.jsonl"),
             "quarantine_file": str(output_dir / "quarantined.jsonl")}
 
 
