@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from adgi.nlp_task_pipeline import NLPTaskPipelineError, run_nlp_task_pipeline
+from adgi.cognition import CognitiveStateStore\nfrom adgi.nlp_memory_bridge import record_nlp_candidate\nfrom adgi.nlp_task_pipeline import NLPTaskPipelineError, run_nlp_task_pipeline
 
 
 def simple_problem():
@@ -84,6 +84,33 @@ class NLPTaskPipelineTests(unittest.TestCase):
         self.assertEqual(second["selected_plan"]["source"],
                          "verified_experience_reconstructed")
         self.assertEqual(len(self.history.read_text(encoding="utf-8").splitlines()), 2)
+
+    def test_memory_retrieval_precedes_planning_but_candidate_claims_stay_excluded(self):
+        cognition_path = Path(self.temp.name) / "cognition.json"
+        record_nlp_candidate(
+            CognitiveStateStore(cognition_path),
+            conversation_id="conversation-pipeline-1",
+            turn_id="turn-1", interpretation_id="interpretation-1",
+            raw_text="请完成这个简单任务",
+            semantic_frame={"user_goal": "请完成这个简单任务"},
+            provider="mock-provider", model="mock-model",
+            prompt_version="test-v1", scope={"tenant": "tenant-A"},
+        )
+        payload = dict(self.payload)
+        payload["cognitive_state_path"] = str(cognition_path)
+        payload["scope"] = {"tenant": "tenant-A"}
+        result = run_nlp_task_pipeline(payload)
+        self.assertEqual(result["memory_retrieval"]["retrieval_method"],
+                         "deterministic_lexical_overlap")
+        self.assertEqual(result["memory_retrieval"]["returned_count"], 0)
+        self.assertEqual(result["status"], "verified_plan_recorded")
+
+    def test_invalid_memory_limit_is_rejected_before_any_write(self):
+        payload = dict(self.payload)
+        payload["memory_limit"] = 0
+        with self.assertRaises(NLPTaskPipelineError):
+            run_nlp_task_pipeline(payload)
+        self.assertFalse(self.history.exists())
 
     def test_run_idempotency_returns_original_record_without_duplicate_append(self):
         first = run_nlp_task_pipeline(self.payload)
