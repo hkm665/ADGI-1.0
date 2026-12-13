@@ -146,6 +146,8 @@ jobs:
         run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_source_required -v
       - name: Model misspecification regression
         run: python -m unittest discover -s tests -p 'test_model_misspecification.py' -v
+      - name: Adaptive representation search completeness
+        run: python -m unittest discover -s tests -p 'test_adaptive_representation.py' -v
       - name: Model misspecification fail-closed input contracts
         run: python -m unittest tests.test_model_misspecification.ModelMisspecificationTests.test_requires_seed_model_instead_of_raising_index_error tests.test_model_misspecification.ModelMisspecificationTests.test_empty_delta_grid_is_not_silently_replaced -v
       - name: Experiment protocol regression
