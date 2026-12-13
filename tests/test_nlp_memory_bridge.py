@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from adgi.cognition import CognitiveStateStore
-from adgi.nlp_memory_bridge import NLPMemoryBridgeError, record_nlp_candidate
+from adgi.nlp_memory_bridge import (NLPMemoryBridgeError, record_nlp_candidate,\n                                    retrieve_nlp_memory_candidates)
 
 
 class NLPMemoryBridgeTests(unittest.TestCase):
@@ -63,6 +63,35 @@ class NLPMemoryBridgeTests(unittest.TestCase):
         self.assertEqual(result["dispatch_authority"], "none")
         persisted = CognitiveStateStore(payload["cognitive_state_path"]).snapshot()
         self.assertEqual(persisted["claims"][result["claim_id"]]["status"], "candidate")
+
+    def test_candidate_claim_is_not_returned_as_reusable_knowledge(self):
+        record_nlp_candidate(self.store, **self.kwargs)
+        result = retrieve_nlp_memory_candidates(
+            self.store, query="员工 E-100 销售部", target_scope={"tenant": "tenant-A"})
+        self.assertEqual(result["retrieval_method"], "deterministic_lexical_overlap")
+        self.assertFalse(result["semantic_similarity_available"])
+        self.assertEqual(result["returned_count"], 0)
+        self.assertTrue(result["transfer_requires_current_task_revalidation"])
+
+    def test_runtime_memory_retrieval_capability_uses_existing_store(self):
+        from adgi.capability_registry import CAPABILITIES
+        path = Path(self.temp.name) / "retrieval-cognition.json"
+        store = CognitiveStateStore(path)
+        store.add_evidence("ev-validated", "employee E-100 belongs to sales department",
+                           "independent audit", "audit-A")
+        store.add_claim("claim-validated", "Employee E-100 belongs to sales department",
+                        ["ev-validated"], scope={"tenant": "tenant-A"})
+        store.set_claim_status("claim-validated", "validated", "reviewed evidence")
+        handler = CAPABILITIES["nlp_memory_retrieve"][0]
+        result = handler({
+            "cognitive_state_path": str(path),
+            "query": "employee E-100 sales department",
+            "target_scope": {"tenant": "tenant-A"},
+        })
+        self.assertEqual(result["memory_store"], "existing_cognitive_state_store")
+        self.assertEqual(result["dispatch_authority"], "none")
+        self.assertEqual(result["returned_count"], 1)
+        self.assertEqual(result["results"][0]["claim_id"], "claim-validated")
 
     def test_invalid_frame_is_rejected(self):
         kwargs = dict(self.kwargs)
