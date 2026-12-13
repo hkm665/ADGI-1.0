@@ -44,7 +44,7 @@ class FoundationSkillLearnerTests(unittest.TestCase):
         self.assertIn("status", report["inference"]["required"])
         skill = report["candidate"]
         self.assertEqual(skill["provenance"]["split"], "train")
-        self.assertEqual(len(skill["provenance"]["training_record_ids"]), 5)
+        self.assertEqual(len(skill["provenance"]["training_record_ids"]), 6)
         self.assertTrue(all(item["matched"] for item in report["training_fit"]))
         self.assertIn("not eligible", " ".join(skill["failure_boundaries"]))
 
