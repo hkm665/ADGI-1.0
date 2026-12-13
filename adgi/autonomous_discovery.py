@@ -11,6 +11,7 @@ scientific discovery or autonomous physical experimentation.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from fractions import Fraction
 from pathlib import Path
