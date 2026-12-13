@@ -95,3 +95,32 @@ class FiniteDomainRuntimeIntegrationTests(unittest.TestCase):
             result = run_workflow(workflow, state_path=Path(d)/"state.json", run_id="csp-test")
         self.assertEqual(result["status"], "succeeded")
         self.assertEqual(result["tasks"][0]["output"]["status"], "unique_solution")
+
+
+class RuntimeSearchReportTests(unittest.TestCase):
+    def test_planning_runtime_preserves_incomplete_search_and_verification(self):
+        from adgi.runtime import _run_planning
+        problem = {
+            "problem_id": "runtime-search-report",
+            "title": "Two alternative plans",
+            "state_schema": {"mode": {"type": "int"}, "goal": {"type": "bool"}},
+            "initial_state": {"mode": 0, "goal": False},
+            "goal": {"eq": [{"var": "goal"}, True]},
+            "search": {"max_depth": 3, "max_nodes": 100, "strategy": "breadth_first"},
+            "operators": [
+                {"name": "route_a", "precondition": {"eq": [{"var": "mode"}, 0]},
+                 "effects": [{"var": "mode", "value": 1}]},
+                {"name": "route_b", "precondition": {"eq": [{"var": "mode"}, 0]},
+                 "effects": [{"var": "mode", "value": 2}]},
+                {"name": "finish_a", "precondition": {"eq": [{"var": "mode"}, 1]},
+                 "effects": [{"var": "goal", "value": True}]},
+                {"name": "finish_b", "precondition": {"eq": [{"var": "mode"}, 2]},
+                 "effects": [{"var": "goal", "value": True}]}
+            ]
+        }
+        result = _run_planning({"problem": problem, "candidate_limit": 1})
+        self.assertEqual(result["status"], "verified_candidates_found_incomplete_search")
+        self.assertFalse(result["search_complete"])
+        self.assertEqual(result["search_report"]["status"], "CANDIDATE_LIMIT_REACHED")
+        self.assertEqual(result["candidate_validity"], "INDEPENDENTLY_VERIFIED")
+        self.assertEqual(result["verified_count"], 1)

@@ -50,6 +50,9 @@ class SearchReport:
             "candidate_validity": self.candidate_validity,
             "optimality_status": self.optimality_status,
             "optimality_scope": self.optimality_scope,
+            "optimality_proven_for_objective": self.optimality_status == "PROVEN_OPTIMAL_FOR_OBJECTIVE",
+            "optimality_basis": ("BFS_FIRST_GOAL_MINIMUM_STEPS" if self.optimality_status == "PROVEN_OPTIMAL_FOR_OBJECTIVE" and self.objective == "steps" else "UCS_FIRST_GOAL_MINIMUM_POSITIVE_TOTAL_COST" if self.optimality_status == "PROVEN_OPTIMAL_FOR_OBJECTIVE" and self.objective == "total_cost" else None),
+            "candidate_set_completeness": ("COMPLETE_WITHIN_DECLARED_BOUNDS" if self.search_complete else "INCOMPLETE_RESOURCE_LIMIT" if self.termination_reason == "NODE_BUDGET_EXHAUSTED" else "INCOMPLETE_CANDIDATE_CAP" if self.termination_reason == "CANDIDATE_LIMIT_REACHED" else "INCOMPLETE_OR_UNKNOWN"),
             "objective": self.objective,
             "candidate_limit": self.candidate_limit,
             "max_nodes": self.max_nodes,
@@ -128,7 +131,8 @@ def generate_candidates_report(problem: Problem, limit: int = 5) -> SearchReport
         candidate = Plan(problem.problem_id, (), (problem.initial,), 0, 0.0)
         return SearchReport(
             (candidate,), "FOUND", "INITIAL_STATE_IS_GOAL", True,
-            "PENDING_INDEPENDENT_VERIFICATION", "PROVEN_OPTIMAL", objective,
+            "PENDING_INDEPENDENT_VERIFICATION", "PROVEN_OPTIMAL_FOR_OBJECTIVE",
+            "FIRST_CANDIDATE_ONLY_WITHIN_DECLARED_DEPTH_BOUND", objective,
             limit, max_nodes, max_depth, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
             operator_order,
         )
@@ -275,11 +279,10 @@ def generate_candidates_report(problem: Problem, limit: int = 5) -> SearchReport
 
     ordered = tuple(sorted(candidates.values(), key=lambda p: _candidate_rank(p, strategy)))
     optimality = "NOT_APPLICABLE"
-    if ordered:
-        # Positive costs are enforced by the DSL; BFS's proven objective is
-        # minimum steps, not minimum cost. This applies to the first candidate.
-        optimality = "PROVEN_OPTIMAL"
-    optimality_scope = "WITHIN_DECLARED_DEPTH_BOUND" if ordered else "NOT_APPLICABLE"
+    if ordered and strategy in {"breadth_first", "uniform_cost"}:
+        # The first popped goal is optimal for the configured objective only.
+        optimality = "PROVEN_OPTIMAL_FOR_OBJECTIVE"
+    optimality_scope = "FIRST_CANDIDATE_ONLY_WITHIN_DECLARED_DEPTH_BOUND" if ordered else "NOT_APPLICABLE"
 
     return SearchReport(
         ordered, status, reason, complete,
@@ -290,14 +293,25 @@ def generate_candidates_report(problem: Problem, limit: int = 5) -> SearchReport
     )
 
 
+class IncompleteSearchError(NoPlanError):
+    """Raised when the legacy list API would hide search truncation."""
+
+    def __init__(self, report: SearchReport):
+        self.report = report
+        self.candidates = list(report.candidates)
+        super().__init__(
+            f"Search is incomplete ({report.status}/{report.termination_reason}); "
+            f"{len(report.candidates)} candidate(s) found. Use generate_candidates_report() "
+            "to inspect completeness and termination details."
+        )
+
+
 def generate_candidates(problem: Problem, limit: int = 5) -> list[Plan]:
-    """Backward-compatible list API; use generate_candidates_report for status."""
+    """Legacy list API; refuses to silently discard incomplete-search status."""
     report = generate_candidates_report(problem, limit=limit)
+    if not report.search_complete:
+        raise IncompleteSearchError(report)
     if not report.candidates:
-        if report.status == "RESOURCE_LIMIT":
-            raise NoPlanError(
-                f"Candidate synthesis node limit {report.max_nodes} reached; result is unknown."
-            )
         raise NoPlanError(
             f"No candidate found within depth {report.max_depth}; "
             "this does not prove no plan exists."

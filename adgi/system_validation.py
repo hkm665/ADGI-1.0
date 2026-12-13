@@ -36,7 +36,7 @@ from .grounded_learning import learn_grounded_events, propose_discriminating_pro
 from .causal_grounding import learn_interventional_grounding
 from .nonlinear_expansion import expand_nonlinear
 from .runtime import run_workflow
-from .synthesis import generate_candidates
+from .synthesis import generate_candidates_report
 from .verifier import verify_plan
 from .capability_registry import describe_capabilities
 from .architecture_audit import audit_architecture
@@ -73,7 +73,8 @@ def run_validation_suite(project_root: str | Path) -> dict[str, Any]:
 
     def planning(example: str, expected_steps: int | None = None):
         problem = load_problem(str(root / "examples" / example))
-        plans = generate_candidates(problem, limit=3)
+        search_report = generate_candidates_report(problem, limit=3)
+        plans = list(search_report.candidates)
         verified = [verify_plan(problem, p) for p in plans]
         if not plans or not all(v.valid for v in verified):
             raise AssertionError("candidate plan failed independent replay verification")
@@ -82,7 +83,10 @@ def run_validation_suite(project_root: str | Path) -> dict[str, Any]:
         return {"problem_id": problem.problem_id, "candidate_count": len(plans),
                 "verified_count": sum(v.valid for v in verified),
                 "best_plan_steps": plans[0].steps,
-                "final_state": list(plans[0].states[-1].values)}
+                "final_state": list(plans[0].states[-1].values),
+                "search_report": search_report.to_dict(),
+                "search_complete": search_report.search_complete,
+                "optimality_proven_for_objective": search_report.optimality_status == "PROVEN_OPTIMAL_FOR_OBJECTIVE"}
 
     def nonlinear():
         base = root / "examples" / "discovery"

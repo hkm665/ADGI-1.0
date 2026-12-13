@@ -23,7 +23,7 @@ from .executor import execute_plan
 from .model_diagnostics import analyze_competitors
 from .problem_engine import solve_problem
 from .text_formulation import formulate_from_text
-from .synthesis import generate_candidates
+from .synthesis import generate_candidates_report
 from .verifier import verify_plan
 from .capability_registry import handlers as _registered_handlers
 
@@ -48,7 +48,13 @@ def _run_planning(payload: dict[str, Any]) -> dict[str, Any]:
     if type(limit) is not int or not 1 <= limit <= 100:
         raise RuntimeErrorADGI("candidate_limit must be an integer in 1..100")
     problem = compile_spec(_json_copy(spec))
-    plans = generate_candidates(problem, limit=limit)
+    search_report = generate_candidates_report(problem, limit=limit)
+    plans = list(search_report.candidates)
+    if not plans:
+        raise RuntimeErrorADGI(
+            f"finite_state_planning found no candidate: {search_report.status}/"
+            f"{search_report.termination_reason}; completeness={search_report.search_complete}"
+        )
     results = []
     for plan in plans:
         verification = verify_plan(problem, plan)
@@ -63,10 +69,17 @@ def _run_planning(payload: dict[str, Any]) -> dict[str, Any]:
             "final_state": dict(zip(problem.metadata["state_variables"], final_state.values)) if final_state else None,
         })
     valid = [item for item in results if item["verification"]["valid"]]
-    return {"status": "verified_candidates_found" if valid else "no_verified_candidate",
+    return {"status": (
+                "no_verified_candidate" if not valid
+                else "verified_candidates_found" if search_report.search_complete
+                else "verified_candidates_found_incomplete_search"
+            ),
             "problem_id": problem.problem_id, "candidate_count": len(results),
             "verified_count": len(valid), "candidates": results,
-            "claim_scope": "A plan was verified against the declared DSL semantics; this does not authenticate whether the DSL models a real-world process."}
+            "search_report": search_report.to_dict(),
+            "search_complete": search_report.search_complete,
+            "candidate_validity": "INDEPENDENTLY_VERIFIED" if len(valid) == len(results) else "MIXED",
+            "claim_scope": "Returned plans were independently replay-verified against the declared DSL semantics. Search completeness and objective-specific optimality are reported separately; this does not authenticate whether the DSL models a real-world process."}
 
 
 def _run_representation(payload: dict[str, Any]) -> dict[str, Any]:

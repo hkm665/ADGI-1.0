@@ -40,7 +40,10 @@ class SearchReportTests(unittest.TestCase):
         self.assertEqual(report.status, "FOUND")
         self.assertTrue(report.search_complete)
         self.assertEqual(report.candidate_validity, "PENDING_INDEPENDENT_VERIFICATION")
-        self.assertEqual(report.optimality_status, "PROVEN_OPTIMAL")
+        self.assertEqual(report.optimality_status, "PROVEN_OPTIMAL_FOR_OBJECTIVE")
+        self.assertEqual(report.objective, "steps")
+        self.assertEqual(report.optimality_scope, "FIRST_CANDIDATE_ONLY_WITHIN_DECLARED_DEPTH_BOUND")
+        self.assertEqual(report.to_dict()["optimality_basis"], "BFS_FIRST_GOAL_MINIMUM_STEPS")
 
     def test_candidate_limit_is_explicitly_incomplete(self):
         problem = compile_spec(diamond_spec())
@@ -78,6 +81,14 @@ class SearchReportTests(unittest.TestCase):
         candidates = generate_candidates(problem, limit=2)
         self.assertIsInstance(candidates, list)
         self.assertEqual(len(candidates), 2)
+
+    def test_legacy_api_refuses_to_hide_candidate_truncation(self):
+        from adgi.synthesis import IncompleteSearchError
+        problem = compile_spec(diamond_spec())
+        with self.assertRaises(IncompleteSearchError) as caught:
+            generate_candidates(problem, limit=1)
+        self.assertEqual(caught.exception.report.status, "CANDIDATE_LIMIT_REACHED")
+        self.assertEqual(len(caught.exception.candidates), 1)
 
     def test_candidate_limit_validation(self):
         problem = compile_spec(diamond_spec())
