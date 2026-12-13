@@ -85,10 +85,18 @@ def discover(data: dict[str,Any], max_features=3, max_candidates=3000, max_depth
         signatures.add(col); columns.append(col); names.append(name); costs.append(cost)
     results=[]; rejected=[]; tested=0
     # Include intercept as a feature, and enumerate subsets of generated terms.
+    # Count only subsets actually evaluated; do not report the first over-budget
+    # subset as if it had been tested.
+    candidate_space_size = sum(
+        math.comb(len(columns), k) for k in range(0, min(max_features, len(columns)) + 1)
+    )
+    candidate_limit_reached = False
     for k in range(0,min(max_features,len(columns))+1):
         for ix in itertools.combinations(range(len(columns)),k):
-            tested+=1
-            if tested>max_candidates: break
+            if tested >= max_candidates:
+                candidate_limit_reached = True
+                break
+            tested += 1
             fs=[columns[j] for j in ix]+[tuple(Fraction(1) for _ in train)]
             fnames=[names[j] for j in ix]+['1']; n=len(fs)
             mat=[[fs[j][i] for j in range(n)] for i in range(len(train))]
@@ -113,11 +121,11 @@ def discover(data: dict[str,Any], max_features=3, max_candidates=3000, max_depth
                 if y!=o['y']: failures.append(o['id'])
             ident='unique_with_redundancy' if len(train)>rank else 'degenerate_fit_no_residual_dof'
             results.append({'features':fnames,'coefficients':{fnames[j]:str(coeff[j]) for j in range(n)},'status':ident,'rank':rank,'parameter_count':n,'free_parameters':0,'training_count':len(train),'redundancy':len(train)-rank,'holdout':pred,'holdout_pass':not failures,'complexity':sum(costs[j] for j in ix)+k+1})
-        if tested>max_candidates: break
+        if candidate_limit_reached: break
     reliable=[x for x in results if x['status']=='unique_with_redundancy' and x.get('holdout_pass',True)]
     reliable.sort(key=lambda x:(x['complexity'],x['parameter_count'],tuple(x['features'])))
     status='discovery_found' if reliable else ('only_degenerate_or_underdetermined_fits' if results else 'no_consistent_candidate')
-    return {'status':status,'variables':vs,'generated_feature_count':len(columns),'candidate_count':tested,'candidate_limit_reached':tested>max_candidates,'search_complete':tested<=max_candidates,'reliable_candidate_count':len(reliable),'returned_candidate_count':min(len(reliable),50),'candidate_manifest_limit':50,'candidate_manifest_truncated':len(reliable)>50,'results':reliable[:50],'non_identifiable':[x for x in results if x['status']!='unique_with_redundancy'][:50],'rejected_count':len(rejected),'grammar':{'max_depth':max_depth,'features':names,'intercept':True},'provenance':{'training_ids':[o['id'] for o in train],'holdout_ids':[o['id'] for o in hold],'sources':sorted({o['source'] for o in all_obs})},'limitations':['Exact rational fit only; noisy observations are not tolerated.','Generated feature grammar is bounded and not open-ended symbolic regression.','A unique fit with zero residual degrees of freedom is marked degenerate, not reliable discovery.','Holdout success is finite-sample evidence, not proof of a universal law or causality.','Feature selection is combinatorial and subject to an explicit candidate cap.']}
+    return {'status':status,'variables':vs,'generated_feature_count':len(columns),'candidate_count':tested,'candidate_space_size':candidate_space_size,'candidate_limit_reached':candidate_limit_reached,'search_complete':not candidate_limit_reached,'reliable_candidate_count':len(reliable),'returned_candidate_count':min(len(reliable),50),'candidate_manifest_limit':50,'candidate_manifest_truncated':len(reliable)>50,'results':reliable[:50],'non_identifiable':[x for x in results if x['status']!='unique_with_redundancy'][:50],'rejected_count':len(rejected),'grammar':{'max_depth':max_depth,'features':names,'intercept':True},'provenance':{'training_ids':[o['id'] for o in train],'holdout_ids':[o['id'] for o in hold],'sources':sorted({o['source'] for o in all_obs})},'limitations':['Exact rational fit only; noisy observations are not tolerated.','Generated feature grammar is bounded and not open-ended symbolic regression.','A unique fit with zero residual degrees of freedom is marked degenerate, not reliable discovery.','Holdout success is finite-sample evidence, not proof of a universal law or causality.','Feature selection is combinatorial and subject to an explicit candidate cap.']}
 
 def discover_piecewise(data: dict[str,Any], x_variable: str, min_points=2):
     """Minimum-segment exact piecewise-affine fit via dynamic programming."""
