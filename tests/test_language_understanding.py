@@ -66,6 +66,22 @@ class LanguageUnderstandingTests(unittest.TestCase):
         self.assertTrue(result["requires_clarification"])
         self.assertFalse(result["world_state_mutated"])
 
+    def test_runtime_capability_uses_provider_and_returns_graph_not_action(self):
+        from adgi.language_provider import configure_language_provider
+        from adgi.capability_registry import CAPABILITIES
+        configure_language_provider(SemanticFrameProvider())
+        try:
+            handler = CAPABILITIES["language_understand"][0]
+            result = handler({"request_id": "runtime-semantic-1",
+                              "text": "他现在属于哪个部门？",
+                              "context": {"previous_turn": "讨论员工 E-100"}})
+            self.assertEqual(result["status"], "semantic_frame_drafted")
+            self.assertIn("semantic_graph", result)
+            self.assertEqual(result["dispatch_authority"], "none")
+            self.assertFalse(result["world_state_mutated"])
+        finally:
+            configure_language_provider(None)
+
     def test_malformed_relation_fails_closed(self):
         with self.assertRaises(ValueError):
             build_semantic_graph("text", {

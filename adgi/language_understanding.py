@@ -47,16 +47,22 @@ def build_semantic_graph(text: str, frame: Mapping[str, Any]) -> dict[str, Any]:
         if not isinstance(entity, Mapping):
             raise ValueError(f"entities[{index - 1}] must be an object")
         node_id = f"entity:{index}"
-        nodes.append(_node(node_id, "entity", **dict(entity),
-                           epistemic_status="model_extracted_candidate"))
+        attributes = dict(entity)
+        attributes.pop("id", None)
+        attributes.pop("type", None)
+        attributes["epistemic_status"] = "model_extracted_candidate"
+        nodes.append(_node(node_id, "entity", **attributes))
         edges.append({"source": "intent:1", "relation": "mentions", "target": node_id})
 
     for index, relation in enumerate(_as_list(frame.get("relations"), "relations"), 1):
         if not isinstance(relation, Mapping):
             raise ValueError(f"relations[{index - 1}] must be an object")
         node_id = f"relation:{index}"
-        nodes.append(_node(node_id, "relation", **dict(relation),
-                           epistemic_status="model_extracted_candidate"))
+        attributes = dict(relation)
+        attributes.pop("id", None)
+        attributes.pop("type", None)
+        attributes["epistemic_status"] = "model_extracted_candidate"
+        nodes.append(_node(node_id, "relation", **attributes))
         edges.append({"source": "intent:1", "relation": "proposes_relation", "target": node_id})
 
     for field, node_type in (
