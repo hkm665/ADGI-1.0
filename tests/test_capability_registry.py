@@ -18,6 +18,7 @@ class CapabilityRegistryTests(unittest.TestCase):
     def test_registered_capabilities_are_runtime_reachable(self):
         catalog = describe_capabilities()
         self.assertGreaterEqual(len(catalog), 25)
+        self.assertIn("language_understand", _HANDLERS)
         for item in catalog:
             self.assertIn(item['task_type'], _HANDLERS)
             self.assertTrue(item['module'])

@@ -29,6 +29,7 @@ from .foundation_skill_synthesizer import synthesize_and_record_candidate, scree
 from .foundation_oracles import run_foundation_oracle
 from .language_provider import (LanguageRequest, OpenAICompatibleLanguageProvider,
                                 get_configured_language_provider, invoke_language_provider)
+from .language_understanding import understand_text
 from .induction import induce_constant_delta_operator
 from .model_misspecification import diagnose_and_expand
 from .model_revision import revise_model_set
@@ -264,22 +265,36 @@ def _foundation_skill_execute(p: dict[str, Any]) -> dict[str, Any]:
         "Executed one locally loaded, hash-verified promoted declarative skill without an external custody anchor; no external identity, authorization, or business-state verification is implied.")
     return result
 
-def _language_provider_intent_draft(p: dict[str, Any]) -> dict[str, Any]:
-    request = LanguageRequest(
+def _language_request(p: dict[str, Any]) -> LanguageRequest:
+    return LanguageRequest(
         request_id=_required(p, "request_id"), text=_required(p, "text"),
         context=p.get("context", {}), temperature=p.get("temperature", 0.0),
         max_tokens=p.get("max_tokens", 1024),
         prompt_version=p.get("prompt_version", "adgi-intent-draft-v1"))
+
+
+def _configured_language_provider():
     provider = get_configured_language_provider()
-    if provider is None:
-        provider = OpenAICompatibleLanguageProvider.from_environment()
-    result = invoke_language_provider(provider, request)
+    return provider if provider is not None else OpenAICompatibleLanguageProvider.from_environment()
+
+
+def _language_provider_intent_draft(p: dict[str, Any]) -> dict[str, Any]:
+    request = _language_request(p)
+    result = invoke_language_provider(_configured_language_provider(), request)
     result["dispatch_authority"] = "none"
     result["state_mutated"] = False
     result["claim_scope"] = (
         "Provider output is an untrusted intent draft only; capability resolution, "
         "input validation, permissions, policy and user confirmation remain ADGI Runtime duties.")
     return result
+
+def _language_understand(p: dict[str, Any]) -> dict[str, Any]:
+    result = understand_text(_configured_language_provider(), _language_request(p))
+    result["claim_scope"] = (
+        "Semantic graph is a model-generated candidate interpretation only; it is not "
+        "verified world truth and has no capability-dispatch authority.")
+    return result
+
 
 def _foundation_skill_synthesize(p: dict[str, Any]) -> dict[str, Any]:
     ledger_path = _required(p, "ledger_path")
@@ -482,6 +497,8 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
     "foundation_skill_execute_active": (_foundation_skill_execute, "foundation_skill_runtime",
         "ledger_path,skill_id,payload", "foundation_learning"),
     "language_provider_intent_draft": (_language_provider_intent_draft, "language_provider",
+        "request_id,text[,context,temperature,max_tokens,prompt_version]", "language"),
+    "language_understand": (_language_understand, "language_understanding",
         "request_id,text[,context,temperature,max_tokens,prompt_version]", "language"),
     "foundation_skill_synthesize_candidate": (_foundation_skill_synthesize, "foundation_skill_synthesizer",
         "ledger_path,source_examples,skill_id,task_family,description,dataset_id,dataset_version,code_version,dependency_version,validator_version,generator_id", "foundation_learning"),
