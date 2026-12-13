@@ -14,16 +14,16 @@
 |---:|---|---|---|---|
 | 1 | 数学与逻辑 | `problem_engine.py`、`dsl.py`、`synthesis.py`、`verifier.py`、`model_diagnostics.py` | PARTIAL | 补证明义务/不变量、数值误差、概率统计与复杂度任务；每类配独立可计算 oracle。 |
 | 2 | 编程语言共同基础 | `language_core.py`、`grammar_induction.py`、`natural_language.py`、`nested_structure.py` | PARTIAL | 增加 lexer/AST/type/evaluation/exception/module 任务，不能把中文语义建模等同于通用编译器知识。 |
-| 3 | Python | Python 工程代码、`foundation_skill_learner.py`、`foundation_skill_runtime.py` | SCAFFOLD | 增加 Python 语言/标准库/并发/typing/资源生命周期的独立执行任务；目前 learner 只归纳 JSON payload validator。 |
+| 3 | Python | `foundation_oracles.py` 的 AST/compile 真实语法编译 oracle、`foundation_skill_learner.py`、`foundation_skill_runtime.py` | SCAFFOLD | 已能真实编译但不执行 Python 源码；仍需受隔离的执行沙箱、标准库/并发/typing/资源生命周期 oracle；learner 只归纳 JSON payload validator。 |
 | 4 | JavaScript/TypeScript | 暂无领域专属 Runtime/oracle | MISSING | 建立 Node/TS 版本固定的编译与执行 oracle；覆盖事件循环、类型擦除、模块和运行时校验。 |
 | 5 | C/C++ | 暂无领域专属 Runtime/oracle | MISSING | 建立编译器矩阵与 sanitizer 任务；隔离执行，覆盖生命周期、UB、别名、ABI 和并发。 |
 | 6 | Java/JVM | 暂无领域专属 Runtime/oracle | MISSING | 建立 JDK/JVM 固定版本的编译/执行/诊断任务，覆盖内存模型、GC、JIT、类加载。 |
 | 7 | Go/Rust | 暂无领域专属 Runtime/oracle | MISSING | 建立 Go race/vet 与 Rust cargo/clippy/test 工具链 oracle，覆盖取消、所有权、生命周期、Send/Sync。 |
 | 8 | 数据结构与算法 | `synthesis.py`、`verifier.py`、`problem_engine.py`、`structure_competition.py` | PARTIAL | 扩展图/树/堆/并查集/DP/复杂度证明；以穷举小规模 oracle 和性质测试判定。 |
-| 9 | 数据库与 SQL | 目前无完整 SQL 学习/执行器闭环 | MISSING | 建 SQLite 事务隔离的临时数据库 oracle，再扩展 PostgreSQL；验证查询结果、NULL、JOIN、事务、索引和迁移。 |
+| 9 | 数据库与 SQL | `foundation_oracles.py` 的 SQLite 内存数据库、只读 SELECT、authorizer 白名单、VM 步数/结果行预算 | SCAFFOLD | 已有真实 SELECT 结果 oracle；尚无事务隔离/锁/死锁/索引计划/迁移回滚训练，再扩展 PostgreSQL。 |
 | 10 | 操作系统 | 暂无 OS 专属任务执行器 | MISSING | 建 Linux 容器化实验任务，覆盖进程、线程、文件描述符、权限、内存和信号。 |
 | 11 | 网络与协议 | 暂无协议级任务 oracle | MISSING | 建离线协议样本/本地 loopback 服务 oracle，覆盖 TCP/DNS/TLS/HTTP/超时/重试语义。 |
-| 12 | 文件与数据格式 | `foundation_corpus.py`、`foundation_task_generation.py`、`language_provider.py` 使用 JSON 契约 | PARTIAL | 扩展 Unicode、CSV/XML/YAML/ZIP/PDF/OOXML；每种格式用真实 parser/writer 做 round-trip 和恶意边界测试。 |
+| 12 | 文件与数据格式 | `foundation_oracles.py` 的严格 JSON parser（拒绝重复键和 NaN/Infinity）、corpus/task JSON 契约 | PARTIAL | 扩展 Unicode、CSV/XML/YAML/ZIP/PDF/OOXML；每种格式用真实 parser/writer 做 round-trip 和恶意边界测试。 |
 | 13 | 安全与隐私 | `foundation_skill_runtime.py` 白名单执行、`runtime.py` 权限/策略边界、`foundation_skill_ledger.py` 审计 | PARTIAL | 建威胁模型任务、注入/越权/路径穿越/供应链测试；验证拒绝路径和证据留存。 |
 | 14 | Git/构建/依赖 | GitHub 仓库/PR/CI 工作流及版本化提交流程 | PARTIAL | 建 Git 对象/冲突/rebase/bisect/依赖锁定/SBOM 任务；用临时仓库和真实 Git CLI 判分。 |
 | 15 | 测试与质量 | `tests/`、`.github/workflows/adgi-tests.yml`、`system_validation.py` | PARTIAL | 增加 Hypothesis 属性测试、mutation/fuzz、测试污染和 flaky 检测；记录分母、种子和缩减样本。 |
@@ -46,6 +46,7 @@
 5. **执行边界**：Runtime 只执行已晋级、哈希验证的声明式算子；没有从技能 artifact 加载任意代码的通道。
 6. **首个学习器**：只读 TRAIN 的 JSON payload validator 归纳器；VALIDATION 仅作筛选；SEALED_TEST 不接受、不读取；无自动晋级。
 7. **语言层**：Provider 可插拔接口已接入 Runtime；模型只返回 intent draft，未配置真实 Provider 时明确 unavailable，不伪造 API 成功。
+8. **真实工具 oracle 起步**：JSON 使用严格标准库解析；Python 使用 AST + compile 做语法编译（明确不执行源代码）；SQLite 使用内存数据库执行只读 SELECT，并用 authorizer、VM 步数和结果行数限制副作用与资源。
 
 ## 3. 不允许混淆的能力状态
 
@@ -66,8 +67,8 @@
 
 ### Wave A — 建立真实工具闭环（先做）
 - JSON：标准库解析 + schema oracle + 正反例 + 嵌套/边界/恶意输入。
-- Python：固定 Python 版本、临时工作目录、受限子进程；禁止把任意训练样本直接当可信代码执行。
-- SQLite：每个任务独立内存数据库/事务；验证结果集、NULL、事务、锁、迁移和回滚。
+- Python：当前只做 AST/compile 语法 oracle；下一步固定 Python 版本、临时工作目录、受限子进程/容器沙箱；禁止把任意训练样本直接当可信代码执行。
+- SQLite：已有每任务独立内存数据库和只读查询；下一步增加事务/锁/迁移/回滚 oracle。
 - 将 oracle 输出保存为不可变 validation report；训练器与判卷器身份分离。
 - 只有这三个轨道形成完整的 TRAIN→candidate→VALIDATION→independent oracle→expert review→promotion/rollback 后，才扩展其他领域。
 
