@@ -67,6 +67,16 @@ class FoundationOracleTests(unittest.TestCase):
         with self.assertRaisesRegex(FoundationOracleError, "max_rows"):
             run_sqlite_query_oracle(case, max_rows=1)
 
+
+    def test_oracle_is_registered_and_callable_through_capability_registry(self):
+        from adgi.capability_registry import CAPABILITIES
+        handler = CAPABILITIES["foundation_oracle_run"][0]
+        result = handler({"kind": "python_compile",
+                          "case": {"source": "value = 1 + 1", "expected_status": "compiled"}})
+        self.assertEqual(result["status"], "compiled")
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["execution"], "NOT_EXECUTED")
+
     def test_dispatcher_rejects_unknown_oracle_kind(self):
         with self.assertRaisesRegex(FoundationOracleError, "unsupported"):
             run_foundation_oracle("python_exec", {"source": "print(1)"})
