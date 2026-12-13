@@ -37,6 +37,11 @@ def _canonical_digest(value: Mapping[str, Any]) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _is_sha256_digest(value: Any) -> bool:
+    return (isinstance(value, str) and len(value) == 64
+            and all(char in "0123456789abcdef" for char in value))
+
+
 def _nonempty(value: Any, field: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ExpertOrchestrationError(f"{field} must be a non-empty string")
@@ -187,6 +192,9 @@ def reconcile_expert_results(
         raise ExpertOrchestrationError("orchestration plan exceeds the bounded size limit")
     if orchestration_plan.get("orchestrator_version") != ORCHESTRATOR_VERSION:
         raise ExpertOrchestrationError("unsupported orchestrator version")
+    if (not _is_sha256_digest(orchestration_plan.get("task_candidate_digest"))
+            or not _is_sha256_digest(orchestration_plan.get("routing_proposal_digest"))):
+        raise ExpertOrchestrationError("orchestration plan provenance digests must be SHA-256 hex strings")
     plan_items = orchestration_plan.get("work_items")
     if not isinstance(plan_items, list) or not 1 <= len(plan_items) <= MAX_WORK_ITEMS:
         raise ExpertOrchestrationError("orchestration plan has an invalid work-item count")
@@ -265,6 +273,19 @@ def reconcile_expert_results(
             continue
         if len(raw_claims) > MAX_CLAIMS_PER_RESULT:
             invalid_results.append({"index": str(index), "reason": "claims exceed per-result limit"})
+            continue
+        result_claim_ids: set[str] = set()
+        for claim in raw_claims:
+            claim_id = claim.get("claim_id") if isinstance(claim, Mapping) else None
+            if isinstance(claim_id, str):
+                if claim_id in result_claim_ids:
+                    invalid_results.append({"index": str(index), "reason": f"duplicate claim_id {claim_id} in one result"})
+                    break
+                result_claim_ids.add(claim_id)
+        else:
+            pass
+        if any("duplicate claim_id" in item["reason"] and item["index"] == str(index)
+               for item in invalid_results):
             continue
         valid_results.append(item_id)
         for claim_index, claim in enumerate(raw_claims):
