@@ -31,7 +31,7 @@ class CapabilityRegistryTests(unittest.TestCase):
             "verification": {"status": "passed", "method": "unit_test", "evidence": "test-close"},
             "provenance": {"source_id": "ORIGINAL-1", "source_url": "https://example.invalid",
                            "source_version": "1", "content_hash": "a" * 64},
-            "license": {"status": "approved_reuse", "spdx": "CC0-1.0",
+            "license": {"status": "approved_reuse", "reuse_allowed": True, "spdx": "CC0-1.0",
                         "evidence_url": "https://example.invalid/license"},
             "review": {"status": "approved", "reviewer_class": "domain_expert"},
             "split": "train", "split_family": "runtime-family-1",
@@ -67,6 +67,28 @@ class CapabilityRegistryTests(unittest.TestCase):
         validation = CAPABILITIES["foundation_corpus_validate"][0]({"records": output["candidates"]})
         self.assertEqual(validation["training_eligible_count"], 0)
         self.assertEqual(validation["quarantined_count"], output["candidate_count"])
+
+    def test_engineering_scenario_corpus_is_adapted_through_runtime(self):
+        dataset = json.loads((ROOT / "knowledge/foundation/scenario_corpus/batch01_engineering_scenarios.json").read_text(encoding="utf-8"))
+        workflow = {"schema_version": 1, "name": "foundation-scenario-adapter-smoke", "tasks": [
+            {"id": "adapt", "type": "foundation_scenarios_generate", "input": {
+                "dataset": dataset,
+                "source_url": "https://github.com/hkm665/ADGI-1.0/blob/8f710734c82a525d8a378221f747b26517a1f046/knowledge/foundation/scenario_corpus/batch01_engineering_scenarios.json",
+                "source_version": dataset["version"],
+            }}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json",
+                                  run_id="foundation-scenario-adapter-smoke")
+        self.assertEqual(report["summary"]["failed"], 0, msg=json.dumps(report["tasks"], ensure_ascii=False))
+        output = report["tasks"][0]["output"]
+        self.assertEqual(output["candidate_count"], dataset["record_count"])
+        self.assertEqual(sum(output["split_counts"].values()), dataset["record_count"])
+        self.assertTrue(all(row["review"]["status"] == "pending" for row in output["candidates"]))
+        self.assertTrue(all(row["verification"]["status"] == "not_run" for row in output["candidates"]))
+        validation = CAPABILITIES["foundation_corpus_validate"][0]({"records": output["candidates"]})
+        self.assertEqual(validation["training_eligible_count"], 0)
+        self.assertEqual(validation["quarantined_count"], dataset["record_count"])
 
     def test_semantic_grounding_suite_runs_through_one_runtime(self):
         workflow = json.loads((ROOT / 'examples/workflows/alpha53_semantic_grounding_suite.json').read_text(encoding='utf-8'))
