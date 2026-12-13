@@ -1,8 +1,11 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 from adgi.language_provider import ProviderResponse
 from adgi.nlp_system import (
-    ConversationConflict, InMemoryConversationStore, NLPConfig, NLPSystem,
+    ConversationConflict, InMemoryConversationStore, SQLiteConversationStore,
+    NLPConfig, NLPSystem,
 )
 
 
@@ -65,6 +68,42 @@ class NLPSystemTests(unittest.TestCase):
         self.nlp.process("c-3", "第一轮")
         with self.assertRaises(ConversationConflict):
             self.nlp.process("c-3", "过期客户端的第二轮", expected_version=0)
+
+    def test_request_id_is_idempotent_and_rejects_changed_payload(self):
+        first = self.nlp.process("c-idem", "查询员工 E-100", request_id="request-1")
+        repeated = self.nlp.process(
+            "c-idem", "查询员工 E-100", request_id="request-1", expected_version=0)
+        self.assertEqual(first, repeated)
+        self.assertEqual(len(self.provider.requests), 1)
+        self.assertEqual(self.nlp.get_conversation("c-idem").version, 1)
+        with self.assertRaises(ValueError):
+            self.nlp.process("c-idem", "删除员工 E-100", request_id="request-1")
+
+    def test_sqlite_store_survives_reconstruction_and_deduplicates_requests(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = str(Path(temp) / "conversations.sqlite3")
+            first_provider = ContextAwareMock()
+            first_nlp = NLPSystem(
+                provider=first_provider, store=SQLiteConversationStore(path))
+            first = first_nlp.process(
+                "durable-c1", "员工 E-100 属于销售部", request_id="durable-request-1")
+            # Simulate a process restart: new adapter and new NLPSystem instance.
+            second_provider = ContextAwareMock()
+            second_nlp = NLPSystem(
+                provider=second_provider, store=SQLiteConversationStore(path))
+            repeated = second_nlp.process(
+                "durable-c1", "员工 E-100 属于销售部", request_id="durable-request-1")
+            self.assertEqual(first, repeated)
+            self.assertEqual(len(second_provider.requests), 0)
+            next_result = second_nlp.process(
+                "durable-c1", "他现在属于哪个部门？", request_id="durable-request-2")
+            self.assertEqual(next_result["conversation_version"], 2)
+            self.assertEqual(
+                second_provider.requests[0].context["recent_turns"][0]["content"],
+                "员工 E-100 属于销售部")
+            reloaded = SQLiteConversationStore(path).load("durable-c1")
+            self.assertEqual(reloaded.version, 2)
+            self.assertEqual(len(reloaded.turns), 2)
 
     def test_missing_provider_is_explicit_and_does_not_invent(self):
         result = NLPSystem(provider=None, store=InMemoryConversationStore()).process(
