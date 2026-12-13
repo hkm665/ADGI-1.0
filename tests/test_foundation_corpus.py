@@ -84,6 +84,12 @@ class FoundationCorpusTests(unittest.TestCase):
         self.assertEqual(manifest["training_status"], "NOT_TRAINED")
         self.assertIsNone(manifest["model_checkpoint"])
 
+    def test_manifest_marks_missing_validation_and_sealed_test_as_incomplete(self):
+        manifest = build_manifest(validate_records([sample()]))
+        self.assertEqual(manifest["split_protocol_status"], "incomplete")
+        self.assertEqual(manifest["training_status"], "NOT_TRAINED")
+        self.assertEqual(manifest["training_eligibility_status"], "eligible_records_present")
+
     def test_invalid_input_and_threshold_rejected(self):
         with self.assertRaises(CorpusError):
             validate_records({})
