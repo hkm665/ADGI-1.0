@@ -352,6 +352,37 @@ class FiniteDomainRuntimeIntegrationTests(unittest.TestCase):
 
 
 class RuntimeSearchReportTests(unittest.TestCase):
+
+    def test_adaptive_representation_runtime_uses_three_way_sealed_protocol(self):
+        import tempfile
+        from pathlib import Path
+        from adgi.runtime import _run_representation
+        data = {
+            "variables": ["x", "z"],
+            "observations": [
+                {"id": f"o{i}", "state": {"x": x, "z": z}, "value": (x + z) ** 2, "source": "synthetic"}
+                for i, (x, z) in enumerate([(0, 1), (1, 2), (2, 1), (3, 2), (4, 1), (5, 2)])
+            ],
+            "train_ids": ["o0", "o1", "o2", "o3"],
+            "validation_ids": ["o4"],
+            "sealed_test_ids": ["o5"],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            result = _run_representation({
+                "dataset": data, "freeze_path": str(Path(temp) / "freeze.json"),
+                "unseal_path": str(Path(temp) / "unseal.json"), "code_commit": "d" * 40,
+                "max_features": 1, "max_candidates": 100,
+            })
+        self.assertEqual(result["sealed_test_evaluation"]["role"], "SEALED_TEST")
+        self.assertFalse(result["sealed_test_evaluation"]["used_for_candidate_selection"])
+
+    def test_adaptive_representation_runtime_rejects_partial_three_way_split(self):
+        from adgi.runtime import _run_representation
+        with self.assertRaises(RuntimeErrorADGI):
+            _run_representation({"dataset": {
+                "variables": ["x"], "observations": [], "train_ids": ["a"]
+            }})
+
     def test_exact_discovery_runtime_uses_three_way_sealed_protocol(self):
         import tempfile
         from pathlib import Path

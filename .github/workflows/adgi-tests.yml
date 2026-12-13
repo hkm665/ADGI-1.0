@@ -162,6 +162,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_model_misspecification.py' -v
       - name: Adaptive representation search completeness
         run: python -m unittest discover -s tests -p 'test_adaptive_representation.py' -v
+      - name: Adaptive representation runtime sealed split
+        run: python -m unittest tests.test_runtime.RuntimeSearchReportTests.test_adaptive_representation_runtime_uses_three_way_sealed_protocol tests.test_runtime.RuntimeSearchReportTests.test_adaptive_representation_runtime_rejects_partial_three_way_split -v
       - name: Cognitive evidence provenance integrity
         run: python -m unittest discover -s tests -p 'test_cognition.py' -v
       - name: Cross-task knowledge retrieval and provenance

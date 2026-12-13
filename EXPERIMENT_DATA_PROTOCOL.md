@@ -18,3 +18,8 @@ A candidate search or candidate manifest that is explicitly incomplete must not 
 The freeze record binds the caller-declared candidate-selection observation IDs and verifies that they are drawn only from TRAIN/VALIDATION and disjoint from SEALED_TEST. The generic freeze API explicitly does not claim it can prove arbitrary caller dataflow; the integrated discovery entrypoint additionally verifies that the discovery provenance matches the declared TRAIN and VALIDATION IDs.
 
 Unsealing creates a digest-keyed exclusive consumption marker beside the freeze record. Reusing the same freeze digest with a different output path is rejected, and concurrent attempts are serialized by the filesystem's exclusive-create primitive. A crash after claiming the marker fails closed; local file custody still does not prevent an adversary from copying the entire freeze artifact to another directory.
+
+
+## Adaptive representation three-way integration
+
+The adaptive representation runtime now accepts explicit TRAIN, VALIDATION, and SEALED_TEST ID partitions. Candidate features and coefficients are generated from TRAIN, selected by VALIDATION, and frozen with the exact candidate manifest, configuration, code commit, and split digest before SEALED_TEST is released once. SEALED_TEST is evaluated against the frozen candidate order only; its results cannot alter candidate generation, filtering, ranking, or selection. Legacy two-way inputs remain explicitly labeled VALIDATION_ONLY_NOT_SEALED_TEST. An incomplete candidate enumeration is frozen for audit but cannot consume SEALED_TEST. The local protocol remains NOT_INDEPENDENTLY_BLINDED and does not provide external custody.
