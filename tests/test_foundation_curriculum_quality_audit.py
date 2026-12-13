@@ -28,7 +28,8 @@ class FoundationCurriculumQualityAuditTests(unittest.TestCase):
 
     def test_clean_diverse_lessons_pass(self):
         lessons = []
-        for i, domain in enumerate(["python", "sql", "network"]):
+        domains = ["python", "sql", "network", "javascript", "typescript", "c", "cpp", "java", "go", "rust", "linux", "http", "security", "git", "algorithms"]
+        for i, domain in enumerate(domains):
             lessons.append({"id": str(i), "domain": domain, "concept": "concept " + str(i),
                             "explanation": "independent explanation " + str(i),
                             "pitfall": "distinct pitfall " + str(i),
