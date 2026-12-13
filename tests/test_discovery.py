@@ -123,4 +123,52 @@ class DiscoveryTests(unittest.TestCase):
     def test_bad_holdout_rejected(self):
         with self.assertRaises(DiscoveryError): discover({'variables':['x'],'holdout_ids':['z'],'observations':[{'id':'a','state':{'x':1},'value':1},{'id':'b','state':{'x':2},'value':2}]})
 
+    def test_robust_unscorable_exclusion_is_accounted_and_makes_search_incomplete(self):
+        from unittest.mock import patch
+        from adgi.discovery import discover_robust
+
+        data = {'variables': ['x'], 'observations': [
+            {'id': 'a', 'state': {'x': 0}, 'value': 1, 'source': 'train'},
+            {'id': 'b', 'state': {'x': 1}, 'value': 3, 'source': 'train'},
+            {'id': 'c', 'state': {'x': 2}, 'value': 5, 'source': 'train'},
+            {'id': 'd', 'state': {'x': 3}, 'value': 7, 'source': 'train'},
+        ]}
+        fitted_model = {
+            'features': ['x', '1'],
+            'coefficients': {'x': '1', '1': '0'},
+            'status': 'tolerance_fit_with_redundancy',
+            'holdout_pass': True,
+            'complexity': 2,
+            'sum_squared_residual': '0',
+        }
+        def feature_value(state):
+            if state['x'] == 0:
+                raise KeyError('x')
+            return state['x']
+
+        with patch('adgi.discovery.discover_noisy', side_effect=[
+            {'status': 'baseline', 'results': [], 'candidate_limit_reached': False,
+             'candidate_manifest_truncated': False},
+            {'results': [fitted_model], 'candidate_limit_reached': False,
+             'candidate_manifest_truncated': False},
+        ]), patch('adgi.discovery.generate_features', return_value={
+            'x': (feature_value, 1)
+        }):
+            result = discover_robust(
+                data, tolerance=0, max_outliers=1, max_subsets=1,
+                max_features=1, max_candidates=10, max_depth=1,
+            )
+
+        self.assertEqual(result['unscorable_hypothesis_count'], 1)
+        self.assertEqual(
+            result['unscorable_hypotheses'][0]['reason_code'],
+            'MISSING_FEATURE_OR_STATE_KEY',
+        )
+        self.assertEqual(
+            result['unscorable_hypotheses'][0]['removed_observation_ids'],
+            ['a'],
+        )
+        self.assertFalse(result['search_complete'])
+        self.assertIn('in_incomplete_search', result['status'])
+
 if __name__=='__main__': unittest.main()
