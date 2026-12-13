@@ -30,7 +30,7 @@ from .foundation_oracles import run_foundation_oracle
 from .language_provider import (LanguageRequest, OpenAICompatibleLanguageProvider,
                                 get_configured_language_provider, invoke_language_provider)
 from .language_understanding import understand_text
-from .nlp_system import NLPSystem, InMemoryConversationStore
+from .nlp_system import NLPSystem, InMemoryConversationStore, SQLiteConversationStore
 from .nlp_memory_bridge import (record_nlp_candidate_from_path,
                                retrieve_nlp_memory_candidates_from_path)
 
@@ -301,7 +301,12 @@ def _language_understand(p: dict[str, Any]) -> dict[str, Any]:
     return result
 
 def _nlp_system_process(p: dict[str, Any]) -> dict[str, Any]:
-    system = NLPSystem.from_environment(store=_NLP_RUNTIME_STORE)
+    conversation_db_path = p.get("conversation_db_path") or os.environ.get("ADGI_CONVERSATION_DB_PATH")
+    conversation_store = (
+        SQLiteConversationStore(conversation_db_path)
+        if conversation_db_path else _NLP_RUNTIME_STORE
+    )
+    system = NLPSystem.from_environment(store=conversation_store)
     raw_text = _required(p, "text")
     result = system.process(
         _required(p, "conversation_id"),
@@ -309,7 +314,8 @@ def _nlp_system_process(p: dict[str, Any]) -> dict[str, Any]:
         request_id=p.get("request_id"),
         expected_version=p.get("expected_version"),
     )
-    result["runtime_store_scope"] = "process_lifetime_in_memory"
+    result["runtime_store_scope"] = (
+        "durable_sqlite" if conversation_db_path else "process_lifetime_in_memory")
     # Persistence is opt-in and explicit: only a drafted semantic candidate with
     # actual provider audit metadata may enter the existing cognitive ledger.
     cognitive_path = p.get("cognitive_state_path")
@@ -585,7 +591,7 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
     "language_understand": (_language_understand, "language_understanding",
         "request_id,text[,context,temperature,max_tokens,prompt_version]", "language"),
     "nlp_system_process": (_nlp_system_process, "integrated_nlp_system",
-        "conversation_id,text[,request_id,expected_version,cognitive_state_path,scope]", "language"),
+        "conversation_id,text[,request_id,expected_version,conversation_db_path,cognitive_state_path,scope]", "language"),
     "nlp_candidate_record": (_nlp_candidate_record, "nlp_memory_bridge",
         "cognitive_state_path,conversation_id,turn_id,interpretation_id,raw_text,semantic_frame,provider,model,prompt_version[,scope]", "memory"),
     "nlp_memory_retrieve": (_nlp_memory_retrieve, "nlp_memory_bridge",
