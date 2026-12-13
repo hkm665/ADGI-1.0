@@ -558,3 +558,41 @@ class IntegratedWorkflowContractTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class NaturalLanguageRuntimeIntegrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from adgi.induced_language_grounding import train_induced_language_model
+        dataset = json.loads((ROOT / "examples/language_grounding_zh/annotated_seed.json").read_text(encoding="utf-8"))
+        cls.model = train_induced_language_model(dataset)
+
+    def test_runtime_accepts_raw_chinese_text_and_records_semantic_graph(self):
+        workflow = {"schema_version": 1, "name": "raw-language-ingress", "tasks": [
+            {"id": "interpret", "type": "raw_chinese_natural_language_ingress",
+             "claim": "raw Chinese input was processed into a bounded semantic hypothesis",
+             "input": {"text": "小吴买了报纸。", "language_model": self.model}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json", run_id="nl-runtime")
+        task = report["tasks"][0]
+        self.assertEqual(task["status"], "succeeded")
+        self.assertEqual(task["output"]["interpretation_status"], "interpreted")
+        self.assertEqual(task["output"]["interpretation"]["semantic_graphs"][0]["kind"], "event_proposition")
+        self.assertFalse(task["output"]["state_mutated"])
+        self.assertEqual(report["cognitive_state"]["claim_status_counts"]["conditional"], 1)
+
+    def test_runtime_records_unknown_abstention_without_claiming_understanding(self):
+        workflow = {"schema_version": 1, "name": "raw-language-abstention", "tasks": [
+            {"id": "interpret", "type": "raw_chinese_natural_language_ingress",
+             "claim": "raw Chinese input was processed and unsupported input was safely rejected",
+             "input": {"text": "完全未训练过的结构表达。", "language_model": self.model}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json", run_id="nl-runtime-unknown")
+        task = report["tasks"][0]
+        self.assertEqual(task["status"], "succeeded")
+        self.assertEqual(task["output"]["interpretation_status"], "unknown")
+        self.assertEqual(task["output"]["interpretation"]["semantic_graphs"], [])
+        self.assertEqual(task["output"]["epistemic_status"], "semantic_hypothesis_not_fact")

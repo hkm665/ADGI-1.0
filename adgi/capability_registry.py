@@ -37,6 +37,7 @@ from .structure_revision import revise_model_structure
 from .transfer_diagnosis import diagnose_transfer
 from .personal_income_tax import run_chinese_tax_case
 from .language_core import train_language_core, interpret_language, evaluate_language_core
+from .natural_language import interpret_raw_chinese
 from .unsupervised_chinese import train_raw_chinese, segment_raw_chinese
 from .induced_action_models import predict_action
 from .nested_structure import train_nested_structure_model, parse_nested_structure
@@ -181,6 +182,16 @@ def _language_core_interpret(p: dict[str, Any]) -> dict[str, Any]:
                               left_truth=p.get("left_truth"), right_truth=p.get("right_truth"))
 
 
+def _raw_chinese_natural_language_ingress(p: dict[str, Any]) -> dict[str, Any]:
+    report = interpret_raw_chinese(_required(p, "text"), _required(p, "language_model"),
+                                   lexicon_model=p.get("lexicon_model"))
+    # A safe abstention is a successful execution of the ingress, not a
+    # successful semantic claim. Keep those statuses separate for the ledger.
+    return {"status": "succeeded", "interpretation_status": report["status"],
+            "interpretation": report, "state_mutated": False,
+            "epistemic_status": "semantic_hypothesis_not_fact"}
+
+
 # name -> (handler, owning source module, concise input contract, capability family)
 def _zh_world_state(p: dict[str, Any]) -> dict[str, Any]:
     return predict_action(_required(p, "text"), p.get("state", {"facts": []}),
@@ -246,6 +257,7 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
     "unsupervised_chinese_lexicon_learning": (_raw_chinese_train, "unsupervised_chinese", "corpus{sentences}[,min_frequency,max_word_length]", "language_learning"),
     "unsupervised_chinese_learning_and_segmentation": (_raw_chinese_learn_and_segment, "unsupervised_chinese", "corpus{sentences},text[,min_frequency,max_word_length]", "language_learning"),
     "unsupervised_chinese_text_segmentation": (_raw_chinese_segment, "unsupervised_chinese", "model,text", "language_learning"),
+    "raw_chinese_natural_language_ingress": (_raw_chinese_natural_language_ingress, "natural_language", "text,language_model[,lexicon_model]", "language"),
     "compositional_language_core_training": (_language_core_train, "language_core", "corpus{lexical,relational,negation,connective}", "language"),
     "compositional_language_core_interpretation": (_language_core_interpret, "language_core", "model,utterance[,mode,left_truth,right_truth]", "language"),
     "nested_language_structure_training": (_nested_structure_train, "nested_structure", "dataset{training,holdout}[,epochs,max_span_length]", "language_learning"),
