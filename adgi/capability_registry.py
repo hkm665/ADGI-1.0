@@ -38,6 +38,7 @@ from .task_model import prepare_task_model_candidate
 from .capability_binding import prepare_capability_binding_candidate
 from .capability_schemas import CAPABILITY_INPUT_SCHEMAS
 from .expert_routing import propose_expert_routes
+from .expert_orchestration import prepare_expert_orchestration, reconcile_expert_results
 
 _NLP_RUNTIME_STORE = InMemoryConversationStore()
 from .induction import induce_constant_delta_operator
@@ -423,6 +424,23 @@ def _nlp_expert_route_proposal(p: dict[str, Any]) -> dict[str, Any]:
     return propose_expert_routes(_required(p, "task_candidate"))
 
 
+def _nlp_expert_orchestration_plan(p: dict[str, Any]) -> dict[str, Any]:
+    """Validate a bounded expert DAG and return a proposal-only execution schedule."""
+    return prepare_expert_orchestration(
+        _required(p, "task_candidate"),
+        _required(p, "routing_proposal"),
+        _required(p, "work_items"),
+    )
+
+
+def _nlp_expert_result_reconciliation(p: dict[str, Any]) -> dict[str, Any]:
+    """Validate expert result provenance and expose conflicts without auto-resolution."""
+    return reconcile_expert_results(
+        _required(p, "orchestration_plan"),
+        _required(p, "results"),
+    )
+
+
 def _nlp_task_expert_route_proposal(p: dict[str, Any]) -> dict[str, Any]:
     """Build the task candidate from stored conversation, then propose experts.
 
@@ -693,6 +711,10 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         "task_candidate", "expert_orchestration"),
     "nlp_task_expert_route_proposal": (_nlp_task_expert_route_proposal, "task_expert_routing",
         "conversation_id,turn_id,interpretation_id[,conversation_db_path]", "expert_orchestration"),
+    "nlp_expert_orchestration_plan": (_nlp_expert_orchestration_plan, "expert_orchestration",
+        "task_candidate,routing_proposal,work_items", "expert_orchestration"),
+    "nlp_expert_result_reconciliation": (_nlp_expert_result_reconciliation, "expert_orchestration",
+        "orchestration_plan,results", "expert_orchestration"),
     "foundation_skill_synthesize_candidate": (_foundation_skill_synthesize, "foundation_skill_synthesizer",
         "ledger_path,source_examples,skill_id,task_family,description,dataset_id,dataset_version,code_version,dependency_version,validator_version,generator_id", "foundation_learning"),
     "foundation_skill_screen_validation": (_foundation_skill_screen_validation, "foundation_skill_synthesizer",
