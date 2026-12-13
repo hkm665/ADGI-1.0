@@ -82,3 +82,45 @@ class FoundationSkillRuntimeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_malformed_schema_declarations_fail_closed_without_type_errors(self):
+        malformed = [
+            ("enum", "not-a-list"),
+            ("minimum", "zero"),
+            ("maximum", []),
+            ("additionalProperties", {}),
+            ("type", ["object"]),
+            ("required", "employee_id"),
+            ("properties", []),
+        ]
+        for key, bad_value in malformed:
+            with self.subTest(key=key):
+                candidate = skill()
+                candidate["input_schema"][key] = bad_value
+                with self.assertRaises(SkillExecutionError):
+                    execute_skill(candidate, {"employee_id": "E-100", "status": "active", "age": 32})
+
+    def test_nested_malformed_schema_is_rejected_before_execution(self):
+        candidate = skill()
+        candidate["input_schema"]["properties"]["age"]["minimum"] = "16"
+        with self.assertRaises(SkillExecutionError):
+            execute_skill(candidate, {"employee_id": "E-100", "status": "active", "age": 32})
+
+    def test_output_schema_is_enforced(self):
+        candidate = skill()
+        candidate["output_schema"] = {
+            "type": "object",
+            "required": ["valid", "audit_marker"],
+            "properties": {"valid": {"type": "boolean"}},
+            "additionalProperties": False,
+        }
+        result = execute_skill(candidate, {"employee_id": "E-100", "status": "active", "age": 32})
+        self.assertEqual(result["status"], "rejected")
+        self.assertTrue(any("output contract" in error for error in result["errors"]))
+
+    def test_output_schema_malformed_definition_is_rejected(self):
+        candidate = skill()
+        candidate["output_schema"] = {"type": "object", "minimum": "bad"}
+        with self.assertRaises(SkillExecutionError):
+            execute_skill(candidate, {"employee_id": "E-100", "status": "active", "age": 32})
