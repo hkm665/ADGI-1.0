@@ -10,7 +10,7 @@ Start here:
 - [24-track technical training syllabus](../../../docs/ADGI_TECHNICAL_FOUNDATION_TRAINING_SYLLABUS.md)
 - [Execution brief for implementation](../../../docs/FOUNDATION_TECHNICAL_LEARNING_EXECUTION.md)
 - [Mandatory coverage and quality addendum](../../../docs/FOUNDATION_TECHNICAL_LEARNING_EXECUTION_ADDENDUM.md)
-- [Corpus validator](../../../scripts/validate_technical_foundation_curriculum.py)
+- [Corpus validator](../../../scripts/validate_technical_foundation_curriculum.py)\n- [Curriculum quality/repetition audit](../../../scripts/audit_foundation_curriculum_quality.py)
 - [Auditable corpus preparation pipeline](../../adgi/foundation_corpus.py)\n- [Lesson-to-task candidate generator](../../adgi/foundation_task_generation.py)\n- [Pipeline implementation notes](../../../docs/FOUNDATION_CORPUS_PIPELINE_V0_1.md)
 
 ## Current implementation boundary
