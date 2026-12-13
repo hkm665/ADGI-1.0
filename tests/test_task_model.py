@@ -104,14 +104,15 @@ class TaskModelCandidateTests(unittest.TestCase):
                 store, conversation_id="conv-1", turn_id=assistant.turn_id,
                 interpretation_id=result["interpretation_id"])
 
-    def test_needs_clarification_interpretation_is_rejected(self):
+    def test_needs_clarification_interpretation_is_retained_as_blocked_candidate(self):
         frame = {"operation_hint": "unknown", "arguments": {},
                  "ambiguities": ["不确定"], "clarification_questions": ["请说明"]}
         store, result = self._make(frame)
-        with self.assertRaises(TaskModelCandidateError):
-            prepare_task_model_candidate(
-                store, conversation_id="conv-1", turn_id=result["turn_id"],
-                interpretation_id=result["interpretation_id"])
+        candidate = prepare_task_model_candidate(
+            store, conversation_id="conv-1", turn_id=result["turn_id"],
+            interpretation_id=result["interpretation_id"])
+        self.assertEqual(candidate["review_status"], "needs_clarification")
+        self.assertFalse(candidate["executable"])
 
     def test_malformed_model_arguments_fail_closed(self):
         store, result = self._make({"operation_hint": "query",
