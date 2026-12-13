@@ -11,11 +11,11 @@ Start here:
 - [Execution brief for implementation](../../../docs/FOUNDATION_TECHNICAL_LEARNING_EXECUTION.md)
 - [Mandatory coverage and quality addendum](../../../docs/FOUNDATION_TECHNICAL_LEARNING_EXECUTION_ADDENDUM.md)
 - [Corpus validator](../../../scripts/validate_technical_foundation_curriculum.py)
-- [Auditable corpus preparation pipeline](../../adgi/foundation_corpus.py)
+- [Auditable corpus preparation pipeline](../../adgi/foundation_corpus.py)\n- [Lesson-to-task candidate generator](../../adgi/foundation_task_generation.py)\n- [Pipeline implementation notes](../../../docs/FOUNDATION_CORPUS_PIPELINE_V0_1.md)
 
 ## Current implementation boundary
 
-The corpus pipeline now performs schema checks, explicit license-evidence gating, expert-review and independent-verification gating, exact/near-duplicate quarantine, split-family leakage checks, content hashing, and reproducible manifests. It is available as:
+The foundation task generator converts authored lesson exercises into explicit candidate records without promoting review or verification status. The Runtime exposes `foundation_tasks_generate`. The corpus pipeline now performs schema checks, explicit license-evidence gating, expert-review and independent-verification gating, exact/near-duplicate quarantine, split-family leakage checks, content hashing, and reproducible manifests. It is available as:
 - CLI: `python -m adgi.foundation_corpus input.jsonl --output-dir build/foundation-corpus`
 - Runtime capability: `foundation_corpus_validate`
 - Runtime capability: `foundation_corpus_manifest`
