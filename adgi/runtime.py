@@ -1,0 +1,291 @@
+"""Unified, auditable workflow runtime for bounded ADGI capabilities.
+
+The runtime orchestrates existing task engines; it does not claim that their
+bounded algorithms constitute general intelligence. Inputs are declarative
+JSON only. No user Python, eval, or dynamic imports are executed.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from .adaptive_representation import discover_adaptive_representation
+from .autonomous_discovery import run_discovery_mission
+from .cognition import CognitiveStateStore
+from .context_transfer import assess_context_transfer
+from .discovery import discover as discover_exact_law
+from .dsl import compile_spec
+from .executor import execute_plan
+from .model_diagnostics import analyze_competitors
+from .problem_engine import solve_problem
+from .text_formulation import formulate_from_text
+from .synthesis import generate_candidates
+from .verifier import verify_plan
+from .capability_registry import handlers as _registered_handlers
+
+
+class RuntimeErrorADGI(ValueError):
+    pass
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _json_copy(value: Any) -> Any:
+    return json.loads(json.dumps(value, ensure_ascii=False))
+
+
+def _run_planning(payload: dict[str, Any]) -> dict[str, Any]:
+    spec = payload.get("problem")
+    if not isinstance(spec, dict):
+        raise RuntimeErrorADGI("finite_state_planning requires an inline problem object")
+    limit = payload.get("candidate_limit", 3)
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise RuntimeErrorADGI("candidate_limit must be an integer in 1..100")
+    problem = compile_spec(_json_copy(spec))
+    plans = generate_candidates(problem, limit=limit)
+    results = []
+    for plan in plans:
+        verification = verify_plan(problem, plan)
+        final_state = execute_plan(problem, plan) if verification.valid else None
+        results.append({
+            "operators": list(plan.operator_names),
+            "steps": plan.steps,
+            "total_cost": plan.total_cost,
+            "expanded_nodes": plan.expanded_nodes,
+            "verification": {"valid": verification.valid, "status": verification.status,
+                           "reason": verification.reason, "checks": verification.checks},
+            "final_state": dict(zip(problem.metadata["state_variables"], final_state.values)) if final_state else None,
+        })
+    valid = [item for item in results if item["verification"]["valid"]]
+    return {"status": "verified_candidates_found" if valid else "no_verified_candidate",
+            "problem_id": problem.problem_id, "candidate_count": len(results),
+            "verified_count": len(valid), "candidates": results,
+            "claim_scope": "A plan was verified against the declared DSL semantics; this does not authenticate whether the DSL models a real-world process."}
+
+
+def _run_representation(payload: dict[str, Any]) -> dict[str, Any]:
+    dataset = payload.get("dataset")
+    if not isinstance(dataset, dict):
+        raise RuntimeErrorADGI("adaptive_representation requires dataset object")
+    result = discover_adaptive_representation(
+        dataset,
+        max_features=payload.get("max_features", 2),
+        max_candidates=payload.get("max_candidates", 300),
+        allow_ratio=payload.get("allow_ratio", True),
+    )
+    return result
+
+
+def _run_competition(payload: dict[str, Any]) -> dict[str, Any]:
+    return analyze_competitors(payload.get("candidates"), payload.get("probe_states", []))
+
+
+def _run_transfer(payload: dict[str, Any]) -> dict[str, Any]:
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        raise RuntimeErrorADGI("context_transfer requires data object")
+    return assess_context_transfer(data)
+
+
+def _run_text_problem(payload: dict[str, Any]) -> dict[str, Any]:
+    """Formulate a bounded problem from explicit mathematical text, then solve it."""
+    formulated = formulate_from_text(payload)
+    result = solve_problem(formulated)
+    result["formulation"] = formulated.get("formulation")
+    result["normalized_problem"] = {k: formulated[k] for k in ("problem_id", "variables", "constraints")}
+    return result
+
+
+def _run_exact_symbolic_discovery(payload: dict[str, Any]) -> dict[str, Any]:
+    """Discover a bounded exact law, replay it on training data, then test holdout.
+
+    The discovery module owns candidate generation and its independent replay /
+    holdout checks. The runtime records the result as conditional evidence.
+    """
+    dataset = payload.get("dataset")
+    if not isinstance(dataset, dict):
+        raise RuntimeErrorADGI("exact_symbolic_discovery requires dataset object")
+    holdout_ids = dataset.get("holdout_ids")
+    if not isinstance(holdout_ids, list) or not holdout_ids:
+        raise RuntimeErrorADGI("exact_symbolic_discovery requires a non-empty predeclared holdout_ids list")
+    result = discover_exact_law(
+        dataset,
+        max_features=payload.get("max_features", 3),
+        max_candidates=payload.get("max_candidates", 3000),
+        max_depth=payload.get("max_depth", 2),
+    )
+    candidates = result.get("results", [])
+    holdout_checks = [
+        {"features": item.get("features"), "holdout": item.get("holdout", []),
+         "holdout_pass": item.get("holdout_pass", False)}
+        for item in candidates
+    ]
+    return {
+        **result,
+        "pipeline": [
+            {"stage": "problem_and_data_validation", "status": "passed",
+             "training_ids": result.get("provenance", {}).get("training_ids", []),
+             "holdout_ids": result.get("provenance", {}).get("holdout_ids", [])},
+            {"stage": "candidate_generation_and_exact_fit", "status": "completed",
+             "candidate_count": result.get("candidate_count", 0)},
+            {"stage": "independent_training_replay",
+             "status": "passed" if candidates else "no_candidate_to_replay",
+             "note": "only candidates that replay exactly on all training observations are retained"},
+            {"stage": "untouched_holdout_evaluation",
+             "status": "passed" if any(x.get("holdout_pass") for x in candidates) else "no_candidate_passed",
+             "candidate_checks": holdout_checks},
+        ],
+        "claim_scope": "A bounded exact symbolic candidate fits the declared training observations and, when reported as a survivor, passes the supplied finite holdout. This does not establish a universal law, causal relation, or real-world data authenticity.",
+    }
+
+
+def _run_discovery_mission(payload: dict[str, Any]) -> dict[str, Any]:
+    mission = payload.get("mission")
+    if not isinstance(mission, dict):
+        raise RuntimeErrorADGI("autonomous_discovery_mission requires a mission object")
+    state_path = payload.get("state_path", "artifacts/runtime_mission_cognition.json")
+    if not isinstance(state_path, str) or not state_path.strip():
+        raise RuntimeErrorADGI("autonomous_discovery_mission state_path must be a non-empty string")
+    return run_discovery_mission(mission, state_path=state_path)
+
+
+_HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "finite_state_planning": _run_planning,
+    "adaptive_representation": _run_representation,
+    "model_competition": _run_competition,
+    "context_transfer": _run_transfer,
+    "autonomous_discovery_mission": _run_discovery_mission,
+    "exact_symbolic_discovery": _run_exact_symbolic_discovery,
+    "finite_domain_reasoning": lambda payload: solve_problem(payload.get("problem", {})),
+    "text_problem_formulation": _run_text_problem,
+    **_registered_handlers(),
+}
+
+
+def _validate_workflow(workflow: dict[str, Any]) -> list[dict[str, Any]]:
+    if not isinstance(workflow, dict) or workflow.get("schema_version") != 1:
+        raise RuntimeErrorADGI("workflow must be an object with schema_version=1")
+    tasks = workflow.get("tasks")
+    if not isinstance(tasks, list) or not tasks:
+        raise RuntimeErrorADGI("workflow.tasks must be a non-empty list")
+    seen: set[str] = set()
+    for index, task in enumerate(tasks):
+        if not isinstance(task, dict):
+            raise RuntimeErrorADGI(f"tasks[{index}] must be an object")
+        task_id, task_type = task.get("id"), task.get("type")
+        if not isinstance(task_id, str) or not task_id.strip() or task_id in seen:
+            raise RuntimeErrorADGI(f"tasks[{index}].id must be unique non-empty string")
+        if task_type not in _HANDLERS:
+            raise RuntimeErrorADGI(f"tasks[{index}].type is unsupported: {task_type!r}")
+        dependencies = task.get("depends_on", [])
+        if not isinstance(dependencies, list) or any(not isinstance(x, str) for x in dependencies):
+            raise RuntimeErrorADGI(f"tasks[{index}].depends_on must be a list of task IDs")
+        if len(set(dependencies)) != len(dependencies) or any(dep not in seen for dep in dependencies):
+            raise RuntimeErrorADGI(f"tasks[{index}] dependencies must reference unique earlier tasks")
+        if not isinstance(task.get("input", {}), dict):
+            raise RuntimeErrorADGI(f"tasks[{index}].input must be an object")
+        seen.add(task_id)
+    return tasks
+
+
+def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
+                 run_id: str | None = None) -> dict[str, Any]:
+    """Run ordered declarative tasks with dependency failure isolation.
+
+    Successful task outputs are registered as *conditional* claims backed by
+    runtime-generated evidence. They are never automatically marked validated.
+    """
+    tasks = _validate_workflow(workflow)
+    run_id = run_id or "run-" + uuid.uuid4().hex
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise RuntimeErrorADGI("run_id must be a non-empty string")
+    store = CognitiveStateStore(state_path)
+    results: dict[str, dict[str, Any]] = {}
+    records: list[dict[str, Any]] = []
+
+    for task in tasks:
+        task_id = task["id"]
+        blocked = [dep for dep in task.get("depends_on", [])
+                   if results.get(dep, {}).get("status") != "succeeded"]
+        started = _now()
+        if blocked:
+            record = {"task_id": task_id, "type": task["type"], "status": "skipped",
+                      "reason": "dependency_failed_or_skipped", "blocked_by": blocked,
+                      "started_at": started, "finished_at": _now()}
+            results[task_id] = record
+            records.append(record)
+            continue
+        try:
+            output = _HANDLERS[task["type"]](task.get("input", {}))
+            task_success = output.get("status") not in {
+                "no_adaptive_representation_survives", "rejected", "insufficient_evidence",
+                "no_plan_found", "failed", "unsatisfiable", "unknown_resource_limit", "verification_failed",
+                "no_consistent_candidate", "only_degenerate_or_underdetermined_fits", "no_surviving_hypothesis"
+            }
+            status = "succeeded" if task_success else "completed_with_negative_result"
+            evidence_id = f"{run_id}:{task_id}:output"
+            claim_id = f"{run_id}:{task_id}:claim"
+            store.add_evidence(evidence_id, json.dumps(output, ensure_ascii=False, sort_keys=True),
+                               source=f"ADGI runtime {run_id}/{task_id}",
+                               independence_group=f"runtime:{run_id}")
+            store.add_claim(claim_id, task.get("claim", f"Task {task_id} produced the recorded computational result."),
+                            evidence_ids=[evidence_id])
+            store.set_claim_status(claim_id, "conditional" if task_success else "unknown",
+                                   "bounded computational result recorded; external truth and source authenticity are not established")
+            record = {"task_id": task_id, "type": task["type"], "status": status,
+                      "started_at": started, "finished_at": _now(), "output": output,
+                      "evidence_id": evidence_id, "claim_id": claim_id}
+        except Exception as exc:
+            record = {"task_id": task_id, "type": task["type"], "status": "failed",
+                      "started_at": started, "finished_at": _now(),
+                      "error": {"type": type(exc).__name__, "message": str(exc)}}
+        results[task_id] = record
+        records.append(record)
+
+    succeeded = sum(r["status"] == "succeeded" for r in records)
+    failed = sum(r["status"] == "failed" for r in records)
+    skipped = sum(r["status"] == "skipped" for r in records)
+    negative = sum(r["status"] == "completed_with_negative_result" for r in records)
+    overall = "succeeded" if failed == 0 and skipped == 0 and negative == 0 else (
+        "partial" if succeeded else "failed")
+    return {
+        "schema_version": 1, "run_id": run_id, "created_at": _now(),
+        "workflow_name": workflow.get("name", "unnamed_workflow"),
+        "status": overall,
+        "summary": {"task_count": len(records), "succeeded": succeeded,
+                    "completed_with_negative_result": negative, "failed": failed, "skipped": skipped},
+        "tasks": records,
+        "cognitive_state": store.summary(),
+        "assurance": {
+            "claim_status_policy": "runtime outputs are conditional/unknown, never automatically validated",
+            "evidence_independence": "all evidence generated within this run shares one independence group; no independent corroboration is claimed",
+            "execution_model": "sequential declarative task dispatch with explicit dependencies and per-task failure isolation",
+        },
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="ADGI unified declarative workflow runtime")
+    parser.add_argument("workflow", help="workflow JSON file")
+    parser.add_argument("--state", default="artifacts/cognitive_state.json", help="persistent cognitive state file")
+    parser.add_argument("--output", default="artifacts/runtime_report.json", help="workflow report JSON")
+    args = parser.parse_args()
+    workflow = json.loads(Path(args.workflow).read_text(encoding="utf-8"))
+    result = run_workflow(workflow, state_path=args.state)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({"run_id": result["run_id"], "status": result["status"],
+                      "summary": result["summary"], "output": str(output)}, ensure_ascii=False, indent=2))
+    if result["status"] != "succeeded":
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

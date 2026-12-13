@@ -1,0 +1,1373 @@
+{
+  "suite": "ADGI 1.0-alpha.80 integrated validation matrix",
+  "status": "passed",
+  "case_count": 54,
+  "passed_count": 54,
+  "failed_count": 0,
+  "cases": [
+    {
+      "case": "finite_state_planning_numeric",
+      "status": "passed",
+      "details": {
+        "problem_id": "demo.jug.3l5l.dsl.v1",
+        "candidate_count": 3,
+        "verified_count": 3,
+        "best_plan_steps": 6,
+        "final_state": [
+          3,
+          4
+        ]
+      }
+    },
+    {
+      "case": "finite_state_planning_boolean",
+      "status": "passed",
+      "details": {
+        "problem_id": "demo.switches.two.v1",
+        "candidate_count": 2,
+        "verified_count": 2,
+        "best_plan_steps": 2,
+        "final_state": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "case": "nonlinear_feature_discovery",
+      "status": "passed",
+      "details": {
+        "status": "nonlinear_feature_candidate_survives",
+        "generated_feature_count": 1,
+        "survivor_count": 1,
+        "holdout_used_for_generation": false
+      }
+    },
+    {
+      "case": "composite_representation_discovery",
+      "status": "passed",
+      "details": {
+        "status": "adaptive_representation_survives",
+        "evaluated_candidates": 2,
+        "survivor_count": 1,
+        "holdout_policy": "holdout observations are never used to generate, prioritize, or prune candidate features; undefined predictions count as holdout failures"
+      }
+    },
+    {
+      "case": "cross_context_transfer_diagnosis",
+      "status": "passed",
+      "details": {
+        "status": "conditional_structure_may_transfer_parameters_not_portable",
+        "interpretation": "A mismatch rejects direct parameter reuse; it does not by itself reject the equation form or establish a replacement mechanism."
+      }
+    },
+    {
+      "case": "competing_model_discrimination",
+      "status": "passed",
+      "details": {
+        "candidate_count": 2,
+        "probe_count": 2,
+        "most_distinguishing_probe": {
+          "probe_index": 1,
+          "state": {
+            "x": "3"
+          },
+          "prediction_spread": "3",
+          "predictions": {
+            "m1": "3",
+            "m2": "6"
+          }
+        },
+        "truth_selection": "not_performed"
+      }
+    },
+    {
+      "case": "cognitive_state_dependency_invalidation",
+      "status": "passed",
+      "details": {
+        "revision": 6,
+        "dependent_claim_after_invalidation": "unknown",
+        "event_count": 6
+      }
+    },
+    {
+      "case": "unified_runtime_cross_domain_workflow",
+      "status": "passed",
+      "details": {
+        "workflow_status": "succeeded",
+        "task_summary": {
+          "task_count": 5,
+          "succeeded": 5,
+          "completed_with_negative_result": 0,
+          "failed": 0,
+          "skipped": 0
+        },
+        "closed_loop_mission_status": "awaiting_external_observation",
+        "closed_loop_rounds": 2,
+        "cognitive_state": {
+          "revision": 15,
+          "evidence_count": 5,
+          "claim_count": 5,
+          "claim_status_counts": {
+            "candidate": 0,
+            "conditional": 5,
+            "rejected": 0,
+            "unknown": 0,
+            "validated": 0
+          },
+          "event_count": 15
+        },
+        "claim_policy": "runtime outputs are conditional/unknown, never automatically validated"
+      }
+    },
+    {
+      "case": "core_discovery_verify_holdout_entrypoint",
+      "status": "passed",
+      "details": {
+        "status": "discovery_found",
+        "candidate_count": 16,
+        "survivor_count": 5,
+        "training_ids": [
+          "a1",
+          "a2",
+          "a3",
+          "a4"
+        ],
+        "holdout_ids": [
+          "a5",
+          "a6"
+        ],
+        "pipeline_stages": [
+          "problem_and_data_validation",
+          "candidate_generation_and_exact_fit",
+          "independent_training_replay",
+          "untouched_holdout_evaluation"
+        ]
+      }
+    },
+    {
+      "case": "closed_loop_autonomous_discovery_mission",
+      "status": "passed",
+      "details": {
+        "status": "awaiting_external_observation",
+        "round_count": 2,
+        "survivor_count": 4,
+        "next_probe": {
+          "probe_index": 4,
+          "state": {
+            "x": "7",
+            "z": "3"
+          },
+          "prediction_spread": "56/3",
+          "range_diagnostics": {
+            "x": {
+              "training_min": "0",
+              "training_max": "6",
+              "outside_training_range": true
+            },
+            "z": {
+              "training_min": "1",
+              "training_max": "2",
+              "outside_training_range": true
+            }
+          },
+          "is_extrapolation": true,
+          "predictions": {
+            "hypothesis_1:(x+z)^2": "100",
+            "hypothesis_2:(x+z)^2+(x-z)^2": "100",
+            "hypothesis_3:(x+z)^2+(x/z)": "100",
+            "hypothesis_4:(x-z)^2+(x/z)": "244/3"
+          }
+        },
+        "probe_is_extrapolation": true,
+        "holdout_integrity": "original holdout IDs were never changed or used for candidate generation; all supplied feedback was added to training only"
+      }
+    },
+    {
+      "case": "finite_domain_problem_formulation_and_reasoning",
+      "status": "passed",
+      "details": {
+        "status": "unique_solution",
+        "solution": {
+          "x": 4,
+          "y": 1
+        },
+        "assignments_tested": 16,
+        "replay_verified": true
+      }
+    },
+    {
+      "case": "safe_text_to_problem_formulation",
+      "status": "passed",
+      "details": {
+        "status": "unique_solution",
+        "solution": {
+          "x": 3,
+          "y": 2
+        },
+        "parser": "safe_arithmetic_constraint_grammar",
+        "constraint_count": 2,
+        "domain_was_explicit": true
+      }
+    },
+    {
+      "case": "opaque_token_semantic_formation_and_composition",
+      "status": "passed",
+      "details": {
+        "status": "passed",
+        "token_count": 3,
+        "compositional_holdout_accuracy": 1.0,
+        "unknown_token_policy": "unknown_not_guessed",
+        "scope": "bounded controlled experiment; not evidence of general natural-language understanding"
+      }
+    },
+    {
+      "case": "relational_role_induction_and_role_reversal",
+      "status": "passed",
+      "details": {
+        "status": "passed",
+        "induced_role_order": [
+          "agent",
+          "action",
+          "patient"
+        ],
+        "opaque_vocabulary_size": 5,
+        "holdout_accuracy": 1.0,
+        "role_reversal_checked": true,
+        "scope": "bounded grammar-induction experiment; not general natural-language understanding"
+      }
+    },
+    {
+      "case": "contrastive_negation_operator_induction",
+      "status": "passed",
+      "details": {
+        "status": "passed",
+        "induced_operator": {
+          "marker": "nu",
+          "position": "prefix",
+          "polarity": false,
+          "contrast_count": 3
+        },
+        "holdout_accuracy": 1.0,
+        "unknown_policy": "unknown_not_guessed",
+        "scope": "bounded contrastive negation experiment; not general natural-language understanding"
+      }
+    },
+    {
+      "case": "binary_connective_truth_table_induction",
+      "status": "passed",
+      "details": {
+        "status": "passed",
+        "induced_connective": "za",
+        "truth_table": [
+          {
+            "left": false,
+            "right": false,
+            "result": true
+          },
+          {
+            "left": false,
+            "right": true,
+            "result": true
+          },
+          {
+            "left": true,
+            "right": false,
+            "result": false
+          },
+          {
+            "left": true,
+            "right": true,
+            "result": true
+          }
+        ],
+        "holdout_accuracy": 1.0,
+        "directionality_checked": true,
+        "scope": "bounded binary truth-functional connective induction; no general clause syntax, quantification, modality, or world-level truth verification"
+      }
+    },
+    {
+      "case": "recursive_semantic_scope_and_nested_composition",
+      "status": "passed",
+      "details": {
+        "status": "passed",
+        "induced_markers": {
+          "negation": "nu",
+          "binary": "za"
+        },
+        "training_passed": 6,
+        "holdout_accuracy": 1.0,
+        "scope_distinction_checked": true,
+        "assurance": "recursive interpretation of a bounded fully-parenthesized grammar using independently induced alpha.45/46 operators; atom truth values are externally supplied; no free-form syntax discovery, quantification, tense, modality, or real-world truth verification"
+      }
+    },
+    {
+      "case": "unparenthesized_semantic_structure_discovery",
+      "status": "passed",
+      "details": {
+        "status": "passed",
+        "training_uniquely_resolved": 1,
+        "holdout_accuracy": 1.0,
+        "ambiguity_preserved": true,
+        "search_grammar": "ordered binary trees over unparenthesized terms with optional prefix negation",
+        "assurance": "bounded parse-forest induction from repeated truth-condition observations; no parentheses or gold parse trees supplied; finite grammar and externally supplied atom truth values; not unrestricted natural-language syntax understanding"
+      }
+    },
+    {
+      "case": "unsupervised_mdl_sequence_grammar_induction",
+      "status": "passed",
+      "details": {
+        "status": "passed",
+        "rules_learned": 4,
+        "mdl_cost_before": 48,
+        "mdl_cost_after": 40,
+        "holdout_coverage": 4,
+        "assurance": "Unsupervised repeated-chunk induction over token sequences; no gold spans, parse trees, or semantic labels. MDL uses an explicit unit-cost coding approximation and greedy search, not globally optimal grammar inference. Holdout is never used to induce rules. Repeated chunks are distributional regularities, not proven syntactic constituents or meanings."
+      }
+    },
+    {
+      "case": "language_world_weak_grounding_and_active_probe",
+      "status": "passed",
+      "details": {
+        "status": "passed",
+        "learned_token_count": 4,
+        "holdout_accuracy": 1.0,
+        "holdout_isolation": true,
+        "active_probe": {
+          "utterance": "luma",
+          "predictions": [
+            "lamp:off->on",
+            "lamp:off->off"
+          ],
+          "disagreement_bits": 1.0,
+          "cost": 1.0,
+          "information_per_cost": 1.0
+        },
+        "assurance": [
+          "Associations are not causal explanations.",
+          "Tokenization is whitespace-based and supplied by the data representation.",
+          "The baseline does not model word order, negation, compositional interactions, coreference, or latent event roles.",
+          "State transitions are observed externally; the learner cannot infer unobserved reality."
+        ]
+      }
+    },
+    {
+      "case": "factorial_interventional_grounding_and_interactions",
+      "status": "passed",
+      "details": {
+        "status": "conditional_causal_candidate",
+        "tokens": [
+          "luma",
+          "nori"
+        ],
+        "estimated_effects": [
+          {
+            "term": "baseline",
+            "kind": "intercept",
+            "coefficient": 0.0
+          },
+          {
+            "term": "luma",
+            "kind": "main_effect",
+            "coefficient": 2.0
+          },
+          {
+            "term": "nori",
+            "kind": "main_effect",
+            "coefficient": 3.0
+          },
+          {
+            "term": "luma × nori",
+            "kind": "interaction",
+            "coefficient": 4.0
+          }
+        ],
+        "holdout_rmse": 0.0,
+        "causal_assumptions": [
+          "Random assignment is declared by the dataset and is not independently audited by this learner.",
+          "Treatment consistency: a token-presence pattern represents the same intervention across trials.",
+          "Positivity: every factorial treatment combination is represented in every block (checked structurally).",
+          "No interference between trials and no carry-over between factorial cells.",
+          "Outcome measurement is comparable across blocks; before/after deltas capture the target response.",
+          "The fitted interaction order is adequate; omitted higher-order interactions may bias estimates."
+        ]
+      }
+    },
+    {
+      "case": "unified_capability_registry_and_architecture_audit",
+      "status": "passed",
+      "details": {
+        "module_count": 75,
+        "runtime_reachable_count": 71,
+        "unreachable_non_entrypoint_count": 0,
+        "legacy_entrypoints": [
+          "adgi.cognition_cli",
+          "adgi.demo",
+          "adgi.induce",
+          "adgi.language_world_state"
+        ],
+        "low_level_library_modules": [
+          "adgi.kernel"
+        ],
+        "registered_capability_count": 58,
+        "integrated_semantic_suite": {
+          "task_count": 9,
+          "succeeded": 9,
+          "completed_with_negative_result": 0,
+          "failed": 0,
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "case": "resumable_evidence_gated_cognitive_controller",
+      "status": "passed",
+      "details": {
+        "status": "no_discriminating_experiment",
+        "round": 1,
+        "hypothesis_count": 1,
+        "external_observation_required": true,
+        "scripted_feedback_disabled": true
+      }
+    },
+    {
+      "case": "bounded_chinese_natural_language_problem_understanding",
+      "status": "passed",
+      "details": {
+        "status": "unique_solution",
+        "solution": {
+          "x": 3,
+          "y": 2
+        },
+        "constraint_count": 2,
+        "explicit_domains": true,
+        "scope": "bounded Chinese mathematical/constraint grammar"
+      }
+    },
+    {
+      "case": "safe_user_defined_composable_operator_programming",
+      "status": "passed",
+      "details": {
+        "operator_count": 3,
+        "composed_result": 25,
+        "boolean_operator_result": true,
+        "static_validation": true,
+        "user_python_execution": false
+      }
+    },
+    {
+      "case": "chinese_personal_income_tax_business_vertical_22_cases",
+      "status": "passed",
+      "details": {
+        "business_case_count": 22,
+        "all_golden_cases_passed": true,
+        "rejected_boundary_cases": 2,
+        "input_language": "Chinese domain-specific business statements",
+        "output": "tax base, progressive tax, bonus-mode comparison, reduction, prepaid settlement and explanation",
+        "policy_scope": "versioned PRC resident comprehensive-income annual calculation; not filing-ready",
+        "unified_runtime_task": "chinese_personal_income_tax_annual_settlement",
+        "unified_runtime_status": "succeeded"
+      }
+    },
+    {
+      "case": "unified_compositional_language_cognition_core",
+      "status": "passed",
+      "details": {
+        "model_id": "lang-08ece183baef87ff",
+        "components": {
+          "lexical_grounding": "learned_with_uncertainty",
+          "relational_grammar": "grammar_induced",
+          "negation_operator": "operator_induced",
+          "binary_connective": "connective_induced"
+        },
+        "holdout_cases": 20,
+        "holdout_passed": 20,
+        "semantic_graph": "entity/predicate/proposition with role edges and polarity",
+        "runtime_status": "succeeded",
+        "scope": "controlled tokenized corpus; not open-domain Chinese comprehension"
+      }
+    },
+    {
+      "case": "unsupervised_raw_chinese_lexical_learning",
+      "status": "passed",
+      "details": {
+        "candidate_vocabulary_size": 20,
+        "tokens": [
+          "机器学习",
+          "能够",
+          "处理",
+          "自然语言"
+        ],
+        "runtime_status": "succeeded",
+        "scope": "unsupervised lexical candidate discovery; not semantic comprehension"
+      }
+    },
+    {
+      "case": "chinese_event_to_world_state_bridge",
+      "status": "passed",
+      "details": {
+        "status": "unknown",
+        "runtime_status": "succeeded",
+        "scope": "learned language/action models required; legacy regex bridge is not the default"
+      }
+    },
+    {
+      "case": "induced_chinese_constituent_grounding",
+      "status": "passed",
+      "details": {
+        "training_examples": 10,
+        "holdout": {
+          "holdout_examples": 4,
+          "exact_match": 1.0,
+          "span_precision": 1.0,
+          "span_recall": 1.0,
+          "span_f1": 1.0,
+          "oov_gold_span_count": 12,
+          "oov_span_precision": 1.0,
+          "oov_span_recall": 1.0,
+          "oov_span_f1": 1.0,
+          "oov_character_rate": 0.3877551020408163,
+          "cases": [
+            {
+              "id": "ho1",
+              "text": "小林昨天在药店买了药品",
+              "construction": "unspecified",
+              "gold": [
+                {
+                  "start": 0,
+                  "end": 2,
+                  "label": "ACTOR",
+                  "text": "小林"
+                },
+                {
+                  "start": 2,
+                  "end": 7,
+                  "label": "ADJUNCT",
+                  "text": "昨天在药店"
+                },
+                {
+                  "start": 7,
+                  "end": 9,
+                  "label": "ACTION",
+                  "text": "买了"
+                },
+                {
+                  "start": 9,
+                  "end": 11,
+                  "label": "OBJECT",
+                  "text": "药品"
+                }
+              ],
+              "predicted": [
+                {
+                  "start": 0,
+                  "end": 2,
+                  "label": "ACTOR",
+                  "text": "小林"
+                },
+                {
+                  "start": 2,
+                  "end": 7,
+                  "label": "ADJUNCT",
+                  "text": "昨天在药店"
+                },
+                {
+                  "start": 7,
+                  "end": 9,
+                  "label": "ACTION",
+                  "text": "买了"
+                },
+                {
+                  "start": 9,
+                  "end": 11,
+                  "label": "OBJECT",
+                  "text": "药品"
+                }
+              ],
+              "exact": true,
+              "tp": 4,
+              "fp": 0,
+              "fn": 0
+            },
+            {
+              "id": "ho2",
+              "text": "小吴上午在车站买了车票",
+              "construction": "unspecified",
+              "gold": [
+                {
+                  "start": 0,
+                  "end": 2,
+                  "label": "ACTOR",
+                  "text": "小吴"
+                },
+                {
+                  "start": 2,
+                  "end": 7,
+                  "label": "ADJUNCT",
+                  "text": "上午在车站"
+                },
+                {
+                  "start": 7,
+                  "end": 9,
+                  "label": "ACTION",
+                  "text": "买了"
+                },
+                {
+                  "start": 9,
+                  "end": 11,
+                  "label": "OBJECT",
+                  "text": "车票"
+                }
+              ],
+              "predicted": [
+                {
+                  "start": 0,
+                  "end": 2,
+                  "label": "ACTOR",
+                  "text": "小吴"
+                },
+                {
+                  "start": 2,
+                  "end": 7,
+                  "label": "ADJUNCT",
+                  "text": "上午在车站"
+                },
+                {
+                  "start": 7,
+                  "end": 9,
+                  "label": "ACTION",
+                  "text": "买了"
+                },
+                {
+                  "start": 9,
+                  "end": 11,
+                  "label": "OBJECT",
+                  "text": "车票"
+                }
+              ],
+              "exact": true,
+              "tp": 4,
+              "fp": 0,
+              "fn": 0
+            },
+            {
+              "id": "ho3",
+              "text": "小林买了茶，但是没有买咖啡",
+              "construction": "unspecified",
+              "gold": [
+                {
+                  "start": 0,
+                  "end": 2,
+                  "label": "ACTOR",
+                  "text": "小林"
+                },
+                {
+                  "start": 2,
+                  "end": 4,
+                  "label": "ACTION",
+                  "text": "买了"
+                },
+                {
+                  "start": 4,
+                  "end": 5,
+                  "label": "OBJECT",
+                  "text": "茶"
+                },
+                {
+                  "start": 6,
+                  "end": 8,
+                  "label": "CONJ",
+                  "text": "但是"
+                },
+                {
+                  "start": 8,
+                  "end": 10,
+                  "label": "NEG",
+                  "text": "没有"
+                },
+                {
+                  "start": 10,
+                  "end": 11,
+                  "label": "ACTION",
+                  "text": "买"
+                },
+                {
+                  "start": 11,
+                  "end": 13,
+                  "label": "OBJECT",
+                  "text": "咖啡"
+                }
+              ],
+              "predicted": [
+                {
+                  "start": 0,
+                  "end": 2,
+                  "label": "ACTOR",
+                  "text": "小林"
+                },
+                {
+                  "start": 2,
+                  "end": 4,
+                  "label": "ACTION",
+                  "text": "买了"
+                },
+                {
+                  "start": 4,
+                  "end": 5,
+                  "label": "OBJECT",
+                  "text": "茶"
+                },
+                {
+                  "start": 6,
+                  "end": 8,
+                  "label": "CONJ",
+                  "text": "但是"
+                },
+                {
+                  "start": 8,
+                  "end": 10,
+                  "label": "NEG",
+                  "text": "没有"
+                },
+                {
+                  "start": 10,
+                  "end": 11,
+                  "label": "ACTION",
+                  "text": "买"
+                },
+                {
+                  "start": 11,
+                  "end": 13,
+                  "label": "OBJECT",
+                  "text": "咖啡"
+                }
+              ],
+              "exact": true,
+              "tp": 7,
+              "fp": 0,
+              "fn": 0
+            },
+            {
+              "id": "ho4",
+              "text": "小吴买了报纸，而且没有买杂志",
+              "construction": "unspecified",
+              "gold": [
+                {
+                  "start": 0,
+                  "end": 2,
+                  "label": "ACTOR",
+                  "text": "小吴"
+                },
+                {
+                  "start": 2,
+                  "end": 4,
+                  "label": "ACTION",
+                  "text": "买了"
+                },
+                {
+                  "start": 4,
+                  "end": 6,
+                  "label": "OBJECT",
+                  "text": "报纸"
+                },
+                {
+                  "start": 7,
+                  "end": 9,
+                  "label": "CONJ",
+                  "text": "而且"
+                },
+                {
+                  "start": 9,
+                  "end": 11,
+                  "label": "NEG",
+                  "text": "没有"
+                },
+                {
+                  "start": 11,
+                  "end": 12,
+                  "label": "ACTION",
+                  "text": "买"
+                },
+                {
+                  "start": 12,
+                  "end": 14,
+                  "label": "OBJECT",
+                  "text": "杂志"
+                }
+              ],
+              "predicted": [
+                {
+                  "start": 0,
+                  "end": 2,
+                  "label": "ACTOR",
+                  "text": "小吴"
+                },
+                {
+                  "start": 2,
+                  "end": 4,
+                  "label": "ACTION",
+                  "text": "买了"
+                },
+                {
+                  "start": 4,
+                  "end": 6,
+                  "label": "OBJECT",
+                  "text": "报纸"
+                },
+                {
+                  "start": 7,
+                  "end": 9,
+                  "label": "CONJ",
+                  "text": "而且"
+                },
+                {
+                  "start": 9,
+                  "end": 11,
+                  "label": "NEG",
+                  "text": "没有"
+                },
+                {
+                  "start": 11,
+                  "end": 12,
+                  "label": "ACTION",
+                  "text": "买"
+                },
+                {
+                  "start": 12,
+                  "end": 14,
+                  "label": "OBJECT",
+                  "text": "杂志"
+                }
+              ],
+              "exact": true,
+              "tp": 7,
+              "fp": 0,
+              "fn": 0
+            }
+          ],
+          "by_construction": {
+            "unspecified": {
+              "examples": 4,
+              "exact_match": 1.0,
+              "span_f1": 1.0
+            }
+          },
+          "holdout_used_for_learning": false,
+          "observed_skeleton_oov_span_f1": null,
+          "observed_skeleton_oov_examples": 0,
+          "skeleton_oov_span_f1": null,
+          "skeleton_oov_examples": 0,
+          "fixed_oov_span_f1": null,
+          "fixed_oov_examples": 0,
+          "fixed_oov_ids": [],
+          "fixed_oov_unique_skeletons": 0,
+          "fixed_oov_skeleton_ids": [],
+          "fixed_oov_min_unique_skeletons": 1
+        },
+        "unknown_ba_sentence_abstained": true,
+        "scope": "character-level supervised span induction; no pretrained parser; no state mutation"
+      }
+    },
+    {
+      "case": "six_construction_syntax_transfer",
+      "status": "passed",
+      "details": {
+        "training_examples": 18,
+        "holdout_examples": 12,
+        "by_construction": {
+          "adjunct": {
+            "examples": 2,
+            "exact_match": 1.0,
+            "span_f1": 1.0
+          },
+          "ba": {
+            "examples": 2,
+            "exact_match": 0.0,
+            "span_f1": 0.7058823529411765
+          },
+          "bei": {
+            "examples": 2,
+            "exact_match": 1.0,
+            "span_f1": 1.0
+          },
+          "double_object": {
+            "examples": 2,
+            "exact_match": 1.0,
+            "span_f1": 1.0
+          },
+          "result_complement": {
+            "examples": 2,
+            "exact_match": 0.0,
+            "span_f1": 0.5714285714285715
+          },
+          "serial": {
+            "examples": 2,
+            "exact_match": 0.5,
+            "span_f1": 0.8000000000000002
+          }
+        },
+        "holdout_used_for_learning": false
+      }
+    },
+    {
+      "case": "repeated_stratified_annotation_learning_curve",
+      "status": "passed",
+      "details": {
+        "training_count_available": 18,
+        "sample_sizes": [
+          6,
+          12,
+          18
+        ],
+        "repeats_per_size": 2,
+        "fixed_holdout_count": 12,
+        "f1_gain_per_1000_annotations": null,
+        "synthetic_labels_used": false
+      }
+    },
+    {
+      "case": "induced_parameterized_action_schema_learning",
+      "status": "passed",
+      "details": {
+        "schema_count": 1,
+        "holdout_exact_rate": 0.5,
+        "precondition_status": "insufficient_contrast",
+        "preconditions_are_causal_proofs": false,
+        "oov_parameter_character_rate": 0.75,
+        "state_mutated": false
+      }
+    },
+    {
+      "case": "explicit_nested_language_structure_induction",
+      "status": "passed",
+      "details": {
+        "training_examples": 4,
+        "training_tree_nodes": 24,
+        "holdout_examples": 2,
+        "holdout_tree_exact_match": 1.0,
+        "predicted_nodes": 6,
+        "supervision": "explicit parent_id treebank; flat BIO spans are not silently promoted to nested trees",
+        "claim_scope": "bounded nested span structure induction; not open-domain Chinese syntax parsing"
+      }
+    },
+    {
+      "case": "annotation_dataset_integrity_and_leakage_audit",
+      "status": "passed",
+      "details": {
+        "training_examples": 3943,
+        "holdout_examples": 980,
+        "cross_split_exact_text_leakage": 0,
+        "within_split_duplicate_texts": 0,
+        "fixed_oov_examples": 70,
+        "fixed_oov_unique_skeletons": 26,
+        "human_annotation_status": "explicitly_not_human_annotated",
+        "release_readiness": "blocked"
+      }
+    },
+    {
+      "case": "unsupervised_repeated_chunk_induction_and_compositional_generalization",
+      "status": "passed",
+      "details": {
+        "training_examples": 24,
+        "induced_rules": 18,
+        "holdout_examples": 26,
+        "span_f1": 1.0,
+        "exact_structure": 1.0,
+        "tree_edges_included": true,
+        "no_rule_baseline_f1": 0.0,
+        "training_order_permutations": 20,
+        "permutation_scores_stable": true,
+        "holdout_used_for_learning": false,
+        "claim_scope": "bounded heldout structural generalization; not natural-language understanding"
+      }
+    },
+    {
+      "case": "unsupervised_variable_slot_abstraction_and_unseen_pair_transfer",
+      "status": "passed",
+      "details": {
+        "training_examples": 12,
+        "induced_patterns": 1,
+        "target_abstraction_support": 12,
+        "variable_slots": [
+          1,
+          3
+        ],
+        "holdout_examples": 4,
+        "span_f1": 1.0,
+        "exact_match": 1.0,
+        "no_pattern_baseline_f1": 0,
+        "unseen_slot_pairings": 4,
+        "training_order_permutations": 20,
+        "permutation_scores_stable": true,
+        "holdout_used_for_learning": false,
+        "claim_scope": "bounded variable-slot pattern abstraction from repeated aligned windows"
+      }
+    },
+    {
+      "case": "deterministic_slot_spans_and_unseen_composed_pair",
+      "status": "passed",
+      "details": {
+        "training_examples": 3,
+        "patterns_after_pruning": 1,
+        "holdout_examples": 2,
+        "span_f1": 1.0,
+        "exact_match": 1.0,
+        "unseen_pair_class": "beko+pema",
+        "permutation_fingerprints": 1,
+        "decision_status": "accepted",
+        "claim_scope": "synthetic composed two-slot pattern; not recursive grammar induction"
+      }
+    },
+    {
+      "case": "component_slot_capacity_curve_reveals_the_ceiling",
+      "status": "passed",
+      "details": {
+        "benchmark": "alpha70_three_variable",
+        "first_exact_max_slots": 3,
+        "coverage_at_two_slots": 1.0,
+        "exact_at_two_slots": 0.0,
+        "span_f1_at_one_slot": 0,
+        "claim_scope": "synthetic fixed-width corpus; slices below the ceiling are truncated, not refuted"
+      }
+    },
+    {
+      "case": "component_slots_for_variable_length_fillers",
+      "status": "passed",
+      "details": {
+        "benchmark": "alpha70_component_slots",
+        "patterns": 2,
+        "decompositions": [
+          "collapsed",
+          "flat"
+        ],
+        "span_f1": 1.0,
+        "exact_match": 1.0,
+        "flat_model_first_exact": null,
+        "permutation_fingerprints": 1,
+        "claim_scope": "fixed-width windows with bounded component slots; no recursion"
+      }
+    },
+    {
+      "case": "masked_reconstruction_and_conditional_slot_statistics",
+      "status": "passed",
+      "details": {
+        "benchmark": "alpha70_correlation",
+        "probe_position": 2,
+        "marginal_top1": 0.0,
+        "conditional_top1": 1.0,
+        "conditional_top3": 1.0,
+        "conditional_ceiling": 1.0,
+        "claim_scope": "conditional statistics are estimated from the same aligned windows and back off to the marginal when evidence is thin"
+      }
+    },
+    {
+      "case": "conditional_statistics_at_scale_and_cross_template_pruning",
+      "status": "passed",
+      "details": {
+        "benchmark": "alpha71_agreement_scale",
+        "train_rows": 1140,
+        "holdout_rows": 60,
+        "pattern_count": 2,
+        "marker_marginal_top1": 0.5,
+        "marker_conditional_top1": 1.0,
+        "independent_position_top1": 0.0,
+        "claim_scope": "the gain is a conditional fill table over already-induced slots; it is not attention, and it does not transfer across generators"
+      }
+    },
+    {
+      "case": "cross_generator_layout_transfers_vocabulary_does_not",
+      "status": "passed",
+      "details": {
+        "source_patterns": 1,
+        "reordered_span_f1": 0,
+        "disjoint_span_f1": 0,
+        "newcontent_span_f1": 1.0,
+        "newcontent_top1": 0.1494,
+        "newcontent_unigram": 0.1494,
+        "claim_scope": "span agreement is positional; the ledger reports reconstruction next to it so a layout match cannot pass as generalisation"
+      }
+    },
+    {
+      "case": "bounded_recursion_covers_unseen_depth_up_to_its_limit",
+      "status": "passed",
+      "details": {
+        "operator": "pek",
+        "holdout": 12,
+        "max_depth_3_gold_in_set": 0.5,
+        "max_depth_4_gold_in_set": 1.0,
+        "depth_4_parse_count": 14.0,
+        "claim_scope": "depth is an explicit parameter; ambiguity inside the depth budget is unresolved and the tie-break convention is reported"
+      }
+    },
+    {
+      "case": "learned_filler_classes_transfer_to_unseen_words",
+      "status": "passed",
+      "details": {
+        "corpus": "alpha73_novel_subjects",
+        "class_sizes": {
+          "mi": 10,
+          "mu": 10
+        },
+        "literal_keyed_top1": 0.485,
+        "accuracy_at_evidence_1": 0.515,
+        "accuracy_at_evidence_3": 0.905,
+        "ceiling": 0.9,
+        "claim_scope": "classes are induced from how fillers distribute over an anchor slot; assigning a class to a new word is transductive and needs evidence inside the evaluation set"
+      }
+    },
+    {
+      "case": "ambiguity_is_absent_from_the_surface",
+      "status": "passed",
+      "details": {
+        "holdout_rows": 12,
+        "both_gold_in_parse_set": 12,
+        "claim_scope": "identical token strings with two gold trees; the parse set holds both, so the surface carries no evidence to choose, and a depth cap can only remove candidates"
+      }
+    },
+    {
+      "case": "classes_from_an_interaction_between_two_anchors",
+      "status": "passed",
+      "details": {
+        "corpus": "alpha74_joint_anchors",
+        "single_dimension_classifiable": {
+          "frame": false,
+          "anchor": false
+        },
+        "joint_class_sizes": [
+          10,
+          10
+        ],
+        "joint_accuracy": 0.91,
+        "unigram": 0.51,
+        "ceiling": 0.92,
+        "claim_scope": "the classes exist only as an interaction; the gain is in how the table is keyed, not in a learned representation"
+      }
+    },
+    {
+      "case": "frame_identity_decides_whether_a_class_survives",
+      "status": "passed",
+      "details": {
+        "corpus": "alpha75_frame_shift",
+        "ladder": {
+          "literal": {
+            "classifiable": true,
+            "class_sizes": [
+              10,
+              10
+            ],
+            "halves": {
+              "holdout_seen_frame": {
+                "scored": 200,
+                "dropped": 0,
+                "accuracy": 0.92
+              },
+              "holdout_unseen_frame": {
+                "scored": 0,
+                "dropped": 100,
+                "accuracy": 0.0
+              },
+              "holdout_unseen_shape": {
+                "scored": 0,
+                "dropped": 100,
+                "accuracy": 0.0
+              }
+            }
+          },
+          "layout": {
+            "classifiable": true,
+            "class_sizes": [
+              10,
+              10
+            ],
+            "halves": {
+              "holdout_seen_frame": {
+                "scored": 200,
+                "dropped": 0,
+                "accuracy": 0.92
+              },
+              "holdout_unseen_frame": {
+                "scored": 100,
+                "dropped": 0,
+                "accuracy": 0.92
+              },
+              "holdout_unseen_shape": {
+                "scored": 0,
+                "dropped": 100,
+                "accuracy": 0.0
+              }
+            }
+          },
+          "shape": {
+            "classifiable": false,
+            "class_sizes": [
+              20
+            ],
+            "halves": {
+              "holdout_seen_frame": {
+                "scored": 0,
+                "dropped": 200,
+                "accuracy": null
+              },
+              "holdout_unseen_frame": {
+                "scored": 0,
+                "dropped": 100,
+                "accuracy": null
+              },
+              "holdout_unseen_shape": {
+                "scored": 0,
+                "dropped": 100,
+                "accuracy": null
+              }
+            }
+          }
+        },
+        "claim_scope": "the granularity of the frame key is a modelling decision, not a discovered property; layout survives a vocabulary change and nothing more"
+      }
+    },
+    {
+      "case": "frame_key_is_chosen_without_the_test_set",
+      "status": "passed",
+      "details": {
+        "corpora": [
+          "alpha75_frame_shift",
+          "alpha76_layout_vs_width"
+        ],
+        "chosen_on_alpha75": "width",
+        "chosen_on_alpha76": "layout",
+        "rejected": {
+          "alpha75": [
+            {
+              "frame_key": "literal",
+              "reason": "changes under renaming"
+            },
+            {
+              "frame_key": "shape",
+              "reason": "not classifiable"
+            }
+          ],
+          "alpha76": [
+            {
+              "frame_key": "literal",
+              "reason": "changes under renaming"
+            },
+            {
+              "frame_key": "width",
+              "reason": "not classifiable"
+            },
+            {
+              "frame_key": "shape",
+              "reason": "not classifiable"
+            }
+          ]
+        },
+        "tied_on_dev_alpha75": [
+          "layout",
+          "gaps"
+        ],
+        "ambiguous_rows_refused": 100,
+        "claim_scope": "the protocol selects among supplied candidates and can reject a wrong level; it cannot certify the right one, and it cannot supply alignment evidence a row does not contain"
+      }
+    },
+    {
+      "case": "alignment_is_earned_from_fillers_and_refused_when_smeared",
+      "status": "passed",
+      "details": {
+        "evidence": {
+          "rows": 200,
+          "decided": 200,
+          "correct": 200,
+          "refused": 0
+        },
+        "smeared": {
+          "rows": 960,
+          "decided": 160,
+          "correct": 0,
+          "refused": 800
+        },
+        "claim_scope": "alignment can be earned from filler placement across a change of frame vocabulary, and the residual false decisions on the smeared corpus are reported rather than removed"
+      }
+    },
+    {
+      "case": "acs02_gate_blocks_a_selection_pass",
+      "status": "passed",
+      "details": {
+        "h_gate_literal": {
+          "recognition_rate": 0.0,
+          "rows_covered": 0,
+          "prediction_gain": -0.0333,
+          "relation_invariance": 1.0,
+          "error_migration_rate": 0.0
+        },
+        "h_gate_layout": {
+          "recognition_rate": 1.0,
+          "rows_covered": 240,
+          "prediction_gain": 0.4333,
+          "relation_invariance": 1.0,
+          "error_migration_rate": 0.05
+        },
+        "overall": "failed",
+        "router_exact_match": 1.0,
+        "power": "underpowered",
+        "claim_scope": "the gate, the router and the dual budget are enforced in code; the selection verdict is whatever the numbers support and is not asserted to be a pass"
+      }
+    },
+    {
+      "case": "acs05_raw_entry_comes_before_any_gain",
+      "status": "passed",
+      "details": {
+        "state": "GAIN_NOT_CONFIRMED",
+        "separation_bits": 3.707819,
+        "holdout_gain_bits": 11.264663,
+        "gamma": 0.071429,
+        "lcb": 0.035714,
+        "calibration_passed": false,
+        "claim_scope": "the input is faithful and the pair interacts, but the bound does not clear delta and the controller has no consequence model"
+      }
+    },
+    {
+      "case": "acs04_two_processes_are_not_two_scorers",
+      "status": "passed",
+      "details": {
+        "state": "MECHANISM_UNRESOLVED",
+        "gamma": 0.083333,
+        "architecture": "two_processes_one_scorer_disputed",
+        "projection_range": [
+          1.089883,
+          1.727261
+        ],
+        "claim_scope": "the deployed scorers are still one function; what separates is the action set, and the interaction is the evidence"
+      }
+    },
+    {
+      "case": "acs03_mechanism_gap_is_not_a_gain",
+      "status": "passed",
+      "details": {
+        "state": "MECHANISM_UNRESOLVED",
+        "mechanism": {
+          "orthogonality_under_freeze": true,
+          "deployed_scorers_affine": true,
+          "passed": false,
+          "reason": "the frozen design separates the three scorers, but the deployed M and I are one function up to scale, so the deployed pair is not a mechanism"
+        },
+        "orthogonality": true,
+        "main_effects": {
+          "E_error": {
+            "of_compressibility": 0.0,
+            "of_disagreement": 0.0
+          },
+          "M_compression": {
+            "of_compressibility": 0.132332,
+            "of_disagreement": 0.0
+          },
+          "I_information": {
+            "of_compressibility": 0.0,
+            "of_disagreement": 0.977539
+          }
+        },
+        "design_verdict": "delta is not reachable at a feasible sample size: at n=20 the smallest effect this design can see is 0.194, which is 10x delta; either delta moves up or the design does",
+        "claim_scope": "the frozen design separates the three scorers; the deployed M and I remain one function up to scale, so the mechanism is reported as unresolved rather than as a small effect"
+      }
+    }
+  ],
+  "interpretation": "Each case exercises a distinct problem family or system responsibility. Passing establishes only these bounded acceptance cases, not general intelligence or real-world correctness."
+}

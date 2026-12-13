@@ -1,0 +1,792 @@
+{
+  "description": "Controlled annotated Chinese construction transfer benchmark. Five examples per family: three train, two fixed holdout. These are authored annotations, not naturally sampled corpus statistics.",
+  "training": [
+    {
+      "id": "adjunct-01",
+      "text": "小明昨天在商店买了电脑",
+      "construction": "adjunct",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 7,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "ACTION"
+        },
+        {
+          "start": 9,
+          "end": 11,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "adjunct-02",
+      "text": "小华今天在家买了手机",
+      "construction": "adjunct",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 6,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 6,
+          "end": 8,
+          "label": "ACTION"
+        },
+        {
+          "start": 8,
+          "end": 10,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "adjunct-03",
+      "text": "小李上周在网上买了相机",
+      "construction": "adjunct",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 7,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "ACTION"
+        },
+        {
+          "start": 9,
+          "end": 11,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "ba-01",
+      "text": "小红把书送给小明",
+      "construction": "ba",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 3,
+          "end": 4,
+          "label": "OBJECT"
+        },
+        {
+          "start": 4,
+          "end": 6,
+          "label": "ACTION"
+        },
+        {
+          "start": 6,
+          "end": 8,
+          "label": "RECIPIENT"
+        }
+      ]
+    },
+    {
+      "id": "ba-02",
+      "text": "小华把手机递给小李",
+      "construction": "ba",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 3,
+          "end": 5,
+          "label": "OBJECT"
+        },
+        {
+          "start": 5,
+          "end": 7,
+          "label": "ACTION"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "RECIPIENT"
+        }
+      ]
+    },
+    {
+      "id": "ba-03",
+      "text": "小王把文件交给小陈",
+      "construction": "ba",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 3,
+          "end": 5,
+          "label": "OBJECT"
+        },
+        {
+          "start": 5,
+          "end": 7,
+          "label": "ACTION"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "RECIPIENT"
+        }
+      ]
+    },
+    {
+      "id": "bei-01",
+      "text": "电脑被小明买走了",
+      "construction": "bei",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "OBJECT"
+        },
+        {
+          "start": 3,
+          "end": 5,
+          "label": "ACTOR"
+        },
+        {
+          "start": 5,
+          "end": 8,
+          "label": "ACTION"
+        }
+      ]
+    },
+    {
+      "id": "bei-02",
+      "text": "手机被小华拿走了",
+      "construction": "bei",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "OBJECT"
+        },
+        {
+          "start": 3,
+          "end": 5,
+          "label": "ACTOR"
+        },
+        {
+          "start": 5,
+          "end": 8,
+          "label": "ACTION"
+        }
+      ]
+    },
+    {
+      "id": "bei-03",
+      "text": "书被小李带走了",
+      "construction": "bei",
+      "spans": [
+        {
+          "start": 0,
+          "end": 1,
+          "label": "OBJECT"
+        },
+        {
+          "start": 2,
+          "end": 4,
+          "label": "ACTOR"
+        },
+        {
+          "start": 4,
+          "end": 7,
+          "label": "ACTION"
+        }
+      ]
+    },
+    {
+      "id": "result_complement-01",
+      "text": "小王修好了机器",
+      "construction": "result_complement",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 5,
+          "label": "ACTION"
+        },
+        {
+          "start": 5,
+          "end": 7,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "result_complement-02",
+      "text": "小赵关掉了灯",
+      "construction": "result_complement",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 5,
+          "label": "ACTION"
+        },
+        {
+          "start": 5,
+          "end": 6,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "result_complement-03",
+      "text": "小吴写完了报告",
+      "construction": "result_complement",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 5,
+          "label": "ACTION"
+        },
+        {
+          "start": 5,
+          "end": 7,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "double_object-01",
+      "text": "小明给小红一本书",
+      "construction": "double_object",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 3,
+          "label": "ACTION"
+        },
+        {
+          "start": 3,
+          "end": 5,
+          "label": "RECIPIENT"
+        },
+        {
+          "start": 5,
+          "end": 8,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "double_object-02",
+      "text": "小华送小李一束花",
+      "construction": "double_object",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 3,
+          "label": "ACTION"
+        },
+        {
+          "start": 3,
+          "end": 5,
+          "label": "RECIPIENT"
+        },
+        {
+          "start": 5,
+          "end": 8,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "double_object-03",
+      "text": "小王寄给小陈一封信",
+      "construction": "double_object",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 4,
+          "label": "ACTION"
+        },
+        {
+          "start": 4,
+          "end": 6,
+          "label": "RECIPIENT"
+        },
+        {
+          "start": 6,
+          "end": 9,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "serial-01",
+      "text": "小明走进商店买了电脑",
+      "construction": "serial",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 4,
+          "label": "ACTION"
+        },
+        {
+          "start": 4,
+          "end": 6,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 6,
+          "end": 8,
+          "label": "ACTION"
+        },
+        {
+          "start": 8,
+          "end": 10,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "serial-02",
+      "text": "小华来到学校拿了书",
+      "construction": "serial",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 4,
+          "label": "ACTION"
+        },
+        {
+          "start": 4,
+          "end": 6,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 6,
+          "end": 8,
+          "label": "ACTION"
+        },
+        {
+          "start": 8,
+          "end": 9,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "serial-03",
+      "text": "小李跑到车站坐上公交",
+      "construction": "serial",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 4,
+          "label": "ACTION"
+        },
+        {
+          "start": 4,
+          "end": 6,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 6,
+          "end": 8,
+          "label": "ACTION"
+        },
+        {
+          "start": 8,
+          "end": 10,
+          "label": "OBJECT"
+        }
+      ]
+    }
+  ],
+  "holdout": [
+    {
+      "id": "adjunct-04",
+      "text": "小林周末在超市买了茶",
+      "construction": "adjunct",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 7,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "ACTION"
+        },
+        {
+          "start": 9,
+          "end": 10,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "adjunct-05",
+      "text": "小周早上在书店买了笔",
+      "construction": "adjunct",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 7,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "ACTION"
+        },
+        {
+          "start": 9,
+          "end": 10,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "ba-04",
+      "text": "小周把杯子递给小林",
+      "construction": "ba",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 3,
+          "end": 5,
+          "label": "OBJECT"
+        },
+        {
+          "start": 5,
+          "end": 7,
+          "label": "ACTION"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "RECIPIENT"
+        }
+      ]
+    },
+    {
+      "id": "ba-05",
+      "text": "小赵把钥匙交给小吴",
+      "construction": "ba",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 3,
+          "end": 5,
+          "label": "OBJECT"
+        },
+        {
+          "start": 5,
+          "end": 7,
+          "label": "ACTION"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "RECIPIENT"
+        }
+      ]
+    },
+    {
+      "id": "bei-04",
+      "text": "相机被小周取走了",
+      "construction": "bei",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "OBJECT"
+        },
+        {
+          "start": 3,
+          "end": 5,
+          "label": "ACTOR"
+        },
+        {
+          "start": 5,
+          "end": 8,
+          "label": "ACTION"
+        }
+      ]
+    },
+    {
+      "id": "bei-05",
+      "text": "文件被小陈拿走了",
+      "construction": "bei",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "OBJECT"
+        },
+        {
+          "start": 3,
+          "end": 5,
+          "label": "ACTOR"
+        },
+        {
+          "start": 5,
+          "end": 8,
+          "label": "ACTION"
+        }
+      ]
+    },
+    {
+      "id": "result_complement-04",
+      "text": "小林擦干净了桌子",
+      "construction": "result_complement",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 6,
+          "label": "ACTION"
+        },
+        {
+          "start": 6,
+          "end": 8,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "result_complement-05",
+      "text": "小周整理好了房间",
+      "construction": "result_complement",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 6,
+          "label": "ACTION"
+        },
+        {
+          "start": 6,
+          "end": 8,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "double_object-04",
+      "text": "小赵递给小吴一杯水",
+      "construction": "double_object",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 4,
+          "label": "ACTION"
+        },
+        {
+          "start": 4,
+          "end": 6,
+          "label": "RECIPIENT"
+        },
+        {
+          "start": 6,
+          "end": 9,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "double_object-05",
+      "text": "小林借给小周一本书",
+      "construction": "double_object",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 4,
+          "label": "ACTION"
+        },
+        {
+          "start": 4,
+          "end": 6,
+          "label": "RECIPIENT"
+        },
+        {
+          "start": 6,
+          "end": 9,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "serial-04",
+      "text": "小周走到厨房拿了杯子",
+      "construction": "serial",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 4,
+          "label": "ACTION"
+        },
+        {
+          "start": 4,
+          "end": 6,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 6,
+          "end": 8,
+          "label": "ACTION"
+        },
+        {
+          "start": 8,
+          "end": 10,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "serial-05",
+      "text": "小陈来到办公室打开电脑",
+      "construction": "serial",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 4,
+          "label": "ACTION"
+        },
+        {
+          "start": 4,
+          "end": 7,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "ACTION"
+        },
+        {
+          "start": 9,
+          "end": 11,
+          "label": "OBJECT"
+        }
+      ]
+    }
+  ]
+}

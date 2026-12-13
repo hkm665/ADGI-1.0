@@ -1,0 +1,156 @@
+"""Independent holdout competition for bounded revised model structures.
+
+Candidate generation is delegated to the existing finite affine/piecewise
+revision grammar. Holdout observations are never passed to that generator.
+This is a deterministic exact-consistency screen, not statistical inference.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+from .relation_reasoning import _frac, RelationReasoningError
+from .structure_revision import revise_model_structure, _validate_dataset, _predict
+
+
+def _restore_model(rendered: dict[str, Any]) -> dict[str, Any]:
+    kind = rendered.get("kind")
+    if kind == "affine":
+        coefficients = rendered.get("coefficients")
+        if not isinstance(coefficients, dict):
+            raise RelationReasoningError("candidate affine coefficients are malformed")
+        return {"kind": "affine", "id": rendered["id"],
+                "coefficients": {k: _frac(v) for k, v in coefficients.items()},
+                "constant": _frac(rendered["constant"])}
+    if kind == "piecewise_affine":
+        return {"kind": "piecewise_affine", "id": rendered["id"],
+                "split_variable": rendered["split_variable"],
+                "threshold": _frac(rendered["threshold"]),
+                "lower": _restore_model(rendered["lower"]),
+                "upper": _restore_model(rendered["upper"])}
+    raise RelationReasoningError("unknown candidate model kind")
+
+
+def _complexity(model: dict[str, Any]) -> int:
+    if model["kind"] == "affine":
+        return sum(v != 0 for v in model["coefficients"].values()) + 1
+    return (_complexity(model["lower"]) + _complexity(model["upper"]) + 2)
+
+
+def compete_model_structures(dataset: dict[str, Any], training_observations: list[dict[str, Any]],
+                             holdout_observations: list[dict[str, Any]],
+                             edit_deltas: list[Any] | None = None,
+                             max_joint_edits: int = 2,
+                             max_candidates: int = 1000,
+                             include_piecewise: bool = True,
+                             max_piecewise_candidates: int = 250) -> dict[str, Any]:
+    """Generate structures on training data, then evaluate unchanged on holdout."""
+    _, _, train = _validate_dataset(dataset, training_observations)
+    _, _, holdout = _validate_dataset(dataset, holdout_observations)
+    train_ids = {o["id"] for o in train}
+    holdout_ids = {o["id"] for o in holdout}
+    overlap = sorted(train_ids & holdout_ids)
+    if overlap:
+        raise RelationReasoningError(f"training and holdout observation ids overlap: {overlap}")
+
+    generated = revise_model_structure(
+        dataset, training_observations, edit_deltas=edit_deltas,
+        max_joint_edits=max_joint_edits, max_candidates=max_candidates,
+        include_piecewise=include_piecewise,
+        max_piecewise_candidates=max_piecewise_candidates)
+
+    ranked = []
+    for item in generated["consistent_candidates_ranked"]:
+        rendered = item["model"]
+        model = _restore_model(rendered)
+        mismatches = []
+        for obs in holdout:
+            predicted = _predict(model, obs["state"])
+            if predicted != obs["value"]:
+                mismatches.append({"observation_id": obs["id"],
+                                   "predicted": str(predicted),
+                                   "observed": str(obs["value"])})
+        ranked.append({
+            "model": rendered,
+            "revision_type": "structure_change" if model["kind"] == "piecewise_affine" else "affine_parameter_candidate",
+            "complexity_score": _complexity(model),
+            "holdout_status": "passed" if not mismatches else "rejected",
+            "holdout_mismatch_count": len(mismatches),
+            "holdout_mismatches": mismatches,
+        })
+
+    ranked.sort(key=lambda x: (x["holdout_mismatch_count"], x["complexity_score"], x["model"]["id"]))
+    survivors = [x for x in ranked if x["holdout_status"] == "passed"]
+    if not generated["consistent_candidates_ranked"]:
+        status = "no_training_consistent_candidate"
+    elif not survivors:
+        status = "no_candidate_survives_holdout"
+    elif len(survivors) == 1:
+        status = "one_holdout_survivor"
+    else:
+        status = "multiple_holdout_survivors"
+
+    return {
+        "status": status,
+        "candidate_generation": {
+            "method": "bounded_joint_affine_and_one_threshold_piecewise_revision",
+            "training_observation_ids": [o["id"] for o in train],
+            "generated_candidate_count": generated["generated_candidate_count"],
+            "training_consistent_candidate_count": len(generated["consistent_candidates_ranked"]),
+            "rejected_on_training_count": generated["rejected_candidate_count"],
+        },
+        "holdout_evaluation": {
+            "method": "exact_rational_prediction_consistency",
+            "holdout_observation_ids": [o["id"] for o in holdout],
+            "holdout_candidate_count": len(ranked),
+            "survivor_count": len(survivors),
+        },
+        "ranked_competitors": ranked,
+        "surviving_candidates": [x["model"] for x in survivors],
+        "interpretation": {
+            "claim": "A survivor is consistent with the supplied training and holdout observations only.",
+            "unique_structure": len(survivors) == 1,
+            "global_truth_established": False,
+            "causality_established": False,
+        },
+        "assumptions": generated["assumptions"],
+        "limitations": generated["limitations"] + [
+            "Holdout data are separate from candidate generation but may still share source or measurement biases.",
+            "Exact consistency is suitable only for deterministic exact-valued observations in this version.",
+            "A single surviving candidate is not proof of a unique real-world law.",
+            "The candidate family remains bounded to affine edits and one-threshold two-branch piecewise-affine structures.",
+        ],
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Bounded model-structure competition with independent holdout")
+    parser.add_argument("dataset")
+    parser.add_argument("training")
+    parser.add_argument("holdout")
+    parser.add_argument("--output", default="artifacts/alpha33_structure_competition.json")
+    parser.add_argument("--deltas", nargs="*", default=["-1", "1"])
+    parser.add_argument("--max-joint-edits", type=int, default=2)
+    parser.add_argument("--max-candidates", type=int, default=1000)
+    parser.add_argument("--no-piecewise", action="store_true")
+    parser.add_argument("--max-piecewise-candidates", type=int, default=250)
+    args = parser.parse_args()
+    load = lambda path: json.loads(Path(path).read_text(encoding="utf-8"))
+    result = compete_model_structures(load(args.dataset), load(args.training), load(args.holdout),
+                                      args.deltas, args.max_joint_edits, args.max_candidates,
+                                      not args.no_piecewise, args.max_piecewise_candidates)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({"status": result["status"],
+                      "generated": result["candidate_generation"]["generated_candidate_count"],
+                      "training_consistent": result["candidate_generation"]["training_consistent_candidate_count"],
+                      "holdout_survivors": result["holdout_evaluation"]["survivor_count"],
+                      "output": str(output)}, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,487 @@
+{
+  "schema_version": 1,
+  "revision": 27,
+  "evidence": {
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:lexical_grounding:output": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:lexical_grounding:output",
+      "content": "{\"assurance\": \"bounded controlled experiment; not evidence of general natural-language understanding\", \"composition\": {\"accuracy\": 1.0, \"case_count\": 4, \"cases\": [{\"expected_facts\": [\"color:red\", \"shape:circle\"], \"passed\": true, \"predicted_facts\": [\"color:red\", \"shape:circle\"], \"status\": \"interpreted\", \"utterance\": \"ka zu\"}, {\"expected_facts\": [\"color:red\", \"place:left\"], \"passed\": true, \"predicted_facts\": [\"color:red\", \"place:left\"], \"status\": \"interpreted\", \"utterance\": \"ka mi\"}, {\"expected_facts\": [\"place:left\", \"shape:circle\"], \"passed\": true, \"predicted_facts\": [\"place:left\", \"shape:circle\"], \"status\": \"interpreted\", \"utterance\": \"zu mi\"}, {\"expected_facts\": [\"color:red\"], \"passed\": true, \"predicted_facts\": [], \"status\": \"unknown\", \"utterance\": \"ka unknown\"}], \"correct_unknown_count\": 1, \"exact_match_count\": 3}, \"learning\": {\"lexicon\": {\"ka\": {\"candidate_meanings\": [\"color:red\"], \"context_count\": 2, \"status\": \"grounded\", \"support_count\": 2}, \"mi\": {\"candidate_meanings\": [\"place:left\"], \"context_count\": 2, \"status\": \"grounded\", \"support_count\": 2}, \"zu\": {\"candidate_meanings\": [\"shape:circle\"], \"context_count\": 2, \"status\": \"grounded\", \"support_count\": 2}}, \"limitations\": [\"controlled token-to-fact grounding only; no open-domain syntax or morphology\", \"requires paired utterance and world observations\", \"intersection is a simple baseline and can underfit polysemy or correlated facts\", \"does not establish real-world truth beyond supplied observations\"], \"method\": \"cross_context_fact_intersection\", \"status\": \"learned_with_uncertainty\", \"token_count\": 3, \"training_example_count\": 6}, \"status\": \"passed\"}",
+      "source": "ADGI runtime run-e9b8eb412a1c4d6d96aa46040ebeeb89/lexical_grounding",
+      "independence_group": "runtime:run-e9b8eb412a1c4d6d96aa46040ebeeb89",
+      "revision": 1,
+      "created_at": "2026-12-12T15:12:23.084280+00:00",
+      "updated_at": "2026-12-12T15:12:23.084283+00:00"
+    },
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:relational_grammar:output": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:relational_grammar:output",
+      "content": "{\"assurance\": \"bounded grammar-induction experiment; not general natural-language understanding\", \"holdout\": {\"accuracy\": 1.0, \"case_count\": 4, \"cases\": [{\"actual\": {\"event\": {\"action\": \"chase\", \"agent\": \"fox\", \"patient\": \"cat\"}, \"status\": \"interpreted\", \"unknown_tokens\": []}, \"expected_event\": {\"action\": \"chase\", \"agent\": \"fox\", \"patient\": \"cat\"}, \"expected_status\": \"interpreted\", \"passed\": true, \"utterance\": \"su dax ka\"}, {\"actual\": {\"event\": {\"action\": \"help\", \"agent\": \"cat\", \"patient\": \"dog\"}, \"status\": \"interpreted\", \"unknown_tokens\": []}, \"expected_event\": {\"action\": \"help\", \"agent\": \"cat\", \"patient\": \"dog\"}, \"expected_status\": \"interpreted\", \"passed\": true, \"utterance\": \"ka lom mi\"}, {\"actual\": {\"event\": {\"action\": \"help\", \"agent\": \"dog\", \"patient\": \"fox\"}, \"status\": \"interpreted\", \"unknown_tokens\": []}, \"expected_event\": {\"action\": \"help\", \"agent\": \"dog\", \"patient\": \"fox\"}, \"expected_status\": \"interpreted\", \"passed\": true, \"utterance\": \"mi lom su\"}, {\"actual\": {\"event\": null, \"status\": \"unknown\", \"unknown_tokens\": [\"unknown\"]}, \"expected_event\": null, \"expected_status\": \"unknown\", \"passed\": true, \"utterance\": \"ka dax unknown\"}], \"passed_count\": 4}, \"model\": {\"assurance\": \"controlled three-token transitive-event induction; no open-domain syntax or morphology\", \"best_conflict_count\": 0, \"candidate_count\": 6, \"grammar\": [\"agent\", \"action\", \"patient\"], \"lexicon\": {\"dax\": \"chase\", \"ka\": \"cat\", \"lom\": \"help\", \"mi\": \"dog\", \"su\": \"fox\"}, \"role_order_candidates\": [[\"agent\", \"action\", \"patient\"]], \"status\": \"grammar_induced\", \"training_example_count\": 6}, \"status\": \"passed\"}",
+      "source": "ADGI runtime run-e9b8eb412a1c4d6d96aa46040ebeeb89/relational_grammar",
+      "independence_group": "runtime:run-e9b8eb412a1c4d6d96aa46040ebeeb89",
+      "revision": 1,
+      "created_at": "2026-12-12T15:12:23.086453+00:00",
+      "updated_at": "2026-12-12T15:12:23.086456+00:00"
+    },
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:negation_operator:output": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:negation_operator:output",
+      "content": "{\"assurance\": \"bounded contrastive negation experiment; not general natural-language understanding\", \"holdout\": {\"accuracy\": 1.0, \"case_count\": 4, \"cases\": [{\"actual\": {\"proposition\": {\"event\": {\"action\": \"help\", \"agent\": \"cat\", \"patient\": \"dog\"}, \"polarity\": false, \"truth_condition\": \"event_does_not_hold\"}, \"status\": \"interpreted\"}, \"expected\": {\"event\": {\"action\": \"help\", \"agent\": \"cat\", \"patient\": \"dog\"}, \"polarity\": false, \"truth_condition\": \"event_does_not_hold\"}, \"expected_status\": \"interpreted\", \"passed\": true, \"utterance\": \"nu ka lom mi\"}, {\"actual\": {\"proposition\": {\"event\": {\"action\": \"help\", \"agent\": \"fox\", \"patient\": \"dog\"}, \"polarity\": true, \"truth_condition\": \"event_holds\"}, \"status\": \"interpreted\"}, \"expected\": {\"event\": {\"action\": \"help\", \"agent\": \"fox\", \"patient\": \"dog\"}, \"polarity\": true, \"truth_condition\": \"event_holds\"}, \"expected_status\": \"interpreted\", \"passed\": true, \"utterance\": \"su lom mi\"}, {\"actual\": {\"proposition\": {\"event\": {\"action\": \"help\", \"agent\": \"dog\", \"patient\": \"fox\"}, \"polarity\": false, \"truth_condition\": \"event_does_not_hold\"}, \"status\": \"interpreted\"}, \"expected\": {\"event\": {\"action\": \"help\", \"agent\": \"dog\", \"patient\": \"fox\"}, \"polarity\": false, \"truth_condition\": \"event_does_not_hold\"}, \"expected_status\": \"interpreted\", \"passed\": true, \"utterance\": \"nu mi lom su\"}, {\"actual\": {\"details\": {\"event\": null, \"status\": \"unknown\", \"unknown_tokens\": [\"blorp\"]}, \"proposition\": null, \"reason\": \"unknown_clause_token\", \"status\": \"unknown\"}, \"expected\": null, \"expected_status\": \"unknown\", \"passed\": true, \"utterance\": \"ka dax blorp\"}], \"passed_count\": 4}, \"model\": {\"assurance\": \"controlled single-marker negation induction; no general scope, syntax, tense, or modality\", \"base_grammar\": [\"agent\", \"action\", \"patient\"], \"base_lexicon\": {\"dax\": \"chase\", \"ka\": \"cat\", \"lom\": \"help\", \"mi\": \"dog\", \"su\": \"fox\"}, \"candidate_count\": 1, \"operator\": {\"contrast_count\": 3, \"marker\": \"nu\", \"polarity\": false, \"position\": \"prefix\"}, \"status\": \"operator_induced\", \"training_example_count\": 7}, \"status\": \"passed\"}",
+      "source": "ADGI runtime run-e9b8eb412a1c4d6d96aa46040ebeeb89/negation_operator",
+      "independence_group": "runtime:run-e9b8eb412a1c4d6d96aa46040ebeeb89",
+      "revision": 1,
+      "created_at": "2026-12-12T15:12:23.088568+00:00",
+      "updated_at": "2026-12-12T15:12:23.088570+00:00"
+    },
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:binary_composition:output": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:binary_composition:output",
+      "content": "{\"assurance\": \"bounded binary truth-functional connective induction; no general clause syntax, quantification, modality, or world-level truth verification\", \"holdout\": {\"accuracy\": 1.0, \"case_count\": 8, \"cases\": [{\"actual\": {\"composition\": {\"connective\": \"za\", \"left_event\": {\"action\": \"chase\", \"agent\": \"dog\", \"patient\": \"fox\"}, \"right_event\": {\"action\": \"help\", \"agent\": \"fox\", \"patient\": \"cat\"}}, \"result_truth\": false, \"status\": \"interpreted\"}, \"expected_result_truth\": false, \"expected_status\": \"interpreted\", \"passed\": true, \"utterance\": \"mi dax su za su lom ka\"}, {\"actual\": {\"composition\": {\"connective\": \"za\", \"left_event\": {\"action\": \"chase\", \"agent\": \"dog\", \"patient\": \"fox\"}, \"right_event\": {\"action\": \"chase\", \"agent\": \"cat\", \"patient\": \"dog\"}}, \"result_truth\": true, \"status\": \"interpreted\"}, \"expected_result_truth\": true, \"expected_status\": \"interpreted\", \"passed\": true, \"utterance\": \"mi dax su za ka dax mi\"}, {\"actual\": {\"composition\": {\"connective\": \"za\", \"left_event\": {\"action\": \"help\", \"agent\": \"cat\", \"patient\": \"fox\"}, \"right_event\": {\"action\": \"help\", \"agent\": \"fox\", \"patient\": \"cat\"}}, \"result_truth\": false, \"status\": \"interpreted\"}, \"expected_result_truth\": false, \"expected_status\": \"interpreted\", \"passed\": true, \"utterance\": \"ka lom su za su lom ka\"}, {\"actual\": {\"composition\": {\"connective\": \"za\", \"left_event\": {\"action\": \"help\", \"agent\": \"cat\", \"patient\": \"fox\"}, \"right_event\": {\"action\": \"chase\", \"agent\": \"cat\", \"patient\": \"dog\"}}, \"result_truth\": true, \"status\": \"interpreted\"}, \"expected_result_truth\": true, \"expected_status\": \"interpreted\", \"passed\": true, \"utterance\": \"ka lom su za ka dax mi\"}, {\"actual\": {\"composition\": {\"connective\": \"za\", \"left_event\": {\"action\": \"chase\", \"agent\": \"cat\", \"patient\": \"dog\"}, \"right_event\": {\"action\": \"help\", \"agent\": \"fox\", \"patient\": \"cat\"}}, \"result_truth\": false, \"status\": \"interpreted\"}, \"expected_result_truth\": false, \"expected_status\": \"interpreted\", \"passed\": true, \"utterance\": \"ka dax mi za su lom ka\"}, {\"actual\": {\"composition\": {\"connective\": \"za\", \"left_event\": {\"action\": \"help\", \"agent\": \"fox\", \"patient\": \"cat\"}, \"right_event\": {\"action\": \"chase\", \"agent\": \"cat\", \"patient\": \"dog\"}}, \"result_truth\": true, \"status\": \"interpreted\"}, \"expected_result_truth\": true, \"expected_status\": \"interpreted\", \"passed\": true, \"utterance\": \"su lom ka za ka dax mi\"}, {\"actual\": {\"reason\": \"unknown_clause_token\", \"result_truth\": null, \"status\": \"unknown\"}, \"expected_result_truth\": null, \"expected_status\": \"unknown\", \"passed\": true, \"utterance\": \"ka dax blorp za su lom ka\"}, {\"actual\": {\"reason\": \"unrecognized_composition\", \"result_truth\": null, \"status\": \"unknown\"}, \"expected_result_truth\": null, \"expected_status\": \"unknown\", \"passed\": true, \"utterance\": \"ka dax mi xx su lom ka\"}], \"passed_count\": 8}, \"model\": {\"assurance\": \"bounded binary truth-functional connective induction; no general clause syntax, quantification, modality, or world-level truth verification\", \"base_grammar\": [\"agent\", \"action\", \"patient\"], \"base_lexicon\": {\"dax\": \"chase\", \"ka\": \"cat\", \"lom\": \"help\", \"mi\": \"dog\", \"su\": \"fox\"}, \"candidate_count\": 1, \"connective\": {\"marker\": \"za\", \"truth_table\": [{\"left\": false, \"result\": true, \"right\": false}, {\"left\": false, \"result\": true, \"right\": true}, {\"left\": true, \"result\": false, \"right\": false}, {\"left\": true, \"result\": true, \"right\": true}]}, \"status\": \"connective_induced\", \"training_example_count\": 4}, \"status\": \"passed\"}",
+      "source": "ADGI runtime run-e9b8eb412a1c4d6d96aa46040ebeeb89/binary_composition",
+      "independence_group": "runtime:run-e9b8eb412a1c4d6d96aa46040ebeeb89",
+      "revision": 1,
+      "created_at": "2026-12-12T15:12:23.091054+00:00",
+      "updated_at": "2026-12-12T15:12:23.091058+00:00"
+    },
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:recursive_scope:output": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:recursive_scope:output",
+      "content": "{\"assurance\": \"recursive interpretation of a bounded fully-parenthesized grammar using independently induced alpha.45/46 operators; atom truth values are externally supplied; no free-form syntax discovery, quantification, tense, modality, or real-world truth verification\", \"holdout\": {\"accuracy\": 1.0, \"cases\": [{\"actual\": {\"status\": \"interpreted\", \"tree\": {\"child\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"p\"}, \"operator\": \"za\", \"right\": {\"kind\": \"atom\", \"name\": \"q\"}}, \"kind\": \"not\"}, \"truth\": true}, \"expected_status\": \"interpreted\", \"expected_truth\": true, \"expression\": \"nu ( p za q )\", \"passed\": true}, {\"actual\": {\"status\": \"interpreted\", \"tree\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"p\"}, \"operator\": \"za\", \"right\": {\"child\": {\"kind\": \"atom\", \"name\": \"q\"}, \"kind\": \"not\"}}, \"truth\": true}, \"expected_status\": \"interpreted\", \"expected_truth\": true, \"expression\": \"( p za nu q )\", \"passed\": true}, {\"actual\": {\"status\": \"interpreted\", \"tree\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"p\"}, \"operator\": \"za\", \"right\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"q\"}, \"operator\": \"za\", \"right\": {\"kind\": \"atom\", \"name\": \"r\"}}}, \"truth\": true}, \"expected_status\": \"interpreted\", \"expected_truth\": true, \"expression\": \"( p za ( q za r ) )\", \"passed\": true}, {\"actual\": {\"status\": \"interpreted\", \"tree\": {\"kind\": \"binary\", \"left\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"p\"}, \"operator\": \"za\", \"right\": {\"kind\": \"atom\", \"name\": \"q\"}}, \"operator\": \"za\", \"right\": {\"kind\": \"atom\", \"name\": \"r\"}}, \"truth\": false}, \"expected_status\": \"interpreted\", \"expected_truth\": false, \"expression\": \"( ( p za q ) za r )\", \"passed\": true}, {\"actual\": {\"status\": \"interpreted\", \"tree\": {\"child\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"p\"}, \"operator\": \"za\", \"right\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"q\"}, \"operator\": \"za\", \"right\": {\"kind\": \"atom\", \"name\": \"r\"}}}, \"kind\": \"not\"}, \"truth\": false}, \"expected_status\": \"interpreted\", \"expected_truth\": false, \"expression\": \"nu ( p za ( q za r ) )\", \"passed\": true}, {\"actual\": {\"status\": \"interpreted\", \"tree\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"p\"}, \"operator\": \"za\", \"right\": {\"child\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"q\"}, \"operator\": \"za\", \"right\": {\"kind\": \"atom\", \"name\": \"r\"}}, \"kind\": \"not\"}}, \"truth\": true}, \"expected_status\": \"interpreted\", \"expected_truth\": true, \"expression\": \"( p za nu ( q za r ) )\", \"passed\": true}, {\"actual\": {\"reason\": \"unexpected end of expression\", \"status\": \"unknown\"}, \"expected_status\": \"unknown\", \"expected_truth\": null, \"expression\": \"( p za ( q za r )\", \"passed\": true}, {\"actual\": {\"reason\": \"unknown token: s\", \"status\": \"unknown\"}, \"expected_status\": \"unknown\", \"expected_truth\": null, \"expression\": \"( p za ( q za s ) )\", \"passed\": true}], \"count\": 8, \"passed\": 8}, \"induced_markers\": {\"binary\": \"za\", \"negation\": \"nu\"}, \"status\": \"passed\", \"training\": {\"cases\": [{\"actual\": {\"status\": \"interpreted\", \"tree\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"p\"}, \"operator\": \"za\", \"right\": {\"kind\": \"atom\", \"name\": \"q\"}}, \"truth\": false}, \"expression\": \"( p za q )\", \"passed\": true}, {\"actual\": {\"status\": \"interpreted\", \"tree\": {\"child\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"p\"}, \"operator\": \"za\", \"right\": {\"kind\": \"atom\", \"name\": \"q\"}}, \"kind\": \"not\"}, \"truth\": true}, \"expression\": \"nu ( p za q )\", \"passed\": true}, {\"actual\": {\"status\": \"interpreted\", \"tree\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"p\"}, \"operator\": \"za\", \"right\": {\"child\": {\"kind\": \"atom\", \"name\": \"q\"}, \"kind\": \"not\"}}, \"truth\": true}, \"expression\": \"( p za nu q )\", \"passed\": true}, {\"actual\": {\"status\": \"interpreted\", \"tree\": {\"kind\": \"binary\", \"left\": {\"child\": {\"kind\": \"atom\", \"name\": \"p\"}, \"kind\": \"not\"}, \"operator\": \"za\", \"right\": {\"kind\": \"atom\", \"name\": \"q\"}}, \"truth\": true}, \"expression\": \"( nu p za q )\", \"passed\": true}, {\"actual\": {\"status\": \"interpreted\", \"tree\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"p\"}, \"operator\": \"za\", \"right\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"q\"}, \"operator\": \"za\", \"right\": {\"kind\": \"atom\", \"name\": \"r\"}}}, \"truth\": true}, \"expression\": \"( p za ( q za r ) )\", \"passed\": true}, {\"actual\": {\"status\": \"interpreted\", \"tree\": {\"kind\": \"binary\", \"left\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"p\"}, \"operator\": \"za\", \"right\": {\"kind\": \"atom\", \"name\": \"q\"}}, \"operator\": \"za\", \"right\": {\"kind\": \"atom\", \"name\": \"r\"}}, \"truth\": false}, \"expression\": \"( ( p za q ) za r )\", \"passed\": true}], \"count\": 6, \"passed\": 6}}",
+      "source": "ADGI runtime run-e9b8eb412a1c4d6d96aa46040ebeeb89/recursive_scope",
+      "independence_group": "runtime:run-e9b8eb412a1c4d6d96aa46040ebeeb89",
+      "revision": 1,
+      "created_at": "2026-12-12T15:12:23.093841+00:00",
+      "updated_at": "2026-12-12T15:12:23.093845+00:00"
+    },
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:unparenthesized_structure:output": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:unparenthesized_structure:output",
+      "content": "{\"assurance\": \"bounded parse-forest induction from repeated truth-condition observations; no parentheses or gold parse trees supplied; finite grammar and externally supplied atom truth values; not unrestricted natural-language syntax understanding\", \"holdout\": {\"accuracy\": 1.0, \"cases\": [{\"actual\": {\"candidate_count\": 1, \"candidate_signatures\": [\"('binary', 's', ('binary', 'p', 'q'))\"], \"candidate_structures\": [{\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"s\"}, \"right\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"p\"}, \"right\": {\"kind\": \"atom\", \"name\": \"q\"}}}], \"observation_count\": 8, \"status\": \"unique_structure\"}, \"expected_status\": \"unique_structure\", \"expression\": \"s za p za q\", \"id\": \"0\", \"passed\": true}, {\"actual\": {\"candidate_count\": 2, \"candidate_signatures\": [\"('binary', 'p', ('binary', 'q', 'r'))\", \"('binary', ('binary', 'p', 'q'), 'r')\"], \"candidate_structures\": [{\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"p\"}, \"right\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"q\"}, \"right\": {\"kind\": \"atom\", \"name\": \"r\"}}}, {\"kind\": \"binary\", \"left\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"p\"}, \"right\": {\"kind\": \"atom\", \"name\": \"q\"}}, \"right\": {\"kind\": \"atom\", \"name\": \"r\"}}], \"observation_count\": 1, \"status\": \"ambiguous_structure\"}, \"expected_status\": \"ambiguous_structure\", \"expression\": \"p za q za r\", \"id\": \"1\", \"passed\": true}, {\"actual\": {\"candidate_count\": 0, \"reason\": \"unknown token: blorp\", \"status\": \"unknown\"}, \"expected_status\": \"unknown\", \"expression\": \"p za blorp za q\", \"id\": \"2\", \"passed\": true}, {\"actual\": {\"candidate_count\": 0, \"reason\": \"expression ends with an operator\", \"status\": \"unknown\"}, \"expected_status\": \"unknown\", \"expression\": \"p za q za\", \"id\": \"3\", \"passed\": true}], \"count\": 4, \"passed\": 4}, \"induced_markers\": {\"binary\": \"za\", \"negation\": \"nu\"}, \"search\": {\"candidate_count_per_n_terms\": \"Catalan(n-1) before evidence filtering\", \"grammar\": \"ordered binary trees over unparenthesized terms with optional prefix negation\", \"maximum_terms\": 8}, \"status\": \"passed\", \"training\": {\"cases\": [{\"candidate_count\": 1, \"candidate_signatures\": [\"('binary', 'p', ('binary', 'q', 'r'))\"], \"candidate_structures\": [{\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"p\"}, \"right\": {\"kind\": \"binary\", \"left\": {\"kind\": \"atom\", \"name\": \"q\"}, \"right\": {\"kind\": \"atom\", \"name\": \"r\"}}}], \"expression\": \"p za q za r\", \"id\": \"0\", \"observation_count\": 8, \"status\": \"unique_structure\"}], \"count\": 1, \"uniquely_resolved\": 1}}",
+      "source": "ADGI runtime run-e9b8eb412a1c4d6d96aa46040ebeeb89/unparenthesized_structure",
+      "independence_group": "runtime:run-e9b8eb412a1c4d6d96aa46040ebeeb89",
+      "revision": 1,
+      "created_at": "2026-12-12T15:12:23.096827+00:00",
+      "updated_at": "2026-12-12T15:12:23.096830+00:00"
+    },
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:sequence_grammar:output": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:sequence_grammar:output",
+      "content": "{\"algorithm\": \"greedy repeated-subsequence induction with minimum-description-length acceptance\", \"assurance\": \"Unsupervised repeated-chunk induction over token sequences; no gold spans, parse trees, or semantic labels. MDL uses an explicit unit-cost coding approximation and greedy search, not globally optimal grammar inference. Holdout is never used to induce rules. Repeated chunks are distributional regularities, not proven syntactic constituents or meanings.\", \"grammar\": {\"induction_trace\": [{\"after_mdl_cost\": 43, \"before_mdl_cost\": 48, \"measured_reduction\": 5, \"symbol\": \"NT1\"}, {\"after_mdl_cost\": 42, \"before_mdl_cost\": 43, \"measured_reduction\": 1, \"symbol\": \"NT2\"}, {\"after_mdl_cost\": 41, \"before_mdl_cost\": 42, \"measured_reduction\": 1, \"symbol\": \"NT3\"}, {\"after_mdl_cost\": 40, \"before_mdl_cost\": 41, \"measured_reduction\": 1, \"symbol\": \"NT4\"}], \"rules\": [{\"estimated_gain\": 5, \"rhs\": [\"mi\", \"tu\"], \"symbol\": \"NT1\", \"training_occurrences\": 8}, {\"estimated_gain\": 1, \"rhs\": [\"so\", \"NT1\"], \"symbol\": \"NT2\", \"training_occurrences\": 4}, {\"estimated_gain\": 1, \"rhs\": [\"na\", \"tu\"], \"symbol\": \"NT3\", \"training_occurrences\": 4}, {\"estimated_gain\": 1, \"rhs\": [\"ka\", \"NT1\"], \"symbol\": \"NT4\", \"training_occurrences\": 4}]}, \"holdout\": {\"cases\": [{\"compression_ratio\": 0.5, \"covered_by_learned_rules\": true, \"encoded\": [\"NT4\", \"xe\"], \"id\": \"0\", \"input\": [\"ka\", \"mi\", \"tu\", \"xe\"]}, {\"compression_ratio\": 0.5, \"covered_by_learned_rules\": true, \"encoded\": [\"NT2\", \"xe\"], \"id\": \"1\", \"input\": [\"so\", \"mi\", \"tu\", \"xe\"]}, {\"compression_ratio\": 0.75, \"covered_by_learned_rules\": true, \"encoded\": [\"ka\", \"NT3\", \"xe\"], \"id\": \"2\", \"input\": [\"ka\", \"na\", \"tu\", \"xe\"]}, {\"compression_ratio\": 0.75, \"covered_by_learned_rules\": true, \"encoded\": [\"so\", \"NT3\", \"xe\"], \"id\": \"3\", \"input\": [\"so\", \"na\", \"tu\", \"xe\"]}, {\"compression_ratio\": 1.0, \"covered_by_learned_rules\": false, \"encoded\": [\"unknown\", \"token\", \"sequence\"], \"id\": \"4\", \"input\": [\"unknown\", \"token\", \"sequence\"]}], \"compression_ratio\": 0.6842105263157895, \"covered_sequence_count\": 4, \"encoded_symbol_count\": 13, \"literal_symbol_count\": 19, \"sequence_count\": 5}, \"status\": \"passed\", \"training\": {\"encoded_sequences\": [[\"NT4\", \"lo\"], [\"NT4\", \"re\"], [\"NT2\", \"lo\"], [\"NT2\", \"re\"], [\"ka\", \"NT3\", \"lo\"], [\"so\", \"NT3\", \"re\"], [\"NT4\", \"ve\"], [\"NT2\", \"ve\"], [\"NT4\", \"lo\"], [\"NT2\", \"lo\"], [\"ka\", \"NT3\", \"re\"], [\"so\", \"NT3\", \"lo\"]], \"encoded_symbol_count\": 28, \"literal_symbol_count\": 48, \"mdl_cost_after\": 40, \"mdl_cost_before\": 48, \"rules_learned\": 4, \"sequence_count\": 12}}",
+      "source": "ADGI runtime run-e9b8eb412a1c4d6d96aa46040ebeeb89/sequence_grammar",
+      "independence_group": "runtime:run-e9b8eb412a1c4d6d96aa46040ebeeb89",
+      "revision": 1,
+      "created_at": "2026-12-12T15:12:23.100568+00:00",
+      "updated_at": "2026-12-12T15:12:23.100571+00:00"
+    },
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:interventional_grounding:output": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:interventional_grounding:output",
+      "content": "{\"assignment_protocol\": \"declared_randomized_factorial\", \"causal_assumptions\": [\"Random assignment is declared by the dataset and is not independently audited by this learner.\", \"Treatment consistency: a token-presence pattern represents the same intervention across trials.\", \"Positivity: every factorial treatment combination is represented in every block (checked structurally).\", \"No interference between trials and no carry-over between factorial cells.\", \"Outcome measurement is comparable across blocks; before/after deltas capture the target response.\", \"The fitted interaction order is adequate; omitted higher-order interactions may bias estimates.\"], \"coefficient_interpretation\": \"With 0/1 factor coding, each main-effect coefficient is the conditional effect of that token when all other factors are absent; each pairwise interaction is the difference-in-differences beyond additive main effects, conditional on higher-order factors being absent.\", \"holdout\": {\"block_count\": 1, \"outcomes\": {\"signal\": {\"cases\": [{\"absolute_error\": 0.0, \"id\": \"holdout-C-0\", \"observed_delta\": 0.0, \"predicted_delta\": 0.0}, {\"absolute_error\": 0.0, \"id\": \"holdout-C-1\", \"observed_delta\": 2.0, \"predicted_delta\": 2.0}, {\"absolute_error\": 0.0, \"id\": \"holdout-C-2\", \"observed_delta\": 3.0, \"predicted_delta\": 3.0}, {\"absolute_error\": 0.0, \"id\": \"holdout-C-3\", \"observed_delta\": 9.0, \"predicted_delta\": 9.0}], \"rmse\": 0.0, \"trial_count\": 4}}, \"trial_count\": 4}, \"interpretation\": \"Estimates are causal only if the declared randomization and listed assumptions hold. The system estimates effects of token-presence intervention patterns in this experimental protocol; it does not thereby prove ordinary utterances have the same meaning or causal force in natural conversation.\", \"method\": \"balanced factorial contrasts via least-squares main and pairwise interaction model\", \"protocol_evidence\": \"Synthetic fixture: each block assigns all four token-presence combinations in randomized order; order is not independently audited.\", \"status\": \"conditional_causal_candidate\", \"tokens_as_factors\": [\"luma\", \"nori\"], \"training\": {\"block_count\": 2, \"holdout_used_for_fit\": false, \"models\": {\"signal\": {\"coefficients\": [0.0, 2.0, 3.0, 4.0], \"effects\": [{\"coefficient\": 0.0, \"kind\": \"intercept\", \"term\": \"baseline\"}, {\"coefficient\": 2.0, \"kind\": \"main_effect\", \"term\": \"luma\"}, {\"coefficient\": 3.0, \"kind\": \"main_effect\", \"term\": \"nori\"}, {\"coefficient\": 4.0, \"kind\": \"interaction\", \"term\": \"luma × nori\"}], \"terms\": [[], [\"luma\"], [\"nori\"], [\"luma\", \"nori\"]], \"training_rmse\": 0.0, \"training_trial_count\": 8}}, \"trial_count\": 8}}",
+      "source": "ADGI runtime run-e9b8eb412a1c4d6d96aa46040ebeeb89/interventional_grounding",
+      "independence_group": "runtime:run-e9b8eb412a1c4d6d96aa46040ebeeb89",
+      "revision": 1,
+      "created_at": "2026-12-12T15:12:23.103766+00:00",
+      "updated_at": "2026-12-12T15:12:23.103770+00:00"
+    },
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:grounded_events:output": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:grounded_events:output",
+      "content": "{\"holdout\": {\"accuracy\": 1.0, \"cases\": [{\"exact_match\": true, \"id\": \"ho-1\", \"observed\": [\"door:closed->open\", \"lamp:off->on\"], \"precision\": 1.0, \"predicted\": [\"door:closed->open\", \"lamp:off->on\"], \"recall\": 1.0, \"utterance\": \"luma nori\"}, {\"exact_match\": true, \"id\": \"ho-2\", \"observed\": [\"lamp:off->on\"], \"precision\": 1.0, \"predicted\": [\"lamp:off->on\"], \"recall\": 1.0, \"utterance\": \"luma dax\"}, {\"exact_match\": true, \"id\": \"ho-3\", \"observed\": [\"door:closed->open\"], \"precision\": 1.0, \"predicted\": [\"door:closed->open\"], \"recall\": 1.0, \"utterance\": \"nori wug\"}, {\"exact_match\": true, \"id\": \"ho-4\", \"observed\": [], \"precision\": 1.0, \"predicted\": [], \"recall\": 1.0, \"utterance\": \"unknown dax\"}], \"exact_matches\": 4, \"example_count\": 4}, \"limitations\": [\"Associations are not causal explanations.\", \"Tokenization is whitespace-based and supplied by the data representation.\", \"The baseline does not model word order, negation, compositional interactions, coreference, or latent event roles.\", \"State transitions are observed externally; the learner cannot infer unobserved reality.\"], \"method\": \"token-presence versus token-absence effect-rate contrast; bounded weak grounding\", \"status\": \"passed\", \"training\": {\"example_count\": 4, \"holdout_used_for_learning\": false, \"model\": {\"association_records\": [{\"accepted\": false, \"association_lift\": 0.0, \"effect\": \"door:closed->open\", \"effect_count_with_token\": 1, \"rate_with_token\": 0.5, \"rate_without_token\": 0.5, \"support\": 2, \"token\": \"dax\"}, {\"accepted\": false, \"association_lift\": 0.0, \"effect\": \"lamp:off->on\", \"effect_count_with_token\": 1, \"rate_with_token\": 0.5, \"rate_without_token\": 0.5, \"support\": 2, \"token\": \"dax\"}, {\"accepted\": false, \"association_lift\": -1.0, \"effect\": \"door:closed->open\", \"effect_count_with_token\": 0, \"rate_with_token\": 0.0, \"rate_without_token\": 1.0, \"support\": 2, \"token\": \"luma\"}, {\"accepted\": true, \"association_lift\": 1.0, \"effect\": \"lamp:off->on\", \"effect_count_with_token\": 2, \"rate_with_token\": 1.0, \"rate_without_token\": 0.0, \"support\": 2, \"token\": \"luma\"}, {\"accepted\": true, \"association_lift\": 1.0, \"effect\": \"door:closed->open\", \"effect_count_with_token\": 2, \"rate_with_token\": 1.0, \"rate_without_token\": 0.0, \"support\": 2, \"token\": \"nori\"}, {\"accepted\": false, \"association_lift\": -1.0, \"effect\": \"lamp:off->on\", \"effect_count_with_token\": 0, \"rate_with_token\": 0.0, \"rate_without_token\": 1.0, \"support\": 2, \"token\": \"nori\"}, {\"accepted\": false, \"association_lift\": 0.0, \"effect\": \"door:closed->open\", \"effect_count_with_token\": 1, \"rate_with_token\": 0.5, \"rate_without_token\": 0.5, \"support\": 2, \"token\": \"wug\"}, {\"accepted\": false, \"association_lift\": 0.0, \"effect\": \"lamp:off->on\", \"effect_count_with_token\": 1, \"rate_with_token\": 0.5, \"rate_without_token\": 0.5, \"support\": 2, \"token\": \"wug\"}], \"effect_count\": 2, \"token_count\": 4, \"token_effects\": {\"luma\": [{\"confidence\": 1.0, \"effect\": \"lamp:off->on\", \"lift\": 1.0, \"support\": 2}], \"nori\": [{\"confidence\": 1.0, \"effect\": \"door:closed->open\", \"lift\": 1.0, \"support\": 2}]}}}}",
+      "source": "ADGI runtime run-e9b8eb412a1c4d6d96aa46040ebeeb89/grounded_events",
+      "independence_group": "runtime:run-e9b8eb412a1c4d6d96aa46040ebeeb89",
+      "revision": 1,
+      "created_at": "2026-12-12T15:12:23.107091+00:00",
+      "updated_at": "2026-12-12T15:12:23.107094+00:00"
+    }
+  },
+  "claims": {
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:lexical_grounding:claim": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:lexical_grounding:claim",
+      "content": "Run bounded lexical_semantic_formation capability against the supplied controlled dataset.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-e9b8eb412a1c4d6d96aa46040ebeeb89:lexical_grounding:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T15:12:23.085038+00:00",
+      "updated_at": "2026-12-12T15:12:23.085653+00:00"
+    },
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:relational_grammar:claim": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:relational_grammar:claim",
+      "content": "Run bounded relational_semantic_evaluation capability against the supplied controlled dataset.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-e9b8eb412a1c4d6d96aa46040ebeeb89:relational_grammar:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T15:12:23.087124+00:00",
+      "updated_at": "2026-12-12T15:12:23.087728+00:00"
+    },
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:negation_operator:claim": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:negation_operator:claim",
+      "content": "Run bounded semantic_operator_evaluation capability against the supplied controlled dataset.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-e9b8eb412a1c4d6d96aa46040ebeeb89:negation_operator:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T15:12:23.089280+00:00",
+      "updated_at": "2026-12-12T15:12:23.089985+00:00"
+    },
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:binary_composition:claim": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:binary_composition:claim",
+      "content": "Run bounded semantic_composition_evaluation capability against the supplied controlled dataset.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-e9b8eb412a1c4d6d96aa46040ebeeb89:binary_composition:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T15:12:23.091805+00:00",
+      "updated_at": "2026-12-12T15:12:23.092598+00:00"
+    },
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:recursive_scope:claim": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:recursive_scope:claim",
+      "content": "Run bounded semantic_scope_evaluation capability against the supplied controlled dataset.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-e9b8eb412a1c4d6d96aa46040ebeeb89:recursive_scope:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T15:12:23.094918+00:00",
+      "updated_at": "2026-12-12T15:12:23.095705+00:00"
+    },
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:unparenthesized_structure:claim": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:unparenthesized_structure:claim",
+      "content": "Run bounded unparenthesized_structure_discovery capability against the supplied controlled dataset.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-e9b8eb412a1c4d6d96aa46040ebeeb89:unparenthesized_structure:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T15:12:23.097713+00:00",
+      "updated_at": "2026-12-12T15:12:23.099039+00:00"
+    },
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:sequence_grammar:claim": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:sequence_grammar:claim",
+      "content": "Run bounded sequence_grammar_induction capability against the supplied controlled dataset.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-e9b8eb412a1c4d6d96aa46040ebeeb89:sequence_grammar:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T15:12:23.101530+00:00",
+      "updated_at": "2026-12-12T15:12:23.102527+00:00"
+    },
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:interventional_grounding:claim": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:interventional_grounding:claim",
+      "content": "Run bounded causal_intervention_grounding capability against the supplied controlled dataset.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-e9b8eb412a1c4d6d96aa46040ebeeb89:interventional_grounding:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T15:12:23.104883+00:00",
+      "updated_at": "2026-12-12T15:12:23.105883+00:00"
+    },
+    "run-e9b8eb412a1c4d6d96aa46040ebeeb89:grounded_events:claim": {
+      "id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:grounded_events:claim",
+      "content": "Run bounded grounded_event_learning capability against the supplied controlled dataset.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-e9b8eb412a1c4d6d96aa46040ebeeb89:grounded_events:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T15:12:23.108104+00:00",
+      "updated_at": "2026-12-12T15:12:23.109185+00:00"
+    }
+  },
+  "events": [
+    {
+      "revision": 1,
+      "timestamp": "2026-12-12T15:12:23.084286+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:lexical_grounding:output"
+      }
+    },
+    {
+      "revision": 2,
+      "timestamp": "2026-12-12T15:12:23.085049+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:lexical_grounding:claim",
+        "evidence_ids": [
+          "run-e9b8eb412a1c4d6d96aa46040ebeeb89:lexical_grounding:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 3,
+      "timestamp": "2026-12-12T15:12:23.085662+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:lexical_grounding:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    },
+    {
+      "revision": 4,
+      "timestamp": "2026-12-12T15:12:23.086458+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:relational_grammar:output"
+      }
+    },
+    {
+      "revision": 5,
+      "timestamp": "2026-12-12T15:12:23.087133+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:relational_grammar:claim",
+        "evidence_ids": [
+          "run-e9b8eb412a1c4d6d96aa46040ebeeb89:relational_grammar:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 6,
+      "timestamp": "2026-12-12T15:12:23.087736+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:relational_grammar:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    },
+    {
+      "revision": 7,
+      "timestamp": "2026-12-12T15:12:23.088573+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:negation_operator:output"
+      }
+    },
+    {
+      "revision": 8,
+      "timestamp": "2026-12-12T15:12:23.089290+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:negation_operator:claim",
+        "evidence_ids": [
+          "run-e9b8eb412a1c4d6d96aa46040ebeeb89:negation_operator:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 9,
+      "timestamp": "2026-12-12T15:12:23.089993+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:negation_operator:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    },
+    {
+      "revision": 10,
+      "timestamp": "2026-12-12T15:12:23.091061+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:binary_composition:output"
+      }
+    },
+    {
+      "revision": 11,
+      "timestamp": "2026-12-12T15:12:23.091814+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:binary_composition:claim",
+        "evidence_ids": [
+          "run-e9b8eb412a1c4d6d96aa46040ebeeb89:binary_composition:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 12,
+      "timestamp": "2026-12-12T15:12:23.092605+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:binary_composition:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    },
+    {
+      "revision": 13,
+      "timestamp": "2026-12-12T15:12:23.093849+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:recursive_scope:output"
+      }
+    },
+    {
+      "revision": 14,
+      "timestamp": "2026-12-12T15:12:23.094948+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:recursive_scope:claim",
+        "evidence_ids": [
+          "run-e9b8eb412a1c4d6d96aa46040ebeeb89:recursive_scope:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 15,
+      "timestamp": "2026-12-12T15:12:23.095713+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:recursive_scope:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    },
+    {
+      "revision": 16,
+      "timestamp": "2026-12-12T15:12:23.096832+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:unparenthesized_structure:output"
+      }
+    },
+    {
+      "revision": 17,
+      "timestamp": "2026-12-12T15:12:23.097722+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:unparenthesized_structure:claim",
+        "evidence_ids": [
+          "run-e9b8eb412a1c4d6d96aa46040ebeeb89:unparenthesized_structure:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 18,
+      "timestamp": "2026-12-12T15:12:23.099049+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:unparenthesized_structure:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    },
+    {
+      "revision": 19,
+      "timestamp": "2026-12-12T15:12:23.100574+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:sequence_grammar:output"
+      }
+    },
+    {
+      "revision": 20,
+      "timestamp": "2026-12-12T15:12:23.101539+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:sequence_grammar:claim",
+        "evidence_ids": [
+          "run-e9b8eb412a1c4d6d96aa46040ebeeb89:sequence_grammar:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 21,
+      "timestamp": "2026-12-12T15:12:23.102535+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:sequence_grammar:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    },
+    {
+      "revision": 22,
+      "timestamp": "2026-12-12T15:12:23.103773+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:interventional_grounding:output"
+      }
+    },
+    {
+      "revision": 23,
+      "timestamp": "2026-12-12T15:12:23.104893+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:interventional_grounding:claim",
+        "evidence_ids": [
+          "run-e9b8eb412a1c4d6d96aa46040ebeeb89:interventional_grounding:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 24,
+      "timestamp": "2026-12-12T15:12:23.105890+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:interventional_grounding:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    },
+    {
+      "revision": 25,
+      "timestamp": "2026-12-12T15:12:23.107096+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:grounded_events:output"
+      }
+    },
+    {
+      "revision": 26,
+      "timestamp": "2026-12-12T15:12:23.108113+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:grounded_events:claim",
+        "evidence_ids": [
+          "run-e9b8eb412a1c4d6d96aa46040ebeeb89:grounded_events:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 27,
+      "timestamp": "2026-12-12T15:12:23.109192+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-e9b8eb412a1c4d6d96aa46040ebeeb89:grounded_events:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    }
+  ]
+}

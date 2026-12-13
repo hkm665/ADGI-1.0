@@ -1,0 +1,524 @@
+"""Explicit registry of bounded capabilities exposed by the unified runtime.
+
+Each adapter has a deliberately small, documented JSON input contract.  The
+registry is not a plugin loader: handlers are statically imported and no user
+code or dynamic imports are executed.
+"""
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from .active_experiment import design_next_observation
+from .experiment_cycle import start_cycle, ingest_round_observation
+from .exploration_loop import design_experiment, submit_observation
+from .modeler import model_text, model_candidates
+from .active_exploration import identify_unknowns, rank_exploration_questions, find_discriminator
+from .causal_grounding import learn_interventional_grounding
+from .experiment_design import design_discriminating_observations
+from .grammar_induction import induce_sequence_grammar
+from .grounded_learning import learn_grounded_events, update_with_feedback
+from .induction import induce_constant_delta_operator
+from .model_misspecification import diagnose_and_expand
+from .model_revision import revise_model_set
+from .observation_update import ingest_and_reassess
+from .question_generation import generate_relation_questions
+from .relation_induction import induce_pairwise_relations
+from .relation_reasoning import reason_affine_relations
+from .relational_semantics import evaluate_relational_semantics
+from .representation_reconstruction import reconstruct_representation
+from .representation_validation import evaluate_representations
+from .semantic_composition import evaluate_binary_connective
+from .semantic_formation import evaluate_semantic_formation
+from .semantic_operators import evaluate_semantic_operators
+from .semantic_scope import evaluate_semantic_scope
+from .semantic_structure_discovery import discover_unparenthesized_structure
+from .structure_competition import compete_model_structures
+from .structure_revision import revise_model_structure
+from .transfer_diagnosis import diagnose_transfer
+from .personal_income_tax import run_chinese_tax_case
+from .language_core import train_language_core, interpret_language, evaluate_language_core
+from .unsupervised_chinese import train_raw_chinese, segment_raw_chinese
+from .induced_action_models import predict_action
+from .nested_structure import train_nested_structure_model, parse_nested_structure
+from .annotation_audit import audit_annotation_dataset
+from .structural_grammar import induce_repair_grammar, parse_with_induced_grammar, evaluate_structural_generalization
+from .abstract_patterns import (induce_abstract_patterns, evaluate_abstract_patterns,
+                               reconstruct_masked)
+from .component_patterns import induce_component_patterns, evaluate_component_patterns
+
+
+def _required(payload: dict[str, Any], key: str) -> Any:
+    if key not in payload:
+        raise ValueError(f"missing required input field: {key}")
+    return payload[key]
+
+
+def _active_design(p: dict[str, Any]) -> dict[str, Any]:
+    data = _required(p, "dataset")
+    variable = p.get("x_variable") or (data.get("variables") or [None])[0]
+    return design_next_observation(data, variable, _required(p, "tolerance"),
+                                   _required(p, "domain_min"), _required(p, "domain_max"),
+                                   p.get("top_k", 5))
+
+
+def _experiment_cycle(p: dict[str, Any]) -> dict[str, Any]:
+    dataset = _required(p, "dataset")
+    variable = p.get("x_variable") or (dataset.get("variables") or [None])[0]
+    return start_cycle(dataset, x_variable=variable, tolerance=_required(p, "tolerance"),
+                       domain_min=_required(p, "domain_min"), domain_max=_required(p, "domain_max"),
+                       max_rounds=p.get("max_rounds", 5), top_k=p.get("top_k", 5),
+                       output_unit=p.get("output_unit", "unspecified"))
+
+
+def _experiment_observation(p: dict[str, Any]) -> dict[str, Any]:
+    return ingest_round_observation(_required(p, "cycle"), _required(p, "observation"))
+
+
+def _exploration_plan(p: dict[str, Any]) -> dict[str, Any]:
+    return design_experiment(_required(p, "data"), _required(p, "experiment_id"))
+
+
+def _exploration_observation(p: dict[str, Any]) -> dict[str, Any]:
+    return submit_observation(_required(p, "plan"), _required(p, "observed_value"),
+                             _required(p, "source"), _required(p, "ledger_path"),
+                             p.get("observation_id"))
+
+
+def _bounded_nl_model(p: dict[str, Any]) -> dict[str, Any]:
+    return model_text(_required(p, "text"))
+
+
+def _bounded_nl_candidates(p: dict[str, Any]) -> dict[str, Any]:
+    return model_candidates(_required(p, "text"))
+
+
+def _unknowns(p: dict[str, Any]) -> dict[str, Any]:
+    return identify_unknowns(_required(p, "dataset"), p.get("candidate_forms"))
+
+
+def _questions(p: dict[str, Any]) -> dict[str, Any]:
+    return rank_exploration_questions(_required(p, "dataset"), p.get("questions"), p.get("weights"))
+
+
+def _discriminator(p: dict[str, Any]) -> dict[str, Any]:
+    return find_discriminator(_required(p, "dataset"))
+
+
+def _experiment_design(p: dict[str, Any]) -> dict[str, Any]:
+    return design_discriminating_observations(_required(p, "data"),
+        points_per_variable=p.get("points_per_variable", 5), max_candidates=p.get("max_candidates", 1000))
+
+
+def _grounded_update(p: dict[str, Any]) -> dict[str, Any]:
+    return update_with_feedback(_required(p, "dataset"), _required(p, "feedback"))
+
+
+def _misspecification(p: dict[str, Any]) -> dict[str, Any]:
+    return diagnose_and_expand(_required(p, "dataset"), _required(p, "training"),
+        _required(p, "holdout"), p.get("edit_deltas"), p.get("max_candidates", 1000))
+
+
+def _model_revision(p: dict[str, Any]) -> dict[str, Any]:
+    return revise_model_set(_required(p, "dataset"), _required(p, "observations"),
+                            p.get("edit_steps"), p.get("max_candidates", 500))
+
+
+def _observation_update(p: dict[str, Any]) -> dict[str, Any]:
+    return ingest_and_reassess(_required(p, "design"), _required(p, "observations"),
+                               **p.get("options", {}))
+
+
+def _relation_reasoning(p: dict[str, Any]) -> dict[str, Any]:
+    return reason_affine_relations(_required(p, "data"))
+
+
+def _structure_competition(p: dict[str, Any]) -> dict[str, Any]:
+    return compete_model_structures(_required(p, "dataset"), _required(p, "training"),
+                                    _required(p, "holdout"), **p.get("options", {}))
+
+
+def _structure_revision(p: dict[str, Any]) -> dict[str, Any]:
+    return revise_model_structure(_required(p, "dataset"), _required(p, "observations"),
+                                  **p.get("options", {}))
+
+
+def _representation_reconstruction(p: dict[str, Any]) -> dict[str, Any]:
+    return reconstruct_representation(_required(p, "dataset"), **p.get("options", {}))
+
+
+def _representation_validation(p: dict[str, Any]) -> dict[str, Any]:
+    return evaluate_representations(_required(p, "dataset"), **p.get("options", {}))
+
+
+def _personal_income_tax(p: dict[str, Any]) -> dict[str, Any]:
+    return run_chinese_tax_case(_required(p, "text"), tax_year=p.get("tax_year", 2026),
+                                bonus_mode=p.get("bonus_mode", "compare"))
+
+
+def _language_core_train(p: dict[str, Any]) -> dict[str, Any]:
+    return evaluate_language_core(_required(p, "corpus"))
+
+
+def _raw_chinese_train(p: dict[str, Any]) -> dict[str, Any]:
+    return train_raw_chinese(_required(p, "corpus"), min_frequency=p.get("min_frequency", 2),
+                             max_word_length=p.get("max_word_length", 5))
+
+
+def _raw_chinese_segment(p: dict[str, Any]) -> dict[str, Any]:
+    return segment_raw_chinese(_required(p, "text"), _required(p, "model"))
+
+
+def _raw_chinese_learn_and_segment(p: dict[str, Any]) -> dict[str, Any]:
+    model = train_raw_chinese(_required(p, "corpus"), min_frequency=p.get("min_frequency", 2),
+                              max_word_length=p.get("max_word_length", 5))
+    return {"status": "completed" if model["status"] == "learned" else model["status"],
+            "model": model, "segmentation": segment_raw_chinese(_required(p, "text"), model)}
+
+
+def _language_core_interpret(p: dict[str, Any]) -> dict[str, Any]:
+    return interpret_language(_required(p, "model"), _required(p, "utterance"),
+                              mode=p.get("mode", "event"),
+                              left_truth=p.get("left_truth"), right_truth=p.get("right_truth"))
+
+
+# name -> (handler, owning source module, concise input contract, capability family)
+def _zh_world_state(p: dict[str, Any]) -> dict[str, Any]:
+    return predict_action(_required(p, "text"), p.get("state", {"facts": []}),
+                          _required(p, "language_model"), _required(p, "action_model"))
+
+
+def _nested_structure_train(p: dict[str, Any]) -> dict[str, Any]:
+    return train_nested_structure_model(_required(p, "dataset"), epochs=p.get("epochs", 12),
+                                        max_span_length=p.get("max_span_length", 16))
+
+
+def _nested_structure_parse(p: dict[str, Any]) -> dict[str, Any]:
+    return parse_nested_structure(_required(p, "text"), _required(p, "model"))
+
+def _annotation_audit(p: dict[str, Any]) -> dict[str, Any]:
+    return audit_annotation_dataset(_required(p, "dataset"))
+
+
+def _structural_grammar_induction(p: dict[str, Any]) -> dict[str, Any]:
+    dataset = _required(p, "dataset")
+    model = induce_repair_grammar(dataset, max_rules=p.get("max_rules", 256),
+                                  min_frequency=p.get("min_frequency", 2))
+    report = evaluate_structural_generalization(dataset, model) if dataset.get("holdout") else None
+    return {"status": "induced", "model": model, "evaluation": report}
+
+
+CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, str, str]] = {
+    "bounded_counter_problem_modeling": ( _bounded_nl_model, "modeler", "text", "language_to_problem"),
+    "bounded_counter_problem_candidates": (_bounded_nl_candidates, "modeler", "text", "language_to_problem"),
+    "closed_loop_experiment_start": (_experiment_cycle, "experiment_cycle", "dataset,tolerance,domain_min,domain_max[,x_variable,max_rounds,top_k,output_unit]", "experimentation"),
+    "closed_loop_experiment_observation": (_experiment_observation, "experiment_cycle", "cycle,observation", "experimentation"),
+    "finite_domain_exploration_design": (_exploration_plan, "exploration_loop", "data,experiment_id", "experimentation"),
+    "finite_domain_exploration_observation": (_exploration_observation, "exploration_loop", "plan,observed_value,source,ledger_path[,observation_id]", "experimentation"),
+    "active_observation_design": (_active_design, "active_experiment", "dataset,tolerance,domain_min,domain_max[,x_variable,top_k]", "experimentation"),
+    "unknown_identification": (_unknowns, "active_exploration", "dataset[,candidate_forms]", "experimentation"),
+    "exploration_question_ranking": (_questions, "active_exploration", "dataset[,questions,weights]", "experimentation"),
+    "model_discriminator": (_discriminator, "active_exploration", "dataset", "experimentation"),
+    "discriminating_experiment_design": (_experiment_design, "experiment_design", "data[,points_per_variable,max_candidates]", "experimentation"),
+    "causal_intervention_grounding": (lambda p: learn_interventional_grounding(_required(p, "dataset")), "causal_grounding", "dataset", "grounding"),
+    "sequence_grammar_induction": (lambda p: induce_sequence_grammar(_required(p, "dataset")), "grammar_induction", "dataset", "language"),
+    "grounded_event_learning": (lambda p: learn_grounded_events(_required(p, "dataset")), "grounded_learning", "dataset", "grounding"),
+    "grounded_event_update": (_grounded_update, "grounded_learning", "dataset,feedback", "grounding"),
+    "constant_delta_operator_induction": (lambda p: induce_constant_delta_operator(_required(p, "dataset")), "induction", "dataset", "discovery"),
+    "model_misspecification_diagnosis": (_misspecification, "model_misspecification", "dataset,training,holdout[,max_joint_edits,max_candidates]", "model_revision"),
+    "model_set_revision": (_model_revision, "model_revision", "dataset,observations,models", "model_revision"),
+    "observation_assimilation": (_observation_update, "observation_update", "design,observations[,options]", "experimentation"),
+    "relation_question_generation": (lambda p: generate_relation_questions(_required(p, "data")), "question_generation", "data", "reasoning"),
+    "pairwise_relation_induction": (lambda p: induce_pairwise_relations(_required(p, "dataset"), p.get("coefficient_bound", 2)), "relation_induction", "dataset[,coefficient_bound]", "discovery"),
+    "affine_relation_reasoning": (_relation_reasoning, "relation_reasoning", "data", "reasoning"),
+    "relational_semantic_evaluation": (lambda p: evaluate_relational_semantics(_required(p, "dataset")), "relational_semantics", "dataset", "language"),
+    "lexical_semantic_formation": (lambda p: evaluate_semantic_formation(_required(p, "dataset")), "semantic_formation", "dataset", "language"),
+    "semantic_operator_evaluation": (lambda p: evaluate_semantic_operators(_required(p, "dataset")), "semantic_operators", "dataset", "language"),
+    "semantic_composition_evaluation": (lambda p: evaluate_binary_connective(_required(p, "dataset")), "semantic_composition", "dataset", "language"),
+    "semantic_scope_evaluation": (lambda p: evaluate_semantic_scope(_required(p, "dataset")), "semantic_scope", "dataset", "language"),
+    "unparenthesized_structure_discovery": (lambda p: discover_unparenthesized_structure(_required(p, "dataset")), "semantic_structure_discovery", "dataset", "language"),
+    "model_structure_competition": (_structure_competition, "structure_competition", "dataset,training,holdout[,options]", "model_revision"),
+    "model_structure_revision": (_structure_revision, "structure_revision", "dataset,observations[,options]", "model_revision"),
+    "representation_reconstruction": (_representation_reconstruction, "representation_reconstruction", "dataset[,options]", "representation"),
+    "representation_holdout_validation": (_representation_validation, "representation_validation", "dataset[,options]", "representation"),
+    "context_transfer_diagnosis": (lambda p: diagnose_transfer(_required(p, "data"), p.get("max_added_features", 2)), "transfer_diagnosis", "data[,max_added_features]", "transfer"),
+    "chinese_personal_income_tax_annual_settlement": (_personal_income_tax, "personal_income_tax", "text,tax_year[,bonus_mode]", "business_calculation"),
+    "chinese_sentence_to_world_state": (_zh_world_state, "induced_action_models", "text,language_model,action_model[,state{facts}]", "language_grounding"),
+    "unsupervised_chinese_lexicon_learning": (_raw_chinese_train, "unsupervised_chinese", "corpus{sentences}[,min_frequency,max_word_length]", "language_learning"),
+    "unsupervised_chinese_learning_and_segmentation": (_raw_chinese_learn_and_segment, "unsupervised_chinese", "corpus{sentences},text[,min_frequency,max_word_length]", "language_learning"),
+    "unsupervised_chinese_text_segmentation": (_raw_chinese_segment, "unsupervised_chinese", "model,text", "language_learning"),
+    "compositional_language_core_training": (_language_core_train, "language_core", "corpus{lexical,relational,negation,connective}", "language"),
+    "compositional_language_core_interpretation": (_language_core_interpret, "language_core", "model,utterance[,mode,left_truth,right_truth]", "language"),
+    "nested_language_structure_training": (_nested_structure_train, "nested_structure", "dataset{training,holdout}[,epochs,max_span_length]", "language_learning"),
+    "nested_language_structure_parsing": (_nested_structure_parse, "nested_structure", "text,model", "language"),
+    "annotation_dataset_audit": (_annotation_audit, "annotation_audit", "dataset{training,holdout[,validation,fixed_oov_ids]}", "data_quality"),
+    "unsupervised_repeated_subsequence_structural_discovery": (_structural_grammar_induction, "structural_grammar", "dataset{training:[{id,tokens}],holdout:[{id,tokens,gold_spans}]}[,max_rules,min_frequency]", "structural_learning"),
+    "unsupervised_variable_slot_abstraction": (lambda p: {"model": (m := induce_abstract_patterns(_required(p, "dataset"), min_support=p.get("min_support", 3), max_window=p.get("max_window", 8), max_slots=p.get("max_slots", 2), min_fixed=p.get("min_fixed", 2))), "evaluation": evaluate_abstract_patterns(p["dataset"], m) if p["dataset"].get("holdout") else None}, "abstract_patterns", "dataset{training:[{id,tokens}],holdout:[{id,tokens,gold_spans}]}[,min_support,max_window,max_slots,min_fixed]", "structural_learning"),
+    "masked_token_reconstruction": (lambda p: {"reconstruction": reconstruct_masked(
+        _required(p, "dataset"), p.get("model") or induce_abstract_patterns(
+            _required(p, "dataset"), min_support=p.get("min_support", 2),
+            max_slots=p.get("max_slots", 3), min_fixed=p.get("min_fixed", 2)),
+        training_rows=p.get("training_rows", False))}, "abstract_patterns", "dataset{training,holdout}[,model,min_support,max_slots,min_fixed,training_rows]", "structural_learning"),
+    "component_slot_pattern_induction": (lambda p: {"model": (m := induce_component_patterns(
+        _required(p, "dataset"), min_support=p.get("min_support", 2),
+        max_slot_width=p.get("max_slot_width", 3), max_slots=p.get("max_slots", 3),
+        min_fixed=p.get("min_fixed", 2), max_window=p.get("max_window", 10))),
+        "evaluation": evaluate_component_patterns(p["dataset"], m) if p["dataset"].get("holdout") else None},
+        "component_patterns", "dataset{training:[{id,tokens}],holdout:[{id,tokens,gold_spans}]}[,min_support,max_slot_width,max_slots,min_fixed,max_window]", "structural_learning"),
+    "cross_generator_transfer": (lambda p: {"ledger": _transfer_ledger(
+        (p.get("model") and p["model"]) or induce_abstract_patterns(
+            _required(p, "source"), min_support=p.get("min_support", 5),
+            max_slots=p.get("max_slots", 4), min_fixed=p.get("min_fixed", 2),
+            max_window=p.get("max_window", 9)),
+        _required(p, "targets"))["rows"]},
+        "transfer", "source{training,holdout}[,targets{name:dataset}][,min_support,max_slots,min_fixed,max_window]", "structural_evaluation"),
+    "bounded_recursive_parsing": (lambda p: {"grammar": (g := _induce_recursive_grammar(
+        _required(p, "dataset"), min_support=p.get("min_support", 2), max_window=3)),
+        "evaluation": _evaluate_recursive(p["dataset"], g, max_depth=p.get("max_depth", 4),
+                                          strategy=p.get("strategy", "right")) if p["dataset"].get("holdout") else None},
+        "recursive_patterns", "dataset{training,holdout:[{id,tokens,gold_brackets,gold_depth}]}[,max_depth,strategy]", "structural_learning"),
+    "frame_alignment_from_fillers": (lambda p: {"alignment": [
+        {"id": row.get("id"),
+         "slot_positions": (lambda m: m["slot_positions"] if m else None)(
+             _frame_alignment(row["tokens"], p.get("model") or induce_abstract_patterns(
+                 _required(p, "dataset"), min_support=5, max_slots=4, min_fixed=2,
+                 max_window=10))[0]),
+         "ambiguous_candidates": _frame_alignment(row["tokens"], p.get("model") or
+                                                  induce_abstract_patterns(
+                                                      _required(p, "dataset"),
+                                                      min_support=5, max_slots=4,
+                                                      min_fixed=2, max_window=10))[1]}
+        for row in _required(p, "rows")],
+        "note": ("a row is aligned only when one frame's slot distributions beat the runner-up "
+                 "by the margin; otherwise it is refused")},
+        "lexical_classes", "dataset,rows", "structure_transfer"),
+    "frame_key_selection": (lambda p: _select_frame_key(
+        _required(p, "dataset"),
+        _required(p, "dev_rows") if "dev_rows" in p else _required(p, "dataset")["holdout_seen_frame"],
+        word_ordinal=p.get("word_ordinal", 2),
+        target_ordinal=p.get("target_ordinal", 3),
+        candidates=tuple(p.get("candidates", ("literal", "layout", "width", "gaps", "shape")))),
+        "frame_selection", "dataset,dev_rows[,word_ordinal,target_ordinal,candidates]", "structure_transfer"),
+    "frame_shift_class_transfer": (lambda p: {
+        "classes": _induce_joint_fill_classes(
+            p.get("model") or induce_abstract_patterns(_required(p, "dataset"),
+                                                       min_support=p.get("min_support", 5),
+                                                       max_slots=p.get("max_slots", 4),
+                                                       min_fixed=p.get("min_fixed", 2),
+                                                       max_window=p.get("max_window", 10)),
+            word_ordinal=p.get("word_ordinal", 2),
+            dims=tuple(p.get("dims", ("frame", "anchor"))),
+            frame_key=p.get("frame_key", "layout")),
+        "transfer": _frame_shift_transfer(
+            _required(p, "rows"),
+            p.get("model") or induce_abstract_patterns(_required(p, "dataset"),
+                                                       min_support=p.get("min_support", 5),
+                                                       max_slots=p.get("max_slots", 4),
+                                                       min_fixed=p.get("min_fixed", 2),
+                                                       max_window=p.get("max_window", 10)),
+            word_ordinal=p.get("word_ordinal", 2),
+            target_ordinal=p.get("target_ordinal", 3),
+            frame_key=p.get("frame_key", "layout")),
+    }, "lexical_classes", "dataset,rows,word_ordinal,target_ordinal[,frame_key]", "structure_transfer"),
+    "interaction_filler_class_transfer": (lambda p: {
+        "classes": _induce_joint_fill_classes(
+            p.get("model") or induce_abstract_patterns(_required(p, "dataset"),
+                                                       min_support=p.get("min_support", 5),
+                                                       max_slots=p.get("max_slots", 4),
+                                                       min_fixed=p.get("min_fixed", 2),
+                                                       max_window=p.get("max_window", 10)),
+            word_ordinal=p.get("word_ordinal", 2),
+            dims=tuple(p.get("dims", ("frame", "anchor")))),
+        "transfer": _evaluate_joint_transfer(
+            _required(p, "dataset").get("holdout") or [],
+            p.get("model") or induce_abstract_patterns(_required(p, "dataset"),
+                                                       min_support=p.get("min_support", 5),
+                                                       max_slots=p.get("max_slots", 4),
+                                                       min_fixed=p.get("min_fixed", 2),
+                                                       max_window=p.get("max_window", 10)),
+            word_ordinal=p.get("word_ordinal", 2),
+            target_ordinal=p.get("target_ordinal", 3),
+            dims=tuple(p.get("dims", ("frame", "anchor")))),
+    }, "lexical_classes", "dataset,word_ordinal,target_ordinal[,dims]", "structure_transfer"),
+    "learned_filler_class_transfer": (lambda p: {"classes": (c := _induce_fill_classes(
+        (p.get("model") or induce_abstract_patterns(_required(p, "dataset"),
+                                                    min_support=p.get("min_support", 5),
+                                                    max_slots=p.get("max_slots", 4),
+                                                    min_fixed=2, max_window=9)),
+        purity=p.get("purity", 0.8))),
+        "transfer": _evaluate_novel_word_transfer(p["dataset"]["holdout"], p.get("model") or
+                                                  induce_abstract_patterns(p["dataset"], min_support=5,
+                                                                           max_slots=4, min_fixed=2,
+                                                                           max_window=9),
+                                                  slot=p.get("slot", 1), anchor=p.get("anchor", 2))},
+        "lexical_classes", "dataset{training,holdout}[,slot,anchor,purity,min_support,max_slots]", "structural_learning"),
+    "acs02_protocol": (lambda p: _acs02_report(p), "acs", "seeds,delta[,budget,correction]", "selection_protocol"),
+    "acs03_mechanism": (lambda p: _acs03_report(p), "acs", "[seeds,delta,feasible_n]", "selection_protocol"),
+    "acs04_separation": (lambda p: _acs04_report(p), "acs", "[seeds]", "selection_protocol"),
+    "acs05_raw_entry": (lambda p: _acs05_report(p), "acs", "[seeds]", "selection_protocol"),
+    "acs06_identity_provenance": (lambda p: _acs06_report(p), "acs", "[]",
+                                  "identity_provenance"),
+    "alpha83_autonomous_discovery": (lambda p: _alpha83_report(p), "acs", "[]",
+                                     "autonomous_discovery"),
+}
+
+
+def _acs02_report(params):
+    """Run the ACS 0.2 protocol and return the gates, verdicts and the reason for the label.
+
+    The capability deliberately returns the whole report rather than a score: the report is the
+    only form in which a blocked experiment cannot be mistaken for a passing one.
+    """
+    from .acs.protocol import Preregistration
+    from .acs.runner import run
+
+    registration = Preregistration(
+        experiment=params.get("experiment", "acs02_capability"),
+        delta=float(params["delta"]),
+        delta_rationale=params.get("delta_rationale", "supplied by the caller"),
+        seeds=tuple(int(s) for s in params["seeds"]),
+        budget=int(params.get("budget", 6)),
+        correction=params.get("correction", "holm"),
+    )
+    report = run(registration)
+    return {"overall": report["overall"],
+            "h_gate": {mode: gate["status"] for mode, gate in report["L0_h_gate"].items()},
+            "router_exact_match": (report["L1_router"] or {}).get("exact_match_rate"),
+            "signals": {name: verdict["status"]
+                        for name, verdict in (report["L2_signals"] or {}).items()},
+            "power": (report["L3_effect"] or {}).get("power"),
+            "blocked_reason": report.get("blocked_reason")}
+
+
+def _acs03_report(params):
+    """Mechanism identification: which quantity each scorer reads, and whether the deployed
+    scorers are distinct functions. Returns the state, never a score."""
+    from .acs.runner import run_acs03
+
+    report = run_acs03(feasible_n=int(params.get("feasible_n", 100)))
+    return {"state": report["overall"],
+            "mechanism": report.get("mechanism_verdict"),
+            "orthogonality": (report.get("orth") or {}).get("orthogonality_established"),
+            "affine_fraction": (report.get("audit") or {}).get("affine_fraction"),
+            "live": (report.get("live_replication") or {}).get("conclusion"),
+            "design": (report.get("design") or {}).get("verdict")}
+
+
+def _acs04_report(params):
+    """Process separation: what each scorer reads at run time, and whether giving the two
+    processes different action sets produces an interaction. Returns the state and the two
+    decisive numbers, never a score."""
+    from .acs.runner import run_acs04
+
+    report = run_acs04(seeds=tuple(int(s) for s in params.get("seeds", (11, 23, 37))))
+    trace = report["runtime_trace"]
+    return {"state": report["overall"],
+            "confluence": trace["confluence"],
+            "projection_range": [trace["projection_of_M_on_I"]["min"],
+                                 trace["projection_of_M_on_I"]["max"]],
+            "split_payoff": report["split_payoff"],
+            "interaction_gamma": report["cross"]["interaction_gamma"],
+            "architecture": report["architecture"]["verdict"]}
+
+
+def _alpha83_report(params):
+    """Autonomous discovery with the payoff question kept separate from the mechanism question."""
+    from .acs import gates83, machine
+
+    gates = gates83.run_gates()
+    verdict = machine.decide_alpha83(gates=gates)
+    by_name = {g["name"]: g for g in gates}
+    return {"state": verdict["state"],
+            "gates": {name: gate["passed"] for name, gate in by_name.items()},
+            "structure": by_name["G2_autonomous_generation"]["structure"],
+            "heldout_gain": by_name["G3_heldout_prediction"]["mean_difference"],
+            "transfer": {k: v for k, v in
+                         by_name["G4_cross_generator_invariance"]["per_seed"][0]
+                         ["status_by_mechanism"].items()},
+            "payoff_unconfirmed": not by_name["G6_selection_payoff"]["passed"],
+            "scope": verdict.get("scope")}
+
+
+def _acs06_report(params):
+    """Identity attribution and error detection. Never returns a payoff number."""
+    from .acs import adversarial, identity_gates, machine
+
+    gates = identity_gates.run_gates()
+    verdict = machine.decide_acs06(gates=gates)
+    return {"state": verdict["state"],
+            "gates": {g["name"]: g["passed"] for g in gates},
+            "adversarial": sum(1 for s in adversarial.run_all() if s["detected"]),
+            "contamination_gain_bits": gates[3].get("contamination_gain_bits"),
+            "scope": verdict.get("scope", verdict.get("reason"))}
+
+
+def _acs05_report(params):
+    """Raw-data entry and the four gates. Returns the state and each gate, never a score."""
+    from .acs.runner import run_acs05
+
+    report = run_acs05(seeds=tuple(int(s) for s in params.get("seeds", (11, 23, 37))))
+    return {"state": report["overall"],
+            "gates": {g["name"]: g["passed"] for g in report["gates"]},
+            "separation_bits": report["gates"][0].get("separation_bits"),
+            "holdout_gain_bits": report["gates"][1].get("holdout_gain_bits"),
+            "gamma": report["comparison"]["interaction_gamma"],
+            "lcb": report["gates"][-1].get("gamma", {}).get("lcb"),
+            "calibration_passed": report["calibration"]["passed"]}
+
+
+def _frame_alignment(*args, **kwargs):
+    from .lexical_classes import _match_pattern as f
+    return f(*args, **kwargs)
+
+
+def _select_frame_key(*args, **kwargs):
+    from .frame_selection import select_frame_key as f
+    return f(*args, **kwargs)
+
+
+def _frame_shift_transfer(*args, **kwargs):
+    from .lexical_classes import evaluate_joint_transfer as f
+    return f(*args, **kwargs)
+
+
+def _induce_joint_fill_classes(*args, **kwargs):
+    from .lexical_classes import induce_joint_fill_classes as f
+    return f(*args, **kwargs)
+
+
+def _evaluate_joint_transfer(*args, **kwargs):
+    from .lexical_classes import evaluate_joint_transfer as f
+    return f(*args, **kwargs)
+
+
+def _induce_fill_classes(*args, **kwargs):
+    from .lexical_classes import induce_fill_classes as f
+    return f(*args, **kwargs)
+
+
+def _evaluate_novel_word_transfer(*args, **kwargs):
+    from .lexical_classes import evaluate_novel_word_transfer as f
+    return f(*args, **kwargs)
+
+
+def _transfer_ledger(*args, **kwargs):
+    from .transfer import transfer_ledger as f
+    return f(*args, **kwargs)
+
+
+def _induce_recursive_grammar(*args, **kwargs):
+    from .recursive_patterns import induce_recursive_grammar as f
+    return f(*args, **kwargs)
+
+
+def _evaluate_recursive(*args, **kwargs):
+    from .recursive_patterns import evaluate_recursive as f
+    return f(*args, **kwargs)
+
+
+def handlers() -> dict[str, Callable[[dict[str, Any]], dict[str, Any]]]:
+    return {name: item[0] for name, item in CAPABILITIES.items()}
+
+
+def describe_capabilities() -> list[dict[str, str]]:
+    return [{"task_type": name, "module": module, "input_contract": contract, "family": family}
+            for name, (_, module, contract, family) in sorted(CAPABILITIES.items())]

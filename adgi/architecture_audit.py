@@ -1,0 +1,125 @@
+"""Static package architecture audit based on Python AST imports.
+
+This reports import reachability from public execution roots. It does not
+confuse test references with production reachability, and does not execute
+modules while inspecting them.
+"""
+from __future__ import annotations
+
+import ast
+from collections import defaultdict, deque
+from pathlib import Path
+from typing import Any
+
+
+def _module_name(path: Path, package_root: Path) -> str:
+    rel = path.relative_to(package_root.parent).with_suffix("")
+    parts = list(rel.parts)
+    if parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts)
+
+
+def _imports(path: Path, module: str, package_root: Path, known: set[str]) -> set[str]:
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except (SyntaxError, UnicodeDecodeError):
+        return set()
+    found: set[str] = set()
+    package = module if path.name == "__init__.py" else module.rpartition(".")[0]
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in known:
+                    found.add(alias.name)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base_parts = package.split(".") if package else []
+                trim = max(0, node.level - 1)
+                base_parts = base_parts[:len(base_parts) - trim]
+                if node.module:
+                    base_parts.extend(node.module.split("."))
+                base = ".".join(base_parts)
+            else:
+                base = node.module or ""
+            if base in known:
+                found.add(base)
+            for alias in node.names:
+                candidate = f"{base}.{alias.name}" if base else alias.name
+                if candidate in known:
+                    found.add(candidate)
+    return found
+
+
+def audit_architecture(project_root: str | Path) -> dict[str, Any]:
+    root = Path(project_root).resolve()
+    package = root / "adgi"
+    if not package.is_dir():
+        raise ValueError("project_root must contain adgi/")
+    files = sorted(package.glob("*.py"))
+    module_paths = {_module_name(p, package): p for p in files}
+    known = set(module_paths)
+    graph = {name: _imports(path, name, package, known) for name, path in module_paths.items()}
+
+    roots = [name for name in ("adgi", "adgi.__main__", "adgi.cli", "adgi.runtime") if name in known]
+    reachable: set[str] = set()
+    queue = deque(roots)
+    while queue:
+        current = queue.popleft()
+        if current in reachable:
+            continue
+        reachable.add(current)
+        queue.extend(sorted(graph.get(current, set()) - reachable))
+
+    # Modules imported only by the release test harness are reported separately.
+    test_modules: set[str] = set()
+    tests = root / "tests"
+    if tests.is_dir():
+        for path in tests.glob("test_*.py"):
+            test_modules |= _imports(path, "tests." + path.stem, package, known)
+    runtime_only = sorted(reachable - set(roots))
+    legacy_entrypoints = [name for name in ("adgi.cognition_cli", "adgi.demo", "adgi.induce", "adgi.language_world_state") if name in known]
+    low_level_library_modules = [name for name in ("adgi.kernel",) if name in known]
+    unreachable = sorted(known - reachable)
+    mains = []
+    for name, path in module_paths.items():
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        if any(isinstance(n, ast.FunctionDef) and n.name == "main" for n in tree.body):
+            mains.append(name)
+    reverse = defaultdict(list)
+    for source, targets in graph.items():
+        for target in targets:
+            reverse[target].append(source)
+    return {
+        "schema_version": 1,
+        "method": "static_ast_import_graph_from_package_execution_roots",
+        "module_count": len(known),
+        "execution_roots": roots,
+        "runtime_reachable_count": len(reachable),
+        "runtime_reachable_modules": sorted(reachable),
+        "unreachable_count": len(unreachable),
+        "unreachable_non_entrypoint_count": len(set(unreachable) - set(legacy_entrypoints) - set(low_level_library_modules)),
+        "legacy_entrypoint_modules": legacy_entrypoints,
+        "legacy_entrypoint_notes": {
+            "adgi.cognition_cli": "独立认知账本维护 CLI；runtime 工作流已使用同一 CognitiveStateStore API。",
+            "adgi.demo": "历史 demo 兼容入口；委托统一 CLI。",
+            "adgi.induce": "历史常量增量归纳 CLI；归纳能力已注册为 constant_delta_operator_induction。",
+            "adgi.language_world_state": "历史手写正则事件框架基线；已从默认 CLI/runtime 和包级导出中隔离，仅供回归对照。"
+        },
+        "low_level_library_modules": low_level_library_modules,
+        "unreachable_modules": unreachable,
+        "unreachable_but_test_referenced": sorted(set(unreachable) & test_modules),
+        "unreachable_and_not_test_referenced": sorted(set(unreachable) - test_modules),
+        "modules_defining_top_level_main": sorted(mains),
+        "main_count": len(mains),
+        "edges": [{"from": source, "to": target} for source in sorted(graph) for target in sorted(graph[source])],
+        "limitations": [
+            "Static imports do not capture dynamic imports, reflection, runtime callbacks or all data-flow dependencies.",
+            "Import reachability means technically importable from an execution root, not that every function is exposed as a workflow task.",
+            "A module with no inbound imports may still be intentionally used through its CLI, tests, or external Python API.",
+            "This audit does not determine whether module responsibilities are duplicated or semantically coherent."
+        ]
+    }

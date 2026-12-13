@@ -1,0 +1,348 @@
+{
+  "schema_version": 1,
+  "method": "alpha.72 measurements",
+  "generated_by": "scripts/run_alpha72_experiments.py",
+  "cross_generator": {
+    "source_patterns": [
+      {
+        "id": "P0001",
+        "width": 7,
+        "slots": [
+          1,
+          2,
+          5
+        ],
+        "support": 517
+      }
+    ],
+    "ledger": [
+      {
+        "dataset": "gen_a (in-domain)",
+        "span_f1": 1.0,
+        "exact_match": 1.0,
+        "predictable_positions": 87,
+        "conditional_top1": 0.3333,
+        "marginal_top1": 0.1609,
+        "unigram_top1": 0.1494
+      },
+      {
+        "dataset": "b1_reordered (same lexicon, new order)",
+        "span_f1": 0,
+        "exact_match": 0.0,
+        "predictable_positions": 0,
+        "conditional_top1": 0.0,
+        "marginal_top1": 0.0,
+        "unigram_top1": 0.0
+      },
+      {
+        "dataset": "b2_disjoint (new lexicon, new order)",
+        "span_f1": 0,
+        "exact_match": 0.0,
+        "predictable_positions": 0,
+        "conditional_top1": 0.0,
+        "marginal_top1": 0.0,
+        "unigram_top1": 0.0
+      },
+      {
+        "dataset": "b3_newcontent (same frame, unseen content)",
+        "span_f1": 1.0,
+        "exact_match": 1.0,
+        "predictable_positions": 87,
+        "conditional_top1": 0.1494,
+        "marginal_top1": 0.1494,
+        "unigram_top1": 0.1494
+      }
+    ],
+    "b3_in_domain_ceiling": {
+      "dataset": "b3 in-domain ceiling",
+      "span_f1": 1.0,
+      "exact_match": 1.0,
+      "predictable_positions": 87,
+      "conditional_top1": 0.3333,
+      "marginal_top1": 0.1609,
+      "unigram_top1": 0.1494
+    },
+    "b3_per_position": {
+      "1": {
+        "conditional_top1": 0.0,
+        "marginal_top1": 0.0,
+        "unigram_top1": 0.0,
+        "positions": 29
+      },
+      "2": {
+        "conditional_top1": 0.4483,
+        "marginal_top1": 0.4483,
+        "unigram_top1": 0.4483,
+        "positions": 29
+      },
+      "5": {
+        "conditional_top1": 0.0,
+        "marginal_top1": 0.0,
+        "unigram_top1": 0.0,
+        "positions": 29
+      }
+    },
+    "a_per_position": {
+      "1": {
+        "conditional_top1": 0.0,
+        "marginal_top1": 0.0345,
+        "unigram_top1": 0.0,
+        "positions": 29
+      },
+      "2": {
+        "conditional_top1": 1.0,
+        "marginal_top1": 0.4483,
+        "unigram_top1": 0.4483,
+        "positions": 29
+      },
+      "5": {
+        "conditional_top1": 0.0,
+        "marginal_top1": 0.0,
+        "unigram_top1": 0.0,
+        "positions": 29
+      }
+    },
+    "interpretation": "span_f1 answers \"where\", top1 answers \"which word\". A model that scores 1.0 on the first and 0.0 on the second knows the layout of the corpus it trained on and none of the vocabulary of the one it is applied to."
+  },
+  "recursion": {
+    "right": {
+      "grammar": {
+        "schema_version": 1,
+        "operator": "pek",
+        "support": 8,
+        "production": "R -> R <op> R | W",
+        "eligible_patterns": 1,
+        "flat_pattern_count": 2,
+        "source_model_fingerprint": null
+      },
+      "depth_sweep": {
+        "1": {
+          "right": {
+            "gold_in_parse_set": 0.0,
+            "canonical_match": 0.0
+          },
+          "left": {
+            "gold_in_parse_set": 0.0,
+            "canonical_match": 0.0
+          }
+        },
+        "2": {
+          "right": {
+            "gold_in_parse_set": 0.0,
+            "canonical_match": 0.0
+          },
+          "left": {
+            "gold_in_parse_set": 0.0,
+            "canonical_match": 0.0
+          }
+        },
+        "3": {
+          "right": {
+            "gold_in_parse_set": 0.5,
+            "canonical_match": 0.5
+          },
+          "left": {
+            "gold_in_parse_set": 0.5,
+            "canonical_match": 0.0
+          }
+        },
+        "4": {
+          "right": {
+            "gold_in_parse_set": 1.0,
+            "canonical_match": 1.0
+          },
+          "left": {
+            "gold_in_parse_set": 1.0,
+            "canonical_match": 0.0
+          }
+        },
+        "5": {
+          "right": {
+            "gold_in_parse_set": 1.0,
+            "canonical_match": 1.0
+          },
+          "left": {
+            "gold_in_parse_set": 1.0,
+            "canonical_match": 0.0
+          }
+        }
+      },
+      "by_gold_depth": {
+        "3": {
+          "examples": 6,
+          "gold_in_parse_set": 1.0,
+          "canonical_match": 1.0,
+          "mean_parse_count": 5.0,
+          "catalan_expected": 5.0
+        },
+        "4": {
+          "examples": 6,
+          "gold_in_parse_set": 1.0,
+          "canonical_match": 1.0,
+          "mean_parse_count": 14.0,
+          "catalan_expected": 14.0
+        }
+      }
+    },
+    "left": {
+      "grammar": {
+        "schema_version": 1,
+        "operator": "pek",
+        "support": 8,
+        "production": "R -> R <op> R | W",
+        "eligible_patterns": 1,
+        "flat_pattern_count": 2,
+        "source_model_fingerprint": null
+      },
+      "depth_sweep": {
+        "1": {
+          "right": {
+            "gold_in_parse_set": 0.0,
+            "canonical_match": 0.0
+          },
+          "left": {
+            "gold_in_parse_set": 0.0,
+            "canonical_match": 0.0
+          }
+        },
+        "2": {
+          "right": {
+            "gold_in_parse_set": 0.0,
+            "canonical_match": 0.0
+          },
+          "left": {
+            "gold_in_parse_set": 0.0,
+            "canonical_match": 0.0
+          }
+        },
+        "3": {
+          "right": {
+            "gold_in_parse_set": 0.5,
+            "canonical_match": 0.0
+          },
+          "left": {
+            "gold_in_parse_set": 0.5,
+            "canonical_match": 0.5
+          }
+        },
+        "4": {
+          "right": {
+            "gold_in_parse_set": 1.0,
+            "canonical_match": 0.0
+          },
+          "left": {
+            "gold_in_parse_set": 1.0,
+            "canonical_match": 1.0
+          }
+        },
+        "5": {
+          "right": {
+            "gold_in_parse_set": 1.0,
+            "canonical_match": 0.0
+          },
+          "left": {
+            "gold_in_parse_set": 1.0,
+            "canonical_match": 1.0
+          }
+        }
+      },
+      "by_gold_depth": {
+        "3": {
+          "examples": 6,
+          "gold_in_parse_set": 1.0,
+          "canonical_match": 0.0,
+          "mean_parse_count": 5.0,
+          "catalan_expected": 5.0
+        },
+        "4": {
+          "examples": 6,
+          "gold_in_parse_set": 1.0,
+          "canonical_match": 0.0,
+          "mean_parse_count": 14.0,
+          "catalan_expected": 14.0
+        }
+      }
+    },
+    "catalan": {
+      "1": 1,
+      "2": 2,
+      "3": 5,
+      "4": 14,
+      "5": 42,
+      "6": 132,
+      "7": 429,
+      "8": 1430
+    }
+  },
+  "slot_ceiling": {
+    "five_variable": [
+      {
+        "max_slots": 3,
+        "patterns": 171,
+        "span_f1": 0.8,
+        "exact_match": 0.0,
+        "max_slots_used": 3
+      },
+      {
+        "max_slots": 4,
+        "patterns": 15,
+        "span_f1": 0.9091,
+        "exact_match": 0.0,
+        "max_slots_used": 4
+      },
+      {
+        "max_slots": 5,
+        "patterns": 1,
+        "span_f1": 1.0,
+        "exact_match": 1.0,
+        "max_slots_used": 5
+      },
+      {
+        "max_slots": null,
+        "patterns": 1,
+        "span_f1": 1.0,
+        "exact_match": 1.0,
+        "max_slots_used": 5
+      }
+    ],
+    "agreement_scale": [
+      {
+        "max_slots": 1,
+        "patterns": 104,
+        "marker_marginal_top1": 0.0,
+        "marker_conditional_top1": 0.0
+      },
+      {
+        "max_slots": 2,
+        "patterns": 34,
+        "marker_marginal_top1": 0.0,
+        "marker_conditional_top1": 0.0
+      },
+      {
+        "max_slots": 3,
+        "patterns": 2,
+        "marker_marginal_top1": 0.5,
+        "marker_conditional_top1": 1.0
+      },
+      {
+        "max_slots": 4,
+        "patterns": 2,
+        "marker_marginal_top1": 0.5,
+        "marker_conditional_top1": 1.0
+      },
+      {
+        "max_slots": null,
+        "patterns": 2,
+        "marker_marginal_top1": 0.5,
+        "marker_conditional_top1": 1.0
+      }
+    ]
+  },
+  "limitations": [
+    "All four cross-generator corpora are synthetic and share one abstract structure (subject, agreement marker, object). Sharing the structure is what makes the 0.0 a transfer failure rather than a broken benchmark.",
+    "Span F1 is positional, so it can be 1.0 while every predicted word is wrong. The ledger therefore always prints reconstruction top-1 next to it.",
+    "The recursive grammar is read off an induced flat pattern; it is not learned as a grammar. Depth is a hard parameter, and ambiguity (Catalan many parses) is not resolved by structure.",
+    "The tie-break between bracketings is a named convention (right or left), not a learned preference. Both are reported.",
+    "Removing the max_slots cap changes nothing on corpora that need three slots; it only matters when the data needs more, which is what the five-variable corpus shows."
+  ]
+}

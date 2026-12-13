@@ -1,0 +1,1694 @@
+{
+  "schema_version": 1,
+  "run_id": "run-d641624fcf984635bff7c52149881727",
+  "created_at": "2026-12-12T15:12:57.753584+00:00",
+  "workflow_name": "ADGI alpha53 integrated semantic and grounding research suite",
+  "status": "succeeded",
+  "summary": {
+    "task_count": 9,
+    "succeeded": 9,
+    "completed_with_negative_result": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "tasks": [
+    {
+      "task_id": "lexical_grounding",
+      "type": "lexical_semantic_formation",
+      "status": "succeeded",
+      "started_at": "2026-12-12T15:12:57.728366+00:00",
+      "finished_at": "2026-12-12T15:12:57.730507+00:00",
+      "output": {
+        "status": "passed",
+        "learning": {
+          "status": "learned_with_uncertainty",
+          "method": "cross_context_fact_intersection",
+          "lexicon": {
+            "ka": {
+              "status": "grounded",
+              "candidate_meanings": [
+                "color:red"
+              ],
+              "support_count": 2,
+              "context_count": 2
+            },
+            "mi": {
+              "status": "grounded",
+              "candidate_meanings": [
+                "place:left"
+              ],
+              "support_count": 2,
+              "context_count": 2
+            },
+            "zu": {
+              "status": "grounded",
+              "candidate_meanings": [
+                "shape:circle"
+              ],
+              "support_count": 2,
+              "context_count": 2
+            }
+          },
+          "training_example_count": 6,
+          "token_count": 3,
+          "limitations": [
+            "controlled token-to-fact grounding only; no open-domain syntax or morphology",
+            "requires paired utterance and world observations",
+            "intersection is a simple baseline and can underfit polysemy or correlated facts",
+            "does not establish real-world truth beyond supplied observations"
+          ]
+        },
+        "composition": {
+          "case_count": 4,
+          "exact_match_count": 3,
+          "correct_unknown_count": 1,
+          "accuracy": 1.0,
+          "cases": [
+            {
+              "utterance": "ka zu",
+              "status": "interpreted",
+              "predicted_facts": [
+                "color:red",
+                "shape:circle"
+              ],
+              "expected_facts": [
+                "color:red",
+                "shape:circle"
+              ],
+              "passed": true
+            },
+            {
+              "utterance": "ka mi",
+              "status": "interpreted",
+              "predicted_facts": [
+                "color:red",
+                "place:left"
+              ],
+              "expected_facts": [
+                "color:red",
+                "place:left"
+              ],
+              "passed": true
+            },
+            {
+              "utterance": "zu mi",
+              "status": "interpreted",
+              "predicted_facts": [
+                "place:left",
+                "shape:circle"
+              ],
+              "expected_facts": [
+                "place:left",
+                "shape:circle"
+              ],
+              "passed": true
+            },
+            {
+              "utterance": "ka unknown",
+              "status": "unknown",
+              "predicted_facts": [],
+              "expected_facts": [
+                "color:red"
+              ],
+              "passed": true
+            }
+          ]
+        },
+        "assurance": "bounded controlled experiment; not evidence of general natural-language understanding"
+      },
+      "evidence_id": "run-d641624fcf984635bff7c52149881727:lexical_grounding:output",
+      "claim_id": "run-d641624fcf984635bff7c52149881727:lexical_grounding:claim"
+    },
+    {
+      "task_id": "relational_grammar",
+      "type": "relational_semantic_evaluation",
+      "status": "succeeded",
+      "started_at": "2026-12-12T15:12:57.730516+00:00",
+      "finished_at": "2026-12-12T15:12:57.732630+00:00",
+      "output": {
+        "status": "passed",
+        "model": {
+          "status": "grammar_induced",
+          "role_order_candidates": [
+            [
+              "agent",
+              "action",
+              "patient"
+            ]
+          ],
+          "best_conflict_count": 0,
+          "grammar": [
+            "agent",
+            "action",
+            "patient"
+          ],
+          "lexicon": {
+            "dax": "chase",
+            "ka": "cat",
+            "lom": "help",
+            "mi": "dog",
+            "su": "fox"
+          },
+          "candidate_count": 6,
+          "training_example_count": 6,
+          "assurance": "controlled three-token transitive-event induction; no open-domain syntax or morphology"
+        },
+        "holdout": {
+          "case_count": 4,
+          "passed_count": 4,
+          "accuracy": 1.0,
+          "cases": [
+            {
+              "utterance": "su dax ka",
+              "actual": {
+                "status": "interpreted",
+                "unknown_tokens": [],
+                "event": {
+                  "agent": "fox",
+                  "action": "chase",
+                  "patient": "cat"
+                }
+              },
+              "expected_status": "interpreted",
+              "expected_event": {
+                "agent": "fox",
+                "action": "chase",
+                "patient": "cat"
+              },
+              "passed": true
+            },
+            {
+              "utterance": "ka lom mi",
+              "actual": {
+                "status": "interpreted",
+                "unknown_tokens": [],
+                "event": {
+                  "agent": "cat",
+                  "action": "help",
+                  "patient": "dog"
+                }
+              },
+              "expected_status": "interpreted",
+              "expected_event": {
+                "agent": "cat",
+                "action": "help",
+                "patient": "dog"
+              },
+              "passed": true
+            },
+            {
+              "utterance": "mi lom su",
+              "actual": {
+                "status": "interpreted",
+                "unknown_tokens": [],
+                "event": {
+                  "agent": "dog",
+                  "action": "help",
+                  "patient": "fox"
+                }
+              },
+              "expected_status": "interpreted",
+              "expected_event": {
+                "agent": "dog",
+                "action": "help",
+                "patient": "fox"
+              },
+              "passed": true
+            },
+            {
+              "utterance": "ka dax unknown",
+              "actual": {
+                "status": "unknown",
+                "unknown_tokens": [
+                  "unknown"
+                ],
+                "event": null
+              },
+              "expected_status": "unknown",
+              "expected_event": null,
+              "passed": true
+            }
+          ]
+        },
+        "assurance": "bounded grammar-induction experiment; not general natural-language understanding"
+      },
+      "evidence_id": "run-d641624fcf984635bff7c52149881727:relational_grammar:output",
+      "claim_id": "run-d641624fcf984635bff7c52149881727:relational_grammar:claim"
+    },
+    {
+      "task_id": "negation_operator",
+      "type": "semantic_operator_evaluation",
+      "status": "succeeded",
+      "started_at": "2026-12-12T15:12:57.732637+00:00",
+      "finished_at": "2026-12-12T15:12:57.734817+00:00",
+      "output": {
+        "status": "passed",
+        "model": {
+          "status": "operator_induced",
+          "base_grammar": [
+            "agent",
+            "action",
+            "patient"
+          ],
+          "base_lexicon": {
+            "dax": "chase",
+            "ka": "cat",
+            "lom": "help",
+            "mi": "dog",
+            "su": "fox"
+          },
+          "operator": {
+            "marker": "nu",
+            "position": "prefix",
+            "polarity": false,
+            "contrast_count": 3
+          },
+          "candidate_count": 1,
+          "training_example_count": 7,
+          "assurance": "controlled single-marker negation induction; no general scope, syntax, tense, or modality"
+        },
+        "holdout": {
+          "case_count": 4,
+          "passed_count": 4,
+          "accuracy": 1.0,
+          "cases": [
+            {
+              "utterance": "nu ka lom mi",
+              "actual": {
+                "status": "interpreted",
+                "proposition": {
+                  "event": {
+                    "agent": "cat",
+                    "action": "help",
+                    "patient": "dog"
+                  },
+                  "polarity": false,
+                  "truth_condition": "event_does_not_hold"
+                }
+              },
+              "expected_status": "interpreted",
+              "expected": {
+                "event": {
+                  "agent": "cat",
+                  "action": "help",
+                  "patient": "dog"
+                },
+                "polarity": false,
+                "truth_condition": "event_does_not_hold"
+              },
+              "passed": true
+            },
+            {
+              "utterance": "su lom mi",
+              "actual": {
+                "status": "interpreted",
+                "proposition": {
+                  "event": {
+                    "agent": "fox",
+                    "action": "help",
+                    "patient": "dog"
+                  },
+                  "polarity": true,
+                  "truth_condition": "event_holds"
+                }
+              },
+              "expected_status": "interpreted",
+              "expected": {
+                "event": {
+                  "agent": "fox",
+                  "action": "help",
+                  "patient": "dog"
+                },
+                "polarity": true,
+                "truth_condition": "event_holds"
+              },
+              "passed": true
+            },
+            {
+              "utterance": "nu mi lom su",
+              "actual": {
+                "status": "interpreted",
+                "proposition": {
+                  "event": {
+                    "agent": "dog",
+                    "action": "help",
+                    "patient": "fox"
+                  },
+                  "polarity": false,
+                  "truth_condition": "event_does_not_hold"
+                }
+              },
+              "expected_status": "interpreted",
+              "expected": {
+                "event": {
+                  "agent": "dog",
+                  "action": "help",
+                  "patient": "fox"
+                },
+                "polarity": false,
+                "truth_condition": "event_does_not_hold"
+              },
+              "passed": true
+            },
+            {
+              "utterance": "ka dax blorp",
+              "actual": {
+                "status": "unknown",
+                "reason": "unknown_clause_token",
+                "details": {
+                  "status": "unknown",
+                  "unknown_tokens": [
+                    "blorp"
+                  ],
+                  "event": null
+                },
+                "proposition": null
+              },
+              "expected_status": "unknown",
+              "expected": null,
+              "passed": true
+            }
+          ]
+        },
+        "assurance": "bounded contrastive negation experiment; not general natural-language understanding"
+      },
+      "evidence_id": "run-d641624fcf984635bff7c52149881727:negation_operator:output",
+      "claim_id": "run-d641624fcf984635bff7c52149881727:negation_operator:claim"
+    },
+    {
+      "task_id": "binary_composition",
+      "type": "semantic_composition_evaluation",
+      "status": "succeeded",
+      "started_at": "2026-12-12T15:12:57.734825+00:00",
+      "finished_at": "2026-12-12T15:12:57.737246+00:00",
+      "output": {
+        "status": "passed",
+        "model": {
+          "status": "connective_induced",
+          "connective": {
+            "marker": "za",
+            "truth_table": [
+              {
+                "left": false,
+                "right": false,
+                "result": true
+              },
+              {
+                "left": false,
+                "right": true,
+                "result": true
+              },
+              {
+                "left": true,
+                "right": false,
+                "result": false
+              },
+              {
+                "left": true,
+                "right": true,
+                "result": true
+              }
+            ]
+          },
+          "base_grammar": [
+            "agent",
+            "action",
+            "patient"
+          ],
+          "base_lexicon": {
+            "dax": "chase",
+            "ka": "cat",
+            "lom": "help",
+            "mi": "dog",
+            "su": "fox"
+          },
+          "candidate_count": 1,
+          "training_example_count": 4,
+          "assurance": "bounded binary truth-functional connective induction; no general clause syntax, quantification, modality, or world-level truth verification"
+        },
+        "holdout": {
+          "case_count": 8,
+          "passed_count": 8,
+          "accuracy": 1.0,
+          "cases": [
+            {
+              "utterance": "mi dax su za su lom ka",
+              "actual": {
+                "status": "interpreted",
+                "composition": {
+                  "left_event": {
+                    "agent": "dog",
+                    "action": "chase",
+                    "patient": "fox"
+                  },
+                  "right_event": {
+                    "agent": "fox",
+                    "action": "help",
+                    "patient": "cat"
+                  },
+                  "connective": "za"
+                },
+                "result_truth": false
+              },
+              "expected_status": "interpreted",
+              "expected_result_truth": false,
+              "passed": true
+            },
+            {
+              "utterance": "mi dax su za ka dax mi",
+              "actual": {
+                "status": "interpreted",
+                "composition": {
+                  "left_event": {
+                    "agent": "dog",
+                    "action": "chase",
+                    "patient": "fox"
+                  },
+                  "right_event": {
+                    "agent": "cat",
+                    "action": "chase",
+                    "patient": "dog"
+                  },
+                  "connective": "za"
+                },
+                "result_truth": true
+              },
+              "expected_status": "interpreted",
+              "expected_result_truth": true,
+              "passed": true
+            },
+            {
+              "utterance": "ka lom su za su lom ka",
+              "actual": {
+                "status": "interpreted",
+                "composition": {
+                  "left_event": {
+                    "agent": "cat",
+                    "action": "help",
+                    "patient": "fox"
+                  },
+                  "right_event": {
+                    "agent": "fox",
+                    "action": "help",
+                    "patient": "cat"
+                  },
+                  "connective": "za"
+                },
+                "result_truth": false
+              },
+              "expected_status": "interpreted",
+              "expected_result_truth": false,
+              "passed": true
+            },
+            {
+              "utterance": "ka lom su za ka dax mi",
+              "actual": {
+                "status": "interpreted",
+                "composition": {
+                  "left_event": {
+                    "agent": "cat",
+                    "action": "help",
+                    "patient": "fox"
+                  },
+                  "right_event": {
+                    "agent": "cat",
+                    "action": "chase",
+                    "patient": "dog"
+                  },
+                  "connective": "za"
+                },
+                "result_truth": true
+              },
+              "expected_status": "interpreted",
+              "expected_result_truth": true,
+              "passed": true
+            },
+            {
+              "utterance": "ka dax mi za su lom ka",
+              "actual": {
+                "status": "interpreted",
+                "composition": {
+                  "left_event": {
+                    "agent": "cat",
+                    "action": "chase",
+                    "patient": "dog"
+                  },
+                  "right_event": {
+                    "agent": "fox",
+                    "action": "help",
+                    "patient": "cat"
+                  },
+                  "connective": "za"
+                },
+                "result_truth": false
+              },
+              "expected_status": "interpreted",
+              "expected_result_truth": false,
+              "passed": true
+            },
+            {
+              "utterance": "su lom ka za ka dax mi",
+              "actual": {
+                "status": "interpreted",
+                "composition": {
+                  "left_event": {
+                    "agent": "fox",
+                    "action": "help",
+                    "patient": "cat"
+                  },
+                  "right_event": {
+                    "agent": "cat",
+                    "action": "chase",
+                    "patient": "dog"
+                  },
+                  "connective": "za"
+                },
+                "result_truth": true
+              },
+              "expected_status": "interpreted",
+              "expected_result_truth": true,
+              "passed": true
+            },
+            {
+              "utterance": "ka dax blorp za su lom ka",
+              "actual": {
+                "status": "unknown",
+                "reason": "unknown_clause_token",
+                "result_truth": null
+              },
+              "expected_status": "unknown",
+              "expected_result_truth": null,
+              "passed": true
+            },
+            {
+              "utterance": "ka dax mi xx su lom ka",
+              "actual": {
+                "status": "unknown",
+                "reason": "unrecognized_composition",
+                "result_truth": null
+              },
+              "expected_status": "unknown",
+              "expected_result_truth": null,
+              "passed": true
+            }
+          ]
+        },
+        "assurance": "bounded binary truth-functional connective induction; no general clause syntax, quantification, modality, or world-level truth verification"
+      },
+      "evidence_id": "run-d641624fcf984635bff7c52149881727:binary_composition:output",
+      "claim_id": "run-d641624fcf984635bff7c52149881727:binary_composition:claim"
+    },
+    {
+      "task_id": "recursive_scope",
+      "type": "semantic_scope_evaluation",
+      "status": "succeeded",
+      "started_at": "2026-12-12T15:12:57.737254+00:00",
+      "finished_at": "2026-12-12T15:12:57.740080+00:00",
+      "output": {
+        "status": "passed",
+        "induced_markers": {
+          "negation": "nu",
+          "binary": "za"
+        },
+        "training": {
+          "count": 6,
+          "passed": 6,
+          "cases": [
+            {
+              "expression": "( p za q )",
+              "actual": {
+                "status": "interpreted",
+                "tree": {
+                  "kind": "binary",
+                  "operator": "za",
+                  "left": {
+                    "kind": "atom",
+                    "name": "p"
+                  },
+                  "right": {
+                    "kind": "atom",
+                    "name": "q"
+                  }
+                },
+                "truth": false
+              },
+              "passed": true
+            },
+            {
+              "expression": "nu ( p za q )",
+              "actual": {
+                "status": "interpreted",
+                "tree": {
+                  "kind": "not",
+                  "child": {
+                    "kind": "binary",
+                    "operator": "za",
+                    "left": {
+                      "kind": "atom",
+                      "name": "p"
+                    },
+                    "right": {
+                      "kind": "atom",
+                      "name": "q"
+                    }
+                  }
+                },
+                "truth": true
+              },
+              "passed": true
+            },
+            {
+              "expression": "( p za nu q )",
+              "actual": {
+                "status": "interpreted",
+                "tree": {
+                  "kind": "binary",
+                  "operator": "za",
+                  "left": {
+                    "kind": "atom",
+                    "name": "p"
+                  },
+                  "right": {
+                    "kind": "not",
+                    "child": {
+                      "kind": "atom",
+                      "name": "q"
+                    }
+                  }
+                },
+                "truth": true
+              },
+              "passed": true
+            },
+            {
+              "expression": "( nu p za q )",
+              "actual": {
+                "status": "interpreted",
+                "tree": {
+                  "kind": "binary",
+                  "operator": "za",
+                  "left": {
+                    "kind": "not",
+                    "child": {
+                      "kind": "atom",
+                      "name": "p"
+                    }
+                  },
+                  "right": {
+                    "kind": "atom",
+                    "name": "q"
+                  }
+                },
+                "truth": true
+              },
+              "passed": true
+            },
+            {
+              "expression": "( p za ( q za r ) )",
+              "actual": {
+                "status": "interpreted",
+                "tree": {
+                  "kind": "binary",
+                  "operator": "za",
+                  "left": {
+                    "kind": "atom",
+                    "name": "p"
+                  },
+                  "right": {
+                    "kind": "binary",
+                    "operator": "za",
+                    "left": {
+                      "kind": "atom",
+                      "name": "q"
+                    },
+                    "right": {
+                      "kind": "atom",
+                      "name": "r"
+                    }
+                  }
+                },
+                "truth": true
+              },
+              "passed": true
+            },
+            {
+              "expression": "( ( p za q ) za r )",
+              "actual": {
+                "status": "interpreted",
+                "tree": {
+                  "kind": "binary",
+                  "operator": "za",
+                  "left": {
+                    "kind": "binary",
+                    "operator": "za",
+                    "left": {
+                      "kind": "atom",
+                      "name": "p"
+                    },
+                    "right": {
+                      "kind": "atom",
+                      "name": "q"
+                    }
+                  },
+                  "right": {
+                    "kind": "atom",
+                    "name": "r"
+                  }
+                },
+                "truth": false
+              },
+              "passed": true
+            }
+          ]
+        },
+        "holdout": {
+          "count": 8,
+          "passed": 8,
+          "accuracy": 1.0,
+          "cases": [
+            {
+              "expression": "nu ( p za q )",
+              "actual": {
+                "status": "interpreted",
+                "tree": {
+                  "kind": "not",
+                  "child": {
+                    "kind": "binary",
+                    "operator": "za",
+                    "left": {
+                      "kind": "atom",
+                      "name": "p"
+                    },
+                    "right": {
+                      "kind": "atom",
+                      "name": "q"
+                    }
+                  }
+                },
+                "truth": true
+              },
+              "expected_status": "interpreted",
+              "expected_truth": true,
+              "passed": true
+            },
+            {
+              "expression": "( p za nu q )",
+              "actual": {
+                "status": "interpreted",
+                "tree": {
+                  "kind": "binary",
+                  "operator": "za",
+                  "left": {
+                    "kind": "atom",
+                    "name": "p"
+                  },
+                  "right": {
+                    "kind": "not",
+                    "child": {
+                      "kind": "atom",
+                      "name": "q"
+                    }
+                  }
+                },
+                "truth": true
+              },
+              "expected_status": "interpreted",
+              "expected_truth": true,
+              "passed": true
+            },
+            {
+              "expression": "( p za ( q za r ) )",
+              "actual": {
+                "status": "interpreted",
+                "tree": {
+                  "kind": "binary",
+                  "operator": "za",
+                  "left": {
+                    "kind": "atom",
+                    "name": "p"
+                  },
+                  "right": {
+                    "kind": "binary",
+                    "operator": "za",
+                    "left": {
+                      "kind": "atom",
+                      "name": "q"
+                    },
+                    "right": {
+                      "kind": "atom",
+                      "name": "r"
+                    }
+                  }
+                },
+                "truth": true
+              },
+              "expected_status": "interpreted",
+              "expected_truth": true,
+              "passed": true
+            },
+            {
+              "expression": "( ( p za q ) za r )",
+              "actual": {
+                "status": "interpreted",
+                "tree": {
+                  "kind": "binary",
+                  "operator": "za",
+                  "left": {
+                    "kind": "binary",
+                    "operator": "za",
+                    "left": {
+                      "kind": "atom",
+                      "name": "p"
+                    },
+                    "right": {
+                      "kind": "atom",
+                      "name": "q"
+                    }
+                  },
+                  "right": {
+                    "kind": "atom",
+                    "name": "r"
+                  }
+                },
+                "truth": false
+              },
+              "expected_status": "interpreted",
+              "expected_truth": false,
+              "passed": true
+            },
+            {
+              "expression": "nu ( p za ( q za r ) )",
+              "actual": {
+                "status": "interpreted",
+                "tree": {
+                  "kind": "not",
+                  "child": {
+                    "kind": "binary",
+                    "operator": "za",
+                    "left": {
+                      "kind": "atom",
+                      "name": "p"
+                    },
+                    "right": {
+                      "kind": "binary",
+                      "operator": "za",
+                      "left": {
+                        "kind": "atom",
+                        "name": "q"
+                      },
+                      "right": {
+                        "kind": "atom",
+                        "name": "r"
+                      }
+                    }
+                  }
+                },
+                "truth": false
+              },
+              "expected_status": "interpreted",
+              "expected_truth": false,
+              "passed": true
+            },
+            {
+              "expression": "( p za nu ( q za r ) )",
+              "actual": {
+                "status": "interpreted",
+                "tree": {
+                  "kind": "binary",
+                  "operator": "za",
+                  "left": {
+                    "kind": "atom",
+                    "name": "p"
+                  },
+                  "right": {
+                    "kind": "not",
+                    "child": {
+                      "kind": "binary",
+                      "operator": "za",
+                      "left": {
+                        "kind": "atom",
+                        "name": "q"
+                      },
+                      "right": {
+                        "kind": "atom",
+                        "name": "r"
+                      }
+                    }
+                  }
+                },
+                "truth": true
+              },
+              "expected_status": "interpreted",
+              "expected_truth": true,
+              "passed": true
+            },
+            {
+              "expression": "( p za ( q za r )",
+              "actual": {
+                "status": "unknown",
+                "reason": "unexpected end of expression"
+              },
+              "expected_status": "unknown",
+              "expected_truth": null,
+              "passed": true
+            },
+            {
+              "expression": "( p za ( q za s ) )",
+              "actual": {
+                "status": "unknown",
+                "reason": "unknown token: s"
+              },
+              "expected_status": "unknown",
+              "expected_truth": null,
+              "passed": true
+            }
+          ]
+        },
+        "assurance": "recursive interpretation of a bounded fully-parenthesized grammar using independently induced alpha.45/46 operators; atom truth values are externally supplied; no free-form syntax discovery, quantification, tense, modality, or real-world truth verification"
+      },
+      "evidence_id": "run-d641624fcf984635bff7c52149881727:recursive_scope:output",
+      "claim_id": "run-d641624fcf984635bff7c52149881727:recursive_scope:claim"
+    },
+    {
+      "task_id": "unparenthesized_structure",
+      "type": "unparenthesized_structure_discovery",
+      "status": "succeeded",
+      "started_at": "2026-12-12T15:12:57.740088+00:00",
+      "finished_at": "2026-12-12T15:12:57.743137+00:00",
+      "output": {
+        "status": "passed",
+        "induced_markers": {
+          "negation": "nu",
+          "binary": "za"
+        },
+        "training": {
+          "count": 1,
+          "uniquely_resolved": 1,
+          "cases": [
+            {
+              "id": "0",
+              "expression": "p za q za r",
+              "status": "unique_structure",
+              "candidate_count": 1,
+              "candidate_structures": [
+                {
+                  "kind": "binary",
+                  "left": {
+                    "kind": "atom",
+                    "name": "p"
+                  },
+                  "right": {
+                    "kind": "binary",
+                    "left": {
+                      "kind": "atom",
+                      "name": "q"
+                    },
+                    "right": {
+                      "kind": "atom",
+                      "name": "r"
+                    }
+                  }
+                }
+              ],
+              "candidate_signatures": [
+                "('binary', 'p', ('binary', 'q', 'r'))"
+              ],
+              "observation_count": 8
+            }
+          ]
+        },
+        "holdout": {
+          "count": 4,
+          "passed": 4,
+          "accuracy": 1.0,
+          "cases": [
+            {
+              "id": "0",
+              "expression": "s za p za q",
+              "actual": {
+                "status": "unique_structure",
+                "candidate_count": 1,
+                "candidate_structures": [
+                  {
+                    "kind": "binary",
+                    "left": {
+                      "kind": "atom",
+                      "name": "s"
+                    },
+                    "right": {
+                      "kind": "binary",
+                      "left": {
+                        "kind": "atom",
+                        "name": "p"
+                      },
+                      "right": {
+                        "kind": "atom",
+                        "name": "q"
+                      }
+                    }
+                  }
+                ],
+                "candidate_signatures": [
+                  "('binary', 's', ('binary', 'p', 'q'))"
+                ],
+                "observation_count": 8
+              },
+              "expected_status": "unique_structure",
+              "passed": true
+            },
+            {
+              "id": "1",
+              "expression": "p za q za r",
+              "actual": {
+                "status": "ambiguous_structure",
+                "candidate_count": 2,
+                "candidate_structures": [
+                  {
+                    "kind": "binary",
+                    "left": {
+                      "kind": "atom",
+                      "name": "p"
+                    },
+                    "right": {
+                      "kind": "binary",
+                      "left": {
+                        "kind": "atom",
+                        "name": "q"
+                      },
+                      "right": {
+                        "kind": "atom",
+                        "name": "r"
+                      }
+                    }
+                  },
+                  {
+                    "kind": "binary",
+                    "left": {
+                      "kind": "binary",
+                      "left": {
+                        "kind": "atom",
+                        "name": "p"
+                      },
+                      "right": {
+                        "kind": "atom",
+                        "name": "q"
+                      }
+                    },
+                    "right": {
+                      "kind": "atom",
+                      "name": "r"
+                    }
+                  }
+                ],
+                "candidate_signatures": [
+                  "('binary', 'p', ('binary', 'q', 'r'))",
+                  "('binary', ('binary', 'p', 'q'), 'r')"
+                ],
+                "observation_count": 1
+              },
+              "expected_status": "ambiguous_structure",
+              "passed": true
+            },
+            {
+              "id": "2",
+              "expression": "p za blorp za q",
+              "actual": {
+                "status": "unknown",
+                "reason": "unknown token: blorp",
+                "candidate_count": 0
+              },
+              "expected_status": "unknown",
+              "passed": true
+            },
+            {
+              "id": "3",
+              "expression": "p za q za",
+              "actual": {
+                "status": "unknown",
+                "reason": "expression ends with an operator",
+                "candidate_count": 0
+              },
+              "expected_status": "unknown",
+              "passed": true
+            }
+          ]
+        },
+        "search": {
+          "grammar": "ordered binary trees over unparenthesized terms with optional prefix negation",
+          "maximum_terms": 8,
+          "candidate_count_per_n_terms": "Catalan(n-1) before evidence filtering"
+        },
+        "assurance": "bounded parse-forest induction from repeated truth-condition observations; no parentheses or gold parse trees supplied; finite grammar and externally supplied atom truth values; not unrestricted natural-language syntax understanding"
+      },
+      "evidence_id": "run-d641624fcf984635bff7c52149881727:unparenthesized_structure:output",
+      "claim_id": "run-d641624fcf984635bff7c52149881727:unparenthesized_structure:claim"
+    },
+    {
+      "task_id": "sequence_grammar",
+      "type": "sequence_grammar_induction",
+      "status": "succeeded",
+      "started_at": "2026-12-12T15:12:57.743145+00:00",
+      "finished_at": "2026-12-12T15:12:57.746855+00:00",
+      "output": {
+        "status": "passed",
+        "algorithm": "greedy repeated-subsequence induction with minimum-description-length acceptance",
+        "training": {
+          "sequence_count": 12,
+          "literal_symbol_count": 48,
+          "encoded_symbol_count": 28,
+          "mdl_cost_before": 48,
+          "mdl_cost_after": 40,
+          "rules_learned": 4,
+          "encoded_sequences": [
+            [
+              "NT4",
+              "lo"
+            ],
+            [
+              "NT4",
+              "re"
+            ],
+            [
+              "NT2",
+              "lo"
+            ],
+            [
+              "NT2",
+              "re"
+            ],
+            [
+              "ka",
+              "NT3",
+              "lo"
+            ],
+            [
+              "so",
+              "NT3",
+              "re"
+            ],
+            [
+              "NT4",
+              "ve"
+            ],
+            [
+              "NT2",
+              "ve"
+            ],
+            [
+              "NT4",
+              "lo"
+            ],
+            [
+              "NT2",
+              "lo"
+            ],
+            [
+              "ka",
+              "NT3",
+              "re"
+            ],
+            [
+              "so",
+              "NT3",
+              "lo"
+            ]
+          ]
+        },
+        "grammar": {
+          "rules": [
+            {
+              "symbol": "NT1",
+              "rhs": [
+                "mi",
+                "tu"
+              ],
+              "training_occurrences": 8,
+              "estimated_gain": 5
+            },
+            {
+              "symbol": "NT2",
+              "rhs": [
+                "so",
+                "NT1"
+              ],
+              "training_occurrences": 4,
+              "estimated_gain": 1
+            },
+            {
+              "symbol": "NT3",
+              "rhs": [
+                "na",
+                "tu"
+              ],
+              "training_occurrences": 4,
+              "estimated_gain": 1
+            },
+            {
+              "symbol": "NT4",
+              "rhs": [
+                "ka",
+                "NT1"
+              ],
+              "training_occurrences": 4,
+              "estimated_gain": 1
+            }
+          ],
+          "induction_trace": [
+            {
+              "symbol": "NT1",
+              "before_mdl_cost": 48,
+              "after_mdl_cost": 43,
+              "measured_reduction": 5
+            },
+            {
+              "symbol": "NT2",
+              "before_mdl_cost": 43,
+              "after_mdl_cost": 42,
+              "measured_reduction": 1
+            },
+            {
+              "symbol": "NT3",
+              "before_mdl_cost": 42,
+              "after_mdl_cost": 41,
+              "measured_reduction": 1
+            },
+            {
+              "symbol": "NT4",
+              "before_mdl_cost": 41,
+              "after_mdl_cost": 40,
+              "measured_reduction": 1
+            }
+          ]
+        },
+        "holdout": {
+          "sequence_count": 5,
+          "literal_symbol_count": 19,
+          "encoded_symbol_count": 13,
+          "compression_ratio": 0.6842105263157895,
+          "covered_sequence_count": 4,
+          "cases": [
+            {
+              "id": "0",
+              "input": [
+                "ka",
+                "mi",
+                "tu",
+                "xe"
+              ],
+              "encoded": [
+                "NT4",
+                "xe"
+              ],
+              "covered_by_learned_rules": true,
+              "compression_ratio": 0.5
+            },
+            {
+              "id": "1",
+              "input": [
+                "so",
+                "mi",
+                "tu",
+                "xe"
+              ],
+              "encoded": [
+                "NT2",
+                "xe"
+              ],
+              "covered_by_learned_rules": true,
+              "compression_ratio": 0.5
+            },
+            {
+              "id": "2",
+              "input": [
+                "ka",
+                "na",
+                "tu",
+                "xe"
+              ],
+              "encoded": [
+                "ka",
+                "NT3",
+                "xe"
+              ],
+              "covered_by_learned_rules": true,
+              "compression_ratio": 0.75
+            },
+            {
+              "id": "3",
+              "input": [
+                "so",
+                "na",
+                "tu",
+                "xe"
+              ],
+              "encoded": [
+                "so",
+                "NT3",
+                "xe"
+              ],
+              "covered_by_learned_rules": true,
+              "compression_ratio": 0.75
+            },
+            {
+              "id": "4",
+              "input": [
+                "unknown",
+                "token",
+                "sequence"
+              ],
+              "encoded": [
+                "unknown",
+                "token",
+                "sequence"
+              ],
+              "covered_by_learned_rules": false,
+              "compression_ratio": 1.0
+            }
+          ]
+        },
+        "assurance": "Unsupervised repeated-chunk induction over token sequences; no gold spans, parse trees, or semantic labels. MDL uses an explicit unit-cost coding approximation and greedy search, not globally optimal grammar inference. Holdout is never used to induce rules. Repeated chunks are distributional regularities, not proven syntactic constituents or meanings."
+      },
+      "evidence_id": "run-d641624fcf984635bff7c52149881727:sequence_grammar:output",
+      "claim_id": "run-d641624fcf984635bff7c52149881727:sequence_grammar:claim"
+    },
+    {
+      "task_id": "interventional_grounding",
+      "type": "causal_intervention_grounding",
+      "status": "succeeded",
+      "started_at": "2026-12-12T15:12:57.746864+00:00",
+      "finished_at": "2026-12-12T15:12:57.750183+00:00",
+      "output": {
+        "status": "conditional_causal_candidate",
+        "method": "balanced factorial contrasts via least-squares main and pairwise interaction model",
+        "coefficient_interpretation": "With 0/1 factor coding, each main-effect coefficient is the conditional effect of that token when all other factors are absent; each pairwise interaction is the difference-in-differences beyond additive main effects, conditional on higher-order factors being absent.",
+        "assignment_protocol": "declared_randomized_factorial",
+        "protocol_evidence": "Synthetic fixture: each block assigns all four token-presence combinations in randomized order; order is not independently audited.",
+        "tokens_as_factors": [
+          "luma",
+          "nori"
+        ],
+        "training": {
+          "block_count": 2,
+          "trial_count": 8,
+          "holdout_used_for_fit": false,
+          "models": {
+            "signal": {
+              "terms": [
+                [],
+                [
+                  "luma"
+                ],
+                [
+                  "nori"
+                ],
+                [
+                  "luma",
+                  "nori"
+                ]
+              ],
+              "coefficients": [
+                0.0,
+                2.0,
+                3.0,
+                4.0
+              ],
+              "effects": [
+                {
+                  "term": "baseline",
+                  "kind": "intercept",
+                  "coefficient": 0.0
+                },
+                {
+                  "term": "luma",
+                  "kind": "main_effect",
+                  "coefficient": 2.0
+                },
+                {
+                  "term": "nori",
+                  "kind": "main_effect",
+                  "coefficient": 3.0
+                },
+                {
+                  "term": "luma × nori",
+                  "kind": "interaction",
+                  "coefficient": 4.0
+                }
+              ],
+              "training_rmse": 0.0,
+              "training_trial_count": 8
+            }
+          }
+        },
+        "holdout": {
+          "block_count": 1,
+          "trial_count": 4,
+          "outcomes": {
+            "signal": {
+              "rmse": 0.0,
+              "trial_count": 4,
+              "cases": [
+                {
+                  "id": "holdout-C-0",
+                  "predicted_delta": 0.0,
+                  "observed_delta": 0.0,
+                  "absolute_error": 0.0
+                },
+                {
+                  "id": "holdout-C-1",
+                  "predicted_delta": 2.0,
+                  "observed_delta": 2.0,
+                  "absolute_error": 0.0
+                },
+                {
+                  "id": "holdout-C-2",
+                  "predicted_delta": 3.0,
+                  "observed_delta": 3.0,
+                  "absolute_error": 0.0
+                },
+                {
+                  "id": "holdout-C-3",
+                  "predicted_delta": 9.0,
+                  "observed_delta": 9.0,
+                  "absolute_error": 0.0
+                }
+              ]
+            }
+          }
+        },
+        "causal_assumptions": [
+          "Random assignment is declared by the dataset and is not independently audited by this learner.",
+          "Treatment consistency: a token-presence pattern represents the same intervention across trials.",
+          "Positivity: every factorial treatment combination is represented in every block (checked structurally).",
+          "No interference between trials and no carry-over between factorial cells.",
+          "Outcome measurement is comparable across blocks; before/after deltas capture the target response.",
+          "The fitted interaction order is adequate; omitted higher-order interactions may bias estimates."
+        ],
+        "interpretation": "Estimates are causal only if the declared randomization and listed assumptions hold. The system estimates effects of token-presence intervention patterns in this experimental protocol; it does not thereby prove ordinary utterances have the same meaning or causal force in natural conversation."
+      },
+      "evidence_id": "run-d641624fcf984635bff7c52149881727:interventional_grounding:output",
+      "claim_id": "run-d641624fcf984635bff7c52149881727:interventional_grounding:claim"
+    },
+    {
+      "task_id": "grounded_events",
+      "type": "grounded_event_learning",
+      "status": "succeeded",
+      "started_at": "2026-12-12T15:12:57.750192+00:00",
+      "finished_at": "2026-12-12T15:12:57.753570+00:00",
+      "output": {
+        "status": "passed",
+        "method": "token-presence versus token-absence effect-rate contrast; bounded weak grounding",
+        "training": {
+          "example_count": 4,
+          "model": {
+            "token_effects": {
+              "luma": [
+                {
+                  "effect": "lamp:off->on",
+                  "confidence": 1.0,
+                  "support": 2,
+                  "lift": 1.0
+                }
+              ],
+              "nori": [
+                {
+                  "effect": "door:closed->open",
+                  "confidence": 1.0,
+                  "support": 2,
+                  "lift": 1.0
+                }
+              ]
+            },
+            "association_records": [
+              {
+                "token": "dax",
+                "effect": "door:closed->open",
+                "support": 2,
+                "effect_count_with_token": 1,
+                "rate_with_token": 0.5,
+                "rate_without_token": 0.5,
+                "association_lift": 0.0,
+                "accepted": false
+              },
+              {
+                "token": "dax",
+                "effect": "lamp:off->on",
+                "support": 2,
+                "effect_count_with_token": 1,
+                "rate_with_token": 0.5,
+                "rate_without_token": 0.5,
+                "association_lift": 0.0,
+                "accepted": false
+              },
+              {
+                "token": "luma",
+                "effect": "door:closed->open",
+                "support": 2,
+                "effect_count_with_token": 0,
+                "rate_with_token": 0.0,
+                "rate_without_token": 1.0,
+                "association_lift": -1.0,
+                "accepted": false
+              },
+              {
+                "token": "luma",
+                "effect": "lamp:off->on",
+                "support": 2,
+                "effect_count_with_token": 2,
+                "rate_with_token": 1.0,
+                "rate_without_token": 0.0,
+                "association_lift": 1.0,
+                "accepted": true
+              },
+              {
+                "token": "nori",
+                "effect": "door:closed->open",
+                "support": 2,
+                "effect_count_with_token": 2,
+                "rate_with_token": 1.0,
+                "rate_without_token": 0.0,
+                "association_lift": 1.0,
+                "accepted": true
+              },
+              {
+                "token": "nori",
+                "effect": "lamp:off->on",
+                "support": 2,
+                "effect_count_with_token": 0,
+                "rate_with_token": 0.0,
+                "rate_without_token": 1.0,
+                "association_lift": -1.0,
+                "accepted": false
+              },
+              {
+                "token": "wug",
+                "effect": "door:closed->open",
+                "support": 2,
+                "effect_count_with_token": 1,
+                "rate_with_token": 0.5,
+                "rate_without_token": 0.5,
+                "association_lift": 0.0,
+                "accepted": false
+              },
+              {
+                "token": "wug",
+                "effect": "lamp:off->on",
+                "support": 2,
+                "effect_count_with_token": 1,
+                "rate_with_token": 0.5,
+                "rate_without_token": 0.5,
+                "association_lift": 0.0,
+                "accepted": false
+              }
+            ],
+            "token_count": 4,
+            "effect_count": 2
+          },
+          "holdout_used_for_learning": false
+        },
+        "holdout": {
+          "example_count": 4,
+          "exact_matches": 4,
+          "accuracy": 1.0,
+          "cases": [
+            {
+              "id": "ho-1",
+              "utterance": "luma nori",
+              "predicted": [
+                "door:closed->open",
+                "lamp:off->on"
+              ],
+              "observed": [
+                "door:closed->open",
+                "lamp:off->on"
+              ],
+              "exact_match": true,
+              "precision": 1.0,
+              "recall": 1.0
+            },
+            {
+              "id": "ho-2",
+              "utterance": "luma dax",
+              "predicted": [
+                "lamp:off->on"
+              ],
+              "observed": [
+                "lamp:off->on"
+              ],
+              "exact_match": true,
+              "precision": 1.0,
+              "recall": 1.0
+            },
+            {
+              "id": "ho-3",
+              "utterance": "nori wug",
+              "predicted": [
+                "door:closed->open"
+              ],
+              "observed": [
+                "door:closed->open"
+              ],
+              "exact_match": true,
+              "precision": 1.0,
+              "recall": 1.0
+            },
+            {
+              "id": "ho-4",
+              "utterance": "unknown dax",
+              "predicted": [],
+              "observed": [],
+              "exact_match": true,
+              "precision": 1.0,
+              "recall": 1.0
+            }
+          ]
+        },
+        "limitations": [
+          "Associations are not causal explanations.",
+          "Tokenization is whitespace-based and supplied by the data representation.",
+          "The baseline does not model word order, negation, compositional interactions, coreference, or latent event roles.",
+          "State transitions are observed externally; the learner cannot infer unobserved reality."
+        ]
+      },
+      "evidence_id": "run-d641624fcf984635bff7c52149881727:grounded_events:output",
+      "claim_id": "run-d641624fcf984635bff7c52149881727:grounded_events:claim"
+    }
+  ],
+  "cognitive_state": {
+    "revision": 27,
+    "evidence_count": 9,
+    "claim_count": 9,
+    "claim_status_counts": {
+      "candidate": 0,
+      "conditional": 9,
+      "rejected": 0,
+      "unknown": 0,
+      "validated": 0
+    },
+    "event_count": 27
+  },
+  "assurance": {
+    "claim_status_policy": "runtime outputs are conditional/unknown, never automatically validated",
+    "evidence_independence": "all evidence generated within this run shares one independence group; no independent corroboration is claimed",
+    "execution_model": "sequential declarative task dispatch with explicit dependencies and per-task failure isolation"
+  }
+}

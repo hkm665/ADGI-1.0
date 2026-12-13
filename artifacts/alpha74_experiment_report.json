@@ -1,0 +1,189 @@
+{
+  "schema_version": 1,
+  "method": "alpha.74 measurements",
+  "generated_by": "scripts/run_alpha74_experiments.py",
+  "corpus": {
+    "train": 200,
+    "holdout": 100,
+    "frames": 2,
+    "subject_classes": 2,
+    "marker_noise_percent": 8
+  },
+  "patterns": [
+    {
+      "id": "P0001",
+      "slots": [
+        1,
+        2,
+        5,
+        7
+      ],
+      "support": 100
+    },
+    {
+      "id": "P0002",
+      "slots": [
+        1,
+        2,
+        4,
+        6
+      ],
+      "support": 100
+    }
+  ],
+  "dims_comparison": [
+    {
+      "dims": [
+        "frame"
+      ],
+      "distinct_support_sets": 1,
+      "classifiable": false,
+      "class_count": 1,
+      "class_sizes": [
+        20
+      ],
+      "accuracy": null,
+      "unigram": null,
+      "fallback": null
+    },
+    {
+      "dims": [
+        "anchor"
+      ],
+      "distinct_support_sets": 1,
+      "classifiable": false,
+      "class_count": 1,
+      "class_sizes": [
+        20
+      ],
+      "accuracy": null,
+      "unigram": null,
+      "fallback": null
+    },
+    {
+      "dims": [
+        "frame",
+        "anchor"
+      ],
+      "distinct_support_sets": 2,
+      "classifiable": true,
+      "class_count": 2,
+      "class_sizes": [
+        10,
+        10
+      ],
+      "accuracy": 0.91,
+      "unigram": 0.51,
+      "fallback": 0
+    }
+  ],
+  "joint_transfer": {
+    "dims": [
+      "frame",
+      "anchor"
+    ],
+    "classifiable": true,
+    "examples": 100,
+    "classes": {
+      "((((0, 'ka'), (3, 'JOIN'), (4, 'zu'), (6, 'lo')), 'mi'), (((0, 'po'), (3, 'ne'), (5, 'ta')), 'mu'))": 10,
+      "((((0, 'ka'), (3, 'JOIN'), (4, 'zu'), (6, 'lo')), 'mu'), (((0, 'po'), (3, 'ne'), (5, 'ta')), 'mi'))": 10
+    },
+    "classes_pretty": {
+      "((((0, 'ka'), (3, 'JOIN'), (4, 'zu'), (6, 'lo')), 'mi'), (((0, 'po'), (3, 'ne'), (5, 'ta')), 'mu'))": 10,
+      "((((0, 'ka'), (3, 'JOIN'), (4, 'zu'), (6, 'lo')), 'mu'), (((0, 'po'), (3, 'ne'), (5, 'ta')), 'mi'))": 10
+    },
+    "unigram_choice": "nu",
+    "unigram_accuracy": 0.51,
+    "budgets": {
+      "1": {
+        "accuracy": 0.91,
+        "assigned": 100,
+        "fallback": 0
+      },
+      "2": {
+        "accuracy": 0.91,
+        "assigned": 100,
+        "fallback": 0
+      },
+      "3": {
+        "accuracy": 0.91,
+        "assigned": 100,
+        "fallback": 0
+      },
+      "5": {
+        "accuracy": 0.91,
+        "assigned": 100,
+        "fallback": 0
+      },
+      "all": {
+        "accuracy": 0.91,
+        "assigned": 100,
+        "fallback": 0
+      }
+    }
+  },
+  "learning_curve": [
+    {
+      "train_rows": 40,
+      "patterns": 1,
+      "classifiable": true,
+      "class_count": 2,
+      "class_sizes": [
+        10,
+        10
+      ],
+      "accuracy": 0.9,
+      "unigram": 0.5
+    },
+    {
+      "train_rows": 80,
+      "patterns": 1,
+      "classifiable": true,
+      "class_count": 2,
+      "class_sizes": [
+        10,
+        10
+      ],
+      "accuracy": 0.9,
+      "unigram": 0.5
+    },
+    {
+      "train_rows": 120,
+      "patterns": 2,
+      "classifiable": true,
+      "class_count": 2,
+      "class_sizes": [
+        10,
+        10
+      ],
+      "accuracy": 0.91,
+      "unigram": 0.51
+    },
+    {
+      "train_rows": 160,
+      "patterns": 2,
+      "classifiable": true,
+      "class_count": 2,
+      "class_sizes": [
+        10,
+        10
+      ],
+      "accuracy": 0.91,
+      "unigram": 0.51
+    },
+    {
+      "train_rows": 200,
+      "patterns": 2,
+      "classifiable": true,
+      "class_count": 2,
+      "class_sizes": [
+        10,
+        10
+      ],
+      "accuracy": 0.91,
+      "unigram": 0.51
+    }
+  ],
+  "ceiling": 0.92,
+  "interpretation": "the object class exists only as an interaction: each dimension alone projects every object onto the same support set, so no classes are induced, while the pair separates them cleanly. The gain is real but it is a gain in how the table is keyed, not in what the system represents."
+}

@@ -1,0 +1,60 @@
+import unittest
+from adgi.adaptive_representation import discover_adaptive_representation
+from adgi.relation_reasoning import RelationReasoningError
+
+class AdaptiveRepresentationTests(unittest.TestCase):
+    def setUp(self):
+        # y = (x+z)^2; holdout IDs are fixed before the search.
+        rows=[]
+        for i,(x,z) in enumerate([(0,1),(1,2),(2,1),(3,2),(4,1),(5,2)]):
+            rows.append({"id":f"o{i}","state":{"x":x,"z":z},"value":(x+z)**2,"source":"synthetic"})
+        self.data={"variables":["x","z"],"observations":rows,"holdout_ids":["o4","o5"]}
+
+    def test_discovers_composite_square_sum(self):
+        r=discover_adaptive_representation(self.data,max_features=1,max_candidates=100)
+        self.assertEqual(r["status"],"adaptive_representation_survives")
+        self.assertTrue(any("(x+z)^2" in x["generated_features"] for x in r["survivors"]))
+
+    def test_holdout_ids_are_separated(self):
+        r=discover_adaptive_representation(self.data,max_features=1)
+        self.assertEqual(r["holdout_observation_ids"],["o4","o5"])
+        self.assertNotIn("o4",r["training_observation_ids"])
+
+    def test_ratio_zero_denominator_is_excluded(self):
+        data={"variables":["x","z"],"observations":[
+            {"id":"a","state":{"x":1,"z":0},"value":1,"source":"s"},
+            {"id":"b","state":{"x":2,"z":1},"value":2,"source":"s"},
+            {"id":"c","state":{"x":3,"z":0},"value":3,"source":"s"},
+            {"id":"e","state":{"x":4,"z":2},"value":4,"source":"s"},
+            {"id":"d","state":{"x":5,"z":3},"value":5,"source":"s"}],"holdout_ids":["d"]}
+        r=discover_adaptive_representation(data,max_features=1)
+        self.assertTrue(any("division_by_zero" in x["reason"] for x in r["excluded_features"]))
+
+    def test_duplicate_observation_ids_rejected(self):
+        d={**self.data,"observations":self.data["observations"]+[dict(self.data["observations"][0])]}
+        with self.assertRaises(RelationReasoningError): discover_adaptive_representation(d)
+
+    def test_invalid_holdout_rejected(self):
+        d={**self.data,"holdout_ids":["missing"]}
+        with self.assertRaises(RelationReasoningError): discover_adaptive_representation(d)
+
+    def test_candidate_limit_validated(self):
+        with self.assertRaises(RelationReasoningError): discover_adaptive_representation(self.data,max_candidates=0)
+
+    def test_grammar_boundary_is_reported(self):
+        r=discover_adaptive_representation(self.data,max_features=1)
+        self.assertIn("square_of_pairwise_sum",r["grammar"]["operators"])
+        self.assertTrue(any("finite" in x for x in r["limitations"]))
+
+    def test_holdout_undefined_ratio_does_not_prune_candidate_grammar(self):
+        rows = []
+        for i, (x, z) in enumerate([(1, 1), (2, 1), (3, 2), (4, 1), (5, 0)]):
+            rows.append({"id": f"r{i}", "state": {"x": x, "z": z},
+                         "value": x * x, "source": "synthetic"})
+        data = {"variables": ["x", "z"], "observations": rows, "holdout_ids": ["r4"]}
+        result = discover_adaptive_representation(data, max_features=1, max_candidates=300)
+        self.assertFalse(any(item["feature"] == "(x/z)" for item in result["excluded_features"]))
+        self.assertTrue(any(item["feature"] == "(x/z)" for item in result["candidate_feature_signals"]))
+        self.assertIn("holdout observations are never used", result["holdout_policy"])
+
+if __name__=="__main__": unittest.main()

@@ -1,0 +1,1 @@
+# ADGI 1.0-alpha core uses Python standard library only.

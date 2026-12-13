@@ -1,0 +1,124 @@
+{
+  "status": "representation_expansion_found",
+  "baseline_consistent": false,
+  "candidate_count": 7,
+  "consistent_candidate_count": 3,
+  "rejected_candidate_count": 4,
+  "ranked_representations": [
+    {
+      "feature_coefficients": {
+        "x": "0",
+        "y": "1",
+        "x^2": "1",
+        "1": "0"
+      },
+      "feature_count": 4,
+      "added_transform_count": 1,
+      "complexity_score": 6,
+      "identifiability": "underdetermined",
+      "free_parameter_count": 1,
+      "observation_count": 4
+    },
+    {
+      "feature_coefficients": {
+        "x": "0",
+        "y": "1",
+        "x^2": "1",
+        "x*y": "0",
+        "1": "0"
+      },
+      "feature_count": 5,
+      "added_transform_count": 2,
+      "complexity_score": 9,
+      "identifiability": "underdetermined",
+      "free_parameter_count": 2,
+      "observation_count": 4
+    },
+    {
+      "feature_coefficients": {
+        "x": "0",
+        "y": "1",
+        "x^2": "1",
+        "y^2": "0",
+        "1": "0"
+      },
+      "feature_count": 5,
+      "added_transform_count": 2,
+      "complexity_score": 9,
+      "identifiability": "underdetermined",
+      "free_parameter_count": 2,
+      "observation_count": 4
+    }
+  ],
+  "rejected_representations": [
+    {
+      "features": [
+        "x",
+        "y",
+        "1"
+      ],
+      "reason": "observations_inconsistent_with_representation"
+    },
+    {
+      "features": [
+        "x",
+        "y",
+        "y^2",
+        "1"
+      ],
+      "reason": "observations_inconsistent_with_representation"
+    },
+    {
+      "features": [
+        "x",
+        "y",
+        "x*y",
+        "1"
+      ],
+      "reason": "observations_inconsistent_with_representation"
+    },
+    {
+      "features": [
+        "x",
+        "y",
+        "y^2",
+        "x*y",
+        "1"
+      ],
+      "reason": "observations_inconsistent_with_representation"
+    }
+  ],
+  "representation_grammar": {
+    "base": [
+      "x",
+      "y"
+    ],
+    "allowed_transformations": [
+      "square(variable)",
+      "product(pair_of_variables)"
+    ],
+    "max_added_features": 2
+  },
+  "provenance": {
+    "method": "bounded_feature_grammar_exact_rational_elimination",
+    "observation_ids": [
+      "o1",
+      "o2",
+      "o3",
+      "o4"
+    ],
+    "observation_sources": [
+      "synthetic-example"
+    ]
+  },
+  "assumptions": [
+    "The target is deterministic over the supplied state variables.",
+    "The candidate representation is a linear combination of the declared basis features."
+  ],
+  "limitations": [
+    "The transformation grammar is finite and may omit the suitable representation.",
+    "An underdetermined fit is one representative solution, not a unique law.",
+    "Finite observational fit does not prove causality, global truth, or extrapolation validity.",
+    "Source labels are caller-supplied and are not authenticated."
+  ]
+}

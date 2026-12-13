@@ -1,0 +1,399 @@
+{
+  "schema_version": 1,
+  "run_id": "run-7fc025f78fce4021be66aa5d5f1df6b5",
+  "created_at": "2026-12-12T15:19:29.028303+00:00",
+  "workflow_name": "ADGI alpha52 unified discovery → exact verification → untouched holdout",
+  "status": "succeeded",
+  "summary": {
+    "task_count": 1,
+    "succeeded": 1,
+    "completed_with_negative_result": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "tasks": [
+    {
+      "task_id": "discover_verify_holdout",
+      "type": "exact_symbolic_discovery",
+      "status": "succeeded",
+      "started_at": "2026-12-12T15:19:29.023040+00:00",
+      "finished_at": "2026-12-12T15:19:29.028290+00:00",
+      "output": {
+        "status": "discovery_found",
+        "variables": [
+          "s"
+        ],
+        "generated_feature_count": 5,
+        "candidate_count": 16,
+        "candidate_limit_reached": false,
+        "results": [
+          {
+            "features": [
+              "(s)^2",
+              "1"
+            ],
+            "coefficients": {
+              "(s)^2": "6",
+              "1": "0"
+            },
+            "status": "unique_with_redundancy",
+            "rank": 2,
+            "parameter_count": 2,
+            "free_parameters": 0,
+            "training_count": 4,
+            "redundancy": 2,
+            "holdout": [
+              {
+                "id": "a5",
+                "predicted": "150",
+                "observed": "150",
+                "match": true
+              },
+              {
+                "id": "a6",
+                "predicted": "216",
+                "observed": "216",
+                "match": true
+              }
+            ],
+            "holdout_pass": true,
+            "complexity": 4
+          },
+          {
+            "features": [
+              "s",
+              "(s)^2",
+              "1"
+            ],
+            "coefficients": {
+              "s": "0",
+              "(s)^2": "6",
+              "1": "0"
+            },
+            "status": "unique_with_redundancy",
+            "rank": 3,
+            "parameter_count": 3,
+            "free_parameters": 0,
+            "training_count": 4,
+            "redundancy": 1,
+            "holdout": [
+              {
+                "id": "a5",
+                "predicted": "150",
+                "observed": "150",
+                "match": true
+              },
+              {
+                "id": "a6",
+                "predicted": "216",
+                "observed": "216",
+                "match": true
+              }
+            ],
+            "holdout_pass": true,
+            "complexity": 6
+          },
+          {
+            "features": [
+              "(s)^2",
+              "(s)^3",
+              "1"
+            ],
+            "coefficients": {
+              "(s)^2": "6",
+              "(s)^3": "0",
+              "1": "0"
+            },
+            "status": "unique_with_redundancy",
+            "rank": 3,
+            "parameter_count": 3,
+            "free_parameters": 0,
+            "training_count": 4,
+            "redundancy": 1,
+            "holdout": [
+              {
+                "id": "a5",
+                "predicted": "150",
+                "observed": "150",
+                "match": true
+              },
+              {
+                "id": "a6",
+                "predicted": "216",
+                "observed": "216",
+                "match": true
+              }
+            ],
+            "holdout_pass": true,
+            "complexity": 8
+          },
+          {
+            "features": [
+              "(s)^2",
+              "1/(s)",
+              "1"
+            ],
+            "coefficients": {
+              "(s)^2": "6",
+              "1/(s)": "0",
+              "1": "0"
+            },
+            "status": "unique_with_redundancy",
+            "rank": 3,
+            "parameter_count": 3,
+            "free_parameters": 0,
+            "training_count": 4,
+            "redundancy": 1,
+            "holdout": [
+              {
+                "id": "a5",
+                "predicted": "150",
+                "observed": "150",
+                "match": true
+              },
+              {
+                "id": "a6",
+                "predicted": "216",
+                "observed": "216",
+                "match": true
+              }
+            ],
+            "holdout_pass": true,
+            "complexity": 8
+          },
+          {
+            "features": [
+              "(s)^2",
+              "1/(s)^2",
+              "1"
+            ],
+            "coefficients": {
+              "(s)^2": "6",
+              "1/(s)^2": "0",
+              "1": "0"
+            },
+            "status": "unique_with_redundancy",
+            "rank": 3,
+            "parameter_count": 3,
+            "free_parameters": 0,
+            "training_count": 4,
+            "redundancy": 1,
+            "holdout": [
+              {
+                "id": "a5",
+                "predicted": "150",
+                "observed": "150",
+                "match": true
+              },
+              {
+                "id": "a6",
+                "predicted": "216",
+                "observed": "216",
+                "match": true
+              }
+            ],
+            "holdout_pass": true,
+            "complexity": 9
+          }
+        ],
+        "non_identifiable": [],
+        "rejected_count": 11,
+        "grammar": {
+          "max_depth": 2,
+          "features": [
+            "s",
+            "(s)^2",
+            "1/(s)",
+            "1/(s)^2",
+            "(s)^3"
+          ],
+          "intercept": true
+        },
+        "provenance": {
+          "training_ids": [
+            "a1",
+            "a2",
+            "a3",
+            "a4"
+          ],
+          "holdout_ids": [
+            "a5",
+            "a6"
+          ],
+          "sources": [
+            "synthetic-control"
+          ]
+        },
+        "limitations": [
+          "Exact rational fit only; noisy observations are not tolerated.",
+          "Generated feature grammar is bounded and not open-ended symbolic regression.",
+          "A unique fit with zero residual degrees of freedom is marked degenerate, not reliable discovery.",
+          "Holdout success is finite-sample evidence, not proof of a universal law or causality.",
+          "Feature selection is combinatorial and subject to an explicit candidate cap."
+        ],
+        "pipeline": [
+          {
+            "stage": "problem_and_data_validation",
+            "status": "passed",
+            "training_ids": [
+              "a1",
+              "a2",
+              "a3",
+              "a4"
+            ],
+            "holdout_ids": [
+              "a5",
+              "a6"
+            ]
+          },
+          {
+            "stage": "candidate_generation_and_exact_fit",
+            "status": "completed",
+            "candidate_count": 16
+          },
+          {
+            "stage": "independent_training_replay",
+            "status": "passed",
+            "note": "only candidates that replay exactly on all training observations are retained"
+          },
+          {
+            "stage": "untouched_holdout_evaluation",
+            "status": "passed",
+            "candidate_checks": [
+              {
+                "features": [
+                  "(s)^2",
+                  "1"
+                ],
+                "holdout": [
+                  {
+                    "id": "a5",
+                    "predicted": "150",
+                    "observed": "150",
+                    "match": true
+                  },
+                  {
+                    "id": "a6",
+                    "predicted": "216",
+                    "observed": "216",
+                    "match": true
+                  }
+                ],
+                "holdout_pass": true
+              },
+              {
+                "features": [
+                  "s",
+                  "(s)^2",
+                  "1"
+                ],
+                "holdout": [
+                  {
+                    "id": "a5",
+                    "predicted": "150",
+                    "observed": "150",
+                    "match": true
+                  },
+                  {
+                    "id": "a6",
+                    "predicted": "216",
+                    "observed": "216",
+                    "match": true
+                  }
+                ],
+                "holdout_pass": true
+              },
+              {
+                "features": [
+                  "(s)^2",
+                  "(s)^3",
+                  "1"
+                ],
+                "holdout": [
+                  {
+                    "id": "a5",
+                    "predicted": "150",
+                    "observed": "150",
+                    "match": true
+                  },
+                  {
+                    "id": "a6",
+                    "predicted": "216",
+                    "observed": "216",
+                    "match": true
+                  }
+                ],
+                "holdout_pass": true
+              },
+              {
+                "features": [
+                  "(s)^2",
+                  "1/(s)",
+                  "1"
+                ],
+                "holdout": [
+                  {
+                    "id": "a5",
+                    "predicted": "150",
+                    "observed": "150",
+                    "match": true
+                  },
+                  {
+                    "id": "a6",
+                    "predicted": "216",
+                    "observed": "216",
+                    "match": true
+                  }
+                ],
+                "holdout_pass": true
+              },
+              {
+                "features": [
+                  "(s)^2",
+                  "1/(s)^2",
+                  "1"
+                ],
+                "holdout": [
+                  {
+                    "id": "a5",
+                    "predicted": "150",
+                    "observed": "150",
+                    "match": true
+                  },
+                  {
+                    "id": "a6",
+                    "predicted": "216",
+                    "observed": "216",
+                    "match": true
+                  }
+                ],
+                "holdout_pass": true
+              }
+            ]
+          }
+        ],
+        "claim_scope": "A bounded exact symbolic candidate fits the declared training observations and, when reported as a survivor, passes the supplied finite holdout. This does not establish a universal law, causal relation, or real-world data authenticity."
+      },
+      "evidence_id": "run-7fc025f78fce4021be66aa5d5f1df6b5:discover_verify_holdout:output",
+      "claim_id": "run-7fc025f78fce4021be66aa5d5f1df6b5:discover_verify_holdout:claim"
+    }
+  ],
+  "cognitive_state": {
+    "revision": 12,
+    "evidence_count": 4,
+    "claim_count": 4,
+    "claim_status_counts": {
+      "candidate": 0,
+      "conditional": 4,
+      "rejected": 0,
+      "unknown": 0,
+      "validated": 0
+    },
+    "event_count": 12
+  },
+  "assurance": {
+    "claim_status_policy": "runtime outputs are conditional/unknown, never automatically validated",
+    "evidence_independence": "all evidence generated within this run shares one independence group; no independent corroboration is claimed",
+    "execution_model": "sequential declarative task dispatch with explicit dependencies and per-task failure isolation"
+  }
+}

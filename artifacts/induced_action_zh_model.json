@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "method": "induce parameterized action schemas from learned language spans and aligned before/after state observations; intersection-based effect induction plus contrastive precondition candidates",
+  "data_provenance": "synthetic_controlled_demo; manually authored state facts and outcomes for algorithmic verification, not real-world observations",
+  "training_ids": [
+    "buy-tr-01",
+    "buy-tr-02",
+    "buy-tr-03",
+    "buy-tr-04",
+    "buy-tr-05",
+    "buy-tr-06"
+  ],
+  "holdout_ids": [
+    "buy-ho-01",
+    "buy-ho-02"
+  ],
+  "schemas": {
+    "买了": {
+      "action": "买了",
+      "status": "conditional",
+      "parameter_roles": [
+        "actor",
+        "object"
+      ],
+      "success_count": 4,
+      "blocked_count": 2,
+      "preconditions": [
+        {
+          "fact_template": [
+            "has_funds",
+            "$actor",
+            null
+          ],
+          "positive_support": 4,
+          "contrasting_blocked_trials": 2,
+          "status": "observational_candidate"
+        }
+      ],
+      "add_effects": [
+        [
+          "owns",
+          "$actor",
+          "$object"
+        ]
+      ],
+      "delete_effects": [
+        [
+          "available",
+          "$object",
+          null
+        ]
+      ],
+      "evidence": {
+        "effect_intersection_across_successes": true,
+        "precondition_contrast_available": true,
+        "causal_identification": false
+      },
+      "limitations": [
+        "Preconditions are observational contrasts, not proven causal necessities.",
+        "Only effects invariant across the supplied successful examples are retained.",
+        "Action identity is grouped by the learned ACTION span surface form; paraphrase clustering is not yet solved."
+      ]
+    }
+  },
+  "evaluation": {
+    "holdout_count": 2,
+    "exact_outcome_or_delta_count": 2,
+    "exact_rate": 1.0,
+    "oov_parameter_character_count": 6,
+    "parameter_character_count": 8,
+    "oov_parameter_character_rate": 0.75,
+    "cases": [
+      {
+        "id": "buy-ho-01",
+        "status": "applicable",
+        "expected": "success",
+        "delta_exact": true,
+        "predicted_add_count": 1,
+        "observed_add_count": 1
+      },
+      {
+        "id": "buy-ho-02",
+        "status": "not_applicable",
+        "expected": "blocked",
+        "delta_exact": true
+      }
+    ],
+    "holdout_used_for_learning": false
+  },
+  "assurance": "Predictions are conditional hypotheses. This learner does not mutate supplied state and does not establish causal necessity without controlled interventions.",
+  "fingerprint": "2f84d7758e6bb3bf9a9c8cf6440b8620bc2a3c8823bb8ad3b0e3cbd07530d924"
+}

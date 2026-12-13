@@ -1,0 +1,410 @@
+{
+  "schema_version": 1,
+  "cycle_id": "cycle-20261212105058095794",
+  "created_at": "2026-12-12T10:50:58.095815+00:00",
+  "status": "continue",
+  "stop_reason": "More discriminating observations may be useful within the declared model and domain.",
+  "configuration": {
+    "x_variable": "x",
+    "tolerance": "1/10",
+    "domain_min": -5,
+    "domain_max": 10,
+    "max_rounds": 4,
+    "top_k": 5,
+    "output_unit": "output-units"
+  },
+  "dataset": {
+    "variables": [
+      "x"
+    ],
+    "holdout_ids": [
+      "h1"
+    ],
+    "observations": [
+      {
+        "id": "t1",
+        "state": {
+          "x": "0"
+        },
+        "value": "1.02",
+        "source": "synthetic-measurement"
+      },
+      {
+        "id": "t2",
+        "state": {
+          "x": "1"
+        },
+        "value": "2.98",
+        "source": "synthetic-measurement"
+      },
+      {
+        "id": "t3",
+        "state": {
+          "x": "2"
+        },
+        "value": "5.03",
+        "source": "synthetic-measurement"
+      },
+      {
+        "id": "t4",
+        "state": {
+          "x": "3"
+        },
+        "value": "6.97",
+        "source": "synthetic-measurement"
+      },
+      {
+        "id": "h1",
+        "state": {
+          "x": "4"
+        },
+        "value": "9.04",
+        "source": "synthetic-measurement"
+      },
+      {
+        "id": "lab-round-1",
+        "state": {
+          "x": "5"
+        },
+        "value": "11",
+        "source": "synthetic demonstration fixture"
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "created_at": "2026-12-12T10:50:58.095844+00:00",
+      "design": {
+        "status": "observation_proposals_found",
+        "variable": "x",
+        "model": "y = a*x + b",
+        "tolerance": "1/10",
+        "candidate_domain": {
+          "min": -5,
+          "max": 10,
+          "integer_only": true
+        },
+        "training_x_range": [
+          "0",
+          "3"
+        ],
+        "excluded_already_observed_x": [
+          "0",
+          "1",
+          "2",
+          "3",
+          "4"
+        ],
+        "region_status": "feasible_parameter_region",
+        "feasible_vertex_count": 6,
+        "proposals": [
+          {
+            "x": 10,
+            "predicted_min": "3043/150",
+            "predicted_max": "1071/50",
+            "prediction_spread": "17/15",
+            "outside_training_range": true,
+            "distance_from_training_range": "7",
+            "vertex_predictions": [
+              "3043/150",
+              "409/20",
+              "518/25",
+              "4207/200",
+              "2097/100",
+              "1071/50"
+            ],
+            "distinct_vertex_prediction_count": 6
+          },
+          {
+            "x": 9,
+            "predicted_min": "1837/100",
+            "predicted_max": "1937/100",
+            "prediction_spread": "1",
+            "outside_training_range": true,
+            "distance_from_training_range": "6",
+            "vertex_predictions": [
+              "1837/100",
+              "1851/100",
+              "469/25",
+              "476/25",
+              "3793/200",
+              "1937/100"
+            ],
+            "distinct_vertex_prediction_count": 6
+          },
+          {
+            "x": -5,
+            "predicted_min": "-933/100",
+            "predicted_max": "-2539/300",
+            "prediction_spread": "13/15",
+            "outside_training_range": true,
+            "distance_from_training_range": "5",
+            "vertex_predictions": [
+              "-2539/300",
+              "-173/20",
+              "-217/25",
+              "-889/100",
+              "-1821/200",
+              "-933/100"
+            ],
+            "distinct_vertex_prediction_count": 6
+          },
+          {
+            "x": 8,
+            "predicted_min": "1234/75",
+            "predicted_max": "433/25",
+            "prediction_spread": "13/15",
+            "outside_training_range": true,
+            "distance_from_training_range": "5",
+            "vertex_predictions": [
+              "1234/75",
+              "1657/100",
+              "84/5",
+              "3409/200",
+              "424/25",
+              "433/25"
+            ],
+            "distinct_vertex_prediction_count": 6
+          },
+          {
+            "x": -4,
+            "predicted_min": "-182/25",
+            "predicted_max": "-491/75",
+            "prediction_spread": "11/15",
+            "outside_training_range": true,
+            "distance_from_training_range": "4",
+            "vertex_predictions": [
+              "-491/75",
+              "-671/100",
+              "-168/25",
+              "-1379/200",
+              "-71/10",
+              "-182/25"
+            ],
+            "distinct_vertex_prediction_count": 6
+          }
+        ],
+        "selection_rule": "maximum prediction spread across feasible-region vertices; tie-break by distinct vertex predictions then lower x",
+        "evidence_status": "design_heuristic_not_observation",
+        "provenance": {
+          "training_ids": [
+            "t1",
+            "t2",
+            "t3",
+            "t4"
+          ],
+          "holdout_ids": [],
+          "method": "exact_affine_feasible_region_plus_finite_domain_prediction_spread"
+        },
+        "limitations": [
+          "Candidate states are limited to the caller-declared finite integer domain.",
+          "Prediction spread is a deterministic disagreement heuristic, not expected information gain or a probability.",
+          "Proposals outside the training x range are extrapolations and should be treated as higher-risk experiments.",
+          "Feasible-region vertices provide extrema for affine predictions at a fixed x; listed vertex predictions do not enumerate every feasible parameter pair.",
+          "A proposal is not a measurement; an external actor must perform and source the observation.",
+          "The affine model and fixed absolute tolerance are assumptions, not established causal laws."
+        ]
+      },
+      "proposal_status": "observation_proposals_found"
+    },
+    {
+      "round": 2,
+      "created_at": "2026-12-12T10:50:58.098222+00:00",
+      "trigger_observation_id": "lab-round-1",
+      "design": {
+        "status": "observation_proposals_found",
+        "variable": "x",
+        "model": "y = a*x + b",
+        "tolerance": "1/10",
+        "candidate_domain": {
+          "min": -5,
+          "max": 10,
+          "integer_only": true
+        },
+        "training_x_range": [
+          "0",
+          "5"
+        ],
+        "excluded_already_observed_x": [
+          "0",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5"
+        ],
+        "region_status": "feasible_parameter_region",
+        "feasible_vertex_count": 7,
+        "proposals": [
+          {
+            "x": -5,
+            "predicted_min": "-463/50",
+            "predicted_max": "-433/50",
+            "prediction_spread": "3/5",
+            "outside_training_range": true,
+            "distance_from_training_range": "5",
+            "vertex_predictions": [
+              "-433/50",
+              "-217/25",
+              "-9",
+              "-889/100",
+              "-1821/200",
+              "-181/20",
+              "-463/50"
+            ],
+            "distinct_vertex_prediction_count": 7
+          },
+          {
+            "x": 10,
+            "predicted_min": "517/25",
+            "predicted_max": "532/25",
+            "prediction_spread": "3/5",
+            "outside_training_range": true,
+            "distance_from_training_range": "5",
+            "vertex_predictions": [
+              "517/25",
+              "518/25",
+              "417/20",
+              "4207/200",
+              "2097/100",
+              "847/40",
+              "532/25"
+            ],
+            "distinct_vertex_prediction_count": 7
+          },
+          {
+            "x": -4,
+            "predicted_min": "-903/125",
+            "predicted_max": "-838/125",
+            "prediction_spread": "13/25",
+            "outside_training_range": true,
+            "distance_from_training_range": "4",
+            "vertex_predictions": [
+              "-838/125",
+              "-168/25",
+              "-701/100",
+              "-1379/200",
+              "-71/10",
+              "-1407/200",
+              "-903/125"
+            ],
+            "distinct_vertex_prediction_count": 7
+          },
+          {
+            "x": 9,
+            "predicted_min": "4681/250",
+            "predicted_max": "4811/250",
+            "prediction_spread": "13/25",
+            "outside_training_range": true,
+            "distance_from_training_range": "4",
+            "vertex_predictions": [
+              "4681/250",
+              "469/25",
+              "943/50",
+              "476/25",
+              "3793/200",
+              "479/25",
+              "4811/250"
+            ],
+            "distinct_vertex_prediction_count": 7
+          },
+          {
+            "x": 8,
+            "predicted_min": "2096/125",
+            "predicted_max": "2151/125",
+            "prediction_spread": "11/25",
+            "outside_training_range": true,
+            "distance_from_training_range": "3",
+            "vertex_predictions": [
+              "2096/125",
+              "84/5",
+              "1687/100",
+              "3409/200",
+              "424/25",
+              "3429/200",
+              "2151/125"
+            ],
+            "distinct_vertex_prediction_count": 7
+          }
+        ],
+        "selection_rule": "maximum prediction spread across feasible-region vertices; tie-break by distinct vertex predictions then lower x",
+        "evidence_status": "design_heuristic_not_observation",
+        "provenance": {
+          "training_ids": [
+            "t1",
+            "t2",
+            "t3",
+            "t4",
+            "lab-round-1"
+          ],
+          "holdout_ids": [],
+          "method": "exact_affine_feasible_region_plus_finite_domain_prediction_spread"
+        },
+        "limitations": [
+          "Candidate states are limited to the caller-declared finite integer domain.",
+          "Prediction spread is a deterministic disagreement heuristic, not expected information gain or a probability.",
+          "Proposals outside the training x range are extrapolations and should be treated as higher-risk experiments.",
+          "Feasible-region vertices provide extrema for affine predictions at a fixed x; listed vertex predictions do not enumerate every feasible parameter pair.",
+          "A proposal is not a measurement; an external actor must perform and source the observation.",
+          "The affine model and fixed absolute tolerance are assumptions, not established causal laws."
+        ]
+      },
+      "proposal_status": "observation_proposals_found"
+    }
+  ],
+  "observations": [
+    {
+      "id": "lab-round-1",
+      "x": "5",
+      "value": "11",
+      "unit": "output-units",
+      "observed_at": "2026-12-12T10:00:00+00:00",
+      "source": "synthetic demonstration fixture",
+      "method": "declared synthetic measurement",
+      "independence_group": "synthetic-run-1",
+      "record_ref": "fixture:alpha32:round1",
+      "record_status": "actual_measured",
+      "quality_assessment": "declared_actual_unverified_source",
+      "source_authenticated": false
+    }
+  ],
+  "events": [
+    {
+      "sequence": 1,
+      "type": "cycle_started",
+      "timestamp": "2026-12-12T10:50:58.095849+00:00",
+      "payload": {
+        "initial_observation_count": 5,
+        "region_status": "feasible_parameter_region"
+      }
+    },
+    {
+      "sequence": 2,
+      "type": "observation_ingested",
+      "timestamp": "2026-12-12T10:50:58.098238+00:00",
+      "payload": {
+        "observation_id": "lab-round-1",
+        "round": 2,
+        "region_status": "feasible_parameter_region",
+        "cycle_status": "continue"
+      }
+    }
+  ],
+  "evidence_quality": {
+    "declared_actual_measurement_count": 1,
+    "independence_group_count": 1,
+    "independence_groups": [
+      "synthetic-run-1"
+    ],
+    "source_authentication": "not_performed",
+    "warning": "Different independence_group labels do not prove statistical independence."
+  },
+  "limitations": [
+    "The cycle only operates on a single-variable affine model y=a*x+b.",
+    "The design domain is finite and integer-valued.",
+    "A caller-declared actual measurement is not source-authenticated.",
+    "Independence groups are metadata supplied by the caller, not independently established.",
+    "Stopping means the current bounded experiment has met a computational condition, not that a real-world law is proven."
+  ]
+}

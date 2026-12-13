@@ -1,0 +1,180 @@
+"""Persistent, auditable cognitive state for evidence-backed claims.
+
+This store manages provenance and dependency invalidation. It does not itself
+establish that a claim is true; validation status is an explicit assertion
+that must be supported by recorded evidence and reviewed externally.
+"""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+CLAIM_STATUSES = {"candidate", "validated", "conditional", "rejected", "unknown"}
+
+
+class CognitiveStateError(ValueError):
+    pass
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class CognitiveStateStore:
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.path.exists():
+            try:
+                self.data = json.loads(self.path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise CognitiveStateError(f"cannot load cognitive state: {exc}") from exc
+            if not isinstance(self.data, dict) or self.data.get("schema_version") != 1:
+                raise CognitiveStateError("unsupported or malformed cognitive state file")
+        else:
+            self.data = {"schema_version": 1, "revision": 0, "evidence": {}, "claims": {}, "events": []}
+            self._save()
+
+    def _event(self, event_type: str, payload: dict[str, Any]) -> None:
+        self.data["revision"] += 1
+        self.data["events"].append({"revision": self.data["revision"], "timestamp": _now(),
+                                    "type": event_type, "payload": payload})
+        self._save()
+
+    def _save(self) -> None:
+        fd, temp_path = tempfile.mkstemp(prefix=self.path.name + ".", suffix=".tmp", dir=str(self.path.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(self.data, handle, ensure_ascii=False, indent=2)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_path, self.path)
+        finally:
+            if os.path.exists(temp_path):
+                os.unlink(temp_path)
+
+    def add_evidence(self, evidence_id: str, content: str, source: str, independence_group: str) -> None:
+        if not all(isinstance(value, str) and value.strip() for value in (evidence_id, content, source, independence_group)):
+            raise CognitiveStateError("evidence id, content, source, and independence_group must be non-empty strings")
+        if evidence_id in self.data["evidence"]:
+            raise CognitiveStateError(f"evidence already exists: {evidence_id}")
+        self.data["evidence"][evidence_id] = {"id": evidence_id, "content": content, "source": source,
+                                               "independence_group": independence_group, "revision": 1,
+                                               "created_at": _now(), "updated_at": _now()}
+        self._event("evidence_added", {"evidence_id": evidence_id})
+
+    def add_claim(self, claim_id: str, content: str, evidence_ids: list[str] | None = None,
+                  depends_on: list[str] | None = None) -> None:
+        if not isinstance(claim_id, str) or not claim_id.strip() or not isinstance(content, str) or not content.strip():
+            raise CognitiveStateError("claim id and content must be non-empty strings")
+        if claim_id in self.data["claims"]:
+            raise CognitiveStateError(f"claim already exists: {claim_id}")
+        evidence_ids = list(evidence_ids or [])
+        depends_on = list(depends_on or [])
+        if len(set(evidence_ids)) != len(evidence_ids) or any(item not in self.data["evidence"] for item in evidence_ids):
+            raise CognitiveStateError("claim references missing or duplicate evidence")
+        if len(set(depends_on)) != len(depends_on) or claim_id in depends_on or any(item not in self.data["claims"] for item in depends_on):
+            raise CognitiveStateError("claim dependencies must be unique references to existing claims")
+        self.data["claims"][claim_id] = {"id": claim_id, "content": content, "status": "candidate",
+                                         "evidence_ids": evidence_ids, "depends_on": depends_on,
+                                         "reason": "awaiting assessment", "revision": 1,
+                                         "created_at": _now(), "updated_at": _now()}
+        self._event("claim_added", {"claim_id": claim_id, "evidence_ids": evidence_ids, "depends_on": depends_on})
+
+    def set_claim_status(self, claim_id: str, status: str, reason: str) -> None:
+        if claim_id not in self.data["claims"]:
+            raise CognitiveStateError(f"unknown claim: {claim_id}")
+        if status not in CLAIM_STATUSES:
+            raise CognitiveStateError(f"unsupported claim status: {status}")
+        if not isinstance(reason, str) or not reason.strip():
+            raise CognitiveStateError("a non-empty status reason is required")
+        claim = self.data["claims"][claim_id]
+        if status == "validated":
+            if not claim["evidence_ids"]:
+                raise CognitiveStateError("a claim cannot be marked validated without recorded evidence")
+            blocked = [dep for dep in claim["depends_on"] if self.data["claims"][dep]["status"] != "validated"]
+            if blocked:
+                raise CognitiveStateError("cannot validate while dependencies are not validated: " + ", ".join(blocked))
+        previous_status = claim["status"]
+        claim["status"] = status
+        claim["reason"] = reason
+        claim["revision"] += 1
+        claim["updated_at"] = _now()
+        invalidated: set[str] = set()
+        if previous_status == "validated" and status != "validated":
+            invalidated = {other_id for other_id, other in self.data["claims"].items()
+                           if claim_id in other["depends_on"]}
+            changed = True
+            while changed:
+                changed = False
+                for other_id, other in self.data["claims"].items():
+                    if other_id not in invalidated and any(dep in invalidated for dep in other["depends_on"]):
+                        invalidated.add(other_id)
+                        changed = True
+            for other_id in invalidated:
+                other = self.data["claims"][other_id]
+                other["status"] = "unknown"
+                other["reason"] = f"dependency {claim_id} changed from validated to {status}; reassessment required"
+                other["revision"] += 1
+                other["updated_at"] = _now()
+        self._event("claim_status_changed", {"claim_id": claim_id, "status": status, "reason": reason,
+                                              "invalidated_dependents": sorted(invalidated)})
+
+    def revise_evidence(self, evidence_id: str, content: str, source: str | None = None,
+                        independence_group: str | None = None) -> list[str]:
+        if evidence_id not in self.data["evidence"]:
+            raise CognitiveStateError(f"unknown evidence: {evidence_id}")
+        if not isinstance(content, str) or not content.strip():
+            raise CognitiveStateError("revised evidence content must be non-empty")
+        evidence = self.data["evidence"][evidence_id]
+        evidence["content"] = content
+        if source is not None:
+            evidence["source"] = source
+        if independence_group is not None:
+            evidence["independence_group"] = independence_group
+        evidence["revision"] += 1
+        evidence["updated_at"] = _now()
+
+        affected = {claim_id for claim_id, claim in self.data["claims"].items()
+                    if evidence_id in claim["evidence_ids"]}
+        changed = True
+        while changed:
+            changed = False
+            for claim_id, claim in self.data["claims"].items():
+                if claim_id not in affected and any(dep in affected for dep in claim["depends_on"]):
+                    affected.add(claim_id)
+                    changed = True
+        for claim_id in affected:
+            claim = self.data["claims"][claim_id]
+            claim["status"] = "unknown"
+            claim["reason"] = f"evidence {evidence_id} revised; reassessment required"
+            claim["revision"] += 1
+            claim["updated_at"] = _now()
+        self._event("evidence_revised", {"evidence_id": evidence_id, "invalidated_claims": sorted(affected)})
+        return sorted(affected)
+
+    def independence_report(self, claim_id: str) -> dict[str, Any]:
+        if claim_id not in self.data["claims"]:
+            raise CognitiveStateError(f"unknown claim: {claim_id}")
+        claim = self.data["claims"][claim_id]
+        groups = sorted({self.data["evidence"][item]["independence_group"] for item in claim["evidence_ids"]})
+        return {"claim_id": claim_id, "evidence_count": len(claim["evidence_ids"]),
+                "independence_groups": groups, "independent_group_count": len(groups),
+                "assessment": "multiple_groups" if len(groups) > 1 else "single_or_no_group"}
+
+    def snapshot(self) -> dict[str, Any]:
+        return json.loads(json.dumps(self.data, ensure_ascii=False))
+
+    def summary(self) -> dict[str, Any]:
+        counts = {status: 0 for status in sorted(CLAIM_STATUSES)}
+        for claim in self.data["claims"].values():
+            counts[claim["status"]] = counts.get(claim["status"], 0) + 1
+        return {"revision": self.data["revision"], "evidence_count": len(self.data["evidence"]),
+                "claim_count": len(self.data["claims"]), "claim_status_counts": counts,
+                "event_count": len(self.data["events"])}

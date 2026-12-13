@@ -1,0 +1,33 @@
+"""ADGI public package surface.
+
+The package exports the unified runtime API; implementation modules remain
+available for focused research and testing.
+"""
+__version__ = "1.0-alpha.87"
+
+from .runtime import RuntimeErrorADGI, run_workflow
+from .capability_registry import describe_capabilities
+from .architecture_audit import audit_architecture
+from .kernel import distinguish, construct, transform
+from .cognitive_controller import ControllerError, start_controller, resume_controller, controller_status
+from .chinese_nl import ChineseUnderstandingError, formulate_chinese_problem
+from .operator_programming import OperatorProgram, OperatorProgrammingError
+from .personal_income_tax import compile_tax_chinese, calculate_annual_iit, run_chinese_tax_case
+from .language_core import LanguageCoreError, train_language_core, interpret_language, evaluate_language_core
+
+__all__ = ["__version__", "RuntimeErrorADGI", "run_workflow", "describe_capabilities", "audit_architecture", "distinguish", "construct", "transform", "ControllerError", "start_controller", "resume_controller", "controller_status", "ChineseUnderstandingError", "formulate_chinese_problem", "OperatorProgram", "OperatorProgrammingError", "compile_tax_chinese", "calculate_annual_iit", "run_chinese_tax_case", "LanguageCoreError", "train_language_core", "interpret_language", "evaluate_language_core", "ChineseLearningError", "train_raw_chinese", "segment_raw_chinese", "distributional_neighbors", "evaluate_segmentation", "train_induced_language_model", "interpret_with_induced_model", "annotation_learning_curve", "ActionInductionError", "train_action_models", "predict_action", "NestedStructureError", "validate_tree_example", "train_nested_structure_model", "parse_nested_structure", "AnnotationAuditError", "audit_annotation_dataset", "StructuralGrammarError", "induce_repair_grammar", "parse_with_induced_grammar", "evaluate_structural_generalization", "AbstractPatternError", "induce_abstract_patterns", "parse_with_abstract_patterns", "evaluate_abstract_patterns"]
+
+from .unsupervised_chinese import ChineseLearningError, train_raw_chinese, segment_raw_chinese, distributional_neighbors, evaluate_segmentation
+
+
+from .induced_language_grounding import train_induced_language_model, interpret_with_induced_model, annotation_learning_curve
+
+from .induced_action_models import ActionInductionError, train_action_models, predict_action
+
+from .nested_structure import NestedStructureError, validate_tree_example, train_nested_structure_model, parse_nested_structure
+
+from .annotation_audit import AnnotationAuditError, audit_annotation_dataset
+
+from .structural_grammar import StructuralGrammarError, induce_repair_grammar, parse_with_induced_grammar, evaluate_structural_generalization
+
+from .abstract_patterns import AbstractPatternError, induce_abstract_patterns, parse_with_abstract_patterns, evaluate_abstract_patterns

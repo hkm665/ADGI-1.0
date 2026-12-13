@@ -1,0 +1,97 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from adgi.runtime import RuntimeErrorADGI, run_workflow
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_workflow():
+    return json.loads((ROOT / 'examples/workflows/alpha39_integrated_workflow.json').read_text(encoding='utf-8'))
+
+
+class UnifiedRuntimeTests(unittest.TestCase):
+    def test_integrated_four_domain_workflow(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_workflow(load_workflow(), state_path=Path(temp) / 'state.json', run_id='test-run')
+            self.assertEqual(report['status'], 'succeeded')
+            self.assertEqual(report['summary'], {'task_count': 4, 'succeeded': 4,
+                'completed_with_negative_result': 0, 'failed': 0, 'skipped': 0})
+            self.assertEqual([x['task_id'] for x in report['tasks']],
+                             ['plan_water_jugs', 'discover_representation', 'compare_models', 'assess_transfer'])
+            self.assertEqual(report['cognitive_state']['claim_status_counts']['conditional'], 4)
+            self.assertEqual(report['assurance']['evidence_independence'].split(';')[0],
+                             'all evidence generated within this run shares one independence group')
+
+    def test_failed_task_isolated_and_dependents_skipped(self):
+        workflow = {'schema_version': 1, 'tasks': [
+            {'id': 'bad', 'type': 'adaptive_representation', 'input': {'dataset': {}}},
+            {'id': 'blocked', 'type': 'model_competition', 'depends_on': ['bad'],
+             'input': {'candidates': [{'id': 'm', 'coefficients': {'x': 1}}], 'probe_states': [{'x': 1}]}},
+            {'id': 'independent', 'type': 'model_competition',
+             'input': {'candidates': [{'id': 'm', 'coefficients': {'x': 1}}], 'probe_states': [{'x': 1}]}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_workflow(workflow, state_path=Path(temp) / 'state.json', run_id='failure-test')
+        self.assertEqual(report['status'], 'partial')
+        self.assertEqual([x['status'] for x in report['tasks']], ['failed', 'skipped', 'succeeded'])
+
+    def test_dependency_must_reference_earlier_task(self):
+        workflow = {'schema_version': 1, 'tasks': [
+            {'id': 'first', 'type': 'model_competition', 'depends_on': ['later'], 'input': {}},
+            {'id': 'later', 'type': 'model_competition', 'input': {}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(RuntimeErrorADGI):
+                run_workflow(workflow, state_path=Path(temp) / 'state.json')
+
+    def test_duplicate_task_ids_rejected(self):
+        workflow = {'schema_version': 1, 'tasks': [
+            {'id': 'same', 'type': 'model_competition', 'input': {}},
+            {'id': 'same', 'type': 'model_competition', 'input': {}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(RuntimeErrorADGI):
+                run_workflow(workflow, state_path=Path(temp) / 'state.json')
+
+
+    def test_autonomous_discovery_mission_runs_inside_unified_runtime(self):
+        mission = json.loads((ROOT / 'examples/missions/alpha40_closed_loop_discovery.json').read_text(encoding='utf-8'))
+        with tempfile.TemporaryDirectory() as temp:
+            workflow = {'schema_version': 1, 'name': 'mission-runtime-integration', 'tasks': [
+                {'id': 'discover', 'type': 'autonomous_discovery_mission',
+                 'input': {'mission': mission, 'state_path': str(Path(temp) / 'mission_state.json')}}
+            ]}
+            report = run_workflow(workflow, state_path=Path(temp) / 'runtime_state.json', run_id='mission-runtime-test')
+        self.assertEqual(report['status'], 'succeeded')
+        self.assertEqual(report['summary']['succeeded'], 1)
+        output = report['tasks'][0]['output']
+        self.assertEqual(output['status'], 'awaiting_external_observation')
+        self.assertEqual(output['round_count'], 2)
+
+    def test_outputs_are_not_auto_validated(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp) / 'state.json'
+            run_workflow(load_workflow(), state_path=state, run_id='not-auto-validated')
+            saved = json.loads(state.read_text(encoding='utf-8'))
+            self.assertTrue(all(c['status'] == 'conditional' for c in saved['claims'].values()))
+
+
+if __name__ == '__main__':
+    unittest.main()
+
+class FiniteDomainRuntimeIntegrationTests(unittest.TestCase):
+    def test_finite_domain_reasoning_is_runtime_task(self):
+        import tempfile
+        from pathlib import Path
+        from adgi.runtime import run_workflow
+        workflow = {"schema_version": 1, "tasks": [{"id": "solve", "type": "finite_domain_reasoning", "input": {
+            "problem": {"problem_id": "runtime_csp", "variables": {"x": [1,2,3], "y": [1,2,3]},
+                        "constraints": [{"eq": [{"add": [{"var":"x"},{"var":"y"}]}, 4]},
+                                        {"gt": [{"var":"x"},{"var":"y"}]}]}}}]}
+        with tempfile.TemporaryDirectory() as d:
+            result = run_workflow(workflow, state_path=Path(d)/"state.json", run_id="csp-test")
+        self.assertEqual(result["status"], "succeeded")
+        self.assertEqual(result["tasks"][0]["output"]["status"], "unique_solution")

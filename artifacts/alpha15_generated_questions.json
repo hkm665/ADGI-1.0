@@ -1,0 +1,162 @@
+{
+  "status": "consistent_relation_set",
+  "variables": [
+    "x",
+    "y",
+    "z"
+  ],
+  "generated_question_count": 9,
+  "questions": [
+    {
+      "id": "determine_x",
+      "question": "What value is forced for x?",
+      "answer_status": "entailed",
+      "answer": "6",
+      "proof": {
+        "balance": "1/2",
+        "difference": "1/2"
+      },
+      "source_relation_ids": [
+        "balance",
+        "difference"
+      ]
+    },
+    {
+      "id": "determine_y",
+      "question": "What value is forced for y?",
+      "answer_status": "entailed",
+      "answer": "4",
+      "proof": {
+        "balance": "1/2",
+        "difference": "-1/2"
+      },
+      "source_relation_ids": [
+        "balance",
+        "difference"
+      ]
+    },
+    {
+      "id": "determine_z",
+      "question": "What value is forced for z?",
+      "answer_status": "entailed",
+      "answer": "6",
+      "proof": {
+        "balance": "1/2",
+        "difference": "1/2",
+        "coupling": "1"
+      },
+      "source_relation_ids": [
+        "balance",
+        "difference",
+        "coupling"
+      ]
+    },
+    {
+      "id": "determine_x_sum_y",
+      "question": "What value is forced for x_sum_y?",
+      "answer_status": "entailed",
+      "answer": "10",
+      "proof": {
+        "balance": "1"
+      },
+      "source_relation_ids": [
+        "balance"
+      ]
+    },
+    {
+      "id": "determine_x_difference_y",
+      "question": "What value is forced for x_difference_y?",
+      "answer_status": "entailed",
+      "answer": "2",
+      "proof": {
+        "difference": "1"
+      },
+      "source_relation_ids": [
+        "difference"
+      ]
+    },
+    {
+      "id": "determine_x_sum_z",
+      "question": "What value is forced for x_sum_z?",
+      "answer_status": "entailed",
+      "answer": "12",
+      "proof": {
+        "balance": "1",
+        "difference": "1",
+        "coupling": "1"
+      },
+      "source_relation_ids": [
+        "balance",
+        "difference",
+        "coupling"
+      ]
+    },
+    {
+      "id": "determine_x_difference_z",
+      "question": "What value is forced for x_difference_z?",
+      "answer_status": "entailed",
+      "answer": "0",
+      "proof": {
+        "coupling": "-1"
+      },
+      "source_relation_ids": [
+        "coupling"
+      ]
+    },
+    {
+      "id": "determine_y_sum_z",
+      "question": "What value is forced for y_sum_z?",
+      "answer_status": "entailed",
+      "answer": "10",
+      "proof": {
+        "balance": "1",
+        "coupling": "1"
+      },
+      "source_relation_ids": [
+        "balance",
+        "coupling"
+      ]
+    },
+    {
+      "id": "determine_y_difference_z",
+      "question": "What value is forced for y_difference_z?",
+      "answer_status": "entailed",
+      "answer": "-2",
+      "proof": {
+        "difference": "-1",
+        "coupling": "-1"
+      },
+      "source_relation_ids": [
+        "difference",
+        "coupling"
+      ]
+    }
+  ],
+  "redundancy_analysis": [
+    {
+      "relation_id": "balance",
+      "redundant_given_others": false,
+      "proof": null
+    },
+    {
+      "relation_id": "difference",
+      "redundant_given_others": false,
+      "proof": null
+    },
+    {
+      "relation_id": "coupling",
+      "redundant_given_others": false,
+      "proof": null
+    }
+  ],
+  "provenance": {
+    "method": "bounded_linear_form_question_generation",
+    "source": "synthetic_linear_constraints_demo",
+    "proof_basis": "exact_fraction_linear_combination"
+  },
+  "limitations": [
+    "Questions are generated only for each variable and pairwise sum/difference.",
+    "No open-ended goals or causal questions are generated.",
+    "An entailed answer is only as sound as its supplied premises."
+  ]
+}

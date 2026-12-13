@@ -1,0 +1,123 @@
+{
+  "suite": "ADGI 1.0-alpha.39 integrated validation matrix",
+  "status": "passed",
+  "case_count": 8,
+  "passed_count": 8,
+  "failed_count": 0,
+  "cases": [
+    {
+      "case": "finite_state_planning_numeric",
+      "status": "passed",
+      "details": {
+        "problem_id": "demo.jug.3l5l.dsl.v1",
+        "candidate_count": 3,
+        "verified_count": 3,
+        "best_plan_steps": 6,
+        "final_state": [
+          3,
+          4
+        ]
+      }
+    },
+    {
+      "case": "finite_state_planning_boolean",
+      "status": "passed",
+      "details": {
+        "problem_id": "demo.switches.two.v1",
+        "candidate_count": 2,
+        "verified_count": 2,
+        "best_plan_steps": 2,
+        "final_state": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "case": "nonlinear_feature_discovery",
+      "status": "passed",
+      "details": {
+        "status": "nonlinear_feature_candidate_survives",
+        "generated_feature_count": 1,
+        "survivor_count": 1,
+        "holdout_used_for_generation": false
+      }
+    },
+    {
+      "case": "composite_representation_discovery",
+      "status": "passed",
+      "details": {
+        "status": "adaptive_representation_survives",
+        "evaluated_candidates": 2,
+        "survivor_count": 1,
+        "holdout_policy": "holdout observations are never used to generate, prioritize, or prune candidate features; undefined predictions count as holdout failures"
+      }
+    },
+    {
+      "case": "cross_context_transfer_diagnosis",
+      "status": "passed",
+      "details": {
+        "status": "conditional_structure_may_transfer_parameters_not_portable",
+        "interpretation": "A mismatch rejects direct parameter reuse; it does not by itself reject the equation form or establish a replacement mechanism."
+      }
+    },
+    {
+      "case": "competing_model_discrimination",
+      "status": "passed",
+      "details": {
+        "candidate_count": 2,
+        "probe_count": 2,
+        "most_distinguishing_probe": {
+          "probe_index": 1,
+          "state": {
+            "x": "3"
+          },
+          "prediction_spread": "3",
+          "predictions": {
+            "m1": "3",
+            "m2": "6"
+          }
+        },
+        "truth_selection": "not_performed"
+      }
+    },
+    {
+      "case": "cognitive_state_dependency_invalidation",
+      "status": "passed",
+      "details": {
+        "revision": 6,
+        "dependent_claim_after_invalidation": "unknown",
+        "event_count": 6
+      }
+    },
+    {
+      "case": "unified_runtime_cross_domain_workflow",
+      "status": "passed",
+      "details": {
+        "workflow_status": "succeeded",
+        "task_summary": {
+          "task_count": 4,
+          "succeeded": 4,
+          "completed_with_negative_result": 0,
+          "failed": 0,
+          "skipped": 0
+        },
+        "cognitive_state": {
+          "revision": 12,
+          "evidence_count": 4,
+          "claim_count": 4,
+          "claim_status_counts": {
+            "candidate": 0,
+            "conditional": 4,
+            "rejected": 0,
+            "unknown": 0,
+            "validated": 0
+          },
+          "event_count": 12
+        },
+        "claim_policy": "runtime outputs are conditional/unknown, never automatically validated"
+      }
+    }
+  ],
+  "interpretation": "Each case exercises a distinct problem family or system responsibility. Passing establishes only these bounded acceptance cases, not general intelligence or real-world correctness."
+}

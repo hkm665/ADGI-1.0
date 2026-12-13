@@ -1,0 +1,262 @@
+"""Closed-loop, evidence-aware bounded discovery missions.
+
+The engine repeatedly discovers candidate representations from training data,
+proposes a finite-domain probe that best separates surviving hypotheses, and
+assimilates only explicitly supplied external observations. Holdout IDs remain
+immutable and are never promoted into training data by this module.
+
+This is an experimental workflow over a finite declared grammar, not open-ended
+scientific discovery or autonomous physical experimentation.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+from .adaptive_representation import (
+    _grammar, _name, _value, discover_adaptive_representation,
+)
+from .cognition import CognitiveStateStore
+from .relation_reasoning import _frac, RelationReasoningError
+
+
+class DiscoveryMissionError(ValueError):
+    pass
+
+
+def _normalize_probe_states(variables: list[str], states: Any) -> list[dict[str, Fraction]]:
+    if not isinstance(states, list) or not states:
+        raise DiscoveryMissionError("probe_states must be a non-empty list")
+    normalized = []
+    seen = set()
+    for index, state in enumerate(states):
+        if not isinstance(state, dict) or set(state) != set(variables):
+            raise DiscoveryMissionError(f"probe_states[{index}] must contain exactly {variables}")
+        key = tuple((name, _frac(state[name])) for name in variables)
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append({name: _frac(state[name]) for name in variables})
+    if not normalized:
+        raise DiscoveryMissionError("no unique probe states remain")
+    return normalized
+
+
+def _feature_values(variables: list[str], state: dict[str, Fraction], allow_ratio: bool) -> dict[str, Fraction] | None:
+    expanded = dict(state)
+    for feature in _grammar(variables, allow_ratio):
+        value = _value(feature, state)
+        if value is None:
+            return None
+        expanded[_name(feature)] = value
+    return expanded
+
+
+def _predict_survivor(candidate: dict[str, Any], expanded: dict[str, Fraction]) -> Fraction | None:
+    coefficients = candidate.get("coefficients", {})
+    try:
+        total = _frac(coefficients.get("1", 0))
+        for name, coefficient in coefficients.items():
+            if name == "1":
+                continue
+            if name not in expanded:
+                return None
+            total += _frac(coefficient) * expanded[name]
+        return total
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+
+
+def _design_probe(variables: list[str], survivors: list[dict[str, Any]], probe_states: list[dict[str, Fraction]],
+                  allow_ratio: bool, training_states: list[dict[str, Fraction]] | None = None) -> dict[str, Any]:
+    if len(survivors) < 2:
+        return {"status": "no_competing_survivors", "proposal": None,
+                "reason": "At least two holdout-surviving hypotheses are required for disagreement-based probe design."}
+    scored = []
+    for index, state in enumerate(probe_states):
+        expanded = _feature_values(variables, state, allow_ratio)
+        if expanded is None:
+            continue
+        predictions = {}
+        valid = True
+        for candidate_index, candidate in enumerate(survivors, start=1):
+            prediction = _predict_survivor(candidate, expanded)
+            if prediction is None:
+                valid = False
+                break
+            model_id = f"hypothesis_{candidate_index}:{'+'.join(candidate.get('generated_features', []))}"
+            predictions[model_id] = prediction
+        if not valid or len(predictions) != len(survivors):
+            continue
+        values = list(predictions.values())
+        spread = max(values) - min(values)
+        if spread > 0:
+            range_flags = {}
+            for variable in variables:
+                observed_values = [row[variable] for row in (training_states or []) if variable in row]
+                if observed_values:
+                    low, high = min(observed_values), max(observed_values)
+                    range_flags[variable] = {"training_min": str(low), "training_max": str(high),
+                                             "outside_training_range": state[variable] < low or state[variable] > high}
+                else:
+                    range_flags[variable] = {"training_min": None, "training_max": None,
+                                             "outside_training_range": None}
+            scored.append({"probe_index": index, "state": {k: str(v) for k, v in state.items()},
+                           "prediction_spread": str(spread), "range_diagnostics": range_flags,
+                           "is_extrapolation": any(v["outside_training_range"] is True for v in range_flags.values()),
+                           "predictions": {k: str(v) for k, v in predictions.items()}})
+    if not scored:
+        return {"status": "no_discriminating_probe", "proposal": None,
+                "reason": "Surviving hypotheses agree on all supplied admissible probe states."}
+    scored.sort(key=lambda item: (-_frac(item["prediction_spread"]), item["probe_index"]))
+    return {"status": "probe_proposed", "proposal": scored[0],
+            "ranked_alternatives": scored,
+            "selection_rule": "maximum absolute prediction spread across holdout-surviving candidates",
+            "epistemic_status": "design_proposal_not_observation"}
+
+
+def _validate_feedback(batch: Any, variables: list[str], existing_ids: set[str]) -> list[dict[str, Any]]:
+    if not isinstance(batch, list) or not batch:
+        raise DiscoveryMissionError("each feedback batch must be a non-empty observation list")
+    result = []
+    batch_ids = set()
+    for index, item in enumerate(batch):
+        if not isinstance(item, dict):
+            raise DiscoveryMissionError(f"feedback[{index}] must be an object")
+        oid, state, source = item.get("id"), item.get("state"), item.get("source")
+        if not isinstance(oid, str) or not oid.strip() or oid in existing_ids or oid in batch_ids:
+            raise DiscoveryMissionError(f"feedback[{index}] id must be unique and non-empty")
+        if not isinstance(state, dict) or set(state) != set(variables):
+            raise DiscoveryMissionError(f"feedback[{index}].state must contain exactly {variables}")
+        if not isinstance(source, str) or not source.strip():
+            raise DiscoveryMissionError(f"feedback[{index}].source must be a non-empty provenance label")
+        result.append({"id": oid, "state": {v: str(_frac(state[v])) for v in variables},
+                       "value": str(_frac(item.get("value"))), "source": source.strip()})
+        batch_ids.add(oid)
+    return result
+
+
+def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) -> dict[str, Any]:
+    if not isinstance(mission, dict) or mission.get("schema_version") != 1:
+        raise DiscoveryMissionError("mission must be an object with schema_version=1")
+    dataset = mission.get("dataset")
+    if not isinstance(dataset, dict):
+        raise DiscoveryMissionError("mission.dataset must be an object")
+    variables = dataset.get("variables")
+    if not isinstance(variables, list) or not variables or len(set(variables)) != len(variables):
+        raise DiscoveryMissionError("dataset.variables must be unique non-empty variable names")
+    if not all(isinstance(v, str) and v.strip() for v in variables):
+        raise DiscoveryMissionError("dataset.variables must be unique non-empty variable names")
+    observations = dataset.get("observations")
+    if not isinstance(observations, list):
+        raise DiscoveryMissionError("dataset.observations must be a list")
+    holdout_ids = dataset.get("holdout_ids")
+    if not isinstance(holdout_ids, list) or not holdout_ids or len(set(holdout_ids)) != len(holdout_ids):
+        raise DiscoveryMissionError("dataset.holdout_ids must be non-empty and unique")
+    immutable_holdout = tuple(holdout_ids)
+    probe_states = _normalize_probe_states(variables, mission.get("probe_states"))
+    feedback_batches = mission.get("feedback_batches", [])
+    if not isinstance(feedback_batches, list):
+        raise DiscoveryMissionError("feedback_batches must be a list")
+    if len(feedback_batches) > 20:
+        raise DiscoveryMissionError("feedback_batches is limited to 20 rounds")
+    max_features = mission.get("max_features", 2)
+    max_candidates = mission.get("max_candidates", 300)
+    allow_ratio = mission.get("allow_ratio", True)
+    if type(allow_ratio) is not bool:
+        raise DiscoveryMissionError("allow_ratio must be boolean")
+
+    working = json.loads(json.dumps(dataset, ensure_ascii=False))
+    existing_ids = {str(item.get("id")) for item in observations if isinstance(item, dict)}
+    store = CognitiveStateStore(state_path)
+    rounds = []
+    total_feedback = 0
+
+    # One initial analysis plus one re-analysis after each supplied feedback batch.
+    for round_index in range(len(feedback_batches) + 1):
+        discovery = discover_adaptive_representation(
+            working, max_features=max_features, max_candidates=max_candidates,
+            allow_ratio=allow_ratio)
+        survivors = discovery.get("survivors", [])
+        training_states = [{v: _frac(item["state"][v]) for v in variables}
+                           for item in working["observations"] if item.get("id") not in set(immutable_holdout)]
+        proposal = _design_probe(variables, survivors, probe_states, allow_ratio, training_states)
+        round_record: dict[str, Any] = {
+            "round": round_index + 1,
+            "training_observation_ids": discovery["training_observation_ids"],
+            "holdout_observation_ids": discovery["holdout_observation_ids"],
+            "survivor_count": len(survivors),
+            "discovery_status": discovery["status"],
+            "survivors": survivors,
+            "probe_design": proposal,
+            "feedback_status": "awaiting_external_observation" if proposal.get("proposal") else "not_applicable",
+        }
+        evidence_id = f"mission:{mission.get('mission_id', 'unnamed')}:{round_index + 1}:analysis"
+        claim_id = f"mission:{mission.get('mission_id', 'unnamed')}:{round_index + 1}:hypotheses"
+        if evidence_id not in store.data["evidence"]:
+            store.add_evidence(evidence_id, json.dumps({"discovery": discovery, "probe_design": proposal},
+                                                        ensure_ascii=False, sort_keys=True),
+                               source="ADGI bounded discovery mission",
+                               independence_group=f"mission:{mission.get('mission_id', 'unnamed')}")
+        if claim_id not in store.data["claims"]:
+            store.add_claim(claim_id,
+                            f"Round {round_index + 1} generated {len(survivors)} candidate representations that passed the fixed holdout set.",
+                            evidence_ids=[evidence_id])
+        store.set_claim_status(claim_id, "conditional" if survivors else "unknown",
+                               "survival is conditional on the finite grammar, supplied observations, and fixed holdout set; no external truth is established")
+
+        if round_index < len(feedback_batches):
+            feedback = _validate_feedback(feedback_batches[round_index], variables, existing_ids)
+            existing_ids.update(item["id"] for item in feedback)
+            working["observations"] = list(working["observations"]) + feedback
+            # The original holdout set is deliberately unchanged. New external measurements
+            # enter training only; they do not become a fresh test set.
+            working["holdout_ids"] = list(immutable_holdout)
+            total_feedback += len(feedback)
+            round_record["feedback_status"] = "external_observations_assimilated_as_training"
+            round_record["assimilated_observation_ids"] = [item["id"] for item in feedback]
+        rounds.append(round_record)
+
+    final = rounds[-1]
+    status = ("no_surviving_hypothesis" if final["survivor_count"] == 0 else
+              "awaiting_external_observation" if final["probe_design"].get("proposal") else
+              "hypotheses_survive_no_discriminating_probe")
+    return {
+        "schema_version": 1,
+        "mission_id": mission.get("mission_id", "unnamed"),
+        "status": status,
+        "round_count": len(rounds),
+        "feedback_observation_count": total_feedback,
+        "holdout_ids_immutable": list(immutable_holdout),
+        "holdout_integrity": "original holdout IDs were never changed or used for candidate generation; all supplied feedback was added to training only",
+        "rounds": rounds,
+        "final_cognitive_state": store.summary(),
+        "autonomy_boundary": {
+            "autonomous": ["bounded representation candidate generation", "candidate evaluation on fixed holdout", "finite-domain disagreement-based probe selection", "model reassessment after supplied feedback"],
+            "external_required": ["physical or real-world experiment execution", "measurement acquisition", "source authentication", "confirmation that probe states are admissible in reality"],
+            "not_claimed": ["open-ended representation invention", "causal discovery", "global truth proof", "autonomous access to the physical world"]
+        }
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="ADGI closed-loop bounded discovery mission")
+    parser.add_argument("mission", help="mission JSON file")
+    parser.add_argument("--state", default="artifacts/mission_cognitive_state.json")
+    parser.add_argument("--output", default="artifacts/discovery_mission_report.json")
+    args = parser.parse_args()
+    mission = json.loads(Path(args.mission).read_text(encoding="utf-8"))
+    result = run_discovery_mission(mission, state_path=args.state)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({"status": result["status"], "round_count": result["round_count"],
+                      "feedback_observation_count": result["feedback_observation_count"],
+                      "output": str(output)}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

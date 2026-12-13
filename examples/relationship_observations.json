@@ -1,0 +1,16 @@
+{
+  "source": "synthetic_training_and_holdout_example",
+  "state_schema": {
+    "x": {"type": "int", "min": 0, "max": 20},
+    "y": {"type": "int", "min": 0, "max": 20}
+  },
+  "training": [
+    {"before": {"x": 1, "y": 9}, "after": {"x": 2, "y": 8}},
+    {"before": {"x": 3, "y": 7}, "after": {"x": 4, "y": 6}},
+    {"before": {"x": 5, "y": 5}, "after": {"x": 6, "y": 4}}
+  ],
+  "validation": [
+    {"before": {"x": 0, "y": 10}, "after": {"x": 7, "y": 3}},
+    {"before": {"x": 8, "y": 2}, "after": {"x": 9, "y": 1}}
+  ]
+}

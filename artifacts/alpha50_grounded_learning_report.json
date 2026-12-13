@@ -1,0 +1,175 @@
+{
+  "status": "passed",
+  "method": "token-presence versus token-absence effect-rate contrast; bounded weak grounding",
+  "training": {
+    "example_count": 4,
+    "model": {
+      "token_effects": {
+        "luma": [
+          {
+            "effect": "lamp:off->on",
+            "confidence": 1.0,
+            "support": 2,
+            "lift": 1.0
+          }
+        ],
+        "nori": [
+          {
+            "effect": "door:closed->open",
+            "confidence": 1.0,
+            "support": 2,
+            "lift": 1.0
+          }
+        ]
+      },
+      "association_records": [
+        {
+          "token": "dax",
+          "effect": "door:closed->open",
+          "support": 2,
+          "effect_count_with_token": 1,
+          "rate_with_token": 0.5,
+          "rate_without_token": 0.5,
+          "association_lift": 0.0,
+          "accepted": false
+        },
+        {
+          "token": "dax",
+          "effect": "lamp:off->on",
+          "support": 2,
+          "effect_count_with_token": 1,
+          "rate_with_token": 0.5,
+          "rate_without_token": 0.5,
+          "association_lift": 0.0,
+          "accepted": false
+        },
+        {
+          "token": "luma",
+          "effect": "door:closed->open",
+          "support": 2,
+          "effect_count_with_token": 0,
+          "rate_with_token": 0.0,
+          "rate_without_token": 1.0,
+          "association_lift": -1.0,
+          "accepted": false
+        },
+        {
+          "token": "luma",
+          "effect": "lamp:off->on",
+          "support": 2,
+          "effect_count_with_token": 2,
+          "rate_with_token": 1.0,
+          "rate_without_token": 0.0,
+          "association_lift": 1.0,
+          "accepted": true
+        },
+        {
+          "token": "nori",
+          "effect": "door:closed->open",
+          "support": 2,
+          "effect_count_with_token": 2,
+          "rate_with_token": 1.0,
+          "rate_without_token": 0.0,
+          "association_lift": 1.0,
+          "accepted": true
+        },
+        {
+          "token": "nori",
+          "effect": "lamp:off->on",
+          "support": 2,
+          "effect_count_with_token": 0,
+          "rate_with_token": 0.0,
+          "rate_without_token": 1.0,
+          "association_lift": -1.0,
+          "accepted": false
+        },
+        {
+          "token": "wug",
+          "effect": "door:closed->open",
+          "support": 2,
+          "effect_count_with_token": 1,
+          "rate_with_token": 0.5,
+          "rate_without_token": 0.5,
+          "association_lift": 0.0,
+          "accepted": false
+        },
+        {
+          "token": "wug",
+          "effect": "lamp:off->on",
+          "support": 2,
+          "effect_count_with_token": 1,
+          "rate_with_token": 0.5,
+          "rate_without_token": 0.5,
+          "association_lift": 0.0,
+          "accepted": false
+        }
+      ],
+      "token_count": 4,
+      "effect_count": 2
+    },
+    "holdout_used_for_learning": false
+  },
+  "holdout": {
+    "example_count": 4,
+    "exact_matches": 4,
+    "accuracy": 1.0,
+    "cases": [
+      {
+        "id": "ho-1",
+        "utterance": "luma nori",
+        "predicted": [
+          "door:closed->open",
+          "lamp:off->on"
+        ],
+        "observed": [
+          "door:closed->open",
+          "lamp:off->on"
+        ],
+        "exact_match": true,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      {
+        "id": "ho-2",
+        "utterance": "luma dax",
+        "predicted": [
+          "lamp:off->on"
+        ],
+        "observed": [
+          "lamp:off->on"
+        ],
+        "exact_match": true,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      {
+        "id": "ho-3",
+        "utterance": "nori wug",
+        "predicted": [
+          "door:closed->open"
+        ],
+        "observed": [
+          "door:closed->open"
+        ],
+        "exact_match": true,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      {
+        "id": "ho-4",
+        "utterance": "unknown dax",
+        "predicted": [],
+        "observed": [],
+        "exact_match": true,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    ]
+  },
+  "limitations": [
+    "Associations are not causal explanations.",
+    "Tokenization is whitespace-based and supplied by the data representation.",
+    "The baseline does not model word order, negation, compositional interactions, coreference, or latent event roles.",
+    "State transitions are observed externally; the learner cannot infer unobserved reality."
+  ]
+}

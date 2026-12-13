@@ -1,0 +1,646 @@
+{
+ "n_skeletons": 128,
+ "definition": "CONTENT spans -> <LABEL>, ACTION keeps its surface form, unlabelled characters kept literally",
+ "skeletons": [
+  {
+   "skeleton_id": "<ACTOR><ADJUNCT><ADJUNCT>买了<OBJECT>",
+   "train_instances": 608,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>把<OBJECT>借给<RECIPIENT>",
+   "train_instances": 104,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>借给<RECIPIENT><OBJECT>",
+   "train_instances": 98,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>把<OBJECT>给<RECIPIENT>",
+   "train_instances": 97,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>卖给<RECIPIENT><OBJECT>",
+   "train_instances": 97,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>把<OBJECT>卖给<RECIPIENT>",
+   "train_instances": 95,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>给<RECIPIENT><OBJECT>",
+   "train_instances": 94,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>把<OBJECT>送<RECIPIENT>",
+   "train_instances": 92,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>递给<RECIPIENT><OBJECT>",
+   "train_instances": 92,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>交给<RECIPIENT><OBJECT>",
+   "train_instances": 87,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>把<OBJECT>递给<RECIPIENT>",
+   "train_instances": 86,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>送<RECIPIENT><OBJECT>",
+   "train_instances": 84,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>把<OBJECT>寄给<RECIPIENT>",
+   "train_instances": 84,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>把<OBJECT>还给<RECIPIENT>",
+   "train_instances": 81,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>把<OBJECT>交给<RECIPIENT>",
+   "train_instances": 78,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>寄给<RECIPIENT><OBJECT>",
+   "train_instances": 77,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<OBJECT>被<ACTOR>取走了",
+   "train_instances": 76,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>还给<RECIPIENT><OBJECT>",
+   "train_instances": 73,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<OBJECT>被<ACTOR>拿走了",
+   "train_instances": 71,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<OBJECT>被<ACTOR>扔掉了",
+   "train_instances": 71,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>修了<OBJECT>，<CONJ><NEG>修<OBJECT>",
+   "train_instances": 69,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<OBJECT>被<ACTOR>借走了",
+   "train_instances": 67,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<OBJECT>被<ACTOR>卖掉了",
+   "train_instances": 66,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>拿了<OBJECT>，<CONJ><NEG>拿<OBJECT>",
+   "train_instances": 61,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<OBJECT>被<ACTOR>搬走了",
+   "train_instances": 60,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>擦了<OBJECT>，<CONJ><NEG>擦<OBJECT>",
+   "train_instances": 60,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<OBJECT>被<ACTOR>带走了",
+   "train_instances": 58,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>写了<OBJECT>，<CONJ><NEG>写<OBJECT>",
+   "train_instances": 58,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>卖了<OBJECT>，<CONJ><NEG>卖<OBJECT>",
+   "train_instances": 57,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>买了<OBJECT>，<CONJ><NEG>买<OBJECT>",
+   "train_instances": 55,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<OBJECT>被<ACTOR>买走了",
+   "train_instances": 51,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>擦干净了<OBJECT>",
+   "train_instances": 49,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>打扫完了<OBJECT>",
+   "train_instances": 48,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>取了<OBJECT>，<CONJ><NEG>取<OBJECT>",
+   "train_instances": 46,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>修好了<OBJECT>",
+   "train_instances": 45,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>清理干净了<OBJECT>",
+   "train_instances": 45,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>准备好了<OBJECT>",
+   "train_instances": 45,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>检查完了<OBJECT>",
+   "train_instances": 44,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>看完了<OBJECT>",
+   "train_instances": 43,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>整理好了<OBJECT>",
+   "train_instances": 42,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>写完了<OBJECT>",
+   "train_instances": 42,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>洗干净了<OBJECT>",
+   "train_instances": 38,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>收拾完了<OBJECT>",
+   "train_instances": 37,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>关掉了<OBJECT>",
+   "train_instances": 30,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走进<ADJUNCT>卖了<OBJECT>",
+   "train_instances": 14,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走到<ADJUNCT>取了<OBJECT>",
+   "train_instances": 14,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>进入<ADJUNCT>写了<OBJECT>",
+   "train_instances": 14,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走进<ADJUNCT>擦了<OBJECT>",
+   "train_instances": 13,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>进入<ADJUNCT>取了<OBJECT>",
+   "train_instances": 13,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>回到<ADJUNCT>卖了<OBJECT>",
+   "train_instances": 13,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>跑到<ADJUNCT>写了<OBJECT>",
+   "train_instances": 13,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走到<ADJUNCT>买了<OBJECT>",
+   "train_instances": 13,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>回到<ADJUNCT>擦了<OBJECT>",
+   "train_instances": 12,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走到<ADJUNCT>修<OBJECT>",
+   "train_instances": 12,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走进<ADJUNCT>拿了<OBJECT>",
+   "train_instances": 11,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>跑到<ADJUNCT>卖了<OBJECT>",
+   "train_instances": 11,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>回到<ADJUNCT>取了<OBJECT>",
+   "train_instances": 11,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>进入<ADJUNCT>拿了<OBJECT>",
+   "train_instances": 11,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>来到<ADJUNCT>修了<OBJECT>",
+   "train_instances": 10,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>进入<ADJUNCT>擦<OBJECT>",
+   "train_instances": 10,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>跑到<ADJUNCT>擦了<OBJECT>",
+   "train_instances": 10,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>跑到<ADJUNCT>拿了<OBJECT>",
+   "train_instances": 10,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>跑到<ADJUNCT>买了<OBJECT>",
+   "train_instances": 10,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>回到<ADJUNCT>写了<OBJECT>",
+   "train_instances": 9,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走到<ADJUNCT>卖了<OBJECT>",
+   "train_instances": 9,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>走到<ADJUNCT>写了<OBJECT>",
+   "train_instances": 9,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>进入<ADJUNCT>修了<OBJECT>",
+   "train_instances": 9,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走到<ADJUNCT>修了<OBJECT>",
+   "train_instances": 8,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>回到<ADJUNCT>拿了<OBJECT>",
+   "train_instances": 8,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走进<ADJUNCT>买了<OBJECT>",
+   "train_instances": 8,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走到<ADJUNCT>擦了<OBJECT>",
+   "train_instances": 8,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>走进<ADJUNCT>写<OBJECT>",
+   "train_instances": 7,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>跑到<ADJUNCT>修了<OBJECT>",
+   "train_instances": 7,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走到<ADJUNCT>取<OBJECT>",
+   "train_instances": 7,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>回到<ADJUNCT>修了<OBJECT>",
+   "train_instances": 7,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>走进<ADJUNCT>修<OBJECT>",
+   "train_instances": 7,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>走进<ADJUNCT>修了<OBJECT>",
+   "train_instances": 7,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>跑到<ADJUNCT>取了<OBJECT>",
+   "train_instances": 7,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>来到<ADJUNCT>擦了<OBJECT>",
+   "train_instances": 6,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>跑到<ADJUNCT>修<OBJECT>",
+   "train_instances": 6,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走进<ADJUNCT>取了<OBJECT>",
+   "train_instances": 6,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>回到<ADJUNCT>擦<OBJECT>",
+   "train_instances": 6,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>来到<ADJUNCT>拿了<OBJECT>",
+   "train_instances": 6,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走到<ADJUNCT>卖<OBJECT>",
+   "train_instances": 6,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>走到<ADJUNCT>擦<OBJECT>",
+   "train_instances": 6,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>来到<ADJUNCT>卖了<OBJECT>",
+   "train_instances": 6,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>来到<ADJUNCT>取<OBJECT>",
+   "train_instances": 6,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>回到<ADJUNCT>买了<OBJECT>",
+   "train_instances": 5,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>走到<ADJUNCT>买<OBJECT>",
+   "train_instances": 5,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走到<ADJUNCT>拿<OBJECT>",
+   "train_instances": 5,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>走到<ADJUNCT>拿了<OBJECT>",
+   "train_instances": 5,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走到<ADJUNCT>写<OBJECT>",
+   "train_instances": 5,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>进入<ADJUNCT>买<OBJECT>",
+   "train_instances": 5,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>进入<ADJUNCT>擦了<OBJECT>",
+   "train_instances": 5,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>来到<ADJUNCT>写了<OBJECT>",
+   "train_instances": 5,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>来到<ADJUNCT>买了<OBJECT>",
+   "train_instances": 5,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走进<ADJUNCT>擦<OBJECT>",
+   "train_instances": 5,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>来到<ADJUNCT>卖<OBJECT>",
+   "train_instances": 5,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>进入<ADJUNCT>买了<OBJECT>",
+   "train_instances": 4,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>来到<ADJUNCT>买<OBJECT>",
+   "train_instances": 4,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>进入<ADJUNCT>修<OBJECT>",
+   "train_instances": 4,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>走进<ADJUNCT>写了<OBJECT>",
+   "train_instances": 4,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>进入<ADJUNCT>卖了<OBJECT>",
+   "train_instances": 4,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>跑到<ADJUNCT>擦<OBJECT>",
+   "train_instances": 4,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>来到<ADJUNCT>修<OBJECT>",
+   "train_instances": 4,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>回到<ADJUNCT>拿<OBJECT>",
+   "train_instances": 4,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>跑到<ADJUNCT>取<OBJECT>",
+   "train_instances": 3,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>来到<ADJUNCT>写<OBJECT>",
+   "train_instances": 3,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>来到<ADJUNCT>取了<OBJECT>",
+   "train_instances": 3,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>回到<ADJUNCT>卖<OBJECT>",
+   "train_instances": 3,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>走进<ADJUNCT>卖<OBJECT>",
+   "train_instances": 3,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>进入<ADJUNCT>写<OBJECT>",
+   "train_instances": 3,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>进入<ADJUNCT>卖<OBJECT>",
+   "train_instances": 3,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>跑到<ADJUNCT>拿<OBJECT>",
+   "train_instances": 3,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>走进<ADJUNCT>买<OBJECT>",
+   "train_instances": 3,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>回到<ADJUNCT>取<OBJECT>",
+   "train_instances": 3,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>进入<ADJUNCT>取<OBJECT>",
+   "train_instances": 3,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>回到<ADJUNCT>修<OBJECT>",
+   "train_instances": 3,
+   "in_holdout": false
+  },
+  {
+   "skeleton_id": "<ACTOR>跑到<ADJUNCT>写<OBJECT>",
+   "train_instances": 3,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>进入<ADJUNCT>拿<OBJECT>",
+   "train_instances": 3,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走进<ADJUNCT>拿<OBJECT>",
+   "train_instances": 2,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>来到<ADJUNCT>擦<OBJECT>",
+   "train_instances": 2,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>回到<ADJUNCT>写<OBJECT>",
+   "train_instances": 2,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>来到<ADJUNCT>拿<OBJECT>",
+   "train_instances": 2,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>跑到<ADJUNCT>卖<OBJECT>",
+   "train_instances": 2,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>跑到<ADJUNCT>买<OBJECT>",
+   "train_instances": 2,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>回到<ADJUNCT>买<OBJECT>",
+   "train_instances": 1,
+   "in_holdout": true
+  },
+  {
+   "skeleton_id": "<ACTOR>走进<ADJUNCT>取<OBJECT>",
+   "train_instances": 1,
+   "in_holdout": false
+  }
+ ]
+}

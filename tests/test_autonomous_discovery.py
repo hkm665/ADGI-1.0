@@ -1,0 +1,120 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from adgi.autonomous_discovery import (
+    DiscoveryMissionError, _design_probe, _normalize_probe_states,
+    run_discovery_mission,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def sample_mission():
+    dataset = json.loads((ROOT / 'examples/discovery/alpha38_composite_representation.json').read_text(encoding='utf-8'))
+    return {
+        'schema_version': 1,
+        'mission_id': 'alpha40_closed_loop_demo',
+        'dataset': dataset,
+        'probe_states': [
+            {'x': 0, 'z': 0}, {'x': 1, 'z': 0}, {'x': 2, 'z': 1},
+            {'x': 6, 'z': 1}, {'x': 7, 'z': 3}
+        ],
+        'max_features': 2,
+        'max_candidates': 300,
+        'allow_ratio': True,
+        'feedback_batches': [[
+            {'id': 'external_1', 'state': {'x': 6, 'z': 1}, 'value': 49,
+             'source': 'explicitly supplied synthetic measurement'}
+        ]]
+    }
+
+
+class AutonomousDiscoveryTests(unittest.TestCase):
+    def test_end_to_end_closed_loop_with_external_feedback(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_discovery_mission(sample_mission(), state_path=Path(temp) / 'state.json')
+        self.assertEqual(report['round_count'], 2)
+        self.assertEqual(report['feedback_observation_count'], 1)
+        self.assertEqual(report['status'], 'awaiting_external_observation')
+        self.assertEqual(report['rounds'][-1]['probe_design']['status'], 'probe_proposed')
+        self.assertTrue(report['rounds'][-1]['probe_design']['proposal']['is_extrapolation'])
+        self.assertGreater(report['rounds'][-1]['survivor_count'], 1)
+        self.assertEqual(report['holdout_ids_immutable'], ['o4', 'o5'])
+        self.assertEqual(report['rounds'][1]['training_observation_ids'][-1], 'external_1')
+        self.assertEqual(report['rounds'][1]['holdout_observation_ids'], ['o4', 'o5'])
+
+    def test_holdout_ids_never_promoted_to_training(self):
+        mission = sample_mission()
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_discovery_mission(mission, state_path=Path(temp) / 'state.json')
+        for item in report['rounds']:
+            self.assertNotIn('o4', item['training_observation_ids'])
+            self.assertNotIn('o5', item['training_observation_ids'])
+
+    def test_two_survivors_generate_maximum_spread_probe(self):
+        survivors = [
+            {'coefficients': {'x': 0, 'z': 0, '(x+z)^2': 1, '1': 0}, 'generated_features': ['(x+z)^2']},
+            {'coefficients': {'x': 0, 'z': 0, '(x-z)^2': 1, '1': 0}, 'generated_features': ['(x-z)^2']},
+        ]
+        result = _design_probe(['x', 'z'], survivors,
+                               [{'x': 1, 'z': 1}, {'x': 2, 'z': 0}], True)
+        self.assertEqual(result['status'], 'probe_proposed')
+        self.assertEqual(result['proposal']['state'], {'x': '1', 'z': '1'})
+        self.assertEqual(result['proposal']['prediction_spread'], '4')
+
+    def test_one_survivor_does_not_invent_disagreement(self):
+        survivor = [{'coefficients': {'x': 0, '(x+z)^2': 1, '1': 0}, 'generated_features': ['(x+z)^2']}]
+        result = _design_probe(['x', 'z'], survivor, [{'x': 1, 'z': 1}], True)
+        self.assertEqual(result['status'], 'no_competing_survivors')
+        self.assertIsNone(result['proposal'])
+
+    def test_probe_states_must_match_declared_variables(self):
+        with self.assertRaises(DiscoveryMissionError):
+            _normalize_probe_states(['x', 'z'], [{'x': 1}])
+
+    def test_duplicate_probe_states_are_deduplicated(self):
+        result = _normalize_probe_states(['x'], [{'x': 1}, {'x': '1'}, {'x': 2}])
+        self.assertEqual(len(result), 2)
+
+    def test_feedback_duplicate_id_rejected(self):
+        mission = sample_mission()
+        mission['feedback_batches'][0][0]['id'] = 'o4'
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(DiscoveryMissionError):
+                run_discovery_mission(mission, state_path=Path(temp) / 'state.json')
+
+    def test_feedback_requires_source_and_full_state(self):
+        mission = sample_mission()
+        mission['feedback_batches'][0][0].pop('source')
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(DiscoveryMissionError):
+                run_discovery_mission(mission, state_path=Path(temp) / 'state.json')
+
+    def test_feedback_does_not_change_holdout_partition(self):
+        mission = sample_mission()
+        mission['feedback_batches'][0][0]['state'] = {'x': 8, 'z': 1}
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_discovery_mission(mission, state_path=Path(temp) / 'state.json')
+        self.assertEqual(report['holdout_ids_immutable'], ['o4', 'o5'])
+        self.assertEqual(report['rounds'][-1]['holdout_observation_ids'], ['o4', 'o5'])
+
+    def test_too_many_feedback_rounds_rejected(self):
+        mission = sample_mission()
+        mission['feedback_batches'] = [[] for _ in range(21)]
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(DiscoveryMissionError):
+                run_discovery_mission(mission, state_path=Path(temp) / 'state.json')
+
+    def test_ledger_keeps_claims_conditional(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp) / 'state.json'
+            run_discovery_mission(sample_mission(), state_path=state)
+            saved = json.loads(state.read_text(encoding='utf-8'))
+        self.assertTrue(saved['claims'])
+        self.assertTrue(all(c['status'] in {'conditional', 'unknown'} for c in saved['claims'].values()))
+
+
+if __name__ == '__main__':
+    unittest.main()

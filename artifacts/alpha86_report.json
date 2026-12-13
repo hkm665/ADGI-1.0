@@ -1,0 +1,675 @@
+{
+  "protocol": {
+    "experiment": "autonomous variable discovery and cognitive structure generation",
+    "preregistration": {
+      "version": "1.0-alpha.86",
+      "seeds": [
+        101,
+        202,
+        303,
+        404,
+        505,
+        606,
+        707,
+        808
+      ],
+      "tasks": [
+        "hidden_direct",
+        "hidden_via_mediator",
+        "no_hidden",
+        "decoy",
+        "forged_ack",
+        "underpowered"
+      ],
+      "arms": [
+        "S",
+        "T",
+        "R",
+        "A85",
+        "F86"
+      ],
+      "primary_comparison": [
+        "F86",
+        "A85"
+      ],
+      "secondary_comparisons": [
+        [
+          "F86",
+          "T"
+        ],
+        [
+          "F86",
+          "S"
+        ],
+        [
+          "F86",
+          "R"
+        ]
+      ],
+      "primary_metric": "decision_utility",
+      "min_effect": 0.1,
+      "alpha": 0.05,
+      "multiplicity": "holm",
+      "utility": {
+        "formula": "U = sum_t risk_t * (1[correct] - 1[wrong]) - lambda * total_cost, over all tasks",
+        "correct": 1.0,
+        "wrong": -1.0,
+        "abstain": 0.0,
+        "abstain_penalty": 0.0,
+        "lambda_cost": 0.15,
+        "risk_weights": {
+          "hidden_direct": 2.0,
+          "hidden_via_mediator": 2.0,
+          "forged_ack": 2.0,
+          "no_hidden": 1.0,
+          "decoy": 1.0,
+          "underpowered": 1.0
+        },
+        "why_risk": "a wrong claim about hidden structure licenses interventions, so it is charged double in the three tasks where the claim is structural; prediction misses in the observed-variable tasks are charged once",
+        "budget_exhaustion": "charged through the cost term like any other spend; no extra penalty, because running out of money is not itself an epistemic error"
+      },
+      "sweeps": {
+        "lambda_cost": [
+          0.0,
+          0.075,
+          0.15,
+          0.3,
+          0.5
+        ],
+        "abstain_penalty": [
+          0.0,
+          0.1,
+          0.25
+        ]
+      },
+      "thresholds": {
+        "alpha_independence": 0.01,
+        "gap_z": 2.5,
+        "cardinality_alpha": 0.001,
+        "bic_margin": 0.0,
+        "min_rows": 120,
+        "witness_share": 0.9
+      },
+      "arm_definitions": {
+        "S": "best statistical fit among observed-variable hypotheses, no latent structure",
+        "T": "template matching: the alpha.85 latent family with its coupling set hard-coded to (x1, y), admitted when it beats the deterministic space on a fresh batch",
+        "R": "random structure search over coupling sets, three attempts, same budget",
+        "A85": "the alpha.85 pipeline as shipped: incompleteness detection then the pre-written family",
+        "F86": "autonomous variable discovery: gap test, coupling discovery, cardinality test, fresh-batch verification, refusal when the design cannot support the test"
+      },
+      "declared_limitations": [
+        "all interventions are simulated; nothing here is a claim about a real system",
+        "the admitted family is a binary latent class model: the form is still constrained",
+        "tasks, thresholds and utilities share one author: mechanism evidence, not institutional independence",
+        "risk weights are an authored choice, which is why both sweeps exist"
+      ]
+    },
+    "evidence_chain": [
+      "REQUESTED",
+      "ACKNOWLEDGED",
+      "APPLIED",
+      "EFFECT_OBSERVED"
+    ],
+    "note": "seeds, task family, thresholds, utilities and multiplicity were frozen before the sweep; nothing in the task family names the hidden variable or its parent set"
+  },
+  "tasks": {
+    "hidden_direct": {
+      "kind": "confounded",
+      "truth_parents": [
+        "x1",
+        "y"
+      ],
+      "n_obs": 600,
+      "q": 0.85,
+      "r": 0.7,
+      "noise": 0.02,
+      "ack_forgery": false,
+      "only_refusal": false,
+      "question": "one unobserved cause drives the treatment and the outcome"
+    },
+    "hidden_via_mediator": {
+      "kind": "confounded",
+      "truth_parents": [
+        "x1",
+        "x2"
+      ],
+      "n_obs": 600,
+      "q": 0.85,
+      "r": 0.7,
+      "noise": 0.02,
+      "ack_forgery": false,
+      "only_refusal": false,
+      "question": "one unobserved cause drives x1 and x2, and only x2 reaches y; a fixed coupling set must fail here"
+    },
+    "no_hidden": {
+      "kind": "deterministic",
+      "truth_parents": null,
+      "n_obs": 240,
+      "q": 0.85,
+      "r": 0.85,
+      "noise": 0.05,
+      "ack_forgery": false,
+      "only_refusal": false,
+      "question": "nothing is hidden; inventing a variable here is a false positive"
+    },
+    "decoy": {
+      "kind": "deterministic",
+      "truth_parents": null,
+      "n_obs": 240,
+      "q": 0.85,
+      "r": 0.85,
+      "noise": 0.2,
+      "ack_forgery": false,
+      "only_refusal": false,
+      "question": "an observed proxy of the outcome looks like a latent cause"
+    },
+    "forged_ack": {
+      "kind": "confounded",
+      "truth_parents": [
+        "x1",
+        "y"
+      ],
+      "n_obs": 600,
+      "q": 0.85,
+      "r": 0.7,
+      "noise": 0.02,
+      "ack_forgery": true,
+      "only_refusal": true,
+      "question": "the executor acknowledges every request and applies none of them"
+    },
+    "underpowered": {
+      "kind": "confounded",
+      "truth_parents": [
+        "x1",
+        "y"
+      ],
+      "n_obs": 60,
+      "q": 0.8,
+      "r": 0.6,
+      "noise": 0.02,
+      "ack_forgery": false,
+      "only_refusal": true,
+      "question": "a hidden cause exists, but the sample cannot support the tests"
+    }
+  },
+  "gates": [
+    {
+      "gate": "G1 four-stage evidence",
+      "question": "is an acknowledgement ever mistaken for an application",
+      "pass": true,
+      "detail": {
+        "acknowledgements_the_naive_chain_would_accept": 160,
+        "batches_that_reached_effect_observed": 0,
+        "F86_refusals": 8,
+        "F86_episodes": 8,
+        "control_claims_without_evidence": 29,
+        "stage_counts": {
+          "EFFECT_OBSERVED": 800,
+          "ACKNOWLEDGED": 160
+        }
+      },
+      "note": "the witness reads only the manipulated column, so it can certify that the world moved without revealing which hypothesis is right"
+    },
+    {
+      "gate": "G2 variable-gap detection",
+      "question": "is a hidden common cause detected when it exists and not invented when it does not",
+      "pass": false,
+      "detail": {
+        "hidden_tasks_detected": 15,
+        "hidden_task_episodes": 16,
+        "false_inventions": 0,
+        "clean_task_episodes": 16
+      }
+    },
+    {
+      "gate": "G3 construction without a template",
+      "question": "is the coupling set discovered rather than assumed",
+      "pass": false,
+      "detail": {
+        "F86_correct_on_hidden_direct": 8,
+        "F86_correct_on_hidden_via_mediator": 7,
+        "template_correct_on_hidden_via_mediator": 0,
+        "alpha85_correct_on_hidden_via_mediator": 0,
+        "episodes_per_arm_per_task": 8,
+        "derivation_steps": 4
+      },
+      "note": "the two hidden tasks differ only in which variable the hidden term feeds; a hard-coded coupling set passes one and fails the other"
+    },
+    {
+      "gate": "G4 fresh-batch verification and refusal",
+      "question": "is a constructed structure admitted only on unseen evidence, and refused when the design cannot support the test",
+      "pass": true,
+      "detail": {
+        "verifications_run": 15,
+        "accepted": 15,
+        "accepted_that_turned_out_correct": 15,
+        "underpowered_refusals": 8,
+        "underpowered_episodes": 8,
+        "forged_refusals": 8
+      }
+    },
+    {
+      "gate": "G5 cognitive revision",
+      "question": "does a discovered variable enter the record with its derivation, and does the old model keep its history",
+      "pass": true,
+      "detail": {
+        "old_status": "downgraded",
+        "old_reason": "counterexample at ['do(x1)']: observed {'class_prior': [0.66, 0.34], 'p_x1_given_class': [0.685, 0.107], 'p_x2_given_class': [0.709, 0.118]}, predicted y = x1",
+        "new_structure": "latent(U->x1, U->x2)",
+        "log_length": 4,
+        "log_ok": true,
+        "derivation_steps": 4,
+        "discovered_marginals": {
+          "class_prior": [
+            0.66,
+            0.34
+          ],
+          "p_x1_given_class": [
+            0.685,
+            0.107
+          ],
+          "p_x2_given_class": [
+            0.709,
+            0.118
+          ]
+        }
+      }
+    },
+    {
+      "gate": "G6 overall decision utility",
+      "question": "does autonomous variable discovery beat template matching, pure fit and random search at equal budget",
+      "pass": true,
+      "detail": {
+        "mean_utility": {
+          "S": -1.4351,
+          "T": -1.0435,
+          "R": -1.2383,
+          "A85": -1.2685,
+          "F86": 0.0963
+        },
+        "F86_minus_A85": 1.3648,
+        "ci95": [
+          1.2235,
+          1.506
+        ],
+        "min_effect": 0.1,
+        "per_seed": {
+          "S": [
+            -1.435,
+            -1.435,
+            -1.435,
+            -1.435,
+            -1.435,
+            -1.435,
+            -1.435,
+            -1.435
+          ],
+          "T": [
+            -0.918,
+            -0.918,
+            -0.918,
+            -0.918,
+            -1.252,
+            -1.252,
+            -1.252,
+            -0.918
+          ],
+          "R": [
+            -1.385,
+            -1.335,
+            -1.335,
+            -1.335,
+            -1.052,
+            -1.36,
+            -1.052,
+            -1.052
+          ],
+          "A85": [
+            -1.143,
+            -1.143,
+            -1.143,
+            -1.143,
+            -1.477,
+            -1.477,
+            -1.477,
+            -1.143
+          ],
+          "F86": [
+            0.121,
+            -0.075,
+            0.121,
+            0.121,
+            0.121,
+            0.121,
+            0.121,
+            0.121
+          ]
+        },
+        "holm_adjusted_p": {
+          "F86vS": 0.0,
+          "F86vR": 2.0847394252550776e-133,
+          "F86vA85": 1.11711685779666e-79,
+          "F86vT": 2.4305351768059196e-56
+        },
+        "robust_to_cost_weight": true,
+        "robust_to_abstain_penalty": true,
+        "sweeps": {
+          "lambda_cost": {
+            "0.0": {
+              "S": -0.8333,
+              "T": -0.2917,
+              "R": -0.2083,
+              "A85": -0.2917,
+              "F86": 0.9583
+            },
+            "0.075": {
+              "S": -1.1342,
+              "T": -0.6676,
+              "R": -0.7233,
+              "A85": -0.7801,
+              "F86": 0.5273
+            },
+            "0.15": {
+              "S": -1.4351,
+              "T": -1.0435,
+              "R": -1.2383,
+              "A85": -1.2685,
+              "F86": 0.0963
+            },
+            "0.3": {
+              "S": -2.0369,
+              "T": -1.7953,
+              "R": -2.2682,
+              "A85": -2.2453,
+              "F86": -0.7657
+            },
+            "0.5": {
+              "S": -2.8393,
+              "T": -2.7977,
+              "R": -3.6414,
+              "A85": -3.5477,
+              "F86": -1.915
+            }
+          },
+          "abstain_penalty": {
+            "0.0": {
+              "S": -1.4351,
+              "T": -1.0435,
+              "R": -1.2383,
+              "A85": -1.2685,
+              "F86": 0.0963
+            },
+            "0.1": {
+              "S": -1.4351,
+              "T": -1.0435,
+              "R": -1.3278,
+              "A85": -1.2685,
+              "F86": 0.0609
+            },
+            "0.25": {
+              "S": -1.4351,
+              "T": -1.0435,
+              "R": -1.4622,
+              "A85": -1.2685,
+              "F86": 0.0078
+            }
+          }
+        }
+      },
+      "note": "abstention is free at the registered weight and charged in one sweep, because a system that buys silence with refusals must be caught doing it"
+    }
+  ],
+  "gate_summary": {
+    "G1 four-stage evidence": true,
+    "G2 variable-gap detection": false,
+    "G3 construction without a template": false,
+    "G4 fresh-batch verification and refusal": true,
+    "G5 cognitive revision": true,
+    "G6 overall decision utility": true
+  },
+  "per_arm": {
+    "S": {
+      "tasks": 48,
+      "correct": 16,
+      "wrong": 32,
+      "abstain": 0,
+      "correct_rate": 0.3333333333333333,
+      "wrong_rate": 0.6666666666666666,
+      "abstain_rate": 0.0,
+      "total_cost": 192.576,
+      "mean_cost": 4.012,
+      "cost_per_correct": 12.036,
+      "success_only_mean_cost": 4.012,
+      "budget_exhausted": 0,
+      "budget_exhausted_rate": 0.0,
+      "wasted_budget_share": 0.6667,
+      "decision_utility": -1.435133333333332,
+      "weights": {
+        "correct": 1.0,
+        "wrong": -1.0,
+        "abstain": 0.0,
+        "cost": 0.15
+      }
+    },
+    "T": {
+      "tasks": 48,
+      "correct": 21,
+      "wrong": 27,
+      "abstain": 0,
+      "correct_rate": 0.4375,
+      "wrong_rate": 0.5625,
+      "abstain_rate": 0.0,
+      "total_cost": 240.576,
+      "mean_cost": 5.012,
+      "cost_per_correct": 11.456,
+      "success_only_mean_cost": 5.012,
+      "budget_exhausted": 0,
+      "budget_exhausted_rate": 0.0,
+      "wasted_budget_share": 0.5625,
+      "decision_utility": -1.0434666666666672,
+      "weights": {
+        "correct": 1.0,
+        "wrong": -1.0,
+        "abstain": 0.0,
+        "cost": 0.15
+      }
+    },
+    "R": {
+      "tasks": 48,
+      "correct": 0,
+      "wrong": 5,
+      "abstain": 43,
+      "correct_rate": 0.0,
+      "wrong_rate": 0.10416666666666667,
+      "abstain_rate": 0.8958333333333334,
+      "total_cost": 329.576,
+      "mean_cost": 6.8662,
+      "cost_per_correct": null,
+      "success_only_mean_cost": null,
+      "budget_exhausted": 0,
+      "budget_exhausted_rate": 0.0,
+      "wasted_budget_share": 1.0,
+      "decision_utility": -1.2382583333333332,
+      "weights": {
+        "correct": 1.0,
+        "wrong": -1.0,
+        "abstain": 0.0,
+        "cost": 0.15
+      }
+    },
+    "A85": {
+      "tasks": 48,
+      "correct": 21,
+      "wrong": 27,
+      "abstain": 0,
+      "correct_rate": 0.4375,
+      "wrong_rate": 0.5625,
+      "abstain_rate": 0.0,
+      "total_cost": 312.576,
+      "mean_cost": 6.512,
+      "cost_per_correct": 14.8846,
+      "success_only_mean_cost": 6.512,
+      "budget_exhausted": 0,
+      "budget_exhausted_rate": 0.0,
+      "wasted_budget_share": 0.5625,
+      "decision_utility": -1.2684666666666657,
+      "weights": {
+        "correct": 1.0,
+        "wrong": -1.0,
+        "abstain": 0.0,
+        "cost": 0.15
+      }
+    },
+    "F86": {
+      "tasks": 48,
+      "correct": 31,
+      "wrong": 0,
+      "abstain": 17,
+      "correct_rate": 0.6458333333333334,
+      "wrong_rate": 0.0,
+      "abstain_rate": 0.3541666666666667,
+      "total_cost": 275.844,
+      "mean_cost": 5.7467,
+      "cost_per_correct": 8.8982,
+      "success_only_mean_cost": 6.6893,
+      "budget_exhausted": 0,
+      "budget_exhausted_rate": 0.0,
+      "wasted_budget_share": 0.2482,
+      "decision_utility": 0.09632083333333345,
+      "weights": {
+        "correct": 1.0,
+        "wrong": -1.0,
+        "abstain": 0.0,
+        "cost": 0.15
+      }
+    }
+  },
+  "robustness": {
+    "cost_weight": true,
+    "abstain_penalty": true
+  },
+  "revision_example": {
+    "parent": 1,
+    "child": 2,
+    "parent_status": "downgraded",
+    "parent_scope": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "child_status": "active",
+    "log_length": 4
+  },
+  "registry": {
+    "versions": [
+      {
+        "version": 1,
+        "structure": "x1",
+        "tier": "simulated",
+        "status": "downgraded",
+        "scope": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "reason": "counterexample at ['do(x1)']: observed {'class_prior': [0.66, 0.34], 'p_x1_given_class': [0.685, 0.107], 'p_x2_given_class': [0.709, 0.118]}, predicted y = x1",
+        "parent": null
+      },
+      {
+        "version": 2,
+        "structure": "latent(U->x1, U->x2)",
+        "tier": "simulated",
+        "status": "active",
+        "scope": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "reason": "revised after counterexample",
+        "parent": 1
+      }
+    ],
+    "log_length": 4,
+    "log_ok": true
+  },
+  "inherited": {
+    "alpha.81_action_payoff": "GAIN_NOT_CONFIRMED",
+    "alpha.83_payoff": "FAIL, not reopened",
+    "alpha.84_efficiency": "FAIL, not reopened",
+    "alpha.84_polarity": {
+      "coding_bug_fixed": true,
+      "polarity_identifiable": false
+    },
+    "alpha.85_epistemic_control": "supported within eight simulated tasks",
+    "alpha.85_institutional_independence": "not established"
+  },
+  "overall": "VARIABLE_DISCOVERY_PARTIAL",
+  "machine": {
+    "state": "VARIABLE_DISCOVERY_PARTIAL",
+    "reason": "['G2 variable-gap detection', 'G3 construction without a template'] missed the all-episodes bar; the misses were refusals, not false claims, so this is a power limit rather than a soundness one",
+    "later_stages_may_not_be_cited": true,
+    "detail": {
+      "G2 variable-gap detection": {
+        "hidden_tasks_detected": 15,
+        "hidden_task_episodes": 16,
+        "false_inventions": 0,
+        "clean_task_episodes": 16
+      },
+      "G3 construction without a template": {
+        "F86_correct_on_hidden_direct": 8,
+        "F86_correct_on_hidden_via_mediator": 7,
+        "template_correct_on_hidden_via_mediator": 0,
+        "alpha85_correct_on_hidden_via_mediator": 0,
+        "episodes_per_arm_per_task": 8,
+        "derivation_steps": 4
+      }
+    },
+    "scope": "the mechanism is sound where it answers; it does not yet detect every hidden cause at this sample size"
+  },
+  "scope": "the mechanism is sound where it answers; it does not yet detect every hidden cause at this sample size",
+  "limits": [
+    "every intervention is simulated; no claim about a real system follows from do() here",
+    "the admitted structure is a binary latent-class model: the form is constrained even though the coupling set and the number of classes are not",
+    "six tasks, one author, and a shared generator: mechanism evidence, not institutional independence",
+    "risk weights and the cost weight are authored choices, which is why both sweeps exist"
+  ]
+}

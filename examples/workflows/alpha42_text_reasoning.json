@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "name": "ADGI alpha42 safe text formulation and reasoning",
+  "tasks": [
+    {
+      "id": "formulate_and_solve",
+      "type": "text_problem_formulation",
+      "claim": "The declared finite-domain arithmetic constraints have the recorded solution set.",
+      "input": {
+        "problem_id": "two-unknowns",
+        "title": "Solve two simultaneous constraints",
+        "domains": {"x": [0, 1, 2, 3, 4, 5], "y": [0, 1, 2, 3, 4, 5]},
+        "text": "x+y=5；x-y=1"
+      }
+    }
+  ]
+}

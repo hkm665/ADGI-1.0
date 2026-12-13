@@ -1,0 +1,227 @@
+{
+  "status": "candidates_found",
+  "hypothesis_class": [
+    "pairwise_sum_equals_constant",
+    "pairwise_difference_equals_constant",
+    "pairwise_less_or_equal",
+    "pairwise_greater_or_equal",
+    "bounded_affine_integer_invariant_for_3_or_4_variables"
+  ],
+  "training_state_count": 6,
+  "held_out_state_count": 4,
+  "candidates": [],
+  "rejected_candidates": [
+    {
+      "relation": "x<=z",
+      "kind": "le",
+      "variables": [
+        "x",
+        "z"
+      ],
+      "expression": {
+        "le": [
+          {
+            "var": "x"
+          },
+          {
+            "var": "z"
+          }
+        ]
+      },
+      "training_consistent": true,
+      "validation": {
+        "passed": false,
+        "checks": [
+          {
+            "state_index": 0,
+            "state": {
+              "x": 0,
+              "y": 5,
+              "z": 5
+            },
+            "passed": true
+          },
+          {
+            "state_index": 1,
+            "state": {
+              "x": 3,
+              "y": 4,
+              "z": 7
+            },
+            "passed": true
+          },
+          {
+            "state_index": 2,
+            "state": {
+              "x": -2,
+              "y": 7,
+              "z": 5
+            },
+            "passed": true
+          },
+          {
+            "state_index": 3,
+            "state": {
+              "x": 6,
+              "y": -1,
+              "z": 5
+            },
+            "passed": false
+          }
+        ]
+      },
+      "status": "rejected",
+      "rejection_reason": "held_out_counterexample"
+    },
+    {
+      "relation": "y<=z",
+      "kind": "le",
+      "variables": [
+        "y",
+        "z"
+      ],
+      "expression": {
+        "le": [
+          {
+            "var": "y"
+          },
+          {
+            "var": "z"
+          }
+        ]
+      },
+      "training_consistent": true,
+      "validation": {
+        "passed": false,
+        "checks": [
+          {
+            "state_index": 0,
+            "state": {
+              "x": 0,
+              "y": 5,
+              "z": 5
+            },
+            "passed": true
+          },
+          {
+            "state_index": 1,
+            "state": {
+              "x": 3,
+              "y": 4,
+              "z": 7
+            },
+            "passed": true
+          },
+          {
+            "state_index": 2,
+            "state": {
+              "x": -2,
+              "y": 7,
+              "z": 5
+            },
+            "passed": false
+          },
+          {
+            "state_index": 3,
+            "state": {
+              "x": 6,
+              "y": -1,
+              "z": 5
+            },
+            "passed": true
+          }
+        ]
+      },
+      "status": "rejected",
+      "rejection_reason": "held_out_counterexample"
+    }
+  ],
+  "composite_candidates": [
+    {
+      "relation": "+1*x +1*y -1*z = 0",
+      "kind": "affine_integer_invariant",
+      "variables": [
+        "x",
+        "y",
+        "z"
+      ],
+      "coefficients": {
+        "x": 1,
+        "y": 1,
+        "z": -1
+      },
+      "constant": 0,
+      "training_consistent": true,
+      "validation": {
+        "passed": true,
+        "checks": [
+          {
+            "state_index": 0,
+            "state": {
+              "x": 0,
+              "y": 5,
+              "z": 5
+            },
+            "observed_value": 0,
+            "expected_value": 0,
+            "passed": true
+          },
+          {
+            "state_index": 1,
+            "state": {
+              "x": 3,
+              "y": 4,
+              "z": 7
+            },
+            "observed_value": 0,
+            "expected_value": 0,
+            "passed": true
+          },
+          {
+            "state_index": 2,
+            "state": {
+              "x": -2,
+              "y": 7,
+              "z": 5
+            },
+            "observed_value": 0,
+            "expected_value": 0,
+            "passed": true
+          },
+          {
+            "state_index": 3,
+            "state": {
+              "x": 6,
+              "y": -1,
+              "z": 5
+            },
+            "observed_value": 0,
+            "expected_value": 0,
+            "passed": true
+          }
+        ]
+      },
+      "status": "validated_on_held_out_states"
+    }
+  ],
+  "rejected_composite_candidates": [],
+  "provenance": {
+    "source": "synthetic_three_variable_relation_demo",
+    "method": "finite_template_enumeration",
+    "requires_human_review": true
+  },
+  "limitations": [
+    "Only pairwise integer sum, difference and ordering templates are searched.",
+    "A relation that fits finite observations is not thereby a universal law.",
+    "Correlated or duplicated observations do not constitute independent evidence.",
+    "No causal interpretation is inferred."
+  ],
+  "cognitive_ledger": {
+    "path": "artifacts/alpha13_cognition.json",
+    "evidence_id": "relation-observations-9c1798c2ef07262c",
+    "candidate_claim_ids": [
+      "relation-candidate-1-5280de8242e2"
+    ],
+    "status_policy": "candidate_only_requires_human_review"
+  }
+}

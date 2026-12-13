@@ -1,0 +1,107 @@
+{
+  "status": "passed",
+  "model": {
+    "status": "grammar_induced",
+    "role_order_candidates": [
+      [
+        "agent",
+        "action",
+        "patient"
+      ]
+    ],
+    "best_conflict_count": 0,
+    "grammar": [
+      "agent",
+      "action",
+      "patient"
+    ],
+    "lexicon": {
+      "dax": "chase",
+      "ka": "cat",
+      "lom": "help",
+      "mi": "dog",
+      "su": "fox"
+    },
+    "candidate_count": 6,
+    "training_example_count": 6,
+    "assurance": "controlled three-token transitive-event induction; no open-domain syntax or morphology"
+  },
+  "holdout": {
+    "case_count": 4,
+    "passed_count": 4,
+    "accuracy": 1.0,
+    "cases": [
+      {
+        "utterance": "su dax ka",
+        "actual": {
+          "status": "interpreted",
+          "unknown_tokens": [],
+          "event": {
+            "agent": "fox",
+            "action": "chase",
+            "patient": "cat"
+          }
+        },
+        "expected_status": "interpreted",
+        "expected_event": {
+          "agent": "fox",
+          "action": "chase",
+          "patient": "cat"
+        },
+        "passed": true
+      },
+      {
+        "utterance": "ka lom mi",
+        "actual": {
+          "status": "interpreted",
+          "unknown_tokens": [],
+          "event": {
+            "agent": "cat",
+            "action": "help",
+            "patient": "dog"
+          }
+        },
+        "expected_status": "interpreted",
+        "expected_event": {
+          "agent": "cat",
+          "action": "help",
+          "patient": "dog"
+        },
+        "passed": true
+      },
+      {
+        "utterance": "mi lom su",
+        "actual": {
+          "status": "interpreted",
+          "unknown_tokens": [],
+          "event": {
+            "agent": "dog",
+            "action": "help",
+            "patient": "fox"
+          }
+        },
+        "expected_status": "interpreted",
+        "expected_event": {
+          "agent": "dog",
+          "action": "help",
+          "patient": "fox"
+        },
+        "passed": true
+      },
+      {
+        "utterance": "ka dax unknown",
+        "actual": {
+          "status": "unknown",
+          "unknown_tokens": [
+            "unknown"
+          ],
+          "event": null
+        },
+        "expected_status": "unknown",
+        "expected_event": null,
+        "passed": true
+      }
+    ]
+  },
+  "assurance": "bounded grammar-induction experiment; not general natural-language understanding"
+}
