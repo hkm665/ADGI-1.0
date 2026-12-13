@@ -4,7 +4,8 @@ from pathlib import Path
 
 from adgi.cognition import CognitiveStateStore
 from adgi.language_provider import ProviderResponse, configure_language_provider
-from adgi.nlp_memory_bridge import (NLPMemoryBridgeError, record_nlp_candidate,\n                                    retrieve_nlp_memory_candidates)
+from adgi.nlp_memory_bridge import (NLPMemoryBridgeError, record_nlp_candidate,
+                                    retrieve_nlp_memory_candidates)
 
 
 class NLPMemoryBridgeTests(unittest.TestCase):
@@ -67,7 +68,11 @@ class NLPMemoryBridgeTests(unittest.TestCase):
 
     def test_nlp_runtime_can_persist_candidate_into_existing_cognitive_ledger(self):
         class Provider:
+            def __init__(self):
+                self.requests = []
+
             def generate_intent_draft(self, request):
+                self.requests.append(request)
                 return ProviderResponse(
                     provider="mock-provider", model="mock-model", model_version="test-1",
                     intent_draft={
@@ -83,12 +88,24 @@ class NLPMemoryBridgeTests(unittest.TestCase):
 
         from adgi.capability_registry import CAPABILITIES
         path = Path(self.temp.name) / "nlp-runtime-cognition.json"
-        configure_language_provider(Provider())
+        conversation_path = Path(self.temp.name) / "conversations.sqlite3"
+        provider = Provider()
+        configure_language_provider(provider)
         try:
             handler = CAPABILITIES["nlp_system_process"][0]
             result = handler({
                 "conversation_id": "integrated-conversation",
                 "text": "员工 E-100 属于哪个部门？",
+                "request_id": "runtime-request-1",
+                "conversation_db_path": str(conversation_path),
+                "cognitive_state_path": str(path),
+                "scope": {"tenant": "tenant-A", "domain": "hr"},
+            })
+            next_result = handler({
+                "conversation_id": "integrated-conversation",
+                "text": "他现在在哪个部门？",
+                "request_id": "runtime-request-2",
+                "conversation_db_path": str(conversation_path),
                 "cognitive_state_path": str(path),
                 "scope": {"tenant": "tenant-A", "domain": "hr"},
             })
@@ -97,6 +114,11 @@ class NLPMemoryBridgeTests(unittest.TestCase):
         self.assertEqual(result["status"], "semantic_frame_drafted")
         self.assertEqual(result["memory_record"]["status"], "recorded")
         self.assertEqual(result["memory_record"]["claim_status"], "candidate")
+        self.assertEqual(result["runtime_store_scope"], "durable_sqlite")
+        self.assertEqual(next_result["conversation_version"], 2)
+        self.assertEqual(
+            provider.requests[1].context["recent_turns"][0]["content"],
+            "员工 E-100 属于哪个部门？")
         persisted = CognitiveStateStore(path).snapshot()
         self.assertEqual(len(persisted["claims"]), 1)
         self.assertEqual(next(iter(persisted["claims"].values()))["status"], "candidate")
