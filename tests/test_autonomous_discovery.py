@@ -161,6 +161,25 @@ class AutonomousDiscoveryTests(unittest.TestCase):
                     run_discovery_mission(mission, state_path=state_path)
             self.assertFalse(state_path.exists())
 
+    def test_mission_scope_filters_prior_knowledge_before_reporting(self):
+        from adgi.cognition import CognitiveStateStore
+
+        mission = sample_mission()
+        mission["mission_id"] = "alpha40_scope_target"
+        mission["knowledge_query"] = "pressure drift"
+        mission["knowledge_target_scope"] = {"machine": "M2"}
+        with tempfile.TemporaryDirectory() as temp:
+            state_path = Path(temp) / "state.json"
+            store = CognitiveStateStore(state_path)
+            store.add_evidence("prior:scope:ev", "pressure drift under load", "sensor-A", "group-A")
+            store.add_claim("prior:scope:claim", "pressure drift rises under load",
+                            ["prior:scope:ev"], scope={"machine": "M1"})
+            store.set_claim_status("prior:scope:claim", "conditional", "only tested on M1")
+            report = run_discovery_mission(mission, state_path=state_path)
+        self.assertEqual(report["prior_knowledge"]["returned_count"], 0)
+        self.assertEqual(report["prior_knowledge"]["excluded_claim_counts"]["scope_mismatch"], 1)
+        self.assertEqual(report["knowledge_target_scope"], {"machine": "M2"})
+
     def test_new_mission_retrieves_prior_knowledge_with_transfer_caveats(self):
         from adgi.cognition import CognitiveStateStore
 
