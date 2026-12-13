@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import sqlite3
 import threading
 import uuid
 from dataclasses import dataclass, field
@@ -100,10 +101,14 @@ class ConversationState:
 
 
 class ConversationStore(Protocol):
-    """Storage contract; production deployments should provide a durable adapter."""
+    """Transactional conversation storage with CAS and request idempotency."""
 
     def load(self, conversation_id: str) -> ConversationState: ...
-    def save(self, state: ConversationState, *, expected_version: int) -> ConversationState: ...
+    def lookup_request(self, conversation_id: str, request_id: str,
+                       request_fingerprint: str) -> dict[str, Any] | None: ...
+    def save(self, state: ConversationState, *, expected_version: int,
+             request_id: str | None = None, request_fingerprint: str | None = None,
+             response: Mapping[str, Any] | None = None) -> ConversationState: ...
 
 
 class InMemoryConversationStore:
@@ -111,6 +116,7 @@ class InMemoryConversationStore:
 
     def __init__(self) -> None:
         self._states: dict[str, ConversationState] = {}
+        self._requests: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
         self._lock = threading.RLock()
 
     def load(self, conversation_id: str) -> ConversationState:
@@ -120,8 +126,29 @@ class InMemoryConversationStore:
             return copy.deepcopy(self._states.get(conversation_id) or
                                  ConversationState(conversation_id=conversation_id))
 
-    def save(self, state: ConversationState, *, expected_version: int) -> ConversationState:
+    def lookup_request(self, conversation_id: str, request_id: str,
+                       request_fingerprint: str) -> dict[str, Any] | None:
         with self._lock:
+            found = self._requests.get((conversation_id, request_id))
+            if found is None:
+                return None
+            fingerprint, response = found
+            if fingerprint != request_fingerprint:
+                raise NLPSystemError("request_id was reused with different request content")
+            return copy.deepcopy(response)
+
+    def save(self, state: ConversationState, *, expected_version: int,
+             request_id: str | None = None, request_fingerprint: str | None = None,
+             response: Mapping[str, Any] | None = None) -> ConversationState:
+        with self._lock:
+            if request_id is not None:
+                if not request_fingerprint or response is None:
+                    raise NLPSystemError("idempotent save requires request fingerprint and response")
+                found = self._requests.get((state.conversation_id, request_id))
+                if found is not None:
+                    if found[0] != request_fingerprint:
+                        raise NLPSystemError("request_id was reused with different request content")
+                    return copy.deepcopy(self._states[state.conversation_id])
             current = self._states.get(state.conversation_id)
             actual = current.version if current else 0
             if actual != expected_version:
@@ -136,7 +163,143 @@ class InMemoryConversationStore:
                 updated_at=_utcnow(),
             )
             self._states[state.conversation_id] = copy.deepcopy(saved)
+            if request_id is not None:
+                self._requests[(state.conversation_id, request_id)] = (
+                    request_fingerprint, _json_copy(dict(response)))
             return copy.deepcopy(saved)
+
+
+class SQLiteConversationStore:
+    """Durable SQLite adapter with transactional CAS and request idempotency."""
+
+    def __init__(self, path: str, *, timeout: float = 10.0) -> None:
+        if not isinstance(path, str) or not path.strip():
+            raise NLPSystemError("SQLite conversation path must be non-empty")
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+            raise NLPSystemError("SQLite timeout must be positive")
+        from pathlib import Path
+        self.path = str(Path(path))
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self.timeout = float(timeout)
+        with self._connect() as connection:
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS conversations ("
+                "conversation_id TEXT PRIMARY KEY, version INTEGER NOT NULL, payload TEXT NOT NULL)"
+            )
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS conversation_requests ("
+                "conversation_id TEXT NOT NULL, request_id TEXT NOT NULL, "
+                "request_fingerprint TEXT NOT NULL, response TEXT NOT NULL, "
+                "PRIMARY KEY (conversation_id, request_id))"
+            )
+
+    def _connect(self):
+        connection = sqlite3.connect(self.path, timeout=self.timeout, isolation_level=None)
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA busy_timeout=" + str(int(self.timeout * 1000)))
+        return connection
+
+    @staticmethod
+    def _encode(state: ConversationState) -> str:
+        payload = {
+            "created_at": state.created_at,
+            "updated_at": state.updated_at,
+            "turns": [vars(item) for item in state.turns],
+            "interpretations": [vars(item) for item in state.interpretations],
+        }
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+    @staticmethod
+    def _decode(conversation_id: str, version: int, payload: str) -> ConversationState:
+        try:
+            raw = json.loads(payload)
+            turns = tuple(ConversationTurn(**item) for item in raw["turns"])
+            interpretations = tuple(CandidateInterpretation(**item) for item in raw["interpretations"])
+            return ConversationState(
+                conversation_id=conversation_id, version=version, turns=turns,
+                interpretations=interpretations, created_at=raw["created_at"],
+                updated_at=raw["updated_at"])
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise NLPSystemError("durable conversation record is malformed") from exc
+
+    def load(self, conversation_id: str) -> ConversationState:
+        if not isinstance(conversation_id, str) or not conversation_id.strip():
+            raise NLPSystemError("conversation_id must be non-empty")
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT version, payload FROM conversations WHERE conversation_id=?",
+                (conversation_id,)).fetchone()
+        if row is None:
+            return ConversationState(conversation_id=conversation_id)
+        return self._decode(conversation_id, row[0], row[1])
+
+    def lookup_request(self, conversation_id: str, request_id: str,
+                       request_fingerprint: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT request_fingerprint, response FROM conversation_requests "
+                "WHERE conversation_id=? AND request_id=?", (conversation_id, request_id)).fetchone()
+        if row is None:
+            return None
+        if row[0] != request_fingerprint:
+            raise NLPSystemError("request_id was reused with different request content")
+        try:
+            return json.loads(row[1])
+        except json.JSONDecodeError as exc:
+            raise NLPSystemError("stored idempotent response is malformed") from exc
+
+    def save(self, state: ConversationState, *, expected_version: int,
+             request_id: str | None = None, request_fingerprint: str | None = None,
+             response: Mapping[str, Any] | None = None) -> ConversationState:
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            if request_id is not None:
+                if not request_fingerprint or response is None:
+                    raise NLPSystemError("idempotent save requires request fingerprint and response")
+                prior = connection.execute(
+                    "SELECT request_fingerprint FROM conversation_requests "
+                    "WHERE conversation_id=? AND request_id=?",
+                    (state.conversation_id, request_id)).fetchone()
+                if prior is not None:
+                    if prior[0] != request_fingerprint:
+                        raise NLPSystemError("request_id was reused with different request content")
+                    row = connection.execute(
+                        "SELECT version, payload FROM conversations WHERE conversation_id=?",
+                        (state.conversation_id,)).fetchone()
+                    connection.execute("COMMIT")
+                    if row is None:
+                        raise NLPSystemError("idempotency record exists without conversation state")
+                    return self._decode(state.conversation_id, row[0], row[1])
+            row = connection.execute(
+                "SELECT version FROM conversations WHERE conversation_id=?",
+                (state.conversation_id,)).fetchone()
+            actual = row[0] if row else 0
+            if actual != expected_version:
+                raise ConversationConflict(
+                    f"conversation version conflict: expected {expected_version}, actual {actual}")
+            saved = ConversationState(
+                conversation_id=state.conversation_id, version=actual + 1,
+                turns=tuple(state.turns), interpretations=tuple(state.interpretations),
+                created_at=state.created_at, updated_at=_utcnow())
+            connection.execute(
+                "INSERT INTO conversations(conversation_id,version,payload) VALUES(?,?,?) "
+                "ON CONFLICT(conversation_id) DO UPDATE SET version=excluded.version,payload=excluded.payload",
+                (saved.conversation_id, saved.version, self._encode(saved)))
+            if request_id is not None:
+                connection.execute(
+                    "INSERT INTO conversation_requests(conversation_id,request_id,request_fingerprint,response) "
+                    "VALUES(?,?,?,?)",
+                    (state.conversation_id, request_id, request_fingerprint,
+                     json.dumps(dict(response), ensure_ascii=False, separators=(",", ":"), allow_nan=False)))
+            connection.execute("COMMIT")
+            return saved
+        except Exception:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
+        finally:
+            connection.close()
 
 
 @dataclass(frozen=True)
