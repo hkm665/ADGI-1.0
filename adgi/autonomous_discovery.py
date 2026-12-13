@@ -168,6 +168,11 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
     allow_ratio = mission.get("allow_ratio", True)
     if type(allow_ratio) is not bool:
         raise DiscoveryMissionError("allow_ratio must be boolean")
+    knowledge_query = mission.get("knowledge_query")
+    if knowledge_query is not None and (
+        not isinstance(knowledge_query, str) or not knowledge_query.strip()
+    ):
+        raise DiscoveryMissionError("knowledge_query must be a non-empty string when supplied")
 
     working = json.loads(json.dumps(dataset, ensure_ascii=False))
     existing_ids = {str(item.get("id")) for item in observations if isinstance(item, dict)}
@@ -188,6 +193,19 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         raise DiscoveryMissionError(
             "mission_id already exists in cognitive state; use a new mission_id or an explicit resume workflow"
         )
+    prior_knowledge = (
+        store.find_reusable_knowledge(knowledge_query)
+        if knowledge_query is not None
+        else {
+            "query": None,
+            "matching_method": "not_requested",
+            "returned_count": 0,
+            "total_matching_count": 0,
+            "excluded_claim_counts": {},
+            "results": [],
+            "transfer_boundary": "no prior-knowledge query was supplied",
+        }
+    )
     rounds = []
     total_feedback = 0
 
@@ -274,6 +292,8 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         "search_complete": final.get("search_complete") is True,
         "round_count": len(rounds),
         "feedback_observation_count": total_feedback,
+        "prior_knowledge": prior_knowledge,
+        "prior_knowledge_used_for_candidate_generation": False,
         "holdout_ids_immutable": list(immutable_holdout),
         "holdout_integrity": "original holdout IDs were never changed or used for candidate generation or probe selection; holdout results are report-only, and all supplied feedback was added to training only",
         "rounds": rounds,
