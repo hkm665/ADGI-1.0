@@ -42,9 +42,16 @@ assert second["world_state_mutated"] is False
 The static capability registry exposes `nlp_system_process` with:
 
 - Required: `conversation_id`, `text`
-- Optional: `request_id`, `expected_version`
+- Optional: `request_id`, `expected_version`, `conversation_db_path`,
+  `cognitive_state_path`, `scope`
 
-It is invoked through the ADGI Runtime capability interface. The default runtime store is process-lifetime in-memory and is explicitly labelled in each result. It does not survive process restarts. A production service must inject a durable `ConversationStore` implementation with transactional compare-and-swap semantics.
+It is invoked through the ADGI Runtime capability interface. Without a database path,
+the default runtime store is process-lifetime in-memory and is explicitly labelled in
+each result. Set `ADGI_CONVERSATION_DB_PATH` or pass `conversation_db_path` to select
+the durable `SQLiteConversationStore` with transactional compare-and-swap and request
+idempotency. Supplying `cognitive_state_path` additionally records a successful
+semantic frame as a candidate in the existing `CognitiveStateStore`; it is never
+automatically validated.
 
 ## State and epistemic contract
 
