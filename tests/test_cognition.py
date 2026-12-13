@@ -123,6 +123,46 @@ class CognitiveStateTests(unittest.TestCase):
         self.assertEqual(result["returned_count"], 1)
         self.assertEqual(result["results"][0]["claim_id"], "claim-cn")
 
+    def test_scoped_retrieval_only_returns_matching_declared_scope(self):
+        self.store.add_evidence("ev-scope", "pressure drift under high load", "sensor-A", "group-A")
+        self.store.add_claim("claim-scoped", "pressure drift increases under high load",
+                             ["ev-scope"], scope={"machine": "M1", "environment": "hot"})
+        self.store.set_claim_status("claim-scoped", "conditional", "validated only in declared scope")
+        same = self.store.find_reusable_knowledge(
+            "pressure drift", target_scope={"machine": "M1", "environment": "hot"})
+        self.assertEqual(same["returned_count"], 1)
+        self.assertEqual(same["results"][0]["scope_assessment"], "matched_declared_dimensions_only")
+        mismatch = self.store.find_reusable_knowledge(
+            "pressure drift", target_scope={"machine": "M2", "environment": "hot"})
+        self.assertEqual(mismatch["returned_count"], 0)
+        self.assertEqual(mismatch["excluded_claim_counts"]["scope_mismatch"], 1)
+
+    def test_scoped_retrieval_excludes_legacy_or_incomplete_scope(self):
+        self.store.add_evidence("ev-legacy", "pressure drift under high load", "sensor-A", "group-A")
+        self.store.add_claim("claim-legacy", "pressure drift increases under high load", ["ev-legacy"])
+        self.store.set_claim_status("claim-legacy", "conditional", "scope not recorded")
+        result = self.store.find_reusable_knowledge(
+            "pressure drift", target_scope={"machine": "M1"})
+        self.assertEqual(result["returned_count"], 0)
+        self.assertEqual(result["excluded_claim_counts"]["scope_unverified"], 1)
+
+    def test_claim_status_history_records_counterevidence_invalidation(self):
+        self.store.add_evidence("ev-history", "initial pressure measurement", "sensor-A", "group-A")
+        self.store.add_claim("claim-history", "pressure remains stable", ["ev-history"])
+        self.store.set_claim_status("claim-history", "validated", "initial review")
+        self.store.set_claim_status("claim-history", "rejected", "counterevidence disproved it")
+        history = self.store.snapshot()["claims"]["claim-history"]["status_history"]
+        self.assertEqual([item["status"] for item in history],
+                         ["candidate", "validated", "rejected"])
+        self.assertIn("counterevidence", history[-1]["reason"])
+
+    def test_claim_scope_rejects_invalid_dimensions(self):
+        self.store.add_evidence("ev-invalid-scope", "evidence", "sensor-A", "group-A")
+        with self.assertRaises(CognitiveStateError):
+            self.store.add_claim("bad-scope", "claim", ["ev-invalid-scope"], scope={"": "M1"})
+        with self.assertRaises(CognitiveStateError):
+            self.store.add_claim("bad-scope-2", "claim", ["ev-invalid-scope"], scope={"machine": ""})
+
     def test_cross_task_retrieval_rejects_empty_or_invalid_queries(self):
         for query in ("", "   ", "!!!"):
             with self.subTest(query=query):
