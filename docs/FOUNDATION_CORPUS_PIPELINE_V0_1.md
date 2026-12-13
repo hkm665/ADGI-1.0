@@ -1,6 +1,6 @@
 # Foundation Corpus Pipeline v0.1
 
-## Implemented surface
+## Implemented surface\n\n- Editorial quality audit: `scripts/audit_foundation_curriculum_quality.py` (detects duplicated explanations, repeated pitfall templates, missing expected answers and narrow task/domain diversity).
 
 - Task candidate generator: `adgi.foundation_task_generation`\n- Module: `adgi.foundation_corpus`
 - Runtime capabilities: `foundation_tasks_generate`, `foundation_corpus_validate`, `foundation_corpus_manifest`
@@ -52,7 +52,7 @@ Every record must have:
 - `split=train|validation|sealed_test`;
 - `split_family` shared by all descendants of the same source/concept/template family.
 
-Unknown license status, `reuse_allowed` absent/false, missing license evidence, pending review, missing verification, incomplete provenance, invalid schema, duplicate IDs, exact/near duplicates and split-family leakage are quarantined. The tool does not grant rights or independently validate a reviewer claim; those remain upstream governance obligations.
+Unknown license status, `reuse_allowed` absent/false, missing license evidence, pending review, missing verification, incomplete provenance, invalid schema, duplicate IDs, exact/near duplicates and split-family leakage are quarantined. A report with zero eligible records is `no_eligible_records`, never `passed`; a manifest with no validation or sealed-test partition is not training-ready. The tool does not grant rights or independently validate a reviewer claim; those remain upstream governance obligations.
 
 ## Runtime
 
