@@ -25,7 +25,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-PEP",
@@ -48,7 +49,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-ECMA",
@@ -71,7 +73,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "link_and_create_independent_conformance_tests"
+      "default_action": "link_and_create_independent_conformance_tests",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-MDN",
@@ -94,7 +97,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-TS",
@@ -117,7 +121,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-NODE",
@@ -140,7 +145,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-C",
@@ -163,7 +169,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "link_and_create_independent_conformance_tests"
+      "default_action": "link_and_create_independent_conformance_tests",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-CPP",
@@ -186,7 +193,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-ISOCPP",
@@ -209,7 +217,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "link_and_create_independent_conformance_tests"
+      "default_action": "link_and_create_independent_conformance_tests",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-JAVA",
@@ -232,7 +241,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-OPENJDK",
@@ -255,7 +265,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-GO",
@@ -278,7 +289,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-RUST",
@@ -301,7 +313,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-POSTGRES",
@@ -324,7 +337,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-SQLITE",
@@ -347,7 +361,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-MYSQL",
@@ -370,7 +385,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-LINUX",
@@ -393,7 +409,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-MAN",
@@ -416,7 +433,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-POSIX",
@@ -439,7 +457,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "link_and_create_independent_conformance_tests"
+      "default_action": "link_and_create_independent_conformance_tests",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-RFC",
@@ -462,7 +481,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-IANA",
@@ -485,7 +505,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-W3C",
@@ -508,7 +529,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-WHATWG",
@@ -531,7 +553,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-OWASP-CS",
@@ -554,7 +577,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-OWASP-TOP10",
@@ -577,7 +601,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-NIST-CSF",
@@ -600,7 +625,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-NIST-AI",
@@ -623,7 +649,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-GIT",
@@ -646,7 +673,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-PROGIT",
@@ -669,7 +697,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-GHA",
@@ -692,7 +721,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-DOCKER",
@@ -715,7 +745,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-K8S",
@@ -738,7 +769,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-PYTEST",
@@ -761,7 +793,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-HYPOTHESIS",
@@ -784,7 +817,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-LLVM",
@@ -807,7 +841,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-GCC",
@@ -830,7 +865,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-OPENTELEMETRY",
@@ -853,7 +889,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-MLFLOW",
@@ -876,7 +913,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-HF-EVAL",
@@ -899,7 +937,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-STACK",
@@ -922,7 +961,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-THESTACK",
@@ -945,7 +985,8 @@
         "transformation",
         "derived_record_ids"
       ],
-      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material"
+      "default_action": "verify_exact_license_then_summarize_or_extract_only_permitted_material",
+      "reuse_allowed": false
     }
   ],
   "global_rules": [
@@ -958,7 +999,8 @@
     "Version-pin every source. Living standards and latest documentation URLs must be resolved to a date/release/commit snapshot.",
     "Quarantine unknown, conflicting, non-commercial, no-derivatives or incompatible rights until reviewed.",
     "Store source snapshots only when terms permit; otherwise store URL, metadata, citation anchors and original notes.",
-    "Do not use model-generated summaries as sole ground truth; validate normative claims against the source and executable behavior."
+    "Do not use model-generated summaries as sole ground truth; validate normative claims against the source and executable behavior.",
+    "Every source record carries an explicit reuse_allowed boolean. This registry currently sets all entries false pending exact document/file-level rights verification; link-only references may still support independent original exercises."
   ],
   "source_count": 41
 }
