@@ -68,3 +68,25 @@ python -m unittest tests.test_nlp_system tests.test_language_provider tests.test
 ```
 
 CI must also run the complete repository regression suite. Mock-provider tests validate contracts and orchestration only; a live-provider end-to-end test requires an explicitly configured model endpoint and must be reported separately.
+
+
+## Cognitive memory bridge
+
+The runtime capability `nlp_candidate_record` connects a completed NLP interpretation
+to the existing `CognitiveStateStore`; it does not create a parallel memory database.
+It requires an explicit `cognitive_state_path` and the provenance fields
+`conversation_id`, `turn_id`, `interpretation_id`, `raw_text`, `semantic_frame`,
+`provider`, `model`, and `prompt_version`. An optional `scope` object records
+the applicability boundary.
+
+The bridge writes one provenance-bearing evidence record and one claim with status
+`candidate`. Repeating the same interpretation ID with identical content is idempotent;
+reusing that identity with changed content is rejected. It never sets a claim to
+`validated`, never authorizes reuse, and never invokes a capability. Existing
+CognitiveStateStore review, counterevidence, dependency invalidation, and explicit
+validation remain authoritative.
+
+This is an explicit bridge, not yet automatic promotion or a complete retrieval-to-plan
+pipeline. The caller must pass the actual provider/model/prompt metadata from the NLP
+audit. Do not invent those fields or substitute placeholder metadata. Semantic retrieval
+and ExperienceMemory plan reconstruction remain separate, guarded stages.
