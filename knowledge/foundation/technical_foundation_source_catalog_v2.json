@@ -10,7 +10,8 @@
     "pin_release_or_commit": true,
     "hash_each_ingested_artifact": true,
     "exclude_unlicensed_or_unclear_material_from_bulk_training": true,
-    "sharealike_and_noncommercial_terms_require_compatibility_review": true
+    "sharealike_and_noncommercial_terms_require_compatibility_review": true,
+    "reuse_gate": "Every source record must carry reuse_allowed; only explicitly approved sources are eligible for text/code reuse. Public availability alone never grants rights. Verify exact file/version scope before ingestion."
   },
   "sources": [
     {
@@ -21,7 +22,8 @@
       "license": "PSF-2.0; documentation/examples have component-specific terms",
       "license_url": "https://docs.python.org/3/license.html",
       "status": "review_required",
-      "ingestion": "Official tutorial/reference/library documentation; pin Python minor version and page-level license."
+      "ingestion": "Official tutorial/reference/library documentation; pin Python minor version and page-level license.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-PEP",
@@ -31,7 +33,8 @@
       "license": "Per-document terms",
       "license_url": "https://peps.python.org/pep-0001/",
       "status": "link_only",
-      "ingestion": "Use as normative/decision history reference; do not bulk copy until page terms verified."
+      "ingestion": "Use as normative/decision history reference; do not bulk copy until page terms verified.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-ECMA262",
@@ -41,7 +44,8 @@
       "license": "Standards publication terms; reproduction requires review",
       "license_url": "https://ecma-international.org/publications-and-standards/standards/ecma-262/",
       "status": "link_only",
-      "ingestion": "Use exact edition and clause references; author independent explanations."
+      "ingestion": "Use exact edition and clause references; author independent explanations.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-MDN",
@@ -51,7 +55,8 @@
       "license": "CC-BY-SA-2.5-or-later for prose unless otherwise stated; code samples may differ",
       "license_url": "https://github.com/mdn/curriculum/blob/main/LICENSE.md",
       "status": "review_required",
-      "ingestion": "Attribute page and author; preserve ShareAlike obligations; check code snippets separately."
+      "ingestion": "Attribute page and author; preserve ShareAlike obligations; check code snippets separately.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-TYPESCRIPT",
@@ -61,7 +66,8 @@
       "license": "Documentation site/repository terms require file-level verification",
       "license_url": "https://github.com/microsoft/TypeScript",
       "status": "link_only",
-      "ingestion": "Use docs as reference; verify repository LICENSE and documentation asset terms before copying."
+      "ingestion": "Use docs as reference; verify repository LICENSE and documentation asset terms before copying.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-CPPREFERENCE",
@@ -71,7 +77,8 @@
       "license": "CC BY-SA 3.0 Unported (verify current page/version)",
       "license_url": "https://en.cppreference.com/w/Cppreference:Copyright",
       "status": "review_required",
-      "ingestion": "Attribution and ShareAlike; prefer original paraphrase and independent examples."
+      "ingestion": "Attribution and ShareAlike; prefer original paraphrase and independent examples.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-ISO-C",
@@ -81,7 +88,8 @@
       "license": "Commercial/copyrighted standard",
       "license_url": "https://www.iso.org/copyright.html",
       "status": "link_only",
-      "ingestion": "Reference only; do not copy normative standard text."
+      "ingestion": "Reference only; do not copy normative standard text.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-CPP-DRAFT",
@@ -91,7 +99,8 @@
       "license": "Draft publication terms; review before reuse",
       "license_url": "https://isocpp.org/std/the-standard",
       "status": "link_only",
-      "ingestion": "Use as technical reference with clause anchors; author original explanations."
+      "ingestion": "Use as technical reference with clause anchors; author original explanations.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-JAVA",
@@ -101,7 +110,8 @@
       "license": "Oracle documentation terms; product-specific",
       "license_url": "https://www.oracle.com/legal/terms.html",
       "status": "link_only",
-      "ingestion": "Use as reference; do not mirror without explicit rights."
+      "ingestion": "Use as reference; do not mirror without explicit rights.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-OPENJDK",
@@ -111,7 +121,8 @@
       "license": "GPL-2.0-only WITH Classpath-exception-2.0 for OpenJDK code; docs/assets vary",
       "license_url": "https://openjdk.org/legal/",
       "status": "review_required",
-      "ingestion": "Check file-level license and exception; distinguish code from docs."
+      "ingestion": "Check file-level license and exception; distinguish code from docs.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-GO",
@@ -121,7 +132,8 @@
       "license": "BSD-style for source files; documentation/assets may have separate terms",
       "license_url": "https://github.com/golang/go/blob/master/LICENSE",
       "status": "review_required",
-      "ingestion": "Check documentation repository and individual asset terms; retain BSD notices where applicable."
+      "ingestion": "Check documentation repository and individual asset terms; retain BSD notices where applicable.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-RUST",
@@ -131,7 +143,8 @@
       "license": "Generally dual MIT OR Apache-2.0 for official projects; verify repository",
       "license_url": "https://rust-lang.org/policies/licenses/",
       "status": "review_required",
-      "ingestion": "Pin book release/repository commit and preserve license notices."
+      "ingestion": "Pin book release/repository commit and preserve license notices.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-SQLITE",
@@ -141,7 +154,8 @@
       "license": "Public Domain for SQLite deliverable code and documentation; verify ancillary scripts/assets",
       "license_url": "https://www.sqlite.org/copyright.html",
       "status": "approved_reuse",
-      "ingestion": "Suitable for extensive source-derived exercises within stated public-domain scope; record page/version/hash."
+      "ingestion": "Suitable for extensive source-derived exercises within stated public-domain scope; record page/version/hash.",
+      "reuse_allowed": true
     },
     {
       "id": "SRC-POSTGRESQL",
@@ -151,7 +165,8 @@
       "license": "PostgreSQL License covers project software and documentation as stated by project",
       "license_url": "https://www.postgresql.org/about/licence/",
       "status": "approved_reuse",
-      "ingestion": "Retain required copyright/license notice; pin release-specific docs, not moving current."
+      "ingestion": "Retain required copyright/license notice; pin release-specific docs, not moving current.",
+      "reuse_allowed": true
     },
     {
       "id": "SRC-MYSQL",
@@ -161,7 +176,8 @@
       "license": "Oracle documentation terms; varies by product and page",
       "license_url": "https://www.oracle.com/legal/terms.html",
       "status": "link_only",
-      "ingestion": "Reference only unless explicit reuse terms confirmed."
+      "ingestion": "Reference only unless explicit reuse terms confirmed.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-JSON",
@@ -171,7 +187,8 @@
       "license": "Standard and website terms differ; RFC Trust Legal Provisions apply to RFC text",
       "license_url": "https://trustee.ietf.org/documents/trust-legal-provisions/",
       "status": "link_only",
-      "ingestion": "Use RFC section references and independently authored examples."
+      "ingestion": "Use RFC section references and independently authored examples.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-XML",
@@ -181,7 +198,8 @@
       "license": "W3C Document License",
       "license_url": "https://www.w3.org/copyright/document-license/",
       "status": "link_only",
-      "ingestion": "Reference normative specification; verify terms before reproducing text."
+      "ingestion": "Reference normative specification; verify terms before reproducing text.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-YAML",
@@ -191,7 +209,8 @@
       "license": "Specification-specific terms; verify current license",
       "license_url": "https://yaml.org/",
       "status": "link_only",
-      "ingestion": "Use specification as reference; author original examples."
+      "ingestion": "Use specification as reference; author original examples.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-HTTP",
@@ -201,7 +220,8 @@
       "license": "RFC Trust Legal Provisions",
       "license_url": "https://trustee.ietf.org/documents/trust-legal-provisions/",
       "status": "link_only",
-      "ingestion": "Store RFC number/version and section anchors; original paraphrase preferred."
+      "ingestion": "Store RFC number/version and section anchors; original paraphrase preferred.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-TCPIP",
@@ -211,7 +231,8 @@
       "license": "RFC Trust Legal Provisions",
       "license_url": "https://trustee.ietf.org/documents/trust-legal-provisions/",
       "status": "link_only",
-      "ingestion": "Reference specific RFCs; do not assume all RFC content is public domain."
+      "ingestion": "Reference specific RFCs; do not assume all RFC content is public domain.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-LINUX",
@@ -221,7 +242,8 @@
       "license": "Kernel documentation has per-file licensing declarations; many files GPL-2.0-only",
       "license_url": "https://www.kernel.org/doc/html/latest/process/license-rules.html",
       "status": "review_required",
-      "ingestion": "Inspect SPDX identifier in each file; do not treat entire docs tree as one license."
+      "ingestion": "Inspect SPDX identifier in each file; do not treat entire docs tree as one license.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-MANPAGES",
@@ -231,7 +253,8 @@
       "license": "Man-pages files have per-file license notices; varies",
       "license_url": "https://git.kernel.org/pub/scm/docs/man-pages/man-pages.git/",
       "status": "review_required",
-      "ingestion": "Preserve file-level copyright and license; cite version and page."
+      "ingestion": "Preserve file-level copyright and license; cite version and page.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-OWASP",
@@ -241,7 +264,8 @@
       "license": "CC BY-SA 4.0 for project content (verify individual assets)",
       "license_url": "https://github.com/OWASP/CheatSheetSeries",
       "status": "review_required",
-      "ingestion": "Attribution and ShareAlike; preserve source links and version."
+      "ingestion": "Attribution and ShareAlike; preserve source links and version.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-NIST",
@@ -251,7 +275,8 @@
       "license": "US government works often public domain, but third-party content/marks may be excluded",
       "license_url": "https://www.nist.gov/open/license",
       "status": "review_required",
-      "ingestion": "Verify each publication's notice and third-party material."
+      "ingestion": "Verify each publication's notice and third-party material.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-GIT",
@@ -261,7 +286,8 @@
       "license": "Documentation and source licensing must be verified by repository/file",
       "license_url": "https://github.com/git/git",
       "status": "review_required",
-      "ingestion": "Use command reference and book; pin version and verify each document's license."
+      "ingestion": "Use command reference and book; pin version and verify each document's license.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-GITBOOK",
@@ -271,7 +297,8 @@
       "license": "CC BY-NC-SA 3.0 for Pro Git book",
       "license_url": "https://github.com/progit/progit2/blob/main/LICENSE",
       "status": "link_only",
-      "ingestion": "NonCommercial restriction makes it unsuitable for unrestricted commercial model corpus redistribution; cite and independently explain."
+      "ingestion": "NonCommercial restriction makes it unsuitable for unrestricted commercial model corpus redistribution; cite and independently explain.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-STACK",
@@ -281,7 +308,8 @@
       "license": "Mixed original repository licenses; provenance and terms apply",
       "license_url": "https://www.bigcode-project.org/docs/about/the-stack/",
       "status": "review_required",
-      "ingestion": "Do not bulk ingest blindly; filter by SPDX license, retain repo/file provenance, comply with opt-out and current release terms."
+      "ingestion": "Do not bulk ingest blindly; filter by SPDX license, retain repo/file provenance, comply with opt-out and current release terms.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-STACKV2",
@@ -291,7 +319,8 @@
       "license": "Mixed per-file licenses plus gated access and additional terms",
       "license_url": "https://huggingface.co/datasets/bigcode/the-stack-v2",
       "status": "link_only",
-      "ingestion": "Bulk download requires agreement; training must follow Software Heritage principles and original file licenses."
+      "ingestion": "Bulk download requires agreement; training must follow Software Heritage principles and original file licenses.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-STACKEXCHANGE",
@@ -301,7 +330,8 @@
       "license": "CC BY-SA; version varies by contribution date (2.5/3.0/4.0)",
       "license_url": "https://opendata.stackexchange.com/help/licensing",
       "status": "review_required",
-      "ingestion": "Preserve author attribution, post URL, revision and applicable license; ShareAlike compatibility review required."
+      "ingestion": "Preserve author attribution, post URL, revision and applicable license; ShareAlike compatibility review required.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-SOFTWAREHERITAGE",
@@ -311,7 +341,8 @@
       "license": "Underlying code retains original licenses; public API terms prohibit massive extraction",
       "license_url": "https://www.softwareheritage.org/legal/api-terms-of-use/",
       "status": "link_only",
-      "ingestion": "Use API for individual research, not mass harvesting; large-scale access requires agreement."
+      "ingestion": "Use API for individual research, not mass harvesting; large-scale access requires agreement.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-PYTHON-DATA",
@@ -321,7 +352,8 @@
       "license": "CPython test files carry file-level license/provenance; inspect per file",
       "license_url": "https://github.com/python/cpython/blob/main/LICENSE",
       "status": "review_required",
-      "ingestion": "Potential high-value conformance cases; preserve test source and license notices."
+      "ingestion": "Potential high-value conformance cases; preserve test source and license notices.",
+      "reuse_allowed": false
     },
     {
       "id": "SRC-OPENSTAX",
@@ -331,7 +363,8 @@
       "license": "Book-specific open license, often CC BY; verify title-level license",
       "license_url": "https://openstax.org/",
       "status": "review_required",
-      "ingestion": "Check individual book license and edition before reuse."
+      "ingestion": "Check individual book license and edition before reuse.",
+      "reuse_allowed": false
     }
   ]
 }
