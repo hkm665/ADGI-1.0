@@ -49,6 +49,12 @@ class FoundationCorpusTests(unittest.TestCase):
         self.assertEqual(report["training_eligible_count"], 0)
         self.assertIn("license_not_approved", report["quarantined"][0]["quarantine_reasons"])
 
+    def test_approved_license_status_without_explicit_reuse_permission_is_quarantined(self):
+        row = sample()
+        row["license"]["reuse_allowed"] = False
+        reasons = validate_records([row])["quarantined"][0]["quarantine_reasons"]
+        self.assertIn("reuse_not_explicitly_allowed", reasons)
+
     def test_unreviewed_or_unverified_record_is_quarantined(self):
         row = sample()
         row["review"] = {"status": "pending"}
