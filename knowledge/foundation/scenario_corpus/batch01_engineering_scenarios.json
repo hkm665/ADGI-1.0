@@ -1,7 +1,7 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "dataset": "adgi_technical_scenario_cases_batch01",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "status": "authored_scenarios_pending_review_and_execution",
   "license": "CC0-1.0",
   "record_count": 74,
@@ -74,9 +74,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "全局布尔读写之间存在竞态，两个线程可能同时观察到 False。"
+      ]
     },
     {
       "id": "PY-002",
@@ -102,9 +106,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "依赖函数正常返回才 close，会在异常路径泄漏。"
+      ]
     },
     {
       "id": "PY-003",
@@ -130,9 +138,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "直接 repr(dict) 可能受嵌套结构、类型差异或自定义对象表示影响。"
+      ]
     },
     {
       "id": "PY-004",
@@ -158,9 +170,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "默认值在函数定义时求值，不会每次调用重建。"
+      ]
     },
     {
       "id": "PY-005",
@@ -186,9 +202,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "对无限/超大生成器无条件 list 会导致内存耗尽。"
+      ]
     },
     {
       "id": "PY-006",
@@ -214,9 +234,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "把同步调用简单包在 async 函数中不会自动异步化。"
+      ]
     },
     {
       "id": "PY-007",
@@ -242,9 +266,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "Decimal(float_value) 会把二进制浮点近似值带入 Decimal。"
+      ]
     },
     {
       "id": "PY-008",
@@ -270,9 +298,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "只在 UI 隐藏令牌不能阻止日志、追踪和错误平台泄露。"
+      ]
     },
     {
       "id": "PY-009",
@@ -298,9 +330,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "依赖 import 顺序隐式启动服务，降低可测试性和可控性。"
+      ]
     },
     {
       "id": "PY-010",
@@ -326,9 +362,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "直接 truncate 后写入无法保证旧文件保留。"
+      ]
     },
     {
       "id": "JS-001",
@@ -354,9 +394,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "前端防抖不能防网络重试、多个标签页或恶意客户端。"
+      ]
     },
     {
       "id": "JS-002",
@@ -382,9 +426,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "async map 返回 Promise 数组，不会自动等待完成。"
+      ]
     },
     {
       "id": "JS-003",
@@ -410,9 +458,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "只把 var 改成 let 仍需考虑循环体内异步闭包的预期语义。"
+      ]
     },
     {
       "id": "JS-004",
@@ -438,9 +490,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "对字符串做简单 replace 不能可靠防御上下文相关 XSS。"
+      ]
     },
     {
       "id": "JS-005",
@@ -466,9 +522,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "无时区日期时间被不同运行时解释方式可能不同。"
+      ]
     },
     {
       "id": "JS-006",
@@ -494,9 +554,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "sort 默认按字符串顺序比较，数字数组可能得到错误顺序。"
+      ]
     },
     {
       "id": "JS-007",
@@ -522,9 +586,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "fetch 通常只在网络级失败时 reject，不因 4xx/5xx 自动 reject。"
+      ]
     },
     {
       "id": "JS-008",
@@ -550,9 +618,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "盲目 memo 每个组件可能增加内存和复杂度。"
+      ]
     },
     {
       "id": "TS-001",
@@ -578,9 +650,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "as 只改变编译器看法，不会验证数据。"
+      ]
     },
     {
       "id": "TS-002",
@@ -606,9 +682,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "default: return null 会掩盖新增状态未处理。"
+      ]
     },
     {
       "id": "C-001",
@@ -634,9 +714,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "只检查 malloc 返回非空无法防止超大分配和长度绕过。"
+      ]
     },
     {
       "id": "C-002",
@@ -662,9 +746,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "仅把计数声明为 volatile 不提供原子性或同步。"
+      ]
     },
     {
       "id": "C-003",
@@ -690,9 +778,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "strncpy 在源字符串长度达到 n 时不保证追加终止符。"
+      ]
     },
     {
       "id": "CPP-001",
@@ -718,9 +810,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "依赖每个 return 手动释放无法覆盖异常路径。"
+      ]
     },
     {
       "id": "CPP-002",
@@ -746,9 +842,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "reserve 不能保证超过预留容量后引用仍有效。"
+      ]
     },
     {
       "id": "JAVA-001",
@@ -774,9 +874,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "单纯增加线程数可能放大下游压力和上下文切换。"
+      ]
     },
     {
       "id": "JAVA-002",
@@ -802,9 +906,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "hashCode 相同不要求 equals 相同。"
+      ]
     },
     {
       "id": "GO-001",
@@ -830,9 +938,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "只在 handler 入口检查一次无法取消已运行的下游操作。"
+      ]
     },
     {
       "id": "GO-002",
@@ -858,9 +970,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "sync.Map 不是所有场景下普通 map 的更快替代。"
+      ]
     },
     {
       "id": "RUST-001",
@@ -886,9 +1002,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "把 Rc 替换成 Arc 不会自动解决内部可变性和数据竞争设计。"
+      ]
     },
     {
       "id": "SQL-001",
@@ -914,9 +1034,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "盲目 COALESCE 为哨兵值可能与真实键冲突。"
+      ]
     },
     {
       "id": "SQL-002",
@@ -942,9 +1066,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "加 DISTINCT SUM 不能修复错误的聚合粒度。"
+      ]
     },
     {
       "id": "SQL-003",
@@ -970,9 +1098,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "只按非唯一时间列排序无法保证稳定顺序。"
+      ]
     },
     {
       "id": "SQL-004",
@@ -998,9 +1130,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "先 SELECT 再 UPDATE 在并发下可能超卖。"
+      ]
     },
     {
       "id": "SQL-005",
@@ -1026,9 +1162,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "把结束时间写成 23:59:59 会遗漏更高精度时间。"
+      ]
     },
     {
       "id": "SQL-006",
@@ -1054,9 +1194,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "只依赖人工肉眼检查 SQL 风险过高。"
+      ]
     },
     {
       "id": "DB-001",
@@ -1082,9 +1226,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "应用层查询无法替代数据库并发约束。"
+      ]
     },
     {
       "id": "DB-002",
@@ -1110,9 +1258,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "IF NOT EXISTS 不能解决所有数据回填和语义冲突。"
+      ]
     },
     {
       "id": "ALGO-001",
@@ -1138,9 +1290,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "任意匹配元素不等于第一个匹配元素。"
+      ]
     },
     {
       "id": "ALGO-002",
@@ -1166,9 +1322,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "只检查最终距离非负不能证明算法适用。"
+      ]
     },
     {
       "id": "ALGO-003",
@@ -1194,9 +1354,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "重新计算 hash 不能修复已经放入哈希桶后的键位置。"
+      ]
     },
     {
       "id": "OS-001",
@@ -1222,9 +1386,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "僵尸进程通常已退出，不是仍占用全部运行内存的活进程。"
+      ]
     },
     {
       "id": "OS-002",
@@ -1250,9 +1418,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "write 返回成功不等于数据已落到稳定存储。"
+      ]
     },
     {
       "id": "OS-003",
@@ -1278,9 +1450,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "只给其中一把锁加超时可能掩盖而非解决资源顺序问题。"
+      ]
     },
     {
       "id": "NET-001",
@@ -1306,9 +1482,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "TCP 不保留 send 调用的消息边界。"
+      ]
     },
     {
       "id": "NET-002",
@@ -1334,9 +1514,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "客户端超时无法证明服务端未处理请求。"
+      ]
     },
     {
       "id": "NET-003",
@@ -1362,9 +1546,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "只修改权威 DNS 不会立即清除所有缓存或已有 TCP 连接。"
+      ]
     },
     {
       "id": "SEC-001",
@@ -1390,9 +1578,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "前端隐藏 tenant_id 或只做 UI 过滤无效。"
+      ]
     },
     {
       "id": "SEC-002",
@@ -1418,9 +1610,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "MIME header 和扩展名都由客户端控制，不能单独信任。"
+      ]
     },
     {
       "id": "SEC-003",
@@ -1446,9 +1642,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "日志系统通常比业务数据库有更广的访问范围。"
+      ]
     },
     {
       "id": "GIT-001",
@@ -1474,9 +1674,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "--force-with-lease 也需要理解预期远程 SHA，不能盲目使用。"
+      ]
     },
     {
       "id": "GIT-002",
@@ -1502,9 +1706,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "删除当前文件不会使历史对象中的密钥消失。"
+      ]
     },
     {
       "id": "SHELL-001",
@@ -1530,9 +1738,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "把 ls 输出放进命令替换再分词是不安全的。"
+      ]
     },
     {
       "id": "SHELL-002",
@@ -1558,9 +1770,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "set -e 对条件语句、管道和子 shell 有复杂例外，不能代替显式检查。"
+      ]
     },
     {
       "id": "JSON-001",
@@ -1586,9 +1802,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "JSON number 语法没有十进制精确金额语义保证。"
+      ]
     },
     {
       "id": "XML-001",
@@ -1614,9 +1834,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "仅过滤字符串中的 SYSTEM 关键字不能可靠防御。"
+      ]
     },
     {
       "id": "YAML-001",
@@ -1642,9 +1866,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "safe load 后仍要验证业务字段和资源限制。"
+      ]
     },
     {
       "id": "CSV-001",
@@ -1670,9 +1898,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "CSV 引号只解决语法，不一定阻止公式解释。"
+      ]
     },
     {
       "id": "OFFICE-001",
@@ -1698,9 +1930,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "只复制 XML 文本不能保证资源引用完整。"
+      ]
     },
     {
       "id": "OFFICE-002",
@@ -1726,9 +1962,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "openpyxl 等库通常不负责完整公式求值。"
+      ]
     },
     {
       "id": "COMP-001",
@@ -1754,9 +1994,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "括号嵌套属于递归结构，简单正则难以可靠处理。"
+      ]
     },
     {
       "id": "DIST-001",
@@ -1782,9 +2026,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "先 ack 再更新可能丢消息；只在内存去重不能跨重启。"
+      ]
     },
     {
       "id": "DIST-002",
@@ -1810,9 +2058,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "简单地说“先删缓存再写库”不能消除并发窗口。"
+      ]
     },
     {
       "id": "ML-001",
@@ -1838,9 +2090,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "随机切分不总是错误，但不适合有用户/时间依赖的评估目标。"
+      ]
     },
     {
       "id": "ML-002",
@@ -1866,9 +2122,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "单一 accuracy 不能反映少数类识别能力。"
+      ]
     },
     {
       "id": "AI-001",
@@ -1894,9 +2154,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "只按向量相似度排序不能决定制度有效性。"
+      ]
     },
     {
       "id": "AI-002",
@@ -1922,9 +2186,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "仅在 prompt 中提醒模型忽略恶意内容不足以形成安全边界。"
+      ]
     },
     {
       "id": "API-001",
@@ -1950,9 +2218,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "普通可空类型无法单独表达字段未出现与显式 null。"
+      ]
     },
     {
       "id": "TEST-001",
@@ -1978,9 +2250,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "mock 过度会让测试与实现细节绑定，无法证明业务结果正确。"
+      ]
     },
     {
       "id": "OBS-001",
@@ -2006,9 +2282,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "平均数会掩盖长尾和少数用户严重体验。"
+      ]
     },
     {
       "id": "ARCH-001",
@@ -2034,9 +2314,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "把本地数据库事务误认为可跨服务原子提交。"
+      ]
     },
     {
       "id": "PERF-001",
@@ -2062,9 +2346,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "盲目扩大连接池可能压垮数据库。"
+      ]
     },
     {
       "id": "COMPAT-001",
@@ -2090,9 +2378,13 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "只在新版本写入成功不能证明旧数据可读取。"
+      ]
     },
     {
       "id": "PRIV-001",
@@ -2118,9 +2410,16 @@
         "license": "CC0-1.0",
         "third_party_text": false,
         "source_refs": [],
-        "review_status": "needs_domain_expert_review"
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
       },
-      "split": "train_candidate"
+      "split": "train_candidate",
+      "pitfalls": [
+        "只删除主表不能声称全系统已删除。"
+      ]
     }
+  ],
+  "changelog": [
+    "Per-record CC0 reuse permission is explicit in provenance; pitfalls normalized from authored failure_modes for audit compatibility."
   ]
 }
