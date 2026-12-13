@@ -94,7 +94,7 @@ class CognitiveStateStore:
         self._event("evidence_added", {"evidence_id": evidence_id})
 
     def add_claim(self, claim_id: str, content: str, evidence_ids: list[str] | None = None,
-                  depends_on: list[str] | None = None) -> None:
+                  depends_on: list[str] | None = None, scope: dict[str, str] | None = None) -> None:
         if not isinstance(claim_id, str) or not claim_id.strip() or not isinstance(content, str) or not content.strip():
             raise CognitiveStateError("claim id and content must be non-empty strings")
         if claim_id in self.data["claims"]:
@@ -105,10 +105,26 @@ class CognitiveStateStore:
             raise CognitiveStateError("claim references missing or duplicate evidence")
         if len(set(depends_on)) != len(depends_on) or claim_id in depends_on or any(item not in self.data["claims"] for item in depends_on):
             raise CognitiveStateError("claim dependencies must be unique references to existing claims")
-        self.data["claims"][claim_id] = {"id": claim_id, "content": content, "status": "candidate",
-                                         "evidence_ids": evidence_ids, "depends_on": depends_on,
-                                         "reason": "awaiting assessment", "revision": 1,
-                                         "created_at": _now(), "updated_at": _now()}
+        if scope is not None and (
+            not isinstance(scope, dict)
+            or not scope
+            or any(not isinstance(key, str) or not key.strip()
+                   or not isinstance(value, str) or not value.strip()
+                   for key, value in scope.items())
+        ):
+            raise CognitiveStateError("claim scope must be a non-empty mapping of non-empty string dimensions and values")
+        created_at = _now()
+        self.data["claims"][claim_id] = {
+            "id": claim_id, "content": content, "status": "candidate",
+            "evidence_ids": evidence_ids, "depends_on": depends_on,
+            "scope": dict(scope or {}),
+            "reason": "awaiting assessment", "revision": 1,
+            "created_at": created_at, "updated_at": created_at,
+            "status_history": [{
+                "revision": 1, "status": "candidate", "reason": "awaiting assessment",
+                "recorded_at": created_at,
+            }],
+        }
         self._event("claim_added", {"claim_id": claim_id, "evidence_ids": evidence_ids, "depends_on": depends_on})
 
     def set_claim_status(self, claim_id: str, status: str, reason: str) -> None:
@@ -126,10 +142,21 @@ class CognitiveStateStore:
             if blocked:
                 raise CognitiveStateError("cannot validate while dependencies are not validated: " + ", ".join(blocked))
         previous_status = claim["status"]
+        recorded_at = _now()
+        claim.setdefault("status_history", [{
+            "revision": max(1, claim.get("revision", 1)),
+            "status": previous_status,
+            "reason": claim.get("reason", "legacy record"),
+            "recorded_at": claim.get("updated_at", claim.get("created_at", recorded_at)),
+        }])
         claim["status"] = status
         claim["reason"] = reason
         claim["revision"] += 1
-        claim["updated_at"] = _now()
+        claim["updated_at"] = recorded_at
+        claim["status_history"].append({
+            "revision": claim["revision"], "status": status,
+            "reason": reason, "recorded_at": recorded_at,
+        })
         invalidated: set[str] = set()
         if previous_status == "validated" and status != "validated":
             invalidated = {other_id for other_id, other in self.data["claims"].items()
@@ -143,10 +170,22 @@ class CognitiveStateStore:
                         changed = True
             for other_id in invalidated:
                 other = self.data["claims"][other_id]
+                invalidation_reason = f"dependency {claim_id} changed from validated to {status}; reassessment required"
+                invalidated_at = _now()
+                other.setdefault("status_history", [{
+                    "revision": max(1, other.get("revision", 1)),
+                    "status": other.get("status", "unknown"),
+                    "reason": other.get("reason", "legacy record"),
+                    "recorded_at": other.get("updated_at", other.get("created_at", invalidated_at)),
+                }])
                 other["status"] = "unknown"
-                other["reason"] = f"dependency {claim_id} changed from validated to {status}; reassessment required"
+                other["reason"] = invalidation_reason
                 other["revision"] += 1
-                other["updated_at"] = _now()
+                other["updated_at"] = invalidated_at
+                other["status_history"].append({
+                    "revision": other["revision"], "status": "unknown",
+                    "reason": invalidation_reason, "recorded_at": invalidated_at,
+                })
         self._event("claim_status_changed", {"claim_id": claim_id, "status": status, "reason": reason,
                                               "invalidated_dependents": sorted(invalidated)})
 
@@ -218,7 +257,8 @@ class CognitiveStateStore:
                 "independence_groups": groups, "independent_group_count": len(groups),
                 "assessment": "multiple_groups" if len(groups) > 1 else "single_or_no_group"}
 
-    def find_reusable_knowledge(self, query: str, limit: int = 10) -> dict[str, Any]:
+    def find_reusable_knowledge(self, query: str, limit: int = 10,
+                                target_scope: dict[str, str] | None = None) -> dict[str, Any]:
         """Retrieve prior evidence-backed claims without promoting them to facts.
 
         Matching is deterministic lexical overlap, not semantic inference. Only
@@ -242,11 +282,20 @@ class CognitiveStateStore:
                     result.add(chunk)
             return result
 
+        if target_scope is not None and (
+            not isinstance(target_scope, dict)
+            or not target_scope
+            or any(not isinstance(key, str) or not key.strip()
+                   or not isinstance(value, str) or not value.strip()
+                   for key, value in target_scope.items())
+        ):
+            raise CognitiveStateError("target_scope must be a non-empty mapping of non-empty string dimensions and values")
         query_tokens = tokens(query)
         if not query_tokens:
             raise CognitiveStateError("knowledge query must contain at least one searchable token")
         matches = []
-        excluded = {"candidate": 0, "unknown": 0, "rejected": 0, "invalid_provenance": 0}
+        excluded = {"candidate": 0, "unknown": 0, "rejected": 0, "invalid_provenance": 0,
+                    "scope_mismatch": 0, "scope_unverified": 0}
         for claim_id, claim in self.data["claims"].items():
             if claim.get("status") not in {"conditional", "validated"}:
                 excluded[claim.get("status", "unknown")] = excluded.get(claim.get("status", "unknown"), 0) + 1
@@ -264,6 +313,17 @@ class CognitiveStateStore:
             if any(not isinstance(dep, dict) or dep.get("status") != "validated" for dep in dependencies):
                 excluded["invalid_provenance"] += 1
                 continue
+            claim_scope = claim.get("scope") or {}
+            scope_assessment = "not_requested"
+            if target_scope is not None:
+                if not claim_scope or any(key not in claim_scope for key in target_scope):
+                    excluded["scope_unverified"] += 1
+                    continue
+                mismatches = [key for key, value in target_scope.items() if claim_scope.get(key) != value]
+                if mismatches:
+                    excluded["scope_mismatch"] += 1
+                    continue
+                scope_assessment = "matched_declared_dimensions_only"
             searchable = " ".join(
                 [claim.get("content", ""), claim.get("reason", "")]
                 + [item["content"] for item in evidence_items]
@@ -276,6 +336,9 @@ class CognitiveStateStore:
                 "content": claim["content"],
                 "status": claim["status"],
                 "reason": claim.get("reason", ""),
+                "scope": dict(claim_scope),
+                "scope_assessment": scope_assessment,
+                "status_history": list(claim.get("status_history", [])),
                 "matched_terms": sorted(matched),
                 "match_ratio": round(len(matched) / len(query_tokens), 6),
                 "evidence": [{
@@ -299,7 +362,8 @@ class CognitiveStateStore:
             "total_matching_count": len(matches),
             "excluded_claim_counts": excluded,
             "results": matches[:limit],
-            "transfer_boundary": "retrieval is advisory; it does not alter candidate generation, validate claims in a new task, or establish cross-domain applicability",
+            "target_scope": dict(target_scope) if target_scope is not None else None,
+            "transfer_boundary": "retrieval is advisory; scope matching checks only declared dimensions, missing dimensions are excluded as unverified, and it does not validate claims in a new task or establish cross-domain applicability",
         }
 
     def snapshot(self) -> dict[str, Any]:
