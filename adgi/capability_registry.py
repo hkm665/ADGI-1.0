@@ -33,6 +33,7 @@ from .language_understanding import understand_text
 from .nlp_system import NLPSystem, InMemoryConversationStore, SQLiteConversationStore
 from .nlp_memory_bridge import (record_nlp_candidate_from_path,
                                retrieve_nlp_memory_candidates_from_path)
+from .nlp_task_pipeline import run_nlp_task_pipeline
 
 _NLP_RUNTIME_STORE = InMemoryConversationStore()
 from .induction import induce_constant_delta_operator
@@ -389,6 +390,11 @@ def _nlp_memory_retrieve(p: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _nlp_task_pipeline(p: dict[str, Any]) -> dict[str, Any]:
+    """Run bounded retrieval-to-verified-plan pipeline; never dispatch external tools."""
+    return run_nlp_task_pipeline(p)
+
+
 def _foundation_skill_synthesize(p: dict[str, Any]) -> dict[str, Any]:
     ledger_path = _required(p, "ledger_path")
     if not isinstance(ledger_path, str) or not ledger_path.strip():
@@ -599,6 +605,8 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         "cognitive_state_path,conversation_id,turn_id,interpretation_id,raw_text,semantic_frame,provider,model,prompt_version[,scope]", "memory"),
     "nlp_memory_retrieve": (_nlp_memory_retrieve, "nlp_memory_bridge",
         "cognitive_state_path,query[,target_scope,limit]", "memory"),
+    "nlp_task_pipeline": (_nlp_task_pipeline, "nlp_task_pipeline",
+        "conversation_id,task_id,run_id,user_text,problem,run_history_path[,semantic_candidate,cognitive_state_path,scope,candidate_limit,experience_limit]", "planning"),
     "foundation_skill_synthesize_candidate": (_foundation_skill_synthesize, "foundation_skill_synthesizer",
         "ledger_path,source_examples,skill_id,task_family,description,dataset_id,dataset_version,code_version,dependency_version,validator_version,generator_id", "foundation_learning"),
     "foundation_skill_screen_validation": (_foundation_skill_screen_validation, "foundation_skill_synthesizer",
