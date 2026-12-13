@@ -26,14 +26,18 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
       - name: Syntax and import compilation
         run: python -m compileall -q adgi tests scripts
-      - name: Focused regression tests
-        run: |
-          python -m unittest discover -s tests -p 'test_synthesis_reporting.py' -v
-          python -m unittest discover -s tests -p 'test_cost_optimization.py' -v
-          python -m unittest discover -s tests -p 'test_runtime.py' -v
-          python -m unittest discover -s tests -p 'test_structure_competition.py' -v
-          python -m unittest discover -s tests -p 'test_model_misspecification.py' -v
-          python -m unittest discover -s tests -p 'test_experiment_protocol.py' -v
+      - name: Search reporting regression
+        run: python -m unittest discover -s tests -p 'test_synthesis_reporting.py' -v
+      - name: Cost optimization regression
+        run: python -m unittest discover -s tests -p 'test_cost_optimization.py' -v
+      - name: Runtime integration regression
+        run: python -m unittest discover -s tests -p 'test_runtime.py' -v
+      - name: Structure competition regression
+        run: python -m unittest discover -s tests -p 'test_structure_competition.py' -v
+      - name: Model misspecification regression
+        run: python -m unittest discover -s tests -p 'test_model_misspecification.py' -v
+      - name: Experiment protocol regression
+        run: python -m unittest discover -s tests -p 'test_experiment_protocol.py' -v
 
   full-suite:
     runs-on: ubuntu-latest
