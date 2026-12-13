@@ -31,7 +31,8 @@ from .language_provider import (LanguageRequest, OpenAICompatibleLanguageProvide
                                 get_configured_language_provider, invoke_language_provider)
 from .language_understanding import understand_text
 from .nlp_system import NLPSystem, InMemoryConversationStore
-from .nlp_memory_bridge import record_nlp_candidate_from_path
+from .nlp_memory_bridge import (record_nlp_candidate_from_path,
+                               retrieve_nlp_memory_candidates_from_path)
 
 _NLP_RUNTIME_STORE = InMemoryConversationStore()
 from .induction import induce_constant_delta_operator
@@ -333,6 +334,22 @@ def _nlp_candidate_record(p: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _nlp_memory_retrieve(p: dict[str, Any]) -> dict[str, Any]:
+    """Retrieve evidence-backed reusable knowledge; lexical matching is not semantic search."""
+    scope = p.get("target_scope")
+    if scope is not None and not isinstance(scope, dict):
+        raise ValueError("target_scope must be an object")
+    result = retrieve_nlp_memory_candidates_from_path(
+        _required(p, "cognitive_state_path"),
+        query=_required(p, "query"),
+        target_scope=scope,
+        limit=p.get("limit", 10),
+    )
+    result["memory_store"] = "existing_cognitive_state_store"
+    result["dispatch_authority"] = "none"
+    return result
+
+
 def _foundation_skill_synthesize(p: dict[str, Any]) -> dict[str, Any]:
     ledger_path = _required(p, "ledger_path")
     if not isinstance(ledger_path, str) or not ledger_path.strip():
@@ -541,6 +558,8 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         "conversation_id,text[,request_id,expected_version]", "language"),
     "nlp_candidate_record": (_nlp_candidate_record, "nlp_memory_bridge",
         "cognitive_state_path,conversation_id,turn_id,interpretation_id,raw_text,semantic_frame,provider,model,prompt_version[,scope]", "memory"),
+    "nlp_memory_retrieve": (_nlp_memory_retrieve, "nlp_memory_bridge",
+        "cognitive_state_path,query[,target_scope,limit]", "memory"),
     "foundation_skill_synthesize_candidate": (_foundation_skill_synthesize, "foundation_skill_synthesizer",
         "ledger_path,source_examples,skill_id,task_family,description,dataset_id,dataset_version,code_version,dependency_version,validator_version,generator_id", "foundation_learning"),
     "foundation_skill_screen_validation": (_foundation_skill_screen_validation, "foundation_skill_synthesizer",
