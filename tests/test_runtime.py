@@ -18,11 +18,17 @@ class UnifiedRuntimeTests(unittest.TestCase):
             return run_workflow(load_workflow(), state_path=Path(temp) / 'state.json', run_id='test-run')
 
     def test_integrated_workflow_task_one_status(self):
-        self.assertEqual(self._integrated_workflow_report()['tasks'][0]['status'], 'completed_with_negative_result')
+        self.assertEqual(self._integrated_workflow_report()['tasks'][0]['status'], 'succeeded')
 
-    def test_integrated_workflow_task_two_records_partial_dependency_opt_in(self):
+    def test_integrated_workflow_task_one_explicitly_accepts_verified_partial_search(self):
+        record = self._integrated_workflow_report()['tasks'][0]
+        self.assertTrue(record['accepted_incomplete_search'])
+        self.assertFalse(record['output']['search_complete'])
+        self.assertEqual(record['output']['verified_count'], 1)
+
+    def test_integrated_workflow_task_two_does_not_need_partial_dependency_override(self):
         record = self._integrated_workflow_report()['tasks'][1]
-        self.assertEqual(record['accepted_partial_dependencies'], ['plan_water_jugs'])
+        self.assertEqual(record['accepted_partial_dependencies'], [])
 
     def test_integrated_workflow_task_two_status(self):
         self.assertEqual(self._integrated_workflow_report()['tasks'][1]['status'], 'succeeded')
@@ -35,7 +41,7 @@ class UnifiedRuntimeTests(unittest.TestCase):
 
     def test_integrated_workflow_task_summary(self):
         self.assertEqual(self._integrated_workflow_report()['summary'], {
-            'task_count': 4, 'succeeded': 3, 'completed_with_negative_result': 1,
+            'task_count': 4, 'succeeded': 4, 'completed_with_negative_result': 0,
             'failed': 0, 'skipped': 0})
 
     def test_integrated_workflow_task_order(self):
@@ -44,8 +50,8 @@ class UnifiedRuntimeTests(unittest.TestCase):
                          ['plan_water_jugs', 'discover_representation', 'compare_models', 'assess_transfer'])
 
     def test_integrated_workflow_cognitive_counts(self):
-        self.assertEqual(self._integrated_workflow_report()['cognitive_state']['claim_status_counts']['conditional'], 3)
-        self.assertEqual(self._integrated_workflow_report()['cognitive_state']['claim_status_counts']['unknown'], 1)
+        self.assertEqual(self._integrated_workflow_report()['cognitive_state']['claim_status_counts']['conditional'], 4)
+        self.assertEqual(self._integrated_workflow_report()['cognitive_state']['claim_status_counts']['unknown'], 0)
 
     def test_integrated_planner_returns_candidates(self):
         output = self._integrated_workflow_report()['tasks'][0]['output']
@@ -78,6 +84,39 @@ class UnifiedRuntimeTests(unittest.TestCase):
             report = run_workflow(workflow, state_path=Path(temp) / 'state.json', run_id='failure-test')
         self.assertEqual(report['status'], 'partial')
         self.assertEqual([x['status'] for x in report['tasks']], ['failed', 'skipped', 'succeeded'])
+
+    def test_incomplete_search_is_negative_without_explicit_acceptance(self):
+        workflow = load_workflow()
+        workflow['tasks'][0].pop('accept_incomplete_search', None)
+        workflow['tasks'][1].pop('accept_partial_dependencies', None)
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_workflow(workflow, state_path=Path(temp) / 'state.json', run_id='no-incomplete-opt-in')
+        self.assertEqual(report['tasks'][0]['status'], 'completed_with_negative_result')
+        self.assertFalse(report['tasks'][0]['accepted_incomplete_search'])
+        self.assertEqual(report['tasks'][1]['status'], 'skipped')
+
+    def test_partial_dependency_opt_in_remains_explicit_and_audited(self):
+        workflow = load_workflow()
+        workflow['tasks'][0].pop('accept_incomplete_search', None)
+        workflow['tasks'][1]['accept_partial_dependencies'] = True
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_workflow(workflow, state_path=Path(temp) / 'state.json', run_id='partial-dependency-opt-in')
+        self.assertEqual(report['tasks'][0]['status'], 'completed_with_negative_result')
+        self.assertEqual(report['tasks'][1]['status'], 'succeeded')
+        self.assertEqual(report['tasks'][1]['accepted_partial_dependencies'], ['plan_water_jugs'])
+
+    def test_accept_incomplete_search_requires_boolean_and_planning_task(self):
+        bad_type = {'schema_version': 1, 'tasks': [
+            {'id': 'plan', 'type': 'finite_state_planning', 'accept_incomplete_search': 'yes', 'input': {}}
+        ]}
+        wrong_task = {'schema_version': 1, 'tasks': [
+            {'id': 'other', 'type': 'model_competition', 'accept_incomplete_search': True, 'input': {}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(RuntimeErrorADGI):
+                run_workflow(bad_type, state_path=Path(temp) / 'bad-type.json')
+            with self.assertRaises(RuntimeErrorADGI):
+                run_workflow(wrong_task, state_path=Path(temp) / 'wrong-task.json')
 
     def test_accept_partial_dependencies_requires_boolean(self):
         workflow = {'schema_version': 1, 'tasks': [

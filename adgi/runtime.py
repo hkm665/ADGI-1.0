@@ -228,6 +228,10 @@ def _validate_workflow(workflow: dict[str, Any]) -> list[dict[str, Any]]:
             )
         if type(task.get("accept_partial_dependencies", False)) is not bool:
             raise RuntimeErrorADGI(f"tasks[{index}].accept_partial_dependencies must be boolean")
+        if type(task.get("accept_incomplete_search", False)) is not bool:
+            raise RuntimeErrorADGI(f"tasks[{index}].accept_incomplete_search must be boolean")
+        if task.get("accept_incomplete_search", False) and task_type != "finite_state_planning":
+            raise RuntimeErrorADGI("accept_incomplete_search is only valid for finite_state_planning tasks")
         seen.add(task_id)
     return tasks
 
@@ -304,6 +308,17 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
                 "sealed_test_passed_incomplete_candidate_manifest",
                 "no_consistent_candidate", "only_degenerate_or_underdetermined_fits", "no_surviving_hypothesis"
             }
+            # Candidate enumeration can be incomplete while an existential
+            # claim ("at least one verified plan exists") is already established.
+            # This opt-in never certifies enumeration completeness or optimality.
+            accepted_incomplete_search = (
+                task["type"] == "finite_state_planning"
+                and task.get("accept_incomplete_search", False) is True
+                and output.get("status") == "verified_candidates_found_incomplete_search"
+                and output.get("verified_count", 0) > 0
+            )
+            if accepted_incomplete_search:
+                task_success = True
             status = "succeeded" if task_success else "completed_with_negative_result"
             evidence_id = f"{run_id}:{task_id}:output"
             claim_id = f"{run_id}:{task_id}:claim"
@@ -317,6 +332,7 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
             record = {"task_id": task_id, "type": task["type"], "status": status,
                       "started_at": started, "finished_at": _now(), "output": output,
                       "accepted_partial_dependencies": accepted_partial_dependencies,
+                      "accepted_incomplete_search": accepted_incomplete_search,
                       "dependency_task_ids": list(dependency_results),
                       "evidence_id": evidence_id, "claim_id": claim_id}
         except Exception as exc:

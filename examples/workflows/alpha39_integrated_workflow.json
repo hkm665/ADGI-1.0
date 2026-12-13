@@ -266,7 +266,8 @@
           }
         },
         "candidate_limit": 1
-      }
+      },
+      "accept_incomplete_search": true
     },
     {
       "id": "discover_representation",
@@ -274,7 +275,6 @@
       "depends_on": [
         "plan_water_jugs"
       ],
-      "accept_partial_dependencies": true,
       "claim": "A bounded composite representation candidate survives the declared holdout observations.",
       "input": {
         "dataset": {
