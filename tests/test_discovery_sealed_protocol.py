@@ -119,6 +119,36 @@ class SealedDiscoveryIntegrationTests(unittest.TestCase):
             self.assertIsNone(result["unseal_record"])
             self.assertFalse(unseal_path.exists())
 
+    def test_sealed_release_requires_explicit_search_complete_contract(self):
+        from unittest.mock import patch
+
+        incomplete_but_otherwise_unflagged = {
+            "status": "discovery_found_in_incomplete_search",
+            "results": [{
+                "features": ["x", "1"],
+                "coefficients": {"x": "2", "1": "1"},
+                "status": "unique_with_redundancy",
+            }],
+            "candidate_limit_reached": False,
+            "candidate_manifest_truncated": False,
+            "candidate_manifest_complete": True,
+            "search_complete": False,
+            "provenance": {
+                "training_ids": self.train_ids,
+                "holdout_ids": self.validation_ids,
+            },
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            freeze_path = Path(temp) / "freeze.json"
+            unseal_path = Path(temp) / "unseal.json"
+            with patch("adgi.discovery.discover", return_value=incomplete_but_otherwise_unflagged):
+                result = self.run_protocol(self.data, temp, "incomplete-contract")
+            self.assertEqual(result["status"], "sealed_test_blocked_incomplete_candidate_manifest")
+            self.assertFalse(result["candidate_manifest_complete"])
+            self.assertIsNone(result["unseal_record"])
+            self.assertFalse(unseal_path.exists())
+            self.assertTrue(freeze_path.exists())
+
     def test_all_observations_must_belong_to_exactly_one_split(self):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaises(ValueError):
