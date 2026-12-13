@@ -118,7 +118,7 @@ class RuntimeSearchReportTests(unittest.TestCase):
                 "unseal_path": str(Path(temp) / "unseal.json"), "code_commit": "dddddddddddddddddddddddddddddddddddddddd",
                 "max_features": 1, "max_candidates": 50, "max_depth": 1,
             })
-        self.assertEqual(result["status"], "sealed_test_evaluated")
+        self.assertEqual(result["status"], "sealed_test_passed")
         self.assertEqual(result["sealed_test_evaluation"]["role"], "SEALED_TEST")
         self.assertFalse(result["sealed_test_evaluation"]["used_for_candidate_selection"])
 

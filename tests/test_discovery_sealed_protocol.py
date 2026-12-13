@@ -31,7 +31,7 @@ class SealedDiscoveryIntegrationTests(unittest.TestCase):
     def test_sealed_test_is_only_evaluated_after_freeze(self):
         with tempfile.TemporaryDirectory() as temp:
             result = self.run_protocol(self.data, temp, "a")
-        self.assertEqual(result["status"], "sealed_test_evaluated")
+        self.assertEqual(result["status"], "sealed_test_passed")
         self.assertFalse(result["freeze_record"]["sealed_test_values_used_for_candidate_selection_before_freeze"])
         self.assertFalse(result["sealed_test_evaluation"]["used_for_candidate_selection"])
         self.assertEqual(result["sealed_test_evaluation"]["status"], "EVALUATED_NOT_USED_FOR_SELECTION")

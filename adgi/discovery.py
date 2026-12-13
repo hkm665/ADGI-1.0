@@ -117,7 +117,7 @@ def discover(data: dict[str,Any], max_features=3, max_candidates=3000, max_depth
     reliable=[x for x in results if x['status']=='unique_with_redundancy' and x.get('holdout_pass',True)]
     reliable.sort(key=lambda x:(x['complexity'],x['parameter_count'],tuple(x['features'])))
     status='discovery_found' if reliable else ('only_degenerate_or_underdetermined_fits' if results else 'no_consistent_candidate')
-    return {'status':status,'variables':vs,'generated_feature_count':len(columns),'candidate_count':tested,'candidate_limit_reached':tested>max_candidates,'results':reliable[:50],'non_identifiable':[x for x in results if x['status']!='unique_with_redundancy'][:50],'rejected_count':len(rejected),'grammar':{'max_depth':max_depth,'features':names,'intercept':True},'provenance':{'training_ids':[o['id'] for o in train],'holdout_ids':[o['id'] for o in hold],'sources':sorted({o['source'] for o in all_obs})},'limitations':['Exact rational fit only; noisy observations are not tolerated.','Generated feature grammar is bounded and not open-ended symbolic regression.','A unique fit with zero residual degrees of freedom is marked degenerate, not reliable discovery.','Holdout success is finite-sample evidence, not proof of a universal law or causality.','Feature selection is combinatorial and subject to an explicit candidate cap.']}
+    return {'status':status,'variables':vs,'generated_feature_count':len(columns),'candidate_count':tested,'candidate_limit_reached':tested>max_candidates,'search_complete':tested<=max_candidates,'reliable_candidate_count':len(reliable),'returned_candidate_count':min(len(reliable),50),'candidate_manifest_limit':50,'candidate_manifest_truncated':len(reliable)>50,'results':reliable[:50],'non_identifiable':[x for x in results if x['status']!='unique_with_redundancy'][:50],'rejected_count':len(rejected),'grammar':{'max_depth':max_depth,'features':names,'intercept':True},'provenance':{'training_ids':[o['id'] for o in train],'holdout_ids':[o['id'] for o in hold],'sources':sorted({o['source'] for o in all_obs})},'limitations':['Exact rational fit only; noisy observations are not tolerated.','Generated feature grammar is bounded and not open-ended symbolic regression.','A unique fit with zero residual degrees of freedom is marked degenerate, not reliable discovery.','Holdout success is finite-sample evidence, not proof of a universal law or causality.','Feature selection is combinatorial and subject to an explicit candidate cap.']}
 
 def discover_piecewise(data: dict[str,Any], x_variable: str, min_points=2):
     """Minimum-segment exact piecewise-affine fit via dynamic programming."""
@@ -408,9 +408,13 @@ def discover_with_sealed_protocol(data: dict[str, Any], train_ids: list[str],
     }
     freeze = freeze_experiment(split_manifest, candidate_manifest, configuration,
                                code_commit, freeze_path)
+    candidate_manifest_complete = (
+        not validation_result.get("candidate_limit_reached", False)
+        and not validation_result.get("candidate_manifest_truncated", False)
+    )
     if not candidate_manifest:
         return {
-            "status": "no_candidate_to_evaluate",
+            "status": "no_candidate_to_evaluate" if validation_result.get("search_complete", False) else "search_incomplete_no_candidate",
             "candidate_generation": validation_result,
             "candidate_manifest": [],
             "candidate_manifest_sha256": freeze["candidate_manifest_sha256"],
@@ -459,11 +463,21 @@ def discover_with_sealed_protocol(data: dict[str, Any], train_ids: list[str],
             "predictions": predictions,
             "sealed_test_pass": all(row["match"] for row in predictions),
         })
+    pass_count = sum(item["sealed_test_pass"] for item in sealed_results)
+    if pass_count:
+        final_status = "sealed_test_passed" if candidate_manifest_complete else "sealed_test_passed_incomplete_candidate_manifest"
+    else:
+        final_status = "sealed_test_failed" if candidate_manifest_complete else "sealed_test_no_pass_incomplete_candidate_manifest"
     return {
-        "status": "sealed_test_evaluated",
+        "status": final_status,
         "candidate_generation": validation_result,
         "candidate_manifest": candidate_manifest,
         "candidate_manifest_sha256": freeze["candidate_manifest_sha256"],
+        "candidate_manifest_complete": candidate_manifest_complete,
+        "candidate_manifest_truncated": not candidate_manifest_complete,
+        "sealed_test_pass_count": pass_count,
+        "sealed_test_candidate_count": len(candidate_manifest),
+        "uniqueness_established": False,
         "freeze_record": freeze,
         "unseal_record": unseal_record,
         "sealed_test_evaluation": {
