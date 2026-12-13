@@ -20,27 +20,37 @@ def sample_skill(description="Validate a bounded user payload"):
         "operators": [{"name": "require_fields", "config": {"fields": ["name"]}}],
         "preconditions": ["Input is a decoded JSON object."],
         "failure_boundaries": ["Does not validate authorization or database state."],
-        "provenance": {"dataset_id": "foundation-test", "dataset_version": "1",
-                       "split": "train", "training_record_ids": ["train-001"],
-                       "training_record_hashes": ["a" * 64],
-                       "generator_id": "task-authoring-service",
-                       "code_version": "git:abc123", "dependency_version": "stdlib",
-                       "validator_version": "validator-v1"},
+        "provenance": {
+            "dataset_id": "foundation-test", "dataset_version": "1", "split": "train",
+            "training_record_ids": ["train-001"], "training_record_hashes": ["a" * 64],
+            "generator_id": "task-authoring-service", "code_version": "git:abc123",
+            "dependency_version": "stdlib", "validator_version": "validator-v1",
+        },
     }
 
 
 class FoundationSkillLedgerTests(unittest.TestCase):
+    def validate(self, ledger, artifact, **overrides):
+        args = {
+            "license_status": "approved_reuse",
+            "content_review_status": "expert_approved",
+            "verification_status": "passed",
+            "oracle_id": "isolated-json-validator-v1",
+            "evidence_ref": "sha256:independent-test-report",
+            "oracle_kind": "json_schema",
+            "generator_id": "task-authoring-service",
+            "negative_case_passed": True,
+            "negative_case_evidence_ref": "sha256:negative-case-report",
+            "reviewer_id": "independent-reviewer-01",
+            "reviewer_domain": "software-engineering",
+            "review_evidence_ref": "sha256:expert-review-report",
+        }
+        args.update(overrides)
+        return record_validation(ledger, "payload-validation", artifact["version"], **args)
+
     def eligible(self, ledger, skill):
         artifact = add_candidate(ledger, skill)
-        record_validation(
-            ledger, skill["skill_id"], artifact["version"],
-            license_status="approved_reuse",
-            content_review_status="expert_approved",
-            verification_status="passed",
-            oracle_id="isolated-json-validator-v1",
-            evidence_ref="sha256:independent-test-report",
-            oracle_kind="json_schema", generator_id="task-authoring-service",
-        )
+        self.validate(ledger, artifact)
         return artifact
 
     def test_candidate_is_not_runtime_loadable_before_promotion(self):
@@ -68,6 +78,13 @@ class FoundationSkillLedgerTests(unittest.TestCase):
         with self.assertRaises(SkillLedgerError):
             add_candidate(_empty_ledger(), skill)
 
+    def test_duplicate_training_record_hash_is_rejected(self):
+        skill = sample_skill()
+        skill["provenance"]["training_record_ids"] = ["train-001", "train-002"]
+        skill["provenance"]["training_record_hashes"] = ["a" * 64, "a" * 64]
+        with self.assertRaises(SkillLedgerError):
+            add_candidate(_empty_ledger(), skill)
+
     def test_malformed_operator_config_is_rejected_at_artifact_creation(self):
         skill = sample_skill()
         skill["operators"] = [{"name": "range_check",
@@ -79,32 +96,44 @@ class FoundationSkillLedgerTests(unittest.TestCase):
         ledger = _empty_ledger()
         artifact = add_candidate(ledger, sample_skill())
         with self.assertRaises(SkillLedgerError):
-            record_validation(
-                ledger, "payload-validation", artifact["version"],
-                license_status="review_required",
-                content_review_status="expert_approved",
-                verification_status="passed", oracle_id="oracle",
-                evidence_ref="report", oracle_kind="json_schema", generator_id="task-authoring-service",
-            negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
-            reviewer_id="independent-reviewer-01", reviewer_domain="software-engineering",
-            review_evidence_ref="sha256:expert-review-report",
-            )
+            self.validate(ledger, artifact, license_status="review_required")
         self.assertEqual(artifact["state"], "synthesized")
 
     def test_machine_pass_without_expert_review_is_not_eligible(self):
         ledger = _empty_ledger()
         artifact = add_candidate(ledger, sample_skill())
         with self.assertRaises(SkillLedgerError):
-            record_validation(
-                ledger, "payload-validation", artifact["version"],
-                license_status="approved_reuse",
-                content_review_status="pending",
-                verification_status="passed", oracle_id="oracle",
-                evidence_ref="report", oracle_kind="json_schema", generator_id="task-authoring-service",
-            negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
-            reviewer_id="independent-reviewer-01", reviewer_domain="software-engineering",
-            review_evidence_ref="sha256:expert-review-report",
-            )
+            self.validate(ledger, artifact, content_review_status="pending")
+
+    def test_negative_case_is_mandatory(self):
+        ledger = _empty_ledger()
+        artifact = add_candidate(ledger, sample_skill())
+        with self.assertRaises(SkillLedgerError):
+            self.validate(ledger, artifact, negative_case_passed=False)
+
+    def test_generator_cannot_be_its_own_oracle(self):
+        ledger = _empty_ledger()
+        artifact = add_candidate(ledger, sample_skill())
+        with self.assertRaises(SkillLedgerError):
+            self.validate(ledger, artifact, oracle_id="task-authoring-service")
+
+    def test_generator_must_match_skill_lineage(self):
+        ledger = _empty_ledger()
+        artifact = add_candidate(ledger, sample_skill())
+        with self.assertRaises(SkillLedgerError):
+            self.validate(ledger, artifact, generator_id="unrelated-generator")
+
+    def test_unknown_oracle_kind_is_rejected(self):
+        ledger = _empty_ledger()
+        artifact = add_candidate(ledger, sample_skill())
+        with self.assertRaises(SkillLedgerError):
+            self.validate(ledger, artifact, oracle_kind="llm_self_judge")
+
+    def test_reviewer_oracle_and_generator_must_be_distinct(self):
+        ledger = _empty_ledger()
+        artifact = add_candidate(ledger, sample_skill())
+        with self.assertRaises(SkillLedgerError):
+            self.validate(ledger, artifact, reviewer_id="task-authoring-service")
 
     def test_promoted_skill_survives_clean_reload_and_hash_check(self):
         ledger = _empty_ledger()
@@ -133,17 +162,7 @@ class FoundationSkillLedgerTests(unittest.TestCase):
                       approver="release-manager", approval_ref="approval-001")
         second_skill = sample_skill("Validate a bounded user payload and reject extras")
         second = add_candidate(ledger, second_skill, parent_version="v1")
-        record_validation(
-            ledger, "payload-validation", second["version"],
-            license_status="approved_reuse",
-            content_review_status="expert_approved",
-            verification_status="passed", oracle_id="isolated-json-validator-v1",
-            evidence_ref="sha256:independent-test-report-v2",
-            oracle_kind="json_schema", generator_id="task-authoring-service",
-            negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
-            reviewer_id="independent-reviewer-01", reviewer_domain="software-engineering",
-            review_evidence_ref="sha256:expert-review-report",
-        )
+        self.validate(ledger, second, evidence_ref="sha256:independent-test-report-v2")
         promote_skill(ledger, "payload-validation", second["version"],
                       approver="release-manager", approval_ref="approval-002")
         rollback_skill(ledger, "payload-validation", target_version="v1",
@@ -162,38 +181,6 @@ class FoundationSkillLedgerTests(unittest.TestCase):
             path.write_text(json.dumps(ledger), encoding="utf-8")
             with self.assertRaises(SkillLedgerError):
                 load_ledger(path)
-
-    def test_generator_cannot_be_its_own_oracle(self):
-        ledger = _empty_ledger()
-        artifact = add_candidate(ledger, sample_skill())
-        with self.assertRaises(SkillLedgerError):
-            record_validation(
-                ledger, "payload-validation", artifact["version"],
-                license_status="approved_reuse", content_review_status="expert_approved",
-                verification_status="passed", oracle_id="task-authoring-service",
-                evidence_ref="report", oracle_kind="json_schema", generator_id="task-authoring-service",
-                negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
-                reviewer_id="independent-reviewer-01", reviewer_domain="software-engineering",
-                review_evidence_ref="sha256:expert-review-report",
-            )
-
-    def test_unknown_oracle_kind_is_rejected(self):
-        ledger = _empty_ledger()
-        artifact = add_candidate(ledger, sample_skill())
-        with self.assertRaises(SkillLedgerError):
-            record_validation(
-                ledger, "payload-validation", artifact["version"],
-                license_status="approved_reuse", content_review_status="expert_approved",
-                verification_status="passed", oracle_id="oracle",
-                evidence_ref="report", oracle_kind="llm_self_judge",
-                generator_id="task-authoring-service", negative_case_passed=True,
-                negative_case_evidence_ref="sha256:negative-case-report",
-                reviewer_id="independent-reviewer-01", reviewer_domain="software-engineering",
-                review_evidence_ref="sha256:expert-review-report",
-            negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
-            reviewer_id="independent-reviewer-01", reviewer_domain="software-engineering",
-            review_evidence_ref="sha256:expert-review-report",
-            )
 
     def test_event_tampering_is_rejected(self):
         ledger = _empty_ledger()
@@ -239,6 +226,7 @@ class FoundationSkillLedgerTests(unittest.TestCase):
             save_ledger(path, ledger)
             self.assertEqual(load_ledger(path)["ledger_revision"], 0)
             self.assertEqual(list(path.parent.glob("*.tmp")), [])
+
 
 if __name__ == "__main__":
     unittest.main()
