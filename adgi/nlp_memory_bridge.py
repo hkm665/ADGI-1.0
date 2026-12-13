@@ -93,6 +93,8 @@ def record_nlp_candidate(
             raise NLPMemoryBridgeError("cognitive ledger contains a partial prior NLP candidate; manual repair required")
         if snapshot["evidence"][evidence_id]["content"] != evidence_content:
             raise NLPMemoryBridgeError("interpretation identity was reused with different content; immutable candidate conflict")
+        if snapshot["claims"][claim_id].get("scope", {}) != safe_scope:
+            raise NLPMemoryBridgeError("interpretation identity was reused with a different scope; immutable candidate conflict")
         return {
             "status": "already_recorded",
             "evidence_id": evidence_id,
