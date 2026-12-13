@@ -338,7 +338,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = solve_problem(formulated)
             report = {"formulation": formulated, "solution": result}
             output = Path(args.output); output.parent.mkdir(parents=True, exist_ok=True)
-            output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
             print(json.dumps({"status": result["status"], "solutions": result["solutions"], "understanding": formulated["understanding"], "output": str(output)}, ensure_ascii=False, indent=2))
             return 0 if result.get("verified") else 1
         except (ValueError, OSError) as exc:
