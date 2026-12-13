@@ -452,7 +452,7 @@ class NLPSystem:
             if not isinstance(assistant_text, str) or not assistant_text.strip():
                 questions = frame.get("clarification_questions")
                 if isinstance(questions, list) and questions:
-                    assistant_text = "\\n".join(
+                    assistant_text = "\n".join(
                         str(item).strip() for item in questions
                         if isinstance(item, str) and item.strip())
             if isinstance(assistant_text, str) and assistant_text.strip():
