@@ -254,10 +254,18 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         raise DiscoveryMissionError(
             "mission_id already exists in cognitive state; use a new mission_id or an explicit resume workflow"
         )
-    prior_strategy_experience = store.find_strategy_experiences(
+    strategy_triggers = (
+        "search_incomplete",
+        "complete_search_without_survivors",
         "feedback_added_but_no_candidate_change",
-        {"max_features": max_features, "max_candidates": max_candidates},
+        "probe_not_discriminating",
     )
+    prior_strategy_experience = {
+        trigger: store.find_strategy_experiences(
+            trigger, {"max_features": max_features, "max_candidates": max_candidates}
+        )
+        for trigger in strategy_triggers
+    }
     prior_knowledge = (
         store.find_reusable_knowledge(knowledge_query, target_scope=knowledge_target_scope)
         if knowledge_query is not None
