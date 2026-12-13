@@ -67,10 +67,10 @@ def prepare_task_model_candidate(
         raise TaskModelCandidateError("interpretation_id is not present in the requested conversation")
     if interpretation.turn_id != turn_id:
         raise TaskModelCandidateError("interpretation does not belong to the supplied user turn")
-    if interpretation.status != "semantic_frame_drafted" or not isinstance(
+    if interpretation.status not in {"semantic_frame_drafted", "needs_clarification"} or not isinstance(
         interpretation.semantic_frame, Mapping
     ):
-        raise TaskModelCandidateError("only a drafted semantic frame can become a task candidate")
+        raise TaskModelCandidateError("interpretation has no usable semantic frame")
 
     frame = dict(interpretation.semantic_frame)
     operation_hint = _text(frame.get("operation_hint"), "operation_hint") or "unknown"
