@@ -1,0 +1,256 @@
+"""License-aware technical corpus validation and preparation.
+
+This module prepares auditable training candidates. It does NOT train a model,
+grant source rights, or establish domain mastery. Records lacking explicit
+rights approval, review, verification, or split lineage are quarantined.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+SCHEMA_VERSION = "adgi.foundation.record.v1"
+REQUIRED = {
+    "id", "domain", "topic", "task_type", "difficulty", "scenario", "prompt",
+    "reference_answer", "verification", "provenance", "license", "review",
+    "split", "split_family",
+}
+VALID_SPLITS = {"train", "validation", "sealed_test"}
+APPROVED_LICENSE_STATUSES = {"approved_reuse"}
+VERIFIED_STATES = {"passed"}
+REVIEW_STATES = {"approved"}
+TEXT_FIELDS = ("scenario", "prompt", "reference_answer")
+
+
+class CorpusError(ValueError):
+    """Raised for invalid corpus input or unsafe preparation requests."""
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _sha(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _text(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _trigrams(value: str) -> set[str]:
+    normalized = " ".join(value.casefold().split())
+    if len(normalized) < 3:
+        return {normalized} if normalized else set()
+    return {normalized[i:i + 3] for i in range(len(normalized) - 2)}
+
+
+def _similarity(left: str, right: str) -> float:
+    a, b = _trigrams(left), _trigrams(right)
+    if not a or not b:
+        return 0.0
+    return len(a & b) / len(a | b)
+
+
+def _record_fingerprint(row: dict[str, Any]) -> str:
+    return _sha(_canonical({key: row.get(key) for key in TEXT_FIELDS}))
+
+
+def validate_records(records: Any, *, near_duplicate_threshold: float = 0.92) -> dict[str, Any]:
+    """Validate schema, provenance, split-family isolation and deduplication.
+
+    Returns safe-to-train candidates separately from quarantined rows. Near
+    duplicate detection is intentionally conservative and auditable, not semantic.
+    """
+    if not isinstance(records, list):
+        raise CorpusError("records must be a JSON array")
+    if not 0.5 <= near_duplicate_threshold <= 1.0:
+        raise CorpusError("near_duplicate_threshold must be in [0.5, 1.0]")
+
+    errors: list[dict[str, str]] = []
+    seen_ids: set[str] = set()
+    seen_hashes: dict[str, str] = {}
+    family_splits: dict[str, str] = {}
+    accepted: list[dict[str, Any]] = []
+    quarantined: list[dict[str, Any]] = []
+    domain_counts: Counter[str] = Counter()
+    task_counts: Counter[str] = Counter()
+    split_counts: Counter[str] = Counter()
+    fingerprints: list[tuple[str, str]] = []
+
+    for index, raw in enumerate(records):
+        if not isinstance(raw, dict):
+            errors.append({"index": str(index), "reason": "record must be an object"})
+            continue
+        row = dict(raw)
+        rid = row.get("id")
+        reasons: list[str] = []
+        missing = sorted(REQUIRED - set(row))
+        if missing:
+            reasons.append("missing_fields:" + ",".join(missing))
+        if not _text(rid):
+            reasons.append("invalid_id")
+        elif rid in seen_ids:
+            reasons.append("duplicate_id")
+        else:
+            seen_ids.add(rid)
+
+        for field in ("domain", "topic", "task_type", "difficulty", "scenario",
+                      "prompt", "reference_answer", "split_family"):
+            if not _text(row.get(field)):
+                reasons.append("invalid_" + field)
+
+        split = row.get("split")
+        if split not in VALID_SPLITS:
+            reasons.append("invalid_split")
+        else:
+            split_counts[split] += 1
+
+        family = row.get("split_family")
+        if _text(family) and split in VALID_SPLITS:
+            prior = family_splits.setdefault(family, split)
+            if prior != split:
+                reasons.append("split_family_leakage")
+
+        provenance = row.get("provenance")
+        if not isinstance(provenance, dict):
+            reasons.append("invalid_provenance")
+        else:
+            for field in ("source_id", "source_url", "source_version", "content_hash"):
+                if not _text(provenance.get(field)):
+                    reasons.append("missing_provenance_" + field)
+
+        license_info = row.get("license")
+        if not isinstance(license_info, dict):
+            reasons.append("invalid_license")
+        else:
+            if license_info.get("status") not in APPROVED_LICENSE_STATUSES:
+                reasons.append("license_not_approved")
+            if not _text(license_info.get("spdx")):
+                reasons.append("missing_license_spdx")
+            if not _text(license_info.get("evidence_url")):
+                reasons.append("missing_license_evidence")
+
+        review = row.get("review")
+        if not isinstance(review, dict) or review.get("status") not in REVIEW_STATES:
+            reasons.append("not_expert_reviewed")
+
+        verification = row.get("verification")
+        if not isinstance(verification, dict) or verification.get("status") not in VERIFIED_STATES:
+            reasons.append("not_independently_verified")
+
+        if all(_text(row.get(k)) for k in TEXT_FIELDS):
+            fingerprint = _record_fingerprint(row)
+            if fingerprint in seen_hashes:
+                reasons.append("exact_duplicate_of:" + seen_hashes[fingerprint])
+            else:
+                seen_hashes[fingerprint] = str(rid)
+                joined = "\n".join(row[k] for k in TEXT_FIELDS)
+                for previous_id, previous_text in fingerprints:
+                    if _similarity(joined, previous_text) >= near_duplicate_threshold:
+                        reasons.append("near_duplicate_of:" + previous_id)
+                        break
+                fingerprints.append((str(rid), joined))
+        else:
+            fingerprint = None
+
+        row["record_schema"] = SCHEMA_VERSION
+        row["content_sha256"] = _sha(_canonical(raw))
+        row["eligibility"] = "training_eligible" if not reasons else "quarantined"
+        row["quarantine_reasons"] = sorted(set(reasons))
+        if reasons:
+            quarantined.append(row)
+        else:
+            accepted.append(row)
+            domain_counts[row["domain"]] += 1
+            task_counts[row["task_type"]] += 1
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": "passed" if not errors else "failed",
+        "input_count": len(records),
+        "training_eligible_count": len(accepted),
+        "quarantined_count": len(quarantined),
+        "split_counts_input": dict(sorted(split_counts.items())),
+        "domain_counts_eligible": dict(sorted(domain_counts.items())),
+        "task_counts_eligible": dict(sorted(task_counts.items())),
+        "errors": errors,
+        "training_eligible": accepted,
+        "quarantined": quarantined,
+        "assurance": (
+            "Structural/provenance/split/dedup gate only. It does not certify "
+            "the truth of answers, grant licenses, train model parameters, or prove mastery."
+        ),
+    }
+
+
+def build_manifest(report: dict[str, Any]) -> dict[str, Any]:
+    eligible = report.get("training_eligible", [])
+    quarantined = report.get("quarantined", [])
+    ids = sorted(row["id"] for row in eligible)
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "dataset_id": "ADGI-MTC-CANDIDATES",
+        "eligible_count": len(eligible),
+        "quarantined_count": len(quarantined),
+        "eligible_ids_sha256": _sha("\n".join(ids)),
+        "eligible_content_sha256": _sha("\n".join(sorted(row["content_sha256"] for row in eligible))),
+        "split_counts": dict(sorted(Counter(row["split"] for row in eligible).items())),
+        "domain_counts": dict(sorted(Counter(row["domain"] for row in eligible).items())),
+        "training_status": "NOT_TRAINED",
+        "model_checkpoint": None,
+        "claim_scope": "Prepared data manifest only; no parameter training or mastery claim.",
+    }
+
+
+def load_jsonl(path: Path) -> list[dict[str, Any]]:
+    rows = []
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError as exc:
+            raise CorpusError(f"{path}:{line_number}: invalid JSON: {exc}") from exc
+    return rows
+
+
+def write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = "".join(_canonical(row) + "\n" for row in rows)
+    path.write_text(payload, encoding="utf-8")
+
+
+def prepare_file(input_path: Path, output_dir: Path) -> dict[str, Any]:
+    records = load_jsonl(input_path)
+    report = validate_records(records)
+    manifest = build_manifest(report)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    write_jsonl(output_dir / "training_eligible.jsonl", report["training_eligible"])
+    write_jsonl(output_dir / "quarantined.jsonl", report["quarantined"])
+    (output_dir / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    (output_dir / "quality_report.json").write_text(
+        json.dumps({k: v for k, v in report.items() if k not in {"training_eligible", "quarantined"}},
+                   ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return {**manifest, "quality_report": str(output_dir / "quality_report.json"),
+            "training_file": str(output_dir / "training_eligible.jsonl"),
+            "quarantine_file": str(output_dir / "quarantined.jsonl")}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Prepare auditable ADGI technical corpus candidates")
+    parser.add_argument("input", type=Path, help="Input JSONL records")
+    parser.add_argument("--output-dir", type=Path, required=True)
+    args = parser.parse_args()
+    print(json.dumps(prepare_file(args.input, args.output_dir), ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
