@@ -120,8 +120,9 @@ class NLPMemoryBridgeTests(unittest.TestCase):
             provider.requests[1].context["recent_turns"][0]["content"],
             "员工 E-100 属于哪个部门？")
         persisted = CognitiveStateStore(path).snapshot()
-        self.assertEqual(len(persisted["claims"]), 1)
-        self.assertEqual(next(iter(persisted["claims"].values()))["status"], "candidate")
+        self.assertEqual(len(persisted["claims"]), 2)
+        self.assertTrue(all(item["status"] == "candidate"
+                            for item in persisted["claims"].values()))
 
     def test_idempotent_interpretation_cannot_change_scope(self):
         record_nlp_candidate(self.store, **self.kwargs)
