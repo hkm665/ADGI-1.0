@@ -658,22 +658,33 @@ class CognitiveStateStore:
     def record_strategy_experience(self, *, mission_id: str, trigger: str, action: str,
                                    context: dict[str, Any], outcome: str,
                                    before_fingerprint: str | None = None,
-                                   after_fingerprint: str | None = None) -> dict[str, Any]:
+                                   after_fingerprint: str | None = None,
+                                   assessment: dict[str, Any] | None = None,
+                                   trial_id: str | None = None) -> dict[str, Any]:
         """Append an auditable, non-authoritative observation about a strategy trial."""
         if not all(isinstance(value, str) and value.strip()
                    for value in (mission_id, trigger, action, outcome)):
             raise CognitiveStateError("strategy experience identity, trigger, action, and outcome must be non-empty")
         if outcome not in {"effective", "ineffective", "inconclusive"}:
             raise CognitiveStateError("strategy experience outcome must be effective, ineffective, or inconclusive")
-        if not isinstance(context, dict):
-            raise CognitiveStateError("strategy experience context must be an object")
-        if any(item.get("mission_id") == mission_id and item.get("trigger") == trigger
-               and item.get("action") == action for item in self.data.setdefault("strategy_experiences", [])):
-            raise CognitiveStateError("duplicate strategy experience for this mission, trigger, and action")
+        if not isinstance(context, dict) or (assessment is not None and not isinstance(assessment, dict)):
+            raise CognitiveStateError("strategy experience context and assessment must be objects")
+        try:
+            safe_context = json.loads(json.dumps(context, ensure_ascii=False))
+            safe_assessment = json.loads(json.dumps(assessment or {}, ensure_ascii=False))
+        except (TypeError, ValueError) as exc:
+            raise CognitiveStateError("strategy experience context and assessment must be JSON serializable") from exc
+        if trial_id is not None and (not isinstance(trial_id, str) or not trial_id.strip()):
+            raise CognitiveStateError("strategy experience trial_id must be a non-empty string when supplied")
+        effective_trial_id = trial_id or f"{trigger}:{action}"
+        if any(item.get("mission_id") == mission_id and item.get("trial_id") == effective_trial_id
+               for item in self.data.setdefault("strategy_experiences", [])):
+            raise CognitiveStateError("duplicate strategy experience trial for this mission")
         record = {
             "experience_id": f"strategy:{len(self.data['strategy_experiences']) + 1}",
-            "mission_id": mission_id, "trigger": trigger, "action": action,
-            "context": dict(context), "outcome": outcome,
+            "mission_id": mission_id, "trial_id": effective_trial_id,
+            "trigger": trigger, "action": action,
+            "context": safe_context, "outcome": outcome, "assessment": safe_assessment,
             "before_fingerprint": before_fingerprint,
             "after_fingerprint": after_fingerprint,
             "recorded_at": _now(),
@@ -717,7 +728,12 @@ class CognitiveStateStore:
                 "historical_signal": (
                     "repeated_positive_signal_candidate_for_revalidation"
                     if independent_missions >= 2 and summary["effective"] > summary["ineffective"]
+                    else "repeated_negative_signal_candidate_for_replacement"
+                    if independent_missions >= 2 and summary["ineffective"] > summary["effective"]
                     else "insufficient_or_mixed_evidence"
+                ),
+                "effectiveness_rate": round(
+                    summary["effective"] / max(1, summary["effective"] + summary["ineffective"]), 6
                 ),
                 "automatic_adoption": False,
             })

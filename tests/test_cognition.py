@@ -92,6 +92,25 @@ class CognitiveStateTests(unittest.TestCase):
         self.assertEqual(repeated["action_signals"][0]["independent_mission_count"], 2)
         self.assertEqual(repeated["action_signals"][0]["historical_signal"],
                          "repeated_positive_signal_candidate_for_revalidation")
+
+    def test_strategy_experience_reports_repeated_negative_signal(self):
+        for mission_id in ("failed-A", "failed-B"):
+            self.store.record_strategy_experience(
+                mission_id=mission_id, trigger="search_incomplete", action="increase_candidate_budget",
+                context={"max_features": 1}, outcome="ineffective")
+        result = self.store.find_strategy_experiences("search_incomplete", {"max_features": 1})
+        self.assertEqual(result["action_signals"][0]["historical_signal"],
+                         "repeated_negative_signal_candidate_for_replacement")
+        self.assertEqual(result["action_signals"][0]["effectiveness_rate"], 0.0)
+
+    def test_strategy_experience_rejects_non_json_assessment_without_mutation(self):
+        before = self.store.snapshot()
+        with self.assertRaises(CognitiveStateError):
+            self.store.record_strategy_experience(
+                mission_id="bad", trigger="search_incomplete", action="increase_candidate_budget",
+                context={}, outcome="effective", assessment={"bad": object()})
+        self.assertEqual(self.store.snapshot(), before)
+
         self.assertFalse(repeated["action_signals"][0]["automatic_adoption"])
         reloaded = CognitiveStateStore(self.store.path)
         self.assertEqual(reloaded.summary()["strategy_experience_count"], 2)

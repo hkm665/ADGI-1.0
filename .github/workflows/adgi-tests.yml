@@ -114,8 +114,8 @@ jobs:
         run: python -m unittest tests.test_autonomous_discovery.AutonomousDiscoveryTests.test_holdout_values_cannot_change_probe_design -v
       - name: Autonomous mission feedback preflight atomicity
         run: python -m unittest tests.test_autonomous_discovery.AutonomousDiscoveryTests.test_all_feedback_batches_are_validated_before_cognitive_state_writes -v
-      - name: Adaptive research strategy escalation
-        run: python -m unittest tests.test_autonomous_discovery.AutonomousDiscoveryTests.test_adaptive_strategy_expands_candidate_budget_after_incomplete_search tests.test_autonomous_discovery.AutonomousDiscoveryTests.test_adaptive_strategy_expands_grammar_after_complete_zero_survivor_search tests.test_autonomous_discovery.AutonomousDiscoveryTests.test_adaptive_strategy_can_be_disabled -v
+      - name: Adaptive research strategy escalation and cross-mission policy learning
+        run: python -m unittest tests.test_autonomous_discovery.AutonomousDiscoveryTests.test_adaptive_strategy_expands_candidate_budget_after_incomplete_search tests.test_autonomous_discovery.AutonomousDiscoveryTests.test_adaptive_strategy_expands_grammar_after_complete_zero_survivor_search tests.test_autonomous_discovery.AutonomousDiscoveryTests.test_feedback_without_candidate_change_expands_grammar tests.test_autonomous_discovery.AutonomousDiscoveryTests.test_repeatedly_ineffective_strategy_changes_next_mission_policy tests.test_autonomous_discovery.AutonomousDiscoveryTests.test_strategy_effectiveness_uses_search_completion_not_candidate_change_alone tests.test_autonomous_discovery.AutonomousDiscoveryTests.test_adaptive_strategy_can_be_disabled -v
       - name: Autonomous mission transaction rollback
         run: python -m unittest tests.test_autonomous_discovery.AutonomousDiscoveryTests.test_runtime_failure_rolls_back_all_mission_ledger_writes -v
       - name: Autonomous mission identity and evidence replay protection

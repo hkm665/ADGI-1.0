@@ -155,6 +155,73 @@ class AutonomousDiscoveryTests(unittest.TestCase):
                          "expand_representation_grammar")
         self.assertEqual(calls, [1, 1, 2])
 
+    def test_repeatedly_ineffective_strategy_changes_next_mission_policy(self):
+        from unittest.mock import patch
+        from adgi.adaptive_representation import discover_adaptive_representation as real_discover
+        from adgi.cognition import CognitiveStateStore
+
+        mission = sample_mission()
+        mission.update({"mission_id": "strategy_policy_replacement", "max_features": 1,
+                        "max_features_ceiling": 3, "max_candidates": 10,
+                        "max_candidates_ceiling": 80})
+        with tempfile.TemporaryDirectory() as temp:
+            state_path = Path(temp) / "state.json"
+            seed = CognitiveStateStore(state_path)
+            for mission_id in ("prior-A", "prior-B"):
+                seed.record_strategy_experience(
+                    mission_id=mission_id, trigger="search_incomplete",
+                    action="increase_candidate_budget",
+                    context={"max_features": 1, "max_candidates": 10, "allow_ratio": True},
+                    outcome="ineffective")
+            calls = []
+            def force_first_round_incomplete(data, max_features=2, max_candidates=300, allow_ratio=True):
+                result = real_discover(data, max_features, max_candidates, allow_ratio)
+                calls.append((max_features, max_candidates))
+                if len(calls) == 1:
+                    result["search_complete"] = False
+                    result["search_truncated"] = True
+                return result
+            with patch("adgi.autonomous_discovery.discover_adaptive_representation",
+                       side_effect=force_first_round_incomplete):
+                report = run_discovery_mission(mission, state_path=state_path)
+            change = report["rounds"][0]["next_round_strategy"]
+            self.assertEqual(change["action"], "increase_candidate_budget_and_grammar")
+            self.assertEqual(change["selection_basis"],
+                             "repeated_negative_signal_across_independent_missions")
+            self.assertEqual(report["rounds"][1]["strategy_used"]["max_features"], 2)
+            self.assertEqual(report["rounds"][1]["strategy_used"]["max_candidates"], 20)
+
+    def test_strategy_effectiveness_uses_search_completion_not_candidate_change_alone(self):
+        from unittest.mock import patch
+        from adgi.adaptive_representation import discover_adaptive_representation as real_discover
+        from adgi.cognition import CognitiveStateStore
+
+        mission = sample_mission()
+        mission["mission_id"] = "strategy_completion_progress"
+        calls = []
+        def incomplete_then_complete(data, max_features=2, max_candidates=300, allow_ratio=True):
+            result = real_discover(data, max_features, max_candidates, allow_ratio)
+            calls.append(result)
+            if len(calls) == 1:
+                result["search_complete"] = False
+                result["search_truncated"] = True
+            else:
+                result["search_complete"] = True
+                result["search_truncated"] = False
+                result["survivors"] = calls[0].get("survivors", [])
+                result["ranked_candidates"] = calls[0].get("ranked_candidates", [])
+            return result
+        with tempfile.TemporaryDirectory() as temp:
+            state_path = Path(temp) / "state.json"
+            with patch("adgi.autonomous_discovery.discover_adaptive_representation",
+                       side_effect=incomplete_then_complete):
+                run_discovery_mission(mission, state_path=state_path)
+            ledger = CognitiveStateStore(state_path).snapshot()["strategy_experiences"]
+        self.assertEqual(len(ledger), 1)
+        self.assertEqual(ledger[0]["outcome"], "effective")
+        self.assertEqual(ledger[0]["assessment"]["effectiveness_basis"], "search_completion_improved")
+        self.assertFalse(ledger[0]["assessment"]["holdout_used_for_assessment"])
+
     def test_adaptive_strategy_can_be_disabled(self):
         mission = sample_mission()
         mission["mission_id"] = "adaptive_strategy_disabled"

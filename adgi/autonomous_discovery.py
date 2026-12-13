@@ -169,6 +169,15 @@ def _candidate_signature(candidate: dict[str, Any]) -> str:
     return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def _repeatedly_ineffective_strategy(prior: dict[str, Any], trigger: str, action: str) -> bool:
+    report = prior.get(trigger, {})
+    return any(
+        item.get("action") == action
+        and item.get("historical_signal") == "repeated_negative_signal_candidate_for_replacement"
+        for item in report.get("action_signals", [])
+    )
+
+
 def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) -> dict[str, Any]:
     if not isinstance(mission, dict) or mission.get("schema_version") != 1:
         raise DiscoveryMissionError("mission must be an object with schema_version=1")
@@ -262,7 +271,8 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
     )
     prior_strategy_experience = {
         trigger: store.find_strategy_experiences(
-            trigger, {"max_features": max_features, "max_candidates": max_candidates}
+            trigger, {"max_features": max_features, "max_candidates": max_candidates,
+                     "allow_ratio": allow_ratio}
         )
         for trigger in strategy_triggers
     }
@@ -288,6 +298,7 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         round_strategy = {
             "max_features": max_features,
             "max_candidates": max_candidates,
+            "allow_ratio": allow_ratio,
             "adaptive_strategy_enabled": adaptive_strategy,
         }
         discovery = discover_adaptive_representation(
@@ -450,6 +461,37 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
                         "action": "probe_discrimination_ceiling_reached",
                         "max_features": max_features,
                     }
+            # Repeated failure across independent missions changes the next
+            # experiment policy: combine the default escalation with the other
+            # bounded search dimension instead of repeating a known weak move.
+            trigger = strategy_change.get("trigger")
+            default_action = strategy_change.get("action")
+            selection_basis = "default_policy"
+            if adaptive_strategy and trigger == "search_incomplete" and default_action == "increase_candidate_budget":
+                if _repeatedly_ineffective_strategy(
+                    prior_strategy_experience, trigger, "increase_candidate_budget"
+                ) and max_features < max_features_ceiling:
+                    previous_features = max_features
+                    max_features += 1
+                    strategy_change.update({
+                        "action": "increase_candidate_budget_and_grammar",
+                        "previous_max_features": previous_features,
+                        "next_max_features": max_features,
+                    })
+                    selection_basis = "repeated_negative_signal_across_independent_missions"
+            elif adaptive_strategy and trigger and default_action == "expand_representation_grammar":
+                if _repeatedly_ineffective_strategy(
+                    prior_strategy_experience, trigger, "expand_representation_grammar"
+                ) and max_candidates < max_candidates_ceiling:
+                    previous_budget = max_candidates
+                    max_candidates = min(max_candidates_ceiling, max(max_candidates + 1, max_candidates * 2))
+                    strategy_change.update({
+                        "action": "expand_grammar_and_candidate_budget",
+                        "previous_max_candidates": previous_budget,
+                        "next_max_candidates": max_candidates,
+                    })
+                    selection_basis = "repeated_negative_signal_across_independent_missions"
+            strategy_change["selection_basis"] = selection_basis
             round_record["next_round_strategy"] = strategy_change
             strategy_history.append({
                 "after_round": round_index + 1,
@@ -497,6 +539,13 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         },
         "prior_knowledge": prior_knowledge,
         "prior_strategy_experience": prior_strategy_experience,
+        "strategy_learning_policy": {
+            "negative_signal_threshold": "at least two independent missions with more ineffective than effective outcomes",
+            "negative_signal_response": "combine the default escalation with the other bounded search dimension when ceiling permits",
+            "effectiveness_basis": ["search completeness improvement", "candidate set change", "probe discrimination improvement"],
+            "holdout_influence": False,
+            "automatic_truth_claim": False,
+        },
         "prior_knowledge_used_for_candidate_generation": False,
         "knowledge_target_scope": knowledge_target_scope,
         "mission_scope": mission_scope,
@@ -523,16 +572,43 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
             continue
         diagnosis = current.get("research_diagnosis", {})
         changed = diagnosis.get("candidate_set_changed")
-        outcome = (
-            "effective" if changed is True and current.get("search_complete") is True
-            else "ineffective" if changed is False and current.get("search_complete") is True
-            else "inconclusive"
-        )
+        before_complete = previous.get("search_complete") is True
+        after_complete = current.get("search_complete") is True
+        before_probe = previous.get("probe_design", {}).get("status")
+        after_probe = current.get("probe_design", {}).get("status")
+        completion_improved = not before_complete and after_complete
+        probe_improved = before_probe != "probe_proposed" and after_probe == "probe_proposed"
+        if after_complete and (completion_improved or changed is True or probe_improved):
+            outcome = "effective"
+            effectiveness_basis = "search_completion_improved" if completion_improved else (
+                "probe_discrimination_improved" if probe_improved else "candidate_set_changed"
+            )
+        elif before_complete and after_complete and changed is False and not probe_improved:
+            outcome = "ineffective"
+            effectiveness_basis = "complete_search_without_candidate_or_probe_progress"
+        else:
+            outcome = "inconclusive"
+            effectiveness_basis = "search_or_evidence_progress_not_established"
+        assessment = {
+            "before_search_complete": before_complete,
+            "after_search_complete": after_complete,
+            "search_completion_improved": completion_improved,
+            "candidate_set_changed": changed,
+            "before_candidate_count": diagnosis.get("previous_candidate_count"),
+            "after_candidate_count": diagnosis.get("current_candidate_count"),
+            "before_probe_status": before_probe,
+            "after_probe_status": after_probe,
+            "probe_discrimination_improved": probe_improved,
+            "effectiveness_basis": effectiveness_basis,
+            "holdout_used_for_assessment": False,
+        }
         store.record_strategy_experience(
             mission_id=mission_id, trigger=trigger, action=action,
+            trial_id=f"round:{index + 1}:{trigger}:{action}",
             context={"max_features": previous["strategy_used"]["max_features"],
-                     "max_candidates": previous["strategy_used"]["max_candidates"]},
-            outcome=outcome,
+                     "max_candidates": previous["strategy_used"]["max_candidates"],
+                     "allow_ratio": previous["strategy_used"]["allow_ratio"]},
+            outcome=outcome, assessment=assessment,
             before_fingerprint=diagnosis.get("previous_candidate_fingerprint"),
             after_fingerprint=diagnosis.get("current_candidate_fingerprint"),
         )
