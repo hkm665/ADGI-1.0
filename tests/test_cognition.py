@@ -261,6 +261,35 @@ class CognitiveStateTests(unittest.TestCase):
         self.assertFalse(transferred["transfer"]["status_inherited"])
         self.assertEqual(self.store.snapshot()["claims"]["old-claim"]["status"], "validated")
 
+    def test_knowledge_transfer_rejects_source_claim_without_declared_scope(self):
+        self.store.add_evidence("old-ev", "old measurement", "sensor-old", "old-group")
+        self.store.add_claim("old-claim", "unscoped claim", ["old-ev"])
+        self.store.set_claim_status("old-claim", "conditional", "scope was never recorded")
+        self.store.add_evidence("new-ev", "new measurement", "sensor-new", "new-group")
+        with self.assertRaises(CognitiveStateError):
+            self.store.propose_knowledge_transfer(
+                "old-claim", "transferred", {"machine": "M1"},
+                ["new-ev"], "must not invent applicability for an unscoped claim",
+            )
+        self.assertNotIn("transferred", self.store.snapshot()["claims"])
+
+    def test_knowledge_transfer_rejects_claim_with_unresolved_counterevidence(self):
+        self.store.add_evidence("support", "supporting measurement", "sensor-A", "group-A")
+        self.store.add_evidence("counter", "contradicting measurement", "audit-B", "group-B")
+        self.store.add_evidence("new-ev", "new task measurement", "sensor-C", "group-C")
+        self.store.add_claim("old-claim", "scoped claim", ["support"], scope={"machine": "M1"})
+        self.store.set_claim_status("old-claim", "validated", "initial review")
+        self.store.challenge_claim("old-claim", "counter", "independent contradiction")
+        # A caller may change a rejected claim back to conditional; transfer
+        # must still inspect the counterevidence ledger, not trust the label.
+        self.store.set_claim_status("old-claim", "conditional", "provisional reconsideration")
+        with self.assertRaises(CognitiveStateError):
+            self.store.propose_knowledge_transfer(
+                "old-claim", "transferred", {"machine": "M1"},
+                ["new-ev"], "unresolved contradiction blocks reuse",
+            )
+        self.assertNotIn("transferred", self.store.snapshot()["claims"])
+
     def test_knowledge_transfer_rejects_scope_mismatch_or_missing_dimensions(self):
         self.store.add_evidence("old-ev", "old measurement", "sensor-old", "old-group")
         self.store.add_claim("old-claim", "claim", ["old-ev"],

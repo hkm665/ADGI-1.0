@@ -384,6 +384,19 @@ class CognitiveStateStore:
         if set(new_evidence_ids) & set(source.get("evidence_ids", [])):
             raise CognitiveStateError("transferred claims must be supported by new task evidence, not source evidence")
         source_scope = source.get("scope") or {}
+        if not source_scope:
+            raise CognitiveStateError(
+                "source claim has no declared scope; transfer applicability cannot be established"
+            )
+        unresolved_counterevidence = [
+            item for item in source.get("counter_evidence_ids", [])
+            if source.get("counter_evidence_resolutions", {}).get(item, {}).get("disposition") != "rebutted"
+        ]
+        if unresolved_counterevidence:
+            raise CognitiveStateError(
+                "source claim has unresolved counterevidence and cannot be transferred: "
+                + ", ".join(unresolved_counterevidence)
+            )
         if any(key not in target_scope for key in source_scope):
             raise CognitiveStateError("target scope must explicitly cover every source-scope dimension")
         mismatches = [key for key, value in source_scope.items() if target_scope[key] != value]
