@@ -1,23 +1,20 @@
-"""Create a non-executable binding proposal against the trusted capability registry.
-
-This module deliberately performs contract-name validation only. The current
-registry's input contracts are human-readable field lists, not typed JSON
-Schemas, so this stage cannot authorize or dispatch an action.
-"""
+"""Create a typed, non-executable binding proposal against trusted schemas."""
 from __future__ import annotations
 
 import hashlib
 import json
-import re
 from collections.abc import Mapping
 from typing import Any
+
+from .capability_schemas import (
+    CAPABILITY_SCHEMA_VERSION,
+    CapabilitySchemaError,
+    validate_json_schema_subset,
+)
 
 
 class CapabilityBindingError(ValueError):
     """A task candidate cannot be safely bound to the requested capability."""
-
-
-_FIELD = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def _digest(value: Mapping[str, Any]) -> str:
@@ -29,50 +26,18 @@ def _digest(value: Mapping[str, Any]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def _contract_fields(contract: str) -> tuple[set[str], set[str]]:
-    """Parse the registry's documented required/optional field-list syntax."""
-    if not isinstance(contract, str) or not contract.strip():
-        raise CapabilityBindingError("capability has no parseable input contract")
-    required: set[str] = set()
-    optional: set[str] = set()
-    raw = contract.strip()
-    if "[" in raw or "]" in raw:
-        if raw.count("[") != 1 or raw.count("]") != 1 or not raw.endswith("]"):
-            raise CapabilityBindingError("capability input contract is not a supported field-list contract")
-        prefix, optional_group = raw.split("[", 1)
-        optional_group = optional_group[:-1]
-        required_tokens = [item.strip() for item in prefix.rstrip(",").split(",") if item.strip()]
-        optional_tokens = [item.strip() for item in optional_group.lstrip(",").split(",") if item.strip()]
-    else:
-        required_tokens = [item.strip() for item in raw.split(",") if item.strip()]
-        optional_tokens = []
-    for token in required_tokens:
-        if not _FIELD.fullmatch(token):
-            raise CapabilityBindingError("capability input contract is not a supported field-list contract")
-        required.add(token)
-    for token in optional_tokens:
-        if not _FIELD.fullmatch(token):
-            raise CapabilityBindingError("capability input contract is not a supported field-list contract")
-        optional.add(token)
-    if not required and not optional:
-        raise CapabilityBindingError("capability input contract has no fields")
-    if required & optional:
-        raise CapabilityBindingError("capability contract repeats fields across required and optional groups")
-    return required, optional
-
 def prepare_capability_binding_candidate(
     task_candidate: Mapping[str, Any],
     *,
     capability_id: str,
     arguments: Mapping[str, Any],
-    capability_contracts: Mapping[str, str],
+    capability_schemas: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, Any]:
     """Validate an explicit capability selection and produce a review-only binding.
 
-    capability_id is an explicit caller choice; it is never inferred from an
-    LLM operation hint. arguments must be explicitly supplied by the caller.
-    This function does not perform typed validation, authorization, confirmation,
-    workflow compilation, or dispatch.
+    capability_id is explicit caller input, never inferred from an LLM hint.
+    Arguments are explicit caller input, never copied from model candidate fields.
+    The returned object is not an authorization, confirmation, or dispatch token.
     """
     if not isinstance(task_candidate, Mapping):
         raise CapabilityBindingError("task_candidate must be an object")
@@ -103,27 +68,19 @@ def prepare_capability_binding_candidate(
 
     if not isinstance(capability_id, str) or not capability_id.strip():
         raise CapabilityBindingError("capability_id must be a non-empty explicit selection")
-    contract = capability_contracts.get(capability_id)
-    if contract is None:
-        raise CapabilityBindingError("capability_id is not present in the trusted capability registry")
+    schema = capability_schemas.get(capability_id)
+    if schema is None:
+        raise CapabilityBindingError("capability has no trusted versioned typed schema")
+    if schema.get("schema_version") != CAPABILITY_SCHEMA_VERSION:
+        raise CapabilityBindingError("unsupported capability schema version")
     if not isinstance(arguments, Mapping):
         raise CapabilityBindingError("arguments must be an explicitly supplied object")
-    required, optional = _contract_fields(contract)
-    allowed = required | optional
-    keys = set(arguments)
-    if any(not isinstance(key, str) for key in keys):
-        raise CapabilityBindingError("argument names must be strings")
-    unknown = sorted(keys - allowed)
-    missing = sorted(required - keys)
-    if unknown:
-        raise CapabilityBindingError("unknown capability arguments: " + ", ".join(unknown))
-    if missing:
-        raise CapabilityBindingError("missing required capability arguments: " + ", ".join(missing))
     try:
         normalized_arguments = json.loads(json.dumps(
             dict(arguments), ensure_ascii=False, allow_nan=False))
-    except (TypeError, ValueError) as exc:
-        raise CapabilityBindingError("arguments must contain finite JSON values") from exc
+        validate_json_schema_subset(normalized_arguments, schema)
+    except (TypeError, ValueError, CapabilitySchemaError) as exc:
+        raise CapabilityBindingError(f"capability input schema validation failed: {exc}") from exc
 
     binding = {
         "schema": "adgi-capability-binding-candidate-v1",
@@ -142,14 +99,10 @@ def prepare_capability_binding_candidate(
             "selection_source": "explicit_caller_input_not_model_inference",
         },
         "input_contract": {
-            "documented_contract": contract,
-            "required_fields": sorted(required),
-            "optional_fields": sorted(optional),
-            "provided_fields": sorted(keys),
-            "unknown_fields": [],
-            "missing_fields": [],
-            "validation_level": "field_names_and_json_serializability_only",
-            "typed_schema_validation": "not_available_in_current_registry",
+            "schema_version": schema["schema_version"],
+            "required_fields": sorted(schema.get("required", [])),
+            "provided_fields": sorted(normalized_arguments),
+            "validation_level": "typed_json_schema_subset",
         },
         "arguments": normalized_arguments,
         "review_status": "awaiting_explicit_user_confirmation",
