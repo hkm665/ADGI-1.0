@@ -137,6 +137,18 @@ class CognitiveStateStore:
         if not isinstance(reason, str) or not reason.strip():
             raise CognitiveStateError("a non-empty status reason is required")
         claim = self.data["claims"][claim_id]
+        if status in {"conditional", "validated"}:
+            counter_ids = claim.get("counter_evidence_ids", [])
+            resolutions = claim.get("counter_evidence_resolutions", {})
+            unresolved = [
+                item for item in counter_ids
+                if resolutions.get(item, {}).get("disposition") != "rebutted"
+            ]
+            if unresolved:
+                raise CognitiveStateError(
+                    "a claim with unresolved counterevidence cannot be reopened or reused: "
+                    + ", ".join(unresolved)
+                )
         if status == "validated":
             if not claim["evidence_ids"]:
                 raise CognitiveStateError("a claim cannot be marked validated without recorded evidence")
@@ -531,6 +543,13 @@ class CognitiveStateStore:
         for claim_id, claim in self.data["claims"].items():
             if claim.get("status") not in {"conditional", "validated"}:
                 excluded[claim.get("status", "unknown")] = excluded.get(claim.get("status", "unknown"), 0) + 1
+                continue
+            unresolved_counterevidence = [
+                item for item in claim.get("counter_evidence_ids", [])
+                if claim.get("counter_evidence_resolutions", {}).get(item, {}).get("disposition") != "rebutted"
+            ]
+            if unresolved_counterevidence:
+                excluded["counterevidence_unresolved"] = excluded.get("counterevidence_unresolved", 0) + 1
                 continue
             evidence_items = [self.data["evidence"].get(item) for item in claim.get("evidence_ids", [])]
             if not evidence_items or any(

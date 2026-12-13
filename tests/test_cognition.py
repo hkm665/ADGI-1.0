@@ -115,6 +115,18 @@ class CognitiveStateTests(unittest.TestCase):
         self.assertEqual(result["excluded_claim_counts"]["candidate"], 1)
         self.assertEqual(result["excluded_claim_counts"]["rejected"], 1)
 
+    def test_cross_task_retrieval_excludes_claims_with_unresolved_counterevidence_even_if_status_was_changed(self):
+        self.store.add_evidence("support", "pressure remains stable", "sensor-A", "group-A")
+        self.store.add_evidence("counter", "pressure instability observed", "audit-B", "group-B")
+        self.store.add_claim("challenged", "pressure remains stable", ["support"])
+        self.store.set_claim_status("challenged", "conditional", "initial conditional assessment")
+        self.store.challenge_claim("challenged", "counter", "contradictory independent observation")
+        with self.assertRaises(CognitiveStateError):
+            self.store.set_claim_status("challenged", "conditional", "attempted reopen")
+        result = self.store.find_reusable_knowledge("pressure stable")
+        self.assertEqual(result["returned_count"], 0)
+        self.assertEqual(result["excluded_claim_counts"]["rejected"], 1)
+
     def test_cross_task_retrieval_supports_chinese_queries(self):
         self.store.add_evidence("ev-cn", "高负荷条件下压力漂移增加", "传感器甲", "设备组甲")
         self.store.add_claim("claim-cn", "高负荷会导致压力漂移", ["ev-cn"])
@@ -280,9 +292,9 @@ class CognitiveStateTests(unittest.TestCase):
         self.store.add_claim("old-claim", "scoped claim", ["support"], scope={"machine": "M1"})
         self.store.set_claim_status("old-claim", "validated", "initial review")
         self.store.challenge_claim("old-claim", "counter", "independent contradiction")
-        # A caller may change a rejected claim back to conditional; transfer
-        # must still inspect the counterevidence ledger, not trust the label.
-        self.store.set_claim_status("old-claim", "conditional", "provisional reconsideration")
+        # A rejected claim cannot be reopened while its counterevidence is unresolved.
+        with self.assertRaises(CognitiveStateError):
+            self.store.set_claim_status("old-claim", "conditional", "provisional reconsideration")
         with self.assertRaises(CognitiveStateError):
             self.store.propose_knowledge_transfer(
                 "old-claim", "transferred", {"machine": "M1"},
