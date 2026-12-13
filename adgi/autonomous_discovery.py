@@ -83,7 +83,10 @@ def _design_probe(variables: list[str], hypotheses: list[dict[str, Any]], probe_
     }
     skipped_observed_probe_count = 0
     for index, state in enumerate(probe_states):
-        state_key = tuple((name, _frac(state[name])) for name in variables)
+        state_key = tuple(
+            (name, state[name] if isinstance(state[name], Fraction) else _frac(state[name]))
+            for name in variables
+        )
         if state_key in observed_state_keys:
             skipped_observed_probe_count += 1
             continue
