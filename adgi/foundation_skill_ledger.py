@@ -50,6 +50,10 @@ def _event_digest(event: dict[str, Any]) -> str:
     return _digest(payload)
 
 
+def _evidence_digest(evidence: dict[str, Any]) -> str:
+    return _digest(evidence)
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -181,6 +185,9 @@ def _validate_ledger(ledger: Any) -> dict[str, Any]:
                 raise SkillLedgerError(f"artifact hash mismatch: {skill_id}@{version}")
             if artifact.get("state") not in LIFECYCLE:
                 raise SkillLedgerError(f"invalid lifecycle state: {skill_id}@{version}")
+            evidence = artifact.get("evidence")
+            if not isinstance(evidence, dict) or artifact.get("evidence_sha256") != _evidence_digest(evidence):
+                raise SkillLedgerError(f"evidence hash mismatch: {skill_id}@{version}")
             if not version.startswith("v") or not version[1:].isdigit():
                 raise SkillLedgerError(f"invalid version label: {skill_id}@{version}")
             parsed_versions.append(int(version[1:]))
@@ -263,8 +270,10 @@ def add_candidate(ledger: dict[str, Any], skill: dict[str, Any], *,
                 "artifact_sha256": None,
                 "evidence": {"content_review_status": "pending",
                              "verification_status": "not_run",
-                             "license_status": "unknown"}}
+                             "license_status": "unknown"},
+                "evidence_sha256": None}
     artifact["artifact_sha256"] = _artifact_digest(artifact)
+    artifact["evidence_sha256"] = _evidence_digest(artifact["evidence"])
     ledger["skills"].setdefault(skill_id, {})[version] = artifact
     _event(ledger, "candidate_added", skill_id, version)
     return artifact
@@ -316,6 +325,7 @@ def record_validation(ledger: dict[str, Any], skill_id: str, version: str, *,
                 "negative_case_evidence_ref": negative_case_evidence_ref,
                 "validated_at": _now()}
     artifact["evidence"] = evidence
+    artifact["evidence_sha256"] = _evidence_digest(evidence)
     artifact["state"] = "eligible"
     _event(ledger, "validation_passed_eligible", skill_id, version, evidence)
     return artifact
@@ -335,6 +345,7 @@ def promote_skill(ledger: dict[str, Any], skill_id: str, version: str, *,
     artifact["state"] = "promoted"
     artifact["evidence"]["promotion"] = {
         "approver": approver, "approval_ref": approval_ref, "at": _now()}
+    artifact["evidence_sha256"] = _evidence_digest(artifact["evidence"])
     ledger["active"][skill_id] = version
     _event(ledger, "promoted", skill_id, version,
            {"previous_version": previous, "approver": approver,
