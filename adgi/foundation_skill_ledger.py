@@ -65,7 +65,8 @@ def validate_skill(skill: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(skill, dict):
         raise SkillLedgerError("skill must be an object")
     required = ("skill_id", "task_family", "description", "input_schema",
-                "output_schema", "operators", "preconditions", "failure_boundaries")
+                "output_schema", "operators", "preconditions", "failure_boundaries",
+                "provenance")
     for field in required:
         if field not in skill:
             raise SkillLedgerError(f"missing skill field: {field}")
@@ -74,6 +75,24 @@ def validate_skill(skill: dict[str, Any]) -> dict[str, Any]:
     for field in ("input_schema", "output_schema"):
         if not isinstance(skill[field], dict) or not skill[field]:
             raise SkillLedgerError(f"{field} must be a non-empty object")
+    provenance = skill["provenance"]
+    if not isinstance(provenance, dict):
+        raise SkillLedgerError("provenance must be an object")
+    for field in ("dataset_id", "dataset_version", "code_version",
+                  "dependency_version", "validator_version", "generator_id"):
+        _require_text(provenance.get(field), f"provenance.{field}")
+    if provenance.get("split") != "train":
+        raise SkillLedgerError("FoundationSkill induction may consume TRAIN records only")
+    record_ids = provenance.get("training_record_ids")
+    record_hashes = provenance.get("training_record_hashes")
+    if not isinstance(record_ids, list) or not record_ids or any(not isinstance(x, str) or not x.strip() for x in record_ids):
+        raise SkillLedgerError("provenance.training_record_ids must be a non-empty string array")
+    if len(record_ids) != len(set(record_ids)):
+        raise SkillLedgerError("provenance.training_record_ids must be unique")
+    if not isinstance(record_hashes, list) or len(record_hashes) != len(record_ids):
+        raise SkillLedgerError("training_record_hashes must align one-to-one with training_record_ids")
+    if any(not isinstance(x, str) or len(x) != 64 or any(ch not in "0123456789abcdef" for ch in x.lower()) for x in record_hashes):
+        raise SkillLedgerError("training_record_hashes must contain SHA-256 hex digests")
     for field in ("operators", "preconditions", "failure_boundaries"):
         if not isinstance(skill[field], list) or not skill[field]:
             raise SkillLedgerError(f"{field} must be a non-empty list")
@@ -253,7 +272,8 @@ def record_validation(ledger: dict[str, Any], skill_id: str, version: str, *,
                       license_status: str, content_review_status: str,
                       verification_status: str, oracle_id: str | None,
                       evidence_ref: str | None, oracle_kind: str,
-                      generator_id: str) -> dict[str, Any]:
+                      generator_id: str, negative_case_passed: bool,
+                      negative_case_evidence_ref: str) -> dict[str, Any]:
     _validate_ledger(ledger)
     artifact = ledger["skills"].get(skill_id, {}).get(version)
     if not artifact:
@@ -273,11 +293,16 @@ def record_validation(ledger: dict[str, Any], skill_id: str, version: str, *,
         raise SkillLedgerError("oracle_kind is not an approved independent oracle type")
     if generator_id == oracle_id:
         raise SkillLedgerError("generator and oracle identities must be different")
+    if negative_case_passed is not True:
+        raise SkillLedgerError("a negative-case oracle test must pass before eligibility")
+    _require_text(negative_case_evidence_ref, "negative_case_evidence_ref")
     evidence = {"license_status": license_status,
                 "content_review_status": content_review_status,
                 "verification_status": verification_status,
                 "oracle_id": oracle_id, "oracle_kind": oracle_kind,
                 "generator_id": generator_id, "evidence_ref": evidence_ref,
+                "negative_case_passed": True,
+                "negative_case_evidence_ref": negative_case_evidence_ref,
                 "validated_at": _now()}
     artifact["evidence"] = evidence
     artifact["state"] = "eligible"
