@@ -23,7 +23,7 @@ class StructureCompetitionTests(unittest.TestCase):
     def run_competition(self, holdout=None, **kwargs):
         return compete_model_structures(self.dataset, self.train, holdout or self.holdout,
                                         edit_deltas=["-1", "1"], max_joint_edits=1,
-                                        max_candidates=30, max_piecewise_candidates=100, **kwargs)
+                                        max_candidates=30, max_piecewise_candidates=1000, **kwargs)
 
     def test_no_prior_mode_generates_candidates_from_training_data(self):
         no_prior = {"variables": ["x"], "models": []}
