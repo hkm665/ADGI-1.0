@@ -126,6 +126,17 @@ def run_nlp_task_pipeline(payload: Mapping[str, Any]) -> dict[str, Any]:
                 "execution_mode": "deterministic_problem_simulation_only",
             }
 
+        memory_retrieval: dict[str, Any] = {
+            "status": "not_configured", "returned_count": 0,
+            "retrieval_method": "not_run",
+        }
+        if cognitive_path:
+            memory_retrieval = retrieve_nlp_memory_candidates_from_path(
+                cognitive_path, query=user_text, target_scope=scope,
+                limit=memory_limit)
+        elif payload.get("memory_required") is True:
+            raise NLPTaskPipelineError("memory_required=true but cognitive_state_path is missing")
+
         problem = compile_spec(json.loads(json.dumps(problem_spec, ensure_ascii=False)))
         candidates: list[tuple[str, Plan]] = []
         seen: set[tuple[str, ...]] = set()
@@ -186,17 +197,6 @@ def run_nlp_task_pipeline(payload: Mapping[str, Any]) -> dict[str, Any]:
             verification_record = selected["verification"]
             simulated_final = execute_plan(problem, selected_plan_obj)
             final_state = dict(zip(problem.metadata["state_variables"], simulated_final.values))
-
-        memory_retrieval: dict[str, Any] = {
-            "status": "not_configured", "returned_count": 0,
-            "retrieval_method": "not_run",
-        }
-        if cognitive_path:
-            memory_retrieval = retrieve_nlp_memory_candidates_from_path(
-                cognitive_path, query=user_text, target_scope=scope,
-                limit=memory_limit)
-        elif payload.get("memory_required") is True:
-            raise NLPTaskPipelineError("memory_required=true but cognitive_state_path is missing")
 
         run_record = RunRecord(
             problem_id=problem.problem_id, title=problem.title,
