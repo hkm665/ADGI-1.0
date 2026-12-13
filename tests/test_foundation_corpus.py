@@ -119,9 +119,12 @@ class FoundationCorpusTests(unittest.TestCase):
 
     def test_local_sealed_test_is_never_claimed_as_blind(self):
         rows = [
-            sample(id="train", split="train", split_family="family-train"),
-            sample(id="validation", split="validation", split_family="family-validation"),
-            sample(id="sealed", split="sealed_test", split_family="family-sealed"),
+            sample(id="train", split="train", split_family="family-train",
+                   prompt="Train partition: validate local custody boundaries."),
+            sample(id="validation", split="validation", split_family="family-validation",
+                   prompt="Validation partition: verify the independent evaluation path."),
+            sample(id="sealed", split="sealed_test", split_family="family-sealed",
+                   prompt="Sealed partition: custody metadata must not imply blind status."),
         ]
         manifest = build_manifest(validate_records(rows))
         self.assertFalse(manifest["sealed_test_blind_ready"])
@@ -176,7 +179,7 @@ class FoundationCorpusTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             source = root / "input.jsonl"
-            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             output = root / "prepared"
             manifest = prepare_file(source, output)
             training = [json.loads(line) for line in (output / "training_eligible.jsonl").read_text().splitlines()]
