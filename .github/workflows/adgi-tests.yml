@@ -26,10 +26,10 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
       - name: Focused regression tests
         run: |
-          python -m unittest tests.test_synthesis_reporting -v
-          python -m unittest tests.test_structure_competition -v
-          python -m unittest tests.test_model_misspecification -v
-          python -m unittest tests.test_experiment_protocol -v
+          python -m unittest discover -s tests -p 'test_synthesis_reporting.py' -v
+          python -m unittest discover -s tests -p 'test_structure_competition.py' -v
+          python -m unittest discover -s tests -p 'test_model_misspecification.py' -v
+          python -m unittest discover -s tests -p 'test_experiment_protocol.py' -v
 
   full-suite:
     runs-on: ubuntu-latest
