@@ -56,19 +56,21 @@ def generate_lesson_task_candidates(
             rejected.append({"index": str(index), "reason": "lesson_not_object"})
             continue
         lesson_id = lesson.get("id")
-        required = ("domain", "topic", "title", "concept", "practice", "split", "provenance")
+        required = ("domain", "topic", "title", "concept", "practice", "split")
         missing = [key for key in required if key not in lesson]
+        if not isinstance(lesson.get("provenance") or lesson.get("source"), dict):
+            missing.append("provenance_or_source")
         if not isinstance(lesson_id, str) or not lesson_id.strip() or missing:
             rejected.append({"index": str(index), "reason": "invalid_lesson:" + ",".join(missing or ["id"])})
             continue
-        provenance = lesson["provenance"]
+        provenance = lesson.get("provenance") or lesson.get("source")
         if not isinstance(provenance, dict):
             rejected.append({"index": str(index), "reason": "invalid_lesson_provenance"})
             continue
         license_id = provenance.get("license")
         if not isinstance(license_id, str) or not license_id.strip():
             license_status, spdx = "review_required", "NOASSERTION"
-        elif license_id == "CC0-1.0" and provenance.get("kind") == "ADGI_originally_authored" and provenance.get("third_party_text_included") is False:
+        elif license_id == "CC0-1.0" and provenance.get("kind") in {"ADGI_originally_authored", "originally_authored_curriculum"} and provenance.get("third_party_text_included") is False:
             license_status, spdx = "approved_reuse", "CC0-1.0"
         else:
             license_status, spdx = "review_required", license_id
@@ -78,12 +80,13 @@ def generate_lesson_task_candidates(
             rejected.append({"index": str(index), "reason": "unknown_split"})
             continue
         practice = lesson.get("practice")
-        if not isinstance(practice, list) or not practice:
+        practice_items = practice if isinstance(practice, list) else [practice] if isinstance(practice, dict) else []
+        if not practice_items:
             rejected.append({"index": str(index), "reason": "no_practice_tasks"})
             continue
 
         lesson_hash = _sha(_canonical(lesson))
-        for task_index, task in enumerate(practice):
+        for task_index, task in enumerate(practice_items):
             if not isinstance(task, dict) or not isinstance(task.get("question"), str) or not task["question"].strip() or not isinstance(task.get("expected_answer"), str) or not task["expected_answer"].strip():
                 rejected.append({"index": str(index), "reason": f"invalid_practice_task:{task_index}"})
                 continue
