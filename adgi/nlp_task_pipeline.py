@@ -82,6 +82,15 @@ def run_nlp_task_pipeline(payload: Mapping[str, Any]) -> dict[str, Any]:
         raise NLPTaskPipelineError("candidate_limit must be an integer in 1..100")
     if type(experience_limit) is not int or not 0 <= experience_limit <= 50:
         raise NLPTaskPipelineError("experience_limit must be an integer in 0..50")
+    memory_limit = payload.get("memory_limit", 10)
+    if type(memory_limit) is not int or not 1 <= memory_limit <= 100:
+        raise NLPTaskPipelineError("memory_limit must be an integer in 1..100")
+    run_history_value = payload.get("run_history_path") or "artifacts/runs.jsonl"
+    if not isinstance(run_history_value, str) or not run_history_value.strip():
+        raise NLPTaskPipelineError("run_history_path must be a non-empty path string")
+    cognitive_path = payload.get("cognitive_state_path")
+    if cognitive_path is not None and (not isinstance(cognitive_path, str) or not cognitive_path.strip()):
+        raise NLPTaskPipelineError("cognitive_state_path must be a non-empty path string")
     scope = payload.get("scope")
     if scope is not None and (not isinstance(scope, dict) or
             any(not isinstance(k, str) or not k.strip() or
@@ -97,9 +106,9 @@ def run_nlp_task_pipeline(payload: Mapping[str, Any]) -> dict[str, Any]:
         "semantic_candidate": semantic_candidate, "scope": scope,
         "candidate_limit": candidate_limit, "experience_limit": experience_limit,
         "cognitive_state_path": payload.get("cognitive_state_path"),
-        "memory_limit": payload.get("memory_limit", 10),
+        "memory_limit": memory_limit,
     })
-    history_path = Path(payload.get("run_history_path") or "artifacts/runs.jsonl")
+    history_path = Path(run_history_value)
     with _PIPELINE_LOCK:
         existing = _find_existing_run(history_path, run_id)
         if existing is not None:
@@ -182,11 +191,10 @@ def run_nlp_task_pipeline(payload: Mapping[str, Any]) -> dict[str, Any]:
             "status": "not_configured", "returned_count": 0,
             "retrieval_method": "not_run",
         }
-        cognitive_path = payload.get("cognitive_state_path")
         if cognitive_path:
             memory_retrieval = retrieve_nlp_memory_candidates_from_path(
                 cognitive_path, query=user_text, target_scope=scope,
-                limit=payload.get("memory_limit", 10))
+                limit=memory_limit)
         elif payload.get("memory_required") is True:
             raise NLPTaskPipelineError("memory_required=true but cognitive_state_path is missing")
 
