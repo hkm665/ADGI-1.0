@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import ast
 import pathlib
+import subprocess
+import sys
 
 from . import gates87, infer87, infer88, pipeline88, prereg88
 
@@ -165,7 +167,32 @@ def evaluate(report: dict, reported_digest: str | None = None) -> list:
                   "why": "alpha.87's G1 accepted a task that agreed 7/8 times. The same bar is "
                          "applied per task here, and a second bar of 0.0 is applied to the one "
                          "error that matters: calling an out-of-grammar table identified"})
+    # G14: the whole closed loop, not one seed, must rebuild identically in a second process
+    local = circular_import_digest()
+    code = ("import sys; sys.path.insert(0, '.'); "
+            "from adgi.acs import engine88; print(engine88.closed_loop_digest())")
+    try:
+        remote = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                                timeout=900, cwd=ACS_DIR.parents[1])
+        remote_digest = remote.stdout.strip().splitlines()[-1] if remote.stdout.strip() else None
+        error = remote.stderr.strip()[-400:] if remote.returncode else None
+    except Exception as exc:  # pragma: no cover - the gate reports, it does not raise
+        remote_digest, error = None, repr(exc)
+    gates.append({"gate": "G14 the closed loop rebuilds identically in a second process",
+                  "pass": remote_digest == local,
+                  "detail": {"digest_local": local, "digest_subprocess": remote_digest,
+                             "error": error,
+                             "scope": "12 tasks x 8 seeds, including blocked and undecided routes"},
+                  "why": "G6 rebuilt a short digest of one alpha.87 task. The review asked for the "
+                         "complete experiment; a digest over final states alone would hide a seed "
+                         "that reached the right state for the wrong reason, so the payload carries "
+                         "per-seed states and the blocker lists"})
     return gates
+
+
+def circular_import_digest() -> str:
+    from . import engine88
+    return engine88.closed_loop_digest()
 
 
 def summary(gates: list) -> dict:

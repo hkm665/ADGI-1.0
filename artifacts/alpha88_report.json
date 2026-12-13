@@ -189,10 +189,10 @@
    "detail": {
     "author_independence": false,
     "declaration": {
-     "declared_digest": "4d48dbe8124dc24f9aa1b5f296ff79c96dd590d0a7733248ee027d95d7cd103a",
+     "declared_digest": "6ba0e3c9c99c6a7fc951c469047e587ededb56c84e5762296bb9dcda5ae9afcb",
      "match": true,
      "note": "a match means the report was produced from this declaration; it does not mean the author could not see the results beforehand",
-     "report_digest": "4d48dbe8124dc24f9aa1b5f296ff79c96dd590d0a7733248ee027d95d7cd103a"
+     "report_digest": "6ba0e3c9c99c6a7fc951c469047e587ededb56c84e5762296bb9dcda5ae9afcb"
     },
     "tamper_probe": {
      "detected": true,
@@ -235,7 +235,8 @@
       "F_positive",
       "G_parity_margins",
       "H_parity_extreme",
-      "K_holdout_threshold"
+      "K_holdout_threshold",
+      "L_placebo_underpowered"
      ],
      "INSUFFICIENT_EVIDENCE": [
       "E_underpowered"
@@ -251,7 +252,8 @@
       "B_obs_only",
       "C_equivalence",
       "D_broken_executor",
-      "J_placebo_moves"
+      "J_placebo_moves",
+      "L_placebo_underpowered"
      ]
     }
    },
@@ -617,6 +619,17 @@
    "gate": "G13 every task is right at the alpha.87 bar, and parity is never identified",
    "pass": false,
    "why": "alpha.87's G1 accepted a task that agreed 7/8 times. The same bar is applied per task here, and a second bar of 0.0 is applied to the one error that matters: calling an out-of-grammar table identified"
+  },
+  {
+   "detail": {
+    "digest_local": "2d3f01f1628cfce55522150ca58bccdf72ec622c0c831c8ea1392beb9e00a472",
+    "digest_subprocess": "2d3f01f1628cfce55522150ca58bccdf72ec622c0c831c8ea1392beb9e00a472",
+    "error": null,
+    "scope": "12 tasks x 8 seeds, including blocked and undecided routes"
+   },
+   "gate": "G14 the closed loop rebuilds identically in a second process",
+   "pass": true,
+   "why": "G6 rebuilt a short digest of one alpha.87 task. The review asked for the complete experiment; a digest over final states alone would hide a seed that reached the right state for the wrong reason, so the payload carries per-seed states and the blocker lists"
   }
  ],
  "grammar": {
@@ -716,6 +729,8 @@
    ],
    "policy": {
     "attribution_gates_search": "a measurement that is not CAUSALLY_ATTRIBUTED is dropped before structure search, and the state degrades accordingly",
+    "attribution_three_states": "ATTRIBUTED / NOT_ATTRIBUTED / UNRESOLVED; UNRESOLVED may not be promoted to ATTRIBUTED and may not be counted as evidence against the model, and it is counted rather than deleted",
+    "control_power": "a control whose standard error exceeds 0.10 is UNRESOLVED, not a pass",
     "heldout_thin_cells": "an audit that cannot run is advisory: the survivor is kept and the audit records why it could not decide",
     "unspecified_table_test": "a structure whose eight-cell test has df < 1 is not given a p-value; it is marked untestable and may only be kept on BIC, intervention prediction and the held-out audit"
    },
@@ -740,11 +755,13 @@
     "G_parity_margins": "MODEL_INCOMPLETE",
     "H_parity_extreme": "MODEL_INCOMPLETE",
     "J_placebo_moves": "UNDERDETERMINED",
-    "K_holdout_threshold": "IDENTIFIED"
+    "K_holdout_threshold": "IDENTIFIED",
+    "L_placebo_underpowered": "UNDERDETERMINED"
    },
    "thresholds": {
     "bic_gap": 12.0,
     "bootstrap_rounds": 24,
+    "control_power_se_max": 0.1,
     "do_z": 3.0,
     "executor_min_compliance": 0.9,
     "executor_tolerance": 0.1,
@@ -753,17 +770,18 @@
     "reference_rows_for_power": 200,
     "state_agreement_bar": 0.875,
     "table_alpha": 0.001,
+    "undecided_share_bar": 1.0,
     "verifier_alpha": 0.001
    },
    "version": "1.0-alpha.88"
   },
   "preregistration_check": {
-   "declared_digest": "4d48dbe8124dc24f9aa1b5f296ff79c96dd590d0a7733248ee027d95d7cd103a",
+   "declared_digest": "6ba0e3c9c99c6a7fc951c469047e587ededb56c84e5762296bb9dcda5ae9afcb",
    "match": true,
    "note": "a match means the report was produced from this declaration; it does not mean the author could not see the results beforehand",
-   "report_digest": "4d48dbe8124dc24f9aa1b5f296ff79c96dd590d0a7733248ee027d95d7cd103a"
+   "report_digest": "6ba0e3c9c99c6a7fc951c469047e587ededb56c84e5762296bb9dcda5ae9afcb"
   },
-  "preregistration_digest": "4d48dbe8124dc24f9aa1b5f296ff79c96dd590d0a7733248ee027d95d7cd103a",
+  "preregistration_digest": "6ba0e3c9c99c6a7fc951c469047e587ededb56c84e5762296bb9dcda5ae9afcb",
   "states": [
    "IDENTIFIED",
    "UNDERDETERMINED",
@@ -1063,7 +1081,8 @@
    "F_positive",
    "G_parity_margins",
    "H_parity_extreme",
-   "K_holdout_threshold"
+   "K_holdout_threshold",
+   "L_placebo_underpowered"
   ],
   "INSUFFICIENT_EVIDENCE": [
    "E_underpowered"
@@ -1079,16 +1098,17 @@
    "B_obs_only",
    "C_equivalence",
    "D_broken_executor",
-   "J_placebo_moves"
+   "J_placebo_moves",
+   "L_placebo_underpowered"
   ]
  },
  "summary": {
-  "digest": "c37819215aca64cde4b7dbab82269501c7054c902de46c329d060ad7e9967afc",
+  "digest": "83a102cd697f757e37eb9a3339214f83f372e5d0a4fc9bfb3bd87b950a31991a",
   "failed": [
    "G13 every task is right at the alpha.87 bar, and parity is never identified"
   ],
-  "gates_passed": 12,
-  "gates_total": 13,
+  "gates_passed": 13,
+  "gates_total": 14,
   "reference_sensitivity_published": true
  },
  "tasks": {

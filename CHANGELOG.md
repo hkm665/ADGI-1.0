@@ -1,3 +1,10 @@
+## 1.0-alpha.88（第三轮）— 归因三态与全量跨进程复算
+
+- `attrib88`：归因由两态改为三态 `ATTRIBUTED / NOT_ATTRIBUTED / UNRESOLVED`。缺对照、对照 `se > 0.10`、单位不足 → `UNRESOLVED`；安慰剂显著偏零、台账不符、执行失败 → `NOT_ATTRIBUTED`。`UNRESOLVED` 不得升级为已归因，也不得计为反证，且必须计数而非删除。
+- `pipeline88`：新增任务 `L_placebo_underpowered`（安慰剂 0.02 ± 0.30），测量标 `UNRESOLVED` 后排除在因果搜索之外，状态 `UNDERDETERMINED`，8 种子一致率 0.875。
+- `engine88.closed_loop_digest` + 新门 G14：子进程重算 12 任务 × 8 种子的完整闭环摘要（含 blocked / undecided 路由），与本地一致。alpha.87 的 G6 只重算单任务短摘要，G14 补齐全量。
+- 单测 936 → 941（新增 `test_alpha88_closure.py` 三态四条 + G14 一条）。
+
 ## 1.0-alpha.88（第二轮）— 把十六项审查写成代码，结论随之下修
 
 - 新增 `adgi/acs/space88.py`：参数计数修正（`lc = 4k−1`，`lc_mediator/lc_proxy = 3k+1`），按族重拟合 `refit_family` 供 held-out 审计使用。修正后两分类中介在八格表上 `df = 7 − 7 = 0`。

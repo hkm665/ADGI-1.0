@@ -40,6 +40,7 @@ DECLARATION = {
         "G_parity_margins": "MODEL_INCOMPLETE",
         "H_parity_extreme": "MODEL_INCOMPLETE",
         "J_placebo_moves": "UNDERDETERMINED",
+        "L_placebo_underpowered": "UNDERDETERMINED",
         "K_holdout_threshold": "IDENTIFIED",
     },
     "thresholds": {
@@ -54,6 +55,8 @@ DECLARATION = {
         "executor_tolerance": 0.10,
         "executor_min_compliance": 0.90,
         "parity_false_identification_bar": 0.0,
+        "control_power_se_max": 0.10,
+        "undecided_share_bar": 1.0,
     },
     "policy": {
         "unspecified_table_test": "a structure whose eight-cell test has df < 1 is not given a "
@@ -63,6 +66,10 @@ DECLARATION = {
                               "audit records why it could not decide",
         "attribution_gates_search": "a measurement that is not CAUSALLY_ATTRIBUTED is dropped "
                                     "before structure search, and the state degrades accordingly",
+        "attribution_three_states": "ATTRIBUTED / NOT_ATTRIBUTED / UNRESOLVED; UNRESOLVED may not "
+                                    "be promoted to ATTRIBUTED and may not be counted as evidence "
+                                    "against the model, and it is counted rather than deleted",
+        "control_power": "a control whose standard error exceeds 0.10 is UNRESOLVED, not a pass",
     },
     "author_independence": False,
     "declared_limitations": [

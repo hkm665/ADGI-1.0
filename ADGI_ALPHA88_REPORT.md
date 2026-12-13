@@ -1,11 +1,11 @@
 # ADGI 1.0-alpha.88 报告（第二轮：16 项审查的代码落地与结论下修）
 
 - 版本：`1.0-alpha.88`
-- 预注册声明 SHA-256：`4d48dbe8124dc24f9aa1b5f296ff79c96dd590d0a7733248ee027d95d7cd103a`
-- 报告摘要：`b3d6b6ae79dc9f8b2e05bbad8af6678860f10e187bb44f9c77936b2107fca9c9`
-- `artifacts/alpha88_report.json` SHA-256：`277fd8e27be92705099b894bf1bdd48c6162200e95117244f8126425d7fa02ee`
-- 单测：936 项全过（199.8s）
-- 门：13 道，12 过，G13 挂
+- 预注册声明 SHA-256：`6ba0e3c9c99c6a7fc951c469047e587ededb56c84e5762296bb9dcda5ae9afcb`
+- 报告摘要：`964869370ffac11b166e394e5446561246e3b8b9567904340aaf0fa86f8b861a`
+- `artifacts/alpha88_report.json` SHA-256：`ac3a7e9019122c684652f00c63e4cf250585d372fb50910b20da9a29bc9cb630`
+- 单测：941 项全过（297.2s）
+- 门：14 道，13 过，G13 挂
 - 裁决：`IDENTIFICATION_NOT_ROBUST_AFTER_PARAMETER_CORRECTION`
 
 ## 0. 一句话结论
@@ -71,22 +71,35 @@ alpha.87 是 `measure() → infer()`，归因跑在另一条支路上，归因�
 | G_parity_margins | MODEL_INCOMPLETE | **0.50** | 半数种子把不存在的语法判成 `IDENTIFIED` |
 | H_parity_extreme | MODEL_INCOMPLETE | **0.50** | 同上 |
 | J_placebo_moves | UNDERDETERMINED | 0.875 | 阻断码 `PLACEBO_NOT_NULL` |
+| L_placebo_underpowered | UNDERDETERMINED | 0.875 | 安慰剂 se=0.30 无法判定 → `UNRESOLVED`，不进搜索 |
 | K_holdout_threshold | IDENTIFIED | 1.0 | G5 的替换任务 |
 
 G/H 的 0.50 是最严重的：两分类以上的潜类族在这张表上不可检验（df<1），却能靠 BIC 与 hold-out 审计存活，于是把"语法里没有的东西"报成"识别出来了"。这是假阳性，不是功效不足。
 
-## 5. 门：13 道，12 过，1 挂
+## 4.5 归因三态（回应 CHATGPT-0002 第 1 条）
+
+审查指出"归因失败"与"归因无法判定"必须分开，这条采纳了。现在归因有三态：
+
+- `ATTRIBUTED`：五段齐全，对照存在且不显著。
+- `NOT_ATTRIBUTED`：有证据表明条件不成立（安慰剂显著偏零、台账不符、执行失败、目标不符）。
+- `UNRESOLVED`：证据不完整或功效不足（缺对照、对照 se > 0.10）——**不升级为 ATTRIBUTED，也不当作反证**，测量排除在因果搜索之外，但被计数（`measurements_undecided`），不静默删除。
+
+`L_placebo_underpowered`（安慰剂 0.02 ± 0.30）是端到端证据：verdict 为 `UNRESOLVED`，`measurements_used` 为空，状态 `UNDERDETERMINED`，8 种子一致率 0.875。
+
+## 5. 门：14 道，13 过，1 挂
 
 G1–G10 为 alpha.87 遗留 + 第一轮新增（预注册可校验、死状态可达、参照依赖、种子可审计），G11（未定义的检验不得锐化）、G12（无因果许可的测量不得塑造搜索）通过。**G13 挂**：
 
 - A、F 的 8 种子一致率 0.75，低于 alpha.87 自己定的 0.875 门槛；
 - 两个 parity 任务的 `IDENTIFIED` 误判率 0.50，门槛是 0.00。
 
+G14 是新增的全量跨进程门：子进程重算 12 任务 × 8 种子的完整闭环摘要（含 blocked / undecided 路由），与本地一致。它替换的是 alpha.87 只重算单任务短摘要的 G6。
+
 因此裁决为 `IDENTIFICATION_NOT_ROBUST_AFTER_PARAMETER_CORRECTION`，并且按预注册的约定，**alpha.87 的识别结论不得再被引用**。
 
 ## 6. 未解决项
 
-1. G6 未扩到全量报告复算（仍是单任务、种子 101）。
+1. G6 仍是单任务短摘要（G14 已覆盖全量闭环，但 G6 本身未改）。
 2. 架构审计仍非递归，漏 `adgi/acs/`。
 3. `active_exploration.find_discriminator()` 的组合爆炸未加全局预算。
 4. alpha.88 未进 capability 注册与 `adgi/acs/__init__` 导出。
@@ -96,7 +109,7 @@ G1–G10 为 alpha.87 遗留 + 第一轮新增（预注册可校验、死状态�
 ## 7. 复现
 
 ```
-python3 -m unittest discover -s tests -q          # 936 项
+python3 -m unittest discover -s tests -q          # 941 项
 python3 scripts/run_alpha88.py                    # 门 + 报告
 shasum -a 256 artifacts/alpha88_report.json       # 与文件头比对
 ```

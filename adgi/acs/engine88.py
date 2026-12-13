@@ -18,6 +18,8 @@ model's, and the worst per-cell deviation, for both tables.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 
 from . import engine87, infer87, infer88, pipeline88, space87 as sp, verify87, verify88
@@ -100,6 +102,24 @@ def misspec_matrix(seeds=MISS_SEEDS) -> dict:
 def pipeline_matrix(seeds=None) -> dict:
     """The closed loop, task by task, seed by seed."""
     return pipeline88.state_matrix(seeds or pipeline88.SEEDS)
+
+
+def closed_loop_digest(seeds=None) -> str:
+    """A digest over the whole closed loop: every task, every seed, every decision."""
+    matrix = pipeline_matrix(seeds)
+    body = {name: {"expected": row["expected"],
+                   "states": row["states"]} for name, row in matrix.items()}
+    # the per-seed detail matters: a digest over final states alone would miss a seed where the
+    # right state was reached for the wrong reason
+    detail = {name: {seed: pipeline88.run_task(name, seed)["state"]
+                     for seed in (seeds or pipeline88.SEEDS)} for name in pipeline88.TASKS}
+    payload = {"matrix": body, "detail": detail,
+               "blocked": {name: {seed: sorted(sum((v["blockers"] for v in
+                                                    pipeline88.run_task(name, seed)["measurements_blocked"].values()), []))
+                                  for seed in (seeds or pipeline88.SEEDS)}
+                           for name in ("D_broken_executor", "J_placebo_moves",
+                                        "L_placebo_underpowered")}}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
 def states_reached(report: dict) -> dict:

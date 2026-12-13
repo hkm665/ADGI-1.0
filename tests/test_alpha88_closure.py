@@ -69,6 +69,37 @@ class AttributionGateTests(unittest.TestCase):
         self.assertIn(attrib88.TARGET_MISMATCH, rec.blockers)
 
 
+class ThreeStateAttributionTests(unittest.TestCase):
+    """CHATGPT-0002 item 2: a control that cannot decide is neither a pass nor a refutation."""
+
+    def test_an_underpowered_placebo_is_unresolved(self):
+        rows, allocs = _clean_trial()
+        rec = attrib88.attribute(attrib88.Execution("x1", 1, True, 1.0), rows, allocs, 0.5,
+                                 placebo=(0.02, 0.30), negative_control=(0.0, 0.02))
+        self.assertEqual(rec.detail["verdict"], attrib88.UNRESOLVED)
+        self.assertIn(attrib88.PLACEBO_UNDERPOWERED, rec.blockers)
+
+    def test_a_missing_control_is_unresolved_not_a_refutation(self):
+        rows, allocs = _clean_trial()
+        rec = attrib88.attribute(attrib88.Execution("x1", 1, True, 1.0), rows, allocs, 0.5,
+                                 placebo=None, negative_control=(0.0, 0.02))
+        self.assertEqual(rec.detail["verdict"], attrib88.UNRESOLVED)
+
+    def test_a_placebo_that_moves_is_a_refutation(self):
+        rows, allocs = _clean_trial()
+        rec = attrib88.attribute(attrib88.Execution("x1", 1, True, 1.0), rows, allocs, 0.5,
+                                 placebo=(0.20, 0.03), negative_control=(0.0, 0.02))
+        self.assertEqual(rec.detail["verdict"], attrib88.NOT_ATTRIBUTED)
+
+    def test_unresolved_is_never_promoted_and_is_counted(self):
+        run = pipeline88.run_task("L_placebo_underpowered", 101)
+        self.assertEqual(run["measurements_used"], [])
+        self.assertIn("do(x1=1)", run["measurements_undecided"])
+        self.assertIn("do(x1=1)", run["attribution"])
+        self.assertEqual(run["attribution"]["do(x1=1)"]["verdict"], attrib88.UNRESOLVED)
+        self.assertEqual(run["state"], infer87.UNDERDETERMINED)
+
+
 class ParameterCountTests(unittest.TestCase):
     """Item 2: three k's were counted where four k's minus one are estimated."""
 
@@ -145,6 +176,12 @@ class HonestVerdictTests(unittest.TestCase):
         self.assertEqual(gate["detail"]["parity_identified_rate"]["G_parity_margins"], rate)
         if rate > 0:
             self.assertFalse(gate["pass"])
+
+    def test_the_closed_loop_rebuilds_in_a_second_process(self):
+        gate = [g for g in self.gates if g["gate"].startswith("G14")][0]
+        self.assertEqual(gate["detail"]["digest_subprocess"], gate["detail"]["digest_local"],
+                         gate["detail"].get("error"))
+        self.assertTrue(gate["pass"])
 
     def test_the_verdict_names_the_weakening(self):
         from adgi.acs import machine

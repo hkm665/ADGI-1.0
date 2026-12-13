@@ -96,6 +96,11 @@ _TASKS = {
         "J_placebo_moves", "latent_via_x2", ("x1",), UNDERDETERMINED, None, 600,
         {("x1", 1): 0.50}, 0.30, None, 1.0, (0.12, 0.03), (0.01, 0.03),
         note="a placebo that moves blocks attribution, so the measurement never reaches the search"),
+    "L_placebo_underpowered": Task88(
+        "L_placebo_underpowered", "latent_via_x2", ("x1",), UNDERDETERMINED, None, 600,
+        {("x1", 1): 0.50}, 0.30, None, 1.0, (0.02, 0.30), (0.01, 0.03),
+        note="the placebo cannot decide (se 0.30 > 0.10): the measurement is UNRESOLVED, kept out "
+             "of the causal search, and must not be promoted to ATTRIBUTED"),
     "K_holdout_threshold": Task88(
         "K_holdout_threshold", "threshold", ("x1",), IDENTIFIED, "threshold", 600,
         {("x1", 1): 0.75}, 0.25, None, 1.0, (0.01, 0.03), (0.01, 0.03),
@@ -174,26 +179,33 @@ def measure_from_rows(rows, variable: str, value: int) -> dict:
 
 def attributed_measurements(task: Task88, seed: int) -> tuple:
     """Every measurement must pass attribution before the search sees it."""
-    measured, blocked, audit = {}, {}, {}
+    measured, blocked, undecided, audit = {}, {}, {}, {}
     for variable in task.allowed:
         allocations, rows, execution = trial(task, variable, 1, seed)
         record = attrib88.attribute(execution, rows, allocations=allocations,
                                     declared_prob=0.5, placebo=task.placebo,
                                     negative_control=task.negative_control,
                                     target=(variable, 1))
-        audit[f"do({variable}=1)"] = {"stage": record.stage, "blockers": record.blockers}
-        if record.stage == attrib88.CAUSALLY_ATTRIBUTED:
+        verdict = record.detail.get("verdict", attrib88.NOT_ATTRIBUTED)
+        audit[f"do({variable}=1)"] = {"stage": record.stage, "blockers": record.blockers,
+                                      "verdict": verdict}
+        if verdict == attrib88.ATTRIBUTED:
             measured[(variable, 1)] = measure_from_rows(rows, variable, 1)
+        elif verdict == attrib88.UNRESOLVED:
+            # not evidence for, not evidence against: it stays out of the causal search and it is
+            # counted, not silently deleted
+            undecided[f"do({variable}=1)"] = {"stage": record.stage, "blockers": record.blockers,
+                                              "detail": record.detail}
         else:
             blocked[f"do({variable}=1)"] = {"stage": record.stage, "blockers": record.blockers,
                                             "detail": record.detail}
-    return measured, blocked, audit
+    return measured, blocked, undecided, audit
 
 
 def run_task(name: str, seed: int = 101) -> dict:
     task = _TASKS[name]
     rows = observe(task, seed)
-    measured, blocked, audit = attributed_measurements(task, seed)
+    measured, blocked, undecided, audit = attributed_measurements(task, seed)
     verdict = infer88.infer(rows, measured, wide=True)
     survivors = [s.key() for s in verdict.survivors]
     correct = verdict.state == task.expected_state
@@ -203,7 +215,8 @@ def run_task(name: str, seed: int = 101) -> dict:
             "expected_state": task.expected_state, "expected_survivor": task.expected_survivor,
             "correct": correct, "survivors": survivors,
             "measurements_used": [f"do({v}={x})" for (v, x) in measured],
-            "measurements_blocked": blocked, "attribution": audit,
+            "measurements_blocked": blocked, "measurements_undecided": undecided,
+            "attribution": audit,
             "heldout": verdict.evidence.get("heldout", {}), "note": verdict.notes}
 
 

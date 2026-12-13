@@ -42,6 +42,17 @@ EXECUTOR_REPORT_INCONSISTENT = "EXECUTOR_REPORT_INCONSISTENT"
 UNIT_LEDGER_MISMATCH = "UNIT_LEDGER_MISMATCH"
 TARGET_MISMATCH = "TARGET_MISMATCH"
 ESTIMATE_UNDEFINED = "ESTIMATE_UNDEFINED"
+PLACEBO_UNDERPOWERED = "PLACEBO_UNDERPOWERED"
+NEGATIVE_CONTROL_UNDERPOWERED = "NEGATIVE_CONTROL_UNDERPOWERED"
+
+# three states, not two: a control that cannot decide is not a control that passed
+ATTRIBUTED = "ATTRIBUTED"
+NOT_ATTRIBUTED = "NOT_ATTRIBUTED"
+UNRESOLVED = "UNRESOLVED"
+UNDECIDED_BLOCKERS = {PLACEBO_MISSING, NEGATIVE_CONTROL_MISSING,
+                      PLACEBO_UNDERPOWERED, NEGATIVE_CONTROL_UNDERPOWERED,
+                      INSUFFICIENT_UNITS}
+POWER_SE_MAX = 0.10
 
 Z_NULL = attrib87.Z_NULL
 MIN_UNITS = attrib87.MIN_UNITS
@@ -99,12 +110,17 @@ def _control_ok(control, name, record):
         record.blockers.append(PLACEBO_NOT_NULL if name == "placebo"
                                else NEGATIVE_CONTROL_NOT_NULL)
         record.detail[f"{name}_z"] = round(abs(est) / se, 2)
+        return
+    if se and se > POWER_SE_MAX:
+        record.blockers.append(PLACEBO_UNDERPOWERED if name == "placebo"
+                               else NEGATIVE_CONTROL_UNDERPOWERED)
+        record.detail[f"{name}_se"] = round(se, 3)
 
 
-def attribute(execution: Execution | None, rows, allocations=None, declared_prob: float | None = None,
-              placebo: tuple | None = None, negative_control: tuple | None = None,
-              target: tuple | None = None, ledger: dict | None = None,
-              batch_agreement: bool | None = None) -> Record:
+def _attribute(execution: Execution | None, rows, allocations=None, declared_prob: float | None = None,
+               placebo: tuple | None = None, negative_control: tuple | None = None,
+               target: tuple | None = None, ledger: dict | None = None,
+               batch_agreement: bool | None = None) -> Record:
     """Walk the five stages; stop at the first one the evidence cannot support."""
     if execution is None:
         return Record(REQUESTED, [], detail={"note": "nothing was requested"})
@@ -192,3 +208,21 @@ def attribute(execution: Execution | None, rows, allocations=None, declared_prob
     if not record.blockers:
         record.stage = CAUSALLY_ATTRIBUTED
     return record
+
+def verdict_of(record: Record) -> str:
+    """ATTRIBUTED / NOT_ATTRIBUTED / UNRESOLVED -- a control that cannot decide is not a pass."""
+    if record.stage == CAUSALLY_ATTRIBUTED and not record.blockers:
+        return ATTRIBUTED
+    if any(b in UNDECIDED_BLOCKERS for b in record.blockers):
+        return UNRESOLVED
+    return NOT_ATTRIBUTED
+
+
+def attribute(execution: Execution | None, rows, allocations=None, declared_prob: float | None = None,
+              placebo: tuple | None = None, negative_control: tuple | None = None,
+              target: tuple | None = None, ledger: dict | None = None,
+              batch_agreement: bool | None = None) -> Record:
+    record = _attribute(execution, rows, allocations=allocations, declared_prob=declared_prob,
+                        placebo=placebo, negative_control=negative_control, target=target,
+                        ledger=ledger, batch_agreement=batch_agreement)
+    return dataclasses.replace(record, detail={**record.detail, "verdict": verdict_of(record)})
