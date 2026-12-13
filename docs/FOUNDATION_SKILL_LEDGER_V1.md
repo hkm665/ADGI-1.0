@@ -8,6 +8,7 @@ Status: initial implementation committed; runtime execution integration and exte
 
 A skill artifact contains:
 - stable `skill_id` and `task_family`;
+- immutable training lineage: dataset ID/version, TRAIN-only split, unique training record IDs and SHA-256 hashes, generator ID, code/dependency/validator versions;
 - human-readable description;
 - input/output contract objects;
 - an allowlisted sequence of declarative operator references;
@@ -21,9 +22,11 @@ Arbitrary Python, shell, SQL, dynamic imports, and executable code are not accep
 
 A candidate is created in `synthesized`. It cannot be loaded as active. Eligibility requires all of:
 1. `license_status` is `approved_reuse` or `not_applicable`;
-2. `content_review_status` is `expert_approved`;
+2. `content_review_status` is `expert_approved`, with reviewer identity, domain and evidence reference;
 3. `verification_status` is `passed`;
-4. non-empty independent oracle identity and evidence reference.
+4. `oracle_kind` is a closed non-generative enum (`python3_exec`, `sqlite3_exec`, `json_schema`, `shell_exec`, `human_expert`);
+5. generator, oracle and reviewer identities are distinct, and the generator matches immutable training lineage;
+6. a negative-case test passed with its own evidence reference.
 
 Promotion is a separate explicit operation requiring approver identity and approval reference. No operation automatically promotes a candidate. Only the active pointer to a hash-verified `promoted` version is returned by `load_active_skill`.
 
@@ -31,18 +34,25 @@ Rollback is explicit and audited. A prior promoted version can be restored by an
 
 ## Persistence and integrity
 
-The ledger is JSON with schema version `foundation-skill-ledger.v1`. Every artifact stores a canonical SHA-256 digest. Load validates schema, each artifact, its digest, lifecycle state, and active pointers. Save validates first and uses a temporary file plus atomic replace to avoid partial JSON writes.
+The ledger is JSON with schema version `foundation-skill-ledger.v1`. Every artifact stores a canonical SHA-256 digest over immutable version, parent version, skill body, and creation time. The audit event list is hash-chained with contiguous revisions. Load validates schema, artifact digests, event-chain hashes, lifecycle state, and active pointers. Save validates first and uses a temporary file plus atomic replace to avoid partial JSON writes.
 
-The event list records monotonically increasing ledger revisions and lifecycle actions. This is an application-level audit trail, not tamper-proof storage: a user able to rewrite the whole ledger can rewrite events too. Production deployment must add append-only/remote audit storage, access control, concurrency control, backup, and signed approvals.
+The event list records monotonically increasing ledger revisions and lifecycle actions. This is an application-level integrity chain, not tamper-proof storage: a user able to rewrite the whole ledger can recompute the chain. Production deployment must add append-only/remote audit storage, access control, concurrency control, backup, signed approvals and an external custodian anchor.
+
+## Runtime execution
+
+`adgi.foundation_skill_runtime` interprets only the allowlisted, declarative validators. It supports a deliberately small JSON Schema subset and rejects unknown schema keywords. `foundation_skill_execute_active` exposes execution through the unified Runtime; it loads only a hash-verified promoted version and does not mutate business state. It is not a general code execution engine.
 
 ## Current limitations — do not overclaim
 
 - This module is not yet registered as a production Runtime capability.
 - The allowlisted operators are currently contract names; the module does not execute them.
 - JSON Schema semantics are not yet fully enforced against inputs/outputs.
-- Oracle evidence references are required strings, not cryptographically authenticated attestations.
+- Reviewer/oracle identities and evidence references are recorded and cross-checked for separation, but are not cryptographically authenticated attestations.
 - Expert approval identity is recorded, not authenticated by this library.
 - The ledger is local-file persistence, not a distributed transactional store.
+- Hash chaining detects partial/tampering changes but does not stop a privileged actor from rewriting the entire file and recomputing hashes.
+- TRAIN lineage is required for candidate creation; VALIDATION and SEALED_TEST must not be included in the skill's training-record list.
+- A negative-case evidence reference is mandatory, but the ledger does not itself execute or authenticate the external negative-case test.
 - TRAIN/VALIDATION/SEALED_TEST custody is not implemented here. A local `sealed_test` label is not an external blind-test guarantee.
 - The module does not generate skills from examples. A separate induction engine must produce candidate artifacts and retain training-data lineage.
 
