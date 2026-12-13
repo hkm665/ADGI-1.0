@@ -35,18 +35,30 @@ def _contract_fields(contract: str) -> tuple[set[str], set[str]]:
         raise CapabilityBindingError("capability has no parseable input contract")
     required: set[str] = set()
     optional: set[str] = set()
-    for raw in contract.split(","):
-        token = raw.strip()
-        is_optional = token.startswith("[") or token.endswith("]")
-        token = token.strip("[]").strip()
+    raw = contract.strip()
+    if "[" in raw or "]" in raw:
+        if raw.count("[") != 1 or raw.count("]") != 1 or not raw.endswith("]"):
+            raise CapabilityBindingError("capability input contract is not a supported field-list contract")
+        prefix, optional_group = raw.split("[", 1)
+        optional_group = optional_group[:-1]
+        required_tokens = [item.strip() for item in prefix.rstrip(",").split(",") if item.strip()]
+        optional_tokens = [item.strip() for item in optional_group.lstrip(",").split(",") if item.strip()]
+    else:
+        required_tokens = [item.strip() for item in raw.split(",") if item.strip()]
+        optional_tokens = []
+    for token in required_tokens:
         if not _FIELD.fullmatch(token):
-            raise CapabilityBindingError(
-                "capability input contract is not a supported field-list contract")
-        (optional if is_optional else required).add(token)
+            raise CapabilityBindingError("capability input contract is not a supported field-list contract")
+        required.add(token)
+    for token in optional_tokens:
+        if not _FIELD.fullmatch(token):
+            raise CapabilityBindingError("capability input contract is not a supported field-list contract")
+        optional.add(token)
+    if not required and not optional:
+        raise CapabilityBindingError("capability input contract has no fields")
     if required & optional:
         raise CapabilityBindingError("capability contract repeats fields across required and optional groups")
     return required, optional
-
 
 def prepare_capability_binding_candidate(
     task_candidate: Mapping[str, Any],
