@@ -186,7 +186,9 @@ def add_candidate(ledger: dict[str, Any], skill: dict[str, Any], *,
         raise SkillLedgerError("identical skill artifact already exists")
     if parent_version is not None and parent_version not in versions:
         raise SkillLedgerError("parent_version does not exist")
-    version = f"v{max((int(name[1:]) for name in versions if name.startswith("v") and name[1:].isdigit()), default=0) + 1}"
+    version_numbers = [int(name[1:]) for name in versions
+                       if isinstance(name, str) and name.startswith("v") and name[1:].isdigit()]
+    version = f"v{max(version_numbers, default=0) + 1}"
     artifact = {"version": version, "parent_version": parent_version,
                 "skill": skill, "artifact_sha256": _digest(skill),
                 "state": "synthesized", "created_at": _now(),
