@@ -203,6 +203,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Package exact source snapshot for deep diagnostics
+        run: tar --exclude=.git -czf /tmp/adgi-source.tar.gz .
+      - name: Upload source snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-source-snapshot
+          path: /tmp/adgi-source.tar.gz
+          retention-days: 7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
