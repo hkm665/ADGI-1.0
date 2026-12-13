@@ -49,7 +49,7 @@ def generate_scenario_task_candidates(
     """Adapt authored scenario cases into pending, auditable task candidates."""
     if not isinstance(dataset, dict) or not isinstance(dataset.get("records"), list):
         raise FoundationScenarioError("dataset must contain a records array")
-    if not isinstance(source_url, str) or not source_url.startswith(("https://", "http://")):
+    if not isinstance(source_url, str) or not source_url.startswith("https://"):
         raise FoundationScenarioError("source_url must be an explicit HTTP(S) URL")
 
     version = source_version or str(dataset.get("version") or dataset.get("schema_version") or "unknown")
@@ -93,7 +93,7 @@ def generate_scenario_task_candidates(
         prior = seen_families.setdefault(family, _split_for_family(family))
         split_counts[prior] += 1
 
-        license_id = provenance.get("license") or dataset.get("license") or "NOASSERTION"
+        license_id = provenance.get("license") or "NOASSERTION"
         original_cc0 = (
             license_id == "CC0-1.0"
             and provenance.get("authoring") == "ADGI-original-human-authored-scenario"
