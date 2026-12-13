@@ -31,6 +31,7 @@ from .language_provider import (LanguageRequest, OpenAICompatibleLanguageProvide
                                 get_configured_language_provider, invoke_language_provider)
 from .language_understanding import understand_text
 from .nlp_system import NLPSystem, InMemoryConversationStore
+from .nlp_memory_bridge import record_nlp_candidate_from_path
 
 _NLP_RUNTIME_STORE = InMemoryConversationStore()
 from .induction import induce_constant_delta_operator
@@ -310,6 +311,28 @@ def _nlp_system_process(p: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _nlp_candidate_record(p: dict[str, Any]) -> dict[str, Any]:
+    """Record an NLP interpretation in the existing CognitiveStateStore as a candidate only."""
+    scope = p.get("scope")
+    if scope is not None and not isinstance(scope, dict):
+        raise ValueError("scope must be an object")
+    result = record_nlp_candidate_from_path(
+        _required(p, "cognitive_state_path"),
+        conversation_id=_required(p, "conversation_id"),
+        turn_id=_required(p, "turn_id"),
+        interpretation_id=_required(p, "interpretation_id"),
+        raw_text=_required(p, "raw_text"),
+        semantic_frame=_required(p, "semantic_frame"),
+        provider=_required(p, "provider"),
+        model=_required(p, "model"),
+        prompt_version=_required(p, "prompt_version"),
+        scope=scope,
+    )
+    result["memory_store"] = "existing_cognitive_state_store"
+    result["dispatch_authority"] = "none"
+    return result
+
+
 def _foundation_skill_synthesize(p: dict[str, Any]) -> dict[str, Any]:
     ledger_path = _required(p, "ledger_path")
     if not isinstance(ledger_path, str) or not ledger_path.strip():
@@ -516,6 +539,8 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         "request_id,text[,context,temperature,max_tokens,prompt_version]", "language"),
     "nlp_system_process": (_nlp_system_process, "integrated_nlp_system",
         "conversation_id,text[,request_id,expected_version]", "language"),
+    "nlp_candidate_record": (_nlp_candidate_record, "nlp_memory_bridge",
+        "cognitive_state_path,conversation_id,turn_id,interpretation_id,raw_text,semantic_frame,provider,model,prompt_version[,scope]", "memory"),
     "foundation_skill_synthesize_candidate": (_foundation_skill_synthesize, "foundation_skill_synthesizer",
         "ledger_path,source_examples,skill_id,task_family,description,dataset_id,dataset_version,code_version,dependency_version,validator_version,generator_id", "foundation_learning"),
     "foundation_skill_screen_validation": (_foundation_skill_screen_validation, "foundation_skill_synthesizer",
