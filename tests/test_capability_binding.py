@@ -155,5 +155,37 @@ class CapabilityBindingCandidateTests(unittest.TestCase):
         self.assertNotEqual(one["binding_digest"], other["binding_digest"])
 
 
+    def test_unsupported_schema_keyword_fails_closed(self):
+        self.schemas["text_operation"]["properties"]["text"]["pattern"] = "^[a-z]+$"
+        with self.assertRaisesRegex(CapabilityBindingError, "unsupported schema keywords"):
+            self.bind()
+
+    def test_malformed_required_definition_fails_closed(self):
+        self.schemas["text_operation"]["required"] = ["missing"]
+        with self.assertRaisesRegex(CapabilityBindingError, "required fields lack definitions"):
+            self.bind()
+
+    def test_invalid_schema_keyword_type_fails_closed(self):
+        self.schemas["text_operation"]["properties"]["text"]["minLength"] = True
+        with self.assertRaisesRegex(CapabilityBindingError, "minLength must be a non-negative integer"):
+            self.bind()
+
+    def test_non_boolean_additional_properties_fails_closed(self):
+        self.schemas["text_operation"]["additionalProperties"] = "true"
+        with self.assertRaisesRegex(CapabilityBindingError, "additionalProperties must be boolean"):
+            self.bind()
+
+    def test_invalid_numeric_schema_bounds_fail_closed(self):
+        self.schemas["two_input_operation"]["properties"]["left"]["minimum"] = float("nan")
+        with self.assertRaisesRegex(CapabilityBindingError, "minimum must be a finite number"):
+            self.bind(capability_id="two_input_operation",
+                       arguments={"left": 1, "right": 2})
+
+    def test_unknown_nested_schema_type_fails_closed(self):
+        self.schemas["text_operation"]["properties"]["text"] = {"type": "date"}
+        with self.assertRaisesRegex(CapabilityBindingError, "unsupported schema type"):
+            self.bind()
+
+
 if __name__ == "__main__":
     unittest.main()
