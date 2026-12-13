@@ -33,6 +33,7 @@ class FoundationSkillLedgerTests(unittest.TestCase):
             verification_status="passed",
             oracle_id="isolated-json-validator-v1",
             evidence_ref="sha256:independent-test-report",
+            oracle_kind="json_schema", generator_id="task-authoring-service",
         )
         return artifact
 
@@ -57,7 +58,7 @@ class FoundationSkillLedgerTests(unittest.TestCase):
                 license_status="review_required",
                 content_review_status="expert_approved",
                 verification_status="passed", oracle_id="oracle",
-                evidence_ref="report",
+                evidence_ref="report", oracle_kind="json_schema", generator_id="task-authoring-service",
             )
         self.assertEqual(artifact["state"], "synthesized")
 
@@ -70,7 +71,7 @@ class FoundationSkillLedgerTests(unittest.TestCase):
                 license_status="approved_reuse",
                 content_review_status="pending",
                 verification_status="passed", oracle_id="oracle",
-                evidence_ref="report",
+                evidence_ref="report", oracle_kind="json_schema", generator_id="task-authoring-service",
             )
 
     def test_promoted_skill_survives_clean_reload_and_hash_check(self):
@@ -106,6 +107,7 @@ class FoundationSkillLedgerTests(unittest.TestCase):
             content_review_status="expert_approved",
             verification_status="passed", oracle_id="isolated-json-validator-v1",
             evidence_ref="sha256:independent-test-report-v2",
+            oracle_kind="json_schema", generator_id="task-authoring-service",
         )
         promote_skill(ledger, "payload-validation", second["version"],
                       approver="release-manager", approval_ref="approval-002")
@@ -125,6 +127,47 @@ class FoundationSkillLedgerTests(unittest.TestCase):
             path.write_text(json.dumps(ledger), encoding="utf-8")
             with self.assertRaises(SkillLedgerError):
                 load_ledger(path)
+
+    def test_generator_cannot_be_its_own_oracle(self):
+        ledger = _empty_ledger()
+        artifact = add_candidate(ledger, sample_skill())
+        with self.assertRaises(SkillLedgerError):
+            record_validation(
+                ledger, "payload-validation", artifact["version"],
+                license_status="approved_reuse", content_review_status="expert_approved",
+                verification_status="passed", oracle_id="same-service",
+                evidence_ref="report", oracle_kind="json_schema", generator_id="same-service",
+            )
+
+    def test_unknown_oracle_kind_is_rejected(self):
+        ledger = _empty_ledger()
+        artifact = add_candidate(ledger, sample_skill())
+        with self.assertRaises(SkillLedgerError):
+            record_validation(
+                ledger, "payload-validation", artifact["version"],
+                license_status="approved_reuse", content_review_status="expert_approved",
+                verification_status="passed", oracle_id="oracle",
+                evidence_ref="report", oracle_kind="llm_self_judge",
+                generator_id="task-authoring-service",
+            )
+
+    def test_event_tampering_is_rejected(self):
+        ledger = _empty_ledger()
+        artifact = self.eligible(ledger, sample_skill())
+        promote_skill(ledger, "payload-validation", artifact["version"],
+                      approver="release-manager", approval_ref="approval-001")
+        ledger["events"][0]["revision"] = 99
+        with self.assertRaises(SkillLedgerError):
+            load_active_skill(ledger, "payload-validation")
+
+    def test_active_pointer_and_promoted_state_must_match(self):
+        ledger = _empty_ledger()
+        artifact = self.eligible(ledger, sample_skill())
+        promote_skill(ledger, "payload-validation", artifact["version"],
+                      approver="release-manager", approval_ref="approval-001")
+        ledger["active"]["payload-validation"] = "v999"
+        with self.assertRaises(SkillLedgerError):
+            load_active_skill(ledger, "payload-validation")
 
     def test_ledger_write_is_atomic_and_round_trips(self):
         ledger = _empty_ledger()
