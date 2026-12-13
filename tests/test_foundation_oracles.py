@@ -22,6 +22,7 @@ class FoundationOracleTests(unittest.TestCase):
         source = "raise RuntimeError('must never execute')\nvalue = 1 + 2\n"
         result = run_python_compile_oracle({"source": source, "expected_status": "compiled"})
         self.assertEqual(result["status"], "compiled")
+        self.assertEqual(result["oracle_kind"], "python_compile")
         self.assertEqual(result["execution"], "NOT_EXECUTED")
 
     def test_python_oracle_rejects_syntax_error(self):
@@ -42,6 +43,7 @@ class FoundationOracleTests(unittest.TestCase):
         }
         result = run_sqlite_query_oracle(case)
         self.assertEqual(result["status"], "executed")
+        self.assertEqual(result["oracle_kind"], "sqlite3_readonly")
         self.assertTrue(result["matched"])
         self.assertEqual(result["side_effects"], "EPHEMERAL_IN_MEMORY_ONLY")
 

@@ -53,7 +53,7 @@ def run_json_parse_oracle(case: dict[str, Any]) -> dict[str, Any]:
         matched = parse_status == "parsed" and value == case["expected_value"]
     elif "expected_status" in case:
         matched = parse_status == case["expected_status"]
-    return {"oracle": "python-stdlib-json-strict-v1", "status": parse_status,
+    return {"oracle": "python-stdlib-json-strict-v1", "oracle_kind": "json_parse", "status": parse_status,
             "value": value, "error": error, "matched": matched,
             "input_sha256": _canonical_hash({"text": text}),
             "latency_ms": max(0, int((time.monotonic() - started) * 1000))}
@@ -73,7 +73,7 @@ def run_python_compile_oracle(case: dict[str, Any]) -> dict[str, Any]:
     except (SyntaxError, ValueError, TypeError, MemoryError) as exc:
         status, error = "rejected", f"{type(exc).__name__}: {exc}"
     expected = case.get("expected_status")
-    return {"oracle": "python-ast-compile-v1", "status": status,
+    return {"oracle": "python-ast-compile-v1", "oracle_kind": "python_compile", "status": status,
             "error": error, "matched": status == expected if expected else None,
             "input_sha256": _canonical_hash({"source": source}),
             "execution": "NOT_EXECUTED",
@@ -184,7 +184,7 @@ def run_sqlite_query_oracle(case: dict[str, Any], *,
             if not isinstance(expected_rows, list):
                 raise FoundationOracleError("expected_rows must be an array")
             matched = actual_rows == expected_rows
-        return {"oracle": "sqlite3-readonly-memory-v1", "status": "executed",
+        return {"oracle": "sqlite3-readonly-memory-v1", "oracle_kind": "sqlite3_readonly", "status": "executed",
                 "columns": columns, "rows": actual_rows, "row_count": len(actual_rows),
                 "matched": matched, "vm_steps_upper_bound": steps["count"],
                 "sqlite_version": sqlite3.sqlite_version,
@@ -193,7 +193,7 @@ def run_sqlite_query_oracle(case: dict[str, Any], *,
                 "latency_ms": max(0, int((time.monotonic() - started) * 1000)),
                 "side_effects": "EPHEMERAL_IN_MEMORY_ONLY"}
     except sqlite3.Error as exc:
-        return {"oracle": "sqlite3-readonly-memory-v1", "status": "rejected",
+        return {"oracle": "sqlite3-readonly-memory-v1", "oracle_kind": "sqlite3_readonly", "status": "rejected",
                 "error": f"{type(exc).__name__}: {exc}",
                 "denied_actions": denied if "denied" in locals() else [],
                 "input_sha256": _canonical_hash(case),

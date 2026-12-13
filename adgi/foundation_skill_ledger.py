@@ -24,7 +24,8 @@ ALLOWED_OPERATORS = {
     "identity", "require_fields", "enum_check", "range_check",
     "json_type_check", "reject_unknown_fields",
 }
-ALLOWED_ORACLE_KINDS = {"python3_exec", "sqlite3_exec", "json_schema", "shell_exec", "human_expert"}
+ALLOWED_ORACLE_KINDS = {"python3_exec", "python_compile", "sqlite3_exec", "sqlite3_readonly",
+                        "json_schema", "json_parse", "shell_exec", "human_expert"}
 
 
 class SkillLedgerError(ValueError):
