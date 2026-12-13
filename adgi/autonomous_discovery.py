@@ -200,7 +200,10 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
             "holdout_observation_ids": discovery["holdout_observation_ids"],
             "survivor_count": len(survivors),
             "discovery_status": discovery["status"],
+            "search_complete": discovery.get("search_complete", False),
             "survivors": survivors,
+            "probe_hypothesis_count": len(probe_hypotheses),
+            "probe_selection_basis": "TRAIN_CONSISTENT_CANDIDATES_ONLY",
             "probe_design": proposal,
             "feedback_status": "awaiting_external_observation" if proposal.get("proposal") else "not_applicable",
         }
@@ -241,7 +244,7 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         "round_count": len(rounds),
         "feedback_observation_count": total_feedback,
         "holdout_ids_immutable": list(immutable_holdout),
-        "holdout_integrity": "original holdout IDs were never changed or used for candidate generation; all supplied feedback was added to training only",
+        "holdout_integrity": "original holdout IDs were never changed or used for candidate generation or probe selection; holdout results are report-only, and all supplied feedback was added to training only",
         "rounds": rounds,
         "final_cognitive_state": store.summary(),
         "autonomy_boundary": {
