@@ -401,7 +401,7 @@ class CognitiveStateStore:
             "excluded_claim_counts": excluded,
             "results": matches[:limit],
             "target_scope": dict(target_scope) if target_scope is not None else None,
-            "transfer_boundary": "retrieval is advisory; scope matching checks only declared dimensions, missing dimensions are excluded as unverified, and it does not validate claims in a new task or establish cross-domain applicability",
+            "transfer_boundary": "retrieval is advisory; it does not alter candidate generation or validate claims in a new task; scope matching checks only declared dimensions, missing dimensions are excluded as unverified, and cross-domain applicability is not established",
         }
 
     def snapshot(self) -> dict[str, Any]:
