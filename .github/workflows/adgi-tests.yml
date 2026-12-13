@@ -164,6 +164,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_cognition.py' -v
       - name: Cross-task knowledge retrieval and provenance
         run: python -m unittest tests.test_cognition.CognitiveStateTests.test_cross_task_retrieval_returns_provenance_and_reuse_boundary tests.test_cognition.CognitiveStateTests.test_cross_task_retrieval_excludes_unknown_and_rejected_claims tests.test_cognition.CognitiveStateTests.test_cross_task_retrieval_rejects_empty_or_invalid_queries -v
+      - name: Counterevidence resolution integrity
+        run: python -m unittest tests.test_cognition.CognitiveStateTests.test_challenged_claim_cannot_be_revalidated_without_explicit_rebuttal tests.test_cognition.CognitiveStateTests.test_independent_rebuttal_allows_explicit_reassessment tests.test_cognition.CognitiveStateTests.test_accepted_counterevidence_keeps_claim_blocked_from_validation -v
       - name: Counterevidence challenge propagation
         run: python -m unittest tests.test_cognition.CognitiveStateTests.test_counterevidence_challenge_rejects_claim_and_invalidates_dependency_chain tests.test_cognition.CognitiveStateTests.test_challenge_claim_rejects_duplicate_or_missing_counterevidence -v
       - name: Fresh-evidence knowledge transfer proposal
