@@ -1,4 +1,9 @@
+import json
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from adgi.foundation_task_generation import generate_lesson_task_candidates
 
@@ -62,6 +67,25 @@ class FoundationTaskGenerationTests(unittest.TestCase):
             source_url="https://example.invalid/curriculum.json",
         )
         self.assertEqual(result["candidates"][0]["license"]["status"], "review_required")
+
+    def test_cli_writes_jsonl_candidates_and_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            curriculum_path = root / "curriculum.json"
+            output_path = root / "candidates.jsonl"
+            report_path = root / "report.json"
+            curriculum_path.write_text(json.dumps({"lessons": [self.lesson()]}), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, "-m", "adgi.foundation_task_generation", str(curriculum_path),
+                 "--source-url", "https://example.invalid/curriculum.json",
+                 "--output", str(output_path), "--report", str(report_path)],
+                text=True, capture_output=True,
+            )
+            self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+            rows = [json.loads(line) for line in output_path.read_text(encoding="utf-8").splitlines()]
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(report["candidate_count"], 2)
 
     def test_requires_explicit_source_url(self):
         with self.assertRaises(ValueError):
