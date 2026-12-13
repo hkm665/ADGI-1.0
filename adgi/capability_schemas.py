@@ -43,6 +43,43 @@ CAPABILITY_INPUT_SCHEMAS = {
             "conversation_db_path": {"type": "string", "minLength": 1},
         },
     },
+    "nlp_expert_orchestration_plan": {
+        "schema_version": CAPABILITY_SCHEMA_VERSION,
+        "type": "object",
+        "required": ["task_candidate", "routing_proposal", "work_items"],
+        "additionalProperties": False,
+        "properties": {
+            "task_candidate": {"type": "object", "additionalProperties": True},
+            "routing_proposal": {"type": "object", "additionalProperties": True},
+            "work_items": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["work_item_id", "expert_id", "expert_version", "objective"],
+                    "additionalProperties": False,
+                    "properties": {
+                        "work_item_id": {"type": "string", "minLength": 1},
+                        "expert_id": {"type": "string", "minLength": 1},
+                        "expert_version": {"type": "string", "minLength": 1},
+                        "objective": {"type": "string", "minLength": 1},
+                        "depends_on": {"type": "array", "items": {"type": "string", "minLength": 1}},
+                        "required_evidence": {"type": "array", "items": {"type": "string", "minLength": 1}},
+                        "expected_outputs": {"type": "array", "items": {"type": "string", "minLength": 1}},
+                    },
+                },
+            },
+        },
+    },
+    "nlp_expert_result_reconciliation": {
+        "schema_version": CAPABILITY_SCHEMA_VERSION,
+        "type": "object",
+        "required": ["orchestration_plan", "results"],
+        "additionalProperties": False,
+        "properties": {
+            "orchestration_plan": {"type": "object", "additionalProperties": True},
+            "results": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
+        },
+    },
     "nlp_system_process": {
         "schema_version": CAPABILITY_SCHEMA_VERSION,
         "type": "object",
