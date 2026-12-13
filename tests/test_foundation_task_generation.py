@@ -47,9 +47,9 @@ class FoundationTaskGenerationTests(unittest.TestCase):
         second = generate_lesson_task_candidates(
             {"lessons": lessons}, source_url="https://example.invalid/curriculum.json")
         self.assertEqual(first["split_counts"], second["split_counts"])
-        self.assertEqual(first["split_assignment_method"], "stable_sha256_lesson_family_split_v1")
+        self.assertEqual(first["split_assignment_method"], "stable_sha256_lesson_family_split_v2")
         self.assertTrue(all(first["split_counts"][name] > 0 for name in ("train", "validation", "sealed_test")))
-        self.assertTrue(all(row["split_assignment_method"] == "stable_sha256_lesson_family_split_v1"
+        self.assertTrue(all(row["split_assignment_method"] == "stable_sha256_lesson_family_split_v2"
                             for row in first["candidates"]))
         self.assertTrue(all(first["candidates"][i]["split"] == first["candidates"][i + 1]["split"]
                             for i in range(0, len(first["candidates"]), 2)))
