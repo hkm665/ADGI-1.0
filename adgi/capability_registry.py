@@ -16,7 +16,7 @@ from .active_exploration import identify_unknowns, rank_exploration_questions, f
 from .causal_grounding import learn_interventional_grounding
 from .experiment_design import design_discriminating_observations
 from .grammar_induction import induce_sequence_grammar
-from .grounded_learning import learn_grounded_events, update_with_feedback
+from .grounded_learning import learn_grounded_events, update_with_feedback\nfrom .foundation_corpus import validate_records as validate_foundation_records, build_manifest as build_foundation_manifest
 from .induction import induce_constant_delta_operator
 from .model_misspecification import diagnose_and_expand
 from .model_revision import revise_model_set
