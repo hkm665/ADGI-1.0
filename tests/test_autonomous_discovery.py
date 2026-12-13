@@ -45,6 +45,26 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         self.assertEqual(report['rounds'][1]['training_observation_ids'][-1], 'external_1')
         self.assertEqual(report['rounds'][1]['holdout_observation_ids'], ['o4', 'o5'])
 
+    def test_holdout_values_cannot_change_probe_design(self):
+        mission_a = sample_mission()
+        mission_b = sample_mission()
+        for row in mission_b["dataset"]["observations"]:
+            if row["id"] in {"o4", "o5"}:
+                row["value"] = str(int(row["value"]) + 1000)
+        with tempfile.TemporaryDirectory() as temp_a, tempfile.TemporaryDirectory() as temp_b:
+            report_a = run_discovery_mission(
+                mission_a, state_path=Path(temp_a) / "state.json"
+            )
+            report_b = run_discovery_mission(
+                mission_b, state_path=Path(temp_b) / "state.json"
+            )
+        probe_a = report_a["rounds"][0]["probe_design"]
+        probe_b = report_b["rounds"][0]["probe_design"]
+        self.assertEqual(probe_a["status"], probe_b["status"])
+        self.assertEqual(probe_a.get("proposal"), probe_b.get("proposal"))
+        self.assertIn("holdout results do not affect probe selection",
+                      probe_a.get("selection_rule", ""))
+
     def test_holdout_ids_never_promoted_to_training(self):
         mission = sample_mission()
         with tempfile.TemporaryDirectory() as temp:
@@ -67,7 +87,7 @@ class AutonomousDiscoveryTests(unittest.TestCase):
     def test_one_survivor_does_not_invent_disagreement(self):
         survivor = [{'coefficients': {'x': 0, '(x+z)^2': 1, '1': 0}, 'generated_features': ['(x+z)^2']}]
         result = _design_probe(['x', 'z'], survivor, [{'x': 1, 'z': 1}], True)
-        self.assertEqual(result['status'], 'no_competing_survivors')
+        self.assertEqual(result['status'], 'no_competing_hypotheses')
         self.assertIsNone(result['proposal'])
 
     def test_probe_states_must_match_declared_variables(self):
