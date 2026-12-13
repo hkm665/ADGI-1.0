@@ -65,7 +65,8 @@ def run_spec(spec_path: str, history_path: str = "artifacts/runs.jsonl", operato
     except NoPlanError as exc:
         synthesis_error = str(exc)
 
-    verified = recalled + [(candidate, verify_plan(problem, candidate)) for candidate in generated]
+    generated_verifications = [(candidate, verify_plan(problem, candidate)) for candidate in generated]
+    verified = recalled + generated_verifications
     valid_candidates = [(candidate, result) for candidate, result in verified if result.valid]
     if not valid_candidates:
         if synthesis_error:
@@ -82,7 +83,9 @@ def run_spec(spec_path: str, history_path: str = "artifacts/runs.jsonl", operato
         {"status": verification.status, "valid": verification.valid, "reason": verification.reason, "checks": verification.checks},
         {"steps": plan.steps, "total_cost": plan.total_cost, "objective": objective, "expanded_nodes": plan.expanded_nodes, "candidates_generated": len(generated),
          "recalled_candidates": len(recalled), "experience_reused": used_memory,
-         "search_report": search_report.to_dict() if search_report is not None else None},
+         "search_report": search_report.to_dict() if search_report is not None else None,
+         "generated_candidates_verified": sum(1 for _, result in generated_verifications if result.valid),
+         "generated_candidates_rejected": sum(1 for _, result in generated_verifications if not result.valid)},
         "validated", problem.metadata["dsl"])
     JsonlMemory(history_path).append(record)
     source = "经验迁移并通过验证" if used_memory else "当前问题搜索生成"

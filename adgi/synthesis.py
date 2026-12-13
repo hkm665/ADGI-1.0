@@ -24,6 +24,7 @@ class SearchReport:
     search_complete: bool
     candidate_validity: str
     optimality_status: str
+    optimality_scope: str
     objective: str
     candidate_limit: int
     max_nodes: int
@@ -48,6 +49,7 @@ class SearchReport:
             "search_complete": self.search_complete,
             "candidate_validity": self.candidate_validity,
             "optimality_status": self.optimality_status,
+            "optimality_scope": self.optimality_scope,
             "objective": self.objective,
             "candidate_limit": self.candidate_limit,
             "max_nodes": self.max_nodes,
@@ -277,10 +279,11 @@ def generate_candidates_report(problem: Problem, limit: int = 5) -> SearchReport
         # Positive costs are enforced by the DSL; BFS's proven objective is
         # minimum steps, not minimum cost. This applies to the first candidate.
         optimality = "PROVEN_OPTIMAL"
+    optimality_scope = "WITHIN_DECLARED_DEPTH_BOUND" if ordered else "NOT_APPLICABLE"
 
     return SearchReport(
         ordered, status, reason, complete,
-        "PENDING_INDEPENDENT_VERIFICATION", optimality, objective,
+        "PENDING_INDEPENDENT_VERIFICATION", optimality, optimality_scope, objective,
         limit, max_nodes, max_depth, expanded, generated, len(seen_states),
         duplicate_states, duplicate_labels, cycle_pruned, dominated_pruned,
         depth_hits, operator_evaluations, cache_hits, len(active), operator_order,
