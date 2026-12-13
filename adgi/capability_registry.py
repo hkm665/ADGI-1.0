@@ -6,6 +6,9 @@ code or dynamic imports are executed.
 """
 from __future__ import annotations
 
+import json
+import os
+from pathlib import Path
 from typing import Any, Callable
 
 from .active_experiment import design_next_observation
@@ -232,11 +235,32 @@ def _foundation_skill_execute(p: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(ledger_path, str) or not ledger_path.strip():
         raise ValueError("ledger_path must be a non-empty path string")
     payload = _required(p, "payload")
-    ledger = load_ledger(ledger_path)
+    anchor_path = p.get("anchor_path")
+    anchor_key_env = p.get("anchor_key_env")
+    require_anchor = p.get("require_external_anchor", False)
+    if not isinstance(require_anchor, bool):
+        raise ValueError("require_external_anchor must be boolean")
+    if bool(anchor_path) != bool(anchor_key_env):
+        raise ValueError("anchor_path and anchor_key_env must be supplied together")
+    anchor = None
+    anchor_key = None
+    if anchor_path:
+        if not isinstance(anchor_path, str) or not isinstance(anchor_key_env, str):
+            raise ValueError("anchor_path and anchor_key_env must be non-empty strings")
+        anchor = json.loads(Path(anchor_path).read_text(encoding="utf-8"))
+        anchor_key = os.environ.get(anchor_key_env)
+        if not anchor_key:
+            raise ValueError(f"external anchor key environment variable is unavailable: {anchor_key_env}")
+        require_anchor = True
+    ledger = load_ledger(ledger_path, anchor=anchor, anchor_key=anchor_key,
+                         require_anchor=require_anchor)
     result = execute_active_skill(ledger, _required(p, "skill_id"), payload)
     result["input_sha256"] = payload_sha256(payload)
     result["state_mutated"] = False
-    result["claim_scope"] = "Executed one locally loaded, hash-verified promoted declarative skill; no external identity, authorization, or business-state verification is implied." 
+    result["external_anchor_verified"] = bool(anchor is not None)
+    result["claim_scope"] = ("Executed one hash-verified promoted declarative skill; external HMAC custody anchor verified."
+        if anchor is not None else
+        "Executed one locally loaded, hash-verified promoted declarative skill without an external custody anchor; no external identity, authorization, or business-state verification is implied.")
     return result
 
 def _language_provider_intent_draft(p: dict[str, Any]) -> dict[str, Any]:

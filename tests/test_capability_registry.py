@@ -94,6 +94,49 @@ class CapabilityRegistryTests(unittest.TestCase):
         self.assertEqual(validation["training_eligible_count"], 0)
         self.assertEqual(validation["quarantined_count"], dataset["record_count"])
 
+
+    def test_foundation_skill_runtime_can_require_external_custody_anchor(self):
+        import os
+        from unittest.mock import patch
+        from adgi.foundation_skill_ledger import create_ledger_anchor
+        from adgi.capability_registry import CAPABILITIES
+        skill = {
+            "skill_id": "anchored-employee", "task_family": "employee_payload",
+            "description": "Validate anchored employee payload.",
+            "input_schema": {"type": "object", "required": ["employee_id"]},
+            "output_schema": {"type": "object", "required": ["valid"]},
+            "operators": [{"name": "require_fields", "config": {"fields": ["employee_id"]}}],
+            "preconditions": ["Decoded JSON input."], "failure_boundaries": ["No authorization check."],
+            "provenance": {"dataset_id": "anchor-test", "dataset_version": "1", "split": "train",
+                "training_record_ids": ["train-1"], "training_record_hashes": ["c" * 64],
+                "generator_id": "generator", "code_version": "git:test",
+                "dependency_version": "stdlib", "validator_version": "v1"},
+        }
+        ledger = _empty_ledger()
+        candidate = add_candidate(ledger, skill)
+        record_validation(ledger, "anchored-employee", candidate["version"],
+            license_status="approved_reuse", content_review_status="expert_approved",
+            verification_status="passed", oracle_id="oracle", evidence_ref="sha256:verify",
+            oracle_kind="json_schema", generator_id="generator", negative_case_passed=True,
+            negative_case_evidence_ref="sha256:negative", reviewer_id="reviewer",
+            reviewer_domain="hr", review_evidence_ref="sha256:review")
+        promote_skill(ledger, "anchored-employee", candidate["version"],
+                      approver="approver", approval_ref="approval")
+        key = "test-custodian-key-material-with-at-least-32-bytes"
+        anchor = create_ledger_anchor(ledger, anchor_id="a1", custodian_id="custodian", key=key)
+        with tempfile.TemporaryDirectory() as temp:
+            ledger_path = Path(temp) / "ledger.json"
+            anchor_path = Path(temp) / "anchor.json"
+            save_ledger(ledger_path, ledger)
+            anchor_path.write_text(json.dumps(anchor), encoding="utf-8")
+            params = {"ledger_path": str(ledger_path), "skill_id": "anchored-employee",
+                      "payload": {"employee_id": "E-1"}, "anchor_path": str(anchor_path),
+                      "anchor_key_env": "ADGI_TEST_LEDGER_ANCHOR_KEY"}
+            with patch.dict(os.environ, {"ADGI_TEST_LEDGER_ANCHOR_KEY": key}):
+                output = CAPABILITIES["foundation_skill_execute_active"][0](params)
+        self.assertTrue(output["external_anchor_verified"])
+        self.assertEqual(output["status"], "succeeded")
+
     def test_promoted_foundation_skill_executes_through_unified_runtime(self):
         skill = {
             "skill_id": "employee-payload",
