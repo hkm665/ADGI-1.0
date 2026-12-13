@@ -132,6 +132,14 @@ class CognitiveStateStore:
             raise CognitiveStateError(f"unknown evidence: {evidence_id}")
         if not isinstance(content, str) or not content.strip():
             raise CognitiveStateError("revised evidence content must be non-empty")
+        if source is not None and (not isinstance(source, str) or not source.strip()):
+            raise CognitiveStateError("revised evidence source must be a non-empty string when supplied")
+        if independence_group is not None and (
+            not isinstance(independence_group, str) or not independence_group.strip()
+        ):
+            raise CognitiveStateError(
+                "revised evidence independence_group must be a non-empty string when supplied"
+            )
         evidence = self.data["evidence"][evidence_id]
         evidence["content"] = content
         if source is not None:
