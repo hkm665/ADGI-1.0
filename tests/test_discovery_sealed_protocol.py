@@ -25,7 +25,7 @@ class SealedDiscoveryIntegrationTests(unittest.TestCase):
         return discover_with_sealed_protocol(
             data, self.train_ids, self.validation_ids, self.sealed_ids,
             Path(root) / f"freeze-{suffix}.json", Path(root) / f"unseal-{suffix}.json",
-            code_commit="test-commit", max_features=1, max_candidates=50, max_depth=1,
+            code_commit="cccccccccccccccccccccccccccccccccccccccc", max_features=1, max_candidates=50, max_depth=1,
         )
 
     def test_sealed_test_is_only_evaluated_after_freeze(self):

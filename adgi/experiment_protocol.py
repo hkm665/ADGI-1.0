@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -97,8 +98,8 @@ def freeze_experiment(split_manifest: dict[str, Any], candidate_manifest: Any,
                       configuration: dict[str, Any], code_commit: str,
                       freeze_path: str | Path) -> dict[str, Any]:
     """Freeze the selected candidates/configuration before sealed data is released."""
-    if not isinstance(code_commit, str) or not code_commit.strip():
-        raise ExperimentProtocolError("code_commit is required")
+    if not isinstance(code_commit, str) or re.fullmatch(r"[0-9a-fA-F]{40}", code_commit) is None:
+        raise ExperimentProtocolError("code_commit must be a 40-character Git commit SHA")
     if split_manifest.get("schema") != "adgi.split-manifest.v1":
         raise ExperimentProtocolError("unsupported split manifest")
     expected = dict(split_manifest)
@@ -111,6 +112,7 @@ def freeze_experiment(split_manifest: dict[str, Any], candidate_manifest: Any,
         "candidate_manifest_sha256": _digest(candidate_manifest),
         "configuration_sha256": _digest(configuration),
         "code_commit": code_commit,
+        "code_commit_verification": "CALLER_SUPPLIED_SHA_FORMAT_ONLY_NOT_AUTHENTICATED",
         "sealed_test_content_digest_computed_before_freeze": True,
         "sealed_test_values_used_for_candidate_selection_before_freeze": False,
         "blindness_status": "NOT_INDEPENDENTLY_BLINDED",
@@ -143,8 +145,10 @@ def unseal_sealed_test(freeze_path: str | Path, train: list[dict[str, Any]],
         raise ExperimentProtocolError("candidate manifest differs from the frozen selection")
     if _digest(configuration) != freeze.get("configuration_sha256"):
         raise ExperimentProtocolError("configuration differs from the frozen experiment")
-    if not isinstance(code_commit, str) or code_commit != freeze.get("code_commit"):
-        raise ExperimentProtocolError("code commit differs from the frozen experiment")
+    if (not isinstance(code_commit, str)
+            or re.fullmatch(r"[0-9a-fA-F]{40}", code_commit) is None
+            or code_commit != freeze.get("code_commit")):
+        raise ExperimentProtocolError("code commit differs from the frozen experiment or is not a full SHA")
     record = {
         "schema": "adgi.sealed-unseal.v1",
         "freeze_sha256": supplied,

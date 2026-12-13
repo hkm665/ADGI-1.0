@@ -115,7 +115,7 @@ class RuntimeSearchReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             result = _run_exact_symbolic_discovery({
                 "dataset": data, "freeze_path": str(Path(temp) / "freeze.json"),
-                "unseal_path": str(Path(temp) / "unseal.json"), "code_commit": "test-commit",
+                "unseal_path": str(Path(temp) / "unseal.json"), "code_commit": "dddddddddddddddddddddddddddddddddddddddd",
                 "max_features": 1, "max_candidates": 50, "max_depth": 1,
             })
         self.assertEqual(result["status"], "sealed_test_evaluated")
