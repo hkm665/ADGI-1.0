@@ -118,6 +118,39 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         self.assertEqual(report["adaptive_strategy"]["history"][0]["action"], "expand_representation_grammar")
         self.assertEqual(report["rounds"][1]["strategy_used"]["max_features"], 2)
 
+    def test_feedback_without_candidate_change_expands_grammar(self):
+        from unittest.mock import patch
+        from adgi.adaptive_representation import discover_adaptive_representation as real_discover
+
+        mission = sample_mission()
+        mission["mission_id"] = "adaptive_feedback_no_candidate_change"
+        mission["max_features"] = 1
+        mission["max_features_ceiling"] = 3
+        calls = []
+        first_result = {"value": None}
+        def stable_candidates(data, max_features=2, max_candidates=300, allow_ratio=True):
+            result = real_discover(data, max_features, max_candidates, allow_ratio)
+            calls.append(max_features)
+            if len(calls) == 1:
+                first_result["value"] = result
+            else:
+                result["survivors"] = first_result["value"].get("survivors", [])
+                result["ranked_candidates"] = first_result["value"].get("ranked_candidates", [])
+                result["search_complete"] = True
+                result["search_truncated"] = False
+            return result
+        with tempfile.TemporaryDirectory() as temp:
+            with patch("adgi.autonomous_discovery.discover_adaptive_representation", side_effect=stable_candidates):
+                report = run_discovery_mission(mission, state_path=Path(temp) / "state.json")
+        diagnosis = report["rounds"][1]["research_diagnosis"]
+        self.assertEqual(diagnosis["classification"], "feedback_added_but_no_candidate_change")
+        self.assertFalse(diagnosis["candidate_set_changed"])
+        self.assertEqual(report["rounds"][1]["next_round_strategy"]["trigger"],
+                         "feedback_added_but_no_candidate_change")
+        self.assertEqual(report["rounds"][1]["next_round_strategy"]["action"],
+                         "expand_representation_grammar")
+        self.assertEqual(calls, [1, 2])
+
     def test_adaptive_strategy_can_be_disabled(self):
         mission = sample_mission()
         mission["mission_id"] = "adaptive_strategy_disabled"

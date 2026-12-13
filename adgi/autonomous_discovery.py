@@ -158,6 +158,16 @@ def _validate_feedback(batch: Any, variables: list[str], existing_ids: set[str])
     return result
 
 
+def _candidate_signature(candidate: dict[str, Any]) -> str:
+    """Stable identity for a discovered representation, independent of list order."""
+    payload = {
+        "generated_features": sorted(candidate.get("generated_features", [])),
+        "coefficients": sorted((str(key), str(value))
+                               for key, value in candidate.get("coefficients", {}).items()),
+    }
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
 def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) -> dict[str, Any]:
     if not isinstance(mission, dict) or mission.get("schema_version") != 1:
         raise DiscoveryMissionError("mission must be an object with schema_version=1")
@@ -284,8 +294,45 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
             ),
         )
         proposal = _design_probe(variables, probe_hypotheses, probe_states, allow_ratio, training_states)
+        current_signatures = sorted({_candidate_signature(item) for item in survivors})
+        previous_signatures = (
+            sorted({_candidate_signature(item) for item in rounds[-1].get("survivors", [])})
+            if rounds else None
+        )
+        research_diagnosis = {"classification": "initial_search", "candidate_set_changed": None}
+        if rounds:
+            if discovery.get("search_complete") is not True:
+                classification = "search_incomplete"
+            elif not current_signatures:
+                classification = "candidate_space_exhausted"
+            elif current_signatures == previous_signatures:
+                classification = (
+                    "feedback_added_but_no_candidate_change"
+                    if rounds[-1].get("assimilated_observation_ids")
+                    else "candidate_set_unchanged"
+                )
+            elif len(current_signatures) < len(previous_signatures):
+                classification = "survivor_set_shrank"
+            elif len(current_signatures) > len(previous_signatures):
+                classification = "survivor_set_expanded"
+            else:
+                classification = "survivor_set_changed"
+            research_diagnosis = {
+                "classification": classification,
+                "candidate_set_changed": current_signatures != previous_signatures,
+                "previous_candidate_count": len(previous_signatures),
+                "current_candidate_count": len(current_signatures),
+                "previous_candidate_fingerprint": hashlib.sha256("\\n".join(previous_signatures).encode("utf-8")).hexdigest(),
+                "current_candidate_fingerprint": hashlib.sha256("\\n".join(current_signatures).encode("utf-8")).hexdigest(),
+                "feedback_observation_ids": list(rounds[-1].get("assimilated_observation_ids", [])),
+            }
+        if proposal.get("status") == "no_discriminating_probe" and len(probe_hypotheses) >= 2:
+            research_diagnosis["probe_diagnosis"] = "probe_not_discriminating"
+        else:
+            research_diagnosis["probe_diagnosis"] = proposal.get("status")
         round_record: dict[str, Any] = {
             "round": round_index + 1,
+            "research_diagnosis": research_diagnosis,
             "strategy_used": round_strategy,
             "training_observation_ids": discovery["training_observation_ids"],
             "holdout_observation_ids": discovery["holdout_observation_ids"],
@@ -358,6 +405,38 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
                         "action": "grammar_ceiling_reached",
                         "max_features": max_features,
                     }
+            elif adaptive_strategy and research_diagnosis["classification"] == "feedback_added_but_no_candidate_change":
+                if max_features < max_features_ceiling:
+                    previous_features = max_features
+                    max_features += 1
+                    strategy_change = {
+                        "trigger": "feedback_added_but_no_candidate_change",
+                        "action": "expand_representation_grammar",
+                        "previous_max_features": previous_features,
+                        "next_max_features": max_features,
+                    }
+                else:
+                    strategy_change = {
+                        "trigger": "feedback_added_but_no_candidate_change",
+                        "action": "grammar_ceiling_reached",
+                        "max_features": max_features,
+                    }
+            elif adaptive_strategy and research_diagnosis.get("probe_diagnosis") == "probe_not_discriminating":
+                if max_features < max_features_ceiling:
+                    previous_features = max_features
+                    max_features += 1
+                    strategy_change = {
+                        "trigger": "probe_not_discriminating",
+                        "action": "expand_representation_grammar",
+                        "previous_max_features": previous_features,
+                        "next_max_features": max_features,
+                    }
+                else:
+                    strategy_change = {
+                        "trigger": "probe_not_discriminating",
+                        "action": "probe_discrimination_ceiling_reached",
+                        "max_features": max_features,
+                    }
             round_record["next_round_strategy"] = strategy_change
             strategy_history.append({
                 "after_round": round_index + 1,
@@ -395,6 +474,8 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
             "policy": {
                 "incomplete_search": "double max_candidates up to max_candidates_ceiling",
                 "complete_search_without_survivors": "increase max_features by one up to max_features_ceiling",
+                "feedback_without_candidate_change": "increase max_features by one to test a richer representation grammar",
+                "non_discriminating_probe": "increase max_features by one; report ceiling when no further expansion is permitted",
                 "holdout_usage": "never used to choose strategy changes",
             },
             "max_features_ceiling": max_features_ceiling,
