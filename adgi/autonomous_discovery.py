@@ -77,7 +77,8 @@ def _design_probe(variables: list[str], hypotheses: list[dict[str, Any]], probe_
                 "reason": "At least two TRAIN-consistent hypotheses are required for disagreement-based probe design."}
     scored = []
     observed_state_keys = {
-        tuple((name, _frac(row[name])) for name in variables)
+        tuple((name, row[name] if isinstance(row[name], Fraction) else _frac(row[name]))
+              for name in variables)
         for row in (training_states or [])
     }
     skipped_observed_probe_count = 0

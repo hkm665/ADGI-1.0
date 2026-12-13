@@ -1,4 +1,5 @@
 import json
+from fractions import Fraction
 import tempfile
 import unittest
 from pathlib import Path
@@ -173,6 +174,19 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         self.assertEqual(result['status'], 'probe_proposed')
         self.assertEqual(result['proposal']['state'], {'x': '2', 'z': '0'})
         self.assertEqual(result['skipped_observed_probe_count'], 1)
+
+    def test_probe_design_accepts_fraction_training_states(self):
+        survivors = [
+            {'coefficients': {'x': 0, 'z': 0, '(x+z)^2': 1, '1': 0}, 'generated_features': ['(x+z)^2']},
+            {'coefficients': {'x': 0, 'z': 0, '(x-z)^2': 1, '1': 0}, 'generated_features': ['(x-z)^2']},
+        ]
+        result = _design_probe(
+            ['x', 'z'], survivors,
+            [{'x': 1, 'z': 1}, {'x': 2, 'z': 0}], True,
+            training_states=[{'x': Fraction(1), 'z': Fraction(1)}],
+        )
+        self.assertEqual(result['status'], 'probe_proposed')
+        self.assertEqual(result['proposal']['state'], {'x': '2', 'z': '0'})
 
     def test_probe_design_stops_when_every_probe_state_was_already_observed(self):
         survivors = [
