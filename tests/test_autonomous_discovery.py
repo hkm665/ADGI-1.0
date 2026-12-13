@@ -138,6 +138,27 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         self.assertEqual(report['holdout_ids_immutable'], ['o4', 'o5'])
         self.assertEqual(report['rounds'][-1]['holdout_observation_ids'], ['o4', 'o5'])
 
+    def test_new_mission_retrieves_prior_knowledge_with_transfer_caveats(self):
+        from adgi.cognition import CognitiveStateStore
+
+        mission = sample_mission()
+        mission["mission_id"] = "alpha40_transfer_target"
+        mission["knowledge_query"] = "pressure drift high load"
+        with tempfile.TemporaryDirectory() as temp:
+            state_path = Path(temp) / "state.json"
+            store = CognitiveStateStore(state_path)
+            store.add_evidence("prior:ev1", "sensor reports pressure drift at high load",
+                               "sensor-A", "sensor-A")
+            store.add_claim("prior:claim1", "pressure drift increases under high load",
+                            ["prior:ev1"])
+            store.set_claim_status("prior:claim1", "conditional",
+                                   "conditional on the original operating range")
+            report = run_discovery_mission(mission, state_path=state_path)
+        self.assertEqual(report["prior_knowledge"]["returned_count"], 1)
+        self.assertEqual(report["prior_knowledge"]["results"][0]["claim_id"], "prior:claim1")
+        self.assertFalse(report["prior_knowledge_used_for_candidate_generation"])
+        self.assertIn("revalidate", report["prior_knowledge"]["results"][0]["reuse_rule"])
+
     def test_reusing_mission_id_cannot_silently_keep_stale_evidence(self):
         mission = sample_mission()
         with tempfile.TemporaryDirectory() as temp:
