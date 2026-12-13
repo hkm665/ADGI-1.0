@@ -57,6 +57,7 @@ def generate_scenario_task_candidates(
     rejected: list[dict[str, str]] = []
     seen_ids: set[str] = set()
     seen_families: dict[str, str] = {}
+    seen_task_hashes: dict[str, str] = {}
     split_counts = {"train": 0, "validation": 0, "sealed_test": 0}
 
     for index, raw in enumerate(dataset["records"]):
@@ -97,10 +98,27 @@ def generate_scenario_task_candidates(
             license_id == "CC0-1.0"
             and provenance.get("authoring") == "ADGI-original-human-authored-scenario"
             and provenance.get("third_party_text") is False
+            and provenance.get("reuse_allowed") is True
             and dataset.get("license") == "CC0-1.0"
         )
         license_status = "approved_reuse" if original_cc0 else "review_required"
         source_hash = _sha(_canonical(raw))
+        task_body = {
+            "task_type": task["type"].strip(),
+            "prompt": task["prompt"].strip(),
+            "reference_answer": raw["expected_solution"].strip(),
+            "constraints": {
+                "failure_modes": raw.get("failure_modes", []),
+                "learning_objective": raw.get("learning_objective"),
+                "must_not_assume_unstated_runtime_or_version": True,
+                "verification_acceptance": verification.get("acceptance"),
+            },
+        }
+        task_hash = _sha(_canonical(task_body))
+        if task_hash in seen_task_hashes:
+            rejected.append({"index": str(index), "reason": "duplicate_task_content:" + seen_task_hashes[task_hash]})
+            continue
+        seen_task_hashes[task_hash] = rid
         record = {
             "id": f"{rid}-TASK-01",
             "domain": raw["domain"],
@@ -126,8 +144,9 @@ def generate_scenario_task_candidates(
                 "source_id": rid,
                 "source_url": source_url,
                 "source_version": version,
-                "content_hash": source_hash,
-                "transformation": "deterministic_scenario_to_foundation_task_v1",
+                "source_record_sha256": source_hash,
+                "content_hash": task_hash,
+                "transformation": "deterministic_scenario_to_foundation_task_v2",
                 "parent_record_id": rid,
             },
             "license": {
