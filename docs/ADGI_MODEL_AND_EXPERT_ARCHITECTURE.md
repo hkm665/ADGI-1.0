@@ -100,7 +100,7 @@ ADGI has a replaceable OpenAI-compatible language-provider adapter and candidate
 
 ## 10. First system-router implementation (proposal-only)
 
-The repository now includes `adgi/expert_routing.py` and Runtime capability `nlp_expert_route_proposal`. The first registry contains versioned descriptors for HR policy, software engineering, data analysis, planning/optimization, and research.
+The repository now includes `adgi/expert_routing.py` and two Runtime entry points: `nlp_expert_route_proposal` accepts an already prepared candidate, while `nlp_task_expert_route_proposal` loads the exact persisted conversation turn, builds its task candidate, blocks unresolved candidates, and only then proposes expert routes. The first registry contains versioned descriptors for HR policy, software engineering, data analysis, planning/optimization, and research.
 
 Current routing is a deterministic keyword baseline over the user-authored `source_text` of a digest- and provenance-checked task candidate. It deliberately ignores model-generated `operation_hint` and candidate arguments. It returns up to three ranked proposals, matched terms, evidence prerequisites, and one of three outcomes:
 - `proposal_ready`: a unique lexical leader exists;
