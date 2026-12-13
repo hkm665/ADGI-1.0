@@ -70,6 +70,27 @@ class NLPSystemTests(unittest.TestCase):
         with self.assertRaises(ConversationConflict):
             self.nlp.process("c-3", "过期客户端的第二轮", expected_version=0)
 
+    def test_assistant_draft_is_retained_as_non_factual_context(self):
+        class AssistantProvider:
+            def generate_intent_draft(self, request):
+                return ProviderResponse(
+                    provider="mock", model="assistant-test", model_version="1",
+                    intent_draft={
+                        "operation_hint": "clarify", "arguments": {},
+                        "user_goal": "继续对话", "response_draft": "我理解为查询员工部门，请确认。",
+                        "entities": [], "relations": [], "constraints": [],
+                        "temporal_context": [], "coreferences": [],
+                        "ambiguities": [], "clarification_questions": [],
+                    })
+
+        nlp = NLPSystem(provider=AssistantProvider(), store=InMemoryConversationStore())
+        nlp.process("c-assistant", "帮我查一下员工部门")
+        state = nlp.get_conversation("c-assistant")
+        self.assertEqual(len(state.turns), 2)
+        self.assertEqual(state.turns[1].role, "assistant")
+        self.assertEqual(state.turns[1].source, "model_candidate")
+        self.assertIn("请确认", state.turns[1].content)
+
     def test_request_id_is_idempotent_and_rejects_changed_payload(self):
         first = self.nlp.process("c-idem", "查询员工 E-100", request_id="request-1")
         repeated = self.nlp.process(
