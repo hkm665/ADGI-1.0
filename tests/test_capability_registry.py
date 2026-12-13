@@ -119,7 +119,10 @@ class CapabilityRegistryTests(unittest.TestCase):
             verification_status="passed", oracle_id="oracle", evidence_ref="sha256:verify",
             oracle_kind="json_schema", generator_id="generator", negative_case_passed=True,
             negative_case_evidence_ref="sha256:negative", reviewer_id="reviewer",
-            reviewer_domain="hr", review_evidence_ref="sha256:review")
+            reviewer_domain="hr", review_evidence_ref="sha256:review",
+            validation_run_id="anchor-validation-001",
+            validation_report_sha256="d" * 64, validation_dataset_sha256="e" * 64,
+            validation_split="validation", validation_record_count=3, validation_pass_count=3)
         promote_skill(ledger, "anchored-employee", candidate["version"],
                       approver="approver", approval_ref="approval")
         key = "test-custodian-key-material-with-at-least-32-bytes"
