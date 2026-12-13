@@ -1,0 +1,194 @@
+"""Raw-text Chinese natural-language ingress for ADGI.
+
+This is an honest first-stage parser: raw text -> sentence boundaries -> learned
+character-span hypotheses -> clause-local semantic frames. It does not claim
+open-domain comprehension, calibrated confidence, coreference, or world truth.
+Unknown and structurally ambiguous input is preserved and rejected rather than
+silently converted into executable state changes.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import Any
+
+from .induced_language_grounding import InductionError, interpret_with_induced_model
+
+
+class NaturalLanguageError(ValueError):
+    pass
+
+
+_MAX_TEXT_CHARS = 20_000
+_SENTENCE_END = re.compile(r"[。！？!?；;\n]+")
+_QUESTION_CUES = ("吗", "呢", "什么", "谁", "哪里", "何时", "为什么", "怎么", "是否", "几")
+_REQUEST_PREFIXES = ("请", "麻烦", "帮我", "劳驾", "请勿", "不要")
+
+
+def _normalize(text: Any) -> str:
+    if not isinstance(text, str):
+        raise NaturalLanguageError("input must be raw text")
+    value = unicodedata.normalize("NFC", text).replace("\r\n", "\n").replace("\r", "\n")
+    value = re.sub(r"[\t\f\v ]+", " ", value).strip()
+    if not value:
+        raise NaturalLanguageError("input text must be non-empty")
+    if len(value) > _MAX_TEXT_CHARS:
+        raise NaturalLanguageError(f"input exceeds {_MAX_TEXT_CHARS} characters")
+    return value
+
+
+def _sentences(text: str) -> list[dict[str, Any]]:
+    """Split only on explicit sentence punctuation; preserve exact normalized offsets."""
+    result = []
+    start = 0
+    for match in _SENTENCE_END.finditer(text):
+        end = match.end()
+        left, right = start, end
+        while left < right and text[left].isspace():
+            left += 1
+        while right > left and text[right - 1].isspace():
+            right -= 1
+        if left < right:
+            result.append({"text": text[left:right], "start": left, "end": right})
+        start = end
+    left, right = start, len(text)
+    while left < right and text[left].isspace():
+        left += 1
+    while right > left and text[right - 1].isspace():
+        right -= 1
+    if left < right:
+        result.append({"text": text[left:right], "start": left, "end": right})
+    return result
+
+
+def _speech_act(sentence: str) -> str:
+    if sentence.endswith(("？", "?")) or any(cue in sentence for cue in _QUESTION_CUES):
+        return "question"
+    if sentence.startswith(_REQUEST_PREFIXES):
+        return "request_or_instruction"
+    return "assertion_candidate"
+
+
+def _event_graph(clause: dict[str, Any], source: str, offset: int) -> dict[str, Any]:
+    actors = clause.get("actor", [])
+    actions = clause.get("actions", [])
+    objects = clause.get("objects", [])
+    recipients = clause.get("recipients", [])
+    if len(actors) != 1 or len(actions) != 1 or len(objects) != 1 or len(recipients) > 1:
+        return {"status": "ambiguous", "reason": "event frame requires exactly one actor/action/object and at most one recipient",
+                "observed_roles": {"actor": actors, "action": actions, "object": objects, "recipient": recipients}}
+    nodes = [
+        {"id": "e1", "type": "entity", "value": actors[0]},
+        {"id": "p1", "type": "predicate", "value": actions[0]},
+        {"id": "e2", "type": "entity", "value": objects[0]},
+        {"id": "q1", "type": "proposition", "polarity": not bool(clause.get("negated"))},
+    ]
+    edges = [
+        {"source": "q1", "role": "agent", "target": "e1"},
+        {"source": "q1", "role": "action", "target": "p1"},
+        {"source": "q1", "role": "patient", "target": "e2"},
+    ]
+    if recipients:
+        nodes.append({"id": "e3", "type": "entity", "value": recipients[0]})
+        edges.append({"source": "q1", "role": "recipient", "target": "e3"})
+    for index, adjunct in enumerate(clause.get("adjuncts", []), start=1):
+        node_id = f"a{index}"
+        nodes.append({"id": node_id, "type": "context", "value": adjunct})
+        edges.append({"source": "q1", "role": "adjunct", "target": node_id})
+    return {
+        "status": "interpreted",
+        "semantic_graph": {
+            "kind": "event_proposition", "nodes": nodes, "edges": edges,
+            "truth_condition": "event_does_not_hold" if clause.get("negated") else "event_holds",
+            "source_text": source, "source_offset": offset,
+        },
+    }
+
+
+def _lexical_segmentation(sentence: str, lexicon_model: dict[str, Any] | None) -> dict[str, Any]:
+    if lexicon_model is None:
+        return {"status": "not_requested", "tokens": None,
+                "assurance": "No word segmentation is claimed; role spans are not a general tokenizer."}
+    from .unsupervised_chinese import segment_raw_chinese
+    segmented = segment_raw_chinese(sentence, lexicon_model)
+    return {**segmented, "assurance": "unsupervised lexical hypotheses; not gold-standard segmentation"}
+
+
+def interpret_raw_chinese(text: str, language_model: dict[str, Any], *,
+                          lexicon_model: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Interpret raw unsegmented Chinese text without mutating a world state."""
+    normalized = _normalize(text)
+    if not isinstance(language_model, dict) or language_model.get("schema_version") != 1:
+        raise NaturalLanguageError("a trained induced Chinese language model is required")
+    segments = _sentences(normalized)
+    reports = []
+    for item in segments:
+        sentence = item["text"]
+        act = _speech_act(sentence)
+        try:
+            parsed = interpret_with_induced_model(sentence, language_model)
+        except InductionError as exc:
+            raise NaturalLanguageError(str(exc)) from exc
+        lexical = _lexical_segmentation(sentence, lexicon_model)
+        clauses = []
+        if parsed.get("status") == "conditional":
+            # The learned parser exposes clause-local role lists; each clause is
+            # independently framed so negation does not leak across conjunctions.
+            cursor = 0
+            for clause in parsed.get("clauses", []):
+                local_text = clause.get("text", "")
+                position = sentence.find(local_text, cursor)
+                if position < 0:
+                    position = cursor
+                cursor = position + len(local_text)
+                frame = _event_graph(clause, local_text, item["start"] + position)
+                clauses.append({"text": local_text, "offset": item["start"] + position,
+                                "negated": bool(clause.get("negated")), **frame})
+        accepted = parsed.get("status") == "conditional" and clauses and all(
+            clause["status"] == "interpreted" for clause in clauses
+        )
+        if act != "assertion_candidate":
+            # Parse is retained as a semantic hypothesis, but never treated as
+            # an asserted fact or executable instruction.
+            sentence_status = "interpreted_non_assertion" if accepted else parsed.get("status", "unknown")
+        else:
+            sentence_status = "interpreted" if accepted else parsed.get("status", "unknown")
+        reports.append({
+            "text": sentence, "start": item["start"], "end": item["end"],
+            "speech_act": act, "status": sentence_status,
+            "semantic_clauses": clauses if accepted else [],
+            "candidate_parse": None if accepted else {
+                "status": parsed.get("status"),
+                "candidate_spans": parsed.get("candidate_spans", []),
+                "reason": parsed.get("reason"),
+            },
+            "lexical_segmentation": lexical,
+            "parser_confidence": parsed.get("confidence"),
+            "diagnostics": parsed.get("diagnostics"),
+            "state_mutated": False,
+        })
+    interpreted = sum(x["status"] in {"interpreted", "interpreted_non_assertion"} for x in reports)
+    if interpreted == len(reports):
+        status = "interpreted"
+    elif interpreted:
+        status = "partially_interpreted"
+    else:
+        status = "unknown"
+    return {
+        "status": status, "normalized_text": normalized,
+        "sentences": reports, "sentence_count": len(reports),
+        "interpreted_sentence_count": interpreted,
+        "speech_acts": [x["speech_act"] for x in reports],
+        "semantic_graphs": [clause["semantic_graph"] for report in reports
+                            for clause in report["semantic_clauses"] if clause.get("status") == "interpreted"],
+        "state_delta": [], "state_mutated": False,
+        "limitations": [
+            "The character-span parser is trained on annotated finite-domain examples; this is not open-domain language understanding.",
+            "Raw Chinese word segmentation is optional and comes from a separate unsupervised lexicon model.",
+            "Confidence is an uncalibrated sequence-margin abstention heuristic, not a probability.",
+            "Coreference, nested syntax, modality, quantifier scope, temporal reasoning, and discourse relations are not solved.",
+            "Question/request classification uses conservative surface cues and is not a full speech-act model.",
+            "No world-state update or action execution is performed by language interpretation.",
+        ],
+        "assurance": "raw-text ingress with sentence boundaries, learned role hypotheses, clause-local polarity, explicit abstention, and non-mutating semantic graphs",
+    }

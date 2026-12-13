@@ -176,6 +176,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     tax_parser.add_argument("--bonus-mode", choices=["separate", "combined", "compare"], default="compare")
     tax_parser.add_argument("--output", default="artifacts/personal_income_tax_report.json")
 
+    raw_nl_parser = sub.add_parser("nl-zh", help="interpret raw Chinese text through the learned natural-language ingress")
+    raw_nl_parser.add_argument("model", help="trained induced Chinese language model JSON")
+    raw_nl_parser.add_argument("text", help="raw, unsegmented Chinese text; multiple sentences supported")
+    raw_nl_parser.add_argument("--lexicon-model", help="optional unsupervised lexical segmentation model JSON")
+    raw_nl_parser.add_argument("--output", default="artifacts/natural_language_report.json")
+
     lang_parser = sub.add_parser("language-core", help="train or query the compositional language cognition core")
     lang_sub = lang_parser.add_subparsers(dest="language_command", required=True)
     lang_train = lang_sub.add_parser("train", help="induce a versioned language model from aligned corpus sections")
@@ -344,6 +350,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             print(json.dumps({"status": report["calculation"]["status"], "tax_year": args.year, "selected_bonus_mode": report["calculation"]["selected_bonus_mode"], "tax_before_prepaid": report["calculation"]["tax_before_prepaid"], "settlement_amount": report["calculation"]["settlement_amount"], "settlement_interpretation": report["calculation"]["settlement_interpretation"], "output": str(output)}, ensure_ascii=False, indent=2))
             return 0
+        except (ValueError, OSError) as exc:
+            print(json.dumps({"status": "rejected", "error": str(exc)}, ensure_ascii=False)); return 2
+    if command == "nl-zh":
+        try:
+            from .natural_language import interpret_raw_chinese
+            model = json.loads(Path(args.model).read_text(encoding="utf-8"))
+            lexicon = json.loads(Path(args.lexicon_model).read_text(encoding="utf-8")) if args.lexicon_model else None
+            report = interpret_raw_chinese(args.text, model, lexicon_model=lexicon)
+            output = Path(args.output); output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+            print(json.dumps({"status": report["status"], "sentence_count": len(report["sentences"]),
+                              "interpreted_count": report["interpreted_sentence_count"],
+                              "speech_acts": report["speech_acts"], "state_mutated": False,
+                              "output": str(output)}, ensure_ascii=False, indent=2))
+            return 0 if report["status"] in {"interpreted", "partially_interpreted", "unknown"} else 1
         except (ValueError, OSError) as exc:
             print(json.dumps({"status": "rejected", "error": str(exc)}, ensure_ascii=False)); return 2
     if command == "language-core":
