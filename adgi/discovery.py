@@ -3,10 +3,12 @@
 This is a bounded symbolic-regression experiment, not open-ended theorem discovery.
 """
 from __future__ import annotations
-import argparse, itertools, json
+import argparse, itertools, json, hashlib
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
+
+from .experiment_protocol import build_split_manifest, freeze_experiment, unseal_sealed_test
 
 class DiscoveryError(ValueError): pass
 
@@ -344,3 +346,130 @@ def main():
     if a.output: Path(a.output).write_text(s,encoding='utf-8')
     print(json.dumps({k:out[k] for k in tuple(k for k in ('status','generated_feature_count','candidate_count','candidate_limit_reached','segment_count') if k in out)},indent=2))
 if __name__=='__main__': main()
+
+
+def discover_with_sealed_protocol(data: dict[str, Any], train_ids: list[str],
+                                  validation_ids: list[str], sealed_test_ids: list[str],
+                                  freeze_path: str | Path, unseal_path: str | Path,
+                                  code_commit: str, max_features: int = 3,
+                                  max_candidates: int = 3000, max_depth: int = 2) -> dict[str, Any]:
+    """Run TRAIN generation, VALIDATION selection, then one-time SEALED_TEST evaluation.
+
+    SEALED_TEST rows are excluded from the dataset passed to the candidate
+    generator. Their content digest is bound into the freeze manifest.
+    """
+    if not isinstance(data, dict) or not isinstance(data.get("observations"), list):
+        raise DiscoveryError("data.observations must be a list")
+    observations = data["observations"]
+    by_id = {}
+    for index, row in enumerate(observations):
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"]:
+            raise DiscoveryError(f"observations[{index}] requires a non-empty id")
+        if row["id"] in by_id:
+            raise DiscoveryError(f"duplicate observation id: {row['id']}")
+        by_id[row["id"]] = row
+    partitions = (train_ids, validation_ids, sealed_test_ids)
+    if any(not isinstance(ids, list) or not ids or any(not isinstance(x, str) or not x for x in ids)
+           for ids in partitions):
+        raise DiscoveryError("TRAIN, VALIDATION, and SEALED_TEST ID lists must be non-empty strings")
+    all_ids = set().union(*(set(ids) for ids in partitions))
+    if all_ids != set(by_id):
+        missing = sorted(set(by_id) - all_ids)
+        unknown = sorted(all_ids - set(by_id))
+        raise DiscoveryError(f"split IDs must cover observations exactly; unassigned={missing}, unknown={unknown}")
+    train = [by_id[x] for x in train_ids]
+    validation = [by_id[x] for x in validation_ids]
+    sealed = [by_id[x] for x in sealed_test_ids]
+    split_manifest = build_split_manifest(train, validation, sealed)
+    candidate_data = {
+        "variables": list(data.get("variables", [])),
+        "observations": train + validation,
+        "holdout_ids": list(validation_ids),
+    }
+    validation_result = discover(candidate_data, max_features=max_features,
+                                 max_candidates=max_candidates, max_depth=max_depth)
+    candidate_manifest = []
+    for model in validation_result.get("results", []):
+        canonical = json.dumps(model, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        candidate_id = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        candidate_manifest.append({"candidate_id": candidate_id, "model": model})
+    configuration = {
+        "algorithm": "discover_with_sealed_protocol.v1",
+        "max_features": max_features,
+        "max_candidates": max_candidates,
+        "max_depth": max_depth,
+        "train_ids": list(train_ids),
+        "validation_ids": list(validation_ids),
+        "sealed_test_ids": list(sealed_test_ids),
+    }
+    freeze = freeze_experiment(split_manifest, candidate_manifest, configuration,
+                               code_commit, freeze_path)
+    if not candidate_manifest:
+        return {
+            "status": "no_candidate_to_evaluate",
+            "candidate_generation": validation_result,
+            "candidate_manifest": [],
+            "candidate_manifest_sha256": freeze["candidate_manifest_sha256"],
+            "freeze_record": freeze,
+            "unseal_record": None,
+            "sealed_test_evaluation": {
+                "status": "NOT_OPENED_NO_CANDIDATES",
+                "role": "SEALED_TEST",
+                "used_for_candidate_generation": False,
+                "used_for_candidate_selection": False,
+            },
+            "blindness_status": "NOT_INDEPENDENTLY_BLINDED",
+        }
+    released, unseal_record = unseal_sealed_test(
+        freeze_path, train, validation, sealed, unseal_path,
+        candidate_manifest=candidate_manifest, configuration=configuration,
+        code_commit=code_commit,
+    )
+    feature_map = generate_features(list(data["variables"]), max_depth)
+    sealed_results = []
+    for item in candidate_manifest:
+        model = item["model"]
+        names = model["features"]
+        coefficients = [q(model["coefficients"][name]) for name in names]
+        predictions = []
+        for observation in released:
+            state = {name: q(value) for name, value in observation["state"].items()}
+            try:
+                predicted = sum(
+                    coefficients[index] * (
+                        Fraction(1) if name == "1" else feature_map[name][0](state)
+                    )
+                    for index, name in enumerate(names)
+                )
+            except (ZeroDivisionError, KeyError):
+                predicted = None
+            observed = q(observation["value"])
+            predictions.append({
+                "observation_id": observation["id"],
+                "predicted": str(predicted) if predicted is not None else None,
+                "observed": str(observed),
+                "match": predicted == observed,
+            })
+        sealed_results.append({
+            "candidate_id": item["candidate_id"],
+            "predictions": predictions,
+            "sealed_test_pass": all(row["match"] for row in predictions),
+        })
+    return {
+        "status": "sealed_test_evaluated",
+        "candidate_generation": validation_result,
+        "candidate_manifest": candidate_manifest,
+        "candidate_manifest_sha256": freeze["candidate_manifest_sha256"],
+        "freeze_record": freeze,
+        "unseal_record": unseal_record,
+        "sealed_test_evaluation": {
+            "status": "EVALUATED_NOT_USED_FOR_SELECTION",
+            "role": "SEALED_TEST",
+            "used_for_candidate_generation": False,
+            "used_for_candidate_selection": False,
+            "candidate_order_preserved": True,
+            "candidate_results": sealed_results,
+        },
+        "blindness_status": "NOT_INDEPENDENTLY_BLINDED",
+        "claim_scope": "SEALED_TEST was evaluated only after candidate manifest, configuration, and code commit were frozen. This local protocol does not provide independent custody or cryptographic blinding.",
+    }

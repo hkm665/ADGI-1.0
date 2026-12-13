@@ -17,7 +17,7 @@ from .adaptive_representation import discover_adaptive_representation
 from .autonomous_discovery import run_discovery_mission
 from .cognition import CognitiveStateStore
 from .context_transfer import assess_context_transfer
-from .discovery import discover as discover_exact_law
+from .discovery import discover as discover_exact_law, discover_with_sealed_protocol
 from .dsl import compile_spec
 from .executor import execute_plan
 from .model_diagnostics import analyze_competitors
@@ -128,6 +128,20 @@ def _run_exact_symbolic_discovery(payload: dict[str, Any]) -> dict[str, Any]:
     dataset = payload.get("dataset")
     if not isinstance(dataset, dict):
         raise RuntimeErrorADGI("exact_symbolic_discovery requires dataset object")
+    split_ids = (dataset.get("train_ids"), dataset.get("validation_ids"), dataset.get("sealed_test_ids"))
+    if any(value is not None for value in split_ids):
+        if any(value is None for value in split_ids):
+            raise RuntimeErrorADGI("three-way discovery requires train_ids, validation_ids, and sealed_test_ids")
+        for required in ("freeze_path", "unseal_path", "code_commit"):
+            if not isinstance(payload.get(required), str) or not payload[required].strip():
+                raise RuntimeErrorADGI(f"three-way discovery requires {required}")
+        return discover_with_sealed_protocol(
+            dataset, split_ids[0], split_ids[1], split_ids[2],
+            payload["freeze_path"], payload["unseal_path"], payload["code_commit"],
+            max_features=payload.get("max_features", 3),
+            max_candidates=payload.get("max_candidates", 3000),
+            max_depth=payload.get("max_depth", 2),
+        )
     holdout_ids = dataset.get("holdout_ids")
     if not isinstance(holdout_ids, list) or not holdout_ids:
         raise RuntimeErrorADGI("exact_symbolic_discovery requires a non-empty predeclared holdout_ids list")
@@ -158,7 +172,8 @@ def _run_exact_symbolic_discovery(payload: dict[str, Any]) -> dict[str, Any]:
              "status": "passed" if any(x.get("holdout_pass") for x in candidates) else "no_candidate_passed",
              "candidate_checks": holdout_checks},
         ],
-        "claim_scope": "A bounded exact symbolic candidate fits the declared training observations and, when reported as a survivor, passes the supplied finite holdout. This does not establish a universal law, causal relation, or real-world data authenticity.",
+        "validation_role": "VALIDATION_ONLY_NOT_SEALED_TEST",
+        "claim_scope": "A bounded exact symbolic candidate fits the declared training observations and, when reported as a survivor, passes the supplied finite validation set. This does not establish a universal law, causal relation, or real-world data authenticity.",
     }
 
 
