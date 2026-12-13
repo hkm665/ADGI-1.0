@@ -80,10 +80,6 @@ class FoundationSkillRuntimeTests(unittest.TestCase):
             execute_skill(candidate, {"employee_id": "E-100", "status": "active", "age": 32})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_malformed_schema_declarations_fail_closed_without_type_errors(self):
         malformed = [
             ("enum", "not-a-list"),
@@ -124,3 +120,7 @@ if __name__ == "__main__":
         candidate["output_schema"] = {"type": "object", "minimum": "bad"}
         with self.assertRaises(SkillExecutionError):
             execute_skill(candidate, {"employee_id": "E-100", "status": "active", "age": 32})
+
+
+if __name__ == "__main__":
+    unittest.main()
