@@ -99,6 +99,11 @@ def _validate_ledger(ledger: Any) -> dict[str, Any]:
             _require_text(event.get(field), f"events[{expected_revision}].{field}")
         if not isinstance(event.get("evidence", {}), dict):
             raise SkillLedgerError(f"events[{expected_revision}].evidence must be an object")
+        expected_previous = ledger["events"][expected_revision - 2]["event_sha256"] if expected_revision > 1 else "GENESIS"
+        if event.get("previous_event_sha256") != expected_previous:
+            raise SkillLedgerError(f"events[{expected_revision}] previous hash mismatch")
+        if event.get("event_sha256") != _event_digest(event):
+            raise SkillLedgerError(f"events[{expected_revision}] hash mismatch")
     promoted = {}
     for skill_id, versions in ledger["skills"].items():
         if not isinstance(versions, dict):
@@ -111,7 +116,7 @@ def _validate_ledger(ledger: Any) -> dict[str, Any]:
             validate_skill(body)
             if body.get("skill_id") != skill_id:
                 raise SkillLedgerError(f"skill_id/key mismatch: {skill_id}@{version}")
-            if artifact.get("artifact_sha256") != _digest(body):
+            if artifact.get("artifact_sha256") != _artifact_digest(artifact):
                 raise SkillLedgerError(f"artifact hash mismatch: {skill_id}@{version}")
             if artifact.get("state") not in LIFECYCLE:
                 raise SkillLedgerError(f"invalid lifecycle state: {skill_id}@{version}")
@@ -169,11 +174,14 @@ def save_ledger(path: str | Path, ledger: dict[str, Any]) -> None:
 
 def _event(ledger: dict[str, Any], action: str, skill_id: str,
            version: str, evidence: dict[str, Any] | None = None) -> None:
+    previous_hash = ledger["events"][-1]["event_sha256"] if ledger["events"] else "GENESIS"
+    event = {"revision": ledger["ledger_revision"] + 1,
+             "at": _now(), "action": action, "skill_id": skill_id,
+             "version": version, "evidence": evidence or {},
+             "previous_event_sha256": previous_hash}
+    event["event_sha256"] = _event_digest(event)
     ledger["ledger_revision"] += 1
-    ledger["events"].append({"revision": ledger["ledger_revision"],
-                             "at": _now(), "action": action,
-                             "skill_id": skill_id, "version": version,
-                             "evidence": evidence or {}})
+    ledger["events"].append(event)
 
 
 def add_candidate(ledger: dict[str, Any], skill: dict[str, Any], *,
@@ -190,11 +198,12 @@ def add_candidate(ledger: dict[str, Any], skill: dict[str, Any], *,
                        if isinstance(name, str) and name.startswith("v") and name[1:].isdigit()]
     version = f"v{max(version_numbers, default=0) + 1}"
     artifact = {"version": version, "parent_version": parent_version,
-                "skill": skill, "artifact_sha256": _digest(skill),
-                "state": "synthesized", "created_at": _now(),
+                "skill": skill, "state": "synthesized", "created_at": _now(),
+                "artifact_sha256": None,
                 "evidence": {"content_review_status": "pending",
                              "verification_status": "not_run",
                              "license_status": "unknown"}}
+    artifact["artifact_sha256"] = _artifact_digest(artifact)
     versions[version] = artifact
     _event(ledger, "candidate_added", skill_id, version)
     return artifact
