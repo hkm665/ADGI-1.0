@@ -250,8 +250,11 @@ def induce_and_record_candidate(ledger: dict[str, Any],
 
 
 def evaluate_validation_candidate(skill: dict[str, Any],
-                                  validation_records: list[dict[str, Any]]) -> dict[str, Any]:
+                                  validation_records: list[dict[str, Any]], *,
+                                  validation_run_id: str) -> dict[str, Any]:
     """Evaluate on VALIDATION only; never accepts SEALED_TEST and never promotes."""
+    if not isinstance(validation_run_id, str) or not validation_run_id.strip():
+        raise FoundationLearnerError("validation_run_id must be a non-empty string")
     if not isinstance(validation_records, list) or not validation_records:
         raise FoundationLearnerError("validation_records must be a non-empty list")
     seen: set[str] = set()
@@ -277,10 +280,17 @@ def evaluate_validation_candidate(skill: dict[str, Any],
         results.append({"id": record_id, "expected_valid": row["expected_valid"],
                         "predicted_valid": predicted, "matched": predicted == row["expected_valid"]})
     passed = all(item["matched"] for item in results)
-    return {"status": "passed" if passed else "failed",
-            "validation_count": len(results),
-            "correct_count": sum(item["matched"] for item in results),
-            "accuracy": sum(item["matched"] for item in results) / len(results),
-            "results": results, "independent_oracle_required": True,
-            "sealed_test_accessed": False, "promotion_performed": False,
-            "assurance": "VALIDATION screening only; the same ADGI interpreter is not an independent oracle."}
+    report = {"status": "passed" if passed else "failed",
+              "validation_run_id": validation_run_id,
+              "validation_split": "validation",
+              "validation_count": len(results),
+              "correct_count": sum(item["matched"] for item in results),
+              "validation_pass_count": sum(item["matched"] for item in results),
+              "accuracy": sum(item["matched"] for item in results) / len(results),
+              "results": results, "independent_oracle_required": True,
+              "sealed_test_accessed": False, "promotion_performed": False,
+              "assurance": "VALIDATION screening only; the same ADGI interpreter is not an independent oracle."}
+    report["validation_dataset_sha256"] = hashlib.sha256(
+        _canonical([row["record_sha256"] for row in validation_records]).encode("utf-8")).hexdigest()
+    report["validation_report_sha256"] = hashlib.sha256(_canonical(report).encode("utf-8")).hexdigest()
+    return report

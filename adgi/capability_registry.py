@@ -299,7 +299,8 @@ def _foundation_skill_induce(p: dict[str, Any]) -> dict[str, Any]:
 
 def _foundation_skill_validation(p: dict[str, Any]) -> dict[str, Any]:
     return evaluate_validation_candidate(_required(p, "skill"),
-                                         _required(p, "validation_records"))
+                                         _required(p, "validation_records"),
+                                         validation_run_id=_required(p, "validation_run_id"))
 
 def _foundation_oracle(p: dict[str, Any]) -> dict[str, Any]:
     return run_foundation_oracle(_required(p, "kind"), _required(p, "case"),
@@ -482,7 +483,7 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
     "foundation_skill_induce_candidate": (_foundation_skill_induce, "foundation_skill_learner",
         "ledger_path,training_records,skill_id,task_family,description,dataset_id,dataset_version,code_version,dependency_version,validator_version,generator_id", "foundation_learning"),
     "foundation_skill_evaluate_validation": (_foundation_skill_validation, "foundation_skill_learner",
-        "skill,validation_records", "foundation_learning"),
+        "skill,validation_records,validation_run_id", "foundation_learning"),
     "foundation_oracle_run": (_foundation_oracle, "foundation_oracles",
         "kind,case[,max_vm_steps,max_rows]", "foundation_learning"),
 }

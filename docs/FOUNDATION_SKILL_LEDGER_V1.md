@@ -26,7 +26,8 @@ A candidate is created in `synthesized`. The persisted lifecycle enum contains o
 3. `verification_status` is `passed`;
 4. `oracle_kind` is a closed non-generative enum (`python3_exec`, `sqlite3_exec`, `json_schema`, `shell_exec`, `human_expert`);
 5. generator, oracle and reviewer identities are distinct, and the generator matches immutable training lineage;
-6. a negative-case test passed with its own evidence reference.
+6. a negative-case test passed with its own evidence reference;
+7. a unique validation run ID, SHA-256 of the validation report and validation dataset, an explicit VALIDATION split marker, and positive record/pass counts (all records must pass).
 
 Promotion is a separate explicit operation requiring approver identity and approval reference. No operation automatically promotes a candidate. Only the active pointer to a hash-verified `promoted` version is returned by `load_active_skill`.
 
@@ -34,7 +35,7 @@ Rollback is explicit and audited. A prior promoted version can be restored by an
 
 ## Persistence and integrity
 
-The ledger is JSON with schema version `foundation-skill-ledger.v1`. Every artifact stores a canonical SHA-256 digest over version, parent version, skill body, creation time, lifecycle state and evidence. Validation evidence is deep-copied into an immutable event snapshot; promotion evidence is separately bound to a `promoted` or `rollback` event. The ledger validator reconstructs lifecycle proof from the event chain and rejects promoted artifacts without matching validation and promotion events. The audit event list is hash-chained with contiguous revisions. Load validates schema, artifact digests, event-chain hashes, lifecycle state, and active pointers. Save validates first and uses a temporary file plus atomic replace to avoid partial JSON writes.
+The ledger is JSON with schema version `foundation-skill-ledger.v1`. Every artifact stores a canonical SHA-256 digest over version, parent version, skill body, creation time, lifecycle state and evidence. Validation evidence is deep-copied into an immutable event snapshot; promotion evidence is separately bound to a `promoted` or `rollback` event. The ledger validator reconstructs lifecycle proof from the event chain and rejects promoted artifacts without matching validation and promotion events. Validation run ID, report digest, dataset digest, split name and sample/pass counts are included in the immutable validation evidence snapshot. The audit event list is hash-chained with contiguous revisions. Load validates schema, artifact digests, event-chain hashes, lifecycle state, and active pointers. Save validates first and uses a temporary file plus atomic replace to avoid partial JSON writes.
 
 The event list records monotonically increasing ledger revisions and lifecycle actions. The event chain detects partial edits, but an attacker able to rewrite the whole ledger can recompute it. The module therefore exposes an external HMAC anchor contract (`create_ledger_anchor` / `verify_ledger_anchor`); the anchor and a key of at least 32 bytes must be held outside the repository by an independent custodian. `load_ledger(..., require_anchor=True)` refuses unanchored loading. HMAC is a shared-secret integrity mechanism, not non-repudiation; production still needs independent key custody, append-only remote audit, access control, concurrency control, backup and signed human approvals.
 

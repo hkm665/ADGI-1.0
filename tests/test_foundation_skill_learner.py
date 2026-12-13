@@ -63,10 +63,15 @@ class FoundationSkillLearnerTests(unittest.TestCase):
             record("va-001", "validation", {"status": "active", "age": 28, "department": "B"}, True),
             record("va-002", "validation", {"status": "archived", "age": 28, "department": "B"}, False),
         ]
-        report = evaluate_validation_candidate(candidate, validation)
+        report = evaluate_validation_candidate(candidate, validation, validation_run_id="validation-run-001")
         self.assertEqual(report["status"], "passed")
         self.assertEqual(report["validation_count"], 2)
         self.assertTrue(report["independent_oracle_required"])
+        self.assertEqual(report["validation_run_id"], "validation-run-001")
+        self.assertEqual(report["validation_split"], "validation")
+        self.assertEqual(report["validation_pass_count"], 2)
+        self.assertEqual(len(report["validation_report_sha256"]), 64)
+        self.assertEqual(len(report["validation_dataset_sha256"]), 64)
         self.assertFalse(report["sealed_test_accessed"])
         self.assertFalse(report["promotion_performed"])
 
@@ -82,7 +87,7 @@ class FoundationSkillLearnerTests(unittest.TestCase):
         sealed = [record("sealed-001", "sealed_test",
                          {"status": "active", "age": 28, "department": "A"}, True)]
         with self.assertRaisesRegex(FoundationLearnerError, "VALIDATION records only"):
-            evaluate_validation_candidate(candidate, sealed)
+            evaluate_validation_candidate(candidate, sealed, validation_run_id="sealed-should-reject")
 
     def test_record_hash_tampering_is_rejected(self):
         rows = training_rows()
@@ -123,7 +128,7 @@ class FoundationSkillLearnerTests(unittest.TestCase):
         leaked[0]["split_family"] = "train-family-tr-001"
         leaked[0]["record_sha256"] = record_digest(leaked[0])
         with self.assertRaisesRegex(FoundationLearnerError, "overlaps TRAIN lineage"):
-            evaluate_validation_candidate(candidate, leaked)
+            evaluate_validation_candidate(candidate, leaked, validation_run_id="leaked-family-run")
 
     def test_validation_hash_tampering_is_rejected(self):
         candidate = induce_validation_skill(training_rows(), **learner_args())["candidate"]
@@ -131,7 +136,7 @@ class FoundationSkillLearnerTests(unittest.TestCase):
                        {"status": "active", "age": 28, "department": "A"}, True)]
         rows[0]["input"]["age"] = 29
         with self.assertRaisesRegex(FoundationLearnerError, "hash mismatch"):
-            evaluate_validation_candidate(candidate, rows)
+            evaluate_validation_candidate(candidate, rows, validation_run_id="tampered-validation-run")
 
 
 if __name__ == "__main__":
