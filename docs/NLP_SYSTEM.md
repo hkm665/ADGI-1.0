@@ -90,3 +90,15 @@ This is an explicit bridge, not yet automatic promotion or a complete retrieval-
 pipeline. The caller must pass the actual provider/model/prompt metadata from the NLP
 audit. Do not invent those fields or substitute placeholder metadata. Semantic retrieval
 and ExperienceMemory plan reconstruction remain separate, guarded stages.
+
+
+### Guarded memory retrieval
+
+The runtime capability `nlp_memory_retrieve` delegates to
+`CognitiveStateStore.find_reusable_knowledge`. It returns only conditional or
+validated claims whose evidence revisions, counterevidence, dependencies, and
+requested scope checks pass. Candidate NLP interpretations are deliberately
+excluded from reusable-knowledge results. The current matcher is deterministic
+lexical token overlap (including Chinese bigrams), not embedding or semantic
+similarity. Results remain advisory and must be revalidated against the current
+task before transfer. No planner or executor is invoked by retrieval.
