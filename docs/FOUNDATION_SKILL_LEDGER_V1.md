@@ -20,7 +20,7 @@ Arbitrary Python, shell, SQL, dynamic imports, and executable code are not accep
 
 `synthesized -> eligible -> promoted -> deprecated; any non-revoked state -> revoked (with an audited reason)`
 
-A candidate is created in `synthesized`. It cannot be loaded as active. Eligibility requires all of:
+A candidate is created in `synthesized`. The persisted lifecycle enum contains only reachable states; unused `proposed` and `validated` labels are excluded rather than advertised as transitions. A synthesized candidate cannot be loaded as active. Eligibility requires all of:
 1. `license_status` is `approved_reuse` or `not_applicable`;
 2. `content_review_status` is `expert_approved`, with reviewer identity, domain and evidence reference;
 3. `verification_status` is `passed`;

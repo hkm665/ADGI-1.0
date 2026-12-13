@@ -229,6 +229,19 @@ class FoundationSkillLedgerTests(unittest.TestCase):
             load_active_skill(ledger, "payload-validation")
 
 
+
+    def test_unreachable_lifecycle_labels_are_not_accepted(self):
+        ledger = _empty_ledger()
+        artifact = add_candidate(ledger, sample_skill())
+        for state in ("proposed", "validated"):
+            forged = json.loads(json.dumps(ledger))
+            forged["skills"]["payload-validation"]["v1"]["state"] = state
+            from adgi.foundation_skill_ledger import _artifact_digest
+            forged["skills"]["payload-validation"]["v1"]["artifact_sha256"] = _artifact_digest(
+                forged["skills"]["payload-validation"]["v1"])
+            with self.subTest(state=state), self.assertRaisesRegex(SkillLedgerError, "invalid lifecycle state"):
+                load_active_skill(forged, "payload-validation")
+
     def test_validation_event_evidence_is_not_aliased_to_artifact(self):
         ledger = _empty_ledger()
         artifact = add_candidate(ledger, sample_skill())

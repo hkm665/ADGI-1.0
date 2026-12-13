@@ -19,8 +19,7 @@ from typing import Any
 
 
 SCHEMA_VERSION = "foundation-skill-ledger.v1"
-LIFECYCLE = {"proposed", "synthesized", "validated", "eligible", "promoted",
-             "deprecated", "revoked"}
+LIFECYCLE = {"synthesized", "eligible", "promoted", "deprecated", "revoked"}
 ALLOWED_OPERATORS = {
     "identity", "require_fields", "enum_check", "range_check",
     "json_type_check", "reject_unknown_fields",
