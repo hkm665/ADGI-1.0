@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "target_total_records": 3000000,
   "status": "scale_target_and_pipeline_contract_only",
-  "warning": "This manifest defines the target and quality gates. It does not claim that 3,000,000 records have been collected, generated, reviewed, or trained.",
+  "warning": "This manifest defines corpus coverage targets and quality gates only. It does not claim that 3,000,000 records exist, that any general model was parameter-trained, or that any checkpoint was produced.",
   "target_mix": {
     "licensed_code_and_tests": {
       "records": 900000,
@@ -61,7 +61,7 @@
     "holdout_firewall": true,
     "sensitive_or_dangerous_content": "Exclude actionable abuse instructions; allow defensive explanation, safe toy examples and isolated validation only.",
     "license_gate": "No ingestion until file-level rights and obligations are recorded.",
-    "mastery_claim_gate": "Retrieval, parser success, synthetic generation, and task execution are reported separately from model parameter training."
+    "mastery_claim_gate": "Retrieval, parser success, oracle execution, symbolic rule synthesis, independent capability evaluation and neural parameter training (if separately implemented) must be reported as distinct states."
   },
   "record_states": [
     "raw_candidate",
@@ -70,8 +70,8 @@
     "deduplicated",
     "expert_reviewed",
     "execution_verified",
-    "training_eligible",
-    "trained_checkpoint_evaluated",
+    "synthesis_input_eligible",
+    "capability_evaluated",
     "rejected"
   ],
   "storage": {
@@ -84,12 +84,15 @@
     "previous_expanded_knowledge_units": 54,
     "authored_scenario_batch01": 74,
     "source_catalog_entries": 32,
-    "verified_training_records": 0
+    "verified_evaluation_records": 0
   },
   "next_milestones": [
     "10k curated high-quality scenario/task records",
     "100k license-cleared and validated mixed corpus",
     "1M multi-domain corpus with holdout firewall",
-    "3M corpus with quality sampling, domain balance and checkpoint-based capability evaluation"
-  ]
+    "3M capability-evaluation corpus with quality sampling, domain balance and independently sealed evaluation"
+  ],
+  "purpose": "Technical capability evaluation corpus and bounded symbolic rule-synthesis examples; not a neural pretraining corpus.",
+  "parameter_training_status": "NOT_TRAINED",
+  "model_checkpoint": null
 }

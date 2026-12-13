@@ -1,5 +1,12 @@
 # ADGI 1.0-alpha.87 — A structure is only claimed when it is the only one alive
 
+## 架构能力边界：A + P1
+
+ADGI 当前采用符号化控制/验证/权限/执行/审计内核，语言理解与生成通过可插拔外部 LLM Provider 提供。ADGI 不自建通用稠密 embedding 表示空间，不声称已训练通用神经模型；Provider 输出只是 intent draft。内部 FoundationSkill 是从有来源哈希的示例中合成的有界声明式规则，不是参数训练或模型 checkpoint。当前参数训练状态为 NOT_TRAINED，model_checkpoint 为 null。
+
+现有中文字符级 BIO 感知机仅是一个窄任务跨度标注器；它不是通用语义理解器。因果/结构模型是可检验假设，不应与神经模型混称。
+
+
 Alpha.85 could admit a hidden cause. It could not find one: the family was pre-written, and the
 review said so — *"it accepted a latent model it was handed."* Alpha.86 removes the handout. The
 task family never says that `U` exists, what it feeds, or how many classes it has.

@@ -1,13 +1,15 @@
-# ADGI Multi-Technology Corpus (MTC) — 3 Million Record Scale Plan
+# ADGI Multi-Technology Capability Corpus (MTC) — 3 Million Record Coverage Plan
 
 **Target:** 3,000,000 records  
-**Current verified training count:** 0  
+**Current verified capability-evaluation records:** 0  
+**Internal general neural parameter rule synthesis:** NOT_TRAINED  
+**Model rule artifact:** null  
 **Current authored scenario inventory:** 74 records (Batch 01)  
 **Status:** target and pipeline contract; not a claim that the target corpus exists.
 
 ## Decision: scale to millions, but do not put millions of unreviewed files in Git
 
-The repository should contain schemas, source catalogs, quality gates, small reviewable batches, pipeline code, dataset manifests and evaluation definitions. Large data shards belong in versioned object storage or a dataset registry. Every shard must be immutable and checksum-addressed. A Git commit containing millions of generated rows is difficult to review, clone, diff, license-audit and reproduce.
+The repository should contain schemas, source catalogs, quality gates, small reviewable batches, pipeline code, corpus manifests and capability-evaluation definitions. This is a task/evaluation corpus and source material for bounded symbolic rule synthesis, not a neural prerule synthesis dataset. Large data shards belong in versioned object storage or a dataset registry. Every shard must be immutable and checksum-addressed. A Git commit containing millions of generated rows is difficult to review, clone, diff, license-audit and reproduce.
 
 ## Target composition (3,000,000 records)
 
@@ -24,7 +26,7 @@ These are target quotas, not collected counts. Source data must never be treated
 
 ## Technical coverage
 
-The corpus must cover language semantics and tooling (Python, JS/TS, C/C++, Java, Go, Rust), SQL and data systems, algorithms, operating systems, filesystems, networking, protocols, security, privacy, Git, Shell, CI/CD, build systems, testing, debugging, observability, distributed systems, APIs, compatibility, data formats, office/document processing, ML/AI, RAG and model evaluation.
+The corpus must cover language semantics and tooling (Python, JS/TS, C/C++, Java, Go, Rust), SQL and data systems, algorithms, operating systems, filesystems, networking, protocols, security, privacy, Git, Shell, CI/CD, build systems, testing, debugging, observability, distributed systems, APIs, compatibility, data formats, office/document processing, ML/AI, RAG and neural model evaluation.
 
 Each major domain must contain beginner, intermediate, advanced and expert cases. Include normal cases, boundary cases, malformed inputs, concurrency races, failure recovery, migration and cross-domain tasks.
 
@@ -68,10 +70,10 @@ A license-incompatible or unclear item is quarantined. Do not copy commercial st
 6. **Validate:** compile, lint, execute in a sandbox, run unit/property/metamorphic tests, compare SQL against independent expected results, and check security boundaries.
 7. **Review:** human review for normative, security-critical, high-impact and disputed answers; stratified audits for lower-risk records.
 8. **Split:** partition by source, concept, repository, template lineage and scenario family before generation; holdout is write-protected.
-9. **Train:** only feed training-eligible records to a suitable learner; record data manifest hash, tokenizer/model version, hyperparameters and checkpoint.
-10. **Evaluate:** reload the checkpoint in a clean process and evaluate unseen tasks; report per-domain and per-task results, calibration and regressions.
-11. **Improve:** use training-only errors for remediation; never use holdout examples for prompt tuning or training.
-12. **Release:** promote only when all gates pass; retain rollback checkpoint and full lineage.
+9. **Train:** only feed rule synthesis-eligible records to a suitable learner; record data manifest hash, tokenizer/neural model version, hyperparameters and rule artifact.
+10. **Evaluate:** reload the rule artifact in a clean process and evaluate unseen tasks; report per-domain and per-task results, calibration and regressions.
+11. **Improve:** use rule synthesis-only errors for remediation; never use holdout examples for prompt tuning or rule synthesis.
+12. **Release:** promote only when all gates pass; retain rollback rule artifact and full lineage.
 
 ## Do not confuse these states
 
@@ -79,11 +81,11 @@ A license-incompatible or unclear item is quarantined. Do not copy commercial st
 - **Curated:** normalized, deduplicated and reviewed.
 - **Executable-verified:** reference behavior checked by independent tools.
 - **Training-eligible:** passes schema, provenance, quality and split gates.
-- **Trained:** actually consumed by a specified training process.
-- **Learned:** measurable improvement on unseen tasks after checkpoint reload.
+- **Trained:** actually consumed by a specified rule synthesis process.
+- **Learned:** measurable improvement on unseen tasks after rule artifact reload.
 - **Mastered:** robust multi-domain performance across novel compositions, edge cases and adversarial safety tests.
 
-A parser accepting code, a retriever finding a document, or a rules engine validating JSON is not evidence that model parameters learned the domain.
+A parser accepting code, a retriever finding a document, or a rules engine validating JSON is not evidence that neural model parameters learned the domain.
 
 ## Release milestones
 
@@ -92,7 +94,7 @@ A parser accepting code, a retriever finding a document, or a rules engine valid
 | M0 | 10,000 | Curated scenario/task records, dedup and source audits |
 | M1 | 100,000 | Multi-domain balanced corpus, executable checks and holdout firewall |
 | M2 | 1,000,000 | Versioned shards, license audit, quality sampling, domain scorecards |
-| M3 | 3,000,000 | Stable data pipeline, clean checkpoint reload, unseen-task gains and regression report |
+| M3 | 3,000,000 | Stable data pipeline, clean rule artifact reload, unseen-task gains and regression report |
 
 Do not jump directly from a small seed corpus to a million-row synthetic dump. The pipeline and quality gates must work at 10k and 100k before scaling.
 
@@ -102,6 +104,6 @@ Do not jump directly from a small seed corpus to a million-row synthetic dump. T
 2. Build license-aware source ingestion adapters; start with permissively licensed, file-level verifiable sources.
 3. Build executable validators for Python, SQL/SQLite, JSON, YAML, XML and shell-safe static analysis.
 4. Produce the first 10k records and publish a quality report before scaling.
-5. Keep raw source corpus, generated task corpus, training splits and evaluation sets physically/logically separate.
-6. Add a training adapter only after identifying a model that can genuinely learn the target tasks. A character-span tagger is not a programming knowledge model.
+5. Keep raw source corpus, generated task corpus, rule synthesis splits and evaluation sets physically/logically separate.
+6. Add a rule synthesis adapter only after identifying a neural model that can genuinely learn the target tasks. A character-span tagger is not a programming knowledge neural model.
 7. Report verified counts, rejected counts, review coverage, executable pass rate, near-duplicate rate, license-cleared share and per-domain holdout performance.

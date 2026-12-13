@@ -1,9 +1,10 @@
-"""Data-induced Chinese constituent/role grounding without pretrained parsers.
+"""Narrow Chinese technical-span tagger; not a general semantic representation model.
 
-A character-level structured perceptron learns BIO spans from annotated examples.
-It does not contain verb lists, hand-written extraction regexes, or a parser.
-The output is a hypothesis over learned spans; state effects are deliberately
-not applied unless a separately learned effect model is supplied.
+A character-level structured perceptron predicts BIO spans from annotated examples.
+It has task-specific scalar feature weights only: no dense embeddings, pretrained
+semantic representation, general language model, or cross-domain knowledge store.
+The output is a span-label hypothesis; state effects are not applied unless a
+separately verified effect model is supplied.
 """
 from __future__ import annotations
 from collections import Counter, defaultdict
