@@ -110,3 +110,21 @@ When `cognitive_state_path` is omitted, NLP processing does not silently write t
 default file; the response reports `memory_record.status=not_configured`. If a provider
 does not supply auditable provider/model identity, the candidate is not persisted.
 This keeps provenance explicit and avoids fabricated model metadata.
+
+
+### Durable conversations and request idempotency
+
+`SQLiteConversationStore` uses SQLite transactions (`BEGIN IMMEDIATE`), WAL mode,
+optimistic version checks, and an atomic conversation-state + request-result commit.
+The Runtime selects it only when `ADGI_CONVERSATION_DB_PATH` or the explicit
+`conversation_db_path` input is supplied; otherwise it reports
+`process_lifetime_in_memory`. A caller-provided `request_id` is idempotent within a
+conversation: a retry with identical text returns the stored response without another
+provider call, while reuse with different text is rejected. Callers should always
+supply stable request IDs for network retries.
+
+When the model returns `response_draft` or clarification questions, the conversation
+stores them as assistant turns with source `model_candidate`; they are context, not
+verified facts or user-confirmed outcomes. The full serialized context budget includes
+prior interpretations, user turns, and context rules. Older candidates/turns are
+dropped first; if even the minimal safe envelope cannot fit, processing fails explicitly.
