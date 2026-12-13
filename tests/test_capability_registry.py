@@ -48,6 +48,26 @@ class CapabilityRegistryTests(unittest.TestCase):
         self.assertEqual(output["training_eligible_count"], 1)
         self.assertEqual(output["quarantined_count"], 0)
 
+    def test_foundation_lesson_to_candidate_pipeline_runs_through_runtime(self):
+        curriculum = json.loads((ROOT / "knowledge/foundation/technical_foundations_expanded_v2.json").read_text(encoding="utf-8"))
+        workflow = {"name": "foundation-task-generation-smoke", "tasks": [
+            {"id": "generate", "type": "foundation_tasks_generate", "input": {
+                "curriculum": curriculum,
+                "source_url": "https://github.com/hkm665/ADGI-1.0/blob/main/knowledge/foundation/technical_foundations_expanded_v2.json",
+                "source_version": curriculum["version"],
+            }}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json",
+                                  run_id="foundation-task-generation-smoke")
+        self.assertEqual(report["summary"]["failed"], 0, msg=json.dumps(report["tasks"], ensure_ascii=False))
+        output = report["tasks"][0]["output"]
+        self.assertGreater(output["candidate_count"], 0)
+        self.assertTrue(all(x["review"]["status"] == "pending" for x in output["candidates"]))
+        validation = CAPABILITIES["foundation_corpus_validate"][0]({"records": output["candidates"]})
+        self.assertEqual(validation["training_eligible_count"], 0)
+        self.assertEqual(validation["quarantined_count"], output["candidate_count"])
+
     def test_semantic_grounding_suite_runs_through_one_runtime(self):
         workflow = json.loads((ROOT / 'examples/workflows/alpha53_semantic_grounding_suite.json').read_text(encoding='utf-8'))
         with tempfile.TemporaryDirectory() as temp:
