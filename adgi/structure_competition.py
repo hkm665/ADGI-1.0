@@ -48,8 +48,8 @@ def compete_model_structures(dataset: dict[str, Any], training_observations: lis
                              include_piecewise: bool = True,
                              max_piecewise_candidates: int = 250) -> dict[str, Any]:
     """Generate structures on training data, then evaluate unchanged on holdout."""
-    _, _, train = _validate_dataset(dataset, training_observations)
-    _, _, holdout = _validate_dataset(dataset, holdout_observations)
+    _, _, train = _validate_dataset(dataset, training_observations, allow_empty_models=True)
+    _, _, holdout = _validate_dataset(dataset, holdout_observations, allow_empty_models=True)
     train_ids = {o["id"] for o in train}
     holdout_ids = {o["id"] for o in holdout}
     overlap = sorted(train_ids & holdout_ids)
