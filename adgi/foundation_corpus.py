@@ -20,6 +20,7 @@ REQUIRED = {
     "split", "split_family",
 }
 VALID_SPLITS = {"train", "validation", "sealed_test"}
+SEALED_CUSTODY_STATES = {"LOCAL_NOT_BLIND", "EXTERNAL_ATTESTATION_PENDING"}
 APPROVED_LICENSE_STATUSES = {"approved_reuse"}
 VERIFIED_STATES = {"passed"}
 REVIEW_STATES = {"approved"}
@@ -128,6 +129,20 @@ def validate_records(records: Any, *, near_duplicate_threshold: float = 0.92) ->
             reasons.append("invalid_split")
         else:
             split_counts[split] += 1
+        custody = row.get("custody")
+        if split == "sealed_test":
+            if not isinstance(custody, dict):
+                reasons.append("missing_sealed_test_custody_metadata")
+            elif custody.get("status") not in SEALED_CUSTODY_STATES:
+                reasons.append("invalid_sealed_test_custody_status")
+            elif custody.get("status") == "EXTERNAL_ATTESTATION_PENDING":
+                for field in ("custodian_id", "dataset_sha256", "shard_sha256", "unseal_event_ref"):
+                    if not _text(custody.get(field)):
+                        reasons.append("missing_external_custody_" + field)
+                if type(custody.get("query_budget_per_month")) is not int or custody["query_budget_per_month"] < 1:
+                    reasons.append("invalid_external_custody_query_budget")
+                if type(custody.get("min_report_k")) is not int or custody["min_report_k"] < 5:
+                    reasons.append("external_custody_min_report_k_below_5")
 
         family = row.get("split_family")
         if _text(family) and split in VALID_SPLITS:
@@ -272,6 +287,10 @@ def build_manifest(report: dict[str, Any]) -> dict[str, Any]:
         "training_eligible_count": len(train_rows),
         "validation_eligible_count": len(validation_rows),
         "sealed_test_eligible_count": len(sealed_rows),
+        "sealed_test_custody_status_counts": dict(sorted(Counter(
+            row.get("custody", {}).get("status", "MISSING") for row in sealed_rows
+        ).items())),
+        "sealed_test_blind_ready": False,
         "quarantined_count": len(quarantined),
         "eligible_ids_sha256": _sha("\n".join(ids)),
         "training_ids_sha256": _sha("\n".join(sorted(row["id"] for row in train_rows))),
@@ -287,9 +306,14 @@ def build_manifest(report: dict[str, Any]) -> dict[str, Any]:
             else "blocked_missing_validation_or_sealed_test"
         ),
         "training_input_scope": "TRAIN partition only; validation and sealed_test are emitted to separate files and must never be passed to a trainer.",
+        "sealed_test_custody_status": dict(sorted(Counter(
+            row.get("custody", {}).get("status", "MISSING") for row in sealed_rows
+        ).items())),
+        "sealed_test_blind_ready": False,
+        "external_custodian_required_for_blind_claims": True,
         "training_status": "NOT_TRAINED",
         "model_checkpoint": None,
-        "claim_scope": "Prepared data manifest only; readiness requires eligible records and all three partitions. This is not parameter training or mastery.",
+        "claim_scope": "Prepared data manifest only. Repository-held sealed_test rows are LOCAL_NOT_BLIND unless externally attested; this validator cannot verify external custodian signatures. No blind-test claim is permitted here. This is not parameter training or mastery.",
     }
 
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
