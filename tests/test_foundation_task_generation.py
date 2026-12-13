@@ -34,6 +34,19 @@ class FoundationTaskGenerationTests(unittest.TestCase):
         self.assertEqual(first["verification"]["status"], "not_run")
         self.assertEqual(first["split_family"], "lesson-family:ADV-001")
 
+    def test_train_only_seed_is_split_by_lesson_family_before_augmentation(self):
+        lessons = [self.lesson(id=f"ADV-{i:03d}") for i in range(1, 80)]
+        first = generate_lesson_task_candidates(
+            {"lessons": lessons}, source_url="https://example.invalid/curriculum.json")
+        second = generate_lesson_task_candidates(
+            {"lessons": lessons}, source_url="https://example.invalid/curriculum.json")
+        self.assertEqual(first["split_counts"], second["split_counts"])
+        self.assertEqual(first["split_assignment_method"], "stable_sha256_lesson_family_split_v1")
+        self.assertTrue(all(row["split_assignment_method"] == "stable_sha256_lesson_family_split_v1"
+                            for row in first["candidates"]))
+        self.assertTrue(all(first["candidates"][i]["split"] == first["candidates"][i + 1]["split"]
+                            for i in range(0, len(first["candidates"]), 2)))
+
     def test_maps_holdout_to_sealed_test(self):
         result = generate_lesson_task_candidates(
             {"lessons": [self.lesson(split="holdout")]},
