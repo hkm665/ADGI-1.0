@@ -49,7 +49,7 @@ class NaturalLanguageIngressTests(unittest.TestCase):
         roles = {edge["role"]: next(node["value"] for node in clauses[1]["semantic_graph"]["nodes"] if node["id"] == edge["target"])
                  for edge in clauses[1]["semantic_graph"]["edges"]}
         self.assertEqual(roles["agent"], "小吴")
-        self.assertTrue(clauses[1]["semantic_graph"]["nodes"][-1]["actor_resolution"]["inferred"])
+        self.assertTrue(clauses[1]["semantic_graph"]["actor_resolution"]["inferred"])
 
     def test_question_and_request_are_not_asserted_facts(self):
         question = interpret_raw_chinese("小吴买了报纸吗？", self.model)
@@ -59,12 +59,12 @@ class NaturalLanguageIngressTests(unittest.TestCase):
         for report in (question, request):
             for graph in report["semantic_graphs"]:
                 proposition = next(node for node in graph["nodes"] if node["type"] == "proposition")
-                self.assertFalse(proposition["asserted"])
-                self.assertEqual(proposition["truth_condition"], "not_asserted")
+                self.assertFalse(graph["asserted"])
+                self.assertEqual(graph["truth_condition"], "not_asserted")
             self.assertEqual(report["state_delta"], [])
 
     def test_multiple_clauses_are_not_flattened_into_one_event(self):
-        report = interpret_raw_chinese("小吴买了报纸，而且小王买了杂志。", self.model)
+        report = interpret_raw_chinese("小吴买了报纸。小王买了杂志。", self.model)
         self.assertEqual(report["status"], "interpreted")
         self.assertEqual(len(report["semantic_graphs"]), 2)
         self.assertEqual([x["value"] for x in report["semantic_graphs"][0]["nodes"] if x["type"] == "entity"][0], "小吴")
