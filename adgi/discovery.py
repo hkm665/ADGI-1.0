@@ -420,6 +420,25 @@ def discover_with_sealed_protocol(data: dict[str, Any], train_ids: list[str],
         not validation_result.get("candidate_limit_reached", False)
         and not validation_result.get("candidate_manifest_truncated", False)
     )
+    if not candidate_manifest_complete:
+        return {
+            "status": "sealed_test_blocked_incomplete_candidate_manifest",
+            "candidate_generation": validation_result,
+            "candidate_manifest": candidate_manifest,
+            "candidate_manifest_sha256": freeze["candidate_manifest_sha256"],
+            "candidate_manifest_complete": False,
+            "candidate_manifest_truncated": True,
+            "freeze_record": freeze,
+            "unseal_record": None,
+            "sealed_test_evaluation": {
+                "status": "NOT_OPENED_INCOMPLETE_CANDIDATE_MANIFEST",
+                "role": "SEALED_TEST",
+                "used_for_candidate_generation": False,
+                "used_for_candidate_selection": False,
+            },
+            "blindness_status": "NOT_INDEPENDENTLY_BLINDED",
+            "claim_scope": "SEALED_TEST remains unopened because candidate enumeration or the frozen candidate manifest is incomplete. Increase the declared search/manifest budget and create a new freeze before any sealed evaluation.",
+        }
     if not candidate_manifest:
         return {
             "status": "no_candidate_to_evaluate" if validation_result.get("search_complete", False) else "search_incomplete_no_candidate",

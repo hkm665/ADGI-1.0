@@ -8,3 +8,6 @@ The new `adgi.experiment_protocol` module validates disjoint TRAIN, VALIDATION, 
 Unseal now requires the exact frozen candidate manifest, configuration, and code commit and verifies all three before releasing SEALED_TEST. The protocol computes a sealed-content digest before freeze; it therefore records that digest access occurred and explicitly states that SEALED_TEST values were not used for candidate selection. This is not independent blinding or independent custody.
 
 The integrated discovery path sends TRAIN and VALIDATION to candidate discovery, freezes the selected candidate manifest/configuration/code commit, and only then unseals SEALED_TEST. SEALED_TEST evaluation is report-only and cannot reorder, filter, or retrain candidates.
+
+
+A candidate search or candidate manifest that is explicitly incomplete must not consume SEALED_TEST. The integrated discovery path now freezes the incomplete state for audit, returns `sealed_test_blocked_incomplete_candidate_manifest`, and does not create an unseal record. The experiment must be rerun with a complete candidate enumeration/manifest before the one-time sealed evaluation is allowed.
