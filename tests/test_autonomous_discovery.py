@@ -138,6 +138,29 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         self.assertEqual(report['holdout_ids_immutable'], ['o4', 'o5'])
         self.assertEqual(report['rounds'][-1]['holdout_observation_ids'], ['o4', 'o5'])
 
+    def test_runtime_failure_rolls_back_all_mission_ledger_writes(self):
+        from unittest.mock import patch
+        from adgi.adaptive_representation import discover_adaptive_representation
+
+        mission = sample_mission()
+        mission["mission_id"] = "alpha40_runtime_rollback"
+        original = discover_adaptive_representation
+        calls = {"count": 0}
+
+        def fail_on_second_round(*args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                return original(*args, **kwargs)
+            raise RuntimeError("simulated second-round failure")
+
+        with tempfile.TemporaryDirectory() as temp:
+            state_path = Path(temp) / "state.json"
+            with patch("adgi.autonomous_discovery.discover_adaptive_representation",
+                       side_effect=fail_on_second_round):
+                with self.assertRaises(RuntimeError):
+                    run_discovery_mission(mission, state_path=state_path)
+            self.assertFalse(state_path.exists())
+
     def test_new_mission_retrieves_prior_knowledge_with_transfer_caveats(self):
         from adgi.cognition import CognitiveStateStore
 
