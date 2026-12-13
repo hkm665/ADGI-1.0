@@ -146,6 +146,34 @@ class CognitiveStateTests(unittest.TestCase):
         self.assertEqual(result["returned_count"], 0)
         self.assertEqual(result["excluded_claim_counts"]["scope_unverified"], 1)
 
+    def test_counterevidence_challenge_rejects_claim_and_invalidates_dependency_chain(self):
+        self.store.add_evidence("support", "initial pressure stable", "sensor-A", "group-A")
+        self.store.add_evidence("counter", "pressure instability observed", "audit-B", "group-B")
+        self.store.add_claim("base", "pressure is stable", ["support"])
+        self.store.set_claim_status("base", "validated", "initial validation")
+        self.store.add_claim("derived", "stable pressure implies safe operation", ["support"], ["base"])
+        self.store.set_claim_status("derived", "validated", "dependency validated")
+        self.store.add_claim("third", "safe operation permits extended cycle", ["support"], ["derived"])
+        self.store.set_claim_status("third", "validated", "dependency validated")
+        invalidated = self.store.challenge_claim("base", "counter", "independent audit contradicts stability")
+        snapshot = self.store.snapshot()
+        self.assertEqual(invalidated, ["derived", "third"])
+        self.assertEqual(snapshot["claims"]["base"]["status"], "rejected")
+        self.assertEqual(snapshot["claims"]["base"]["counter_evidence_ids"], ["counter"])
+        self.assertEqual(snapshot["claims"]["derived"]["status"], "unknown")
+        self.assertEqual(snapshot["claims"]["third"]["status"], "unknown")
+        self.assertEqual(snapshot["claims"]["base"]["status_history"][-1]["status"], "rejected")
+
+    def test_challenge_claim_rejects_duplicate_or_missing_counterevidence(self):
+        self.store.add_evidence("support", "supporting observation", "sensor-A", "group-A")
+        self.store.add_claim("claim", "a claim", ["support"])
+        with self.assertRaises(CognitiveStateError):
+            self.store.challenge_claim("claim", "missing", "counter")
+        self.store.add_evidence("counter", "contradicting observation", "audit-B", "group-B")
+        self.store.challenge_claim("claim", "counter", "contradiction")
+        with self.assertRaises(CognitiveStateError):
+            self.store.challenge_claim("claim", "counter", "duplicate")
+
     def test_claim_status_history_records_counterevidence_invalidation(self):
         self.store.add_evidence("ev-history", "initial pressure measurement", "sensor-A", "group-A")
         self.store.add_claim("claim-history", "pressure remains stable", ["ev-history"])
