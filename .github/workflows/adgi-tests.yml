@@ -1,5 +1,9 @@
 name: ADGI test suite
 
+concurrency:
+  group: adgi-tests-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   pull_request:
     branches: [main]
