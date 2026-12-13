@@ -122,6 +122,18 @@ class FoundationTaskGenerationTests(unittest.TestCase):
         self.assertNotEqual(result["candidates"][0]["provenance"]["content_hash"],
                             result["candidates"][0]["provenance"]["lesson_sha256"])
 
+    def test_identical_task_across_lessons_is_rejected(self):
+        first = self.lesson(id="ADV-001")
+        second = self.lesson(id="ADV-002")
+        first["practice"] = [{"task_type": "explain", "question": "Define idempotency.",
+                              "expected_answer": "Repeating the operation has the same effect."}]
+        second["practice"] = [{"task_type": "explain", "question": "Define idempotency.",
+                               "expected_answer": "Repeating the operation has the same effect."}]
+        result = generate_lesson_task_candidates(
+            {"lessons": [first, second]}, source_url="https://example.invalid/curriculum.json")
+        self.assertEqual(result["candidate_count"], 1)
+        self.assertTrue(any("duplicate_task_content" in row["reason"] for row in result["rejected"]))
+
     def test_cc0_without_explicit_reuse_permission_is_quarantined(self):
         lesson = self.lesson()
         lesson["provenance"]["reuse_allowed"] = False
