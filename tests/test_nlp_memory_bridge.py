@@ -52,6 +52,18 @@ class NLPMemoryBridgeTests(unittest.TestCase):
         self.assertEqual(len(snapshot["evidence"]), 1)
         self.assertEqual(len(snapshot["claims"]), 1)
 
+    def test_runtime_capability_records_candidate_in_existing_store(self):
+        from adgi.capability_registry import CAPABILITIES
+        payload = dict(self.kwargs)
+        payload["cognitive_state_path"] = str(Path(self.temp.name) / "runtime-cognition.json")
+        handler = CAPABILITIES["nlp_candidate_record"][0]
+        result = handler(payload)
+        self.assertEqual(result["status"], "recorded")
+        self.assertEqual(result["memory_store"], "existing_cognitive_state_store")
+        self.assertEqual(result["dispatch_authority"], "none")
+        persisted = CognitiveStateStore(payload["cognitive_state_path"]).snapshot()
+        self.assertEqual(persisted["claims"][result["claim_id"]]["status"], "candidate")
+
     def test_invalid_frame_is_rejected(self):
         kwargs = dict(self.kwargs)
         kwargs["semantic_frame"] = {}
