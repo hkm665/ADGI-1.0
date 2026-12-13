@@ -1,0 +1,253 @@
+"""Versioned, fail-closed ledger for bounded non-parametric FoundationSkills.
+
+This is a skill-artifact lifecycle, not neural-network training. Skills are
+declarative and may only reference registered operators; no arbitrary code is
+loaded or executed from an artifact.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+SCHEMA_VERSION = "foundation-skill-ledger.v1"
+LIFECYCLE = {"proposed", "synthesized", "validated", "eligible", "promoted",
+             "deprecated", "revoked"}
+ALLOWED_OPERATORS = {
+    "identity", "require_fields", "enum_check", "range_check",
+    "json_type_check", "reject_unknown_fields",
+}
+
+
+class SkillLedgerError(ValueError):
+    """Raised when a skill artifact or lifecycle transition is unsafe."""
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"), allow_nan=False)
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _require_text(value: Any, field: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise SkillLedgerError(f"{field} must be a non-empty string")
+    return value.strip()
+
+
+def validate_skill(skill: dict[str, Any]) -> dict[str, Any]:
+    """Validate a declarative skill contract without executing its content."""
+    if not isinstance(skill, dict):
+        raise SkillLedgerError("skill must be an object")
+    required = ("skill_id", "task_family", "description", "input_schema",
+                "output_schema", "operators", "preconditions", "failure_boundaries")
+    for field in required:
+        if field not in skill:
+            raise SkillLedgerError(f"missing skill field: {field}")
+    for field in ("skill_id", "task_family", "description"):
+        _require_text(skill[field], field)
+    for field in ("input_schema", "output_schema"):
+        if not isinstance(skill[field], dict) or not skill[field]:
+            raise SkillLedgerError(f"{field} must be a non-empty object")
+    for field in ("operators", "preconditions", "failure_boundaries"):
+        if not isinstance(skill[field], list) or not skill[field]:
+            raise SkillLedgerError(f"{field} must be a non-empty list")
+    for index, operator in enumerate(skill["operators"]):
+        if not isinstance(operator, dict):
+            raise SkillLedgerError(f"operators[{index}] must be an object")
+        name = _require_text(operator.get("name"), f"operators[{index}].name")
+        if name not in ALLOWED_OPERATORS:
+            raise SkillLedgerError(f"unregistered operator: {name}")
+        if not isinstance(operator.get("config", {}), dict):
+            raise SkillLedgerError(f"operators[{index}].config must be an object")
+    return {"valid": True, "skill_id": skill["skill_id"],
+            "operator_count": len(skill["operators"]),
+            "operator_names": [item["name"] for item in skill["operators"]]}
+
+
+def _empty_ledger() -> dict[str, Any]:
+    return {"schema_version": SCHEMA_VERSION, "ledger_revision": 0,
+            "active": {}, "skills": {}, "events": []}
+
+
+def _validate_ledger(ledger: Any) -> dict[str, Any]:
+    if not isinstance(ledger, dict) or ledger.get("schema_version") != SCHEMA_VERSION:
+        raise SkillLedgerError("unsupported or missing ledger schema_version")
+    if not isinstance(ledger.get("skills"), dict) or not isinstance(ledger.get("active"), dict):
+        raise SkillLedgerError("ledger skills and active must be objects")
+    if not isinstance(ledger.get("events"), list) or not isinstance(ledger.get("ledger_revision"), int):
+        raise SkillLedgerError("ledger events/revision malformed")
+    for skill_id, versions in ledger["skills"].items():
+        if not isinstance(versions, dict):
+            raise SkillLedgerError(f"invalid version map for {skill_id}")
+        for version, artifact in versions.items():
+            if not isinstance(artifact, dict) or artifact.get("version") != version:
+                raise SkillLedgerError(f"invalid artifact {skill_id}@{version}")
+            body = artifact.get("skill")
+            validate_skill(body)
+            if artifact.get("artifact_sha256") != _digest(body):
+                raise SkillLedgerError(f"artifact hash mismatch: {skill_id}@{version}")
+            if artifact.get("state") not in LIFECYCLE:
+                raise SkillLedgerError(f"invalid lifecycle state: {skill_id}@{version}")
+    for skill_id, version in ledger["active"].items():
+        artifact = ledger["skills"].get(skill_id, {}).get(version)
+        if not artifact or artifact.get("state") != "promoted":
+            raise SkillLedgerError(f"active pointer is not promoted: {skill_id}@{version}")
+    return ledger
+
+
+def load_ledger(path: str | Path) -> dict[str, Any]:
+    target = Path(path)
+    if not target.exists():
+        return _empty_ledger()
+    try:
+        return _validate_ledger(json.loads(target.read_text(encoding="utf-8")))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SkillLedgerError(f"cannot load ledger: {exc}") from exc
+
+
+def save_ledger(path: str | Path, ledger: dict[str, Any]) -> None:
+    """Atomically persist a validated ledger; never write partial JSON."""
+    _validate_ledger(ledger)
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=target.name + ".", suffix=".tmp",
+                                     dir=str(target.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(ledger, ensure_ascii=False, sort_keys=True,
+                                    indent=2, allow_nan=False) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def _event(ledger: dict[str, Any], action: str, skill_id: str,
+           version: str, evidence: dict[str, Any] | None = None) -> None:
+    ledger["ledger_revision"] += 1
+    ledger["events"].append({"revision": ledger["ledger_revision"],
+                             "at": _now(), "action": action,
+                             "skill_id": skill_id, "version": version,
+                             "evidence": evidence or {}})
+
+
+def add_candidate(ledger: dict[str, Any], skill: dict[str, Any], *,
+                 parent_version: str | None = None) -> dict[str, Any]:
+    _validate_ledger(ledger)
+    validate_skill(skill)
+    skill_id = skill["skill_id"]
+    versions = ledger["skills"].setdefault(skill_id, {})
+    if any(item["artifact_sha256"] == _digest(skill) for item in versions.values()):
+        raise SkillLedgerError("identical skill artifact already exists")
+    if parent_version is not None and parent_version not in versions:
+        raise SkillLedgerError("parent_version does not exist")
+    version = f"v{len(versions) + 1}"
+    artifact = {"version": version, "parent_version": parent_version,
+                "skill": skill, "artifact_sha256": _digest(skill),
+                "state": "synthesized", "created_at": _now(),
+                "evidence": {"content_review_status": "pending",
+                             "verification_status": "not_run",
+                             "license_status": "unknown"}}
+    versions[version] = artifact
+    _event(ledger, "candidate_added", skill_id, version)
+    return artifact
+
+
+def record_validation(ledger: dict[str, Any], skill_id: str, version: str, *,
+                      license_status: str, content_review_status: str,
+                      verification_status: str, oracle_id: str | None,
+                      evidence_ref: str | None) -> dict[str, Any]:
+    _validate_ledger(ledger)
+    artifact = ledger["skills"].get(skill_id, {}).get(version)
+    if not artifact:
+        raise SkillLedgerError("skill version not found")
+    if artifact["state"] not in {"synthesized", "validated", "eligible"}:
+        raise SkillLedgerError("validation is not allowed in current state")
+    if license_status not in {"approved_reuse", "not_applicable"}:
+        raise SkillLedgerError("license gate not passed")
+    if content_review_status not in {"expert_approved"}:
+        raise SkillLedgerError("expert content review gate not passed")
+    if verification_status != "passed":
+        raise SkillLedgerError("independent verification gate not passed")
+    _require_text(oracle_id, "oracle_id")
+    _require_text(evidence_ref, "evidence_ref")
+    evidence = {"license_status": license_status,
+                "content_review_status": content_review_status,
+                "verification_status": verification_status,
+                "oracle_id": oracle_id, "evidence_ref": evidence_ref,
+                "validated_at": _now()}
+    artifact["evidence"] = evidence
+    artifact["state"] = "eligible"
+    _event(ledger, "validation_passed_eligible", skill_id, version, evidence)
+    return artifact
+
+
+def promote_skill(ledger: dict[str, Any], skill_id: str, version: str, *,
+                  approver: str, approval_ref: str) -> dict[str, Any]:
+    _validate_ledger(ledger)
+    artifact = ledger["skills"].get(skill_id, {}).get(version)
+    if not artifact or artifact["state"] != "eligible":
+        raise SkillLedgerError("only an eligible version may be promoted")
+    _require_text(approver, "approver")
+    _require_text(approval_ref, "approval_ref")
+    previous = ledger["active"].get(skill_id)
+    if previous:
+        ledger["skills"][skill_id][previous]["state"] = "deprecated"
+    artifact["state"] = "promoted"
+    artifact["evidence"]["promotion"] = {
+        "approver": approver, "approval_ref": approval_ref, "at": _now()}
+    ledger["active"][skill_id] = version
+    _event(ledger, "promoted", skill_id, version,
+           {"previous_version": previous, "approver": approver,
+            "approval_ref": approval_ref})
+    return artifact
+
+
+def load_active_skill(ledger: dict[str, Any], skill_id: str) -> dict[str, Any]:
+    """Return only the currently promoted, hash-verified declarative artifact."""
+    _validate_ledger(ledger)
+    version = ledger["active"].get(skill_id)
+    if version is None:
+        raise SkillLedgerError(f"no promoted active skill: {skill_id}")
+    artifact = ledger["skills"][skill_id][version]
+    return {"skill": artifact["skill"], "version": version,
+            "artifact_sha256": artifact["artifact_sha256"],
+            "evidence": artifact["evidence"]}
+
+
+def rollback_skill(ledger: dict[str, Any], skill_id: str, *,
+                   target_version: str, approver: str,
+                   approval_ref: str) -> dict[str, Any]:
+    _validate_ledger(ledger)
+    target = ledger["skills"].get(skill_id, {}).get(target_version)
+    if not target or target["state"] not in {"deprecated", "promoted"}:
+        raise SkillLedgerError("rollback target must be a previously promoted version")
+    _require_text(approver, "approver")
+    _require_text(approval_ref, "approval_ref")
+    current = ledger["active"].get(skill_id)
+    if current and current != target_version:
+        ledger["skills"][skill_id][current]["state"] = "deprecated"
+    target["state"] = "promoted"
+    ledger["active"][skill_id] = target_version
+    _event(ledger, "rollback", skill_id, target_version,
+           {"previous_version": current, "approver": approver,
+            "approval_ref": approval_ref})
+    return target
