@@ -189,6 +189,31 @@ class CognitiveStateStore:
         self._event("claim_status_changed", {"claim_id": claim_id, "status": status, "reason": reason,
                                               "invalidated_dependents": sorted(invalidated)})
 
+    def challenge_claim(self, claim_id: str, counter_evidence_id: str, reason: str) -> list[str]:
+        """Attach counterevidence, reject a challenged claim, and invalidate dependents."""
+        if claim_id not in self.data["claims"]:
+            raise CognitiveStateError(f"unknown claim: {claim_id}")
+        if counter_evidence_id not in self.data["evidence"]:
+            raise CognitiveStateError(f"unknown counterevidence: {counter_evidence_id}")
+        if not isinstance(reason, str) or not reason.strip():
+            raise CognitiveStateError("a non-empty counterevidence reason is required")
+        claim = self.data["claims"][claim_id]
+        counter_ids = claim.setdefault("counter_evidence_ids", [])
+        if counter_evidence_id in counter_ids:
+            raise CognitiveStateError("counterevidence is already linked to this claim")
+        counter_ids.append(counter_evidence_id)
+        invalidated = self.set_claim_status(
+            claim_id, "rejected",
+            f"challenged by counterevidence {counter_evidence_id}: {reason}",
+        )
+        self._event("claim_challenged", {
+            "claim_id": claim_id,
+            "counter_evidence_id": counter_evidence_id,
+            "reason": reason,
+            "invalidated_dependents": invalidated,
+        })
+        return invalidated
+
     def revise_evidence(self, evidence_id: str, content: str, source: str | None = None,
                         independence_group: str | None = None) -> list[str]:
         if evidence_id not in self.data["evidence"]:
