@@ -353,6 +353,35 @@ class FiniteDomainRuntimeIntegrationTests(unittest.TestCase):
 
 class RuntimeSearchReportTests(unittest.TestCase):
 
+
+    def test_autonomous_discovery_runtime_uses_three_way_sealed_protocol(self):
+        import tempfile
+        from pathlib import Path
+        from adgi.runtime import _run_discovery_mission
+        mission = {
+            "schema_version": 1,
+            "mission_id": "runtime_three_way_mission",
+            "dataset": {
+                "variables": ["x", "z"],
+                "observations": [
+                    {"id": f"o{i}", "state": {"x": x, "z": z}, "value": (x + z) ** 2, "source": "synthetic"}
+                    for i, (x, z) in enumerate([(0, 1), (1, 2), (2, 1), (3, 2), (4, 1), (5, 2)])
+                ],
+                "train_ids": ["o0", "o1", "o2", "o3"],
+                "validation_ids": ["o4"],
+                "sealed_test_ids": ["o5"],
+            },
+            "probe_states": [{"x": 7, "z": 2}, {"x": 8, "z": 1}],
+            "feedback_batches": [],
+            "code_commit": "f" * 40,
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            mission["freeze_path"] = str(Path(temp) / "freeze.json")
+            mission["unseal_path"] = str(Path(temp) / "unseal.json")
+            result = _run_discovery_mission({"mission": mission, "state_path": str(Path(temp) / "state.json")})
+        self.assertEqual(result["sealed_test_evaluation"]["role"], "SEALED_TEST")
+        self.assertFalse(result["sealed_test_evaluation"]["used_for_candidate_selection"])
+
     def test_adaptive_representation_runtime_uses_three_way_sealed_protocol(self):
         import tempfile
         from pathlib import Path

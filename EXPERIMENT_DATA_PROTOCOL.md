@@ -23,3 +23,11 @@ Unsealing creates a digest-keyed exclusive consumption marker beside the freeze 
 ## Adaptive representation three-way integration
 
 The adaptive representation runtime now accepts explicit TRAIN, VALIDATION, and SEALED_TEST ID partitions. Candidate features and coefficients are generated from TRAIN, selected by VALIDATION, and frozen with the exact candidate manifest, configuration, code commit, and split digest before SEALED_TEST is released once. SEALED_TEST is evaluated against the frozen candidate order only; its results cannot alter candidate generation, filtering, ranking, or selection. Legacy two-way inputs remain explicitly labeled VALIDATION_ONLY_NOT_SEALED_TEST. An incomplete candidate enumeration is frozen for audit but cannot consume SEALED_TEST. The local protocol remains NOT_INDEPENDENTLY_BLINDED and does not provide external custody.
+
+
+## Autonomous discovery mission three-way integration
+
+Autonomous discovery missions may now declare TRAIN, VALIDATION, and SEALED_TEST partitions. The feedback loop receives TRAIN plus VALIDATION only; external feedback is admitted to TRAIN after full-batch preflight and cannot reuse IDs from any original partition. Validation screens candidate survival but does not influence candidate generation, probe design, or adaptive strategy. After the final round, the complete candidate manifest, final training set (including admitted feedback), validation set, configuration, and caller-supplied code SHA are frozen. SEALED_TEST is unsealed once and evaluated against that frozen candidate order. Incomplete searches and empty validation-survivor sets do not consume SEALED_TEST. The protocol is local and explicitly NOT_INDEPENDENTLY_BLINDED.
+
+
+The autonomous mission freeze configuration also binds the prior strategy-experience snapshot and the realized per-round strategy execution history by digest. This prevents a later reviewer from confusing identical data partitions and candidate manifests with identical adaptive decision paths when the prior cognitive strategy ledger differed.

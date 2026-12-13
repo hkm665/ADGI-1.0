@@ -33,6 +33,87 @@ def sample_mission():
 
 
 class AutonomousDiscoveryTests(unittest.TestCase):
+
+    def _three_way_mission(self):
+        mission = sample_mission()
+        mission["mission_id"] = "three_way_closed_loop"
+        mission["dataset"].pop("holdout_ids", None)
+        mission["dataset"]["train_ids"] = ["o0", "o1", "o2", "o3"]
+        mission["dataset"]["validation_ids"] = ["o4"]
+        mission["dataset"]["sealed_test_ids"] = ["o5"]
+        mission["code_commit"] = "e" * 40
+        return mission
+
+    def test_autonomous_mission_freezes_candidates_before_one_time_sealed_evaluation(self):
+        mission = self._three_way_mission()
+        with tempfile.TemporaryDirectory() as temp:
+            mission["freeze_path"] = str(Path(temp) / "freeze.json")
+            mission["unseal_path"] = str(Path(temp) / "unseal.json")
+            report = run_discovery_mission(mission, state_path=Path(temp) / "state.json")
+        self.assertEqual(report["sealed_test_evaluation"]["role"], "SEALED_TEST")
+        self.assertEqual(report["sealed_test_evaluation"]["status"], "EVALUATED_NOT_USED_FOR_SELECTION")
+        self.assertTrue(report["three_way_experiment_protocol"]["candidate_manifest_complete"])
+        self.assertTrue(report["three_way_experiment_protocol"]["unseal_record"])
+        self.assertFalse(report["sealed_test_evaluation"]["used_for_candidate_selection"])
+        self.assertNotIn("o5", report["rounds"][-1]["training_observation_ids"])
+        self.assertEqual(report["rounds"][-1]["holdout_observation_ids"], ["o4"])
+
+    def test_sealed_values_cannot_change_autonomous_candidates_or_strategy(self):
+        mission_a = self._three_way_mission()
+        mission_b = self._three_way_mission()
+        mission_a["mission_id"] = "three_way_sealed_invariance_A"
+        mission_b["mission_id"] = "three_way_sealed_invariance_B"
+        for row in mission_b["dataset"]["observations"]:
+            if row["id"] == "o5":
+                row["value"] = "999999"
+        with tempfile.TemporaryDirectory() as left, tempfile.TemporaryDirectory() as right:
+            for mission, root in ((mission_a, Path(left)), (mission_b, Path(right))):
+                mission["freeze_path"] = str(root / "freeze.json")
+                mission["unseal_path"] = str(root / "unseal.json")
+            report_a = run_discovery_mission(mission_a, state_path=Path(left) / "state.json")
+            report_b = run_discovery_mission(mission_b, state_path=Path(right) / "state.json")
+        self.assertEqual(
+            report_a["three_way_experiment_protocol"]["candidate_manifest"],
+            report_b["three_way_experiment_protocol"]["candidate_manifest"],
+        )
+        self.assertEqual(report_a["adaptive_strategy"]["history"], report_b["adaptive_strategy"]["history"])
+        self.assertEqual(
+            [r["research_diagnosis"] for r in report_a["rounds"]],
+            [r["research_diagnosis"] for r in report_b["rounds"]],
+        )
+        self.assertNotEqual(
+            report_a["sealed_test_evaluation"]["candidate_results"],
+            report_b["sealed_test_evaluation"]["candidate_results"],
+        )
+
+    def test_autonomous_feedback_cannot_reuse_sealed_test_id(self):
+        mission = self._three_way_mission()
+        mission["feedback_batches"] = [[
+            {"id": "o5", "state": {"x": 6, "z": 1}, "value": 49, "source": "forbidden sealed reuse"}
+        ]]
+        with tempfile.TemporaryDirectory() as temp:
+            mission["freeze_path"] = str(Path(temp) / "freeze.json")
+            mission["unseal_path"] = str(Path(temp) / "unseal.json")
+            with self.assertRaises(DiscoveryMissionError):
+                run_discovery_mission(mission, state_path=Path(temp) / "state.json")
+            self.assertFalse((Path(temp) / "state.json").exists())
+
+    def test_autonomous_incomplete_candidate_manifest_does_not_unseal(self):
+        mission = self._three_way_mission()
+        mission["max_candidates"] = 1
+        mission["max_candidates_ceiling"] = 2
+        with tempfile.TemporaryDirectory() as temp:
+            mission["freeze_path"] = str(Path(temp) / "freeze.json")
+            mission["unseal_path"] = str(Path(temp) / "unseal.json")
+            report = run_discovery_mission(mission, state_path=Path(temp) / "state.json")
+            self.assertTrue((Path(temp) / "freeze.json").exists())
+            self.assertFalse((Path(temp) / "unseal.json").exists())
+        self.assertEqual(
+            report["three_way_experiment_protocol"]["status"],
+            "sealed_test_blocked_incomplete_candidate_manifest",
+        )
+        self.assertIsNone(report["three_way_experiment_protocol"]["unseal_record"])
+
     def test_end_to_end_closed_loop_with_external_feedback(self):
         with tempfile.TemporaryDirectory() as temp:
             report = run_discovery_mission(sample_mission(), state_path=Path(temp) / 'state.json')
@@ -43,8 +124,8 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         self.assertTrue(report['rounds'][-1]['probe_design']['proposal']['is_extrapolation'])
         self.assertGreater(report['rounds'][-1]['survivor_count'], 1)
         self.assertEqual(report['holdout_ids_immutable'], ['o4', 'o5'])
-        self.assertEqual(report['holdout_integrity'],
-                         'original holdout IDs were never changed or used for candidate generation or probe selection; holdout results are report-only, and all supplied feedback was added to training only')
+        self.assertIn("validation screens candidate survival", report["holdout_integrity"])
+        self.assertIn("does not influence candidate generation", report["holdout_integrity"])
         self.assertEqual(report['rounds'][0]['probe_selection_basis'],
                          'TRAIN_CONSISTENT_CANDIDATES_ONLY')
         self.assertEqual(report['rounds'][1]['training_observation_ids'][-1], 'external_1')
