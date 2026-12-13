@@ -49,6 +49,15 @@ class ModelMisspecificationTests(unittest.TestCase):
         self.assertEqual(r["feature_expansion"]["candidate_feature_source"], "TRAIN_ONLY")
         self.assertEqual(r["feature_expansion"]["validation_used_for"], "candidate_evaluation_only")
 
+    def test_requires_seed_model_instead_of_raising_index_error(self):
+        empty = {"variables": ["x"], "models": []}
+        with self.assertRaisesRegex(RelationReasoningError, "at least one seed model"):
+            diagnose_and_expand(empty, self.train, self.holdout)
+
+    def test_empty_delta_grid_is_not_silently_replaced(self):
+        with self.assertRaises(RelationReasoningError):
+            diagnose_and_expand(self.dataset, self.train, self.holdout, [], 20)
+
     def test_does_not_claim_causality(self):
         r = diagnose_and_expand(self.dataset, self.train, self.holdout, ["3"], 20)
         self.assertIn("does not establish causality", r["diagnostics"]["interpretation"])
