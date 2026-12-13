@@ -160,6 +160,25 @@ class FoundationSkillLedgerTests(unittest.TestCase):
         with self.assertRaises(SkillLedgerError):
             load_active_skill(ledger, "payload-validation")
 
+    def test_artifact_parent_metadata_is_covered_by_digest(self):
+        ledger = _empty_ledger()
+        first = self.eligible(ledger, sample_skill())
+        promote_skill(ledger, "payload-validation", first["version"],
+                      approver="release-manager", approval_ref="approval-001")
+        second = add_candidate(ledger, sample_skill("A changed payload contract"), parent_version="v1")
+        second["parent_version"] = None
+        with self.assertRaises(SkillLedgerError):
+            load_active_skill(ledger, "payload-validation")
+
+    def test_event_evidence_is_covered_by_hash_chain(self):
+        ledger = _empty_ledger()
+        artifact = self.eligible(ledger, sample_skill())
+        promote_skill(ledger, "payload-validation", artifact["version"],
+                      approver="release-manager", approval_ref="approval-001")
+        ledger["events"][1]["evidence"]["oracle_id"] = "rewritten-oracle"
+        with self.assertRaises(SkillLedgerError):
+            load_active_skill(ledger, "payload-validation")
+
     def test_active_pointer_and_promoted_state_must_match(self):
         ledger = _empty_ledger()
         artifact = self.eligible(ledger, sample_skill())
