@@ -202,3 +202,26 @@ confirmation/authorization workflow are still required before any action can be
 considered. A durable conversation database must be configured consistently for
 both NLP processing and candidate preparation; otherwise the process-local store
 is used and explicitly reported.
+
+
+## Explicit capability-binding candidate
+
+The `nlp_capability_binding_candidate` Runtime capability adds a guarded bridge
+between a clarification-complete task candidate and the static capability
+registry. It requires the caller to provide an explicit `capability_id` and an
+explicit `arguments` object. The model's `operation_hint` and
+`candidate_arguments` are never used to select or populate a capability call.
+
+The stage verifies the task-candidate digest, source-text provenance digest,
+clarification status, and non-executable state. It then checks the selected
+capability exists in the static registry and that argument names satisfy the
+registry's documented required/optional field list. Unknown and missing fields
+are rejected. Unsupported contract syntax fails closed.
+
+Important current boundary: registry input contracts are human-readable field
+lists, not typed JSON Schema. This stage therefore validates field names and
+JSON serializability only; it does not validate field types, authorize the
+caller, evaluate policy, collect confirmation, compile an executable workflow,
+or dispatch a capability. Its output remains non-executable, unconfirmed, and
+without dispatch authority. Typed capability schemas and the separate
+authorization/confirmation workflow are still required before real actions.
