@@ -300,6 +300,21 @@ def discover_adaptive_with_sealed_protocol(
         configuration=configuration,
         code_commit=code_commit,
     )
+
+    def predict_candidate(candidate: dict[str, Any], expanded: dict[str, Fraction]) -> Fraction | None:
+        coefficients = candidate.get("coefficients", {})
+        try:
+            total = _frac(coefficients.get("1", 0))
+            for name, coefficient in coefficients.items():
+                if name == "1":
+                    continue
+                if name not in expanded:
+                    return None
+                total += _frac(coefficient) * expanded[name]
+            return total
+        except (TypeError, ValueError, ZeroDivisionError):
+            return None
+
     sealed_results = []
     for frozen in candidate_manifest:
         candidate = candidate_by_id[frozen["candidate_id"]]
@@ -311,7 +326,7 @@ def discover_adaptive_with_sealed_protocol(
                 value = _value(feature, state)
                 if value is not None:
                     expanded[_name(feature)] = value
-            predicted = _predict_survivor(candidate, expanded)
+            predicted = predict_candidate(candidate, expanded)
             observed = _frac(observation["value"])
             predictions.append({
                 "observation_id": observation["id"],
