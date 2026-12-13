@@ -26,6 +26,7 @@ from .foundation_scenario_adapter import generate_scenario_task_candidates
 from .foundation_skill_ledger import load_ledger
 from .foundation_skill_runtime import execute_active_skill, payload_sha256
 from .foundation_skill_learner import induce_and_record_candidate, evaluate_validation_candidate
+from .foundation_oracles import run_foundation_oracle
 from .language_provider import (LanguageRequest, get_configured_language_provider,
                                 invoke_language_provider)
 from .induction import induce_constant_delta_operator
@@ -300,6 +301,11 @@ def _foundation_skill_validation(p: dict[str, Any]) -> dict[str, Any]:
     return evaluate_validation_candidate(_required(p, "skill"),
                                          _required(p, "validation_records"))
 
+def _foundation_oracle(p: dict[str, Any]) -> dict[str, Any]:
+    return run_foundation_oracle(_required(p, "kind"), _required(p, "case"),
+                                 max_vm_steps=p.get("max_vm_steps", 100_000),
+                                 max_rows=p.get("max_rows", 1_000))
+
 
 CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, str, str]] = {
     "bounded_counter_problem_modeling": ( _bounded_nl_model, "modeler", "text", "language_to_problem"),
@@ -477,6 +483,8 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         "ledger_path,training_records,skill_id,task_family,description,dataset_id,dataset_version,code_version,dependency_version,validator_version,generator_id", "foundation_learning"),
     "foundation_skill_evaluate_validation": (_foundation_skill_validation, "foundation_skill_learner",
         "skill,validation_records", "foundation_learning"),
+    "foundation_oracle_run": (_foundation_oracle, "foundation_oracles",
+        "kind,case[,max_vm_steps,max_rows]", "foundation_learning"),
 }
 
 

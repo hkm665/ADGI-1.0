@@ -200,6 +200,8 @@ jobs:
 
       - name: FoundationSkill learner TRAIN-only induction and VALIDATION screening
         run: python -m unittest discover -s tests -p 'test_foundation_skill_learner.py' -v
+      - name: Foundation JSON, Python compile and SQLite execution oracles
+        run: python -m unittest discover -s tests -p 'test_foundation_oracles.py' -v
       - name: FoundationSkill ledger lifecycle and audit integrity
         run: python -m unittest discover -s tests -p 'test_foundation_skill_ledger.py' -v
       - name: FoundationSkill Runtime capability integration
