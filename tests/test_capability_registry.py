@@ -119,7 +119,11 @@ class CapabilityRegistryTests(unittest.TestCase):
                           license_status="approved_reuse", content_review_status="expert_approved",
                           verification_status="passed", oracle_id="json-schema-oracle-v1",
                           evidence_ref="sha256:independent-test-evidence",
-                          oracle_kind="json_schema", generator_id="curriculum-author-v1")
+                          oracle_kind="json_schema", generator_id="test-authoring-service",
+                          negative_case_passed=True,
+                          negative_case_evidence_ref="sha256:negative-case-evidence",
+                          reviewer_id="independent-reviewer-01", reviewer_domain="hr-systems",
+                          review_evidence_ref="sha256:expert-review-evidence")
         promote_skill(ledger, "employee-payload", candidate["version"],
                       approver="release-manager", approval_ref="approval-001")
         workflow = {"schema_version": 1, "name": "foundation-skill-runtime", "tasks": [
