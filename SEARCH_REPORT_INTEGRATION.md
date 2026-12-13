@@ -30,3 +30,5 @@ The unified workflow runtime now injects an immutable-by-copy `dependency_result
 Dependency-output provenance is now content-addressed. The runtime records SHA-256 for each dependency output and the complete dependency map, and rejects handlers that mutate the injected dependency map. This protects the identity of the upstream evidence supplied to a downstream task.
 
 The opt-in for accepting an incomplete planning search is claim-scoped: it must explicitly declare `incomplete_search_acceptance_scope="VERIFIED_PLAN_EXISTS"`. This prevents an incomplete enumeration from being treated as proof of optimality or completeness.
+
+The runtime treats any handler output with top-level `search_complete=false` as incomplete/negative by default, even if its domain status says a candidate was found. The only current override is the finite-state planner's explicit `VERIFIED_PLAN_EXISTS` acceptance scope; it never certifies enumeration completeness or optimality.

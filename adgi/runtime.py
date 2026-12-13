@@ -329,6 +329,11 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
                 "sealed_test_passed_incomplete_candidate_manifest",
                 "no_consistent_candidate", "only_degenerate_or_underdetermined_fits", "no_surviving_hypothesis"
             }
+            # An explicitly incomplete search cannot be a complete task success.
+            # Only the finite-state planner's claim-scoped existence opt-in below
+            # may accept a verified witness while retaining the incomplete report.
+            if output.get("search_complete") is False:
+                task_success = False
             # Candidate enumeration can be incomplete while an existential
             # claim ("at least one verified plan exists") is already established.
             # This opt-in never certifies enumeration completeness or optimality.

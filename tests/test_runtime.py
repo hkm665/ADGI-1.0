@@ -85,6 +85,22 @@ class UnifiedRuntimeTests(unittest.TestCase):
         self.assertEqual(report['status'], 'partial')
         self.assertEqual([x['status'] for x in report['tasks']], ['failed', 'skipped', 'succeeded'])
 
+    def test_any_top_level_incomplete_search_is_negative_by_default(self):
+        from unittest.mock import patch
+        workflow = {"schema_version": 1, "tasks": [
+            {"id": "discover", "type": "test_search", "input": {}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp, patch.dict(_HANDLERS, {
+            "test_search": lambda _payload: {
+                "status": "discovery_found",
+                "search_complete": False,
+                "candidate_count": 1,
+            }
+        }):
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json", run_id="incomplete-discovery")
+        self.assertEqual(report["tasks"][0]["status"], "completed_with_negative_result")
+        self.assertEqual(report["cognitive_state"]["claim_status_counts"]["unknown"], 1)
+
     def test_incomplete_search_is_negative_without_explicit_acceptance(self):
         workflow = load_workflow()
         workflow['tasks'][0].pop('accept_incomplete_search', None)
