@@ -6,7 +6,9 @@ loaded or executed from an artifact.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -41,8 +43,62 @@ def _digest(value: Any) -> str:
 
 def _artifact_digest(artifact: dict[str, Any]) -> str:
     immutable = {key: artifact.get(key) for key in
-                 ("version", "parent_version", "skill", "created_at")}
+                 ("version", "parent_version", "skill", "created_at", "state", "evidence")}
     return _digest(immutable)
+
+
+def _refresh_artifact_hash(artifact: dict[str, Any]) -> None:
+    artifact["artifact_sha256"] = _artifact_digest(artifact)
+
+
+def ledger_digest(ledger: dict[str, Any]) -> str:
+    """Canonical digest for an external custodian to anchor outside this ledger."""
+    _validate_ledger(ledger)
+    return _digest(ledger)
+
+
+def create_ledger_anchor(ledger: dict[str, Any], *, anchor_id: str,
+                         custodian_id: str, key: str | bytes) -> dict[str, Any]:
+    """Create an HMAC anchor; keep the key and anchor outside the repository."""
+    _require_text(anchor_id, "anchor_id")
+    _require_text(custodian_id, "custodian_id")
+    secret = key.encode("utf-8") if isinstance(key, str) else key
+    if not isinstance(secret, bytes) or len(secret) < 32:
+        raise SkillLedgerError("anchor key must contain at least 32 bytes")
+    payload = {"schema_version": "foundation-skill-ledger-anchor.v1",
+               "anchor_id": anchor_id, "custodian_id": custodian_id,
+               "ledger_revision": ledger["ledger_revision"],
+               "ledger_sha256": ledger_digest(ledger),
+               "algorithm": "HMAC-SHA256"}
+    payload["signature"] = hmac.new(secret, _canonical(payload).encode("utf-8"),
+                                   hashlib.sha256).hexdigest()
+    return payload
+
+
+def verify_ledger_anchor(ledger: dict[str, Any], anchor: dict[str, Any],
+                         *, key: str | bytes) -> bool:
+    if not isinstance(anchor, dict):
+        raise SkillLedgerError("external ledger anchor must be an object")
+    required = ("anchor_id", "custodian_id", "ledger_revision", "ledger_sha256",
+                "algorithm", "signature")
+    for field in required:
+        if field not in anchor:
+            raise SkillLedgerError(f"external ledger anchor missing {field}")
+    if anchor.get("schema_version") != "foundation-skill-ledger-anchor.v1" or anchor.get("algorithm") != "HMAC-SHA256":
+        raise SkillLedgerError("unsupported external ledger anchor")
+    secret = key.encode("utf-8") if isinstance(key, str) else key
+    if not isinstance(secret, bytes) or len(secret) < 32:
+        raise SkillLedgerError("anchor key must contain at least 32 bytes")
+    payload = {field: anchor[field] for field in
+               ("schema_version", "anchor_id", "custodian_id", "ledger_revision",
+                "ledger_sha256", "algorithm")}
+    expected = hmac.new(secret, _canonical(payload).encode("utf-8"),
+                        hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, str(anchor["signature"])):
+        raise SkillLedgerError("external ledger anchor signature mismatch")
+    if anchor["ledger_revision"] != ledger["ledger_revision"] or anchor["ledger_sha256"] != ledger_digest(ledger):
+        raise SkillLedgerError("external ledger anchor does not match ledger contents")
+    return True
 
 
 def _event_digest(event: dict[str, Any]) -> str:
@@ -169,6 +225,9 @@ def _validate_ledger(ledger: Any) -> dict[str, Any]:
             raise SkillLedgerError(f"events[{expected_revision}] previous hash mismatch")
         if event.get("event_sha256") != _event_digest(event):
             raise SkillLedgerError(f"events[{expected_revision}] hash mismatch")
+    events_by_key: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for event in ledger["events"]:
+        events_by_key.setdefault((event["skill_id"], event["version"], event["action"]), []).append(event)
     promoted = {}
     for skill_id, versions in ledger["skills"].items():
         if not isinstance(versions, dict):
@@ -194,10 +253,48 @@ def _validate_ledger(ledger: Any) -> dict[str, Any]:
             parent = artifact.get("parent_version")
             if parent is not None and (parent not in versions or parent == version):
                 raise SkillLedgerError(f"invalid parent version: {skill_id}@{version}")
-            if artifact.get("state") == "promoted":
+            state = artifact["state"]
+            candidate_events = events_by_key.get((skill_id, version, "candidate_added"), [])
+            if len(candidate_events) != 1:
+                raise SkillLedgerError(f"candidate event missing or duplicated: {skill_id}@{version}")
+            validation_events = events_by_key.get((skill_id, version, "validation_passed_eligible"), [])
+            if state in {"eligible", "promoted", "deprecated", "revoked"}:
+                if len(validation_events) != 1:
+                    raise SkillLedgerError(f"validation event missing or duplicated: {skill_id}@{version}")
+                base_evidence = dict(evidence)
+                promotion_evidence = base_evidence.pop("promotion", None)
+                if validation_events[0].get("evidence") != base_evidence:
+                    raise SkillLedgerError(f"artifact/event validation evidence mismatch: {skill_id}@{version}")
+            elif validation_events:
+                raise SkillLedgerError(f"synthesized skill has a validation event: {skill_id}@{version}")
+            if state == "promoted":
+                if skill_id in promoted:
+                    raise SkillLedgerError(f"multiple promoted versions for skill: {skill_id}")
+                if not isinstance(promotion_evidence, dict):
+                    raise SkillLedgerError(f"promoted skill lacks promotion evidence: {skill_id}@{version}")
+                action = promotion_evidence.get("action")
+                if action not in {"promoted", "rollback"}:
+                    raise SkillLedgerError(f"invalid promotion action: {skill_id}@{version}")
+                promotion_events = events_by_key.get((skill_id, version, action), [])
+                if not promotion_events:
+                    raise SkillLedgerError(f"promotion event missing: {skill_id}@{version}")
+                latest = promotion_events[-1]
+                expected_promotion = {"action": action,
+                                      "approver": latest["evidence"].get("approver"),
+                                      "approval_ref": latest["evidence"].get("approval_ref"),
+                                      "at": latest["at"]}
+                if promotion_evidence != expected_promotion:
+                    raise SkillLedgerError(f"promotion evidence/event mismatch: {skill_id}@{version}")
                 if skill_id in promoted:
                     raise SkillLedgerError(f"multiple promoted versions for skill: {skill_id}")
                 promoted[skill_id] = version
+            elif state == "revoked":
+                if not events_by_key.get((skill_id, version, "revoked")):
+                    raise SkillLedgerError(f"revocation event missing: {skill_id}@{version}")
+            elif state == "deprecated":
+                if not (events_by_key.get((skill_id, version, "promoted")) or
+                        events_by_key.get((skill_id, version, "rollback"))):
+                    raise SkillLedgerError(f"deprecated skill was never promoted: {skill_id}@{version}")
         if len(parsed_versions) != len(set(parsed_versions)):
             raise SkillLedgerError(f"duplicate numeric versions for skill: {skill_id}")
     if set(ledger["active"]) != set(promoted):
@@ -208,14 +305,24 @@ def _validate_ledger(ledger: Any) -> dict[str, Any]:
     return ledger
 
 
-def load_ledger(path: str | Path) -> dict[str, Any]:
+def load_ledger(path: str | Path, *, anchor: dict[str, Any] | None = None,
+                anchor_key: str | bytes | None = None,
+                require_anchor: bool = False) -> dict[str, Any]:
     target = Path(path)
     if not target.exists():
-        return _empty_ledger()
-    try:
-        return _validate_ledger(json.loads(target.read_text(encoding="utf-8")))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise SkillLedgerError(f"cannot load ledger: {exc}") from exc
+        ledger = _empty_ledger()
+    else:
+        try:
+            ledger = _validate_ledger(json.loads(target.read_text(encoding="utf-8")))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise SkillLedgerError(f"cannot load ledger: {exc}") from exc
+    if require_anchor and anchor is None:
+        raise SkillLedgerError("external custodian anchor is required")
+    if anchor is not None:
+        if anchor_key is None:
+            raise SkillLedgerError("anchor_key is required to verify external ledger anchor")
+        verify_ledger_anchor(ledger, anchor, key=anchor_key)
+    return ledger
 
 
 def save_ledger(path: str | Path, ledger: dict[str, Any]) -> None:
@@ -241,11 +348,12 @@ def save_ledger(path: str | Path, ledger: dict[str, Any]) -> None:
 
 
 def _event(ledger: dict[str, Any], action: str, skill_id: str,
-           version: str, evidence: dict[str, Any] | None = None) -> None:
+           version: str, evidence: dict[str, Any] | None = None,
+           *, at: str | None = None) -> None:
     previous_hash = ledger["events"][-1]["event_sha256"] if ledger["events"] else "GENESIS"
     event = {"revision": ledger["ledger_revision"] + 1,
-             "at": _now(), "action": action, "skill_id": skill_id,
-             "version": version, "evidence": evidence or {},
+             "at": at or _now(), "action": action, "skill_id": skill_id,
+             "version": version, "evidence": copy.deepcopy(evidence) if evidence else {},
              "previous_event_sha256": previous_hash}
     event["event_sha256"] = _event_digest(event)
     ledger["ledger_revision"] += 1
@@ -272,7 +380,7 @@ def add_candidate(ledger: dict[str, Any], skill: dict[str, Any], *,
                              "verification_status": "not_run",
                              "license_status": "unknown"},
                 "evidence_sha256": None}
-    artifact["artifact_sha256"] = _artifact_digest(artifact)
+    _refresh_artifact_hash(artifact)
     artifact["evidence_sha256"] = _evidence_digest(artifact["evidence"])
     ledger["skills"].setdefault(skill_id, {})[version] = artifact
     _event(ledger, "candidate_added", skill_id, version)
@@ -324,9 +432,10 @@ def record_validation(ledger: dict[str, Any], skill_id: str, version: str, *,
                 "negative_case_passed": True,
                 "negative_case_evidence_ref": negative_case_evidence_ref,
                 "validated_at": _now()}
-    artifact["evidence"] = evidence
-    artifact["evidence_sha256"] = _evidence_digest(evidence)
+    artifact["evidence"] = copy.deepcopy(evidence)
+    artifact["evidence_sha256"] = _evidence_digest(artifact["evidence"])
     artifact["state"] = "eligible"
+    _refresh_artifact_hash(artifact)
     _event(ledger, "validation_passed_eligible", skill_id, version, evidence)
     return artifact
 
@@ -342,14 +451,18 @@ def promote_skill(ledger: dict[str, Any], skill_id: str, version: str, *,
     previous = ledger["active"].get(skill_id)
     if previous:
         ledger["skills"][skill_id][previous]["state"] = "deprecated"
+        _refresh_artifact_hash(ledger["skills"][skill_id][previous])
     artifact["state"] = "promoted"
+    promotion_at = _now()
     artifact["evidence"]["promotion"] = {
-        "approver": approver, "approval_ref": approval_ref, "at": _now()}
+        "action": "promoted", "approver": approver,
+        "approval_ref": approval_ref, "at": promotion_at}
     artifact["evidence_sha256"] = _evidence_digest(artifact["evidence"])
+    _refresh_artifact_hash(artifact)
     ledger["active"][skill_id] = version
     _event(ledger, "promoted", skill_id, version,
            {"previous_version": previous, "approver": approver,
-            "approval_ref": approval_ref})
+            "approval_ref": approval_ref}, at=promotion_at)
     return artifact
 
 
@@ -375,11 +488,41 @@ def rollback_skill(ledger: dict[str, Any], skill_id: str, *,
     _require_text(approver, "approver")
     _require_text(approval_ref, "approval_ref")
     current = ledger["active"].get(skill_id)
-    if current and current != target_version:
+    if current == target_version:
+        raise SkillLedgerError("rollback_to_active_version")
+    if current:
         ledger["skills"][skill_id][current]["state"] = "deprecated"
+        _refresh_artifact_hash(ledger["skills"][skill_id][current])
     target["state"] = "promoted"
+    promotion_at = _now()
+    target["evidence"]["promotion"] = {
+        "action": "rollback", "approver": approver,
+        "approval_ref": approval_ref, "at": promotion_at}
+    target["evidence_sha256"] = _evidence_digest(target["evidence"])
+    _refresh_artifact_hash(target)
     ledger["active"][skill_id] = target_version
     _event(ledger, "rollback", skill_id, target_version,
            {"previous_version": current, "approver": approver,
-            "approval_ref": approval_ref})
+            "approval_ref": approval_ref}, at=promotion_at)
     return target
+
+
+def revoke_skill(ledger: dict[str, Any], skill_id: str, version: str, *,
+                 approver: str, reason: str, approval_ref: str) -> dict[str, Any]:
+    """Revoke a candidate or deployed skill and remove its active pointer atomically."""
+    _validate_ledger(ledger)
+    artifact = ledger.get("skills", {}).get(skill_id, {}).get(version)
+    if artifact is None:
+        raise SkillLedgerError("skill version not found")
+    if artifact["state"] == "revoked":
+        raise SkillLedgerError("skill version is already revoked")
+    _require_text(approver, "approver")
+    _require_text(reason, "reason")
+    _require_text(approval_ref, "approval_ref")
+    if ledger["active"].get(skill_id) == version:
+        del ledger["active"][skill_id]
+    artifact["state"] = "revoked"
+    _refresh_artifact_hash(artifact)
+    _event(ledger, "revoked", skill_id, version,
+           {"approver": approver, "reason": reason, "approval_ref": approval_ref})
+    return artifact

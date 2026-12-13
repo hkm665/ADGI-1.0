@@ -14,11 +14,11 @@ A skill artifact contains:
 - an allowlisted sequence of declarative operator references;
 - explicit preconditions and failure boundaries.
 
-Arbitrary Python, shell, SQL, dynamic imports, and executable code are not accepted as skill operators. The initial allowlist is intentionally small. An operator name is not proof that its semantics are correct; implementations and task-specific oracles still need to be added and independently tested before production execution.
+Arbitrary Python, shell, SQL, dynamic imports, and executable code are not accepted as skill operators. The initial allowlist is intentionally small. **Current skill expressiveness is limited to declarative field/contract validation; it is not Python programming, SQL query generation, or general software-engineering competence.** An operator name is not proof that its semantics are correct; implementations and task-specific oracles still need to be added and independently tested before production execution.
 
 ## Lifecycle
 
-`synthesized -> eligible -> promoted -> deprecated`
+`synthesized -> eligible -> promoted -> deprecated; any non-revoked state -> revoked (with an audited reason)`
 
 A candidate is created in `synthesized`. It cannot be loaded as active. Eligibility requires all of:
 1. `license_status` is `approved_reuse` or `not_applicable`;
@@ -30,13 +30,13 @@ A candidate is created in `synthesized`. It cannot be loaded as active. Eligibil
 
 Promotion is a separate explicit operation requiring approver identity and approval reference. No operation automatically promotes a candidate. Only the active pointer to a hash-verified `promoted` version is returned by `load_active_skill`.
 
-Rollback is explicit and audited. A prior promoted version can be restored by an identified approver with an approval reference.
+Rollback is explicit and audited. A prior promoted version can be restored by an identified approver with an approval reference; rolling back to the already-active version is rejected as a no-op. `revoke_skill` provides an audited terminal revocation path and removes an active pointer so revoked skills cannot load.
 
 ## Persistence and integrity
 
-The ledger is JSON with schema version `foundation-skill-ledger.v1`. Every artifact stores a canonical SHA-256 digest over immutable version, parent version, skill body, and creation time. The audit event list is hash-chained with contiguous revisions. Load validates schema, artifact digests, event-chain hashes, lifecycle state, and active pointers. Save validates first and uses a temporary file plus atomic replace to avoid partial JSON writes.
+The ledger is JSON with schema version `foundation-skill-ledger.v1`. Every artifact stores a canonical SHA-256 digest over version, parent version, skill body, creation time, lifecycle state and evidence. Validation evidence is deep-copied into an immutable event snapshot; promotion evidence is separately bound to a `promoted` or `rollback` event. The ledger validator reconstructs lifecycle proof from the event chain and rejects promoted artifacts without matching validation and promotion events. The audit event list is hash-chained with contiguous revisions. Load validates schema, artifact digests, event-chain hashes, lifecycle state, and active pointers. Save validates first and uses a temporary file plus atomic replace to avoid partial JSON writes.
 
-The event list records monotonically increasing ledger revisions and lifecycle actions. This is an application-level integrity chain, not tamper-proof storage: a user able to rewrite the whole ledger can recompute the chain. Production deployment must add append-only/remote audit storage, access control, concurrency control, backup, signed approvals and an external custodian anchor.
+The event list records monotonically increasing ledger revisions and lifecycle actions. The event chain detects partial edits, but an attacker able to rewrite the whole ledger can recompute it. The module therefore exposes an external HMAC anchor contract (`create_ledger_anchor` / `verify_ledger_anchor`); the anchor and a key of at least 32 bytes must be held outside the repository by an independent custodian. `load_ledger(..., require_anchor=True)` refuses unanchored loading. HMAC is a shared-secret integrity mechanism, not non-repudiation; production still needs independent key custody, append-only remote audit, access control, concurrency control, backup and signed human approvals.
 
 ## Runtime execution
 
@@ -49,7 +49,7 @@ The event list records monotonically increasing ledger revisions and lifecycle a
 - JSON Schema semantics are not yet fully enforced against inputs/outputs.
 - Reviewer/oracle identities and evidence references are recorded and cross-checked for separation, but are not cryptographically authenticated attestations.
 - Expert approval identity is recorded, not authenticated by this library.
-- The ledger is local-file persistence, not a distributed transactional store.
+- The ledger is local-file persistence, not a distributed transactional store. The external HMAC anchor is a verification interface; the repository does not provision or operate an independent custodian.
 - Hash chaining detects partial/tampering changes but does not stop a privileged actor from rewriting the entire file and recomputing hashes.
 - TRAIN lineage is required for candidate creation; VALIDATION and SEALED_TEST must not be included in the skill's training-record list.
 - A negative-case evidence reference is mandatory, but the ledger does not itself execute or authenticate the external negative-case test.

@@ -6,7 +6,7 @@ from pathlib import Path
 from adgi.foundation_skill_ledger import (
     SkillLedgerError, _empty_ledger, add_candidate, load_active_skill,
     load_ledger, promote_skill, record_validation, rollback_skill,
-    save_ledger, validate_skill,
+    save_ledger, validate_skill, create_ledger_anchor, revoke_skill, verify_ledger_anchor,
 )
 
 
@@ -227,6 +227,97 @@ class FoundationSkillLedgerTests(unittest.TestCase):
         ledger["active"]["payload-validation"] = "v999"
         with self.assertRaises(SkillLedgerError):
             load_active_skill(ledger, "payload-validation")
+
+
+    def test_validation_event_evidence_is_not_aliased_to_artifact(self):
+        ledger = _empty_ledger()
+        artifact = add_candidate(ledger, sample_skill())
+        self.validate(ledger, artifact)
+        event = ledger["events"][-1]
+        self.assertIsNot(artifact["evidence"], event["evidence"])
+        artifact["evidence"]["post_validation_note"] = "mutable"
+        self.assertNotIn("post_validation_note", event["evidence"])
+
+    def test_promoted_state_requires_validation_and_promotion_events(self):
+        ledger = _empty_ledger()
+        artifact = self.eligible(ledger, sample_skill())
+        promote_skill(ledger, "payload-validation", artifact["version"],
+                      approver="release-manager", approval_ref="approval-001")
+        forged = json.loads(json.dumps(ledger))
+        forged["events"] = [event for event in forged["events"] if event["action"] != "validation_passed_eligible"]
+        # Rebuild the remaining event chain to isolate the missing lifecycle proof.
+        forged["ledger_revision"] = len(forged["events"])
+        previous = "GENESIS"
+        from adgi.foundation_skill_ledger import _event_digest
+        for index, event in enumerate(forged["events"], 1):
+            event["revision"] = index
+            event["previous_event_sha256"] = previous
+            event["event_sha256"] = _event_digest(event)
+            previous = event["event_sha256"]
+        with self.assertRaises(SkillLedgerError):
+            load_active_skill(forged, "payload-validation")
+
+    def test_promotion_event_is_bound_to_artifact_promotion_evidence(self):
+        ledger = _empty_ledger()
+        artifact = self.eligible(ledger, sample_skill())
+        promote_skill(ledger, "payload-validation", artifact["version"],
+                      approver="release-manager", approval_ref="approval-001")
+        ledger["skills"]["payload-validation"]["v1"]["evidence"]["promotion"]["approver"] = "forged"
+        from adgi.foundation_skill_ledger import _evidence_digest, _refresh_artifact_hash
+        artifact = ledger["skills"]["payload-validation"]["v1"]
+        artifact["evidence_sha256"] = _evidence_digest(artifact["evidence"])
+        _refresh_artifact_hash(artifact)
+        with self.assertRaises(SkillLedgerError):
+            load_active_skill(ledger, "payload-validation")
+
+    def test_rollback_to_current_active_version_is_rejected_without_event(self):
+        ledger = _empty_ledger()
+        artifact = self.eligible(ledger, sample_skill())
+        promote_skill(ledger, "payload-validation", artifact["version"],
+                      approver="release-manager", approval_ref="approval-001")
+        before = len(ledger["events"])
+        with self.assertRaisesRegex(SkillLedgerError, "rollback_to_active_version"):
+            rollback_skill(ledger, "payload-validation", target_version="v1",
+                           approver="incident-commander", approval_ref="rollback-noop")
+        self.assertEqual(len(ledger["events"]), before)
+
+    def test_revoke_active_skill_removes_runtime_pointer_and_is_audited(self):
+        ledger = _empty_ledger()
+        artifact = self.eligible(ledger, sample_skill())
+        promote_skill(ledger, "payload-validation", artifact["version"],
+                      approver="release-manager", approval_ref="approval-001")
+        revoke_skill(ledger, "payload-validation", "v1", approver="security-owner",
+                     reason="oracle evidence withdrawn", approval_ref="revoke-001")
+        self.assertNotIn("payload-validation", ledger["active"])
+        with self.assertRaises(SkillLedgerError):
+            load_active_skill(ledger, "payload-validation")
+
+    def test_external_hmac_anchor_detects_whole_ledger_rewrite(self):
+        ledger = _empty_ledger()
+        artifact = self.eligible(ledger, sample_skill())
+        promote_skill(ledger, "payload-validation", artifact["version"],
+                      approver="release-manager", approval_ref="approval-001")
+        key = b"external-custodian-key-material-32-bytes-minimum"
+        anchor = create_ledger_anchor(ledger, anchor_id="anchor-001",
+                                      custodian_id="independent-custodian", key=key)
+        self.assertTrue(verify_ledger_anchor(ledger, anchor, key=key))
+        rewritten = json.loads(json.dumps(ledger))
+        rewritten["events"][0]["at"] = "2020-01-01T00:00:00+00:00"
+        previous = "GENESIS"
+        from adgi.foundation_skill_ledger import _event_digest
+        for event in rewritten["events"]:
+            event["previous_event_sha256"] = previous
+            event["event_sha256"] = _event_digest(event)
+            previous = event["event_sha256"]
+        with self.assertRaisesRegex(SkillLedgerError, "anchor"):
+            verify_ledger_anchor(rewritten, anchor, key=key)
+
+    def test_load_can_require_external_anchor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ledger.json"
+            save_ledger(path, _empty_ledger())
+            with self.assertRaisesRegex(SkillLedgerError, "anchor is required"):
+                load_ledger(path, require_anchor=True)
 
     def test_ledger_write_is_atomic_and_round_trips(self):
         ledger = _empty_ledger()
