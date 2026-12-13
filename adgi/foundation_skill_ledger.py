@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import tempfile
 from datetime import datetime, timezone
@@ -76,14 +77,42 @@ def validate_skill(skill: dict[str, Any]) -> dict[str, Any]:
     for field in ("operators", "preconditions", "failure_boundaries"):
         if not isinstance(skill[field], list) or not skill[field]:
             raise SkillLedgerError(f"{field} must be a non-empty list")
+    for field in ("preconditions", "failure_boundaries"):
+        if any(not isinstance(item, str) or not item.strip() for item in skill[field]):
+            raise SkillLedgerError(f"{field} must contain only non-empty strings")
     for index, operator in enumerate(skill["operators"]):
         if not isinstance(operator, dict):
             raise SkillLedgerError(f"operators[{index}] must be an object")
         name = _require_text(operator.get("name"), f"operators[{index}].name")
         if name not in ALLOWED_OPERATORS:
             raise SkillLedgerError(f"unregistered operator: {name}")
-        if not isinstance(operator.get("config", {}), dict):
+        config = operator.get("config", {})
+        if not isinstance(config, dict):
             raise SkillLedgerError(f"operators[{index}].config must be an object")
+        if name == "require_fields":
+            fields = config.get("fields")
+            if not isinstance(fields, list) or not fields or any(not isinstance(x, str) or not x for x in fields):
+                raise SkillLedgerError("require_fields requires a non-empty string fields array")
+        elif name == "enum_check":
+            if not isinstance(config.get("field"), str) or not config["field"] or not isinstance(config.get("values"), list) or not config["values"]:
+                raise SkillLedgerError("enum_check requires field and non-empty values")
+        elif name == "range_check":
+            if not isinstance(config.get("field"), str) or not config["field"]:
+                raise SkillLedgerError("range_check requires a non-empty field")
+            bounds = [config[key] for key in ("minimum", "maximum") if key in config]
+            if not bounds or any(isinstance(x, bool) or not isinstance(x, (int, float)) for x in bounds):
+                raise SkillLedgerError("range_check requires finite numeric bounds")
+            if any(not math.isfinite(float(x)) for x in bounds):
+                raise SkillLedgerError("range_check bounds must be finite")
+            if "minimum" in config and "maximum" in config and config["minimum"] > config["maximum"]:
+                raise SkillLedgerError("range_check minimum exceeds maximum")
+        elif name == "json_type_check":
+            if not isinstance(config.get("field"), str) or not config["field"] or config.get("type") not in {"object", "array", "string", "boolean", "integer", "number", "null"}:
+                raise SkillLedgerError("json_type_check requires a supported field and type")
+        elif name == "reject_unknown_fields":
+            fields = config.get("allowed_fields")
+            if not isinstance(fields, list) or any(not isinstance(x, str) or not x for x in fields):
+                raise SkillLedgerError("reject_unknown_fields requires allowed_fields string array")
     return {"valid": True, "skill_id": skill["skill_id"],
             "operator_count": len(skill["operators"]),
             "operator_names": [item["name"] for item in skill["operators"]]}
@@ -200,7 +229,7 @@ def add_candidate(ledger: dict[str, Any], skill: dict[str, Any], *,
     _validate_ledger(ledger)
     validate_skill(skill)
     skill_id = skill["skill_id"]
-    versions = ledger["skills"].setdefault(skill_id, {})
+    versions = ledger["skills"].get(skill_id, {})
     if any(_digest(item.get("skill")) == _digest(skill) for item in versions.values()):
         raise SkillLedgerError("identical skill artifact already exists")
     if parent_version is not None and parent_version not in versions:
@@ -215,7 +244,7 @@ def add_candidate(ledger: dict[str, Any], skill: dict[str, Any], *,
                              "verification_status": "not_run",
                              "license_status": "unknown"}}
     artifact["artifact_sha256"] = _artifact_digest(artifact)
-    versions[version] = artifact
+    ledger["skills"].setdefault(skill_id, {})[version] = artifact
     _event(ledger, "candidate_added", skill_id, version)
     return artifact
 
