@@ -44,6 +44,28 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         mission["code_commit"] = "e" * 40
         return mission
 
+    def test_sealed_unseal_failure_does_not_commit_mission_cognitive_state(self):
+        from unittest.mock import patch
+        from adgi.cognition import CognitiveStateStore
+        mission = self._three_way_mission()
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            state_path = root / "state.json"
+            existing = CognitiveStateStore(state_path)
+            existing.add_evidence("preexisting", "baseline evidence", "test-source", "test-group")
+            existing.commit()
+            before = state_path.read_bytes()
+            mission["freeze_path"] = str(root / "freeze.json")
+            mission["unseal_path"] = str(root / "unseal.json")
+            with patch("adgi.autonomous_discovery.unseal_sealed_test", side_effect=RuntimeError("simulated unseal failure")):
+                with self.assertRaisesRegex(RuntimeError, "simulated unseal failure"):
+                    run_discovery_mission(mission, state_path=state_path)
+            self.assertEqual(state_path.read_bytes(), before)
+            self.assertTrue((root / "freeze.json").exists())
+            self.assertFalse((root / "unseal.json").exists())
+            saved = CognitiveStateStore(state_path).snapshot()
+            self.assertEqual(set(saved["evidence"]), {"preexisting"})
+
     def test_autonomous_mission_freezes_candidates_before_one_time_sealed_evaluation(self):
         mission = self._three_way_mission()
         with tempfile.TemporaryDirectory() as temp:

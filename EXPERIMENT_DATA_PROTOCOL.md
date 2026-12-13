@@ -31,3 +31,6 @@ Autonomous discovery missions may now declare TRAIN, VALIDATION, and SEALED_TEST
 
 
 The autonomous mission freeze configuration also binds the prior strategy-experience snapshot and the realized per-round strategy execution history by digest. This prevents a later reviewer from confusing identical data partitions and candidate manifests with identical adaptive decision paths when the prior cognitive strategy ledger differed.
+
+
+Autonomous three-way missions stage cognitive-state writes in a temporary sibling file. The staged state is atomically promoted only after the freeze/unseal/evaluation workflow succeeds or reaches an intentional no-unseal terminal state. If unsealing fails, or the original state file changes concurrently, the staged mission ledger is discarded and the pre-existing cognitive state is preserved. Freeze artifacts remain available for audit.

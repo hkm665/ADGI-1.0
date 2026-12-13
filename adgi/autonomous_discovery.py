@@ -13,6 +13,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import shutil
+import tempfile
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -713,137 +716,158 @@ def run_discovery_mission_with_sealed_protocol(
         "observations": train + validation,
         "holdout_ids": list(validation_ids),
     }
-    base_report = _run_discovery_mission_two_way(mission_for_search, state_path=state_path)
-
-    training_for_freeze = train + [
-        item for batch in validated_feedback_batches for item in batch
-    ]
-    final_survivors = base_report["rounds"][-1].get("survivors", [])
-    candidate_manifest = []
-    candidate_by_id = {}
-    for candidate in final_survivors:
-        candidate_id = hashlib.sha256(_candidate_signature(candidate).encode("utf-8")).hexdigest()
-        frozen = {
-            "candidate_id": candidate_id,
-            "generated_features": list(candidate.get("generated_features", [])),
-            "coefficients": dict(candidate.get("coefficients", {})),
+    state_target = Path(state_path).resolve()
+    freeze_target = Path(mission["freeze_path"]).resolve()
+    unseal_target = Path(mission["unseal_path"]).resolve()
+    if len({state_target, freeze_target, unseal_target}) != 3:
+        raise DiscoveryMissionError("state_path, freeze_path, and unseal_path must be distinct")
+    state_target.parent.mkdir(parents=True, exist_ok=True)
+    original_state_digest = hashlib.sha256(state_target.read_bytes()).hexdigest() if state_target.exists() else None
+    staging = tempfile.TemporaryDirectory(prefix=".adgi-mission-", dir=str(state_target.parent))
+    staged_state = Path(staging.name) / state_target.name
+    try:
+        if state_target.exists():
+            shutil.copy2(state_target, staged_state)
+        base_report = _run_discovery_mission_two_way(mission_for_search, state_path=staged_state)
+    
+        training_for_freeze = train + [
+            item for batch in validated_feedback_batches for item in batch
+        ]
+        final_survivors = base_report["rounds"][-1].get("survivors", [])
+        candidate_manifest = []
+        candidate_by_id = {}
+        for candidate in final_survivors:
+            candidate_id = hashlib.sha256(_candidate_signature(candidate).encode("utf-8")).hexdigest()
+            frozen = {
+                "candidate_id": candidate_id,
+                "generated_features": list(candidate.get("generated_features", [])),
+                "coefficients": dict(candidate.get("coefficients", {})),
+            }
+            candidate_manifest.append(frozen)
+            candidate_by_id[candidate_id] = candidate
+        configuration = {
+            "algorithm": "run_discovery_mission_with_sealed_protocol.v1",
+            "mission_id": mission.get("mission_id", "unnamed"),
+            "max_features": mission.get("max_features", 2),
+            "max_candidates": mission.get("max_candidates", 300),
+            "max_features_ceiling": mission.get("max_features_ceiling", 3),
+            "max_candidates_ceiling": mission.get("max_candidates_ceiling", 3000),
+            "allow_ratio": mission.get("allow_ratio", True),
+            "adaptive_strategy": mission.get("adaptive_strategy", True),
+            "train_ids": [row["id"] for row in training_for_freeze],
+            "validation_ids": list(validation_ids),
+            "sealed_test_ids": list(sealed_ids),
+            "feedback_observation_ids": [item["id"] for batch in validated_feedback_batches for item in batch],
+            "prior_strategy_experience_sha256": hashlib.sha256(json.dumps(
+                base_report.get("prior_strategy_experience", {}), ensure_ascii=False,
+                sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")).hexdigest(),
+            "strategy_execution_sha256": hashlib.sha256(json.dumps({
+                "history": base_report.get("adaptive_strategy", {}).get("history", []),
+                "round_strategy": [item.get("strategy_used") for item in base_report.get("rounds", [])],
+            }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(),
         }
-        candidate_manifest.append(frozen)
-        candidate_by_id[candidate_id] = candidate
-    configuration = {
-        "algorithm": "run_discovery_mission_with_sealed_protocol.v1",
-        "mission_id": mission.get("mission_id", "unnamed"),
-        "max_features": mission.get("max_features", 2),
-        "max_candidates": mission.get("max_candidates", 300),
-        "max_features_ceiling": mission.get("max_features_ceiling", 3),
-        "max_candidates_ceiling": mission.get("max_candidates_ceiling", 3000),
-        "allow_ratio": mission.get("allow_ratio", True),
-        "adaptive_strategy": mission.get("adaptive_strategy", True),
-        "train_ids": [row["id"] for row in training_for_freeze],
-        "validation_ids": list(validation_ids),
-        "sealed_test_ids": list(sealed_ids),
-        "feedback_observation_ids": [item["id"] for batch in validated_feedback_batches for item in batch],
-        "prior_strategy_experience_sha256": hashlib.sha256(json.dumps(
-            base_report.get("prior_strategy_experience", {}), ensure_ascii=False,
-            sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")).hexdigest(),
-        "strategy_execution_sha256": hashlib.sha256(json.dumps({
-            "history": base_report.get("adaptive_strategy", {}).get("history", []),
-            "round_strategy": [item.get("strategy_used") for item in base_report.get("rounds", [])],
-        }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(),
-    }
-    split_manifest = build_split_manifest(training_for_freeze, validation, sealed)
-    freeze = freeze_experiment(
-        split_manifest, candidate_manifest, configuration, code_commit, mission["freeze_path"],
-        selection_observation_ids=configuration["train_ids"] + list(validation_ids),
-    )
-    candidate_manifest_complete = base_report.get("search_complete") is True
-    if not candidate_manifest_complete or not candidate_manifest:
-        sealed_status = (
-            "NOT_OPENED_INCOMPLETE_CANDIDATE_MANIFEST"
-            if not candidate_manifest_complete else "NOT_OPENED_NO_VALIDATION_SURVIVORS"
+        split_manifest = build_split_manifest(training_for_freeze, validation, sealed)
+        freeze = freeze_experiment(
+            split_manifest, candidate_manifest, configuration, code_commit, mission["freeze_path"],
+            selection_observation_ids=configuration["train_ids"] + list(validation_ids),
         )
-        unseal_record = None
-        sealed_results = []
-        protocol_status = (
-            "sealed_test_blocked_incomplete_candidate_manifest"
-            if not candidate_manifest_complete else "no_validation_survivor"
-        )
-    else:
-        released, unseal_record = unseal_sealed_test(
-            mission["freeze_path"], training_for_freeze, validation, sealed,
-            mission["unseal_path"], candidate_manifest=candidate_manifest,
-            configuration=configuration, code_commit=code_commit,
-        )
-        sealed_results = []
-        for frozen in candidate_manifest:
-            candidate = candidate_by_id[frozen["candidate_id"]]
-            predictions = []
-            for observation in released:
-                state = {name: _frac(value) for name, value in observation["state"].items()}
-                expanded = dict(state)
-                for feature in _grammar(variables, mission.get("allow_ratio", True)):
-                    value = _value(feature, state)
-                    if value is not None:
-                        expanded[_name(feature)] = value
-                predicted = _predict_survivor(candidate, expanded)
-                observed = _frac(observation["value"])
-                predictions.append({
-                    "observation_id": observation["id"],
-                    "predicted": str(predicted) if predicted is not None else None,
-                    "observed": str(observed),
-                    "match": predicted is not None and predicted == observed,
+        candidate_manifest_complete = base_report.get("search_complete") is True
+        if not candidate_manifest_complete or not candidate_manifest:
+            sealed_status = (
+                "NOT_OPENED_INCOMPLETE_CANDIDATE_MANIFEST"
+                if not candidate_manifest_complete else "NOT_OPENED_NO_VALIDATION_SURVIVORS"
+            )
+            unseal_record = None
+            sealed_results = []
+            protocol_status = (
+                "sealed_test_blocked_incomplete_candidate_manifest"
+                if not candidate_manifest_complete else "no_validation_survivor"
+            )
+        else:
+            released, unseal_record = unseal_sealed_test(
+                mission["freeze_path"], training_for_freeze, validation, sealed,
+                mission["unseal_path"], candidate_manifest=candidate_manifest,
+                configuration=configuration, code_commit=code_commit,
+            )
+            sealed_results = []
+            for frozen in candidate_manifest:
+                candidate = candidate_by_id[frozen["candidate_id"]]
+                predictions = []
+                for observation in released:
+                    state = {name: _frac(value) for name, value in observation["state"].items()}
+                    expanded = dict(state)
+                    for feature in _grammar(variables, mission.get("allow_ratio", True)):
+                        value = _value(feature, state)
+                        if value is not None:
+                            expanded[_name(feature)] = value
+                    predicted = _predict_survivor(candidate, expanded)
+                    observed = _frac(observation["value"])
+                    predictions.append({
+                        "observation_id": observation["id"],
+                        "predicted": str(predicted) if predicted is not None else None,
+                        "observed": str(observed),
+                        "match": predicted is not None and predicted == observed,
+                    })
+                sealed_results.append({
+                    "candidate_id": frozen["candidate_id"],
+                    "predictions": predictions,
+                    "sealed_test_pass": all(row["match"] for row in predictions),
                 })
-            sealed_results.append({
-                "candidate_id": frozen["candidate_id"],
-                "predictions": predictions,
-                "sealed_test_pass": all(row["match"] for row in predictions),
-            })
-        pass_count = sum(item["sealed_test_pass"] for item in sealed_results)
-        protocol_status = (
-            "sealed_test_all_frozen_candidates_passed" if pass_count == len(sealed_results)
-            else "sealed_test_no_frozen_candidate_passed" if pass_count == 0
-            else "sealed_test_mixed_results"
-        )
-        sealed_status = "EVALUATED_NOT_USED_FOR_SELECTION"
-
-    return {
-        **base_report,
-        "holdout_integrity": (
-            "VALIDATION was used only to screen candidates; it did not generate candidates, "
-            "design probes, or select adaptive strategy. SEALED_TEST was excluded from every "
-            "mission round and evaluated only after the final candidate manifest was frozen."
-        ),
-        "three_way_experiment_protocol": {
-            "status": protocol_status,
-            "split_manifest_sha256": split_manifest["manifest_sha256"],
-            "original_split_manifest_sha256": original_split_manifest["manifest_sha256"],
-            "candidate_manifest": candidate_manifest,
-            "candidate_manifest_sha256": freeze["candidate_manifest_sha256"],
-            "candidate_manifest_complete": candidate_manifest_complete,
-            "freeze_record": freeze,
-            "unseal_record": unseal_record,
+            pass_count = sum(item["sealed_test_pass"] for item in sealed_results)
+            protocol_status = (
+                "sealed_test_all_frozen_candidates_passed" if pass_count == len(sealed_results)
+                else "sealed_test_no_frozen_candidate_passed" if pass_count == 0
+                else "sealed_test_mixed_results"
+            )
+            sealed_status = "EVALUATED_NOT_USED_FOR_SELECTION"
+    
+        final_report = {
+            **base_report,
+            "holdout_integrity": (
+                "VALIDATION was used only to screen candidates; it did not generate candidates, "
+                "design probes, or select adaptive strategy. SEALED_TEST was excluded from every "
+                "mission round and evaluated only after the final candidate manifest was frozen."
+            ),
+            "three_way_experiment_protocol": {
+                "status": protocol_status,
+                "split_manifest_sha256": split_manifest["manifest_sha256"],
+                "original_split_manifest_sha256": original_split_manifest["manifest_sha256"],
+                "candidate_manifest": candidate_manifest,
+                "candidate_manifest_sha256": freeze["candidate_manifest_sha256"],
+                "candidate_manifest_complete": candidate_manifest_complete,
+                "freeze_record": freeze,
+                "unseal_record": unseal_record,
+                "blindness_status": "NOT_INDEPENDENTLY_BLINDED",
+                "candidate_selection_scope": "TRAIN_PLUS_VALIDATION_ONLY",
+            },
+            "sealed_test_evaluation": {
+                "status": sealed_status,
+                "role": "SEALED_TEST",
+                "candidate_results": sealed_results,
+                "candidate_count": len(candidate_manifest),
+                "pass_count": sum(item["sealed_test_pass"] for item in sealed_results),
+                "used_for_candidate_generation": False,
+                "used_for_candidate_selection": False,
+                "used_to_reorder_candidates": False,
+                "candidate_order_preserved": True,
+            },
             "blindness_status": "NOT_INDEPENDENTLY_BLINDED",
-            "candidate_selection_scope": "TRAIN_PLUS_VALIDATION_ONLY",
-        },
-        "sealed_test_evaluation": {
-            "status": sealed_status,
-            "role": "SEALED_TEST",
-            "candidate_results": sealed_results,
-            "candidate_count": len(candidate_manifest),
-            "pass_count": sum(item["sealed_test_pass"] for item in sealed_results),
-            "used_for_candidate_generation": False,
-            "used_for_candidate_selection": False,
-            "used_to_reorder_candidates": False,
-            "candidate_order_preserved": True,
-        },
-        "blindness_status": "NOT_INDEPENDENTLY_BLINDED",
-        "claim_scope": (
-            "Final candidates were generated from TRAIN, screened by VALIDATION, then evaluated "
-            "against the frozen SEALED_TEST set. SEALED_TEST results are report-only and do not "
-            "establish global truth, causality, or independent blinding."
-        ),
-    }
+            "claim_scope": (
+                "Final candidates were generated from TRAIN, screened by VALIDATION, then evaluated "
+                "against the frozen SEALED_TEST set. SEALED_TEST results are report-only and do not "
+                "establish global truth, causality, or independent blinding."
+            ),
+        }
+        current_state_digest = hashlib.sha256(state_target.read_bytes()).hexdigest() if state_target.exists() else None
+        if current_state_digest != original_state_digest:
+            raise DiscoveryMissionError("cognitive state changed concurrently; refusing to overwrite it")
+        if not staged_state.exists():
+            raise DiscoveryMissionError("staged cognitive state was not committed by the mission")
+        os.replace(staged_state, state_target)
+        return final_report
+    finally:
+        staging.cleanup()
 
 
 def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) -> dict[str, Any]:
