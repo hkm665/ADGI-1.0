@@ -95,6 +95,9 @@ def run_nlp_task_pipeline(payload: Mapping[str, Any]) -> dict[str, Any]:
         "conversation_id": conversation_id, "task_id": task_id,
         "user_text": user_text, "problem": problem_spec,
         "semantic_candidate": semantic_candidate, "scope": scope,
+        "candidate_limit": candidate_limit, "experience_limit": experience_limit,
+        "cognitive_state_path": payload.get("cognitive_state_path"),
+        "memory_limit": payload.get("memory_limit", 10),
     })
     history_path = Path(payload.get("run_history_path") or "artifacts/runs.jsonl")
     with _PIPELINE_LOCK:
@@ -117,8 +120,9 @@ def run_nlp_task_pipeline(payload: Mapping[str, Any]) -> dict[str, Any]:
         problem = compile_spec(json.loads(json.dumps(problem_spec, ensure_ascii=False)))
         candidates: list[tuple[str, Plan]] = []
         seen: set[tuple[str, ...]] = set()
-        experience_path = Path(payload.get("experience_path") or history_path)
-        recalled_sequences = ExperienceMemory(experience_path).sequences(
+        # RunRecord JSONL is the single source for both audit history and
+        # ExperienceMemory; do not create a parallel episodic database.
+        recalled_sequences = ExperienceMemory(history_path).sequences(
             problem, limit=experience_limit)
         experience_checks: list[dict[str, Any]] = []
         for sequence in recalled_sequences:
