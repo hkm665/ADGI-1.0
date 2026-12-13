@@ -265,6 +265,14 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
                 "sealed_test_passed_incomplete_candidate_manifest",
                 "no_consistent_candidate", "only_degenerate_or_underdetermined_fits", "no_surviving_hypothesis"
             }
+            # Explicitly accept an existential plan claim when at least one plan
+            # passed independent replay, even if alternative enumeration was capped.
+            # SearchReport remains incomplete; this does not certify exhaustiveness.
+            if (task["type"] == "finite_state_planning"
+                    and task.get("input", {}).get("accept_incomplete_search") is True
+                    and output.get("status") == "verified_candidates_found_incomplete_search"
+                    and output.get("verified_count", 0) > 0):
+                task_success = True
             status = "succeeded" if task_success else "completed_with_negative_result"
             evidence_id = f"{run_id}:{task_id}:output"
             claim_id = f"{run_id}:{task_id}:claim"
