@@ -18,6 +18,7 @@ from .experiment_design import design_discriminating_observations
 from .grammar_induction import induce_sequence_grammar
 from .grounded_learning import learn_grounded_events, update_with_feedback
 from .foundation_corpus import validate_records as validate_foundation_records, build_manifest as build_foundation_manifest
+from .foundation_task_generation import generate_lesson_task_candidates
 from .induction import induce_constant_delta_operator
 from .model_misspecification import diagnose_and_expand
 from .model_revision import revise_model_set
@@ -380,6 +381,10 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         validate_foundation_records(_required(p, "records"),
             near_duplicate_threshold=p.get("near_duplicate_threshold", 0.92))),
         "foundation_corpus", "records[,near_duplicate_threshold]", "foundation_learning"),
+    "foundation_tasks_generate": (lambda p: generate_lesson_task_candidates(
+        _required(p, "curriculum"), source_url=_required(p, "source_url"),
+        source_version=p.get("source_version")), "foundation_task_generation",
+        "curriculum,source_url[,source_version]", "foundation_learning"),
 }
 
 
