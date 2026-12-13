@@ -167,6 +167,7 @@ def generate_scenario_task_candidates(
                 "note": str(provenance.get("review_status") or "expert review required"),
             },
             "split": prior,
+            **({"custody": {"status": "LOCAL_NOT_BLIND"}} if prior == "sealed_test" else {}),
             "source_split": raw.get("split"),
             "split_assignment_method": "stable_sha256_concept_family_split_v1",
             "split_family": family,
