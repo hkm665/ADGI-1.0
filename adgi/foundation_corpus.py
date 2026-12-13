@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +56,22 @@ def _similarity(left: str, right: str) -> float:
     return len(a & b) / len(a | b)
 
 
+def _simhash64(value: str) -> int:
+    grams = _trigrams(value)
+    if not grams:
+        return 0
+    weights = [0] * 64
+    for gram in grams:
+        digest = int.from_bytes(hashlib.blake2b(gram.encode("utf-8"), digest_size=8).digest(), "big")
+        for bit in range(64):
+            weights[bit] += 1 if (digest >> bit) & 1 else -1
+    return sum(1 << bit for bit, weight in enumerate(weights) if weight >= 0)
+
+
+def _simhash_bands(signature: int) -> list[tuple[int, int]]:
+    return [(band, (signature >> (band * 8)) & 0xFF) for band in range(8)]
+
+
 def _record_fingerprint(row: dict[str, Any]) -> str:
     return _sha(_canonical({key: row.get(key) for key in TEXT_FIELDS}))
 
@@ -80,7 +96,8 @@ def validate_records(records: Any, *, near_duplicate_threshold: float = 0.92) ->
     domain_counts: Counter[str] = Counter()
     task_counts: Counter[str] = Counter()
     split_counts: Counter[str] = Counter()
-    fingerprints: list[tuple[str, str]] = []
+    near_buckets: dict[tuple[int, int], list[tuple[str, str]]] = defaultdict(list)
+    max_near_candidates = 5000
 
     for index, raw in enumerate(records):
         if not isinstance(raw, dict):
@@ -150,11 +167,26 @@ def validate_records(records: Any, *, near_duplicate_threshold: float = 0.92) ->
             else:
                 seen_hashes[fingerprint] = str(rid)
                 joined = "\n".join(row[k] for k in TEXT_FIELDS)
-                for previous_id, previous_text in fingerprints:
+            signature = _simhash64(joined)
+            candidates: dict[str, str] = {}
+            overflow = False
+            for bucket_key in _simhash_bands(signature):
+                for previous_id, previous_text in near_buckets.get(bucket_key, []):
+                    candidates[previous_id] = previous_text
+                    if len(candidates) > max_near_candidates:
+                        overflow = True
+                        break
+                if overflow:
+                    break
+            if overflow:
+                reasons.append("near_duplicate_candidate_overflow")
+            else:
+                for previous_id, previous_text in candidates.items():
                     if _similarity(joined, previous_text) >= near_duplicate_threshold:
                         reasons.append("near_duplicate_of:" + previous_id)
                         break
-                fingerprints.append((str(rid), joined))
+            for bucket_key in _simhash_bands(signature):
+                near_buckets[bucket_key].append((str(rid), joined))
         else:
             fingerprint = None
 
