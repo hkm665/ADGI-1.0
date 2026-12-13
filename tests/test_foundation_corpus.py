@@ -16,7 +16,9 @@ def sample(**overrides):
         "scenario": "A file handle remains open after an exception.",
         "prompt": "Identify the resource leak and propose a safe fix.",
         "reference_answer": "Use a context manager so the file is closed on all exits.",
-        "verification": {"status": "passed", "method": "unit_test", "evidence": "test-close"},
+        "verification": {"status": "passed", "method": "unit_test", "evidence": "test-close",
+                        "negative_case": {"input": {"path": "missing"}, "expected_failure_kind": "FileNotFoundError",
+                                          "status": "passed", "evidence": "test-negative-close"}},
         "provenance": {
             "source_id": "ORIGINAL-001",
             "source_url": "https://example.invalid/original",
