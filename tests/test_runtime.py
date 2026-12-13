@@ -125,7 +125,10 @@ class UnifiedRuntimeTests(unittest.TestCase):
             state = Path(temp) / 'state.json'
             run_workflow(load_workflow(), state_path=state, run_id='not-auto-validated')
             saved = json.loads(state.read_text(encoding='utf-8'))
-            self.assertTrue(all(c['status'] == 'conditional' for c in saved['claims'].values()))
+            statuses = [c['status'] for c in saved['claims'].values()]
+            self.assertEqual(statuses.count('conditional'), 3)
+            self.assertEqual(statuses.count('unknown'), 1)
+            self.assertNotIn('validated', statuses)
 
 
 class FiniteDomainRuntimeIntegrationTests(unittest.TestCase):
