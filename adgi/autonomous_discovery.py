@@ -218,8 +218,17 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
             store.add_claim(claim_id,
                             f"Round {round_index + 1} generated {len(survivors)} candidate representations that passed the fixed holdout set.",
                             evidence_ids=[evidence_id])
-        store.set_claim_status(claim_id, "conditional" if survivors else "unknown",
-                               "survival is conditional on the finite grammar, supplied observations, and fixed holdout set; no external truth is established")
+        claim_status = (
+            "conditional" if discovery.get("search_complete") is True and survivors
+            else "unknown"
+        )
+        claim_reason = (
+            "survival is conditional on the complete declared finite grammar, supplied observations, and fixed holdout set; no external truth is established"
+            if claim_status == "conditional"
+            else "candidate search is incomplete or no surviving hypothesis was established; absence of a survivor is not a negative finding"
+        )
+        store.set_claim_status(claim_id, claim_status, claim_reason)
+        round_record["claim_status"] = claim_status
 
         if round_index < len(feedback_batches):
             feedback = _validate_feedback(feedback_batches[round_index], variables, existing_ids)
@@ -234,13 +243,19 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         rounds.append(round_record)
 
     final = rounds[-1]
-    status = ("no_surviving_hypothesis" if final["survivor_count"] == 0 else
-              "awaiting_external_observation" if final["probe_design"].get("proposal") else
-              "hypotheses_survive_no_discriminating_probe")
+    if final.get("search_complete") is not True:
+        status = "search_incomplete"
+    elif final["survivor_count"] == 0:
+        status = "no_surviving_hypothesis_in_declared_search_space"
+    elif final["probe_design"].get("proposal"):
+        status = "awaiting_external_observation"
+    else:
+        status = "hypotheses_survive_no_discriminating_probe"
     return {
         "schema_version": 1,
         "mission_id": mission.get("mission_id", "unnamed"),
         "status": status,
+        "search_complete": final.get("search_complete") is True,
         "round_count": len(rounds),
         "feedback_observation_count": total_feedback,
         "holdout_ids_immutable": list(immutable_holdout),
