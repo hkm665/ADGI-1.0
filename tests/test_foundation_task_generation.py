@@ -15,7 +15,7 @@ class FoundationTaskGenerationTests(unittest.TestCase):
             "title": "Object identity and mutability", "concept": "Names bind to objects.",
             "level": "L2", "split": "train",
             "provenance": {"kind": "ADGI_originally_authored", "license": "CC0-1.0",
-                           "third_party_text_included": False},
+                           "third_party_text_included": False, "reuse_allowed": True},
             "practice": [
                 {"task_type": "explain", "question": "Why avoid mutable defaults?",
                  "expected_answer": "Defaults are created once at function definition."},
@@ -67,7 +67,7 @@ class FoundationTaskGenerationTests(unittest.TestCase):
             "title": "Python syntax", "concept": "Indentation defines blocks.",
             "level": "foundation", "split": "train",
             "source": {"kind": "originally_authored_curriculum", "license": "CC0-1.0",
-                       "third_party_text_included": False},
+                       "third_party_text_included": False, "reuse_allowed": True},
             "practice": {"task_type": "concept_application", "question": "Why use return?",
                          "expected_answer": "Return sends a value to the caller."},
         }
@@ -105,6 +105,30 @@ class FoundationTaskGenerationTests(unittest.TestCase):
             report = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(len(rows), 2)
             self.assertEqual(report["candidate_count"], 2)
+
+    def test_task_hash_is_task_specific_and_duplicate_content_is_rejected(self):
+        lesson = self.lesson()
+        lesson["practice"] = [
+            {"task_type": "explain", "question": "What is object identity?",
+             "expected_answer": "Identity is whether two names reference the same object."},
+            {"task_type": "explain", "question": "What is object identity?",
+             "expected_answer": "Identity is whether two names reference the same object."},
+        ]
+        result = generate_lesson_task_candidates(
+            {"lessons": [lesson]}, source_url="https://example.invalid/curriculum.json")
+        self.assertEqual(result["candidate_count"], 1)
+        self.assertEqual(result["rejected"][0]["reason"], "duplicate_task_content:ADV-001-TASK-01")
+        self.assertEqual(len(result["candidates"][0]["provenance"]["content_hash"]), 64)
+        self.assertNotEqual(result["candidates"][0]["provenance"]["content_hash"],
+                            result["candidates"][0]["provenance"]["lesson_sha256"])
+
+    def test_cc0_without_explicit_reuse_permission_is_quarantined(self):
+        lesson = self.lesson()
+        lesson["provenance"]["reuse_allowed"] = False
+        result = generate_lesson_task_candidates(
+            {"lessons": [lesson]}, source_url="https://example.invalid/curriculum.json")
+        self.assertFalse(result["candidates"][0]["license"]["reuse_allowed"])
+        self.assertEqual(result["candidates"][0]["license"]["status"], "review_required")
 
     def test_requires_explicit_source_url(self):
         with self.assertRaises(ValueError):
