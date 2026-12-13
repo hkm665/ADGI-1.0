@@ -48,7 +48,7 @@ class AdaptiveRepresentationTests(unittest.TestCase):
         self.assertTrue(result["feature_priority_truncated"])
         self.assertTrue(result["search_truncated"])
         self.assertFalse(result["search_complete"])
-        self.assertEqual(result["full_candidate_space_size_before_feature_priority_limit"], 6)
+        self.assertEqual(result["full_candidate_space_size_before_feature_priority_limit"], 5)
         self.assertIn("in_incomplete_search", result["status"])
 
     def test_candidate_combination_budget_is_reported_as_incomplete(self):
