@@ -150,9 +150,11 @@ def revise_model_structure(dataset: dict[str, Any], observations: list[dict[str,
                            max_candidates: int = 1000,
                            include_piecewise: bool = True,
                            max_piecewise_candidates: int = 250,
-                           prior_free_max_features: int = 3) -> dict[str, Any]:
+                           prior_free_max_features: int | None = None) -> dict[str, Any]:
     variables, seeds, obs = _validate_dataset(dataset, observations, allow_empty_models=True)
-    if not isinstance(prior_free_max_features, int) or isinstance(prior_free_max_features, bool) or not 0 <= prior_free_max_features <= min(8, len(variables)):
+    if prior_free_max_features is None:
+        prior_free_max_features = min(3, len(variables))
+    elif not isinstance(prior_free_max_features, int) or isinstance(prior_free_max_features, bool) or not 0 <= prior_free_max_features <= min(8, len(variables)):
         raise RelationReasoningError("prior_free_max_features must be between 0 and min(8, variable_count)")
     if not isinstance(max_joint_edits, int) or isinstance(max_joint_edits, bool) or max_joint_edits < 1 or max_joint_edits > 4:
         raise RelationReasoningError("max_joint_edits must be an integer from 1 to 4")
