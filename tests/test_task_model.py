@@ -10,7 +10,7 @@ class _Provider:
 
     def generate_intent_draft(self, request):
         from adgi.language_provider import ProviderResponse
-        return ProviderResponse(provider="test", model="task-model-test",
+        return ProviderResponse(provider="test", model="task-model-test", model_version="1",
                                 intent_draft=self.frame)
 
 
