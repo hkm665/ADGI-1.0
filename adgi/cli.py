@@ -20,7 +20,7 @@ from .models import RunRecord
 from .planner import NoPlanError
 from .verifier import verify_plan
 from .registry import OperatorRegistry
-from .synthesis import generate_candidates
+from .synthesis import generate_candidates_report
 from .runtime import _HANDLERS, run_workflow
 from .capability_registry import describe_capabilities
 from .architecture_audit import audit_architecture
@@ -53,8 +53,15 @@ def run_spec(spec_path: str, history_path: str = "artifacts/runs.jsonl", operato
 
     generated = []
     synthesis_error = None
+    search_report = None
     try:
-        generated = generate_candidates(problem, limit=candidate_limit)
+        search_report = generate_candidates_report(problem, limit=candidate_limit)
+        generated = list(search_report.candidates)
+        if not generated and search_report.status == "RESOURCE_LIMIT":
+            synthesis_error = (
+                f"Candidate synthesis node limit {search_report.max_nodes} reached; "
+                "result is unknown."
+            )
     except NoPlanError as exc:
         synthesis_error = str(exc)
 
@@ -74,11 +81,14 @@ def run_spec(spec_path: str, history_path: str = "artifacts/runs.jsonl", operato
         problem.problem_id, problem.title, problem.metadata["dsl"]["initial_state"], list(plan.operator_names), final_named,
         {"status": verification.status, "valid": verification.valid, "reason": verification.reason, "checks": verification.checks},
         {"steps": plan.steps, "total_cost": plan.total_cost, "objective": objective, "expanded_nodes": plan.expanded_nodes, "candidates_generated": len(generated),
-         "recalled_candidates": len(recalled), "experience_reused": used_memory},
+         "recalled_candidates": len(recalled), "experience_reused": used_memory,
+         "search_report": search_report.to_dict() if search_report is not None else None},
         "validated", problem.metadata["dsl"])
     JsonlMemory(history_path).append(record)
     source = "经验迁移并通过验证" if used_memory else "当前问题搜索生成"
-    print(f"问题：{problem.title}\n方案来源：{source}\n召回并验证的历史方案：{len(recalled)}\n新生成候选：{len(generated)}\n步骤数：{plan.steps}\n总成本：{plan.total_cost:g}\n优化策略：{objective}\n计划：{' -> '.join(plan.operator_names)}\n最终状态：{final_named}\n验证：{verification.status} — {verification.reason}\n历史：{history_path}")
+    search_state = search_report.status if search_report is not None else "NOT_RUN"
+    search_complete = search_report.search_complete if search_report is not None else False
+    print(f"问题：{problem.title}\n方案来源：{source}\n召回并验证的历史方案：{len(recalled)}\n新生成候选：{len(generated)}\n搜索状态：{search_state}（完整：{search_complete}）\n步骤数：{plan.steps}\n总成本：{plan.total_cost:g}\n优化策略：{objective}\n计划：{' -> '.join(plan.operator_names)}\n最终状态：{final_named}\n验证：{verification.status} — {verification.reason}\n历史：{history_path}")
     return 0 if verification.valid else 2
 
 

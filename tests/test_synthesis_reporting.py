@@ -1,0 +1,90 @@
+import unittest
+
+from adgi.dsl import compile_spec
+from adgi.synthesis import generate_candidates, generate_candidates_report
+
+
+def diamond_spec():
+    return {
+        "problem_id": "diamond-merge",
+        "title": "Diamond merge with two valid plans",
+        "state_schema": {
+            "mode": {"type": "int"},
+            "ready": {"type": "bool"},
+            "goal": {"type": "bool"},
+        },
+        "initial_state": {"mode": 0, "ready": False, "goal": False},
+        "goal": {"eq": [{"var": "goal"}, True]},
+        "search": {"max_depth": 5, "max_nodes": 100, "strategy": "breadth_first"},
+        "operators": [
+            {"name": "branch_a", "precondition": {"eq": [{"var": "mode"}, 0]},
+             "effects": [{"var": "mode", "value": 1}]},
+            {"name": "branch_b", "precondition": {"eq": [{"var": "mode"}, 0]},
+             "effects": [{"var": "mode", "value": 2}]},
+            {"name": "merge_a", "precondition": {"eq": [{"var": "mode"}, 1]},
+             "effects": [{"var": "mode", "value": 0}, {"var": "ready", "value": True}]},
+            {"name": "merge_b", "precondition": {"eq": [{"var": "mode"}, 2]},
+             "effects": [{"var": "mode", "value": 0}, {"var": "ready", "value": True}]},
+            {"name": "finish", "precondition": {"eq": [{"var": "ready"}, True]},
+             "effects": [{"var": "goal", "value": True}]},
+        ],
+    }
+
+
+class SearchReportTests(unittest.TestCase):
+    def test_diamond_reports_repeated_state_without_losing_distinct_plans(self):
+        problem = compile_spec(diamond_spec())
+        report = generate_candidates_report(problem, limit=5)
+        self.assertEqual(len(report.candidates), 2)
+        self.assertGreaterEqual(report.duplicate_states, 1)
+        self.assertEqual(report.status, "FOUND")
+        self.assertTrue(report.search_complete)
+        self.assertEqual(report.candidate_validity, "PENDING_INDEPENDENT_VERIFICATION")
+        self.assertEqual(report.optimality_status, "PROVEN_OPTIMAL")
+
+    def test_candidate_limit_is_explicitly_incomplete(self):
+        problem = compile_spec(diamond_spec())
+        report = generate_candidates_report(problem, limit=1)
+        self.assertEqual(len(report.candidates), 1)
+        self.assertEqual(report.status, "CANDIDATE_LIMIT_REACHED")
+        self.assertFalse(report.search_complete)
+        self.assertEqual(report.termination_reason, "CANDIDATE_LIMIT_REACHED")
+
+    def test_node_budget_after_expansion_is_resource_limit(self):
+        spec = diamond_spec()
+        spec["search"]["max_nodes"] = 1
+        problem = compile_spec(spec)
+        report = generate_candidates_report(problem, limit=5)
+        self.assertEqual(report.status, "RESOURCE_LIMIT")
+        self.assertFalse(report.search_complete)
+        self.assertEqual(report.termination_reason, "NODE_BUDGET_EXHAUSTED")
+        self.assertGreater(report.frontier_remaining, 0)
+
+    def test_no_solution_within_depth_is_not_global_impossibility(self):
+        spec = diamond_spec()
+        spec["goal"] = {"eq": [{"var": "goal"}, False]}
+        # Initial goal is true for this replacement, so use an unreachable value.
+        spec["goal"] = {"eq": [{"var": "mode"}, 99]}
+        spec["search"]["max_depth"] = 1
+        problem = compile_spec(spec)
+        report = generate_candidates_report(problem, limit=5)
+        self.assertEqual(report.status, "NO_SOLUTION_WITHIN_BOUNDS")
+        self.assertTrue(report.search_complete)
+        self.assertEqual(report.termination_reason, "DEPTH_LIMIT_REACHED")
+        self.assertEqual(report.optimality_status, "NOT_APPLICABLE")
+
+    def test_legacy_api_remains_list_compatible(self):
+        problem = compile_spec(diamond_spec())
+        candidates = generate_candidates(problem, limit=2)
+        self.assertIsInstance(candidates, list)
+        self.assertEqual(len(candidates), 2)
+
+    def test_candidate_limit_validation(self):
+        problem = compile_spec(diamond_spec())
+        for invalid in (0, -1, True, 1.5):
+            with self.assertRaises(ValueError):
+                generate_candidates_report(problem, limit=invalid)
+
+
+if __name__ == "__main__":
+    unittest.main()
