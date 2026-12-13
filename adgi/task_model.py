@@ -59,6 +59,15 @@ def prepare_task_model_candidate(
         raise TaskModelCandidateError("turn_id is not present in the requested conversation")
     if turn.role != "user" or turn.source != "user_input":
         raise TaskModelCandidateError("task candidates must originate from a persisted user_input turn")
+    latest_user_turn = next(
+        (item for item in reversed(state.turns)
+         if item.role == "user" and item.source == "user_input"),
+        None,
+    )
+    if latest_user_turn is None or latest_user_turn.turn_id != turn_id:
+        raise TaskModelCandidateError(
+            "turn_id is stale; prepare the task candidate from the latest user turn"
+        )
 
     interpretation = next(
         (item for item in state.interpretations
