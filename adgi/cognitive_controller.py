@@ -15,7 +15,10 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from .autonomous_discovery import run_discovery_mission, DiscoveryMissionError
+from .autonomous_discovery import run_discovery_mission, DiscoveryMissionError, _predict_survivor
+from .adaptive_representation import _grammar, _name, _value
+from .experiment_protocol import build_split_manifest, freeze_experiment, unseal_sealed_test
+from .relation_reasoning import _frac
 
 
 class ControllerError(ValueError):
@@ -48,10 +51,74 @@ def _write_atomic(path: Path, data: dict[str, Any]) -> None:
         raise
 
 
+def _rows_fingerprint(rows: list[dict[str, Any]]) -> str:
+    return hashlib.sha256(_canonical(sorted(rows, key=lambda row: str(row.get("id", "")))).encode("utf-8")).hexdigest()
+
+
+def _is_three_way_mission(mission: dict[str, Any]) -> bool:
+    dataset = mission.get("dataset", {})
+    keys = ("train_ids", "validation_ids", "sealed_test_ids")
+    present = [key in dataset for key in keys]
+    if any(present) and not all(present):
+        raise ControllerError("three-way controller requires TRAIN, VALIDATION, and SEALED_TEST IDs together")
+    return all(present)
+
+
+def _validate_three_way_dataset(dataset: dict[str, Any]):
+    variables, observations = dataset.get("variables"), dataset.get("observations")
+    if not isinstance(variables, list) or not variables or not all(isinstance(v, str) and v.strip() for v in variables) or len(set(variables)) != len(variables):
+        raise ControllerError("dataset.variables must be unique non-empty names")
+    if not isinstance(observations, list):
+        raise ControllerError("dataset.observations must be a list")
+    partitions = [dataset.get("train_ids"), dataset.get("validation_ids"), dataset.get("sealed_test_ids")]
+    if any(not isinstance(ids, list) or not ids or any(not isinstance(x, str) or not x.strip() for x in ids) or len(ids) != len(set(ids)) for ids in partitions):
+        raise ControllerError("TRAIN, VALIDATION, and SEALED_TEST IDs must be non-empty unique string lists")
+    by_id = {}
+    for i, row in enumerate(observations):
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"].strip():
+            raise ControllerError(f"dataset.observations[{i}] requires a non-empty ID")
+        if row["id"] in by_id:
+            raise ControllerError(f"duplicate observation ID: {row['id']}")
+        by_id[row["id"]] = row
+    ids = [set(part) for part in partitions]
+    if ids[0] & ids[1] or ids[0] & ids[2] or ids[1] & ids[2] or set.union(*ids) != set(by_id):
+        raise ControllerError("three-way partitions must be disjoint and cover every observation exactly")
+    if dataset.get("holdout_ids") not in (None, partitions[1]):
+        raise ControllerError("holdout_ids, when supplied, must equal validation_ids")
+    train, validation, sealed = ([by_id[x] for x in part] for part in partitions)
+    try:
+        build_split_manifest(train, validation, sealed)
+        for row in train + validation + sealed:
+            if not isinstance(row.get("source"), str) or not row["source"].strip() or not isinstance(row.get("state"), dict) or set(row["state"]) != set(variables):
+                raise ControllerError("every observation requires source and an exact declared state")
+            _frac(row.get("value"))
+            for variable in variables: _frac(row["state"][variable])
+    except (ValueError, TypeError, ZeroDivisionError) as exc:
+        if isinstance(exc, ControllerError): raise
+        raise ControllerError(f"invalid three-way experiment dataset: {exc}") from exc
+    return train, validation, sealed
+
+
 def _holdout_fingerprint(dataset: dict[str, Any]) -> str:
-    ids = set(dataset["holdout_ids"])
-    rows = [row for row in dataset["observations"] if row.get("id") in ids]
-    return hashlib.sha256(_canonical({"ids": dataset["holdout_ids"], "rows": rows}).encode("utf-8")).hexdigest()
+    ids = dataset.get("validation_ids", dataset.get("holdout_ids", []))
+    selected = set(ids)
+    rows = [row for row in dataset["observations"] if row.get("id") in selected]
+    return hashlib.sha256(_canonical({"ids": ids, "rows": rows}).encode("utf-8")).hexdigest()
+
+
+def _analysis_mission(mission: dict[str, Any], round_number: int) -> dict[str, Any]:
+    one_round = json.loads(json.dumps(mission, ensure_ascii=False))
+    one_round["feedback_batches"] = []
+    one_round["mission_id"] = f"{mission.get('mission_id', 'mission')}:controller-round:{round_number}"
+    dataset = one_round["dataset"]
+    if _is_three_way_mission(one_round):
+        by_id = {row["id"]: row for row in dataset["observations"]}
+        allowed = list(dataset["train_ids"]) + list(dataset["validation_ids"])
+        one_round["dataset"] = {"variables": list(dataset["variables"]),
+                                "observations": [by_id[oid] for oid in allowed],
+                                "holdout_ids": list(dataset["validation_ids"])}
+    return one_round
+
 
 
 def _signature(report: dict[str, Any]) -> list[str]:
@@ -87,9 +154,7 @@ def _select_admissible_probe(report: dict[str, Any], *, allow_extrapolation: boo
 def _analyze(mission: dict[str, Any], cognition_path: Path, round_number: int) -> dict[str, Any]:
     # This is deliberately one analysis round. The controller, not a prewritten
     # feedback list, decides whether/when the next round may occur.
-    one_round = json.loads(json.dumps(mission, ensure_ascii=False))
-    one_round["feedback_batches"] = []
-    one_round["mission_id"] = f"{mission.get('mission_id', 'mission')}:controller-round:{round_number}"
+    one_round = _analysis_mission(mission, round_number)
     report = run_discovery_mission(one_round, state_path=cognition_path)
     _select_admissible_probe(report, allow_extrapolation=mission.get("allow_extrapolation", False))
     return report
@@ -102,8 +167,14 @@ def start_controller(mission: dict[str, Any], *, controller_path: str | Path) ->
     if "feedback_batches" in mission and mission["feedback_batches"]:
         raise ControllerError("controller mode forbids pre-scripted feedback_batches; submit observations with resume")
     dataset = mission.get("dataset")
-    if not isinstance(dataset, dict) or not isinstance(dataset.get("holdout_ids"), list):
-        raise ControllerError("mission.dataset with fixed holdout_ids is required")
+    if not isinstance(dataset, dict):
+        raise ControllerError("mission.dataset is required")
+    three_way = _is_three_way_mission(mission)
+    if three_way:
+        train_rows, validation_rows, sealed_rows = _validate_three_way_dataset(dataset)
+        dataset["holdout_ids"] = list(dataset["validation_ids"])
+    elif not isinstance(dataset.get("holdout_ids"), list) or not dataset["holdout_ids"]:
+        raise ControllerError("legacy mode requires fixed holdout_ids; prefer TRAIN/VALIDATION/SEALED_TEST for a sealed final test")
     max_rounds = mission.get("controller_max_rounds", 10)
     if type(max_rounds) is not int or not 1 <= max_rounds <= 50:
         raise ControllerError("controller_max_rounds must be an integer in 1..50")
@@ -132,6 +203,9 @@ def start_controller(mission: dict[str, Any], *, controller_path: str | Path) ->
         "max_rounds": max_rounds,
         "mission": clean_mission,
         "holdout_fingerprint": holdout_hash,
+        "protocol_mode": "three_way_sealed" if three_way else "legacy_two_way_validation_only",
+        "split_integrity": ({"validation_fingerprint": _rows_fingerprint(validation_rows),
+                             "sealed_test_fingerprint": _rows_fingerprint(sealed_rows)} if three_way else None),
         "used_probe_states": [],
         "current_proposal": proposal,
         "last_report": report,
@@ -141,7 +215,9 @@ def start_controller(mission: dict[str, Any], *, controller_path: str | Path) ->
         "assurance": {
             "external_observation_required": True,
             "controller_never_generates_measurements": True,
-            "holdout_policy": "original holdout IDs and rows are immutable; controller feedback is training-only; this repeatedly consulted holdout is a model-selection validation set, not a one-shot final test",
+            "holdout_policy": ("VALIDATION may repeatedly screen hypotheses; SEALED_TEST is excluded from all interactive rounds and released once only after explicit model lock" if three_way else "legacy two-way mode: holdout is repeatedly consulted validation, not a one-shot final test"),
+            "sealed_test_policy": ("one-time post-lock evaluation; no sealed values enter model selection" if three_way else "not configured"),
+            "blindness_status": "NOT_INDEPENDENTLY_BLINDED",
             "probe_policy": "out-of-training-range probes are excluded unless allow_extrapolation=true",
             "claim_scope": "bounded hypotheses and finite-domain experiment proposals; no open-world or physical autonomy claimed",
         },
@@ -203,6 +279,8 @@ def resume_controller(observation: dict[str, Any], *, controller_path: str | Pat
         raise ControllerError(f"duplicate observation id: {oid}")
     row = {"id": oid, "state": normalized, "value": value, "source": source.strip()}
     dataset["observations"].append(row)
+    if state.get("protocol_mode") == "three_way_sealed":
+        dataset["train_ids"].append(oid)
     state["used_probe_states"].append(expected)
     remaining_probes = []
     for probe in state["mission"].get("probe_states", []):
@@ -261,3 +339,91 @@ def resume_controller(observation: dict[str, Any], *, controller_path: str | Pat
     })
     _write_atomic(path, state)
     return _public_state(state)
+
+
+def finalize_controller(*, controller_path: str | Path, code_commit: str) -> dict[str, Any]:
+    """Freeze the final model set and release SEALED_TEST once after interactive learning."""
+    path = Path(controller_path)
+    if not path.exists(): raise ControllerError(f"controller state not found: {path}")
+    state = json.loads(path.read_text(encoding="utf-8"))
+    if state.get("protocol_mode") != "three_way_sealed":
+        raise ControllerError("final sealed evaluation requires a three-way controller mission")
+    if state.get("finalization") is not None:
+        raise ControllerError("controller has already been finalized; sealed evaluation is one-time")
+    if state.get("status") == "awaiting_external_observation":
+        raise ControllerError("cannot lock a model while a proposed experiment is still awaiting observation")
+    if state.get("status") not in {"no_discriminating_experiment", "round_budget_exhausted"}:
+        raise ControllerError(f"controller cannot be finalized from status={state.get('status')}")
+    if not isinstance(code_commit, str) or len(code_commit) != 40 or any(ch not in "0123456789abcdefABCDEF" for ch in code_commit):
+        raise ControllerError("code_commit must be a full 40-character Git SHA")
+    mission, dataset = state["mission"], state["mission"]["dataset"]
+    train, validation, sealed = _validate_three_way_dataset(dataset)
+    integrity = state["split_integrity"]
+    if _rows_fingerprint(validation) != integrity["validation_fingerprint"]:
+        raise ControllerError("VALIDATION integrity violation; refusing final model lock")
+    if _rows_fingerprint(sealed) != integrity["sealed_test_fingerprint"]:
+        raise ControllerError("SEALED_TEST integrity violation; refusing to unseal")
+    report = state["last_report"]
+    survivors = report.get("rounds", [{}])[-1].get("survivors", [])
+    if report.get("search_complete") is not True or not survivors:
+        result = {"status": "sealed_test_blocked_incomplete_or_empty_candidate_manifest",
+                  "candidate_manifest_complete": report.get("search_complete") is True,
+                  "candidate_count": len(survivors), "sealed_test_opened": False}
+        state["finalization"] = result
+        state["events"].append({"event": "finalization_blocked", "at": _now(), **result})
+        _write_atomic(path, state)
+        return {**_public_state(state), "finalization": result}
+    candidates_by_id, candidate_manifest = {}, []
+    for candidate in survivors:
+        signature = _canonical({"generated_features": sorted(candidate.get("generated_features", [])),
+                                 "coefficients": sorted((str(k), str(v)) for k, v in candidate.get("coefficients", {}).items())})
+        cid = hashlib.sha256(signature.encode("utf-8")).hexdigest()
+        candidate_manifest.append({"candidate_id": cid, "generated_features": list(candidate.get("generated_features", [])),
+                                   "coefficients": dict(candidate.get("coefficients", {}))})
+        candidates_by_id[cid] = candidate
+    freeze_path, unseal_path = path.with_name(path.name + ".freeze.json"), path.with_name(path.name + ".unseal.json")
+    split_manifest = build_split_manifest(train, validation, sealed)
+    configuration = {"algorithm": "interactive_cognitive_controller.three_way.v1",
+                     "controller_id": state["controller_id"], "round": state["round"],
+                     "code_commit": code_commit, "train_ids": [r["id"] for r in train],
+                     "validation_ids": [r["id"] for r in validation],
+                     "sealed_test_ids": [r["id"] for r in sealed],
+                     "hypothesis_signature": state.get("hypothesis_signature", [])}
+    freeze = freeze_experiment(split_manifest, candidate_manifest, configuration, code_commit, freeze_path,
+                               selection_observation_ids=configuration["train_ids"] + configuration["validation_ids"])
+    released, unseal = unseal_sealed_test(freeze_path, train, validation, sealed, unseal_path,
+                                          candidate_manifest=candidate_manifest, configuration=configuration,
+                                          code_commit=code_commit)
+    results = []
+    for frozen in candidate_manifest:
+        candidate = candidates_by_id[frozen["candidate_id"]]
+        predictions = []
+        for observation in released:
+            values = {name: _frac(value) for name, value in observation["state"].items()}
+            expanded = dict(values)
+            for feature in _grammar(dataset["variables"], mission.get("allow_ratio", True)):
+                value = _value(feature, values)
+                if value is not None: expanded[_name(feature)] = value
+            predicted = _predict_survivor(candidate, expanded)
+            observed = _frac(observation["value"])
+            predictions.append({"observation_id": observation["id"], "predicted": str(predicted) if predicted is not None else None,
+                                 "observed": str(observed), "match": predicted is not None and predicted == observed})
+        results.append({"candidate_id": frozen["candidate_id"], "predictions": predictions,
+                        "sealed_test_pass": all(row["match"] for row in predictions)})
+    passed = sum(item["sealed_test_pass"] for item in results)
+    result = {"status": "sealed_test_all_frozen_candidates_passed" if passed == len(results) else
+              "sealed_test_no_frozen_candidate_passed" if passed == 0 else "sealed_test_mixed_results",
+              "candidate_manifest": candidate_manifest, "candidate_manifest_sha256": freeze["candidate_manifest_sha256"],
+              "candidate_manifest_complete": True, "candidate_count": len(candidate_manifest), "pass_count": passed,
+              "sealed_test_opened": True, "sealed_test_role": "FINAL_EVALUATION_ONLY_NOT_FOR_SELECTION",
+              "candidate_results": results, "freeze_record": freeze, "unseal_record": unseal,
+              "blindness_status": "NOT_INDEPENDENTLY_BLINDED"}
+    state["finalization"] = result
+    state["status"] = "sealed_test_evaluated"
+    state["current_proposal"] = None
+    state["events"].append({"event": "sealed_test_evaluated_once", "at": _now(), "candidate_count": len(candidate_manifest),
+                            "pass_count": passed, "freeze_sha256": freeze["freeze_sha256"],
+                            "unseal_sha256": unseal["unseal_sha256"]})
+    _write_atomic(path, state)
+    return {**_public_state(state), "finalization": result}
+

@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from adgi.cognitive_controller import (
-    ControllerError, controller_status, resume_controller, start_controller, _select_admissible_probe,
+    ControllerError, controller_status, resume_controller, start_controller, finalize_controller, _select_admissible_probe,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -137,6 +137,72 @@ class CognitiveControllerTests(unittest.TestCase):
             "proposal": {"state": {"x": "100"}, "is_extrapolation": True}
         }}]}
         self.assertIsNotNone(_select_admissible_probe(report, allow_extrapolation=True))
+
+
+    def test_three_way_controller_excludes_sealed_rows_from_analysis(self):
+        mission = mission_fixture(); ds = mission["dataset"]
+        ds["train_ids"], ds["validation_ids"], ds["sealed_test_ids"] = ["t1","t2","t3"], ["t4"], ["h1"]
+        ds.pop("holdout_ids")
+        seen=[]
+        def analyze(mission, cognition_path, round_number):
+            seen.append({r["id"] for r in mission["dataset"]["observations"]})
+            return analysis(None)
+        with tempfile.TemporaryDirectory() as temp, patch("adgi.cognitive_controller._analyze", side_effect=analyze):
+            path=Path(temp)/"controller.json"; start_controller(mission, controller_path=path)
+            saved=json.loads(path.read_text())
+        self.assertEqual(seen,[{"t1","t2","t3","t4"}])
+        self.assertEqual(saved["protocol_mode"],"three_way_sealed")
+        self.assertEqual(saved["assurance"]["sealed_test_policy"],"one-time post-lock evaluation; no sealed values enter model selection")
+
+    def test_three_way_resume_adds_observation_to_train_only(self):
+        mission=mission_fixture(); ds=mission["dataset"]
+        ds["train_ids"],ds["validation_ids"],ds["sealed_test_ids"]=["t1","t2","t3"],["t4"],["h1"]; ds.pop("holdout_ids")
+        seen=[]
+        def analyze(mission,cognition_path,round_number):
+            seen.append({r["id"] for r in mission["dataset"]["observations"]})
+            return analysis({"state":{"x":"6"}} if round_number==1 else None)
+        with tempfile.TemporaryDirectory() as temp, patch("adgi.cognitive_controller._analyze",side_effect=analyze):
+            path=Path(temp)/"controller.json"; start_controller(mission,controller_path=path)
+            resume_controller({"id":"external-1","state":{"x":6},"value":12,"source":"lab"},controller_path=path)
+            saved=json.loads(path.read_text())
+        self.assertEqual(seen,[{"t1","t2","t3","t4"},{"t1","t2","t3","t4","external-1"}])
+        self.assertIn("external-1",saved["mission"]["dataset"]["train_ids"])
+        self.assertEqual(saved["mission"]["dataset"]["validation_ids"],["t4"])
+        self.assertEqual(saved["mission"]["dataset"]["sealed_test_ids"],["h1"])
+
+    def test_three_way_controller_freezes_and_unseals_once_after_model_lock(self):
+        mission=mission_fixture(); ds=mission["dataset"]
+        ds["train_ids"],ds["validation_ids"],ds["sealed_test_ids"]=["t1","t2","t3"],["t4"],["h1"]; ds.pop("holdout_ids")
+        candidate={"generated_features":[],"coefficients":{"x":"2"}}
+        report=analysis(None,[candidate]); report["search_complete"]=True
+        with tempfile.TemporaryDirectory() as temp, patch("adgi.cognitive_controller._analyze",return_value=report):
+            path=Path(temp)/"controller.json"; start_controller(mission,controller_path=path)
+            result=finalize_controller(controller_path=path,code_commit="a"*40)
+            self.assertEqual(result["status"],"sealed_test_evaluated")
+            self.assertTrue(result["finalization"]["sealed_test_opened"])
+            self.assertEqual(result["finalization"]["pass_count"],1)
+            self.assertEqual(result["finalization"]["candidate_results"][0]["predictions"][0]["observation_id"],"h1")
+            with self.assertRaisesRegex(ControllerError,"already been finalized"):
+                finalize_controller(controller_path=path,code_commit="a"*40)
+
+    def test_three_way_controller_refuses_model_lock_with_pending_probe(self):
+        mission=mission_fixture(); ds=mission["dataset"]
+        ds["train_ids"],ds["validation_ids"],ds["sealed_test_ids"]=["t1","t2","t3"],["t4"],["h1"]; ds.pop("holdout_ids")
+        with tempfile.TemporaryDirectory() as temp, patch("adgi.cognitive_controller._analyze",return_value=analysis({"state":{"x":"6"}})):
+            path=Path(temp)/"controller.json"; start_controller(mission,controller_path=path)
+            with self.assertRaisesRegex(ControllerError,"awaiting observation"):
+                finalize_controller(controller_path=path,code_commit="a"*40)
+
+    def test_three_way_controller_detects_sealed_partition_tampering(self):
+        mission=mission_fixture(); ds=mission["dataset"]
+        ds["train_ids"],ds["validation_ids"],ds["sealed_test_ids"]=["t1","t2","t3"],["t4"],["h1"]; ds.pop("holdout_ids")
+        report=analysis(None,[{"generated_features":[],"coefficients":{"x":"2"}}]); report["search_complete"]=True
+        with tempfile.TemporaryDirectory() as temp, patch("adgi.cognitive_controller._analyze",return_value=report):
+            path=Path(temp)/"controller.json"; start_controller(mission,controller_path=path)
+            saved=json.loads(path.read_text()); saved["mission"]["dataset"]["observations"][-1]["value"]=999
+            path.write_text(json.dumps(saved))
+            with self.assertRaisesRegex(ControllerError,"SEALED_TEST integrity"):
+                finalize_controller(controller_path=path,code_commit="a"*40)
 
     def test_real_mission_without_discriminating_candidates_stops_safely(self):
         mission = json.loads((ROOT / "examples/missions/alpha40_closed_loop_discovery.json").read_text(encoding="utf-8"))
