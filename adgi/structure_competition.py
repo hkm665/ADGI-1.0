@@ -80,9 +80,11 @@ def compete_model_structures(dataset: dict[str, Any], training_observations: lis
             "holdout_status": "passed" if not mismatches else "rejected",
             "holdout_mismatch_count": len(mismatches),
             "holdout_mismatches": mismatches,
+            "candidate_generation_rank": len(ranked) + 1,
         })
 
-    ranked.sort(key=lambda x: (x["holdout_mismatch_count"], x["complexity_score"], x["model"]["id"]))
+    # Preserve the training-only generator order. Do not rank candidates by
+    # holdout residuals: that turns validation into a model-selection signal.
     survivors = [x for x in ranked if x["holdout_status"] == "passed"]
     if not generated["consistent_candidates_ranked"]:
         status = "no_training_consistent_candidate"
@@ -101,12 +103,16 @@ def compete_model_structures(dataset: dict[str, Any], training_observations: lis
             "generated_candidate_count": generated["generated_candidate_count"],
             "training_consistent_candidate_count": len(generated["consistent_candidates_ranked"]),
             "rejected_on_training_count": generated["rejected_candidate_count"],
+            "candidate_order_source": "training_only_generator_order",
+            "validation_accessed_during_generation": False,
         },
         "holdout_evaluation": {
             "method": "exact_rational_prediction_consistency",
+            "role": "VALIDATION_ONLY_NOT_SEALED_TEST",
             "holdout_observation_ids": [o["id"] for o in holdout],
             "holdout_candidate_count": len(ranked),
             "survivor_count": len(survivors),
+            "used_to_reorder_candidates": False,
         },
         "ranked_competitors": ranked,
         "surviving_candidates": [x["model"] for x in survivors],

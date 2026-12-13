@@ -35,6 +35,19 @@ class StructureCompetitionTests(unittest.TestCase):
         self.assertEqual(result["candidate_generation"]["training_observation_ids"], ["t1", "t2", "t3", "t4"])
         self.assertEqual(result["holdout_evaluation"]["holdout_observation_ids"], ["h1", "h2"])
 
+    def test_validation_changes_do_not_reorder_training_candidates(self):
+        baseline = self.run_competition()
+        perturbed = [
+            dict(self.holdout[0], value="999"),
+            dict(self.holdout[1], value="-999"),
+        ]
+        changed = self.run_competition(perturbed)
+        baseline_ids = [x["model"]["id"] for x in baseline["ranked_competitors"]]
+        changed_ids = [x["model"]["id"] for x in changed["ranked_competitors"]]
+        self.assertEqual(baseline_ids, changed_ids)
+        self.assertFalse(changed["holdout_evaluation"]["used_to_reorder_candidates"])
+        self.assertEqual(changed["holdout_evaluation"]["role"], "VALIDATION_ONLY_NOT_SEALED_TEST")
+
     def test_holdout_counterexample_rejects_all_if_incompatible(self):
         bad = [{"id": "h1", "state": {"x": "4"}, "value": "999", "source": "synthetic_holdout"}]
         result = self.run_competition(bad)
