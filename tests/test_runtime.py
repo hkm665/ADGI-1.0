@@ -55,7 +55,7 @@ class UnifiedRuntimeTests(unittest.TestCase):
         output = self._integrated_workflow_report()['tasks'][0]['output']
         self.assertEqual(output['verified_count'], output['candidate_count'])
 
-    def test_integrated_planner_search_is_complete(self):
+    def test_integrated_planner_search_is_explicitly_incomplete(self):
         output = self._integrated_workflow_report()['tasks'][0]['output']
         self.assertFalse(output['search_complete'])
         self.assertEqual(output['search_report']['status'], 'CANDIDATE_LIMIT_REACHED')
