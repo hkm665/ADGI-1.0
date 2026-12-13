@@ -98,6 +98,10 @@ class CognitiveStateTests(unittest.TestCase):
         reloaded = CognitiveStateStore(self.store.path)
         self.assertEqual(reloaded.summary()["strategy_experience_count"], 2)
         self.assertEqual(reloaded.find_strategy_experiences("search_incomplete")["matched_experience_count"], 2)
+        with self.assertRaises(CognitiveStateError):
+            self.store.record_strategy_experience(
+                mission_id="mission-A", trigger="search_incomplete", action="increase_candidate_budget",
+                context={"max_features": 2}, outcome="effective")
 
     def test_legacy_strategy_experiences_are_audited_but_excluded_from_policy(self):
         self.store.record_strategy_experience(
@@ -111,10 +115,6 @@ class CognitiveStateTests(unittest.TestCase):
         self.assertEqual(result["matched_experience_count"], 1)
         self.assertEqual(result["excluded_legacy_experience_count"], 1)
         self.assertEqual(result["action_signals"][0]["historical_signal"], "insufficient_or_mixed_evidence")
-        with self.assertRaises(CognitiveStateError):
-            self.store.record_strategy_experience(
-                mission_id="mission-A", trigger="search_incomplete", action="increase_candidate_budget",
-                context={"max_features": 2}, outcome="effective")
 
 
     def test_strategy_experience_reports_repeated_negative_signal(self):
