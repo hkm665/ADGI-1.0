@@ -44,6 +44,13 @@ class NLPTaskPipelineTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_runtime_registry_exposes_the_pipeline_capability(self):
+        from adgi.capability_registry import CAPABILITIES
+        self.assertIn("nlp_task_pipeline", CAPABILITIES)
+        handler = CAPABILITIES["nlp_task_pipeline"][0]
+        result = handler(self.payload)
+        self.assertEqual(result["status"], "verified_plan_recorded")
+
     def test_pipeline_plans_verifies_simulates_and_records_run(self):
         result = run_nlp_task_pipeline(self.payload)
         self.assertEqual(result["status"], "verified_plan_recorded")
@@ -104,6 +111,13 @@ class NLPTaskPipelineTests(unittest.TestCase):
         result = run_nlp_task_pipeline(malicious)
         self.assertEqual(result["selected_plan"]["operators"], ["complete_task"])
         self.assertFalse(result["external_capability_dispatch"])
+
+    def test_invalid_problem_does_not_append_a_run_record(self):
+        invalid = dict(self.payload)
+        invalid["problem"] = {"problem_id": "invalid"}
+        with self.assertRaises(ValueError):
+            run_nlp_task_pipeline(invalid)
+        self.assertFalse(self.history.exists())
 
     def test_missing_structured_problem_is_rejected_not_guessed_from_nlp(self):
         invalid = dict(self.payload)
