@@ -216,5 +216,57 @@ class ExpertOrchestrationTests(unittest.TestCase):
         self.assertFalse(report["executable"])
 
 
+    def test_reconciliation_revalidates_plan_structure_even_with_recomputed_digest(self):
+        plan = self.make_plan()
+        plan["execution_waves"] = [["review"]]
+        unsigned = {key: value for key, value in plan.items() if key != "plan_digest"}
+        encoded = json.dumps(unsigned, ensure_ascii=False, sort_keys=True,
+                             separators=(",", ":"), allow_nan=False)
+        plan["plan_digest"] = hashlib.sha256(encoded.encode()).hexdigest()
+        with self.assertRaisesRegex(ExpertOrchestrationError, "execution waves"):
+            reconcile_expert_results(plan, [])
+
+    def test_reconciliation_bounds_claim_count_and_evidence_references(self):
+        plan = self.make_plan()
+        excessive_claims = {
+            "work_item_id": "plan",
+            "expert_id": "planning_optimization_expert",
+            "expert_version": "1.0.0",
+            "task_candidate_digest": self.candidate["candidate_digest"],
+            "claims": [{"claim_id": f"claim-{i}", "value": i, "evidence_refs": []}
+                       for i in range(65)],
+        }
+        report = reconcile_expert_results(plan, [excessive_claims])
+        self.assertEqual(report["status"], "incomplete")
+        self.assertTrue(any("per-result limit" in item["reason"]
+                            for item in report["invalid_results"]))
+
+        excessive_evidence = dict(excessive_claims)
+        excessive_evidence["claims"] = [{
+            "claim_id": "too-many-evidence",
+            "value": "candidate",
+            "evidence_refs": [f"ref-{i}" for i in range(33)],
+        }]
+        report = reconcile_expert_results(plan, [excessive_evidence])
+        self.assertEqual(report["status"], "incomplete")
+        self.assertTrue(any("evidence_refs" in item["reason"]
+                            for item in report["invalid_results"]))
+
+    def test_reconciliation_rejects_oversized_claim_value(self):
+        plan = self.make_plan()
+        result = {
+            "work_item_id": "plan",
+            "expert_id": "planning_optimization_expert",
+            "expert_version": "1.0.0",
+            "task_candidate_digest": self.candidate["candidate_digest"],
+            "claims": [{"claim_id": "large", "value": "x" * 17000,
+                        "evidence_refs": ["dataset:A"]}],
+        }
+        report = reconcile_expert_results(plan, [result])
+        self.assertEqual(report["status"], "incomplete")
+        self.assertTrue(any("value exceeds size limit" in item["reason"]
+                            for item in report["invalid_results"]))
+
+
 if __name__ == "__main__":
     unittest.main()
