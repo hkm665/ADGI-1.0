@@ -20,6 +20,10 @@ class UnifiedRuntimeTests(unittest.TestCase):
     def test_integrated_workflow_task_one_status(self):
         self.assertEqual(self._integrated_workflow_report()['tasks'][0]['status'], 'completed_with_negative_result')
 
+    def test_integrated_workflow_task_two_records_partial_dependency_opt_in(self):
+        record = self._integrated_workflow_report()['tasks'][1]
+        self.assertEqual(record['accepted_partial_dependencies'], ['plan_water_jugs'])
+
     def test_integrated_workflow_task_two_status(self):
         self.assertEqual(self._integrated_workflow_report()['tasks'][1]['status'], 'succeeded')
 
@@ -73,6 +77,14 @@ class UnifiedRuntimeTests(unittest.TestCase):
             report = run_workflow(workflow, state_path=Path(temp) / 'state.json', run_id='failure-test')
         self.assertEqual(report['status'], 'partial')
         self.assertEqual([x['status'] for x in report['tasks']], ['failed', 'skipped', 'succeeded'])
+
+    def test_accept_partial_dependencies_requires_boolean(self):
+        workflow = {'schema_version': 1, 'tasks': [
+            {'id': 'first', 'type': 'model_competition', 'accept_partial_dependencies': 'yes', 'input': {}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(RuntimeErrorADGI):
+                run_workflow(workflow, state_path=Path(temp) / 'state.json')
 
     def test_dependency_must_reference_earlier_task(self):
         workflow = {'schema_version': 1, 'tasks': [

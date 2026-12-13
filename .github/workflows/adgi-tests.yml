@@ -58,8 +58,8 @@ jobs:
         run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_planner_returns_candidates -v
       - name: Integrated planner verifies candidates
         run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_planner_verifies_all_candidates -v
-      - name: Integrated planner search completeness
-        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_planner_search_is_complete -v
+      - name: Integrated planner incomplete-search reporting
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_planner_search_is_explicitly_incomplete -v
       - name: Integrated workflow task one
         run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_workflow_task_one_status -v
       - name: Integrated workflow task two
@@ -78,6 +78,8 @@ jobs:
         run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_workflow_planner_is_complete_and_verified -v
       - name: Runtime task failure isolation
         run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_failed_task_isolated_and_dependents_skipped -v
+      - name: Runtime partial dependency opt-in validation
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_accept_partial_dependencies_requires_boolean -v
       - name: Runtime dependency order validation
         run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_dependency_must_reference_earlier_task -v
       - name: Runtime duplicate task validation
