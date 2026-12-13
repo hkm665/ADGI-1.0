@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from .relation_reasoning import RelationReasoningError, _frac
 from .representation_reconstruction import _rref
+from .experiment_protocol import build_split_manifest, freeze_experiment, unseal_sealed_test
 
 
 def _grammar(variables: list[str], allow_ratio: bool) -> list[tuple[str, str, str]]:
@@ -170,6 +171,194 @@ def discover_adaptive_representation(data: dict[str, Any], max_features: int = 2
         "holdout_policy":"holdout observations are never used to generate, prioritize, or prune candidate features; undefined predictions count as holdout failures",
         "provenance":{"method":"residual_guided_bounded_composite_representation_grammar","training_sources":sorted({o['source'] for o in train}),"holdout_sources":sorted({o['source'] for o in holdout})},
         "limitations":["The expression grammar is finite and explicitly predefined; this is not open-ended invention of arbitrary representations.","Residual covariance is a proposal/prioritization signal, not causal evidence.","The exact deterministic evaluator does not tolerate measurement noise.","Passing a finite holdout does not prove global truth, causality or extrapolation validity.","Ratio features are excluded if undefined on any supplied observation.","Feature combinations are bounded; the search may miss valid representations."]}
+
+
+
+def discover_adaptive_with_sealed_protocol(
+        data: dict[str, Any],
+        train_ids: list[str],
+        validation_ids: list[str],
+        sealed_test_ids: list[str],
+        freeze_path: str | Path,
+        unseal_path: str | Path,
+        code_commit: str,
+        max_features: int = 2,
+        max_candidates: int = 300,
+        allow_ratio: bool = True) -> dict[str, Any]:
+    """Generate on TRAIN, select on VALIDATION, then evaluate frozen candidates on SEALED_TEST.
+
+    SEALED_TEST is excluded from candidate generation and validation selection.
+    The local protocol is tamper-evident bookkeeping, not independent blinding.
+    """
+    if not isinstance(data, dict) or not isinstance(data.get("observations"), list):
+        raise RelationReasoningError("three-way adaptive representation requires observations")
+    observations = data["observations"]
+    by_id = {}
+    for index, row in enumerate(observations):
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"].strip():
+            raise RelationReasoningError(f"observations[{index}] requires a non-empty id")
+        if row["id"] in by_id:
+            raise RelationReasoningError(f"duplicate observation id: {row['id']}")
+        by_id[row["id"]] = row
+    partitions = (train_ids, validation_ids, sealed_test_ids)
+    if any(not isinstance(ids, list) or not ids
+           or any(not isinstance(value, str) or not value.strip() for value in ids)
+           or len(ids) != len(set(ids)) for ids in partitions):
+        raise RelationReasoningError("TRAIN, VALIDATION, and SEALED_TEST IDs must be non-empty unique string lists")
+    all_ids = set().union(*(set(ids) for ids in partitions))
+    if all_ids != set(by_id):
+        missing = sorted(set(by_id) - all_ids)
+        unknown = sorted(all_ids - set(by_id))
+        raise RelationReasoningError(f"three-way split must cover observations exactly; unassigned={missing}, unknown={unknown}")
+    train = [by_id[value] for value in train_ids]
+    validation = [by_id[value] for value in validation_ids]
+    sealed = [by_id[value] for value in sealed_test_ids]
+
+    # Validate exact values and minimum TRAIN rank before any experiment freeze.
+    _parse({
+        "variables": data.get("variables"),
+        "observations": observations,
+        "holdout_ids": list(validation_ids) + list(sealed_test_ids),
+    })
+    split_manifest = build_split_manifest(train, validation, sealed)
+    candidate_data = {
+        "variables": list(data["variables"]),
+        "observations": train + validation,
+        "holdout_ids": list(validation_ids),
+    }
+    validation_result = discover_adaptive_representation(
+        candidate_data, max_features=max_features,
+        max_candidates=max_candidates, allow_ratio=allow_ratio,
+    )
+    candidate_manifest = []
+    candidate_by_id = {}
+    for candidate in validation_result.get("survivors", []):
+        identity = {
+            "generated_features": sorted(candidate.get("generated_features", [])),
+            "coefficients": sorted((str(key), str(value))
+                                   for key, value in candidate.get("coefficients", {}).items()),
+        }
+        candidate_id = hashlib.sha256(
+            json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        frozen_candidate = {
+            "candidate_id": candidate_id,
+            "generated_features": list(candidate.get("generated_features", [])),
+            "coefficients": dict(candidate.get("coefficients", {})),
+        }
+        candidate_manifest.append(frozen_candidate)
+        candidate_by_id[candidate_id] = candidate
+
+    configuration = {
+        "algorithm": "discover_adaptive_with_sealed_protocol.v1",
+        "max_features": max_features,
+        "max_candidates": max_candidates,
+        "allow_ratio": allow_ratio,
+        "train_ids": list(train_ids),
+        "validation_ids": list(validation_ids),
+        "sealed_test_ids": list(sealed_test_ids),
+    }
+    reported_train_ids = set(validation_result.get("training_observation_ids", []))
+    reported_validation_ids = set(validation_result.get("holdout_observation_ids", []))
+    if reported_train_ids != set(train_ids) or reported_validation_ids != set(validation_ids):
+        raise RelationReasoningError("adaptive candidate-generation provenance differs from declared TRAIN/VALIDATION split")
+    freeze = freeze_experiment(
+        split_manifest, candidate_manifest, configuration, code_commit, freeze_path,
+        selection_observation_ids=list(train_ids) + list(validation_ids),
+    )
+    candidate_manifest_complete = validation_result.get("search_complete") is True
+    if not candidate_manifest_complete or not candidate_manifest:
+        status = (
+            "sealed_test_blocked_incomplete_candidate_manifest"
+            if not candidate_manifest_complete
+            else "no_validation_survivor"
+        )
+        return {
+            "status": status,
+            "candidate_generation": validation_result,
+            "candidate_manifest": candidate_manifest,
+            "candidate_manifest_sha256": freeze["candidate_manifest_sha256"],
+            "candidate_manifest_complete": candidate_manifest_complete,
+            "freeze_record": freeze,
+            "unseal_record": None,
+            "sealed_test_evaluation": {
+                "status": "NOT_OPENED_INCOMPLETE_CANDIDATE_MANIFEST" if not candidate_manifest_complete
+                         else "NOT_OPENED_NO_VALIDATION_SURVIVORS",
+                "role": "SEALED_TEST",
+                "used_for_candidate_generation": False,
+                "used_for_candidate_selection": False,
+                "used_to_reorder_candidates": False,
+                "candidate_order_preserved": True,
+            },
+            "validation_role": "VALIDATION_ONLY_NOT_SEALED_TEST",
+            "blindness_status": "NOT_INDEPENDENTLY_BLINDED",
+        }
+
+    released, unseal_record = unseal_sealed_test(
+        freeze_path, train, validation, sealed, unseal_path,
+        candidate_manifest=candidate_manifest,
+        configuration=configuration,
+        code_commit=code_commit,
+    )
+    sealed_results = []
+    for frozen in candidate_manifest:
+        candidate = candidate_by_id[frozen["candidate_id"]]
+        predictions = []
+        for observation in released:
+            state = {name: _frac(value) for name, value in observation["state"].items()}
+            expanded = dict(state)
+            for feature in _grammar(list(data["variables"]), allow_ratio):
+                value = _value(feature, state)
+                if value is not None:
+                    expanded[_name(feature)] = value
+            predicted = _predict_survivor(candidate, expanded)
+            observed = _frac(observation["value"])
+            predictions.append({
+                "observation_id": observation["id"],
+                "predicted": str(predicted) if predicted is not None else None,
+                "observed": str(observed),
+                "match": predicted is not None and predicted == observed,
+            })
+        sealed_results.append({
+            "candidate_id": frozen["candidate_id"],
+            "predictions": predictions,
+            "sealed_test_pass": all(row["match"] for row in predictions),
+        })
+    pass_count = sum(item["sealed_test_pass"] for item in sealed_results)
+    if pass_count == len(sealed_results):
+        status = "sealed_test_all_frozen_candidates_passed"
+    elif pass_count == 0:
+        status = "sealed_test_no_frozen_candidate_passed"
+    else:
+        status = "sealed_test_mixed_results"
+    return {
+        "status": status,
+        "candidate_generation": validation_result,
+        "candidate_manifest": candidate_manifest,
+        "candidate_manifest_sha256": freeze["candidate_manifest_sha256"],
+        "candidate_manifest_complete": True,
+        "freeze_record": freeze,
+        "unseal_record": unseal_record,
+        "sealed_test_evaluation": {
+            "status": "EVALUATED_NOT_USED_FOR_SELECTION",
+            "role": "SEALED_TEST",
+            "candidate_results": sealed_results,
+            "candidate_count": len(sealed_results),
+            "pass_count": pass_count,
+            "all_frozen_candidates_passed": pass_count == len(sealed_results),
+            "used_for_candidate_generation": False,
+            "used_for_candidate_selection": False,
+            "used_to_reorder_candidates": False,
+            "candidate_order_preserved": True,
+        },
+        "validation_role": "VALIDATION_ONLY_NOT_SEALED_TEST",
+        "blindness_status": "NOT_INDEPENDENTLY_BLINDED",
+        "claim_scope": (
+            "SEALED_TEST evaluated the complete frozen set of validation-selected candidates. "
+            "Its results are report-only and do not filter, rank, retrain, or select a winner; "
+            "local freeze records do not provide independent custody or cryptographic blinding."
+        ),
+    }
 
 
 def main():

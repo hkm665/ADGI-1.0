@@ -14,7 +14,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from .adaptive_representation import discover_adaptive_representation
+from .adaptive_representation import (
+    discover_adaptive_representation, discover_adaptive_with_sealed_protocol,
+)
 from .autonomous_discovery import run_discovery_mission
 from .cognition import CognitiveStateStore
 from .context_transfer import assess_context_transfer
@@ -96,13 +98,36 @@ def _run_representation(payload: dict[str, Any]) -> dict[str, Any]:
     dataset = payload.get("dataset")
     if not isinstance(dataset, dict):
         raise RuntimeErrorADGI("adaptive_representation requires dataset object")
+    split_ids = (dataset.get("train_ids"), dataset.get("validation_ids"), dataset.get("sealed_test_ids"))
+    if any(value is not None for value in split_ids):
+        if any(value is None for value in split_ids):
+            raise RuntimeErrorADGI("three-way adaptive representation requires train_ids, validation_ids, and sealed_test_ids")
+        for required in ("freeze_path", "unseal_path", "code_commit"):
+            if not isinstance(payload.get(required), str) or not payload[required].strip():
+                raise RuntimeErrorADGI(f"three-way adaptive representation requires {required}")
+        return discover_adaptive_with_sealed_protocol(
+            dataset, split_ids[0], split_ids[1], split_ids[2],
+            payload["freeze_path"], payload["unseal_path"], payload["code_commit"],
+            max_features=payload.get("max_features", 2),
+            max_candidates=payload.get("max_candidates", 300),
+            allow_ratio=payload.get("allow_ratio", True),
+        )
     result = discover_adaptive_representation(
         dataset,
         max_features=payload.get("max_features", 2),
         max_candidates=payload.get("max_candidates", 300),
         allow_ratio=payload.get("allow_ratio", True),
     )
-    return result
+    return {
+        **result,
+        "validation_role": "VALIDATION_ONLY_NOT_SEALED_TEST",
+        "sealed_test_evaluation": {
+            "status": "NOT_CONFIGURED_LEGACY_TWO_WAY_SPLIT",
+            "role": "VALIDATION_ONLY",
+            "used_for_candidate_generation": False,
+            "used_for_candidate_selection": True,
+        },
+    }
 
 
 def _run_competition(payload: dict[str, Any]) -> dict[str, Any]:
