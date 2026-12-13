@@ -199,6 +199,55 @@ class CognitiveStateTests(unittest.TestCase):
         with self.assertRaises(CognitiveStateError):
             self.store.find_reusable_knowledge("pressure", limit=0)
 
+    def test_knowledge_transfer_creates_new_candidate_with_fresh_evidence(self):
+        self.store.add_evidence("old-ev", "old pressure measurement", "sensor-old", "old-group")
+        self.store.add_claim("old-claim", "pressure drift increases under high load",
+                             ["old-ev"], scope={"machine": "M1", "process": "etch"})
+        self.store.set_claim_status("old-claim", "validated", "validated in source task")
+        self.store.add_evidence("new-ev", "new independent pressure measurement",
+                                "sensor-new", "new-group")
+        transferred = self.store.propose_knowledge_transfer(
+            "old-claim", "new-claim",
+            {"machine": "M1", "process": "etch", "site": "B"},
+            ["new-ev"], "test transfer in a new site with fresh measurements",
+        )
+        self.assertEqual(transferred["status"], "candidate")
+        self.assertEqual(transferred["evidence_ids"], ["new-ev"])
+        self.assertEqual(transferred["transfer"]["source_claim_id"], "old-claim")
+        self.assertFalse(transferred["transfer"]["status_inherited"])
+        self.assertEqual(self.store.snapshot()["claims"]["old-claim"]["status"], "validated")
+
+    def test_knowledge_transfer_rejects_scope_mismatch_or_missing_dimensions(self):
+        self.store.add_evidence("old-ev", "old measurement", "sensor-old", "old-group")
+        self.store.add_claim("old-claim", "claim", ["old-ev"],
+                             scope={"machine": "M1", "process": "etch"})
+        self.store.set_claim_status("old-claim", "conditional", "conditional source")
+        self.store.add_evidence("new-ev", "new measurement", "sensor-new", "new-group")
+        with self.assertRaises(CognitiveStateError):
+            self.store.propose_knowledge_transfer(
+                "old-claim", "mismatch", {"machine": "M2", "process": "etch"},
+                ["new-ev"], "mismatch must fail",
+            )
+        with self.assertRaises(CognitiveStateError):
+            self.store.propose_knowledge_transfer(
+                "old-claim", "incomplete", {"machine": "M1"},
+                ["new-ev"], "missing dimension must fail",
+            )
+        self.assertNotIn("mismatch", self.store.snapshot()["claims"])
+        self.assertNotIn("incomplete", self.store.snapshot()["claims"])
+
+    def test_knowledge_transfer_rejects_reuse_of_source_evidence(self):
+        self.store.add_evidence("old-ev", "old measurement", "sensor-old", "old-group")
+        self.store.add_claim("old-claim", "claim", ["old-ev"],
+                             scope={"machine": "M1"})
+        self.store.set_claim_status("old-claim", "conditional", "conditional source")
+        with self.assertRaises(CognitiveStateError):
+            self.store.propose_knowledge_transfer(
+                "old-claim", "copied-claim", {"machine": "M1"},
+                ["old-ev"], "cannot reuse the source observation",
+            )
+        self.assertNotIn("copied-claim", self.store.snapshot()["claims"])
+
     def test_claim_cannot_reference_missing_evidence(self):
         with self.assertRaises(CognitiveStateError):
             self.store.add_claim("claim1", "claim", ["missing"])
