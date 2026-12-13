@@ -107,8 +107,10 @@ def run_validation_suite(project_root: str | Path) -> dict[str, Any]:
     def adaptive():
         data = _load(root / "examples" / "discovery" / "alpha38_composite_representation.json")
         result = discover_adaptive_representation(data, max_features=2, max_candidates=300)
-        if result["status"] != "adaptive_representation_survives":
-            raise AssertionError(f"adaptive representation failed: {result['status']}")
+        if result["status"] != "adaptive_representation_survives" or not result.get("search_complete", False):
+            raise AssertionError(
+                f"adaptive representation failed or search was incomplete: {result['status']}"
+            )
         if not any("(x+z)^2" in c["generated_features"] for c in result["survivors"]):
             raise AssertionError("expected composite square representation was not recovered")
         return {"status": result["status"], "evaluated_candidates": result["evaluated_candidate_count"],
