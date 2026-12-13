@@ -41,6 +41,12 @@ class LanguageRevisionTests(unittest.TestCase):
         with self.assertRaisesRegex(InductionError, "collide"):
             revise_induced_language_model(self.dataset, feedback, epochs=2)
 
+    def test_feedback_requires_explicit_stable_ids(self):
+        feedback = [{"text": "小赵买了书",
+                     "spans": [{"start": 0, "end": 2, "label": "ACTOR"}]}]
+        with self.assertRaisesRegex(InductionError, "explicit non-empty id"):
+            revise_induced_language_model(self.dataset, feedback, epochs=2)
+
     def test_promotion_requires_improvement_and_zero_regression(self):
         result = revise_induced_language_model(self.dataset, self.feedback, epochs=4)
         comparisons = result["metric_comparisons"]

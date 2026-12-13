@@ -425,7 +425,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             result=revise_induced_language_model(dataset,feedback,epochs=args.epochs,feature_profile=args.feature_profile)
             report_path=Path(args.report); report_path.parent.mkdir(parents=True,exist_ok=True)
             report={k:v for k,v in result.items() if k != "candidate_model"}
-            report_path.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+            report_path.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
             candidate_path=None
             if result["promotion_eligible"]:
                 candidate_path=Path(args.output); candidate_path.parent.mkdir(parents=True,exist_ok=True)

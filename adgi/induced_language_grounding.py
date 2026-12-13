@@ -531,6 +531,11 @@ def revise_induced_language_model(dataset: dict[str, Any], feedback_examples: An
         raise InductionError("dataset must be an object")
     if isinstance(feedback_examples, dict):
         feedback_examples = feedback_examples.get("examples")
+    if not isinstance(feedback_examples, list) or any(
+        not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"].strip()
+        for row in feedback_examples
+    ):
+        raise InductionError("each feedback example requires an explicit non-empty id")
     feedback = _valid_rows(feedback_examples, "feedback")
     training = _valid_rows(dataset.get("training"), "training")
     holdout = _valid_rows(dataset.get("holdout"), "holdout")
@@ -552,16 +557,17 @@ def revise_induced_language_model(dataset: dict[str, Any], feedback_examples: An
         raise InductionError("feedback text duplicates an existing training example")
 
     baseline = train_induced_language_model(dataset, epochs=epochs, feature_profile=feature_profile)
+    original_holdout_snapshot = json.dumps(dataset["holdout"], ensure_ascii=False, sort_keys=True)
     candidate_dataset = json.loads(json.dumps(dataset, ensure_ascii=False))
     candidate_dataset["training"] = list(candidate_dataset["training"]) + [
         {"id": row["id"], "text": row["text"], "spans": row["spans"],
-         **({"construction": row["construction"]} if row["construction"] != "unspecified" else {})}
+         **({"construction": row["construction"]} if row["construction"] != "unspecified" else {}),
+         **({"skeleton_id": row["skeleton_id"]} if row["skeleton_id"] is not None else {})}
         for row in feedback
     ]
-    holdout_snapshot = json.dumps(candidate_dataset["holdout"], ensure_ascii=False, sort_keys=True)
     candidate = train_induced_language_model(candidate_dataset, epochs=epochs, feature_profile=feature_profile)
     holdout_unchanged = (
-        json.dumps(candidate_dataset["holdout"], ensure_ascii=False, sort_keys=True) == holdout_snapshot
+        json.dumps(candidate_dataset["holdout"], ensure_ascii=False, sort_keys=True) == original_holdout_snapshot
         and candidate.get("holdout_ids") == baseline.get("holdout_ids")
         and candidate.get("evaluation", {}).get("holdout_used_for_learning") is False
     )
