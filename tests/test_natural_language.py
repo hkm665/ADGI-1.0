@@ -6,16 +6,25 @@ import unittest
 from pathlib import Path
 
 from adgi.induced_language_grounding import train_induced_language_model
-from adgi.natural_language import NaturalLanguageError, interpret_raw_chinese
+from adgi.induced_action_models import train_action_models
+from adgi.natural_language import (NaturalLanguageError, interpret_raw_chinese,
+                                   interpret_and_predict_raw_chinese)
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = json.loads((ROOT / "examples/language_grounding_zh/annotated_seed.json").read_text(encoding="utf-8"))
+ACTION_DATA = json.loads((ROOT / "examples/action_induction_zh/buy_action_observations.json").read_text(encoding="utf-8"))
 
 
 class NaturalLanguageIngressTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.model = train_induced_language_model(DATA)
+        action_data = json.loads(json.dumps(ACTION_DATA, ensure_ascii=False))
+        for i, (actor, obj) in enumerate([("小明", "电脑"), ("小华", "手机"), ("小李", "相机"), ("小王", "茶"), ("小陈", "书")]):
+            facts = [{"predicate": "available", "subject": obj}]
+            action_data["training"].append({"id": f"blocked-extra-{i}", "utterance": f"{actor}买了{obj}",
+                                            "outcome": "blocked", "before": {"facts": facts}, "after": {"facts": facts}})
+        cls.action_model = train_action_models(action_data, cls.model)
 
     def test_raw_unsegmented_text_reaches_semantic_graph(self):
         report = interpret_raw_chinese("小吴买了报纸。", self.model)
@@ -76,6 +85,51 @@ class NaturalLanguageIngressTests(unittest.TestCase):
             roles = {edge["role"]: next(node["value"] for node in report["semantic_graphs"][0]["nodes"] if node["id"] == edge["target"])
                      for edge in report["semantic_graphs"][0]["edges"]}
             self.assertEqual(roles["recipient"], "小明")
+
+    def test_raw_text_to_semantic_graph_to_grounded_world_prediction(self):
+        state = {"facts": [{"predicate": "has_funds", "subject": "小吴"},
+                           {"predicate": "available", "subject": "报纸"}]}
+        report = interpret_and_predict_raw_chinese("小吴买了报纸。", self.model, self.action_model, state=state)
+        self.assertEqual(report["status"], "conditional_predictions")
+        prediction = report["event_predictions"][0]
+        self.assertEqual(prediction["status"], "conditional_prediction")
+        self.assertEqual(prediction["proposed_delta"]["add"],
+                         [{"predicate": "owns", "subject": "小吴", "object": "报纸"}])
+        self.assertEqual(report["state_before"], state)
+        self.assertEqual(report["state_after"], state)
+        self.assertEqual(report["state_delta"], [])
+        self.assertFalse(report["state_mutated"])
+
+    def test_negated_clause_cannot_trigger_positive_effect_prediction(self):
+        state = {"facts": [{"predicate": "has_funds", "subject": "小吴"},
+                           {"predicate": "available", "subject": "杂志"}]}
+        report = interpret_and_predict_raw_chinese(
+            "小吴买了报纸，而且没有买杂志。", self.model, self.action_model, state=state)
+        self.assertEqual(len(report["event_predictions"]), 2)
+        self.assertEqual(report["event_predictions"][1]["status"], "negated_event_not_supported")
+        self.assertEqual(report["event_predictions"][1]["proposed_delta"], [])
+        self.assertFalse(report["state_mutated"])
+
+    def test_questions_and_requests_do_not_enter_asserted_world_model(self):
+        state = {"facts": []}
+        for text in ("小吴买了报纸吗？", "请小吴买了报纸。"):
+            report = interpret_and_predict_raw_chinese(text, self.model, self.action_model, state=state)
+            self.assertTrue(all(x["status"] == "not_asserted" for x in report["event_predictions"]))
+            self.assertEqual(report["proposed_deltas"], [])
+            self.assertFalse(report["state_mutated"])
+
+    def test_multi_sentence_predictions_keep_independent_source_links(self):
+        state = {"facts": [{"predicate": "has_funds", "subject": "小吴"},
+                           {"predicate": "available", "subject": "报纸"},
+                           {"predicate": "has_funds", "subject": "小林"},
+                           {"predicate": "available", "subject": "茶"}]}
+        report = interpret_and_predict_raw_chinese(
+            "小吴买了报纸。小林买了茶。", self.model, self.action_model, state=state)
+        self.assertEqual(len(report["event_predictions"]), 2)
+        self.assertEqual([x["status"] for x in report["event_predictions"]],
+                         ["conditional_prediction", "conditional_prediction"])
+        self.assertEqual([x["roles"]["actor"] for x in report["event_predictions"]], ["小吴", "小林"])
+        self.assertFalse(report["state_mutated"])
 
     def test_unicode_normalization_and_blank_input_contract(self):
         report = interpret_raw_chinese("  小吴买了报纸。  ", self.model)

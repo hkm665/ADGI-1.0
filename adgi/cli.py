@@ -240,7 +240,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     actions_predict.add_argument("--state", required=True, help="JSON state containing facts")
     actions_predict.add_argument("utterance")
 
-    world_parser = sub.add_parser("world-zh", help="map a bounded Chinese event sentence to a world-state delta")
+    world_parser = sub.add_parser("world-zh", help="understand raw Chinese and propose grounded world-model effects")
     world_parser.add_argument("text", help="Chinese event sentence")
     world_parser.add_argument("--state", help="optional JSON state file with facts")
     world_parser.add_argument("--language-model", default="artifacts/induced_language_zh_model.json")
@@ -451,19 +451,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps({"status":"rejected","error":str(exc)},ensure_ascii=False)); return 2
     if command == "world-zh":
         try:
-            from .induced_action_models import predict_action
+            from .natural_language import interpret_and_predict_raw_chinese
             state = json.loads(Path(args.state).read_text(encoding="utf-8")) if args.state else {"facts": []}
             if not Path(args.language_model).exists() or not Path(args.action_model).exists():
-                result={"status":"unknown","reason":"learned language/action models are required; legacy regex frames are not used by default","proposed_delta":[],"state_mutated":False}
+                result={"status":"unknown","reason":"trained language and action models are required",
+                        "event_predictions":[],"proposed_deltas":[],"state_mutated":False}
             else:
                 language_model=json.loads(Path(args.language_model).read_text(encoding="utf-8"))
                 action_model=json.loads(Path(args.action_model).read_text(encoding="utf-8"))
-                result=predict_action(args.text,state,language_model,action_model)
+                result=interpret_and_predict_raw_chinese(args.text,language_model,action_model,state=state)
             output = Path(args.output); output.parent.mkdir(parents=True, exist_ok=True)
-            output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            print(json.dumps({"status": result["status"], "roles": result.get("roles"),
-                              "proposed_delta": result.get("proposed_delta"), "state_mutated":False, "output": str(output)}, ensure_ascii=False, indent=2))
-            return 0 if result["status"] in {"conditional_prediction","not_applicable","unknown"} else 1
+            output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+            print(json.dumps({"status": result["status"], "event_count": len(result.get("event_predictions", [])),
+                              "proposed_deltas": result.get("proposed_deltas", []),
+                              "state_mutated":False, "output": str(output)}, ensure_ascii=False, indent=2))
+            return 0 if result["status"] in {"conditional_predictions","partially_grounded","unknown"} else 1
         except (ValueError, OSError) as exc:
             print(json.dumps({"status":"rejected","error":str(exc)}, ensure_ascii=False)); return 2
     if command == "operator":

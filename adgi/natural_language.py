@@ -214,3 +214,78 @@ def interpret_raw_chinese(text: str, language_model: dict[str, Any], *,
         ],
         "assurance": "raw-text ingress with sentence boundaries, learned role hypotheses, clause-local polarity, explicit abstention, and non-mutating semantic graphs",
     }
+
+
+
+def interpret_and_predict_raw_chinese(text: str, language_model: dict[str, Any],
+                                      action_model: dict[str, Any], *,
+                                      state: dict[str, Any] | None = None,
+                                      lexicon_model: dict[str, Any] | None = None) -> dict[str, Any]:
+    """End-to-end raw Chinese -> semantic graph -> learned action prediction.
+
+    Predictions are proposals only. Questions, requests, and negated events are
+    never fed to the positive-effect action model. Multiple events are evaluated
+    independently against the same observed state; no hypothetical delta is
+    silently applied between clauses.
+    """
+    from .induced_action_models import ActionInductionError, predict_action_from_roles
+    current_state = {"facts": []} if state is None else state
+    if not isinstance(current_state, dict) or not isinstance(current_state.get("facts"), list):
+        raise NaturalLanguageError("state must be an object containing a facts list")
+    if not isinstance(action_model, dict) or not isinstance(action_model.get("schemas"), dict):
+        raise NaturalLanguageError("a trained induced action model is required")
+    language = interpret_raw_chinese(text, language_model, lexicon_model=lexicon_model)
+    predictions = []
+    for sentence in language["sentences"]:
+        for clause in sentence.get("semantic_clauses", []):
+            graph = clause.get("semantic_graph", {})
+            proposition = next((node for node in graph.get("nodes", [])
+                                if node.get("type") == "proposition"), {})
+            source = {"sentence": sentence["text"], "clause": clause.get("text", ""),
+                      "speech_act": sentence["speech_act"],
+                      "source_offset": graph.get("source_offset")}
+            if not graph.get("asserted", False):
+                predictions.append({**source, "status": "not_asserted",
+                                    "reason": "questions and requests are semantic hypotheses, not asserted world facts",
+                                    "proposed_delta": [], "state_mutated": False})
+                continue
+            if proposition.get("polarity") is False:
+                predictions.append({**source, "status": "negated_event_not_supported",
+                                    "reason": "the current action learner models positive effects only",
+                                    "proposed_delta": [], "state_mutated": False})
+                continue
+            node_values = {node["id"]: node.get("value") for node in graph.get("nodes", [])}
+            role_values = {edge.get("role"): node_values.get(edge.get("target"))
+                           for edge in graph.get("edges", [])}
+            roles = {"actor": role_values.get("agent"), "action": role_values.get("action"),
+                     "object": role_values.get("patient")}
+            try:
+                prediction = predict_action_from_roles(roles, current_state, action_model)
+            except ActionInductionError as exc:
+                raise NaturalLanguageError(str(exc)) from exc
+            predictions.append({**source, **prediction})
+    proposed = [item["proposed_delta"] for item in predictions
+                if item.get("status") == "conditional_prediction"]
+    if not language["semantic_graphs"]:
+        status = "unknown"
+    elif predictions and all(item.get("status") == "conditional_prediction" for item in predictions):
+        status = "conditional_predictions"
+    elif predictions:
+        status = "partially_grounded"
+    else:
+        status = "unknown"
+    return {
+        "status": status, "language_understanding": language,
+        "event_predictions": predictions, "proposed_deltas": proposed,
+        "state_before": {"facts": [dict(fact) for fact in current_state["facts"]]},
+        "state_after": {"facts": [dict(fact) for fact in current_state["facts"]]},
+        "state_delta": [], "state_mutated": False,
+        "assurance": "Raw text is parsed before action prediction; proposals are grounded against the supplied state and learned action schemas but are never committed.",
+        "limitations": [
+            "The language parser is a bounded character-span model trained on finite annotated examples, not open-domain comprehension.",
+            "Only asserted positive event propositions are passed to the current positive-effect action learner.",
+            "Questions, requests, and negated events are retained but do not trigger positive world-state predictions.",
+            "Events in one utterance are evaluated independently against the same observed state; causal sequencing and hypothetical state roll-forward are not implemented.",
+            "Predicted effects remain conditional hypotheses and require independent observation or verification before state commitment."
+        ]
+    }
