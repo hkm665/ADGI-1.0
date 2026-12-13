@@ -120,3 +120,10 @@ The first orchestration increment is implemented in `adgi/expert_orchestration.p
 The work-item decomposition remains explicit input in this increment; the scheduler does not pretend to have generated a semantically correct decomposition. It does not invoke experts or external capabilities. The returned waves are a proposed schedule, not proof that parallel execution is safe. A future executor must enforce dependency completion, bounded concurrency, time/resource budgets, cancellation, retry/idempotency policy, and per-expert isolation.
 
 Reconciliation is not truth certification. Evidence references are caller-supplied identifiers and are not independently fetched or authenticated here. Conflicts require human or independent evidence review. The output remains non-executable with no dispatch authority and no world-state mutation.
+
+
+## Expert reconciliation resource and structural validation hardening
+
+Result reconciliation now applies explicit resource ceilings: at most 12 planned work items, 64 claims per expert result, 32 evidence references per claim, 128 characters per claim ID, 512 characters per evidence reference, 16 KiB per claim value, 1 MB per result batch, and 256 KiB per plan. It also revalidates the plan structure at reconciliation time rather than trusting a matching digest alone: current orchestrator version, unique work-item IDs, registered expert versions, dependency references, recomputed topological waves, parallelism declaration, and proposal-only execution flags must all remain consistent.
+
+These checks reduce malformed-plan and oversized-result risks; they do not authenticate the producer, independently validate evidence, or establish that a claim is true. Digests remain integrity checks rather than signatures.
