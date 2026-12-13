@@ -65,9 +65,17 @@ class CognitiveStateStore:
             raise CognitiveStateError("evidence id, content, source, and independence_group must be non-empty strings")
         if evidence_id in self.data["evidence"]:
             raise CognitiveStateError(f"evidence already exists: {evidence_id}")
-        self.data["evidence"][evidence_id] = {"id": evidence_id, "content": content, "source": source,
-                                               "independence_group": independence_group, "revision": 1,
-                                               "created_at": _now(), "updated_at": _now()}
+        created_at = _now()
+        self.data["evidence"][evidence_id] = {
+            "id": evidence_id, "content": content, "source": source,
+            "independence_group": independence_group, "revision": 1,
+            "created_at": created_at, "updated_at": created_at,
+            "history": [{
+                "revision": 1, "content": content, "source": source,
+                "independence_group": independence_group, "recorded_at": created_at,
+                "change": "created",
+            }],
+        }
         self._event("evidence_added", {"evidence_id": evidence_id})
 
     def add_claim(self, claim_id: str, content: str, evidence_ids: list[str] | None = None,
@@ -142,13 +150,31 @@ class CognitiveStateStore:
                 "revised evidence independence_group must be a non-empty string when supplied"
             )
         evidence = self.data["evidence"][evidence_id]
+        previous_revision = evidence["revision"]
+        next_source = source if source is not None else evidence["source"]
+        next_group = independence_group if independence_group is not None else evidence["independence_group"]
+        recorded_at = _now()
+        history = evidence.setdefault("history", [{
+            "revision": previous_revision,
+            "content": evidence["content"],
+            "source": evidence["source"],
+            "independence_group": evidence["independence_group"],
+            "recorded_at": evidence.get("updated_at", evidence.get("created_at", recorded_at)),
+            "change": "history_initialized_from_existing_record",
+        }])
+        history.append({
+            "revision": previous_revision + 1,
+            "content": content,
+            "source": next_source,
+            "independence_group": next_group,
+            "recorded_at": recorded_at,
+            "change": "revised",
+        })
         evidence["content"] = content
-        if source is not None:
-            evidence["source"] = source
-        if independence_group is not None:
-            evidence["independence_group"] = independence_group
-        evidence["revision"] += 1
-        evidence["updated_at"] = _now()
+        evidence["source"] = next_source
+        evidence["independence_group"] = next_group
+        evidence["revision"] = previous_revision + 1
+        evidence["updated_at"] = recorded_at
 
         affected = {claim_id for claim_id, claim in self.data["claims"].items()
                     if evidence_id in claim["evidence_ids"]}
