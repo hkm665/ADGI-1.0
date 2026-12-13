@@ -269,6 +269,9 @@ def discover_robust(data: dict[str,Any], tolerance, max_outliers=1, max_subsets=
     if len(train) < 4: raise DiscoveryError('robust diagnosis requires at least four training observations')
     base=discover_noisy(data,tol,max_features,max_candidates,max_depth)
     candidates=[]; tested=0; subset_limit_reached=False
+    unscorable_hypothesis_count=0
+    unscorable_hypotheses=[]
+    unscorable_hypothesis_manifest_limit=100
     subset_space_size = sum(math.comb(len(train), n_remove)
                             for n_remove in range(1, min(max_outliers, len(train)-3) + 1))
     candidate_limit_reached = bool(base.get("candidate_limit_reached", False))
@@ -299,7 +302,26 @@ def discover_robust(data: dict[str,Any], tolerance, max_outliers=1, max_subsets=
                         pred=predict(o); err=abs(pred-o['y'])
                         excluded.append({'id':o['id'],'predicted':str(pred),'observed':str(o['y']),'absolute_error':str(err),'outside_tolerance':err>tol})
                         all_flagged=all_flagged and err>tol
-                except (ZeroDivisionError,KeyError):
+                except ZeroDivisionError as exc:
+                    unscorable_hypothesis_count += 1
+                    if len(unscorable_hypotheses) < unscorable_hypothesis_manifest_limit:
+                        unscorable_hypotheses.append({
+                            'removed_observation_ids': sorted(removed_ids),
+                            'features': list(names),
+                            'reason_code': 'UNDEFINED_FEATURE_VALUE',
+                            'exception_type': type(exc).__name__,
+                        })
+                    continue
+                except KeyError as exc:
+                    unscorable_hypothesis_count += 1
+                    if len(unscorable_hypotheses) < unscorable_hypothesis_manifest_limit:
+                        unscorable_hypotheses.append({
+                            'removed_observation_ids': sorted(removed_ids),
+                            'features': list(names),
+                            'reason_code': 'MISSING_FEATURE_OR_STATE_KEY',
+                            'missing_key': str(exc.args[0]) if exc.args else None,
+                            'exception_type': type(exc).__name__,
+                        })
                     continue
                 if not all_flagged or model['status']!='tolerance_fit_with_redundancy' or not model['holdout_pass']:
                     continue
@@ -312,12 +334,21 @@ def discover_robust(data: dict[str,Any], tolerance, max_outliers=1, max_subsets=
         if key not in seen: seen.add(key); unique.append(c)
     unique.sort(key=lambda c:(len(c['excluded_observations']),c['model']['complexity'],Fraction(c['model']['sum_squared_residual']),tuple(x['id'] for x in c['excluded_observations'])))
     hypothesis_manifest_truncated = len(unique) > 50
-    search_complete = not subset_limit_reached and not candidate_limit_reached and not candidate_manifest_truncated and not hypothesis_manifest_truncated
+    unscorable_hypothesis_manifest_truncated = unscorable_hypothesis_count > len(unscorable_hypotheses)
+    # A hypothesis that cannot be scored is unresolved evidence, not a negative
+    # result. Keep the overall search explicitly incomplete.
+    search_complete = (not subset_limit_reached and not candidate_limit_reached
+                       and not candidate_manifest_truncated and not hypothesis_manifest_truncated
+                       and unscorable_hypothesis_count == 0)
     status = ('outlier_hypotheses_found' if search_complete else 'outlier_hypotheses_found_in_incomplete_search') if unique else ('no_supported_outlier_hypothesis' if search_complete else 'no_supported_outlier_hypothesis_in_incomplete_search')
     return {'status':status,'search_complete':search_complete,'subset_space_size':subset_space_size,
             'subset_count':tested,'subset_limit_reached':subset_limit_reached,
             'candidate_limit_reached':candidate_limit_reached,'candidate_manifest_truncated':candidate_manifest_truncated,
             'hypothesis_manifest_truncated':hypothesis_manifest_truncated,'hypothesis_count':len(unique),
+            'unscorable_hypothesis_count':unscorable_hypothesis_count,
+            'unscorable_hypotheses':unscorable_hypotheses,
+            'unscorable_hypothesis_manifest_limit':unscorable_hypothesis_manifest_limit,
+            'unscorable_hypothesis_manifest_truncated':unscorable_hypothesis_manifest_truncated,
             'baseline_status':base['status'],'baseline_models':base.get('results',[])[:20],
             'hypotheses':unique[:50],'max_outliers':max_outliers,'tolerance':str(tol),
             'holdout_ids':[o['id'] for o in hold],
