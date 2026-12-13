@@ -138,6 +138,11 @@ class CognitiveStateStore:
         if status == "validated":
             if not claim["evidence_ids"]:
                 raise CognitiveStateError("a claim cannot be marked validated without recorded evidence")
+            counter_ids = claim.get("counter_evidence_ids", [])
+            resolutions = claim.get("counter_evidence_resolutions", {})
+            unresolved = [item for item in counter_ids if resolutions.get(item, {}).get("disposition") != "rebutted"]
+            if unresolved:
+                raise CognitiveStateError("counterevidence must be explicitly rebutted with independent evidence before validation: " + ", ".join(unresolved))
             blocked = [dep for dep in claim["depends_on"] if self.data["claims"][dep]["status"] != "validated"]
             if blocked:
                 raise CognitiveStateError("cannot validate while dependencies are not validated: " + ", ".join(blocked))
