@@ -295,6 +295,78 @@ class CognitiveStateStore:
                 "independence_groups": groups, "independent_group_count": len(groups),
                 "assessment": "multiple_groups" if len(groups) > 1 else "single_or_no_group"}
 
+    def propose_knowledge_transfer(
+        self,
+        source_claim_id: str,
+        new_claim_id: str,
+        target_scope: dict[str, str],
+        new_evidence_ids: list[str],
+        reason: str,
+    ) -> dict[str, Any]:
+        """Create a new candidate claim from prior knowledge using fresh evidence.
+
+        This never copies the source claim's validation status. The new claim is
+        always a candidate, must cite evidence already recorded for this task,
+        and must explicitly cover every dimension of the source claim's scope.
+        """
+        if source_claim_id not in self.data["claims"]:
+            raise CognitiveStateError(f"unknown source claim: {source_claim_id}")
+        if not isinstance(new_claim_id, str) or not new_claim_id.strip():
+            raise CognitiveStateError("new claim id must be a non-empty string")
+        if new_claim_id in self.data["claims"]:
+            raise CognitiveStateError(f"claim already exists: {new_claim_id}")
+        if not isinstance(reason, str) or not reason.strip():
+            raise CognitiveStateError("transfer reason must be a non-empty string")
+        if not isinstance(target_scope, dict) or not target_scope or any(
+            not isinstance(key, str) or not key.strip()
+            or not isinstance(value, str) or not value.strip()
+            for key, value in target_scope.items()
+        ):
+            raise CognitiveStateError("target_scope must map non-empty string dimensions to non-empty values")
+        if not isinstance(new_evidence_ids, list) or not new_evidence_ids:
+            raise CognitiveStateError("knowledge transfer requires fresh evidence ids")
+        if len(set(new_evidence_ids)) != len(new_evidence_ids):
+            raise CognitiveStateError("new evidence ids must be unique")
+        if any(item not in self.data["evidence"] for item in new_evidence_ids):
+            raise CognitiveStateError("knowledge transfer references missing new evidence")
+        source = self.data["claims"][source_claim_id]
+        if source.get("status") not in {"conditional", "validated"}:
+            raise CognitiveStateError("only conditional or validated claims can be proposed for transfer")
+        if set(new_evidence_ids) & set(source.get("evidence_ids", [])):
+            raise CognitiveStateError("transferred claims must be supported by new task evidence, not source evidence")
+        source_scope = source.get("scope") or {}
+        if any(key not in target_scope for key in source_scope):
+            raise CognitiveStateError("target scope must explicitly cover every source-scope dimension")
+        mismatches = [key for key, value in source_scope.items() if target_scope[key] != value]
+        if mismatches:
+            raise CognitiveStateError("target scope conflicts with source claim dimensions: " + ", ".join(mismatches))
+        dependencies = [self.data["claims"].get(item) for item in source.get("depends_on", [])]
+        if any(not isinstance(item, dict) or item.get("status") != "validated" for item in dependencies):
+            raise CognitiveStateError("source claim has unresolved dependencies and cannot be transferred")
+        self.add_claim(
+            new_claim_id,
+            source["content"],
+            evidence_ids=list(new_evidence_ids),
+            scope=dict(target_scope),
+        )
+        created = self.data["claims"][new_claim_id]
+        created["transfer"] = {
+            "source_claim_id": source_claim_id,
+            "source_status_at_transfer": source["status"],
+            "source_scope": dict(source_scope),
+            "target_scope": dict(target_scope),
+            "reason": reason.strip(),
+            "recorded_at": _now(),
+            "status_inherited": False,
+        }
+        self._event("knowledge_transfer_proposed", {
+            "source_claim_id": source_claim_id,
+            "new_claim_id": new_claim_id,
+            "new_evidence_ids": list(new_evidence_ids),
+            "target_scope": dict(target_scope),
+        })
+        return self.snapshot()["claims"][new_claim_id]
+
     def find_reusable_knowledge(self, query: str, limit: int = 10,
                                 target_scope: dict[str, str] | None = None) -> dict[str, Any]:
         """Retrieve prior evidence-backed claims without promoting them to facts.
