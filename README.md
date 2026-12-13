@@ -1477,3 +1477,8 @@ python -m adgi revise-zh examples/language_grounding_zh/annotated_seed.json feed
 ```
 
 The revision trainer appends feedback only to the training split, rejects ID/text overlap with the original training or holdout, retrains a candidate, and compares it against the unchanged holdout (including fixed-OOV metrics where available). It writes a candidate model only when at least one metric strictly improves and none regress. It never replaces the active model automatically.
+
+
+### Conservative cross-sentence Chinese coreference
+
+Raw-language ingress now emits a discourse layer. Singular `他/她` in agent position can resolve only to a unique prior agent/recipient; singular `它` in patient position can resolve only to a unique prior patient. Ambiguous or absent antecedents remain unresolved, and questions/requests are excluded as antecedent sources. Resolved entity nodes retain their surface pronoun and source offsets. This is a bounded role-compatibility heuristic, not general coreference or entity typing.

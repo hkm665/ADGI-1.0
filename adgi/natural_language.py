@@ -1,8 +1,9 @@
 """Raw-text Chinese natural-language ingress for ADGI.
 
 This is an honest first-stage parser: raw text -> sentence boundaries -> learned
-character-span hypotheses -> clause-local semantic frames. It does not claim
-open-domain comprehension, calibrated confidence, coreference, or world truth.
+character-span hypotheses -> clause-local semantic frames -> conservative
+cross-sentence coreference. It does not claim open-domain comprehension,
+calibrated confidence, general coreference, or world truth.
 Unknown and structurally ambiguous input is preserved and rejected rather than
 silently converted into executable state changes.
 """
@@ -125,6 +126,169 @@ def _lexical_segmentation(sentence: str, lexicon_model: dict[str, Any] | None) -
     return {**segmented, "assurance": "unsupervised lexical hypotheses; not gold-standard segmentation"}
 
 
+
+_ACTOR_PRONOUNS = {"他", "她"}
+_OBJECT_PRONOUNS = {"它"}
+
+
+def _resolve_discourse_coreference(reports: list[dict[str, Any]]) -> dict[str, Any]:
+    """Resolve only uniquely supported, role-compatible Chinese singular pronouns.
+
+    This is deliberately conservative: actor pronouns may refer to a previously
+    mentioned agent/recipient; object pronouns may refer to a previously
+    mentioned patient. Ambiguous, plural, non-asserted, and unsupported cases
+    remain unresolved. No entity is invented and no world state is changed.
+    """
+    history: list[dict[str, Any]] = []
+    chains: dict[str, dict[str, Any]] = {}
+    mentions: list[dict[str, Any]] = []
+    unresolved: list[dict[str, Any]] = []
+    pronoun_count = 0
+
+    for sentence_index, report in enumerate(reports):
+        if report.get("speech_act") != "assertion_candidate":
+            continue
+        for clause_index, clause in enumerate(report.get("semantic_clauses", [])):
+            if clause.get("status") != "interpreted":
+                continue
+            graph = clause.get("semantic_graph", {})
+            nodes = graph.get("nodes", [])
+            node_by_id = {node.get("id"): node for node in nodes}
+            role_by_target = {
+                edge.get("target"): edge.get("role")
+                for edge in graph.get("edges", [])
+                if edge.get("role") in {"agent", "patient", "recipient"}
+            }
+            clause_offset = graph.get("source_offset", clause.get("offset", 0))
+            graph_mentions = []
+            clause_text = clause.get("text", "")
+            mention_cursor = 0
+            for node in nodes:
+                if node.get("type") != "entity" or node.get("id") not in role_by_target:
+                    continue
+                role = role_by_target[node["id"]]
+                surface = node.get("value")
+                local_position = clause_text.find(surface, mention_cursor) if isinstance(surface, str) else -1
+                if local_position < 0 and isinstance(surface, str):
+                    local_position = clause_text.find(surface)
+                local_position = max(0, local_position)
+                mention_offset = clause_offset + local_position
+                if isinstance(surface, str) and local_position >= mention_cursor:
+                    mention_cursor = local_position + len(surface)
+                mention = {
+                    "surface_form": surface, "role": role,
+                    "sentence_index": sentence_index, "clause_index": clause_index,
+                    "source_offset": mention_offset,
+                }
+                pronoun = surface in _ACTOR_PRONOUNS or surface in _OBJECT_PRONOUNS
+                if pronoun:
+                    pronoun_count += 1
+                    if surface in _ACTOR_PRONOUNS and role == "agent":
+                        compatible_roles = {"agent", "recipient"}
+                    elif surface in _OBJECT_PRONOUNS and role == "patient":
+                        compatible_roles = {"patient"}
+                    else:
+                        compatible_roles = set()
+                    candidates = [item for item in history if item["role"] in compatible_roles]
+                    by_entity = {}
+                    for item in candidates:
+                        by_entity.setdefault(item["entity_id"], item)
+                    candidates = list(by_entity.values())
+                    if len(candidates) == 1:
+                        antecedent = candidates[0]
+                        entity_id = antecedent["entity_id"]
+                        node["surface_form"] = surface
+                        node["value"] = antecedent["value"]
+                        node["discourse_entity_id"] = entity_id
+                        resolution = {
+                            "status": "resolved", "surface_form": surface,
+                            "referent": antecedent["value"], "entity_id": entity_id,
+                            "antecedent_source_offset": antecedent["source_offset"],
+                            "mention_source_offset": mention_offset,
+                            "policy": "unique_role_compatible_antecedent",
+                        }
+                        graph_mentions.append(resolution)
+                        mentions.append(resolution)
+                        history.append({
+                            "value": antecedent["value"], "role": role,
+                            "entity_id": entity_id, "source_offset": mention_offset,
+                        })
+                        chains.setdefault(entity_id, {
+                            "entity_id": entity_id, "canonical_value": antecedent["value"],
+                            "mentions": [antecedent["source_offset"]],
+                        })["mentions"].append(mention_offset)
+                    else:
+                        reason = ("no_compatible_antecedent" if not candidates
+                                  else "multiple_compatible_antecedents")
+                        resolution = {
+                            "status": "unresolved", "surface_form": surface,
+                            "reason": reason, "candidate_count": len(candidates),
+                            "mention_source_offset": mention_offset,
+                            "policy": "unique_role_compatible_antecedent",
+                        }
+                        graph_mentions.append(resolution)
+                        mentions.append(resolution)
+                        unresolved.append(resolution)
+                    continue
+
+                is_inherited_ellipsis = (
+                    role == "agent" and graph.get("actor_resolution", {}).get("inferred", False)
+                    and surface not in clause_text
+                )
+                if is_inherited_ellipsis:
+                    prior = [item for item in history if item["value"] == surface]
+                    prior_entities = {item["entity_id"] for item in prior}
+                    if len(prior_entities) == 1:
+                        entity_id = next(iter(prior_entities))
+                        node["discourse_entity_id"] = entity_id
+                        graph_mentions.append({"status": "inherited_ellipsis", "surface_form": None,
+                                               "referent": surface, "entity_id": entity_id,
+                                               "mention_source_offset": mention_offset})
+                        chains.setdefault(entity_id, {
+                            "entity_id": entity_id, "canonical_value": surface,
+                            "mentions": [prior[0]["source_offset"]],
+                        })["mentions"].append(mention_offset)
+                        continue
+                entity_id = f"entity:{surface}"
+                node["surface_form"] = surface
+                node["discourse_entity_id"] = entity_id
+                history.append({
+                    "value": surface, "role": role, "entity_id": entity_id,
+                    "source_offset": mention_offset,
+                })
+                chains.setdefault(entity_id, {
+                    "entity_id": entity_id, "canonical_value": surface,
+                    "mentions": [mention_offset],
+                })
+                graph_mentions.append({
+                    "status": "explicit", "surface_form": surface,
+                    "referent": surface, "entity_id": entity_id,
+                    "mention_source_offset": mention_offset,
+                })
+                mentions.append(graph_mentions[-1])
+            graph["coreference"] = {
+                "mentions": graph_mentions,
+                "resolved_count": sum(x["status"] == "resolved" for x in graph_mentions),
+                "unresolved_count": sum(x["status"] == "unresolved" for x in graph_mentions),
+                "assurance": "conservative role-compatible discourse heuristic; not general coreference",
+            }
+
+    return {
+        "status": ("no_anaphora" if pronoun_count == 0 else
+                   "resolved" if not unresolved else
+                   "partially_resolved" if any(x["status"] == "resolved" for x in mentions) else "unresolved"),
+        "entity_chains": list(chains.values()),
+        "mentions": mentions,
+        "unresolved": unresolved,
+        "policy": "singular 他/她 as agent -> unique prior agent/recipient; singular 它 as patient -> unique prior patient; no guessing",
+        "limitations": [
+            "Plural pronouns, zero anaphora beyond existing clause-local subject ellipsis, bridging, and cross-document reference are not resolved.",
+            "Entity type and gender are not inferred; role compatibility is only a conservative heuristic.",
+            "Repeated surface names are treated as the same discourse entity within this bounded pass.",
+        ],
+    }
+
+
 def interpret_raw_chinese(text: str, language_model: dict[str, Any], *,
                           lexicon_model: dict[str, Any] | None = None) -> dict[str, Any]:
     """Interpret raw unsegmented Chinese text without mutating a world state."""
@@ -193,6 +357,7 @@ def interpret_raw_chinese(text: str, language_model: dict[str, Any], *,
             "diagnostics": parsed.get("diagnostics"),
             "state_mutated": False,
         })
+    discourse = _resolve_discourse_coreference(reports)
     interpreted = sum(x["status"] in {"interpreted", "interpreted_non_assertion"} for x in reports)
     if interpreted == len(reports):
         status = "interpreted"
@@ -205,6 +370,7 @@ def interpret_raw_chinese(text: str, language_model: dict[str, Any], *,
         "sentences": reports, "sentence_count": len(reports),
         "interpreted_sentence_count": interpreted,
         "speech_acts": [x["speech_act"] for x in reports],
+        "discourse": discourse,
         "semantic_graphs": [clause["semantic_graph"] for report in reports
                             for clause in report["semantic_clauses"] if clause.get("status") == "interpreted"],
         "state_delta": [], "state_mutated": False,

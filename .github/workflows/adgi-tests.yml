@@ -193,6 +193,8 @@ jobs:
         run: python -m unittest tests.test_experiment_design.ExperimentDesignTests.test_active_probe_selection_maximizes_information_gain_not_raw_spread tests.test_experiment_design.ExperimentDesignTests.test_information_gain_zero_when_all_hypotheses_predict_same_outcome -v
       - name: Raw Chinese natural-language ingress
         run: python -m unittest discover -s tests -p 'test_natural_language.py' -v
+      - name: Cross-sentence discourse coreference
+        run: python -m unittest tests.test_natural_language.NaturalLanguageIngressTests.test_cross_sentence_pronouns_resolve_to_unique_role_compatible_antecedents tests.test_natural_language.NaturalLanguageIngressTests.test_coreference_abstains_when_multiple_antecedents_exist tests.test_natural_language.NaturalLanguageIngressTests.test_coreference_does_not_use_question_or_request_as_antecedent -v
       - name: Human-feedback language revision gate
         run: python -m unittest discover -s tests -p 'test_language_revision.py' -v
 

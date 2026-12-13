@@ -1,3 +1,4 @@
+import copy
 import json
 import tempfile
 import subprocess
@@ -153,6 +154,61 @@ class NaturalLanguageIngressTests(unittest.TestCase):
             self.assertEqual(report["status"], "conditional_predictions")
             self.assertFalse(report["state_mutated"])
             self.assertEqual(json.loads(state_path.read_text(encoding="utf-8")), state)
+
+    def test_cross_sentence_pronouns_resolve_to_unique_role_compatible_antecedents(self):
+        data = copy.deepcopy(DATA)
+        data["training"].extend([
+            {"id": "coref-actor-1", "text": "他送了它",
+             "spans": [{"start": 0, "end": 1, "label": "ACTOR"},
+                       {"start": 1, "end": 3, "label": "ACTION"},
+                       {"start": 3, "end": 4, "label": "OBJECT"}]},
+            {"id": "coref-actor-2", "text": "她送了它",
+             "spans": [{"start": 0, "end": 1, "label": "ACTOR"},
+                       {"start": 1, "end": 3, "label": "ACTION"},
+                       {"start": 3, "end": 4, "label": "OBJECT"}]},
+        ])
+        model = train_induced_language_model(data)
+        report = interpret_raw_chinese("小吴买了报纸。他送了它。", model)
+        self.assertEqual(report["status"], "interpreted")
+        second = report["sentences"][1]["semantic_clauses"][0]["semantic_graph"]
+        roles = {edge["role"]: next(node for node in second["nodes"] if node["id"] == edge["target"])
+                 for edge in second["edges"]}
+        self.assertEqual(roles["agent"]["value"], "小吴")
+        self.assertEqual(roles["agent"]["surface_form"], "他")
+        self.assertEqual(roles["patient"]["value"], "报纸")
+        self.assertEqual(roles["patient"]["surface_form"], "它")
+        self.assertEqual(second["coreference"]["resolved_count"], 2)
+        self.assertEqual(report["discourse"]["status"], "resolved")
+        self.assertEqual(len(report["discourse"]["entity_chains"]), 2)
+
+    def test_coreference_abstains_when_multiple_antecedents_exist(self):
+        data = copy.deepcopy(DATA)
+        data["training"].append(
+            {"id": "coref-actor-ambiguous", "text": "他送了它",
+             "spans": [{"start": 0, "end": 1, "label": "ACTOR"},
+                       {"start": 1, "end": 3, "label": "ACTION"},
+                       {"start": 3, "end": 4, "label": "OBJECT"}]})
+        model = train_induced_language_model(data)
+        report = interpret_raw_chinese("小吴买了报纸。小林买了杂志。他送了它。", model)
+        third = report["sentences"][2]["semantic_clauses"][0]["semantic_graph"]
+        self.assertEqual(third["coreference"]["unresolved_count"], 2)
+        self.assertEqual(third["coreference"]["mentions"][0]["reason"], "multiple_compatible_antecedents")
+        self.assertEqual(third["coreference"]["mentions"][1]["reason"], "multiple_compatible_antecedents")
+        self.assertEqual(report["discourse"]["status"], "unresolved")
+
+    def test_coreference_does_not_use_question_or_request_as_antecedent(self):
+        data = copy.deepcopy(DATA)
+        data["training"].append(
+            {"id": "coref-actor-nonasserted", "text": "他送了它",
+             "spans": [{"start": 0, "end": 1, "label": "ACTOR"},
+                       {"start": 1, "end": 3, "label": "ACTION"},
+                       {"start": 3, "end": 4, "label": "OBJECT"}]})
+        model = train_induced_language_model(data)
+        report = interpret_raw_chinese("小吴买了报纸吗？他送了它。", model)
+        second = report["sentences"][1]["semantic_clauses"][0]["semantic_graph"]
+        self.assertEqual(second["coreference"]["unresolved_count"], 2)
+        self.assertEqual(second["coreference"]["mentions"][0]["reason"], "no_compatible_antecedent")
+        self.assertEqual(second["coreference"]["mentions"][1]["reason"], "no_compatible_antecedent")
 
     def test_unicode_normalization_and_blank_input_contract(self):
         report = interpret_raw_chinese("  小吴买了报纸。  ", self.model)

@@ -181,7 +181,7 @@ def _gaussian_belief_update(
         if not isinstance(prior_weights, dict) or set(prior_weights) != set(keys):
             raise ControllerError("prior_weights must contain exactly the current candidate IDs")
         try:
-            raw_prior = {key: float(prior_weights[key]) for key in keys}
+            raw_prior = {key: float(Fraction(str(prior_weights[key]))) for key in keys}
         except (TypeError, ValueError, OverflowError) as exc:
             raise ControllerError(f"prior weights must be finite non-negative numbers: {exc}") from exc
         if any(not math.isfinite(value) or value < 0 for value in raw_prior.values()):
