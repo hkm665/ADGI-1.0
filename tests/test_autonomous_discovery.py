@@ -101,10 +101,6 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         mission["mission_id"] = "adaptive_grammar_escalation"
         mission["max_features"] = 1
         mission["max_features_ceiling"] = 3
-        mission["feedback_batches"].append([
-            {"id": "external_2", "state": {"x": 5, "z": 2}, "value": 53,
-             "source": "second explicitly supplied synthetic measurement"}
-        ])
         calls = []
         def observe(data, max_features=2, max_candidates=300, allow_ratio=True):
             calls.append(max_features)
@@ -118,7 +114,7 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             with patch("adgi.autonomous_discovery.discover_adaptive_representation", side_effect=observe):
                 report = run_discovery_mission(mission, state_path=Path(temp) / "state.json")
-        self.assertEqual(calls, [1, 1, 2])
+        self.assertEqual(calls, [1, 2])
         self.assertEqual(report["adaptive_strategy"]["history"][0]["action"], "expand_representation_grammar")
         self.assertEqual(report["rounds"][1]["strategy_used"]["max_features"], 2)
 
@@ -130,6 +126,10 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         mission["mission_id"] = "adaptive_feedback_no_candidate_change"
         mission["max_features"] = 1
         mission["max_features_ceiling"] = 3
+        mission["feedback_batches"].append([
+            {"id": "external_2", "state": {"x": 5, "z": 2}, "value": 53,
+             "source": "second explicitly supplied synthetic measurement"}
+        ])
         calls = []
         first_result = {"value": None}
         def stable_candidates(data, max_features=2, max_candidates=300, allow_ratio=True):
@@ -153,7 +153,7 @@ class AutonomousDiscoveryTests(unittest.TestCase):
                          "feedback_added_but_no_candidate_change")
         self.assertEqual(report["rounds"][1]["next_round_strategy"]["action"],
                          "expand_representation_grammar")
-        self.assertEqual(calls, [1, 2])
+        self.assertEqual(calls, [1, 1, 2])
 
     def test_adaptive_strategy_can_be_disabled(self):
         mission = sample_mission()
