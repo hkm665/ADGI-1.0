@@ -224,20 +224,27 @@ def build_manifest(report: dict[str, Any]) -> dict[str, Any]:
     eligible = report.get("training_eligible", [])
     quarantined = report.get("quarantined", [])
     ids = sorted(row["id"] for row in eligible)
+    input_split_counts = report.get("split_counts_input", {})
+    required_splits = {"train", "validation", "sealed_test"}
+    split_protocol_complete = required_splits.issubset(
+        {name for name, count in input_split_counts.items() if count > 0}
+    )
     return {
         "schema_version": SCHEMA_VERSION,
         "dataset_id": "ADGI-MTC-CANDIDATES",
         "eligible_count": len(eligible),
         "quarantined_count": len(quarantined),
-        "eligible_ids_sha256": _sha("\n".join(ids)),
-        "eligible_content_sha256": _sha("\n".join(sorted(row["content_sha256"] for row in eligible))),
-        "split_counts": dict(sorted(Counter(row["split"] for row in eligible).items())),
+        "eligible_ids_sha256": _sha("\\n".join(ids)),
+        "eligible_content_sha256": _sha("\\n".join(sorted(row["content_sha256"] for row in eligible))),
+        "input_split_counts": dict(sorted(input_split_counts.items())),
+        "eligible_split_counts": dict(sorted(Counter(row["split"] for row in eligible).items())),
+        "split_protocol_status": "complete" if split_protocol_complete else "incomplete",
+        "training_eligibility_status": "eligible_records_present" if eligible else "no_eligible_records",
         "domain_counts": dict(sorted(Counter(row["domain"] for row in eligible).items())),
         "training_status": "NOT_TRAINED",
         "model_checkpoint": None,
-        "claim_scope": "Prepared data manifest only; no parameter training or mastery claim.",
+        "claim_scope": "Prepared data manifest only; split protocol, parameter training and mastery are separately gated.",
     }
-
 
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
     rows = []
