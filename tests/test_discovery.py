@@ -149,13 +149,13 @@ class DiscoveryTests(unittest.TestCase):
         with patch('adgi.discovery.discover_noisy', side_effect=[
             {'status': 'baseline', 'results': [], 'candidate_limit_reached': False,
              'candidate_manifest_truncated': False},
-            {'results': [fitted_model], 'candidate_limit_reached': False,
-             'candidate_manifest_truncated': False},
+            *[{'results': [fitted_model], 'candidate_limit_reached': False,
+               'candidate_manifest_truncated': False} for _ in range(4)],
         ]), patch('adgi.discovery.generate_features', return_value={
             'x': (feature_value, 1)
         }):
             result = discover_robust(
-                data, tolerance=0, max_outliers=1, max_subsets=1,
+                data, tolerance=0, max_outliers=1, max_subsets=4,
                 max_features=1, max_candidates=10, max_depth=1,
             )
 
@@ -169,6 +169,7 @@ class DiscoveryTests(unittest.TestCase):
             ['a'],
         )
         self.assertFalse(result['search_complete'])
+        self.assertFalse(result['subset_limit_reached'])
         self.assertIn('in_incomplete_search', result['status'])
 
 if __name__=='__main__': unittest.main()
