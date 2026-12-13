@@ -44,6 +44,12 @@ class FoundationSkillLedgerTests(unittest.TestCase):
             "reviewer_id": "independent-reviewer-01",
             "reviewer_domain": "software-engineering",
             "review_evidence_ref": "sha256:expert-review-report",
+            "validation_run_id": "validation-run-001",
+            "validation_report_sha256": "d" * 64,
+            "validation_dataset_sha256": "e" * 64,
+            "validation_split": "validation",
+            "validation_record_count": 12,
+            "validation_pass_count": 12,
         }
         args.update(overrides)
         return record_validation(ledger, "payload-validation", artifact["version"], **args)
@@ -91,6 +97,27 @@ class FoundationSkillLedgerTests(unittest.TestCase):
                                "config": {"field": "age", "minimum": "not-a-number"}}]
         with self.assertRaises(SkillLedgerError):
             add_candidate(_empty_ledger(), skill)
+
+
+    def test_validation_requires_immutable_run_and_dataset_hashes(self):
+        ledger = _empty_ledger()
+        artifact = add_candidate(ledger, sample_skill())
+        with self.assertRaisesRegex(SkillLedgerError, "validation_report_sha256"):
+            self.validate(ledger, artifact, validation_report_sha256="not-a-digest")
+        self.assertEqual(artifact["state"], "synthesized")
+
+    def test_validation_cannot_claim_pass_with_failed_records(self):
+        ledger = _empty_ledger()
+        artifact = add_candidate(ledger, sample_skill())
+        with self.assertRaisesRegex(SkillLedgerError, "every validation record"):
+            self.validate(ledger, artifact, validation_pass_count=11)
+        self.assertEqual(artifact["state"], "synthesized")
+
+    def test_validation_evidence_must_name_validation_split(self):
+        ledger = _empty_ledger()
+        artifact = add_candidate(ledger, sample_skill())
+        with self.assertRaisesRegex(SkillLedgerError, "VALIDATION split"):
+            self.validate(ledger, artifact, validation_split="train")
 
     def test_validation_requires_all_independent_gates(self):
         ledger = _empty_ledger()

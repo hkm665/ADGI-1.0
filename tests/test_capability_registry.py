@@ -168,7 +168,12 @@ class CapabilityRegistryTests(unittest.TestCase):
                           negative_case_passed=True,
                           negative_case_evidence_ref="sha256:negative-case-evidence",
                           reviewer_id="independent-reviewer-01", reviewer_domain="hr-systems",
-                          review_evidence_ref="sha256:expert-review-evidence")
+                          review_evidence_ref="sha256:expert-review-evidence",
+                          validation_run_id="runtime-validation-001",
+                          validation_report_sha256="d" * 64,
+                          validation_dataset_sha256="e" * 64,
+                          validation_split="validation", validation_record_count=5,
+                          validation_pass_count=5)
         promote_skill(ledger, "employee-payload", candidate["version"],
                       approver="release-manager", approval_ref="approval-001")
         workflow = {"schema_version": 1, "name": "foundation-skill-runtime", "tasks": [

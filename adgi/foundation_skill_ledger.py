@@ -113,6 +113,13 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _require_sha256(value: Any, field: str) -> str:
+    if (not isinstance(value, str) or len(value) != 64
+            or any(ch not in "0123456789abcdef" for ch in value.lower())):
+        raise SkillLedgerError(f"{field} must be a SHA-256 hex digest")
+    return value
+
+
 def _require_text(value: Any, field: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise SkillLedgerError(f"{field} must be a non-empty string")
@@ -392,7 +399,10 @@ def record_validation(ledger: dict[str, Any], skill_id: str, version: str, *,
                       evidence_ref: str | None, oracle_kind: str,
                       generator_id: str, negative_case_passed: bool,
                       negative_case_evidence_ref: str, reviewer_id: str,
-                      reviewer_domain: str, review_evidence_ref: str) -> dict[str, Any]:
+                      reviewer_domain: str, review_evidence_ref: str,
+                      validation_run_id: str, validation_report_sha256: str,
+                      validation_dataset_sha256: str, validation_split: str,
+                      validation_record_count: int, validation_pass_count: int) -> dict[str, Any]:
     _validate_ledger(ledger)
     artifact = ledger["skills"].get(skill_id, {}).get(version)
     if not artifact:
@@ -411,6 +421,17 @@ def record_validation(ledger: dict[str, Any], skill_id: str, version: str, *,
     _require_text(reviewer_id, "reviewer_id")
     _require_text(reviewer_domain, "reviewer_domain")
     _require_text(review_evidence_ref, "review_evidence_ref")
+    _require_text(validation_run_id, "validation_run_id")
+    _require_sha256(validation_report_sha256, "validation_report_sha256")
+    _require_sha256(validation_dataset_sha256, "validation_dataset_sha256")
+    if validation_split != "validation":
+        raise SkillLedgerError("skill validation evidence must identify the VALIDATION split")
+    if (isinstance(validation_record_count, bool) or not isinstance(validation_record_count, int)
+            or validation_record_count < 1):
+        raise SkillLedgerError("validation_record_count must be a positive integer")
+    if (isinstance(validation_pass_count, bool) or not isinstance(validation_pass_count, int)
+            or validation_pass_count != validation_record_count):
+        raise SkillLedgerError("verification passed requires every validation record to pass")
     declared_generator = artifact["skill"]["provenance"]["generator_id"]
     if generator_id != declared_generator:
         raise SkillLedgerError("generator_id must match immutable skill provenance")
@@ -430,6 +451,12 @@ def record_validation(ledger: dict[str, Any], skill_id: str, version: str, *,
                 "review_evidence_ref": review_evidence_ref,
                 "negative_case_passed": True,
                 "negative_case_evidence_ref": negative_case_evidence_ref,
+                "validation_run_id": validation_run_id,
+                "validation_report_sha256": validation_report_sha256,
+                "validation_dataset_sha256": validation_dataset_sha256,
+                "validation_split": validation_split,
+                "validation_record_count": validation_record_count,
+                "validation_pass_count": validation_pass_count,
                 "validated_at": _now()}
     artifact["evidence"] = copy.deepcopy(evidence)
     artifact["evidence_sha256"] = _evidence_digest(artifact["evidence"])
