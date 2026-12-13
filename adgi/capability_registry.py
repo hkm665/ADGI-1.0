@@ -20,6 +20,8 @@ from .grounded_learning import learn_grounded_events, update_with_feedback
 from .foundation_corpus import validate_records as validate_foundation_records, build_manifest as build_foundation_manifest
 from .foundation_task_generation import generate_lesson_task_candidates
 from .foundation_scenario_adapter import generate_scenario_task_candidates
+from .foundation_skill_ledger import load_ledger
+from .foundation_skill_runtime import execute_active_skill, payload_sha256
 from .induction import induce_constant_delta_operator
 from .model_misspecification import diagnose_and_expand
 from .model_revision import revise_model_set
@@ -222,6 +224,19 @@ def _structural_grammar_induction(p: dict[str, Any]) -> dict[str, Any]:
     return {"status": "induced", "model": model, "evaluation": report}
 
 
+def _foundation_skill_execute(p: dict[str, Any]) -> dict[str, Any]:
+    ledger_path = _required(p, "ledger_path")
+    if not isinstance(ledger_path, str) or not ledger_path.strip():
+        raise ValueError("ledger_path must be a non-empty path string")
+    payload = _required(p, "payload")
+    ledger = load_ledger(ledger_path)
+    result = execute_active_skill(ledger, _required(p, "skill_id"), payload)
+    result["input_sha256"] = payload_sha256(payload)
+    result["state_mutated"] = False
+    result["claim_scope"] = "Executed one locally loaded, hash-verified promoted declarative skill; no external identity, authorization, or business-state verification is implied." 
+    return result
+
+
 CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, str, str]] = {
     "bounded_counter_problem_modeling": ( _bounded_nl_model, "modeler", "text", "language_to_problem"),
     "bounded_counter_problem_candidates": (_bounded_nl_candidates, "modeler", "text", "language_to_problem"),
@@ -390,6 +405,8 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         _required(p, "dataset"), source_url=_required(p, "source_url"),
         source_version=p.get("source_version")), "foundation_scenario_adapter",
         "dataset{records},source_url[,source_version]", "foundation_learning"),
+    "foundation_skill_execute_active": (_foundation_skill_execute, "foundation_skill_runtime",
+        "ledger_path,skill_id,payload", "foundation_learning"),
 }
 
 
