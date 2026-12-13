@@ -69,9 +69,8 @@ class FoundationSkillRuntimeTests(unittest.TestCase):
     def test_unsupported_schema_keyword_fails_closed(self):
         candidate = skill()
         candidate["input_schema"]["patternProperties"] = {}
-        result = execute_skill(candidate, {"employee_id": "E-100", "status": "active", "age": 32})
-        self.assertEqual(result["status"], "rejected")
-        self.assertIn("unsupported schema keywords", result["errors"][0])
+        with self.assertRaises(SkillExecutionError):
+            execute_skill(candidate, {"employee_id": "E-100", "status": "active", "age": 32})
 
     def test_malformed_operator_config_is_rejected(self):
         candidate = skill()
