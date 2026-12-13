@@ -37,6 +37,17 @@ def generate_lesson_task_candidates(
     candidates: list[dict[str, Any]] = []
     rejected: list[dict[str, str]] = []
     seen_ids: set[str] = set()
+    source_splits = {row.get("split") for row in curriculum["lessons"] if isinstance(row, dict)}
+    assign_by_family_hash = source_splits == {"train"}
+
+    def choose_split(lesson_id: str, source_split: str) -> tuple[str | None, str]:
+        if assign_by_family_hash:
+            bucket = int(hashlib.sha256(lesson_id.encode("utf-8")).hexdigest()[:8], 16) % 100
+            return ("train" if bucket < 70 else "validation" if bucket < 85 else "sealed_test",
+                    "stable_sha256_lesson_family_split_v1")
+        mapped = {"train": "train", "validation": "validation",
+                  "holdout": "sealed_test", "sealed_test": "sealed_test"}
+        return mapped.get(source_split), "source_declared_split"
 
     for index, lesson in enumerate(curriculum["lessons"]):
         if not isinstance(lesson, dict):
@@ -60,8 +71,7 @@ def generate_lesson_task_candidates(
         else:
             license_status, spdx = "review_required", license_id
 
-        split_map = {"train": "train", "validation": "validation", "holdout": "sealed_test", "sealed_test": "sealed_test"}
-        split = split_map.get(lesson.get("split"))
+        split, split_method = choose_split(lesson_id, str(lesson.get("split")))
         if split is None:
             rejected.append({"index": str(index), "reason": "unknown_split"})
             continue
@@ -118,6 +128,8 @@ def generate_lesson_task_candidates(
                     "note": "Generated candidate; expert review required before training eligibility.",
                 },
                 "split": split,
+                "source_split": lesson.get("split"),
+                "split_assignment_method": split_method,
                 "split_family": f"lesson-family:{lesson_id}",
                 "parent_lesson_id": lesson_id,
                 "record_origin": "generated_candidate_not_yet_verified",
@@ -127,6 +139,8 @@ def generate_lesson_task_candidates(
     return {
         "status": "generated_candidates" if candidates else "no_candidates",
         "candidate_count": len(candidates),
+        "split_counts": {name: sum(1 for row in candidates if row["split"] == name) for name in ("train", "validation", "sealed_test")},
+        "split_assignment_method": "stable_sha256_lesson_family_split_v1" if assign_by_family_hash else "source_declared_split",
         "rejected_lesson_or_task_count": len(rejected),
         "candidates": candidates,
         "rejected": rejected,
