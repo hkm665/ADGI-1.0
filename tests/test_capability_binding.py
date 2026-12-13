@@ -6,6 +6,7 @@ from adgi.capability_binding import (
     CapabilityBindingError,
     prepare_capability_binding_candidate,
 )
+from adgi.capability_schemas import CAPABILITY_SCHEMA_VERSION
 
 
 def _candidate(*, review_status="awaiting_user_confirmation"):
@@ -41,22 +42,40 @@ def _candidate(*, review_status="awaiting_user_confirmation"):
 
 class CapabilityBindingCandidateTests(unittest.TestCase):
     def setUp(self):
-        self.contracts = {
-            "bounded_text_model": "text[,context,temperature]",
-            "two_input_operation": "left,right[,mode]",
+        self.schemas = {
+            "text_operation": {
+                "schema_version": CAPABILITY_SCHEMA_VERSION,
+                "type": "object",
+                "required": ["text"],
+                "additionalProperties": False,
+                "properties": {
+                    "text": {"type": "string", "minLength": 1},
+                    "mode": {"type": "string", "enum": ["brief", "full"]},
+                },
+            },
+            "two_input_operation": {
+                "schema_version": CAPABILITY_SCHEMA_VERSION,
+                "type": "object",
+                "required": ["left", "right"],
+                "additionalProperties": False,
+                "properties": {
+                    "left": {"type": "integer", "minimum": 0},
+                    "right": {"type": "integer", "minimum": 0},
+                },
+            },
         }
 
     def bind(self, candidate=None, **kwargs):
         return prepare_capability_binding_candidate(
             candidate or _candidate(),
-            capability_id=kwargs.pop("capability_id", "bounded_text_model"),
+            capability_id=kwargs.pop("capability_id", "text_operation"),
             arguments=kwargs.pop("arguments", {"text": "用户明确提供的文本"}),
-            capability_contracts=self.contracts,
+            capability_schemas=self.schemas,
         )
 
     def test_explicit_selection_creates_non_executable_binding(self):
         result = self.bind()
-        self.assertEqual(result["selection"]["capability_id"], "bounded_text_model")
+        self.assertEqual(result["selection"]["capability_id"], "text_operation")
         self.assertEqual(result["selection"]["selection_source"],
                          "explicit_caller_input_not_model_inference")
         self.assertEqual(result["arguments"], {"text": "用户明确提供的文本"})
@@ -65,8 +84,7 @@ class CapabilityBindingCandidateTests(unittest.TestCase):
         self.assertEqual(result["dispatch_authority"], "none")
         self.assertEqual(result["authorization_status"], "not_checked")
         self.assertEqual(result["policy_status"], "not_checked")
-        self.assertEqual(result["input_contract"]["typed_schema_validation"],
-                         "not_available_in_current_registry")
+        self.assertEqual(result["input_contract"]["validation_level"], "typed_json_schema_subset")
 
     def test_model_operation_hint_does_not_select_capability(self):
         result = self.bind(capability_id="two_input_operation",
@@ -75,7 +93,7 @@ class CapabilityBindingCandidateTests(unittest.TestCase):
         self.assertEqual(result["arguments"], {"left": 1, "right": 2})
 
     def test_unknown_capability_is_rejected(self):
-        with self.assertRaisesRegex(CapabilityBindingError, "trusted capability registry"):
+        with self.assertRaisesRegex(CapabilityBindingError, "no trusted versioned typed schema"):
             self.bind(capability_id="not_registered")
 
     def test_missing_required_fields_are_rejected(self):
@@ -83,8 +101,20 @@ class CapabilityBindingCandidateTests(unittest.TestCase):
             self.bind(capability_id="two_input_operation", arguments={"left": 1})
 
     def test_unknown_fields_are_rejected(self):
-        with self.assertRaisesRegex(CapabilityBindingError, "unknown capability arguments"):
+        with self.assertRaisesRegex(CapabilityBindingError, "unknown fields"):
             self.bind(arguments={"text": "x", "admin_override": True})
+
+    def test_wrong_scalar_type_is_rejected(self):
+        with self.assertRaisesRegex(CapabilityBindingError, "expected integer"):
+            self.bind(capability_id="two_input_operation",
+                       arguments={"left": True, "right": 2})
+
+    def test_enum_and_minimum_constraints_are_enforced(self):
+        with self.assertRaisesRegex(CapabilityBindingError, "not in enum"):
+            self.bind(arguments={"text": "x", "mode": "admin"})
+        with self.assertRaisesRegex(CapabilityBindingError, "below minimum"):
+            self.bind(capability_id="two_input_operation",
+                       arguments={"left": -1, "right": 2})
 
     def test_clarification_candidate_cannot_be_bound(self):
         with self.assertRaisesRegex(CapabilityBindingError, "clarification-complete"):
@@ -108,15 +138,21 @@ class CapabilityBindingCandidateTests(unittest.TestCase):
             self.bind(candidate=unsigned)
 
     def test_non_json_and_non_finite_arguments_are_rejected(self):
-        with self.assertRaisesRegex(CapabilityBindingError, "finite JSON"):
+        with self.assertRaisesRegex(CapabilityBindingError, "schema validation failed"):
             self.bind(arguments={"text": float("nan")})
 
-    def test_unsupported_registry_contract_fails_closed(self):
-        with self.assertRaisesRegex(CapabilityBindingError, "not a supported field-list"):
-            prepare_capability_binding_candidate(
-                _candidate(), capability_id="bad_contract", arguments={"x": 1},
-                capability_contracts={"bad_contract": "text or payload"},
-            )
+    def test_unsupported_schema_version_fails_closed(self):
+        self.schemas["text_operation"]["schema_version"] = "unknown"
+        with self.assertRaisesRegex(CapabilityBindingError, "unsupported capability schema version"):
+            self.bind()
+
+    def test_binding_digest_is_stable_and_bound_to_selection(self):
+        one = self.bind()
+        two = self.bind()
+        other = self.bind(capability_id="two_input_operation",
+                          arguments={"left": 1, "right": 2})
+        self.assertEqual(one["binding_digest"], two["binding_digest"])
+        self.assertNotEqual(one["binding_digest"], other["binding_digest"])
 
 
 if __name__ == "__main__":
