@@ -83,6 +83,11 @@ def prepare_expert_orchestration(
         raise ExpertOrchestrationError("routing proposal does not belong to this task candidate")
     if routing_proposal.get("router_version") != verified_route.get("router_version"):
         raise ExpertOrchestrationError("routing proposal router version is stale or unknown")
+    if _canonical_digest(routing_proposal) != _canonical_digest(verified_route):
+        raise ExpertOrchestrationError("routing proposal does not match the recomputed route")
+    if (task_candidate.get("review_status") != "awaiting_user_confirmation"
+            or task_candidate.get("unresolved_slots") != []):
+        raise ExpertOrchestrationError("task candidate is unresolved and cannot be orchestrated")
     if routing_proposal.get("routing_status") != "proposal_ready":
         raise ExpertOrchestrationError("expert routing must have a unique proposal-ready leader")
     if routing_proposal.get("selected_expert_id") != verified_route.get("selected_expert_id"):
@@ -169,6 +174,8 @@ def reconcile_expert_results(
     if not isinstance(results, list):
         raise ExpertOrchestrationError("results must be a list")
     expected = {item["work_item_id"]: item for item in orchestration_plan["work_items"]}
+    if len(results) > len(expected):
+        raise ExpertOrchestrationError("results exceed the bounded work-item count")
     seen: set[str] = set()
     valid_results: list[str] = []
     invalid_results: list[dict[str, str]] = []
