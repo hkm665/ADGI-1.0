@@ -99,7 +99,7 @@ class FoundationScenarioAdapterTests(unittest.TestCase):
     def test_task_specific_constraints_are_included_in_task_hash(self):
         first = self.record()
         first["task"]["constraints"] = {"python": "3.12", "must_be_thread_safe": True}
-        second = self.record()
+        second = self.record(id="PY-002")
         second["task"]["constraints"] = {"python": "3.13", "must_be_thread_safe": True}
         result = generate_scenario_task_candidates(
             {"license": "CC0-1.0", "records": [first, second]},
