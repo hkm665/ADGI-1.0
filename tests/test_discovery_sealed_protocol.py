@@ -1,0 +1,60 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from adgi.discovery import discover_with_sealed_protocol
+
+
+class SealedDiscoveryIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.data = {
+            "variables": ["x"],
+            "observations": [
+                {"id": "tr1", "state": {"x": "0"}, "value": "1", "source": "train"},
+                {"id": "tr2", "state": {"x": "1"}, "value": "3", "source": "train"},
+                {"id": "tr3", "state": {"x": "2"}, "value": "5", "source": "train"},
+                {"id": "va1", "state": {"x": "3"}, "value": "7", "source": "validation"},
+                {"id": "se1", "state": {"x": "4"}, "value": "9", "source": "sealed"},
+            ],
+        }
+        self.train_ids = ["tr1", "tr2", "tr3"]
+        self.validation_ids = ["va1"]
+        self.sealed_ids = ["se1"]
+
+    def run_protocol(self, data, root, suffix):
+        return discover_with_sealed_protocol(
+            data, self.train_ids, self.validation_ids, self.sealed_ids,
+            Path(root) / f"freeze-{suffix}.json", Path(root) / f"unseal-{suffix}.json",
+            code_commit="test-commit", max_features=1, max_candidates=50, max_depth=1,
+        )
+
+    def test_sealed_test_is_only_evaluated_after_freeze(self):
+        with tempfile.TemporaryDirectory() as temp:
+            result = self.run_protocol(self.data, temp, "a")
+        self.assertEqual(result["status"], "sealed_test_evaluated")
+        self.assertFalse(result["freeze_record"]["sealed_test_values_used_for_candidate_selection_before_freeze"])
+        self.assertFalse(result["sealed_test_evaluation"]["used_for_candidate_selection"])
+        self.assertEqual(result["sealed_test_evaluation"]["status"], "EVALUATED_NOT_USED_FOR_SELECTION")
+        self.assertTrue(result["sealed_test_evaluation"]["candidate_order_preserved"])
+        self.assertEqual(result["blindness_status"], "NOT_INDEPENDENTLY_BLINDED")
+
+    def test_changing_sealed_values_does_not_change_frozen_candidate_manifest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            baseline = self.run_protocol(self.data, temp, "a")
+            changed_data = {**self.data, "observations": [
+                dict(row, value="999") if row["id"] == "se1" else row
+                for row in self.data["observations"]
+            ]}
+            changed = self.run_protocol(changed_data, temp, "b")
+        self.assertEqual(baseline["candidate_manifest_sha256"], changed["candidate_manifest_sha256"])
+        self.assertNotEqual(baseline["freeze_record"]["split_manifest_sha256"],
+                            changed["freeze_record"]["split_manifest_sha256"])
+
+    def test_all_observations_must_belong_to_exactly_one_split(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(ValueError):
+                self.run_protocol({**self.data, "observations": self.data["observations"][:-1]}, temp, "a")
+
+
+if __name__ == "__main__":
+    unittest.main()

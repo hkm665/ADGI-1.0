@@ -67,6 +67,24 @@ class ExperimentProtocolTests(unittest.TestCase):
                                    root / "bad-commit.json", candidate_manifest=["candidate-a"],
                                    configuration={"budget": 100}, code_commit="different-commit")
 
+    def test_candidate_configuration_and_commit_must_match_freeze(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = build_split_manifest(self.train, self.validation, self.sealed)
+            freeze_experiment(manifest, ["candidate-a"], {"budget": 100}, "abc123", root / "freeze.json")
+            with self.assertRaises(ExperimentProtocolError):
+                unseal_sealed_test(root / "freeze.json", self.train, self.validation, self.sealed,
+                                   root / "bad-candidate.json", candidate_manifest=["candidate-b"],
+                                   configuration={"budget": 100}, code_commit="abc123")
+            with self.assertRaises(ExperimentProtocolError):
+                unseal_sealed_test(root / "freeze.json", self.train, self.validation, self.sealed,
+                                   root / "bad-config.json", candidate_manifest=["candidate-a"],
+                                   configuration={"budget": 101}, code_commit="abc123")
+            with self.assertRaises(ExperimentProtocolError):
+                unseal_sealed_test(root / "freeze.json", self.train, self.validation, self.sealed,
+                                   root / "bad-commit.json", candidate_manifest=["candidate-a"],
+                                   configuration={"budget": 100}, code_commit="different-commit")
+
     def test_sealed_partition_mutation_blocks_unseal(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -75,8 +93,9 @@ class ExperimentProtocolTests(unittest.TestCase):
                               root / "freeze.json")
             altered = [{"id": "se1", "x": 999}]
             with self.assertRaises(ExperimentProtocolError):
-                unseal_sealed_test(root / "freeze.json", self.train, self.validation,
-                                   altered, root / "unseal.json")
+                unseal_sealed_test(
+                    root / "freeze.json", self.train, self.validation, altered, root / "unseal.json",
+                    candidate_manifest=["candidate-a"], configuration={"budget": 100}, code_commit="abc123")
 
 
 if __name__ == "__main__":

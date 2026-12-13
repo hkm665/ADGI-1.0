@@ -129,6 +129,8 @@ def unseal_sealed_test(freeze_path: str | Path, train: list[dict[str, Any]],
         freeze = json.loads(Path(freeze_path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise ExperimentProtocolError(f"cannot read freeze record: {exc}") from exc
+    if freeze.get("schema") != "adgi.experiment-freeze.v1":
+        raise ExperimentProtocolError("unsupported freeze record schema")
     supplied = freeze.get("freeze_sha256")
     body = dict(freeze)
     body.pop("freeze_sha256", None)

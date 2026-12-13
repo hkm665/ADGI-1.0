@@ -1,3 +1,10 @@
 # Three-way experiment data protocol
 
 The new `adgi.experiment_protocol` module validates disjoint TRAIN, VALIDATION, and SEALED_TEST observation IDs; hashes the canonical content of each partition; freezes candidate/configuration/code digests; and permits a single local unseal-record creation using exclusive file creation. Any partition mutation after freeze blocks unsealing. This provides tamper-evident local bookkeeping, not independent custody, secrecy, or cryptographic blinding. The output explicitly remains `NOT_INDEPENDENTLY_BLINDED` unless a genuinely separate custodian is used.
+
+
+## Candidate-bound unseal hardening
+
+Unseal now requires the exact frozen candidate manifest, configuration, and code commit and verifies all three before releasing SEALED_TEST. The protocol computes a sealed-content digest before freeze; it therefore records that digest access occurred and explicitly states that SEALED_TEST values were not used for candidate selection. This is not independent blinding or independent custody.
+
+The integrated discovery path sends TRAIN and VALIDATION to candidate discovery, freezes the selected candidate manifest/configuration/code commit, and only then unseals SEALED_TEST. SEALED_TEST evaluation is report-only and cannot reorder, filter, or retrain candidates.
