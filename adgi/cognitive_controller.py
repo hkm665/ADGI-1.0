@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import tempfile
 from datetime import datetime, timezone
@@ -153,6 +154,101 @@ def _deterministic_belief_update(proposal: dict[str, Any], observed_value: str) 
             "observed_value": str(observed)}
 
 
+
+def _gaussian_belief_update(
+    proposal: dict[str, Any], observed_value: str, sigma: float,
+    prior_weights: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Bayesian model averaging for a known Gaussian measurement-noise scale."""
+    predictions = proposal.get("predictions")
+    if not isinstance(predictions, dict) or len(predictions) < 2:
+        return {"status": "not_applicable", "reason": "proposal lacks at least two explicit candidate predictions",
+                "prior": {}, "posterior": {}}
+    try:
+        y = float(observed_value)
+        scale = float(sigma)
+        means = {str(key): float(value) for key, value in predictions.items()}
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ControllerError(f"Gaussian belief update requires finite numeric values: {exc}") from exc
+    if not math.isfinite(y) or not math.isfinite(scale) or scale <= 0:
+        raise ControllerError("measurement noise sigma and observed value must be finite; sigma must be > 0")
+    if any(not math.isfinite(value) for value in means.values()):
+        raise ControllerError("candidate predictions must all be finite")
+    keys = sorted(means)
+    if prior_weights is None:
+        raw_prior = {key: 1.0 for key in keys}
+    else:
+        if not isinstance(prior_weights, dict) or set(prior_weights) != set(keys):
+            raise ControllerError("prior_weights must contain exactly the current candidate IDs")
+        try:
+            raw_prior = {key: float(prior_weights[key]) for key in keys}
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ControllerError(f"prior weights must be finite non-negative numbers: {exc}") from exc
+        if any(not math.isfinite(value) or value < 0 for value in raw_prior.values()):
+            raise ControllerError("prior weights must be finite and non-negative")
+        if not any(value > 0 for value in raw_prior.values()):
+            raise ControllerError("prior weights must contain at least one positive value")
+    total = sum(raw_prior.values())
+    prior = {key: raw_prior[key] / total for key in keys}
+    log_likelihood = {
+        key: -0.5 * ((y - means[key]) / scale) ** 2 - math.log(scale) - 0.5 * math.log(2.0 * math.pi)
+        for key in keys
+    }
+    log_joint = {key: (math.log(prior[key]) + log_likelihood[key]) if prior[key] > 0 else float("-inf")
+                 for key in keys}
+    peak = max(log_joint.values())
+    if not math.isfinite(peak):
+        raise ControllerError("Bayesian update has no finite posterior support")
+    log_normalizer = peak + math.log(sum(math.exp(value - peak) for value in log_joint.values()))
+    posterior = {key: math.exp(log_joint[key] - log_normalizer) if math.isfinite(log_joint[key]) else 0.0
+                 for key in keys}
+    return {
+        "status": "updated", "observation_model": "gaussian_known_sigma",
+        "sigma": scale, "observed_value": y,
+        "prior": prior, "posterior": posterior,
+        "log_likelihood": log_likelihood, "log_evidence": log_normalizer,
+        "surviving_hypotheses": [key for key in keys if posterior[key] > 0],
+        "rejected_hypotheses": [key for key in keys if posterior[key] == 0],
+        "numerical_method": "log_likelihood_plus_log_prior_log_sum_exp",
+        "assumption": "Gaussian independent measurement error with externally supplied known sigma",
+    }
+
+
+def _model_revision_proposal(proposal: dict[str, Any], observed_value: str,
+                             belief_update: dict[str, Any]) -> dict[str, Any]:
+    predictions = proposal.get("predictions", {})
+    try:
+        observed = float(observed_value)
+        residuals = {str(key): observed - float(value) for key, value in predictions.items()}
+    except (TypeError, ValueError, OverflowError):
+        residuals = {}
+    return {
+        "status": "requires_independent_review",
+        "trigger": "observation_inconsistent_with_all_candidates",
+        "observed_value": observed_value,
+        "candidate_predictions": dict(predictions) if isinstance(predictions, dict) else {},
+        "residuals_observed_minus_predicted": residuals,
+        "possible_causes": [
+            "measurement_noise_underestimated_or_observation_source_unreliable",
+            "omitted_variable_or_missing_interaction",
+            "incorrect_functional_form_or_hypothesis_grammar_too_narrow",
+            "domain_shift_or_unmodelled_regime_change",
+            "data_quality_or_state_normalization_error",
+        ],
+        "diagnostic_actions": [
+            "independently repeat the measurement and verify instrument calibration",
+            "check state variables, units, transformations, and source provenance",
+            "inspect residual patterns for omitted variables and interactions",
+            "propose an expanded hypothesis grammar and evaluate candidates on TRAIN then VALIDATION",
+        ],
+        "belief_update": belief_update,
+        "automatic_adoption": False,
+        "candidate_added_automatically": False,
+        "sealed_test_accessed": False,
+        "validation_gate": "new candidates require independent evaluation; SEALED_TEST remains sealed until explicit finalization",
+    }
+
+
 def _select_admissible_probe(report: dict[str, Any], *, allow_extrapolation: bool) -> dict[str, Any] | None:
     design = report.get("rounds", [{}])[-1].get("probe_design", {})
     ranked = design.get("ranked_alternatives", [])
@@ -263,6 +359,8 @@ def _public_state(state: dict[str, Any]) -> dict[str, Any]:
             "proposal": state.get("current_proposal"),
             "hypothesis_count": len(state.get("hypothesis_signature", [])),
             "events": len(state.get("events", [])),
+            "belief_state": state.get("belief_state", {"status": "not_initialized", "weights": {}}),
+            "model_revision_proposal": state.get("model_revision_proposal"),
             "assurance": state["assurance"]}
 
 
@@ -303,7 +401,14 @@ def resume_controller(observation: dict[str, Any], *, controller_path: str | Pat
     if not isinstance(source, str) or not source.strip():
         raise ControllerError("observation.source must identify the external measurement source")
     dataset = state["mission"]["dataset"]
-    belief_update = _deterministic_belief_update(proposal, value)
+    sigma = observation.get("noise_sigma", state["mission"].get("measurement_noise_sigma"))
+    prior_weights = state.get("belief_state", {}).get("weights") or None
+    if sigma is not None:
+        belief_update = _gaussian_belief_update(proposal, value, sigma, prior_weights=(
+            prior_weights if isinstance(prior_weights, dict) and set(prior_weights) == set(proposal.get("predictions", {})) else None
+        ))
+    else:
+        belief_update = _deterministic_belief_update(proposal, value)
     existing_ids = {str(row.get("id")) for row in dataset["observations"]}
     if oid in existing_ids:
         raise ControllerError(f"duplicate observation id: {oid}")
@@ -328,12 +433,15 @@ def resume_controller(observation: dict[str, Any], *, controller_path: str | Pat
         raise ControllerError("holdout integrity violation: immutable holdout rows or IDs changed")
 
     if belief_update["status"] == "model_misspecification_detected":
+        revision = _model_revision_proposal(proposal, value, belief_update)
         state["belief_state"] = {"status": "model_misspecification_detected",
                                  "weights": {}, "last_update": belief_update}
+        state["model_revision_proposal"] = revision
         state["status"] = "model_misspecification_detected"
         state["current_proposal"] = None
         state["events"].append({"event": "model_misspecification_detected", "at": _now(),
                                 "observation_id": oid, "belief_update": belief_update,
+                                "model_revision_proposal": revision,
                                 "holdout_fingerprint_unchanged": True})
         _write_atomic(path, state)
         return _public_state(state)
