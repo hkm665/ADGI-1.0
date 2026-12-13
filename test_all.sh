@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 echo "[1/10] Integrated validation matrix"
-python3 -m adgi.system_validation --project-root . --output artifacts/alpha87_validation_matrix.json
+python3 -m adgi.system_validation --project-root . --output artifacts/alpha88_validation_matrix.json
 
 echo "[2/10] Full unit test suite"
 python3 -m unittest discover -s tests -q
@@ -33,6 +33,9 @@ python3 scripts/reconcile_alpha86.py
 
 echo "[10/11] alpha.87 report"
 python3 scripts/run_alpha87.py
+
+echo "[10c/11] alpha.88 report"
+python3 scripts/run_alpha88.py
 
 echo "[10b/11] Python compile check"
 python3 -m compileall -q adgi tests scripts

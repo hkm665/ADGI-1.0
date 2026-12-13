@@ -1,3 +1,25 @@
+## 1.0-alpha.88（第二轮）— 把十六项审查写成代码，结论随之下修
+
+- 新增 `adgi/acs/space88.py`：参数计数修正（`lc = 4k−1`，`lc_mediator/lc_proxy = 3k+1`），按族重拟合 `refit_family` 供 held-out 审计使用。修正后两分类中介在八格表上 `df = 7 − 7 = 0`。
+- 新增 `adgi/acs/attrib88.py`：安慰剂与负对照改为**强制项**（缺失即阻断）；新增 `UnitRow` 单位台账与四条阻断码（`UNIT_LEDGER_MISMATCH` / `EXECUTOR_REPORT_INCONSISTENT` / `TARGET_MISMATCH` / `ESTIMATE_UNDEFINED`）；`applied_share` 收窄为合规率并由台账复算。
+- 新增 `adgi/acs/infer88.py`：`df < 1` 不再给 p 值，标 `untestable_by_table`；每个 survivor 做 held-out 审计（前半重拟合、后半跑七类电池），全被否掉落 `MODEL_INCOMPLETE`（语法不足）而不是 `CONTRADICTED`（证据矛盾）。
+- 新增 `adgi/acs/pipeline88.py`：单一闭环管道，11 个任务；未获 `CAUSALLY_ATTRIBUTED` 的测量整条丢弃，状态随之退化。
+- 新增三道门：G11（未定义的检验不得被锐化，AST + 行为探针）、G12（无因果许可的测量不得塑造搜索）、G13（每个任务都达到 alpha.87 的 0.875 门槛，且 parity 任务的 `IDENTIFIED` 误判率为 0）。
+- **G13 未通过**：A/F 一致率 0.75、两个 parity 任务误判率 0.50。`machine.decide_alpha88` 新增失败态 `IDENTIFICATION_NOT_ROBUST_AFTER_PARAMETER_CORRECTION`，并据此撤回 alpha.87 的识别结论。
+- 新增 `tests/test_alpha88_closure.py`（15 项）：缺对照必阻断、自报与台账不一致必阻断、参数计数逐族核对、df=0 无 p 值、闭环丢弃、门对误判的敏感性。
+- 未修项如实列出：G6 未扩全量、架构审计非递归、`find_discriminator` 无全局预算、capability 未注册 88、无 CI workflow。
+
+## 1.0-alpha.88（第一轮）— 把审查意见变成会失败的门
+
+- 新增 `adgi/acs/engine88.py`：两个语法外任务 `G_parity_margins` / `H_parity_extreme`（`y = 1[x1 == x2]`，x1、x2 独立但边缘不等），八个种子全部落在 `MODEL_INCOMPLETE`。alpha.87 预注册里"没有任务能触发 `MODEL_INCOMPLETE`"的说法被实测推翻，本版更正并给出反例。
+- 新增 `adgi/acs/verify88.py`：用拟合参照（120/200/300/600/1200 行）重测验证器。120 行参照下 alpha.87 的电池把正确模型判为 FAIL 的比例是 1.0，200 行是 0.875；300–600 行参照会落在边界参数上、零概率格把电池降级为 `VERIFIER_POWER_INSUFFICIENT`。因此 alpha.87 的 1.0 检出率是"参照近乎精确"时的上界，不能作为外部审计证据。
+- 新增分辨率门槛：参照的逐格 bootstrap 标准差超过 0.025 时，审计返回 `REFERENCE_UNDERDETERMINED`，不给判决。误判率由 0.875–1.0 降为 0，代价是弱参照下不再出结论（这是拒绝，不是证据）。
+- 新增 `adgi/acs/prereg88.py`：声明式预注册 + 规范化 SHA-256 + 篡改探针（改一个期望状态，摘要必变）。明确写 `author_independence: False`：哈希链证明顺序，不证明独立性。
+- 新增 `adgi/acs/gates88.py`：保留 alpha.87 的 G1–G6，新增 G7（预注册可复核）、G8（五个状态都必须被任务触发）、G9（必须先把"参照越准检出越高"的负面事实测出来，再要求弱参照拒绝而不是误判）、G10（当前链路上的 AST 审计：无 `hash()` 调用、无 `random` 导入；历史模块的 `random` 单独列出不隐藏）。
+- `machine.decide_alpha88`：G7/G8/G9/G10 各自对应一个可命名的失败态（`PREREGISTRATION_NOT_INTACT` / `STATE_MACHINE_PARTIALLY_EXERCISED` / `VERIFIER_POWER_IS_REFERENCE_DEPENDENT` / `SEED_DERIVATION_UNAUDITABLE`）。
+- 新增 `scripts/run_alpha88.py`、`tests/test_alpha88.py`（19 项）、集成用例 `alpha88_the_dead_state_is_reached_and_a_thin_reference_refuses`（矩阵 61 例）。
+- 明确未解决：自主形式生成（语法仍由设计者给定，本版只证明系统能识别"我的语法不够用"）、外部独立实现者（`author_independence=False`）、真实干预与真实环境。
+
 ## 1.0-alpha.87 — 自主认知结构的可识别性与开放形式生成
 
 - 新增 `adgi/acs/space87.py`：结构语法（潜类 k∈{1,2,3}、潜在中介、处置前副本、链、单因、XOR、独立、阈值）、`stable_seed`（SHA-256，替代 `hash()`）、行为签名与去重。

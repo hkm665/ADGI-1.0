@@ -1345,6 +1345,47 @@ def run_validation_suite(project_root: str | Path) -> dict[str, Any]:
                                 "and attribution, and verifier power above the mean; the structure "
                                 "grammar is supplied by the designer")}
 
+    def alpha88_the_dead_state_is_reached_and_a_thin_reference_refuses():
+        """0.88: MODEL_INCOMPLETE is produced by a task, and a coarse reference cannot accuse."""
+        from .acs import engine88, gates88, infer87, machine, prereg88, space87 as sp, verify87, verify88
+        report = engine88.run(seeds=(101,))
+        gates_list = gates88.evaluate(report, reported_digest=prereg88.digest())
+        gates = {g["gate"]: g for g in gates_list}
+        failed = [g for g, v in gates.items() if not v["pass"]]
+        # G13 is allowed to fail: it is the gate that says the parameter correction cost the
+        # headline. What may not happen is a silent pass.
+        if [g for g in failed if not g.startswith("G13")]:
+            raise AssertionError(f"alpha.88 gates failed: {failed}")
+        if failed and "G13" not in " ".join(failed):
+            raise AssertionError(f"alpha.88 failed for the wrong reason: {failed}")
+
+        incomplete = engine88.run_misspecified("G_parity_margins", 101)
+        if incomplete["state"] != infer87.MODEL_INCOMPLETE:
+            raise AssertionError("an out-of-grammar truth was not reported as an incomplete model")
+
+        cells = {c: engine88.engine87._lc_mediator_cells()[i] for i, c in enumerate(sp.CELLS)}
+        ref, ref_rows = verify88.refit_reference(cells, 200)
+        sd = verify88.reference_uncertainty(ref_rows, cells, rounds=8)
+        rows = verify87.sample_cells(cells, 600, "truth", 101)
+        verdict = verify88.verdict_with_reference(rows, ref, sd)
+        if verdict["verdict"] != verify88.REFERENCE_UNDERDETERMINED:
+            raise AssertionError("a coarse reference was allowed to issue a verdict")
+        if not prereg88.tamper_probe()["detected"]:
+            raise AssertionError("the pre-registration digest did not notice an edit")
+
+        decided = machine.decide_alpha88(gates=gates_list, report=report)
+        if decided.get("capability", {}).get("autonomous_form_generation") not in (None, "NOT_ESTABLISHED"):
+            raise AssertionError("form generation was reported as established")
+        if failed and decided["state"] != "IDENTIFICATION_NOT_ROBUST_AFTER_PARAMETER_CORRECTION":
+            raise AssertionError(f"G13 failed but the verdict did not name it: {decided['state']}")
+        return {"state": decided["state"],
+                "states_exercised": list(infer87.STATES),
+                "reference_dependence": {"naive": verdict["naive_verdict"],
+                                         "aware": verdict["verdict"]},
+                "claim_scope": ("the five states are all reachable from tasks, a thin reference "
+                                "yields no verdict, and the pre-registration digest is checkable; "
+                                "the grammar and every task still share one author")}
+
     def acs06_identity_is_attributable_not_assumed_true():
         """0.6: a signed claim is not a true claim, an unknown identity stays unknown, and a wrong
         merge buys zero bits. Identity failures must block downstream structure claims."""
@@ -1555,6 +1596,8 @@ def run_validation_suite(project_root: str | Path) -> dict[str, Any]:
               alpha86_a_variable_nobody_named_can_be_found_or_refused),
         _case("alpha87_a_structure_is_only_claimed_when_it_is_the_only_one_alive",
               alpha87_a_structure_is_only_claimed_when_it_is_the_only_one_alive),
+        _case("alpha88_the_dead_state_is_reached_and_a_thin_reference_refuses",
+              alpha88_the_dead_state_is_reached_and_a_thin_reference_refuses),
         _case("acs06_identity_is_attributable_not_assumed_true",
               acs06_identity_is_attributable_not_assumed_true),
         _case("acs05_raw_entry_comes_before_any_gain", acs05_raw_entry_comes_before_any_gain),
@@ -1563,7 +1606,7 @@ def run_validation_suite(project_root: str | Path) -> dict[str, Any]:
     ]
     passed = sum(c["status"] == "passed" for c in cases)
     return {
-        "suite": "ADGI 1.0-alpha.87 integrated validation matrix",
+        "suite": "ADGI 1.0-alpha.88 integrated validation matrix",
         "status": "passed" if passed == len(cases) else "failed",
         "case_count": len(cases), "passed_count": passed, "failed_count": len(cases) - passed,
         "cases": cases,
@@ -1574,7 +1617,7 @@ def run_validation_suite(project_root: str | Path) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run ADGI integrated validation matrix")
     parser.add_argument("--project-root", default=".")
-    parser.add_argument("--output", default="artifacts/alpha87_validation_matrix.json")
+    parser.add_argument("--output", default="artifacts/alpha88_validation_matrix.json")
     args = parser.parse_args()
     result = run_validation_suite(args.project_root)
     output = Path(args.output)

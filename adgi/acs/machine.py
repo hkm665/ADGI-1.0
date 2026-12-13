@@ -439,6 +439,18 @@ def decide_alpha87(*, gates: list[dict]) -> dict:
                 "later_stages_may_not_be_cited": True,
                 "detail": by_name["G3 verifier power beyond the first moment"]["detail"]}
 
+    if not by_name.get("G13 every task is right at the alpha.87 bar, and parity is never identified",
+                       {"pass": True})["pass"]:
+        return {"state": "IDENTIFICATION_NOT_ROBUST_AFTER_PARAMETER_CORRECTION",
+                "reason": "with the parameter counts corrected the eight-cell table has no residual "
+                          "degrees of freedom for the two-class mediator, so the identification "
+                          "tasks lose their agreement bar and the parity tables are called "
+                          "IDENTIFIED at some seeds; alpha.87's A/B/C/F headline does not survive "
+                          "the arithmetic fix and may not be cited",
+                "later_stages_may_not_be_cited": True,
+                "detail": by_name["G13 every task is right at the alpha.87 bar, and parity is never "
+                                  "identified"]["detail"]}
+
     if not by_name["G5 task-level robustness"]["pass"]:
         return {"state": "TASK_LEVEL_FRAGILE",
                 "reason": "the result depends on which tasks are included",
@@ -456,5 +468,101 @@ def decide_alpha87(*, gates: list[dict]) -> dict:
                            "identifiability_judgement": "supported",
                            "attribution_separation": "supported",
                            "verifier_power": "supported above the mean, floor published",
+                           "autonomous_form_generation": "NOT_ESTABLISHED",
+                           "external_independent_generator": "NOT_IMPLEMENTED"}}
+
+
+def decide_alpha88(*, gates: list[dict], report: dict | None = None) -> dict:
+    """Alpha.88 decides the same question, but its failure states are the review's four worries.
+
+    Each of those worries has a name here, and each name is reachable: a pre-registration that does
+    not re-hash, a state nobody can reach, a verifier that only works against the truth, a package
+    that seeds itself with ``hash()``. If any of them fires, the alpha.87 verdict may not be cited --
+    not because the mechanism got worse, but because the evidence for it got audited.
+    """
+    by_name = {g["gate"]: g for g in gates}
+    order = ["G1 surviving set and five-state machine",
+             "G2 execution / assignment / attribution are separate",
+             "G3 verifier power beyond the first moment",
+             "G4 form boundary is declared, not claimed",
+             "G5 task-level robustness",
+             "G6 cross-process reproducibility",
+             "G7 pre-registration is checkable, not asserted",
+             "G8 every state is reachable from a task",
+             "G9 verifier power is not an artefact of an exact reference",
+             "G10 seed derivation is auditable by name"]
+    missing = [n for n in order if n not in by_name]
+    if missing:
+        return {"state": "BLOCKED", "reason": f"missing gates: {missing}",
+                "later_stages_may_not_be_cited": True}
+
+    for name, state in (("G1 surviving set and five-state machine",
+                         "SURVIVING_SET_NOT_MAINTAINED"),
+                        ("G2 execution / assignment / attribution are separate",
+                         "ATTRIBUTION_STILL_INFERRED_FROM_EXECUTION")):
+        if not by_name[name]["pass"]:
+            return {"state": state, "reason": f"{name} failed",
+                    "later_stages_may_not_be_cited": True,
+                    "scope": "a soundness gate failed; no identifiability claim may be reported"}
+
+    for name, state in (("G6 cross-process reproducibility", "NOT_REPRODUCIBLE"),
+                        ("G7 pre-registration is checkable, not asserted",
+                         "PREREGISTRATION_NOT_INTACT"),
+                        ("G10 seed derivation is auditable by name", "SEED_DERIVATION_UNAUDITABLE")):
+        if not by_name[name]["pass"]:
+            return {"state": state, "reason": f"{name} failed",
+                    "later_stages_may_not_be_cited": True,
+                    "scope": "a precondition failed; the run is not evidence"}
+
+    if not by_name["G8 every state is reachable from a task"]["pass"]:
+        return {"state": "STATE_MACHINE_PARTIALLY_EXERCISED",
+                "reason": "at least one state is still only reachable from a unit test",
+                "later_stages_may_not_be_cited": True,
+                "detail": by_name["G8 every state is reachable from a task"]["detail"]}
+
+    if not by_name["G9 verifier power is not an artefact of an exact reference"]["pass"]:
+        return {"state": "VERIFIER_POWER_IS_REFERENCE_DEPENDENT",
+                "reason": "the verifier's detection rate does not survive a fitted reference",
+                "later_stages_may_not_be_cited": True,
+                "detail": by_name["G9 verifier power is not an artefact of an exact reference"]["detail"]}
+
+    if not by_name["G3 verifier power beyond the first moment"]["pass"]:
+        return {"state": "VERIFIER_POWER_UNPROVEN",
+                "reason": "the verifier cannot be shown to catch errors above the mean",
+                "later_stages_may_not_be_cited": True,
+                "detail": by_name["G3 verifier power beyond the first moment"]["detail"]}
+
+    if not by_name.get("G13 every task is right at the alpha.87 bar, and parity is never identified",
+                       {"pass": True})["pass"]:
+        return {"state": "IDENTIFICATION_NOT_ROBUST_AFTER_PARAMETER_CORRECTION",
+                "reason": "with the parameter counts corrected the eight-cell table has no residual "
+                          "degrees of freedom for the two-class mediator, so the identification "
+                          "tasks lose their agreement bar and the parity tables are called "
+                          "IDENTIFIED at some seeds; alpha.87's A/B/C/F headline does not survive "
+                          "the arithmetic fix and may not be cited",
+                "later_stages_may_not_be_cited": True,
+                "detail": by_name["G13 every task is right at the alpha.87 bar, and parity is never "
+                                  "identified"]["detail"]}
+
+    if not by_name["G5 task-level robustness"]["pass"]:
+        return {"state": "TASK_LEVEL_FRAGILE",
+                "reason": "the result depends on which tasks are included",
+                "later_stages_may_not_be_cited": True}
+
+    return {"state": "IDENTIFIABILITY_SUPPORTED_FORM_GENERATION_NOT_ESTABLISHED",
+            "reason": "the surviving-set machine now exercises all five states including "
+                      "MODEL_INCOMPLETE, the attribution separation and the verifier battery hold, "
+                      "and the verifier's power survives a fitted reference once the reference's own "
+                      "error is in the tolerance; the grammar is still supplied by the designer, so "
+                      "no claim of autonomous form generation is made",
+            "later_stages_may_not_be_cited": False,
+            "scope": "six simulated tasks plus two out-of-grammar tasks, one declared grammar, one "
+                     "author; the out-of-grammar tasks test detection of an incomplete grammar, not "
+                     "the invention of a new form",
+            "capability": {"competing_structures": "supported",
+                           "identifiability_judgement": "supported",
+                           "model_incompleteness_detection": "supported by task",
+                           "attribution_separation": "supported",
+                           "verifier_power": "supported above the mean under a fitted reference",
                            "autonomous_form_generation": "NOT_ESTABLISHED",
                            "external_independent_generator": "NOT_IMPLEMENTED"}}
