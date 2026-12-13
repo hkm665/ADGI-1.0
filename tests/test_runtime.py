@@ -12,6 +12,36 @@ def load_workflow():
     return json.loads((ROOT / 'examples/workflows/alpha39_integrated_workflow.json').read_text(encoding='utf-8'))
 
 
+class IntegratedWorkflowContractTests(unittest.TestCase):
+    def test_alpha39_and_alpha40_keep_verified_partial_search_opt_in_aligned(self):
+        for filename in (
+            "alpha39_integrated_workflow.json",
+            "alpha40_full_workflow.json",
+        ):
+            with self.subTest(workflow=filename):
+                workflow = json.loads(
+                    (ROOT / "examples" / "workflows" / filename).read_text(encoding="utf-8")
+                )
+                planning_tasks = [
+                    task for task in workflow["tasks"]
+                    if task.get("type") == "finite_state_planning"
+                ]
+                self.assertTrue(planning_tasks, f"{filename} has no finite_state_planning task")
+                for task in planning_tasks:
+                    self.assertIs(task.get("accept_incomplete_search"), True)
+                    self.assertEqual(
+                        task.get("incomplete_search_acceptance_scope"),
+                        "VERIFIED_PLAN_EXISTS",
+                    )
+                for task in workflow["tasks"]:
+                    if task.get("accept_incomplete_search"):
+                        self.assertEqual(task.get("type"), "finite_state_planning")
+                        self.assertEqual(
+                            task.get("incomplete_search_acceptance_scope"),
+                            "VERIFIED_PLAN_EXISTS",
+                        )
+
+
 class UnifiedRuntimeTests(unittest.TestCase):
     def _integrated_workflow_report(self):
         with tempfile.TemporaryDirectory() as temp:
