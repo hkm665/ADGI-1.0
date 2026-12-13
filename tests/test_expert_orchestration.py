@@ -216,6 +216,32 @@ class ExpertOrchestrationTests(unittest.TestCase):
         self.assertFalse(report["executable"])
 
 
+    def test_reconciliation_rejects_malformed_provenance_digest_and_duplicate_claim_ids(self):
+        plan = self.make_plan()
+        plan["task_candidate_digest"] = "not-a-sha256"
+        unsigned = {key: value for key, value in plan.items() if key != "plan_digest"}
+        encoded = json.dumps(unsigned, ensure_ascii=False, sort_keys=True,
+                             separators=(",", ":"), allow_nan=False)
+        plan["plan_digest"] = hashlib.sha256(encoded.encode()).hexdigest()
+        with self.assertRaisesRegex(ExpertOrchestrationError, "SHA-256"):
+            reconcile_expert_results(plan, [])
+
+        plan = self.make_plan()
+        result = {
+            "work_item_id": "plan",
+            "expert_id": "planning_optimization_expert",
+            "expert_version": "1.0.0",
+            "task_candidate_digest": self.candidate["candidate_digest"],
+            "claims": [
+                {"claim_id": "same", "value": "A", "evidence_refs": ["dataset:A"]},
+                {"claim_id": "same", "value": "A", "evidence_refs": ["dataset:A"]},
+            ],
+        }
+        report = reconcile_expert_results(plan, [result])
+        self.assertEqual(report["status"], "incomplete")
+        self.assertTrue(any("duplicate claim_id" in item["reason"]
+                            for item in report["invalid_results"]))
+
     def test_reconciliation_revalidates_plan_structure_even_with_recomputed_digest(self):
         plan = self.make_plan()
         plan["execution_waves"] = [["review"]]
