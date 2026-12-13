@@ -183,7 +183,7 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         validated_batch = _validate_feedback(batch, variables, validation_ids)
         validated_feedback_batches.append(validated_batch)
         validation_ids.update(item["id"] for item in validated_batch)
-    store = CognitiveStateStore(state_path)
+    store = CognitiveStateStore(state_path, defer_writes=True)
     mission_prefix = f"mission:{mission.get('mission_id', 'unnamed')}:"
     prior_mission_records = any(
         item_id.startswith(mission_prefix)
@@ -285,7 +285,7 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         status = "awaiting_external_observation"
     else:
         status = "hypotheses_survive_no_discriminating_probe"
-    return {
+    report = {
         "schema_version": 1,
         "mission_id": mission.get("mission_id", "unnamed"),
         "status": status,
@@ -304,6 +304,8 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
             "not_claimed": ["open-ended representation invention", "causal discovery", "global truth proof", "autonomous access to the physical world"]
         }
     }
+    store.commit()
+    return report
 
 
 def main() -> None:
