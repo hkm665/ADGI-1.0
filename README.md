@@ -1442,3 +1442,24 @@ python -m adgi structure-discover abstract examples/structural_discovery/alpha68
 This controlled synthetic result tests positional slot recombination only. It does not infer semantic roles or demonstrate open-domain Chinese grammar understanding. See `ALPHA68_RELEASE_REPORT.md`.
 
 Alpha.68 verification: 539 unit tests passed, 37/37 integrated validation cases passed, and compile checks passed. Static audit: 70 modules, 66 runtime-reachable, four explicitly isolated historical/legacy modules, zero unclassified unreachable non-entrypoint modules, and 37 `main()` definitions.
+
+## Raw Chinese natural-language ingress (first-stage pipeline)
+
+The `nl-zh` entry point accepts ordinary unsegmented Chinese text. It normalizes Unicode and whitespace, splits sentence boundaries while preserving offsets, runs the learned character-span model, preserves clause-local negation and explicitly evidenced coordinated-subject ellipsis, and emits semantic event graphs only when each clause has an admissible role frame. Questions and requests carry an illocutionary-force marker and are never marked as asserted facts. Unsupported or ambiguous input remains visible as an abstention; this path never mutates world state.
+
+Train the bounded span model and run raw text without pre-tokenizing the utterance:
+
+```bash
+python -m adgi induce-zh train examples/language_grounding_zh/annotated_seed.json --output artifacts/induced_language_zh_model.json
+python -m adgi nl-zh artifacts/induced_language_zh_model.json "小吴买了报纸，而且没有买杂志。"
+```
+
+Optional unsupervised word segmentation is a separate model and must be requested explicitly:
+
+```bash
+python -m adgi learn-zh train examples/chinese_raw/seed.json --output artifacts/chinese_lexicon_model.json
+python -m adgi nl-zh artifacts/induced_language_zh_model.json "小吴买了报纸。" --lexicon-model artifacts/chinese_lexicon_model.json
+```
+
+This is a raw-text ingress, not open-domain comprehension. The underlying parser remains a character-level structured perceptron trained on finite annotated examples; confidence is an uncalibrated margin. Coreference beyond narrowly licensed coordinated-subject ellipsis, nested syntax, modality, quantifier scope, temporal reasoning, discourse relations, and broad pragmatic understanding remain unsolved. No semantic parse is treated as real-world truth, and no action is executed.
+
