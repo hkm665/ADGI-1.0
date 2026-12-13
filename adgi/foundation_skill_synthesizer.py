@@ -266,7 +266,7 @@ def screen_rule_candidate_on_validation(skill: dict[str, Any],
         if not isinstance(split_family, str) or not split_family.strip():
             raise FoundationSynthesisError("validation split_family must be a non-empty string")
         if split_family in set(skill.get("provenance", {}).get("source_example_families", [])):
-            raise FoundationSynthesisError("validation split family overlaps TRAIN lineage")
+            raise FoundationSynthesisError("validation split family overlaps SYNTHESIS_INPUT lineage")
         record_id = row.get("id")
         if not isinstance(record_id, str) or not record_id.strip() or record_id in seen:
             raise FoundationSynthesisError("validation record IDs must be non-empty and unique")
