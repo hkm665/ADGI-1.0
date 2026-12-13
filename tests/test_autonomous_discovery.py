@@ -69,6 +69,20 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         self.assertIn("holdout results do not affect probe selection",
                       probe_a.get("selection_rule", ""))
 
+    def test_incomplete_search_never_claims_no_surviving_hypothesis(self):
+        mission = sample_mission()
+        mission["feedback_batches"] = []
+        mission["max_candidates"] = 1
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_discovery_mission(
+                mission, state_path=Path(temp) / "state.json"
+            )
+            saved = json.loads((Path(temp) / "state.json").read_text(encoding="utf-8"))
+        self.assertFalse(report["search_complete"])
+        self.assertEqual(report["status"], "search_incomplete")
+        self.assertEqual(report["rounds"][0]["claim_status"], "unknown")
+        self.assertTrue(all(c["status"] == "unknown" for c in saved["claims"].values()))
+
     def test_holdout_ids_never_promoted_to_training(self):
         mission = sample_mission()
         with tempfile.TemporaryDirectory() as temp:
