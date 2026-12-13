@@ -106,6 +106,12 @@ class CapabilityRegistryTests(unittest.TestCase):
                           {"name": "enum_check", "config": {"field": "status", "values": ["active", "inactive"]}}],
             "preconditions": ["Payload is decoded JSON."],
             "failure_boundaries": ["Does not verify identity or employment authority."],
+            "provenance": {"dataset_id": "foundation-runtime-test", "dataset_version": "1",
+                           "split": "train", "training_record_ids": ["train-employee-001"],
+                           "training_record_hashes": ["b" * 64],
+                           "generator_id": "test-authoring-service",
+                           "code_version": "git:test", "dependency_version": "stdlib",
+                           "validator_version": "validator-v1"},
         }
         ledger = _empty_ledger()
         candidate = add_candidate(ledger, skill)
