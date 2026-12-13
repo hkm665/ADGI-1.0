@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -175,6 +176,81 @@ class CognitiveStateStore:
         return {"claim_id": claim_id, "evidence_count": len(claim["evidence_ids"]),
                 "independence_groups": groups, "independent_group_count": len(groups),
                 "assessment": "multiple_groups" if len(groups) > 1 else "single_or_no_group"}
+
+    def find_reusable_knowledge(self, query: str, limit: int = 10) -> dict[str, Any]:
+        """Retrieve prior evidence-backed claims without promoting them to facts.
+
+        Matching is deterministic lexical overlap, not semantic inference. Only
+        conditional/validated claims with intact provenance and currently
+        usable dependencies are returned; every result carries its caveats.
+        """
+        if not isinstance(query, str) or not query.strip():
+            raise CognitiveStateError("knowledge query must be a non-empty string")
+        if type(limit) is not int or limit < 1 or limit > 100:
+            raise CognitiveStateError("knowledge retrieval limit must be an integer from 1 to 100")
+
+        def tokens(value: str) -> set[str]:
+            return {token for token in re.findall(r"[^\\W_]+", value.casefold()) if len(token) > 1}
+
+        query_tokens = tokens(query)
+        if not query_tokens:
+            raise CognitiveStateError("knowledge query must contain at least one searchable token")
+        matches = []
+        excluded = {"candidate": 0, "unknown": 0, "rejected": 0, "invalid_provenance": 0}
+        for claim_id, claim in self.data["claims"].items():
+            if claim.get("status") not in {"conditional", "validated"}:
+                excluded[claim.get("status", "unknown")] = excluded.get(claim.get("status", "unknown"), 0) + 1
+                continue
+            evidence_items = [self.data["evidence"].get(item) for item in claim.get("evidence_ids", [])]
+            if not evidence_items or any(
+                not isinstance(item, dict)
+                or not all(isinstance(item.get(field), str) and item[field].strip()
+                           for field in ("content", "source", "independence_group"))
+                for item in evidence_items
+            ):
+                excluded["invalid_provenance"] += 1
+                continue
+            dependencies = [self.data["claims"].get(item) for item in claim.get("depends_on", [])]
+            if any(not isinstance(dep, dict) or dep.get("status") != "validated" for dep in dependencies):
+                excluded["invalid_provenance"] += 1
+                continue
+            searchable = " ".join(
+                [claim.get("content", ""), claim.get("reason", "")]
+                + [item["content"] for item in evidence_items]
+            )
+            matched = query_tokens & tokens(searchable)
+            if not matched:
+                continue
+            matches.append({
+                "claim_id": claim_id,
+                "content": claim["content"],
+                "status": claim["status"],
+                "reason": claim.get("reason", ""),
+                "matched_terms": sorted(matched),
+                "match_ratio": round(len(matched) / len(query_tokens), 6),
+                "evidence": [{
+                    "evidence_id": item["id"],
+                    "source": item["source"],
+                    "independence_group": item["independence_group"],
+                    "revision": item.get("revision", 1),
+                } for item in evidence_items],
+                "depends_on": list(claim.get("depends_on", [])),
+                "reuse_rule": (
+                    "conditional: treat as a hypothesis and revalidate in the new task"
+                    if claim["status"] == "conditional"
+                    else "validated in its original scope only; verify applicability before transfer"
+                ),
+            })
+        matches.sort(key=lambda item: (-item["match_ratio"], -len(item["matched_terms"]), item["claim_id"]))
+        return {
+            "query": query,
+            "matching_method": "deterministic lexical token overlap; not semantic similarity",
+            "returned_count": min(len(matches), limit),
+            "total_matching_count": len(matches),
+            "excluded_claim_counts": excluded,
+            "results": matches[:limit],
+            "transfer_boundary": "retrieval is advisory; it does not alter candidate generation, validate claims in a new task, or establish cross-domain applicability",
+        }
 
     def snapshot(self) -> dict[str, Any]:
         return json.loads(json.dumps(self.data, ensure_ascii=False))
