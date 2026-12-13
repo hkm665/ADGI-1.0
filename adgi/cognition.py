@@ -216,7 +216,16 @@ class CognitiveStateStore:
             raise CognitiveStateError("knowledge retrieval limit must be an integer from 1 to 100")
 
         def tokens(value: str) -> set[str]:
-            return {token for token in re.findall(r"[^\W_]+", value.casefold()) if len(token) > 1}
+            result: set[str] = set()
+            chunks = re.findall(r"[A-Za-z0-9]+|[\u3400-\u4dbf\u4e00-\u9fff]+", value.casefold())
+            for chunk in chunks:
+                if re.fullmatch(r"[\u3400-\u4dbf\u4e00-\u9fff]+", chunk):
+                    if len(chunk) == 1:
+                        result.add(chunk)
+                    result.update(chunk[index:index + 2] for index in range(len(chunk) - 1))
+                elif len(chunk) > 1:
+                    result.add(chunk)
+            return result
 
         query_tokens = tokens(query)
         if not query_tokens:
