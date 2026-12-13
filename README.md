@@ -1463,3 +1463,6 @@ python -m adgi nl-zh artifacts/induced_language_zh_model.json "小吴买了报�
 
 This is a raw-text ingress, not open-domain comprehension. The underlying parser remains a character-level structured perceptron trained on finite annotated examples; confidence is an uncalibrated margin. Coreference beyond narrowly licensed coordinated-subject ellipsis, nested syntax, modality, quantifier scope, temporal reasoning, discourse relations, and broad pragmatic understanding remain unsolved. No semantic parse is treated as real-world truth, and no action is executed.
 
+
+
+The unified runtime capability `chinese_sentence_to_world_state` uses the same raw-text semantic ingress as `world-zh`: it preserves speech-act and negation scope, then passes only asserted positive event frames to the learned action model. It records proposed effects without committing them to the supplied state.

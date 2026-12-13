@@ -37,9 +37,9 @@ from .structure_revision import revise_model_structure
 from .transfer_diagnosis import diagnose_transfer
 from .personal_income_tax import run_chinese_tax_case
 from .language_core import train_language_core, interpret_language, evaluate_language_core
-from .natural_language import interpret_raw_chinese
+from .natural_language import interpret_raw_chinese, interpret_and_predict_raw_chinese
 from .unsupervised_chinese import train_raw_chinese, segment_raw_chinese
-from .induced_action_models import predict_action
+from .induced_action_models import predict_action_from_roles
 from .nested_structure import train_nested_structure_model, parse_nested_structure
 from .annotation_audit import audit_annotation_dataset
 from .structural_grammar import induce_repair_grammar, parse_with_induced_grammar, evaluate_structural_generalization
@@ -194,8 +194,9 @@ def _raw_chinese_natural_language_ingress(p: dict[str, Any]) -> dict[str, Any]:
 
 # name -> (handler, owning source module, concise input contract, capability family)
 def _zh_world_state(p: dict[str, Any]) -> dict[str, Any]:
-    return predict_action(_required(p, "text"), p.get("state", {"facts": []}),
-                          _required(p, "language_model"), _required(p, "action_model"))
+    return interpret_and_predict_raw_chinese(
+        _required(p, "text"), _required(p, "language_model"), _required(p, "action_model"),
+        state=p.get("state", {"facts": []}), lexicon_model=p.get("lexicon_model"))
 
 
 def _nested_structure_train(p: dict[str, Any]) -> dict[str, Any]:
@@ -253,7 +254,7 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
     "representation_holdout_validation": (_representation_validation, "representation_validation", "dataset[,options]", "representation"),
     "context_transfer_diagnosis": (lambda p: diagnose_transfer(_required(p, "data"), p.get("max_added_features", 2)), "transfer_diagnosis", "data[,max_added_features]", "transfer"),
     "chinese_personal_income_tax_annual_settlement": (_personal_income_tax, "personal_income_tax", "text,tax_year[,bonus_mode]", "business_calculation"),
-    "chinese_sentence_to_world_state": (_zh_world_state, "induced_action_models", "text,language_model,action_model[,state{facts}]", "language_grounding"),
+    "chinese_sentence_to_world_state": (_zh_world_state, "natural_language+induced_action_models", "raw_text,language_model,action_model[,state{facts},lexicon_model]", "language_grounding"),
     "unsupervised_chinese_lexicon_learning": (_raw_chinese_train, "unsupervised_chinese", "corpus{sentences}[,min_frequency,max_word_length]", "language_learning"),
     "unsupervised_chinese_learning_and_segmentation": (_raw_chinese_learn_and_segment, "unsupervised_chinese", "corpus{sentences},text[,min_frequency,max_word_length]", "language_learning"),
     "unsupervised_chinese_text_segmentation": (_raw_chinese_segment, "unsupervised_chinese", "model,text", "language_learning"),

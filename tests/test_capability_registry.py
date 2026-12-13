@@ -5,6 +5,9 @@ from pathlib import Path
 
 from adgi import audit_architecture, describe_capabilities
 from adgi.runtime import _HANDLERS, run_workflow
+from adgi.capability_registry import CAPABILITIES
+from adgi.induced_language_grounding import train_induced_language_model
+from adgi.induced_action_models import train_action_models
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,6 +29,26 @@ class CapabilityRegistryTests(unittest.TestCase):
         self.assertEqual(report['summary']['failed'], 0, msg=json.dumps(report['tasks'], ensure_ascii=False))
         self.assertEqual(report['summary']['succeeded'], 9)
         self.assertEqual(report['cognitive_state']['claim_status_counts']['conditional'], 9)
+
+    def test_world_state_runtime_capability_uses_raw_language_semantics(self):
+        language_data = json.loads((ROOT / "examples/language_grounding_zh/annotated_seed.json").read_text(encoding="utf-8"))
+        action_data = json.loads((ROOT / "examples/action_induction_zh/buy_action_observations.json").read_text(encoding="utf-8"))
+        language_model = train_induced_language_model(language_data)
+        for i, (actor, obj) in enumerate([("小明", "电脑"), ("小华", "手机"), ("小李", "相机"), ("小王", "茶"), ("小陈", "书")]):
+            facts = [{"predicate": "available", "subject": obj}]
+            action_data["training"].append({"id": f"registry-blocked-{i}", "utterance": f"{actor}买了{obj}",
+                                            "outcome": "blocked", "before": {"facts": facts}, "after": {"facts": facts}})
+        action_model = train_action_models(action_data, language_model)
+        state = {"facts": [{"predicate": "has_funds", "subject": "小吴"},
+                           {"predicate": "available", "subject": "报纸"}]}
+        handler = CAPABILITIES["chinese_sentence_to_world_state"][0]
+        result = handler({"text": "小吴买了报纸。", "language_model": language_model,
+                          "action_model": action_model, "state": state})
+        self.assertEqual(result["status"], "conditional_predictions")
+        self.assertEqual(result["event_predictions"][0]["status"], "conditional_prediction")
+        self.assertEqual(result["state_before"], state)
+        self.assertEqual(result["state_after"], state)
+        self.assertFalse(result["state_mutated"])
 
     def test_architecture_audit_reports_import_graph_and_islands(self):
         report = audit_architecture(ROOT)
