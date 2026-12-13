@@ -4,11 +4,11 @@ Status: initial implementation committed; runtime execution integration and exte
 
 ## What this component is
 
-`adgi.foundation_skill_ledger` implements a versioned artifact lifecycle for bounded, declarative, non-parametric skills. It is not a neural model, does not update model parameters, and does not infer a skill from raw documents by itself.
+`adgi.foundation_skill_ledger` implements a versioned artifact lifecycle for bounded, declarative, non-parametric skills. It is not a neural parameterized model, does not update parameterized model parameters, and does not infer a skill from raw documents by itself.
 
 A skill artifact contains:
 - stable `skill_id` and `task_family`;
-- immutable training lineage: dataset ID/version, TRAIN-only split, unique training record IDs and SHA-256 hashes, generator ID, code/dependency/validator versions;
+- immutable source-example lineage: dataset ID/version, SYNTHESIS_INPUT-only split, unique source example IDs and SHA-256 hashes, generator ID, code/dependency/validator versions;
 - human-readable description;
 - input/output contract objects;
 - an allowlisted sequence of declarative operator references;
@@ -25,7 +25,7 @@ A candidate is created in `synthesized`. The persisted lifecycle enum contains o
 2. `content_review_status` is `expert_approved`, with reviewer identity, domain and evidence reference;
 3. `verification_status` is `passed`;
 4. `oracle_kind` is a closed non-generative enum (`python3_exec`, `sqlite3_exec`, `json_schema`, `shell_exec`, `human_expert`);
-5. generator, oracle and reviewer identities are distinct, and the generator matches immutable training lineage;
+5. generator, oracle and reviewer identities are distinct, and the generator matches immutable source-example lineage;
 6. a negative-case test passed with its own evidence reference;
 7. a unique validation run ID, SHA-256 of the validation report and validation dataset, an explicit VALIDATION split marker, and positive record/pass counts (all records must pass).
 
@@ -39,11 +39,11 @@ The ledger is JSON with schema version `foundation-skill-ledger.v1`. Every artif
 
 The event list records monotonically increasing ledger revisions and lifecycle actions. The event chain detects partial edits, but an attacker able to rewrite the whole ledger can recompute it. The module therefore exposes an external HMAC anchor contract (`create_ledger_anchor` / `verify_ledger_anchor`); the anchor and a key of at least 32 bytes must be held outside the repository by an independent custodian. `load_ledger(..., require_anchor=True)` refuses unanchored loading. HMAC is a shared-secret integrity mechanism, not non-repudiation; production still needs independent key custody, append-only remote audit, access control, concurrency control, backup and signed human approvals.
 
-## TRAIN-only induction prototype
+## SYNTHESIS_INPUT-only symbolic rule synthesis prototype
 
-adgi.foundation_skill_learner is the first bounded learner. It consumes only explicitly labelled TRAIN records with verified canonical record hashes, groups them by one task family, and induces a declarative JSON payload validator from repeated positive/negative examples (field types, observed finite enums, and numeric bounds only where counterexamples support a side). A candidate is stored as synthesized; no learner operation can mark it eligible or promote it.
+adgi.foundation_skill_rule synthesizer is the first bounded symbolic rule synthesizer. It consumes only explicitly labelled SYNTHESIS_INPUT records with verified canonical record hashes, groups them by one task family, and induces a declarative JSON payload validator from repeated positive/negative examples (field types, observed finite enums, and numeric bounds only where counterexamples support a side). A candidate is stored as synthesized; no rule synthesizer operation can mark it eligible or promote it.
 
-evaluate_validation_candidate accepts only VALIDATION records and reports screening accuracy. It deliberately reports independent_oracle_required=true: the current screening interpreter is not an independent oracle. SEALED_TEST is not accepted by either induction or this evaluator, and no sealed data is read. Promotion still requires separate machine-oracle evidence, negative-case evidence, expert review and explicit human approval. This prototype is limited to JSON payload-validation task families; it is not a general Python/SQL learner.
+screen_rule_candidate_on_validation accepts only VALIDATION records and reports screening accuracy. It deliberately reports independent_oracle_required=true: the current screening interpreter is not an independent oracle. SEALED_TEST is not accepted by either induction or this evaluator, and no sealed data is read. Promotion still requires separate machine-oracle evidence, negative-case evidence, expert review and explicit human approval. This prototype is limited to JSON payload-validation task families; it is not a general Python/SQL rule synthesizer.
 
 ## Runtime execution
 
@@ -58,10 +58,10 @@ evaluate_validation_candidate accepts only VALIDATION records and reports screen
 - Expert approval identity is recorded, not authenticated by this library.
 - The ledger is local-file persistence, not a distributed transactional store. The external HMAC anchor is a verification interface; the repository does not provision or operate an independent custodian.
 - Hash chaining detects partial/tampering changes but does not stop a privileged actor from rewriting the entire file and recomputing hashes.
-- TRAIN lineage is required for candidate creation; VALIDATION and SEALED_TEST must not be included in the skill's training-record list.
+- SYNTHESIS_INPUT lineage is required for candidate creation; VALIDATION and SEALED_TEST must not be included in the skill's source-example list.
 - A negative-case evidence reference is mandatory, but the ledger does not itself execute or authenticate the external negative-case test.
-- TRAIN/VALIDATION/SEALED_TEST custody is not implemented here. A local `sealed_test` label is not an external blind-test guarantee.
-- The module does not generate skills from examples. A separate induction engine must produce candidate artifacts and retain training-data lineage.
+- SYNTHESIS_INPUT/VALIDATION/SEALED_TEST custody is not implemented here. A local `sealed_test` label is not an external blind-test guarantee.
+- The bounded synthesizer generates only JSON payload-validation rule candidates from labelled examples; it does not produce a general parameterized model, dense representation or checkpoint.
 
 ## Minimum acceptance tests
 

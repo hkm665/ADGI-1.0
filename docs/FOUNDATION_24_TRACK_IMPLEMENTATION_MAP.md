@@ -14,7 +14,7 @@
 |---:|---|---|---|---|
 | 1 | 数学与逻辑 | `problem_engine.py`、`dsl.py`、`synthesis.py`、`verifier.py`、`model_diagnostics.py` | PARTIAL | 补证明义务/不变量、数值误差、概率统计与复杂度任务；每类配独立可计算 oracle。 |
 | 2 | 编程语言共同基础 | `language_core.py`、`grammar_induction.py`、`natural_language.py`、`nested_structure.py` | PARTIAL | 增加 lexer/AST/type/evaluation/exception/module 任务，不能把中文语义建模等同于通用编译器知识。 |
-| 3 | Python | `foundation_oracles.py` 的 AST/compile 真实语法编译 oracle、`foundation_skill_learner.py`、`foundation_skill_runtime.py` | SCAFFOLD | 已能真实编译但不执行 Python 源码；仍需受隔离的执行沙箱、标准库/并发/typing/资源生命周期 oracle；learner 只归纳 JSON payload validator。 |
+| 3 | Python | `foundation_oracles.py` 的 AST/compile 真实语法编译 oracle、`foundation_skill_synthesizer.py`、`foundation_skill_runtime.py` | SCAFFOLD | 已能真实编译但不执行 Python 源码；仍需受隔离的执行沙箱、标准库/并发/typing/资源生命周期 oracle；rule synthesizer 只归纳 JSON payload validator。 |
 | 4 | JavaScript/TypeScript | 暂无领域专属 Runtime/oracle | MISSING | 建立 Node/TS 版本固定的编译与执行 oracle；覆盖事件循环、类型擦除、模块和运行时校验。 |
 | 5 | C/C++ | 暂无领域专属 Runtime/oracle | MISSING | 建立编译器矩阵与 sanitizer 任务；隔离执行，覆盖生命周期、UB、别名、ABI 和并发。 |
 | 6 | Java/JVM | 暂无领域专属 Runtime/oracle | MISSING | 建立 JDK/JVM 固定版本的编译/执行/诊断任务，覆盖内存模型、GC、JIT、类加载。 |
@@ -31,7 +31,7 @@
 | 17 | 分布式系统 | 暂无分布式一致性/故障注入学习闭环 | MISSING | 建多进程模拟器和故障注入任务，覆盖幂等、重复投递、乱序、分区、补偿和恢复。 |
 | 18 | 云原生 | 暂无容器/Kubernetes 专属验证器 | MISSING | 建 OCI 镜像与 Kubernetes manifest 校验/本地集群实验；覆盖探针、资源、RBAC、网络策略。 |
 | 19 | 软件架构 | `runtime.py`、`capability_registry.py`、`architecture_audit.py` | PARTIAL | 增加契约演进、依赖倒置、事件驱动、DDD、迁移策略的架构决策任务；用依赖图和兼容性测试判定。 |
-| 20 | AI/ML | `induced_*`、`adaptive_representation.py`、`autonomous_discovery.py`、ACS 实验体系 | PARTIAL | 不把现有结构归纳/实验报告当通用模型训练；补数据泄漏、校准、分布偏移、模型评估和可复现实验。 |
+| 20 | AI/ML | `induced_*`、`adaptive_representation.py`、`autonomous_discovery.py`、ACS 实验体系 | PARTIAL | 不把现有结构归纳/实验报告当通用通用神经模型训练；补数据泄漏、校准、分布偏移、模型评估和可复现实验。 |
 | 21 | RAG/Agent | `language_provider.py` + Runtime capability/policy boundary | SCAFFOLD | 当前只有可插拔 intent-draft 接口，无真实 Provider API、无 RAG 检索链；补来源过滤、引用验证、工具权限和注入攻击测试。 |
 | 22 | 工程交付 | `runtime.py`、`system_validation.py`、CI、PR Draft/冻结流程 | PARTIAL | 补需求—契约—实现—验收—发布—回滚—事故复盘全链条和 SLO 证据。 |
 | 23 | 数据工程 | `foundation_task_generation.py`、`foundation_scenario_adapter.py`、`foundation_corpus.py`、license/provenance gates | PARTIAL | 补来源同步、schema 版本、血缘、增量重跑、质量分布、回填和跨 split 家族泄漏检测。 |
@@ -40,11 +40,11 @@
 ## 2. 当前已经实际落地的基础框架
 
 1. **数据入口**：课程和工程场景分别经 adapter 转换为统一任务候选；来源版本、记录哈希、许可证证据和 split family 进入门禁。
-2. **质量门**：重复、字段契约、许可证、专家审查、独立验证、负例、TRAIN 血缘和 sealed custody 分开处理；零 eligible 不得报告为训练通过。
+2. **质量门**：重复、字段契约、许可证、专家审查、独立验证、负例、SYNTHESIS_INPUT 血缘和 sealed custody 分开处理；零 eligible 不得报告为参数训练通过。
 3. **技能产物**：FoundationSkill 采用声明式技能账本，含版本、父版本、证据、事件链、晋级、回滚、撤销。
 4. **账本信任**：验证证据与事件快照分离；晋级状态必须由验证事件和晋级/回滚事件共同证明；外部 HMAC anchor 可由 Runtime 强制验证。
 5. **执行边界**：Runtime 只执行已晋级、哈希验证的声明式算子；没有从技能 artifact 加载任意代码的通道。
-6. **首个学习器**：只读 TRAIN 的 JSON payload validator 归纳器；VALIDATION 仅作筛选；SEALED_TEST 不接受、不读取；无自动晋级。
+6. **首个有界规则合成器**：只读 SYNTHESIS_INPUT 的 JSON payload validator 归纳器；VALIDATION 仅作筛选；SEALED_TEST 不接受、不读取；无自动晋级。
 7. **语言层**：Provider 可插拔接口已接入 Runtime；模型只返回 intent draft，未配置真实 Provider 时明确 unavailable，不伪造 API 成功。
 8. **真实工具 oracle 起步**：JSON 使用严格标准库解析；Python 使用 AST + compile 做语法编译（明确不执行源代码）；SQLite 使用内存数据库执行只读 SELECT，并用 authorizer、VM 步数和结果行数限制副作用与资源。
 
@@ -55,8 +55,8 @@
 | SOURCE_REGISTERED | 来源 URL、版本/commit、许可证状态 | 否 |
 | KNOWLEDGE_AUTHORED | 原创概念、规则、正反例、边界和来源锚点 | 否 |
 | TASK_GENERATED | 明确输入、输出、约束、难度、split family | 否 |
-| TRAIN_INGESTED | 仅 TRAIN、来源/内容哈希和许可门通过 | 否 |
-| CANDIDATE_INDUCED | 训练数据血缘、生成器版本、可执行候选 | 否 |
+| SYNTHESIS_INPUT_INGESTED | 仅 SYNTHESIS_INPUT、来源/内容哈希和许可门通过 | 否 |
+| CANDIDATE_INDUCED | 源示例血缘、生成器版本、可执行候选 | 否 |
 | VALIDATION_SCREENED | 未见 VALIDATION 结果和失败样本 | 否 |
 | INDEPENDENTLY_VERIFIED | 独立 oracle、负例、审查身份分离和可复算证据 | 否 |
 | SEALED_EVALUATED | 外部 custodian、一次性解封、冻结 SHA 和未见组合 | 仅支持限定任务族结论 |
@@ -69,8 +69,8 @@
 - JSON：标准库解析 + schema oracle + 正反例 + 嵌套/边界/恶意输入。
 - Python：当前只做 AST/compile 语法 oracle；下一步固定 Python 版本、临时工作目录、受限子进程/容器沙箱；禁止把任意训练样本直接当可信代码执行。
 - SQLite：已有每任务独立内存数据库和只读查询；下一步增加事务/锁/迁移/回滚 oracle。
-- 将 oracle 输出保存为不可变 validation report；训练器与判卷器身份分离。
-- 只有这三个轨道形成完整的 TRAIN→candidate→VALIDATION→independent oracle→expert review→promotion/rollback 后，才扩展其他领域。
+- 将 oracle 输出保存为不可变 validation report；规则合成器与判卷器身份分离。
+- 只有这三个轨道形成完整的 SYNTHESIS_INPUT→candidate→VALIDATION→independent oracle→expert review→promotion/rollback 后，才扩展其他领域。
 
 ### Wave B — 系统基础与工程诊断
 - 算法/数据结构、Linux/进程线程、网络协议、Git/构建/依赖。
@@ -88,4 +88,4 @@
 
 每条轨道按 L0–L7 报告；每个层级至少有独立任务族。指标必须分任务族报告 exact match、执行通过率、缺陷检出率、修复成功率、安全误报/漏报、拒答/不确定性校准、跨版本回归。任何数据量增长不得自动提升轨道状态。
 
-**重要声明**：当前语料仍远未达到 10k/3M 目标；本表是现有架构落点和缺口，不是覆盖完成、训练完成或 AGI 能力声明。
+**重要声明**：当前语料仍远未达到 10k/3M 目标；本表是现有架构落点和缺口，不是覆盖完成、参数训练完成或 AGI 能力声明。

@@ -35,10 +35,10 @@ def synthesis_args():
 
 
 class FoundationSkillSynthesizerTests(unittest.TestCase):
-    def test_induces_candidate_from_train_examples_and_retains_lineage(self):
+    def test_synthesizes_candidate_from_source_examples_and_retains_lineage(self):
         report = synthesize_rule_skill(source_examples(), **synthesis_args())
-        self.assertEqual(report["status"], "candidate_induced")
-        self.assertEqual(report["counts"], {"synthesis_input": 6, "positive": 3, "negative": 3})
+        self.assertEqual(report["status"], "rule_candidate_synthesized")
+        self.assertEqual(report["counts"], {"source_examples": 6, "positive": 3, "negative": 3})
         self.assertEqual(report["inference"]["enums"]["status"], ["active", "inactive"])
         self.assertEqual(report["inference"]["ranges"]["age"], {"minimum": 25})
         self.assertIn("status", report["inference"]["required"])
@@ -51,7 +51,7 @@ class FoundationSkillSynthesizerTests(unittest.TestCase):
     def test_ledger_receives_only_synthesized_candidate_and_no_auto_promotion(self):
         ledger = _empty_ledger()
         report = synthesize_and_record_candidate(ledger, source_examples(), **synthesis_args())
-        self.assertEqual(report["status"], "candidate_induced")
+        self.assertEqual(report["status"], "rule_candidate_synthesized")
         self.assertEqual(report["ledger_candidate"]["state"], "synthesized")
         self.assertEqual(ledger["active"], {})
         with self.assertRaises(Exception):
@@ -102,7 +102,7 @@ class FoundationSkillSynthesizerTests(unittest.TestCase):
         self.assertIsNone(report["candidate"])
 
 
-    def test_source-example_lineage_ids_and_hashes_keep_record_order_aligned(self):
+    def test_source_example_lineage_ids_and_hashes_keep_record_order_aligned(self):
         rows = source_examples()
         report = synthesize_rule_skill(rows, **synthesis_args())
         provenance = report["candidate"]["provenance"]
@@ -118,16 +118,16 @@ class FoundationSkillSynthesizerTests(unittest.TestCase):
             record("tr-n5", "synthesis_input", {"status": "active", "age": 15, "meta": {"region": "A"}}, False),
         ]
         report = synthesize_rule_skill(rows, **synthesis_args())
-        self.assertEqual(report["status"], "candidate_induced")
+        self.assertEqual(report["status"], "rule_candidate_synthesized")
 
 
-    def test_validation_family_must_be_disjoint_from_train_families(self):
+    def test_validation_family_must_be_disjoint_from_source_example_families(self):
         candidate = synthesize_rule_skill(source_examples(), **synthesis_args())["candidate"]
         leaked = [record("va-leak", "validation",
                          {"status": "active", "age": 28, "department": "A"}, True)]
-        leaked[0]["split_family"] = "train-family-tr-001"
+        leaked[0]["split_family"] = "synthesis_input-family-tr-001"
         leaked[0]["record_sha256"] = source_example_digest(leaked[0])
-        with self.assertRaisesRegex(FoundationSynthesisError, "overlaps TRAIN lineage"):
+        with self.assertRaisesRegex(FoundationSynthesisError, "overlaps SYNTHESIS_INPUT lineage"):
             screen_rule_candidate_on_validation(candidate, leaked, validation_run_id="leaked-family-run")
 
     def test_validation_hash_tampering_is_rejected(self):
