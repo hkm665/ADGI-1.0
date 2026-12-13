@@ -76,6 +76,40 @@ class CognitiveStateTests(unittest.TestCase):
         snapshot = self.store.snapshot()
         self.assertEqual(snapshot["claims"]["derived"]["status"], "unknown")
 
+    def test_cross_task_retrieval_returns_provenance_and_reuse_boundary(self):
+        self.store.add_evidence("ev1", "sensor confirms pressure drift under high load",
+                                "sensor-A", "sensor-A")
+        self.store.add_claim("mission:old:claim", "pressure drift increases under high load",
+                             ["ev1"])
+        self.store.set_claim_status("mission:old:claim", "conditional",
+                                    "conditional on the tested operating range")
+        result = self.store.find_reusable_knowledge("pressure drift high load")
+        self.assertEqual(result["returned_count"], 1)
+        item = result["results"][0]
+        self.assertEqual(item["claim_id"], "mission:old:claim")
+        self.assertEqual(item["evidence"][0]["source"], "sensor-A")
+        self.assertIn("revalidate", item["reuse_rule"])
+        self.assertIn("not semantic similarity", result["matching_method"])
+        self.assertIn("does not alter candidate generation", result["transfer_boundary"])
+
+    def test_cross_task_retrieval_excludes_unknown_and_rejected_claims(self):
+        self.store.add_evidence("ev1", "pressure drift observed", "sensor-A", "sensor-A")
+        self.store.add_claim("unknown", "pressure drift may be harmful", ["ev1"])
+        self.store.add_claim("rejected", "pressure drift is harmless", ["ev1"])
+        self.store.set_claim_status("rejected", "rejected", "counterevidence")
+        result = self.store.find_reusable_knowledge("pressure drift")
+        self.assertEqual(result["returned_count"], 0)
+        self.assertEqual(result["excluded_claim_counts"]["candidate"], 1)
+        self.assertEqual(result["excluded_claim_counts"]["rejected"], 1)
+
+    def test_cross_task_retrieval_rejects_empty_or_invalid_queries(self):
+        for query in ("", "   ", "!!!"):
+            with self.subTest(query=query):
+                with self.assertRaises(CognitiveStateError):
+                    self.store.find_reusable_knowledge(query)
+        with self.assertRaises(CognitiveStateError):
+            self.store.find_reusable_knowledge("pressure", limit=0)
+
     def test_claim_cannot_reference_missing_evidence(self):
         with self.assertRaises(CognitiveStateError):
             self.store.add_claim("claim1", "claim", ["missing"])
