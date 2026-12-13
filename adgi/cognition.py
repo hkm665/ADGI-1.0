@@ -6,9 +6,11 @@ that must be supported by recorded evidence and reviewed externally.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import unicodedata
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -335,6 +337,48 @@ class CognitiveStateStore:
         self._event("evidence_revised", {"evidence_id": evidence_id, "invalidated_claims": sorted(affected)})
         return sorted(affected)
 
+    def evidence_integrity_report(self, claim_id: str) -> dict[str, Any]:
+        """Report exact-content duplication and source independence without guessing truth."""
+        if claim_id not in self.data["claims"]:
+            raise CognitiveStateError(f"unknown claim: {claim_id}")
+        claim = self.data["claims"][claim_id]
+        fingerprints: dict[str, list[str]] = {}
+        groups: dict[str, list[str]] = {}
+        for evidence_id in claim.get("evidence_ids", []):
+            evidence = self.data["evidence"].get(evidence_id)
+            if not isinstance(evidence, dict):
+                raise CognitiveStateError(f"claim references missing evidence: {evidence_id}")
+            normalized = " ".join(unicodedata.normalize("NFKC", evidence["content"]).casefold().split())
+            fingerprint = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+            fingerprints.setdefault(fingerprint, []).append(evidence_id)
+            groups.setdefault(evidence["independence_group"], []).append(evidence_id)
+        duplicate_clusters = [
+            {"fingerprint": fingerprint, "evidence_ids": sorted(ids)}
+            for fingerprint, ids in sorted(fingerprints.items()) if len(ids) > 1
+        ]
+        independence_groups = [
+            {"independence_group": group, "evidence_ids": sorted(ids)}
+            for group, ids in sorted(groups.items())
+        ]
+        independent_count = len(independence_groups)
+        return {
+            "claim_id": claim_id,
+            "evidence_count": len(claim.get("evidence_ids", [])),
+            "unique_content_count": len(fingerprints),
+            "exact_duplicate_clusters": duplicate_clusters,
+            "independence_groups": independence_groups,
+            "independent_group_count": independent_count,
+            "independent_support_assessment": (
+                "multiple_independence_groups" if independent_count > 1
+                else "single_or_no_independent_group"
+            ),
+            "limitations": [
+                "content fingerprints detect exact normalized duplicates only, not paraphrases",
+                "independence_group is an asserted provenance label, not cryptographic source authentication",
+                "multiple groups do not by themselves prove correctness or causal validity",
+            ],
+        }
+
     def independence_report(self, claim_id: str) -> dict[str, Any]:
         if claim_id not in self.data["claims"]:
             raise CognitiveStateError(f"unknown claim: {claim_id}")
@@ -383,6 +427,19 @@ class CognitiveStateStore:
             raise CognitiveStateError("only conditional or validated claims can be proposed for transfer")
         if set(new_evidence_ids) & set(source.get("evidence_ids", [])):
             raise CognitiveStateError("transferred claims must be supported by new task evidence, not source evidence")
+        source_groups = {
+            self.data["evidence"][item]["independence_group"]
+            for item in source.get("evidence_ids", [])
+        }
+        new_groups = {
+            self.data["evidence"][item]["independence_group"]
+            for item in new_evidence_ids
+        }
+        if not (new_groups - source_groups):
+            raise CognitiveStateError(
+                "knowledge transfer requires at least one evidence source from an independence group "
+                "not used by the source claim"
+            )
         source_scope = source.get("scope") or {}
         if not source_scope:
             raise CognitiveStateError(
@@ -417,6 +474,9 @@ class CognitiveStateStore:
             "source_status_at_transfer": source["status"],
             "source_scope": dict(source_scope),
             "target_scope": dict(target_scope),
+            "source_independence_groups": sorted(source_groups),
+            "new_independence_groups": sorted(new_groups),
+            "independent_group_overlap": sorted(source_groups & new_groups),
             "reason": reason.strip(),
             "recorded_at": _now(),
             "status_inherited": False,

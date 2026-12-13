@@ -309,6 +309,31 @@ class CognitiveStateTests(unittest.TestCase):
         self.assertNotIn("mismatch", self.store.snapshot()["claims"])
         self.assertNotIn("incomplete", self.store.snapshot()["claims"])
 
+    def test_knowledge_transfer_requires_new_independence_group(self):
+        self.store.add_evidence("old-ev", "old pressure measurement", "sensor-old", "shared-sensor")
+        self.store.add_claim("old-claim", "pressure drift increases", ["old-ev"],
+                             scope={"machine": "M1"})
+        self.store.set_claim_status("old-claim", "conditional", "conditional in source scope")
+        self.store.add_evidence("new-ev", "new pressure measurement", "sensor-old", "shared-sensor")
+        with self.assertRaises(CognitiveStateError):
+            self.store.propose_knowledge_transfer(
+                "old-claim", "unsafe-transfer", {"machine": "M1"},
+                ["new-ev"], "same independence group cannot independently confirm transfer",
+            )
+        self.assertNotIn("unsafe-transfer", self.store.snapshot()["claims"])
+
+    def test_evidence_integrity_report_detects_exact_duplicates_and_shared_sources(self):
+        self.store.add_evidence("ev-a", "  Pressure   Drift observed ", "sensor-A", "group-A")
+        self.store.add_evidence("ev-b", "pressure drift OBSERVED", "sensor-A-copy", "group-A")
+        self.store.add_evidence("ev-c", "independent audit confirms a separate reading", "audit-B", "group-B")
+        self.store.add_claim("claim-integrity", "pressure drift", ["ev-a", "ev-b", "ev-c"])
+        report = self.store.evidence_integrity_report("claim-integrity")
+        self.assertEqual(report["unique_content_count"], 2)
+        self.assertEqual(len(report["exact_duplicate_clusters"]), 1)
+        self.assertEqual(report["exact_duplicate_clusters"][0]["evidence_ids"], ["ev-a", "ev-b"])
+        self.assertEqual(report["independent_group_count"], 2)
+        self.assertIn("not cryptographic", report["limitations"][1])
+
     def test_knowledge_transfer_rejects_reuse_of_source_evidence(self):
         self.store.add_evidence("old-ev", "old measurement", "sensor-old", "old-group")
         self.store.add_claim("old-claim", "claim", ["old-ev"],
