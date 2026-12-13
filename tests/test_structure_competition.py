@@ -40,6 +40,21 @@ class StructureCompetitionTests(unittest.TestCase):
         self.assertTrue(any(m["coefficients"]["x"] == "2" and m["constant"] == "1"
                             for m in result["surviving_candidates"]))
 
+    def test_single_survivor_does_not_claim_uniqueness_when_candidate_search_truncated(self):
+        no_prior = {"variables": ["x"], "models": []}
+        train = [
+            {"id": "n1", "state": {"x": "0"}, "value": "2", "source": "train"},
+            {"id": "n2", "state": {"x": "1"}, "value": "2", "source": "train"},
+            {"id": "n3", "state": {"x": "2"}, "value": "2", "source": "train"},
+        ]
+        validation = [{"id": "v1", "state": {"x": "3"}, "value": "2", "source": "validation"}]
+        result = compete_model_structures(no_prior, train, validation,
+                                          include_piecewise=False, max_candidates=1)
+        self.assertEqual(result["status"], "one_holdout_survivor_in_incomplete_candidate_set")
+        self.assertFalse(result["candidate_generation"]["search_complete"])
+        self.assertFalse(result["interpretation"]["unique_structure"])
+        self.assertFalse(result["interpretation"]["uniqueness_established"])
+        self.assertFalse(result["interpretation"]["candidate_set_complete"])
     def test_no_prior_rejects_zero_candidate_budget(self):
         from adgi.structure_revision import revise_model_structure
         with self.assertRaises(RelationReasoningError):

@@ -86,14 +86,19 @@ def compete_model_structures(dataset: dict[str, Any], training_observations: lis
     # Preserve the training-only generator order. Do not rank candidates by
     # holdout residuals: that turns validation into a model-selection signal.
     survivors = [x for x in ranked if x["holdout_status"] == "passed"]
+    search_complete = generated["search_complete"]
     if not generated["consistent_candidates_ranked"]:
-        status = "no_training_consistent_candidate"
+        status = ("no_training_consistent_candidate" if search_complete
+                  else "no_training_consistent_candidate_in_incomplete_search")
     elif not survivors:
-        status = "no_candidate_survives_holdout"
+        status = ("no_candidate_survives_holdout" if search_complete
+                  else "no_candidate_survives_in_incomplete_candidate_set")
     elif len(survivors) == 1:
-        status = "one_holdout_survivor"
+        status = ("one_holdout_survivor" if search_complete
+                  else "one_holdout_survivor_in_incomplete_candidate_set")
     else:
-        status = "multiple_holdout_survivors"
+        status = ("multiple_holdout_survivors" if search_complete
+                  else "multiple_holdout_survivors_in_incomplete_candidate_set")
 
     return {
         "status": status,
@@ -102,7 +107,9 @@ def compete_model_structures(dataset: dict[str, Any], training_observations: lis
             "generation_mode": generated["search_space"]["generation_mode"],
             "prior_used": generated["provenance"]["prior_used"],
             "prior_free_search": generated["search_space"]["prior_free_search"],
-            "training_observation_ids": [o["id"] for o in train],
+            "search_complete": generated["search_complete"],
+            "candidate_set_completeness": generated["candidate_set_completeness"],
+            "search_truncation_reasons": generated["search_truncation_reasons"],            "training_observation_ids": [o["id"] for o in train],
             "generated_candidate_count": generated["generated_candidate_count"],
             "training_consistent_candidate_count": len(generated["consistent_candidates_ranked"]),
             "rejected_on_training_count": generated["rejected_candidate_count"],
@@ -121,9 +128,10 @@ def compete_model_structures(dataset: dict[str, Any], training_observations: lis
         "surviving_candidates": [x["model"] for x in survivors],
         "interpretation": {
             "claim": "A survivor is consistent with the supplied training and holdout observations only.",
-            "unique_structure": len(survivors) == 1,
-            "global_truth_established": False,
-            "causality_established": False,
+            "unique_structure": len(survivors) == 1 and search_complete,
+            "uniqueness_established": len(survivors) == 1 and search_complete,
+            "candidate_set_complete": search_complete,
+            "global_truth_established": False,            "causality_established": False,
         },
         "assumptions": generated["assumptions"],
         "limitations": generated["limitations"] + [

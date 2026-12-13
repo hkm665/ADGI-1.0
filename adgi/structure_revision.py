@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import itertools
+import math
 import json
 from fractions import Fraction
 from pathlib import Path
@@ -177,7 +178,14 @@ def revise_model_structure(dataset: dict[str, Any], observations: list[dict[str,
         generation_mode = 'PRIOR_FREE_TRAINING_ENUMERATION'
     edit_log = []
     parameter_names = [f"coefficient:{v}" for v in variables] + ["constant"]
-    for seed in seeds:
+    seed_edit_candidate_count_expected = (
+        len(seeds) * sum(
+            math.comb(len(parameter_names), count) * (len(deltas) ** count)
+            for count in range(1, min(max_joint_edits, len(parameter_names)) + 1)
+        )
+    )
+    seed_edit_candidate_count_capacity = max(0, max_candidates - len(affine_candidates))
+    seed_edit_search_truncated = seed_edit_candidate_count_expected > seed_edit_candidate_count_capacity    for seed in seeds:
         for count in range(1, min(max_joint_edits, len(parameter_names)) + 1):
             for selected in itertools.combinations(parameter_names, count):
                 for chosen_deltas in itertools.product(deltas, repeat=count):
@@ -205,12 +213,17 @@ def revise_model_structure(dataset: dict[str, Any], observations: list[dict[str,
     candidates: list[dict[str, Any]] = [{"kind": "affine", **m} for m in affine_candidates]
     piecewise_generated = 0
     thresholds = []
-    if include_piecewise and max_piecewise_candidates:
+    piecewise_truncated = False
+    if not include_piecewise:
+        piecewise_search_status = "NOT_REQUESTED"
+    elif max_piecewise_candidates == 0:
+        piecewise_search_status = "DISABLED_BY_ZERO_BUDGET"
+    else:
+        piecewise_search_status = "COMPLETE"
         for variable in variables:
             values = sorted({o["state"][variable] for o in obs})
             thresholds.extend((variable, (a + b) / 2) for a, b in zip(values, values[1:]))
-        # Pair distinct affine functions across each observed split. The bounded
-        # pair enumeration deliberately stops at the caller's explicit cap.
+        # Probe one additional unique candidate beyond the cap so truncation is observable.
         seen_piecewise = set()
         for variable, threshold in thresholds:
             for lower in affine_candidates:
@@ -220,19 +233,21 @@ def revise_model_structure(dataset: dict[str, Any], observations: list[dict[str,
                     signature = (variable, threshold, _affine_key(lower), _affine_key(upper))
                     if signature in seen_piecewise:
                         continue
+                    if piecewise_generated >= max_piecewise_candidates:
+                        piecewise_truncated = True
+                        break
                     seen_piecewise.add(signature)
                     pid = f"piece_{variable}_{str(threshold).replace('/', '_')}_{piecewise_generated+1}"
                     candidates.append({"kind": "piecewise_affine", "id": pid,
                                        "split_variable": variable, "threshold": threshold,
                                        "lower": lower, "upper": upper})
                     piecewise_generated += 1
-                    if piecewise_generated >= max_piecewise_candidates:
-                        break
-                if piecewise_generated >= max_piecewise_candidates:
+                if piecewise_truncated:
                     break
-            if piecewise_generated >= max_piecewise_candidates:
+            if piecewise_truncated:
                 break
-
+        if piecewise_truncated:
+            piecewise_search_status = "TRUNCATED"
     consistent, rejected = [], []
     for model in candidates:
         mismatches = []
@@ -252,8 +267,26 @@ def revise_model_structure(dataset: dict[str, Any], observations: list[dict[str,
                               + sum(bool(v) for v in model["upper"]["coefficients"].values()) + 4)
             consistent.append({"model": _render(model), "complexity_score": complexity})
     consistent.sort(key=lambda item: (item["complexity_score"], item["model"]["id"]))
-    status = "no_consistent_candidate" if not consistent else "consistent_candidates_found"
+    prior_free_search_truncated = bool(prior_free_counts and prior_free_counts.get("truncated"))
+    affine_search_truncated = prior_free_search_truncated or seed_edit_search_truncated
+    truncation_reasons = []
+    if prior_free_search_truncated:
+        truncation_reasons.append("PRIOR_FREE_AFFINE_CANDIDATE_CAP")
+    if seed_edit_search_truncated:
+        truncation_reasons.append("SEED_EDIT_CANDIDATE_CAP")
+    if piecewise_truncated:
+        truncation_reasons.append("PIECEWISE_CANDIDATE_CAP")
+    if piecewise_search_status == "DISABLED_BY_ZERO_BUDGET":
+        truncation_reasons.append("PIECEWISE_SEARCH_ZERO_BUDGET")
+    search_complete = not truncation_reasons
+    if not consistent:
+        status = "no_consistent_candidate" if search_complete else "no_consistent_candidate_in_incomplete_search"
+    else:
+        status = "consistent_candidates_found" if search_complete else "consistent_candidates_found_in_incomplete_search"
     return {"status": status,
+            "search_complete": search_complete,
+            "candidate_set_completeness": "COMPLETE_WITHIN_DECLARED_BOUNDS" if search_complete else "INCOMPLETE",
+            "search_truncation_reasons": truncation_reasons,
             "generated_candidate_count": len(candidates),
             "affine_candidate_count": len(affine_candidates),
             "piecewise_candidate_count": piecewise_generated,
@@ -265,8 +298,14 @@ def revise_model_structure(dataset: dict[str, Any], observations: list[dict[str,
             "search_space": {"generation_mode": generation_mode,
                              "prior_free_max_features": prior_free_max_features if not seeds else None,
                              "prior_free_search": prior_free_counts,
-                             "max_joint_edits": max_joint_edits,
-                             "edit_deltas": [str(d) for d in deltas],
+                             "prior_free_search_truncated": prior_free_search_truncated,
+                             "seed_edit_candidate_count_expected": seed_edit_candidate_count_expected,
+                             "seed_edit_candidate_count_capacity": seed_edit_candidate_count_capacity,
+                             "seed_edit_search_truncated": seed_edit_search_truncated,
+                             "affine_search_truncated": affine_search_truncated,
+                             "piecewise_search_status": piecewise_search_status,
+                             "piecewise_search_truncated": piecewise_truncated,
+                             "max_joint_edits": max_joint_edits,                             "edit_deltas": [str(d) for d in deltas],
                              "piecewise_thresholds": [{"variable": v, "threshold": str(t)} for v, t in thresholds],
                              "max_candidates": max_candidates,
                              "max_piecewise_candidates": max_piecewise_candidates},
