@@ -53,8 +53,10 @@ def _find_existing_run(path: Path, run_id: str) -> dict[str, Any] | None:
             item = json.loads(line)
         except json.JSONDecodeError:
             continue
+        if not isinstance(item, dict):
+            continue
         source = item.get("source_spec") or {}
-        if source.get("pipeline_run_id") == run_id:
+        if isinstance(source, dict) and source.get("pipeline_run_id") == run_id:
             return item
     return None
 
