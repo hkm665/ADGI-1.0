@@ -185,7 +185,8 @@ def revise_model_structure(dataset: dict[str, Any], observations: list[dict[str,
         )
     )
     seed_edit_candidate_count_capacity = max(0, max_candidates - len(affine_candidates))
-    seed_edit_search_truncated = seed_edit_candidate_count_expected > seed_edit_candidate_count_capacity    for seed in seeds:
+    seed_edit_search_truncated = seed_edit_candidate_count_expected > seed_edit_candidate_count_capacity
+    for seed in seeds:
         for count in range(1, min(max_joint_edits, len(parameter_names)) + 1):
             for selected in itertools.combinations(parameter_names, count):
                 for chosen_deltas in itertools.product(deltas, repeat=count):
