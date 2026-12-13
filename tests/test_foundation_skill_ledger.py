@@ -49,6 +49,20 @@ class FoundationSkillLedgerTests(unittest.TestCase):
         with self.assertRaises(SkillLedgerError):
             validate_skill(skill)
 
+    def test_candidate_creation_with_missing_parent_is_atomic(self):
+        ledger = _empty_ledger()
+        with self.assertRaises(SkillLedgerError):
+            add_candidate(ledger, sample_skill(), parent_version="v404")
+        self.assertNotIn("payload-validation", ledger["skills"])
+        self.assertEqual(ledger["ledger_revision"], 0)
+
+    def test_malformed_operator_config_is_rejected_at_artifact_creation(self):
+        skill = sample_skill()
+        skill["operators"] = [{"name": "range_check",
+                               "config": {"field": "age", "minimum": "not-a-number"}}]
+        with self.assertRaises(SkillLedgerError):
+            add_candidate(_empty_ledger(), skill)
+
     def test_validation_requires_all_independent_gates(self):
         ledger = _empty_ledger()
         artifact = add_candidate(ledger, sample_skill())
