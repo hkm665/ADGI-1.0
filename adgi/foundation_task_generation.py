@@ -83,8 +83,12 @@ def generate_lesson_task_candidates(curriculum: dict[str, Any], *, source_url: s
                 "must_not_assume_unstated_runtime_or_version": True,
                 "task_specific_constraints": task.get("constraints", {}),
             }
+            # Exclude source identity/context from the task fingerprint so the same
+            # task copied into another lesson is still detected as a duplicate.
             task_body = {"task_type": task_type.strip(), "prompt": prompt.strip(),
-                         "reference_answer": answer.strip(), "constraints": constraints}
+                         "reference_answer": answer.strip(),
+                         "constraints": {"task_specific_constraints": task.get("constraints", {}),
+                                         "must_not_assume_unstated_runtime_or_version": True}}
             task_hash = _sha(task_body)
             if task_hash in seen_task_hashes:
                 rejected.append({"index": str(index), "reason": f"duplicate_task_content:{seen_task_hashes[task_hash]}"})
