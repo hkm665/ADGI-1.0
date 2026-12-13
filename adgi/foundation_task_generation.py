@@ -121,6 +121,7 @@ def generate_lesson_task_candidates(
                 },
                 "license": {
                     "status": license_status,
+                    "reuse_allowed": license_status == "approved_reuse",
                     "spdx": spdx,
                     "evidence_url": "https://creativecommons.org/publicdomain/zero/1.0/" if spdx == "CC0-1.0" else None,
                 },
