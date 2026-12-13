@@ -123,7 +123,9 @@ def generate_lesson_task_candidates(curriculum: dict[str, Any], *, source_url: s
                             "evidence_url": "https://creativecommons.org/publicdomain/zero/1.0/" if reuse_allowed else None},
                 "review": {"status": "pending", "reviewer_class": None,
                            "note": "Generated candidate; expert review required."},
-                "split": split, "source_split": lesson["split"], "split_assignment_method": split_method,
+                "split": split,
+                **({"custody": {"status": "LOCAL_NOT_BLIND"}} if split == "sealed_test" else {}),
+                "source_split": lesson["split"], "split_assignment_method": split_method,
                 "split_family": f"lesson-family:{lesson_id}", "parent_lesson_id": lesson_id,
                 "record_origin": "generated_candidate_not_yet_verified",
             })
