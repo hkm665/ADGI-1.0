@@ -112,6 +112,8 @@ jobs:
         run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_outputs_are_not_auto_validated -v
       - name: Runtime finite-domain integration
         run: python -m unittest tests.test_runtime.FiniteDomainRuntimeIntegrationTests.test_finite_domain_reasoning_is_runtime_task -v
+      - name: Prior-free affine independent bounded oracle
+        run: python -m unittest discover -s tests -p 'test_prior_free_oracle.py' -v
       - name: Structure competition no-prior recovery
         run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_no_prior_mode_generates_candidates_from_training_data -v
       - name: Structure competition zero-budget rejection
