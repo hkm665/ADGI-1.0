@@ -107,8 +107,10 @@ class CapabilityRegistryTests(unittest.TestCase):
             "output_schema": {"type": "object", "required": ["valid"]},
             "operators": [{"name": "require_fields", "config": {"fields": ["employee_id"]}}],
             "preconditions": ["Decoded JSON input."], "failure_boundaries": ["No authorization check."],
-            "provenance": {"dataset_id": "anchor-test", "dataset_version": "1", "split": "train",
-                "training_record_ids": ["train-1"], "training_record_hashes": ["c" * 64],
+            "provenance": {"dataset_id": "anchor-test", "dataset_version": "1",
+                "source_partition": "synthesis_input",
+                "source_example_ids": ["source-employee-001"],
+                "source_example_hashes": ["c" * 64],
                 "generator_id": "generator", "code_version": "git:test",
                 "dependency_version": "stdlib", "validator_version": "v1"},
         }

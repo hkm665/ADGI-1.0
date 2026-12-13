@@ -32,7 +32,7 @@
 | 18 | 云原生 | 暂无容器/Kubernetes 专属验证器 | MISSING | 建 OCI 镜像与 Kubernetes manifest 校验/本地集群实验；覆盖探针、资源、RBAC、网络策略。 |
 | 19 | 软件架构 | `runtime.py`、`capability_registry.py`、`architecture_audit.py` | PARTIAL | 增加契约演进、依赖倒置、事件驱动、DDD、迁移策略的架构决策任务；用依赖图和兼容性测试判定。 |
 | 20 | AI/ML | `induced_*`、`adaptive_representation.py`、`autonomous_discovery.py`、ACS 实验体系 | PARTIAL | 不把现有结构归纳/实验报告当通用通用神经模型训练；补数据泄漏、校准、分布偏移、模型评估和可复现实验。 |
-| 21 | RAG/Agent | `language_provider.py` + Runtime capability/policy boundary | SCAFFOLD | 当前只有可插拔 intent-draft 接口，无真实 Provider API、无 RAG 检索链；补来源过滤、引用验证、工具权限和注入攻击测试。 |
+| 21 | RAG/Agent | `language_provider.py` + Runtime capability/policy boundary | PARTIAL | 已新增 OpenAI-compatible HTTP Provider 适配器与结构化语义 frame 契约；尚未配置真实模型凭证/服务，也无完整 RAG 检索链；补真实模型端到端语言基准、来源过滤、引用验证、工具权限和注入攻击测试。 |
 | 22 | 工程交付 | `runtime.py`、`system_validation.py`、CI、PR Draft/冻结流程 | PARTIAL | 补需求—契约—实现—验收—发布—回滚—事故复盘全链条和 SLO 证据。 |
 | 23 | 数据工程 | `foundation_task_generation.py`、`foundation_scenario_adapter.py`、`foundation_corpus.py`、license/provenance gates | PARTIAL | 补来源同步、schema 版本、血缘、增量重跑、质量分布、回填和跨 split 家族泄漏检测。 |
 | 24 | 文档与办公自动化 | 尚无 Office/PDF 完整解析与写回验证闭环 | MISSING | 建 DOCX/XLSX/PPTX/PDF 真实读写 oracle，覆盖公式、样式、表格、分页、OOXML 和损坏检测。 |
@@ -45,7 +45,7 @@
 4. **账本信任**：验证证据与事件快照分离；晋级状态必须由验证事件和晋级/回滚事件共同证明；外部 HMAC anchor 可由 Runtime 强制验证。
 5. **执行边界**：Runtime 只执行已晋级、哈希验证的声明式算子；没有从技能 artifact 加载任意代码的通道。
 6. **首个有界规则合成器**：只读 SYNTHESIS_INPUT 的 JSON payload validator 归纳器；VALIDATION 仅作筛选；SEALED_TEST 不接受、不读取；无自动晋级。
-7. **语言层**：Provider 可插拔接口已接入 Runtime；模型只返回 intent draft，未配置真实 Provider 时明确 unavailable，不伪造 API 成功。
+7. **语言理解层**：已新增 OpenAI-compatible HTTP Provider 适配器，支持远程 HTTPS API 和本地 Ollama/vLLM 兼容 endpoint；返回结构化语义 frame（言语行为、目标、实体、关系、约束、时间、指代、歧义和追问）。但当前没有配置真实 Provider/密钥，状态仍为 LIVE_PROVIDER_NOT_CONFIGURED；未配置时明确 unavailable。
 8. **真实工具 oracle 起步**：JSON 使用严格标准库解析；Python 使用 AST + compile 做语法编译（明确不执行源代码）；SQLite 使用内存数据库执行只读 SELECT，并用 authorizer、VM 步数和结果行数限制副作用与资源。
 
 ## 3. 不允许混淆的能力状态

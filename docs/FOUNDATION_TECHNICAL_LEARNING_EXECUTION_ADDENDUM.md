@@ -1,14 +1,14 @@
 # 全面知识覆盖与质量升级要求（A + P1 架构约束）
 
-本文件是技术基础知识与能力评测的强制补充。24 个轨道是覆盖矩阵，不是通用神经模型预训练计划。
+本文件是技术基础知识与能力评测的强制补充。ADGI 的目标包含真实自然语言理解；24 个轨道是覆盖矩阵，不是通用神经模型预训练计划。
 
 ## 1. 能力架构边界
 
-- ADGI 内核采用符号化控制、证据、规则、权限、工具执行和审计架构；不自建通用稠密 embedding 空间。
-- 外部 LLM Provider 负责语言理解/生成候选，输出只能是 intent draft；ADGI Runtime 独立验证 capability、schema、permission、policy 和用户确认。
+- ADGI 采用混合智能架构：外部 LLM 提供开放域语言理解/生成与潜在稠密表示；ADGI 保有可检查语义图、上下文/记忆、规则推理、证据、权限、工具执行和审计。不得把系统目标缩减为纯符号判定器。
+- 外部 LLM Provider 负责自然语言语义理解与生成候选，输出必须包含结构化语义 frame；ADGI Runtime 独立验证 capability、schema、permission、policy 和用户确认。模型不能直接执行工具。
 - 内部允许从有来源哈希的正反例合成有界声明式规则技能；它不更新通用模型参数，不生成模型 checkpoint。
-- 现有字符级 BIO 感知机是中文技术跨度标注的窄任务组件，不代表通用语义理解。
-- 标准报告声明：parameter_training_status=NOT_TRAINED，model_checkpoint=null。数学/因果模型与神经模型必须区分。
+- 现有字符级 BIO 感知机是中文技术跨度标注的窄任务组件，不代表通用语义理解；开放域语言理解必须依赖实际接通并验收的语言模型 Provider。
+- 内部通用神经参数训练状态仍报告 parameter_training_status=NOT_TRAINED，model_checkpoint=null；这不能用来否定系统通过真实 Provider 获得语言理解能力。数学/因果模型与神经模型必须区分。
 
 ## 2. 全面性标准
 

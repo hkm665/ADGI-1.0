@@ -4,13 +4,13 @@
 
 ## 1. 能力边界
 
-- **外部语言层（P1）**：负责自然语言理解、候选解释和文本生成。Provider 可以替换；无配置时返回 unavailable。模型不能选择/执行 capability，不能越过权限、policy 或用户确认。
-- **ADGI 控制层**：负责契约解析、事实/证据核验、权限与策略判定、工具执行、拒绝、安全边界、审计和回滚。
+- **语言理解层（必须交付）**：通过真实可运行的 LLM Provider 处理开放域自然语言，输出 speech act、user goal、entities、relations、constraints、temporal context、coreferences、ambiguities、clarification questions 和 response draft。外部模型的稠密表示由模型本身承载；ADGI 不必重复训练一个小型 embedding 模型，但必须保留可检查的语义结构并进行独立落地与校验。
+- **ADGI 自主认知/控制层**：负责多轮上下文与长期记忆、语义图和指代/时间解析、事实与证据核验、任务规划、权限与策略判定、工具执行、拒绝、安全边界、反馈学习、审计和回滚。
 - **内部规则合成**：允许从带来源哈希的正反例中合成有界、声明式规则/技能候选；这不是神经网络参数训练，也不产生模型 checkpoint。
 - **窄任务参数化组件**：现有字符级 BIO 感知机仅用于中文技术跨度标注；不具备通用语义理解、稠密 embedding 或跨领域知识表示能力。
 - **数学/因果模型**：代码中的 model 可以表示可检验的结构假设/状态模型，不得把它误称为神经语言模型。
 
-统一状态声明：`parameter_training_status=NOT_TRAINED`、`model_checkpoint=null`。除非未来单独立项并真实接入参数训练后端，否则不改变此声明。
+内部通用神经参数训练状态仍为 `NOT_TRAINED`、`model_checkpoint=null`；这不等于系统没有语言理解目标。真实 Provider 接通后，ADGI 系统可借助外部模型理解语言，但必须通过多轮语义基准、歧义/否定/指代/时间/跨句关系与工具任务评测。若未来自训内部模型，再单独报告参数训练和 checkpoint。
 
 ## 2. 知识对象与来源
 
@@ -33,18 +33,31 @@
 
 SEALED_TEST 不进入规则合成或调参。当前本地 held-out 不等于外部独立盲测；盲测声明必须有独立 custodian 和外部锚。
 
-## 4. 当前真实工具覆盖
+## 4. Provider 配置与语言理解验收
+
+环境变量：
+- `ADGI_LLM_API_BASE`：OpenAI-compatible API 根地址；例如本地 Ollama 的 `http://127.0.0.1:11434/v1`，或远程 HTTPS endpoint。
+- `ADGI_LLM_MODEL`：实际部署的模型名。
+- `ADGI_LLM_API_KEY`：远程服务密钥，仅从环境变量读取；不得提交到仓库。loopback 本地模型可不设置。
+- `ADGI_LLM_PROVIDER`：可选供应商标签。
+- `ADGI_LLM_TIMEOUT_SECONDS`：可选超时，默认 30 秒。
+
+适配器使用标准库 HTTP 客户端，调用 `/chat/completions` 并要求 JSON 结构化输出。当前只实现适配协议和 Mock/本地 HTTP 测试；尚未在本项目运行环境配置真实模型、密钥或完成真实模型端到端验收，因此 P1 状态为 **ADAPTER_IMPLEMENTED / LIVE_PROVIDER_NOT_CONFIGURED**，不得写成“已接入模型”。
+
+语言理解验收不能只看能否返回 operation_hint。必须用真实模型测试：多轮上下文、中文口语、省略/指代、否定与反事实、问题/命令/陈述区分、时间约束、多个实体关系、歧义追问、跨句修正、工具意图与不应执行意图。要求记录语义 frame、错误类别、置信/拒答和模型版本。
+
+## 5. 当前真实工具覆盖
 
 - JSON：严格标准库解析，拒绝重复键和 NaN/Infinity。
 - Python：AST + compile 语法检查；明确不执行源代码。
 - SQLite：内存数据库只读 SELECT，authorizer 白名单、VM 步数和结果行数预算。
 - 还未实现：隔离 Python 执行、SQLite 事务/锁/迁移回滚、JS/TS、C/C++、Java、Go/Rust、操作系统/网络/云原生/Office 等完整工具链。
 
-## 5. 验收指标
+## 6. 验收指标
 
 按领域/任务族分别报告：知识覆盖、规则候选正确率、独立 oracle 通过率、反例拒绝率、未见 family 迁移率、误接受/误拒绝、修复成功率、安全拒绝准确率、证据完整率和回滚成功率。不得用语料条数、检索命中、编译成功或单次执行成功替代能力结论。
 
-## 6. 执行顺序
+## 7. 执行顺序
 
 **Wave A：** JSON / Python compile / SQLite read-only oracle；补 validation run 绑定、真实独立 oracle 和隔离执行边界。  
 **Wave B：** Python 受限执行沙箱、SQLite 事务/锁/迁移回滚、Git/构建/依赖、数据结构与算法。  
