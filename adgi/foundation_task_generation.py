@@ -164,13 +164,13 @@ def main() -> None:
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
-        "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\\n"
+        "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n"
                 for row in result["candidates"]),
         encoding="utf-8",
     )
     args.report.parent.mkdir(parents=True, exist_ok=True)
     summary = {key: value for key, value in result.items() if key != "candidates"}
-    args.report.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    args.report.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({key: value for key, value in summary.items()
                       if key not in {"rejected", "assurance"}}, ensure_ascii=False, indent=2))
 
