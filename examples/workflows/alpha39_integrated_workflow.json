@@ -267,7 +267,8 @@
         },
         "candidate_limit": 1
       },
-      "accept_incomplete_search": true
+      "accept_incomplete_search": true,
+      "incomplete_search_acceptance_scope": "VERIFIED_PLAN_EXISTS"
     },
     {
       "id": "discover_representation",

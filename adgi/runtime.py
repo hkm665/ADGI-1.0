@@ -238,6 +238,16 @@ def _validate_workflow(workflow: dict[str, Any]) -> list[dict[str, Any]]:
             raise RuntimeErrorADGI(f"tasks[{index}].accept_incomplete_search must be boolean")
         if task.get("accept_incomplete_search", False) and task_type != "finite_state_planning":
             raise RuntimeErrorADGI("accept_incomplete_search is only valid for finite_state_planning tasks")
+        incomplete_scope = task.get("incomplete_search_acceptance_scope")
+        if task.get("accept_incomplete_search", False):
+            if incomplete_scope != "VERIFIED_PLAN_EXISTS":
+                raise RuntimeErrorADGI(
+                    "accept_incomplete_search requires incomplete_search_acceptance_scope='VERIFIED_PLAN_EXISTS'"
+                )
+        elif incomplete_scope is not None:
+            raise RuntimeErrorADGI(
+                "incomplete_search_acceptance_scope requires accept_incomplete_search=true"
+            )
         seen.add(task_id)
     return tasks
 
@@ -325,6 +335,7 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
             accepted_incomplete_search = (
                 task["type"] == "finite_state_planning"
                 and task.get("accept_incomplete_search", False) is True
+                and task.get("incomplete_search_acceptance_scope") == "VERIFIED_PLAN_EXISTS"
                 and output.get("status") == "verified_candidates_found_incomplete_search"
                 and output.get("verified_count", 0) > 0
             )
@@ -344,6 +355,9 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
                       "started_at": started, "finished_at": _now(), "output": output,
                       "accepted_partial_dependencies": accepted_partial_dependencies,
                       "accepted_incomplete_search": accepted_incomplete_search,
+                      "incomplete_search_acceptance_scope": (
+                          task.get("incomplete_search_acceptance_scope") if accepted_incomplete_search else None
+                      ),
                       "dependency_task_ids": list(dependency_results),
                       "dependency_results_sha256": dependency_results_sha256,
                       "dependency_output_sha256": {

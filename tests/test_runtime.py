@@ -88,6 +88,7 @@ class UnifiedRuntimeTests(unittest.TestCase):
     def test_incomplete_search_is_negative_without_explicit_acceptance(self):
         workflow = load_workflow()
         workflow['tasks'][0].pop('accept_incomplete_search', None)
+        workflow['tasks'][0].pop('incomplete_search_acceptance_scope', None)
         workflow['tasks'][1].pop('accept_partial_dependencies', None)
         with tempfile.TemporaryDirectory() as temp:
             report = run_workflow(workflow, state_path=Path(temp) / 'state.json', run_id='no-incomplete-opt-in')
@@ -98,12 +99,30 @@ class UnifiedRuntimeTests(unittest.TestCase):
     def test_partial_dependency_opt_in_remains_explicit_and_audited(self):
         workflow = load_workflow()
         workflow['tasks'][0].pop('accept_incomplete_search', None)
+        workflow['tasks'][0].pop('incomplete_search_acceptance_scope', None)
         workflow['tasks'][1]['accept_partial_dependencies'] = True
         with tempfile.TemporaryDirectory() as temp:
             report = run_workflow(workflow, state_path=Path(temp) / 'state.json', run_id='partial-dependency-opt-in')
         self.assertEqual(report['tasks'][0]['status'], 'completed_with_negative_result')
         self.assertEqual(report['tasks'][1]['status'], 'succeeded')
         self.assertEqual(report['tasks'][1]['accepted_partial_dependencies'], ['plan_water_jugs'])
+
+    def test_incomplete_search_acceptance_requires_existential_claim_scope(self):
+        missing_scope = {"schema_version": 1, "tasks": [
+            {"id": "plan", "type": "finite_state_planning", "accept_incomplete_search": True, "input": {}}
+        ]}
+        wrong_scope = {"schema_version": 1, "tasks": [
+            {"id": "plan", "type": "finite_state_planning", "accept_incomplete_search": True,
+             "incomplete_search_acceptance_scope": "OPTIMAL_PLAN", "input": {}}
+        ]}
+        orphan_scope = {"schema_version": 1, "tasks": [
+            {"id": "plan", "type": "finite_state_planning",
+             "incomplete_search_acceptance_scope": "VERIFIED_PLAN_EXISTS", "input": {}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            for index, workflow in enumerate((missing_scope, wrong_scope, orphan_scope)):
+                with self.assertRaises(RuntimeErrorADGI):
+                    run_workflow(workflow, state_path=Path(temp) / f"scope-{index}.json")
 
     def test_accept_incomplete_search_requires_boolean_and_planning_task(self):
         bad_type = {'schema_version': 1, 'tasks': [
