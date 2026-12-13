@@ -164,6 +164,44 @@ class CognitiveStateTests(unittest.TestCase):
         self.assertEqual(snapshot["claims"]["third"]["status"], "unknown")
         self.assertEqual(snapshot["claims"]["base"]["status_history"][-1]["status"], "rejected")
 
+    def test_challenged_claim_cannot_be_revalidated_without_explicit_rebuttal(self):
+        self.store.add_evidence("support", "supporting pressure evidence", "sensor-A", "group-A")
+        self.store.add_evidence("counter", "contradicting pressure evidence", "audit-B", "group-B")
+        self.store.add_claim("claim", "pressure remains stable", ["support"])
+        self.store.set_claim_status("claim", "validated", "initial review")
+        self.store.challenge_claim("claim", "counter", "independent contradiction")
+        with self.assertRaises(CognitiveStateError):
+            self.store.set_claim_status("claim", "validated", "cannot ignore counterevidence")
+        self.assertEqual(self.store.snapshot()["claims"]["claim"]["status"], "rejected")
+
+    def test_independent_rebuttal_allows_explicit_reassessment(self):
+        self.store.add_evidence("support", "supporting pressure evidence", "sensor-A", "group-A")
+        self.store.add_evidence("counter", "contradicting pressure evidence", "audit-B", "group-B")
+        self.store.add_evidence("rebuttal", "calibrated repeat measurement rebuts audit", "lab-C", "group-C")
+        self.store.add_claim("claim", "pressure remains stable", ["support"])
+        self.store.set_claim_status("claim", "validated", "initial review")
+        self.store.challenge_claim("claim", "counter", "independent contradiction")
+        with self.assertRaises(CognitiveStateError):
+            self.store.resolve_counterevidence("claim", "counter", "rebutted",
+                                               "same source cannot independently rebut", ["support"])
+        self.store.resolve_counterevidence("claim", "counter", "rebutted",
+                                           "independent calibrated measurement rebuts it", ["rebuttal"])
+        self.store.set_claim_status("claim", "validated", "reassessed after rebuttal")
+        saved = self.store.snapshot()["claims"]["claim"]
+        self.assertEqual(saved["status"], "validated")
+        self.assertEqual(saved["counter_evidence_resolutions"]["counter"]["disposition"], "rebutted")
+
+    def test_accepted_counterevidence_keeps_claim_blocked_from_validation(self):
+        self.store.add_evidence("support", "supporting evidence", "sensor-A", "group-A")
+        self.store.add_evidence("counter", "strong counter evidence", "audit-B", "group-B")
+        self.store.add_claim("claim", "claim", ["support"])
+        self.store.set_claim_status("claim", "validated", "initial review")
+        self.store.challenge_claim("claim", "counter", "counterexample")
+        self.store.resolve_counterevidence("claim", "counter", "accepted",
+                                           "counterevidence is confirmed")
+        with self.assertRaises(CognitiveStateError):
+            self.store.set_claim_status("claim", "validated", "must remain blocked")
+
     def test_challenge_claim_rejects_duplicate_or_missing_counterevidence(self):
         self.store.add_evidence("support", "supporting observation", "sensor-A", "group-A")
         self.store.add_claim("claim", "a claim", ["support"])
