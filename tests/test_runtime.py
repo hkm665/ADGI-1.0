@@ -3,337 +3,496 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from adgi.autonomous_discovery import (
-    DiscoveryMissionError, _design_probe, _normalize_probe_states,
-    run_discovery_mission,
-)
+from adgi.runtime import RuntimeErrorADGI, run_workflow, _HANDLERS
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def sample_mission():
-    dataset = json.loads((ROOT / 'examples/discovery/alpha38_composite_representation.json').read_text(encoding='utf-8'))
-    return {
-        'schema_version': 1,
-        'mission_id': 'alpha40_closed_loop_demo',
-        'dataset': dataset,
-        'probe_states': [
-            {'x': 0, 'z': 0}, {'x': 1, 'z': 0}, {'x': 2, 'z': 1},
-            {'x': 6, 'z': 1}, {'x': 7, 'z': 3}
-        ],
-        'max_features': 2,
-        'max_candidates': 300,
-        'allow_ratio': True,
-        'feedback_batches': [[
-            {'id': 'external_1', 'state': {'x': 6, 'z': 1}, 'value': 49,
-             'source': 'explicitly supplied synthetic measurement'}
-        ]]
-    }
+def load_workflow():
+    return json.loads((ROOT / 'examples/workflows/alpha39_integrated_workflow.json').read_text(encoding='utf-8'))
 
 
-class AutonomousDiscoveryTests(unittest.TestCase):
-    def test_end_to_end_closed_loop_with_external_feedback(self):
+class IntegratedWorkflowContractTests(unittest.TestCase):
+    def test_alpha39_and_alpha40_keep_verified_partial_search_opt_in_aligned(self):
+        for filename in (
+            "alpha39_integrated_workflow.json",
+            "alpha40_full_workflow.json",
+        ):
+            with self.subTest(workflow=filename):
+                workflow = json.loads(
+                    (ROOT / "examples" / "workflows" / filename).read_text(encoding="utf-8")
+                )
+                planning_tasks = [
+                    task for task in workflow["tasks"]
+                    if task.get("type") == "finite_state_planning"
+                ]
+                self.assertTrue(planning_tasks, f"{filename} has no finite_state_planning task")
+                for task in planning_tasks:
+                    self.assertIs(task.get("accept_incomplete_search"), True)
+                    self.assertEqual(
+                        task.get("incomplete_search_acceptance_scope"),
+                        "VERIFIED_PLAN_EXISTS",
+                    )
+                for task in workflow["tasks"]:
+                    if task.get("accept_incomplete_search"):
+                        self.assertEqual(task.get("type"), "finite_state_planning")
+                        self.assertEqual(
+                            task.get("incomplete_search_acceptance_scope"),
+                            "VERIFIED_PLAN_EXISTS",
+                        )
+
+
+class UnifiedRuntimeTests(unittest.TestCase):
+    def _integrated_workflow_report(self):
         with tempfile.TemporaryDirectory() as temp:
-            report = run_discovery_mission(sample_mission(), state_path=Path(temp) / 'state.json')
-        self.assertEqual(report['round_count'], 2)
-        self.assertEqual(report['feedback_observation_count'], 1)
-        self.assertEqual(report['status'], 'awaiting_external_observation',
-                         msg=f"mission report: {json.dumps(report, ensure_ascii=False, indent=2)}")
-        self.assertEqual(report['rounds'][-1]['probe_design']['status'], 'probe_proposed')
-        self.assertTrue(report['rounds'][-1]['probe_design']['proposal']['is_extrapolation'])
-        self.assertGreater(report['rounds'][-1]['survivor_count'], 1)
-        self.assertEqual(report['holdout_ids_immutable'], ['o4', 'o5'])
-        self.assertEqual(report['holdout_integrity'],
-                         'original holdout IDs were never changed or used for candidate generation or probe selection; holdout results are report-only, and all supplied feedback was added to training only')
-        self.assertEqual(report['rounds'][0]['probe_selection_basis'],
-                         'TRAIN_CONSISTENT_CANDIDATES_ONLY')
-        self.assertEqual(report['rounds'][1]['training_observation_ids'][-1], 'external_1')
-        self.assertEqual(report['rounds'][1]['holdout_observation_ids'], ['o4', 'o5'])
+            return run_workflow(load_workflow(), state_path=Path(temp) / 'state.json', run_id='test-run')
 
-    def test_holdout_values_cannot_change_probe_design(self):
-        mission_a = sample_mission()
-        mission_b = sample_mission()
-        for row in mission_b["dataset"]["observations"]:
-            if row["id"] in {"o4", "o5"}:
-                row["value"] = str(int(row["value"]) + 1000)
-        with tempfile.TemporaryDirectory() as temp_a, tempfile.TemporaryDirectory() as temp_b:
-            report_a = run_discovery_mission(
-                mission_a, state_path=Path(temp_a) / "state.json"
-            )
-            report_b = run_discovery_mission(
-                mission_b, state_path=Path(temp_b) / "state.json"
-            )
-        probe_a = report_a["rounds"][0]["probe_design"]
-        probe_b = report_b["rounds"][0]["probe_design"]
-        self.assertEqual(probe_a["status"], probe_b["status"])
-        self.assertEqual(probe_a.get("proposal"), probe_b.get("proposal"))
-        self.assertIn("holdout results do not affect probe selection",
-                      probe_a.get("selection_rule", ""))
+    def test_integrated_workflow_task_one_status(self):
+        self.assertEqual(self._integrated_workflow_report()['tasks'][0]['status'], 'succeeded')
 
-    def test_adaptive_strategy_expands_candidate_budget_after_incomplete_search(self):
+    def test_integrated_workflow_task_one_explicitly_accepts_verified_partial_search(self):
+        record = self._integrated_workflow_report()['tasks'][0]
+        self.assertTrue(record['accepted_incomplete_search'])
+        self.assertFalse(record['output']['search_complete'])
+        self.assertEqual(record['output']['verified_count'], 1)
+
+    def test_integrated_workflow_task_two_does_not_need_partial_dependency_override(self):
+        record = self._integrated_workflow_report()['tasks'][1]
+        self.assertEqual(record['accepted_partial_dependencies'], [])
+
+    def test_integrated_workflow_task_two_status(self):
+        self.assertEqual(self._integrated_workflow_report()['tasks'][1]['status'], 'succeeded')
+
+    def test_integrated_workflow_task_three_status(self):
+        self.assertEqual(self._integrated_workflow_report()['tasks'][2]['status'], 'succeeded')
+
+    def test_integrated_workflow_task_four_status(self):
+        self.assertEqual(self._integrated_workflow_report()['tasks'][3]['status'], 'succeeded')
+
+    def test_integrated_workflow_task_summary(self):
+        self.assertEqual(self._integrated_workflow_report()['summary'], {
+            'task_count': 4, 'succeeded': 4, 'completed_with_negative_result': 0,
+            'failed': 0, 'skipped': 0})
+
+    def test_integrated_workflow_task_order(self):
+        report = self._integrated_workflow_report()
+        self.assertEqual([x['task_id'] for x in report['tasks']],
+                         ['plan_water_jugs', 'discover_representation', 'compare_models', 'assess_transfer'])
+
+    def test_integrated_workflow_cognitive_counts(self):
+        self.assertEqual(self._integrated_workflow_report()['cognitive_state']['claim_status_counts']['conditional'], 4)
+        self.assertEqual(self._integrated_workflow_report()['cognitive_state']['claim_status_counts']['unknown'], 0)
+
+    def test_integrated_planner_returns_candidates(self):
+        output = self._integrated_workflow_report()['tasks'][0]['output']
+        self.assertGreater(output['candidate_count'], 0)
+
+    def test_integrated_planner_verifies_all_candidates(self):
+        output = self._integrated_workflow_report()['tasks'][0]['output']
+        self.assertEqual(output['verified_count'], output['candidate_count'])
+
+    def test_integrated_planner_search_is_explicitly_incomplete(self):
+        output = self._integrated_workflow_report()['tasks'][0]['output']
+        self.assertFalse(output['search_complete'])
+        self.assertEqual(output['search_report']['status'], 'CANDIDATE_LIMIT_REACHED')
+        self.assertEqual(output['status'], 'verified_candidates_found_incomplete_search')
+
+    def test_integrated_workflow_planner_is_incomplete_but_verified(self):
+        output = self._integrated_workflow_report()['tasks'][0]['output']
+        self.assertFalse(output['search_complete'])
+        self.assertEqual(output['candidate_validity'], 'INDEPENDENTLY_VERIFIED')
+
+    def test_failed_task_isolated_and_dependents_skipped(self):
+        workflow = {'schema_version': 1, 'tasks': [
+            {'id': 'bad', 'type': 'adaptive_representation', 'input': {'dataset': {}}},
+            {'id': 'blocked', 'type': 'model_competition', 'depends_on': ['bad'],
+             'input': {'candidates': [{'id': 'm', 'coefficients': {'x': 1}}], 'probe_states': [{'x': 1}]}},
+            {'id': 'independent', 'type': 'model_competition',
+             'input': {'candidates': [{'id': 'm', 'coefficients': {'x': 1}}], 'probe_states': [{'x': 1}]}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_workflow(workflow, state_path=Path(temp) / 'state.json', run_id='failure-test')
+        self.assertEqual(report['status'], 'partial')
+        self.assertEqual([x['status'] for x in report['tasks']], ['failed', 'skipped', 'succeeded'])
+
+    def test_any_top_level_incomplete_search_is_negative_by_default(self):
         from unittest.mock import patch
-        from adgi.adaptive_representation import discover_adaptive_representation as real_discover
+        workflow = {"schema_version": 1, "tasks": [
+            {"id": "discover", "type": "test_search", "input": {}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp, patch.dict(_HANDLERS, {
+            "test_search": lambda _payload: {
+                "status": "discovery_found",
+                "search_complete": False,
+                "candidate_count": 1,
+            }
+        }):
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json", run_id="incomplete-discovery")
+        self.assertEqual(report["tasks"][0]["status"], "completed_with_negative_result")
+        self.assertEqual(report["cognitive_state"]["claim_status_counts"]["unknown"], 1)
 
-        mission = sample_mission()
-        mission["mission_id"] = "adaptive_budget_escalation"
-        mission["max_candidates"] = 10
-        mission["max_candidates_ceiling"] = 80
-        calls = []
-        def observe(data, max_features=2, max_candidates=300, allow_ratio=True):
-            calls.append(max_candidates)
-            result = real_discover(data, max_features, max_candidates, allow_ratio)
-            if len(calls) == 1:
-                result["search_complete"] = False
-                result["search_truncated"] = True
-            return result
+    def test_incomplete_search_is_negative_without_explicit_acceptance(self):
+        workflow = load_workflow()
+        workflow['tasks'][0].pop('accept_incomplete_search', None)
+        workflow['tasks'][0].pop('incomplete_search_acceptance_scope', None)
+        workflow['tasks'][1].pop('accept_partial_dependencies', None)
         with tempfile.TemporaryDirectory() as temp:
-            with patch("adgi.autonomous_discovery.discover_adaptive_representation", side_effect=observe):
-                report = run_discovery_mission(mission, state_path=Path(temp) / "state.json")
-        self.assertEqual(calls, [10, 20])
-        self.assertEqual(report["adaptive_strategy"]["history"][0]["action"], "increase_candidate_budget")
-        self.assertEqual(report["rounds"][1]["strategy_used"]["max_candidates"], 20)
+            report = run_workflow(workflow, state_path=Path(temp) / 'state.json', run_id='no-incomplete-opt-in')
+        self.assertEqual(report['tasks'][0]['status'], 'completed_with_negative_result')
+        self.assertFalse(report['tasks'][0]['accepted_incomplete_search'])
+        self.assertEqual(report['tasks'][1]['status'], 'skipped')
 
-    def test_adaptive_strategy_expands_grammar_after_complete_zero_survivor_search(self):
+    def test_partial_dependency_opt_in_remains_explicit_and_audited(self):
+        workflow = load_workflow()
+        workflow['tasks'][0].pop('accept_incomplete_search', None)
+        workflow['tasks'][0].pop('incomplete_search_acceptance_scope', None)
+        workflow['tasks'][1]['accept_partial_dependencies'] = True
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_workflow(workflow, state_path=Path(temp) / 'state.json', run_id='partial-dependency-opt-in')
+        self.assertEqual(report['tasks'][0]['status'], 'completed_with_negative_result')
+        self.assertEqual(report['tasks'][1]['status'], 'succeeded')
+        self.assertEqual(report['tasks'][1]['accepted_partial_dependencies'], ['plan_water_jugs'])
+
+    def test_incomplete_search_acceptance_requires_existential_claim_scope(self):
+        missing_scope = {"schema_version": 1, "tasks": [
+            {"id": "plan", "type": "finite_state_planning", "accept_incomplete_search": True, "input": {}}
+        ]}
+        wrong_scope = {"schema_version": 1, "tasks": [
+            {"id": "plan", "type": "finite_state_planning", "accept_incomplete_search": True,
+             "incomplete_search_acceptance_scope": "OPTIMAL_PLAN", "input": {}}
+        ]}
+        orphan_scope = {"schema_version": 1, "tasks": [
+            {"id": "plan", "type": "finite_state_planning",
+             "incomplete_search_acceptance_scope": "VERIFIED_PLAN_EXISTS", "input": {}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            for index, workflow in enumerate((missing_scope, wrong_scope, orphan_scope)):
+                with self.assertRaises(RuntimeErrorADGI):
+                    run_workflow(workflow, state_path=Path(temp) / f"scope-{index}.json")
+
+    def test_accept_incomplete_search_requires_boolean_and_planning_task(self):
+        bad_type = {'schema_version': 1, 'tasks': [
+            {'id': 'plan', 'type': 'finite_state_planning', 'accept_incomplete_search': 'yes', 'input': {}}
+        ]}
+        wrong_task = {'schema_version': 1, 'tasks': [
+            {'id': 'other', 'type': 'model_competition', 'accept_incomplete_search': True, 'input': {}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(RuntimeErrorADGI):
+                run_workflow(bad_type, state_path=Path(temp) / 'bad-type.json')
+            with self.assertRaises(RuntimeErrorADGI):
+                run_workflow(wrong_task, state_path=Path(temp) / 'wrong-task.json')
+
+    def test_accept_partial_dependencies_requires_boolean(self):
+        workflow = {'schema_version': 1, 'tasks': [
+            {'id': 'first', 'type': 'model_competition', 'accept_partial_dependencies': 'yes', 'input': {}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(RuntimeErrorADGI):
+                run_workflow(workflow, state_path=Path(temp) / 'state.json')
+
+    def test_successful_dependency_output_is_passed_to_downstream_handler(self):
         from unittest.mock import patch
-        from adgi.adaptive_representation import discover_adaptive_representation as real_discover
+        seen = {}
+        def source(_payload):
+            return {"status": "succeeded", "answer": 42}
+        def sink(payload):
+            seen.update(payload.get("dependency_results", {}))
+            return {"status": "succeeded", "received": sorted(seen)}
+        workflow = {"schema_version": 1, "tasks": [
+            {"id": "source", "type": "test_source", "input": {}},
+            {"id": "sink", "type": "test_sink", "depends_on": ["source"], "input": {}},
+        ]}
+        with tempfile.TemporaryDirectory() as temp, patch.dict(_HANDLERS, {
+            "test_source": source, "test_sink": sink
+        }):
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json", run_id="dependency-output")
+        self.assertEqual(report["tasks"][1]["status"], "succeeded")
+        self.assertEqual(seen["source"]["task_status"], "succeeded")
+        self.assertFalse(seen["source"]["accepted_as_partial"])
+        self.assertEqual(seen["source"]["output"]["answer"], 42)
+        self.assertEqual(report["tasks"][1]["dependency_task_ids"], ["source"])
 
-        mission = sample_mission()
-        mission["mission_id"] = "adaptive_grammar_escalation"
-        mission["max_features"] = 1
-        mission["max_features_ceiling"] = 3
-        calls = []
-        def observe(data, max_features=2, max_candidates=300, allow_ratio=True):
-            calls.append(max_features)
-            result = real_discover(data, max_features, max_candidates, allow_ratio)
-            if len(calls) == 1:
-                result["survivors"] = []
-                result["ranked_candidates"] = []
-                result["search_complete"] = True
-                result["search_truncated"] = False
-            return result
-        with tempfile.TemporaryDirectory() as temp:
-            with patch("adgi.autonomous_discovery.discover_adaptive_representation", side_effect=observe):
-                report = run_discovery_mission(mission, state_path=Path(temp) / "state.json")
-        self.assertEqual(calls, [1, 2])
-        self.assertEqual(report["adaptive_strategy"]["history"][0]["action"], "expand_representation_grammar")
-        self.assertEqual(report["rounds"][1]["strategy_used"]["max_features"], 2)
-
-    def test_adaptive_strategy_can_be_disabled(self):
-        mission = sample_mission()
-        mission["mission_id"] = "adaptive_strategy_disabled"
-        mission["adaptive_strategy"] = False
-        with tempfile.TemporaryDirectory() as temp:
-            report = run_discovery_mission(mission, state_path=Path(temp) / "state.json")
-        self.assertFalse(report["adaptive_strategy"]["enabled"])
-        self.assertTrue(all(item["action"] == "keep_strategy"
-                            for item in report["adaptive_strategy"]["history"]))
-
-    def test_incomplete_search_never_claims_no_surviving_hypothesis(self):
-        mission = sample_mission()
-        mission["feedback_batches"] = []
-        mission["max_candidates"] = 1
-        with tempfile.TemporaryDirectory() as temp:
-            report = run_discovery_mission(
-                mission, state_path=Path(temp) / "state.json"
-            )
-            saved = json.loads((Path(temp) / "state.json").read_text(encoding="utf-8"))
-        self.assertFalse(report["search_complete"])
-        self.assertEqual(report["status"], "search_incomplete")
-        self.assertEqual(report["rounds"][0]["claim_status"], "unknown")
-        self.assertTrue(all(c["status"] == "unknown" for c in saved["claims"].values()))
-
-    def test_holdout_ids_never_promoted_to_training(self):
-        mission = sample_mission()
-        with tempfile.TemporaryDirectory() as temp:
-            report = run_discovery_mission(mission, state_path=Path(temp) / 'state.json')
-        for item in report['rounds']:
-            self.assertNotIn('o4', item['training_observation_ids'])
-            self.assertNotIn('o5', item['training_observation_ids'])
-
-    def test_two_survivors_generate_maximum_spread_probe(self):
-        survivors = [
-            {'coefficients': {'x': 0, 'z': 0, '(x+z)^2': 1, '1': 0}, 'generated_features': ['(x+z)^2']},
-            {'coefficients': {'x': 0, 'z': 0, '(x-z)^2': 1, '1': 0}, 'generated_features': ['(x-z)^2']},
-        ]
-        result = _design_probe(['x', 'z'], survivors,
-                               [{'x': 1, 'z': 1}, {'x': 2, 'z': 0}], True)
-        self.assertEqual(result['status'], 'probe_proposed')
-        self.assertEqual(result['proposal']['state'], {'x': '1', 'z': '1'})
-        self.assertEqual(result['proposal']['prediction_spread'], '4')
-
-    def test_probe_design_never_recommends_an_already_observed_training_state(self):
-        survivors = [
-            {'coefficients': {'x': 0, 'z': 0, '(x+z)^2': 1, '1': 0}, 'generated_features': ['(x+z)^2']},
-            {'coefficients': {'x': 0, 'z': 0, '(x-z)^2': 1, '1': 0}, 'generated_features': ['(x-z)^2']},
-        ]
-        result = _design_probe(
-            ['x', 'z'], survivors,
-            [{'x': 1, 'z': 1}, {'x': 2, 'z': 0}], True,
-            training_states=[{'x': 1, 'z': 1}],
-        )
-        self.assertEqual(result['status'], 'probe_proposed')
-        self.assertEqual(result['proposal']['state'], {'x': '2', 'z': '0'})
-        self.assertEqual(result['skipped_observed_probe_count'], 1)
-
-    def test_probe_design_stops_when_every_probe_state_was_already_observed(self):
-        survivors = [
-            {'coefficients': {'x': 0, 'z': 0, '(x+z)^2': 1, '1': 0}, 'generated_features': ['(x+z)^2']},
-            {'coefficients': {'x': 0, 'z': 0, '(x-z)^2': 1, '1': 0}, 'generated_features': ['(x-z)^2']},
-        ]
-        result = _design_probe(
-            ['x', 'z'], survivors, [{'x': 1, 'z': 1}], True,
-            training_states=[{'x': 1, 'z': 1}],
-        )
-        self.assertEqual(result['status'], 'no_discriminating_probe')
-        self.assertIsNone(result['proposal'])
-        self.assertEqual(result['skipped_observed_probe_count'], 1)
-        self.assertIn("already been observed", result['reason'])
-
-    def test_one_survivor_does_not_invent_disagreement(self):
-        survivor = [{'coefficients': {'x': 0, '(x+z)^2': 1, '1': 0}, 'generated_features': ['(x+z)^2']}]
-        result = _design_probe(['x', 'z'], survivor, [{'x': 1, 'z': 1}], True)
-        self.assertEqual(result['status'], 'no_competing_hypotheses')
-        self.assertIsNone(result['proposal'])
-
-    def test_probe_states_must_match_declared_variables(self):
-        with self.assertRaises(DiscoveryMissionError):
-            _normalize_probe_states(['x', 'z'], [{'x': 1}])
-
-    def test_duplicate_probe_states_are_deduplicated(self):
-        result = _normalize_probe_states(['x'], [{'x': 1}, {'x': '1'}, {'x': 2}])
-        self.assertEqual(len(result), 2)
-
-    def test_feedback_duplicate_id_rejected(self):
-        mission = sample_mission()
-        mission['feedback_batches'][0][0]['id'] = 'o4'
-        with tempfile.TemporaryDirectory() as temp:
-            with self.assertRaises(DiscoveryMissionError):
-                run_discovery_mission(mission, state_path=Path(temp) / 'state.json')
-
-    def test_feedback_requires_source_and_full_state(self):
-        mission = sample_mission()
-        mission['feedback_batches'][0][0].pop('source')
-        with tempfile.TemporaryDirectory() as temp:
-            with self.assertRaises(DiscoveryMissionError):
-                run_discovery_mission(mission, state_path=Path(temp) / 'state.json')
-
-    def test_feedback_does_not_change_holdout_partition(self):
-        mission = sample_mission()
-        mission['feedback_batches'][0][0]['state'] = {'x': 8, 'z': 1}
-        with tempfile.TemporaryDirectory() as temp:
-            report = run_discovery_mission(mission, state_path=Path(temp) / 'state.json')
-        self.assertEqual(report['holdout_ids_immutable'], ['o4', 'o5'])
-        self.assertEqual(report['rounds'][-1]['holdout_observation_ids'], ['o4', 'o5'])
-
-    def test_runtime_failure_rolls_back_all_mission_ledger_writes(self):
+    def test_verified_partial_dependency_output_is_passed_only_with_opt_in(self):
         from unittest.mock import patch
-        from adgi.adaptive_representation import discover_adaptive_representation
+        seen = {}
+        def source(_payload):
+            return {
+                "status": "verified_candidates_found_incomplete_search",
+                "candidate_validity": "INDEPENDENTLY_VERIFIED",
+                "verified_count": 1,
+                "search_complete": False,
+                "candidate": {"operators": ["a", "b"]},
+            }
+        def sink(payload):
+            seen.update(payload.get("dependency_results", {}))
+            return {"status": "succeeded", "received": sorted(seen)}
+        workflow = {"schema_version": 1, "tasks": [
+            {"id": "source", "type": "test_source", "input": {}},
+            {"id": "sink", "type": "test_sink", "depends_on": ["source"],
+             "accept_partial_dependencies": True, "input": {}},
+        ]}
+        with tempfile.TemporaryDirectory() as temp, patch.dict(_HANDLERS, {
+            "test_source": source, "test_sink": sink
+        }):
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json", run_id="partial-dependency-output")
+        self.assertEqual(report["tasks"][0]["status"], "completed_with_negative_result")
+        self.assertEqual(report["tasks"][1]["status"], "succeeded")
+        self.assertTrue(seen["source"]["accepted_as_partial"])
+        self.assertEqual(seen["source"]["output"]["candidate"]["operators"], ["a", "b"])
 
-        mission = sample_mission()
-        mission["mission_id"] = "alpha40_runtime_rollback"
-        original = discover_adaptive_representation
-        calls = {"count": 0}
+    def test_accepted_partial_dependency_digest_is_recorded(self):
+        from unittest.mock import patch
+        def source(_payload):
+            return {"status": "verified_candidates_found_incomplete_search",
+                    "candidate_validity": "INDEPENDENTLY_VERIFIED", "verified_count": 1,
+                    "search_complete": False, "candidate": {"plan": ["a"]}}
+        def sink(payload):
+            return {"status": "succeeded",
+                    "seen": payload["dependency_results"]["source"]["output_sha256"]}
+        workflow = {"schema_version": 1, "tasks": [
+            {"id": "source", "type": "test_source", "input": {}},
+            {"id": "sink", "type": "test_sink", "depends_on": ["source"],
+             "accept_partial_dependencies": True, "input": {}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp, patch.dict(_HANDLERS, {
+            "test_source": source, "test_sink": sink
+        }):
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json", run_id="partial-dependency-digest")
+        record = report["tasks"][1]
+        self.assertEqual(record["status"], "succeeded")
+        self.assertEqual(record["dependency_task_ids"], ["source"])
+        self.assertEqual(record["dependency_output_sha256"]["source"], record["output"]["seen"])
+        self.assertEqual(record["accepted_partial_dependencies"], ["source"])
+    def test_dependency_output_digest_is_recorded_and_handler_cannot_mutate_it(self):
+        from unittest.mock import patch
+        def source(_payload):
+            return {"status": "succeeded", "answer": 42}
+        def sink(payload):
+            payload["dependency_results"]["source"]["output"]["answer"] = 99
+            return {"status": "succeeded"}
+        workflow = {"schema_version": 1, "tasks": [
+            {"id": "source", "type": "test_source", "input": {}},
+            {"id": "sink", "type": "test_sink", "depends_on": ["source"], "input": {}},
+        ]}
+        with tempfile.TemporaryDirectory() as temp, patch.dict(_HANDLERS, {
+            "test_source": source, "test_sink": sink
+        }):
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json", run_id="dependency-digest")
+        self.assertEqual(report["tasks"][1]["status"], "failed")
+        self.assertIn("mutated dependency_results", report["tasks"][1]["error"]["message"])
 
-        def fail_on_second_round(*args, **kwargs):
-            calls["count"] += 1
-            if calls["count"] == 1:
-                return original(*args, **kwargs)
-            raise RuntimeError("simulated second-round failure")
-
+    def test_dependency_results_cannot_be_forged_in_task_input(self):
+        workflow = {"schema_version": 1, "tasks": [
+            {"id": "sink", "type": "model_competition",
+             "input": {"dependency_results": {"fake": {"task_status": "succeeded"}}}}
+        ]}
         with tempfile.TemporaryDirectory() as temp:
-            state_path = Path(temp) / "state.json"
-            from adgi.cognition import CognitiveStateStore
-            seed = CognitiveStateStore(state_path)
-            seed.add_evidence("unrelated:seed", "pre-existing durable knowledge",
-                              "archive-A", "archive-A")
-            before = state_path.read_bytes()
-            with patch("adgi.autonomous_discovery.discover_adaptive_representation",
-                       side_effect=fail_on_second_round):
-                with self.assertRaises(RuntimeError):
-                    run_discovery_mission(mission, state_path=state_path)
-            self.assertEqual(state_path.read_bytes(), before)
+            with self.assertRaises(RuntimeErrorADGI):
+                run_workflow(workflow, state_path=Path(temp) / "state.json")
 
-    def test_mission_scope_filters_prior_knowledge_before_reporting(self):
-        from adgi.cognition import CognitiveStateStore
-
-        mission = sample_mission()
-        mission["mission_id"] = "alpha40_scope_target"
-        mission["knowledge_query"] = "pressure drift"
-        mission["knowledge_target_scope"] = {"machine": "M2"}
+    def test_dependency_must_reference_earlier_task(self):
+        workflow = {'schema_version': 1, 'tasks': [
+            {'id': 'first', 'type': 'model_competition', 'depends_on': ['later'], 'input': {}},
+            {'id': 'later', 'type': 'model_competition', 'input': {}}
+        ]}
         with tempfile.TemporaryDirectory() as temp:
-            state_path = Path(temp) / "state.json"
-            store = CognitiveStateStore(state_path)
-            store.add_evidence("prior:scope:ev", "pressure drift under load", "sensor-A", "group-A")
-            store.add_claim("prior:scope:claim", "pressure drift rises under load",
-                            ["prior:scope:ev"], scope={"machine": "M1"})
-            store.set_claim_status("prior:scope:claim", "conditional", "only tested on M1")
-            report = run_discovery_mission(mission, state_path=state_path)
-        self.assertEqual(report["prior_knowledge"]["returned_count"], 0)
-        self.assertEqual(report["prior_knowledge"]["excluded_claim_counts"]["scope_mismatch"], 1)
-        self.assertEqual(report["knowledge_target_scope"], {"machine": "M2"})
+            with self.assertRaises(RuntimeErrorADGI):
+                run_workflow(workflow, state_path=Path(temp) / 'state.json')
 
-    def test_new_mission_retrieves_prior_knowledge_with_transfer_caveats(self):
-        from adgi.cognition import CognitiveStateStore
-
-        mission = sample_mission()
-        mission["mission_id"] = "alpha40_transfer_target"
-        mission["knowledge_query"] = "pressure drift high load"
+    def test_duplicate_task_ids_rejected(self):
+        workflow = {'schema_version': 1, 'tasks': [
+            {'id': 'same', 'type': 'model_competition', 'input': {}},
+            {'id': 'same', 'type': 'model_competition', 'input': {}}
+        ]}
         with tempfile.TemporaryDirectory() as temp:
-            state_path = Path(temp) / "state.json"
-            store = CognitiveStateStore(state_path)
-            store.add_evidence("prior:ev1", "sensor reports pressure drift at high load",
-                               "sensor-A", "sensor-A")
-            store.add_claim("prior:claim1", "pressure drift increases under high load",
-                            ["prior:ev1"])
-            store.set_claim_status("prior:claim1", "conditional",
-                                   "conditional on the original operating range")
-            report = run_discovery_mission(mission, state_path=state_path)
-        self.assertEqual(report["prior_knowledge"]["returned_count"], 1)
-        self.assertEqual(report["prior_knowledge"]["results"][0]["claim_id"], "prior:claim1")
-        self.assertFalse(report["prior_knowledge_used_for_candidate_generation"])
-        self.assertIn("revalidate", report["prior_knowledge"]["results"][0]["reuse_rule"])
+            with self.assertRaises(RuntimeErrorADGI):
+                run_workflow(workflow, state_path=Path(temp) / 'state.json')
 
-    def test_reusing_mission_id_cannot_silently_keep_stale_evidence(self):
-        mission = sample_mission()
+
+    def test_autonomous_discovery_mission_runs_inside_unified_runtime(self):
+        mission = json.loads((ROOT / 'examples/missions/alpha40_closed_loop_discovery.json').read_text(encoding='utf-8'))
         with tempfile.TemporaryDirectory() as temp:
-            state_path = Path(temp) / "state.json"
-            run_discovery_mission(mission, state_path=state_path)
-            before = json.loads(state_path.read_text(encoding="utf-8"))
-            changed = sample_mission()
-            changed["dataset"]["observations"][0]["value"] = "999999"
-            with self.assertRaises(DiscoveryMissionError):
-                run_discovery_mission(changed, state_path=state_path)
-            after = json.loads(state_path.read_text(encoding="utf-8"))
-        self.assertEqual(after, before)
+            workflow = {'schema_version': 1, 'name': 'mission-runtime-integration', 'tasks': [
+                {'id': 'discover', 'type': 'autonomous_discovery_mission',
+                 'input': {'mission': mission, 'state_path': str(Path(temp) / 'mission_state.json')}}
+            ]}
+            report = run_workflow(workflow, state_path=Path(temp) / 'runtime_state.json', run_id='mission-runtime-test')
+        self.assertEqual(report['status'], 'succeeded')
+        self.assertEqual(report['summary']['succeeded'], 1)
+        output = report['tasks'][0]['output']
+        self.assertEqual(output['status'], 'awaiting_external_observation')
+        self.assertEqual(output['round_count'], 2)
 
-    def test_all_feedback_batches_are_validated_before_cognitive_state_writes(self):
-        mission = sample_mission()
-        mission["feedback_batches"] = [
-            [{"id": "valid_external", "state": {"x": 3, "z": 1}, "value": 10,
-              "source": "supplied test measurement"}],
-            [{"id": "invalid_external", "state": {"x": 4}, "value": 11,
-              "source": "malformed test measurement"}],
-        ]
-        with tempfile.TemporaryDirectory() as temp:
-            state_path = Path(temp) / "state.json"
-            with self.assertRaises(DiscoveryMissionError):
-                run_discovery_mission(mission, state_path=state_path)
-            self.assertFalse(state_path.exists())
-
-    def test_too_many_feedback_rounds_rejected(self):
-        mission = sample_mission()
-        mission['feedback_batches'] = [[] for _ in range(21)]
-        with tempfile.TemporaryDirectory() as temp:
-            with self.assertRaises(DiscoveryMissionError):
-                run_discovery_mission(mission, state_path=Path(temp) / 'state.json')
-
-    def test_ledger_keeps_claims_conditional(self):
+    def test_outputs_are_not_auto_validated(self):
         with tempfile.TemporaryDirectory() as temp:
             state = Path(temp) / 'state.json'
-            run_discovery_mission(sample_mission(), state_path=state)
+            run_workflow(load_workflow(), state_path=state, run_id='not-auto-validated')
             saved = json.loads(state.read_text(encoding='utf-8'))
-        self.assertTrue(saved['claims'])
-        self.assertTrue(all(c['status'] in {'conditional', 'unknown'} for c in saved['claims'].values()))
+            statuses = [c['status'] for c in saved['claims'].values()]
+            self.assertEqual(statuses.count('conditional'), 4)
+            self.assertEqual(statuses.count('unknown'), 0)
+            self.assertNotIn('validated', statuses)
+
+
+class FiniteDomainRuntimeIntegrationTests(unittest.TestCase):
+    def test_finite_domain_reasoning_is_runtime_task(self):
+        import tempfile
+        from pathlib import Path
+        from adgi.runtime import run_workflow
+        workflow = {"schema_version": 1, "tasks": [{"id": "solve", "type": "finite_domain_reasoning", "input": {
+            "problem": {"problem_id": "runtime_csp", "variables": {"x": [1,2,3], "y": [1,2,3]},
+                        "constraints": [{"eq": [{"add": [{"var":"x"},{"var":"y"}]}, 4]},
+                                        {"gt": [{"var":"x"},{"var":"y"}]}]}}}]}
+        with tempfile.TemporaryDirectory() as d:
+            result = run_workflow(workflow, state_path=Path(d)/"state.json", run_id="csp-test")
+        self.assertEqual(result["status"], "succeeded")
+        self.assertEqual(result["tasks"][0]["output"]["status"], "unique_solution")
+
+
+class RuntimeSearchReportTests(unittest.TestCase):
+    def test_exact_discovery_runtime_uses_three_way_sealed_protocol(self):
+        import tempfile
+        from pathlib import Path
+        from adgi.runtime import _run_exact_symbolic_discovery
+        data = {
+            "variables": ["x"],
+            "observations": [
+                {"id": "tr1", "state": {"x": "0"}, "value": "1", "source": "train"},
+                {"id": "tr2", "state": {"x": "1"}, "value": "3", "source": "train"},
+                {"id": "tr3", "state": {"x": "2"}, "value": "5", "source": "train"},
+                {"id": "va1", "state": {"x": "3"}, "value": "7", "source": "validation"},
+                {"id": "se1", "state": {"x": "4"}, "value": "9", "source": "sealed"},
+            ],
+            "train_ids": ["tr1", "tr2", "tr3"],
+            "validation_ids": ["va1"],
+            "sealed_test_ids": ["se1"],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            result = _run_exact_symbolic_discovery({
+                "dataset": data, "freeze_path": str(Path(temp) / "freeze.json"),
+                "unseal_path": str(Path(temp) / "unseal.json"), "code_commit": "dddddddddddddddddddddddddddddddddddddddd",
+                "max_features": 1, "max_candidates": 50, "max_depth": 1,
+            })
+        self.assertEqual(result["status"], "sealed_test_passed")
+        self.assertEqual(result["sealed_test_evaluation"]["role"], "SEALED_TEST")
+        self.assertFalse(result["sealed_test_evaluation"]["used_for_candidate_selection"])
+
+    def test_planning_runtime_preserves_incomplete_search_and_verification(self):
+        from adgi.runtime import _run_planning
+        problem = {
+            "problem_id": "runtime-search-report",
+            "title": "Two alternative plans",
+            "state_schema": {"mode": {"type": "int"}, "goal": {"type": "bool"}},
+            "initial_state": {"mode": 0, "goal": False},
+            "goal": {"eq": [{"var": "goal"}, True]},
+            "search": {"max_depth": 3, "max_nodes": 100, "strategy": "breadth_first"},
+            "operators": [
+                {"name": "route_a", "precondition": {"eq": [{"var": "mode"}, 0]},
+                 "effects": [{"var": "mode", "value": 1}]},
+                {"name": "route_b", "precondition": {"eq": [{"var": "mode"}, 0]},
+                 "effects": [{"var": "mode", "value": 2}]},
+                {"name": "finish_a", "precondition": {"eq": [{"var": "mode"}, 1]},
+                 "effects": [{"var": "goal", "value": True}]},
+                {"name": "finish_b", "precondition": {"eq": [{"var": "mode"}, 2]},
+                 "effects": [{"var": "goal", "value": True}]}
+            ]
+        }
+        result = _run_planning({"problem": problem, "candidate_limit": 1})
+        self.assertEqual(result["status"], "verified_candidates_found_incomplete_search")
+        self.assertFalse(result["search_complete"])
+        self.assertEqual(result["search_report"]["status"], "CANDIDATE_LIMIT_REACHED")
+        self.assertEqual(result["candidate_validity"], "INDEPENDENTLY_VERIFIED")
+        self.assertEqual(result["verified_count"], 1)
+
+    def test_incomplete_search_is_negative_and_blocks_dependents(self):
+        import tempfile
+        from pathlib import Path
+        from adgi.runtime import run_workflow
+        problem = {
+            "problem_id": "runtime-search-dependency",
+            "title": "Incomplete plan search",
+            "state_schema": {"mode": {"type": "int"}, "goal": {"type": "bool"}},
+            "initial_state": {"mode": 0, "goal": False},
+            "goal": {"eq": [{"var": "goal"}, True]},
+            "search": {"max_depth": 3, "max_nodes": 100, "strategy": "breadth_first"},
+            "operators": [
+                {"name": "route_a", "precondition": {"eq": [{"var": "mode"}, 0]},
+                 "effects": [{"var": "mode", "value": 1}]},
+                {"name": "route_b", "precondition": {"eq": [{"var": "mode"}, 0]},
+                 "effects": [{"var": "mode", "value": 2}]},
+                {"name": "finish_a", "precondition": {"eq": [{"var": "mode"}, 1]},
+                 "effects": [{"var": "goal", "value": True}]},
+                {"name": "finish_b", "precondition": {"eq": [{"var": "mode"}, 2]},
+                 "effects": [{"var": "goal", "value": True}]}
+            ]
+        }
+        workflow = {"schema_version": 1, "tasks": [
+            {"id": "plan", "type": "finite_state_planning",
+             "input": {"problem": problem, "candidate_limit": 1}},
+            {"id": "downstream", "type": "model_competition", "depends_on": ["plan"], "input": {}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json", run_id="incomplete-search-dependency")
+        self.assertEqual(report["tasks"][0]["status"], "completed_with_negative_result")
+        self.assertEqual(report["tasks"][0]["output"]["search_report"]["status"], "CANDIDATE_LIMIT_REACHED")
+        self.assertEqual(report["tasks"][1]["status"], "skipped")
+        self.assertEqual(report["summary"]["completed_with_negative_result"], 1)
+        self.assertEqual(report["summary"]["skipped"], 1)
+
+    def test_planning_runtime_preserves_resource_limit_without_candidate(self):
+        from adgi.runtime import _run_planning
+        problem = {
+            "problem_id": "runtime-search-budget",
+            "title": "Budget exhausted before a candidate",
+            "state_schema": {"x": {"type": "int"}, "goal": {"type": "bool"}},
+            "initial_state": {"x": 0, "goal": False},
+            "goal": {"eq": [{"var": "goal"}, True]},
+            "search": {"max_depth": 5, "max_nodes": 1, "strategy": "breadth_first"},
+            "operators": [{"name": "advance", "precondition": {"eq": [{"var": "goal"}, False]},
+                           "effects": [{"var": "x", "value": {"add": [{"var": "x"}, 1]}}]}]
+        }
+        result = _run_planning({"problem": problem, "candidate_limit": 3})
+        self.assertEqual(result["status"], "search_incomplete_no_candidate")
+        self.assertFalse(result["search_complete"])
+        self.assertEqual(result["search_report"]["status"], "RESOURCE_LIMIT")
+        self.assertEqual(result["candidate_validity"], "NOT_APPLICABLE")
+
+
+class IntegratedWorkflowContractTests(unittest.TestCase):
+    def test_partial_search_opt_in_is_present_in_all_integrated_examples(self):
+        # These demonstrations intentionally accept a verified witness from a
+        # bounded, incomplete planning search so their downstream tasks can run.
+        # Keep every integrated example aligned when the opt-in contract changes.
+        examples = (
+            "alpha39_integrated_workflow.json",
+            "alpha40_full_workflow.json",
+        )
+        for filename in examples:
+            with self.subTest(workflow=filename):
+                workflow = json.loads(
+                    (ROOT / "examples" / "workflows" / filename).read_text(encoding="utf-8")
+                )
+                planning_tasks = [
+                    task for task in workflow["tasks"]
+                    if task.get("type") == "finite_state_planning"
+                ]
+                self.assertTrue(planning_tasks, f"{filename} has no finite_state_planning task")
+                for task in planning_tasks:
+                    self.assertIs(
+                        task.get("accept_incomplete_search"), True,
+                        f"{filename}:{task.get('id')} must explicitly accept verified partial search",
+                    )
+                    self.assertEqual(
+                        task.get("incomplete_search_acceptance_scope"),
+                        "VERIFIED_PLAN_EXISTS",
+                        f"{filename}:{task.get('id')} must use the existential claim scope",
+                    )
+                for task in workflow["tasks"]:
+                    if task.get("accept_incomplete_search"):
+                        self.assertEqual(task.get("type"), "finite_state_planning")
+                        self.assertEqual(task.get("incomplete_search_acceptance_scope"),
+                                         "VERIFIED_PLAN_EXISTS")
 
 
 if __name__ == '__main__':
