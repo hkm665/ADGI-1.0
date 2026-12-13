@@ -11,3 +11,10 @@ The integrated discovery path sends TRAIN and VALIDATION to candidate discovery,
 
 
 A candidate search or candidate manifest that is explicitly incomplete must not consume SEALED_TEST. The integrated discovery path now freezes the incomplete state for audit, returns `sealed_test_blocked_incomplete_candidate_manifest`, and does not create an unseal record. The experiment must be rerun with a complete candidate enumeration/manifest before the one-time sealed evaluation is allowed.
+
+
+## Selection-scope and one-time consumption guarantees
+
+The freeze record binds the caller-declared candidate-selection observation IDs and verifies that they are drawn only from TRAIN/VALIDATION and disjoint from SEALED_TEST. The generic freeze API explicitly does not claim it can prove arbitrary caller dataflow; the integrated discovery entrypoint additionally verifies that the discovery provenance matches the declared TRAIN and VALIDATION IDs.
+
+Unsealing creates a digest-keyed exclusive consumption marker beside the freeze record. Reusing the same freeze digest with a different output path is rejected, and concurrent attempts are serialized by the filesystem's exclusive-create primitive. A crash after claiming the marker fails closed; local file custody still does not prevent an adversary from copying the entire freeze artifact to another directory.

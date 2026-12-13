@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from adgi.experiment_protocol import (
@@ -39,6 +40,70 @@ class ExperimentProtocolTests(unittest.TestCase):
             with self.assertRaises(ExperimentProtocolError):
                 unseal_sealed_test(root / "freeze.json", self.train, self.validation,
                                    self.sealed, root / "unseal.json", candidate_manifest=["candidate-a"], configuration={"budget": 100}, code_commit="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+
+    def test_selection_ids_are_bound_and_must_exclude_sealed_test(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = build_split_manifest(self.train, self.validation, self.sealed)
+            freeze = freeze_experiment(
+                manifest, ["candidate-a"], {"budget": 100},
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", root / "freeze.json",
+                selection_observation_ids=["tr1", "tr2", "va1"],
+            )
+            self.assertEqual(freeze["candidate_selection_observation_ids"], ["tr1", "tr2", "va1"])
+            self.assertEqual(
+                freeze["candidate_selection_scope"],
+                "DECLARED_BY_CALLER_AND_ID_DISJOINT_FROM_SEALED_TEST",
+            )
+            self.assertEqual(
+                freeze["sealed_test_selection_isolation"],
+                "GENERIC_FREEZE_CANNOT_PROVE_CALLER_DATAFLOW",
+            )
+            with self.assertRaises(ExperimentProtocolError):
+                freeze_experiment(
+                    manifest, ["candidate-a"], {"budget": 100},
+                    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", root / "bad-freeze.json",
+                    selection_observation_ids=["tr1", "se1"],
+                )
+
+    def test_unseal_is_one_time_across_different_output_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = build_split_manifest(self.train, self.validation, self.sealed)
+            freeze_experiment(
+                manifest, ["candidate-a"], {"budget": 100},
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", root / "freeze.json",
+            )
+            args = (root / "freeze.json", self.train, self.validation, self.sealed)
+            kwargs = {"candidate_manifest": ["candidate-a"], "configuration": {"budget": 100},
+                      "code_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+            unseal_sealed_test(*args, root / "first-unseal.json", **kwargs)
+            with self.assertRaises(ExperimentProtocolError):
+                unseal_sealed_test(*args, root / "second-unseal.json", **kwargs)
+
+    def test_concurrent_unseal_attempts_allow_exactly_one_release(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = build_split_manifest(self.train, self.validation, self.sealed)
+            freeze_experiment(
+                manifest, ["candidate-a"], {"budget": 100},
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", root / "freeze.json",
+            )
+            kwargs = {"candidate_manifest": ["candidate-a"], "configuration": {"budget": 100},
+                      "code_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+            def attempt(index):
+                try:
+                    released, record = unseal_sealed_test(
+                        root / "freeze.json", self.train, self.validation, self.sealed,
+                        root / f"unseal-{index}.json", **kwargs
+                    )
+                    return ("released", released, record)
+                except ExperimentProtocolError as exc:
+                    return ("blocked", str(exc), None)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(attempt, (1, 2)))
+            self.assertEqual(sum(item[0] == "released" for item in results), 1)
+            self.assertEqual(sum(item[0] == "blocked" for item in results), 1)
 
     def test_modified_candidate_manifest_changes_freeze_digest(self):
         with tempfile.TemporaryDirectory() as tmp:

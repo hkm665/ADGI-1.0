@@ -96,7 +96,8 @@ def _write_exclusive(path: str | Path, payload: dict[str, Any]) -> None:
 
 def freeze_experiment(split_manifest: dict[str, Any], candidate_manifest: Any,
                       configuration: dict[str, Any], code_commit: str,
-                      freeze_path: str | Path) -> dict[str, Any]:
+                      freeze_path: str | Path, *,
+                      selection_observation_ids: list[str] | None = None) -> dict[str, Any]:
     """Freeze the selected candidates/configuration before sealed data is released."""
     if not isinstance(code_commit, str) or re.fullmatch(r"[0-9a-fA-F]{40}", code_commit) is None:
         raise ExperimentProtocolError("code_commit must be a 40-character Git commit SHA")
@@ -106,6 +107,31 @@ def freeze_experiment(split_manifest: dict[str, Any], candidate_manifest: Any,
     supplied_digest = expected.pop("manifest_sha256", None)
     if supplied_digest != _digest(expected):
         raise ExperimentProtocolError("split manifest digest mismatch")
+    parts = split_manifest.get("partitions", {})
+    try:
+        allowed_selection_ids = (
+            set(parts["TRAIN"]["observation_ids"]) |
+            set(parts["VALIDATION"]["observation_ids"])
+        )
+        sealed_ids = set(parts["SEALED_TEST"]["observation_ids"])
+    except (KeyError, TypeError) as exc:
+        raise ExperimentProtocolError("split manifest is missing partition ID lists") from exc
+    if selection_observation_ids is None:
+        selection_ids = sorted(allowed_selection_ids)
+    else:
+        if (not isinstance(selection_observation_ids, list)
+                or not selection_observation_ids
+                or any(not isinstance(x, str) or not x for x in selection_observation_ids)
+                or len(selection_observation_ids) != len(set(selection_observation_ids))):
+            raise ExperimentProtocolError("selection_observation_ids must be a non-empty unique string list")
+        selection_ids = sorted(selection_observation_ids)
+    unknown_selection_ids = set(selection_ids) - allowed_selection_ids
+    sealed_overlap = set(selection_ids) & sealed_ids
+    if unknown_selection_ids or sealed_overlap:
+        raise ExperimentProtocolError(
+            f"candidate-selection IDs must be declared TRAIN/VALIDATION only; "
+            f"unknown={sorted(unknown_selection_ids)}, sealed_overlap={sorted(sealed_overlap)}"
+        )
     payload = {
         "schema": "adgi.experiment-freeze.v1",
         "split_manifest_sha256": supplied_digest,
@@ -113,8 +139,10 @@ def freeze_experiment(split_manifest: dict[str, Any], candidate_manifest: Any,
         "configuration_sha256": _digest(configuration),
         "code_commit": code_commit,
         "code_commit_verification": "CALLER_SUPPLIED_SHA_FORMAT_ONLY_NOT_AUTHENTICATED",
+        "candidate_selection_observation_ids": selection_ids,
+        "candidate_selection_scope": "DECLARED_BY_CALLER_AND_ID_DISJOINT_FROM_SEALED_TEST",
         "sealed_test_content_digest_computed_before_freeze": True,
-        "sealed_test_values_used_for_candidate_selection_before_freeze": False,
+        "sealed_test_selection_isolation": "GENERIC_FREEZE_CANNOT_PROVE_CALLER_DATAFLOW",
         "blindness_status": "NOT_INDEPENDENTLY_BLINDED",
     }
     payload["freeze_sha256"] = _digest(payload)
@@ -141,6 +169,16 @@ def unseal_sealed_test(freeze_path: str | Path, train: list[dict[str, Any]],
     manifest = build_split_manifest(train, validation, sealed_test)
     if manifest["manifest_sha256"] != freeze.get("split_manifest_sha256"):
         raise ExperimentProtocolError("data partitions differ from the frozen split manifest")
+    selection_ids = freeze.get("candidate_selection_observation_ids")
+    allowed_selection_ids = (
+        set(manifest["partitions"]["TRAIN"]["observation_ids"]) |
+        set(manifest["partitions"]["VALIDATION"]["observation_ids"])
+    )
+    if (not isinstance(selection_ids, list) or not selection_ids
+            or len(selection_ids) != len(set(selection_ids))
+            or set(selection_ids) - allowed_selection_ids
+            or set(selection_ids) & set(manifest["partitions"]["SEALED_TEST"]["observation_ids"])):
+        raise ExperimentProtocolError("frozen candidate-selection IDs are invalid or overlap SEALED_TEST")
     if _digest(candidate_manifest) != freeze.get("candidate_manifest_sha256"):
         raise ExperimentProtocolError("candidate manifest differs from the frozen selection")
     if _digest(configuration) != freeze.get("configuration_sha256"):
@@ -159,5 +197,27 @@ def unseal_sealed_test(freeze_path: str | Path, train: list[dict[str, Any]],
         "blindness_status": "NOT_INDEPENDENTLY_BLINDED",
     }
     record["unseal_sha256"] = _digest(record)
-    _write_exclusive(unseal_path, record)
+    freeze_target = Path(freeze_path).resolve()
+    marker_path = freeze_target.with_name(
+        f"{freeze_target.name}.{supplied[:16]}.unseal.lock"
+    )
+    if marker_path.resolve() == Path(unseal_path).resolve():
+        raise ExperimentProtocolError("unseal record path cannot be the freeze-consumption marker")
+    marker = {
+        "schema": "adgi.sealed-consumption.v1",
+        "freeze_sha256": supplied,
+        "unseal_sha256": record["unseal_sha256"],
+        "unseal_record_path": str(Path(unseal_path)),
+    }
+    # The marker is keyed to the freeze digest, not the caller-chosen output path.
+    # O_EXCL makes concurrent attempts race for one durable consumption claim.
+    _write_exclusive(marker_path, marker)
+    try:
+        _write_exclusive(unseal_path, record)
+    except Exception:
+        try:
+            marker_path.unlink()
+        except OSError:
+            pass
+        raise
     return sealed_test, record

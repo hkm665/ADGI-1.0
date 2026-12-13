@@ -449,13 +449,20 @@ def discover_with_sealed_protocol(data: dict[str, Any], train_ids: list[str],
         "validation_ids": list(validation_ids),
         "sealed_test_ids": list(sealed_test_ids),
     }
-    freeze = freeze_experiment(split_manifest, candidate_manifest, configuration,
-                               code_commit, freeze_path)
+    reported_train_ids = set(validation_result.get("provenance", {}).get("training_ids", []))
+    reported_validation_ids = set(validation_result.get("provenance", {}).get("holdout_ids", []))
+    if reported_train_ids != set(train_ids) or reported_validation_ids != set(validation_ids):
+        raise DiscoveryError("candidate-selection provenance does not match the declared TRAIN/VALIDATION split")
+    selection_ids = list(train_ids) + list(validation_ids)
+    freeze = freeze_experiment(
+        split_manifest, candidate_manifest, configuration, code_commit, freeze_path,
+        selection_observation_ids=selection_ids,
+    )
     candidate_manifest_complete = (
         not validation_result.get("candidate_limit_reached", False)
         and not validation_result.get("candidate_manifest_truncated", False)
     )
-    if not candidate_manifest_complete:
+    if candidate_manifest and not candidate_manifest_complete:
         return {
             "status": "sealed_test_blocked_incomplete_candidate_manifest",
             "candidate_generation": validation_result,
