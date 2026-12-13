@@ -5,7 +5,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from adgi.cognitive_controller import (
-    ControllerError, controller_status, resume_controller, start_controller, finalize_controller, _select_admissible_probe,
+    ControllerError, controller_status, resume_controller, start_controller, finalize_controller,
+    _select_admissible_probe, _deterministic_belief_update,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -215,3 +216,24 @@ class CognitiveControllerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DeterministicBeliefUpdateTests(unittest.TestCase):
+    def test_exact_observation_reweights_surviving_hypotheses(self):
+        proposal = {"predictions": {"h1": "12", "h2": "12", "h3": "18", "h4": "20"}}
+        result = _deterministic_belief_update(proposal, "12")
+        self.assertEqual(result["status"], "updated")
+        self.assertEqual(result["posterior"], {"h1": "1/2", "h2": "1/2"})
+        self.assertEqual(result["rejected_hypotheses"], ["h3", "h4"])
+
+    def test_observation_matching_no_hypothesis_fails_closed(self):
+        proposal = {"predictions": {"h1": "12", "h2": "18"}}
+        result = _deterministic_belief_update(proposal, "13")
+        self.assertEqual(result["status"], "model_misspecification_detected")
+        self.assertEqual(result["posterior"], {})
+        self.assertEqual(set(result["rejected_hypotheses"]), {"h1", "h2"})
+
+    def test_belief_update_does_not_claim_noise_model(self):
+        proposal = {"predictions": {"h1": "12", "h2": "18"}}
+        result = _deterministic_belief_update(proposal, "12")
+        self.assertEqual(result["observation_model"], "deterministic_exact_no_measurement_noise")

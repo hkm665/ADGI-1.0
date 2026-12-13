@@ -126,6 +126,33 @@ def _signature(report: dict[str, Any]) -> list[str]:
                   for item in survivors)
 
 
+def _deterministic_belief_update(proposal: dict[str, Any], observed_value: str) -> dict[str, Any]:
+    """Update a uniform candidate prior using exact, noiseless observations."""
+    predictions = proposal.get("predictions")
+    if not isinstance(predictions, dict) or len(predictions) < 2:
+        return {"status": "not_applicable", "reason": "proposal lacks at least two explicit candidate predictions",
+                "prior": {}, "posterior": {}}
+    try:
+        observed = Fraction(str(observed_value))
+        normalized = {str(key): Fraction(str(value)) for key, value in predictions.items()}
+    except (ValueError, TypeError, ZeroDivisionError) as exc:
+        raise ControllerError(f"proposal predictions are invalid exact numeric values: {exc}") from exc
+    prior_weight = Fraction(1, len(normalized))
+    prior = {key: str(prior_weight) for key in normalized}
+    survivors = {key: value for key, value in normalized.items() if value == observed}
+    if not survivors:
+        return {"status": "model_misspecification_detected",
+                "reason": "external observation matches none of the candidate predictions under deterministic exact observation",
+                "observed_value": str(observed), "prior": prior, "posterior": {},
+                "rejected_hypotheses": sorted(normalized)}
+    posterior_weight = Fraction(1, len(survivors))
+    return {"status": "updated", "observation_model": "deterministic_exact_no_measurement_noise",
+            "prior": prior, "posterior": {key: str(posterior_weight) for key in survivors},
+            "surviving_hypotheses": sorted(survivors),
+            "rejected_hypotheses": sorted(set(normalized) - set(survivors)),
+            "observed_value": str(observed)}
+
+
 def _select_admissible_probe(report: dict[str, Any], *, allow_extrapolation: bool) -> dict[str, Any] | None:
     design = report.get("rounds", [{}])[-1].get("probe_design", {})
     ranked = design.get("ranked_alternatives", [])
@@ -144,9 +171,9 @@ def _select_admissible_probe(report: dict[str, Any], *, allow_extrapolation: boo
         design["reason"] = "All discriminating probes extrapolate beyond the observed training range; explicit allow_extrapolation is required."
         return None
     design["proposal"] = eligible[0]
-    design["selection_policy"] = ("maximum prediction spread among admissible in-range probes"
+    design["selection_policy"] = ("maximum expected information gain among admissible in-range probes"
                                   if not allow_extrapolation else
-                                  "maximum prediction spread; extrapolation explicitly permitted")
+                                  "maximum expected information gain; extrapolation explicitly permitted")
     return eligible[0]
 
 
@@ -209,6 +236,11 @@ def start_controller(mission: dict[str, Any], *, controller_path: str | Path) ->
         "current_proposal": proposal,
         "last_report": report,
         "hypothesis_signature": _signature(report),
+        "belief_state": ({"status": "initialized_uniform",
+                          "weights": {key: str(Fraction(1, len(proposal["predictions"])))
+                                      for key in proposal.get("predictions", {})}}
+                         if proposal and len(proposal.get("predictions", {})) >= 2 else
+                         {"status": "not_initialized", "weights": {}}),
         "events": [{"event": "controller_started", "at": _now(),
                     "status": status, "proposal": proposal}],
         "assurance": {
@@ -271,6 +303,7 @@ def resume_controller(observation: dict[str, Any], *, controller_path: str | Pat
     if not isinstance(source, str) or not source.strip():
         raise ControllerError("observation.source must identify the external measurement source")
     dataset = state["mission"]["dataset"]
+    belief_update = _deterministic_belief_update(proposal, value)
     existing_ids = {str(row.get("id")) for row in dataset["observations"]}
     if oid in existing_ids:
         raise ControllerError(f"duplicate observation id: {oid}")
@@ -293,6 +326,20 @@ def resume_controller(observation: dict[str, Any], *, controller_path: str | Pat
 
     if _holdout_fingerprint(dataset) != state["holdout_fingerprint"]:
         raise ControllerError("holdout integrity violation: immutable holdout rows or IDs changed")
+
+    if belief_update["status"] == "model_misspecification_detected":
+        state["belief_state"] = {"status": "model_misspecification_detected",
+                                 "weights": {}, "last_update": belief_update}
+        state["status"] = "model_misspecification_detected"
+        state["current_proposal"] = None
+        state["events"].append({"event": "model_misspecification_detected", "at": _now(),
+                                "observation_id": oid, "belief_update": belief_update,
+                                "holdout_fingerprint_unchanged": True})
+        _write_atomic(path, state)
+        return _public_state(state)
+    if belief_update["status"] == "updated":
+        state["belief_state"] = {"status": "updated", "weights": belief_update["posterior"],
+                                 "last_update": belief_update}
 
     if state["round"] >= state["max_rounds"]:
         state["status"] = "round_budget_exhausted"
@@ -333,6 +380,7 @@ def resume_controller(observation: dict[str, Any], *, controller_path: str | Pat
         "source": source.strip(), "observed_state": normalized, "observed_value": value,
         "hypothesis_change": {"added": len(new_set - old_set), "removed": len(old_set - new_set),
                               "before": len(old_set), "after": len(new_set)},
+        "belief_update": belief_update,
         "next_status": status, "next_proposal": proposal,
         "holdout_fingerprint_unchanged": True,
     })
