@@ -155,11 +155,16 @@ class AutonomousDiscoveryTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp:
             state_path = Path(temp) / "state.json"
+            from adgi.cognition import CognitiveStateStore
+            seed = CognitiveStateStore(state_path)
+            seed.add_evidence("unrelated:seed", "pre-existing durable knowledge",
+                              "archive-A", "archive-A")
+            before = state_path.read_bytes()
             with patch("adgi.autonomous_discovery.discover_adaptive_representation",
                        side_effect=fail_on_second_round):
                 with self.assertRaises(RuntimeError):
                     run_discovery_mission(mission, state_path=state_path)
-            self.assertFalse(state_path.exists())
+            self.assertEqual(state_path.read_bytes(), before)
 
     def test_mission_scope_filters_prior_knowledge_before_reporting(self):
         from adgi.cognition import CognitiveStateStore
