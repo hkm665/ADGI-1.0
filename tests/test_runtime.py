@@ -318,7 +318,8 @@ class UnifiedRuntimeTests(unittest.TestCase):
                  'input': {'mission': mission, 'state_path': str(Path(temp) / 'mission_state.json')}}
             ]}
             report = run_workflow(workflow, state_path=Path(temp) / 'runtime_state.json', run_id='mission-runtime-test')
-        self.assertEqual(report['status'], 'succeeded')
+        self.assertEqual(report['status'], 'succeeded',
+                         msg=f"mission report: {json.dumps(report, ensure_ascii=False, indent=2)}")
         self.assertEqual(report['summary']['succeeded'], 1)
         output = report['tasks'][0]['output']
         self.assertEqual(output['status'], 'awaiting_external_observation')
