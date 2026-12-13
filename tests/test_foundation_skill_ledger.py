@@ -41,6 +41,8 @@ class FoundationSkillLedgerTests(unittest.TestCase):
             evidence_ref="sha256:independent-test-report",
             oracle_kind="json_schema", generator_id="task-authoring-service",
             negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
+            reviewer_id="independent-reviewer-01", reviewer_domain="software-engineering",
+            review_evidence_ref="sha256:expert-review-report",
         )
         return artifact
 
@@ -87,6 +89,8 @@ class FoundationSkillLedgerTests(unittest.TestCase):
                 verification_status="passed", oracle_id="oracle",
                 evidence_ref="report", oracle_kind="json_schema", generator_id="task-authoring-service",
             negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
+            reviewer_id="independent-reviewer-01", reviewer_domain="software-engineering",
+            review_evidence_ref="sha256:expert-review-report",
             )
         self.assertEqual(artifact["state"], "synthesized")
 
@@ -101,6 +105,8 @@ class FoundationSkillLedgerTests(unittest.TestCase):
                 verification_status="passed", oracle_id="oracle",
                 evidence_ref="report", oracle_kind="json_schema", generator_id="task-authoring-service",
             negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
+            reviewer_id="independent-reviewer-01", reviewer_domain="software-engineering",
+            review_evidence_ref="sha256:expert-review-report",
             )
 
     def test_promoted_skill_survives_clean_reload_and_hash_check(self):
@@ -138,6 +144,8 @@ class FoundationSkillLedgerTests(unittest.TestCase):
             evidence_ref="sha256:independent-test-report-v2",
             oracle_kind="json_schema", generator_id="task-authoring-service",
             negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
+            reviewer_id="independent-reviewer-01", reviewer_domain="software-engineering",
+            review_evidence_ref="sha256:expert-review-report",
         )
         promote_skill(ledger, "payload-validation", second["version"],
                       approver="release-manager", approval_ref="approval-002")
@@ -165,8 +173,11 @@ class FoundationSkillLedgerTests(unittest.TestCase):
             record_validation(
                 ledger, "payload-validation", artifact["version"],
                 license_status="approved_reuse", content_review_status="expert_approved",
-                verification_status="passed", oracle_id="same-service",
-                evidence_ref="report", oracle_kind="json_schema", generator_id="same-service",
+                verification_status="passed", oracle_id="task-authoring-service",
+                evidence_ref="report", oracle_kind="json_schema", generator_id="task-authoring-service",
+                negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
+                reviewer_id="independent-reviewer-01", reviewer_domain="software-engineering",
+                review_evidence_ref="sha256:expert-review-report",
             )
 
     def test_unknown_oracle_kind_is_rejected(self):
@@ -178,8 +189,13 @@ class FoundationSkillLedgerTests(unittest.TestCase):
                 license_status="approved_reuse", content_review_status="expert_approved",
                 verification_status="passed", oracle_id="oracle",
                 evidence_ref="report", oracle_kind="llm_self_judge",
-                generator_id="task-authoring-service",
+                generator_id="task-authoring-service", negative_case_passed=True,
+                negative_case_evidence_ref="sha256:negative-case-report",
+                reviewer_id="independent-reviewer-01", reviewer_domain="software-engineering",
+                review_evidence_ref="sha256:expert-review-report",
             negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
+            reviewer_id="independent-reviewer-01", reviewer_domain="software-engineering",
+            review_evidence_ref="sha256:expert-review-report",
             )
 
     def test_event_tampering_is_rejected(self):
