@@ -122,6 +122,41 @@ class RuntimeSearchReportTests(unittest.TestCase):
         self.assertEqual(result["candidate_validity"], "INDEPENDENTLY_VERIFIED")
         self.assertEqual(result["verified_count"], 1)
 
+    def test_incomplete_search_is_negative_and_blocks_dependents(self):
+        import tempfile
+        from pathlib import Path
+        from adgi.runtime import run_workflow
+        problem = {
+            "problem_id": "runtime-search-dependency",
+            "title": "Incomplete plan search",
+            "state_schema": {"mode": {"type": "int"}, "goal": {"type": "bool"}},
+            "initial_state": {"mode": 0, "goal": False},
+            "goal": {"eq": [{"var": "goal"}, True]},
+            "search": {"max_depth": 3, "max_nodes": 100, "strategy": "breadth_first"},
+            "operators": [
+                {"name": "route_a", "precondition": {"eq": [{"var": "mode"}, 0]},
+                 "effects": [{"var": "mode", "value": 1}]},
+                {"name": "route_b", "precondition": {"eq": [{"var": "mode"}, 0]},
+                 "effects": [{"var": "mode", "value": 2}]},
+                {"name": "finish_a", "precondition": {"eq": [{"var": "mode"}, 1]},
+                 "effects": [{"var": "goal", "value": True}]},
+                {"name": "finish_b", "precondition": {"eq": [{"var": "mode"}, 2]},
+                 "effects": [{"var": "goal", "value": True}]}
+            ]
+        }
+        workflow = {"schema_version": 1, "tasks": [
+            {"id": "plan", "type": "finite_state_planning",
+             "input": {"problem": problem, "candidate_limit": 1}},
+            {"id": "downstream", "type": "model_competition", "depends_on": ["plan"], "input": {}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json", run_id="incomplete-search-dependency")
+        self.assertEqual(report["tasks"][0]["status"], "completed_with_negative_result")
+        self.assertEqual(report["tasks"][0]["output"]["search_report"]["status"], "CANDIDATE_LIMIT_REACHED")
+        self.assertEqual(report["tasks"][1]["status"], "skipped")
+        self.assertEqual(report["summary"]["completed_with_negative_result"], 1)
+        self.assertEqual(report["summary"]["skipped"], 1)
+
     def test_planning_runtime_preserves_resource_limit_without_candidate(self):
         from adgi.runtime import _run_planning
         problem = {
