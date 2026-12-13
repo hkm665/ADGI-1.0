@@ -90,6 +90,16 @@ class SearchReportTests(unittest.TestCase):
         self.assertEqual(caught.exception.report.status, "CANDIDATE_LIMIT_REACHED")
         self.assertEqual(len(caught.exception.candidates), 1)
 
+    def test_legacy_api_refuses_to_hide_node_budget_exhaustion(self):
+        from adgi.synthesis import IncompleteSearchError
+        spec = diamond_spec()
+        spec["search"]["max_nodes"] = 1
+        problem = compile_spec(spec)
+        with self.assertRaises(IncompleteSearchError) as caught:
+            generate_candidates(problem, limit=5)
+        self.assertEqual(caught.exception.report.status, "RESOURCE_LIMIT")
+        self.assertGreater(len(caught.exception.candidates), 0)
+
     def test_candidate_limit_validation(self):
         problem = compile_spec(diamond_spec())
         for invalid in (0, -1, True, 1.5):

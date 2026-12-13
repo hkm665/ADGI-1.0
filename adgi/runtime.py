@@ -78,7 +78,7 @@ def _run_planning(payload: dict[str, Any]) -> dict[str, Any]:
             "verified_count": len(valid), "candidates": results,
             "search_report": search_report.to_dict(),
             "search_complete": search_report.search_complete,
-            "candidate_validity": "INDEPENDENTLY_VERIFIED" if len(valid) == len(results) else "MIXED",
+            "candidate_validity": ("INDEPENDENTLY_VERIFIED" if len(valid) == len(results) else "MIXED" if valid else "ALL_REJECTED_BY_VERIFIER"),
             "claim_scope": "Returned plans were independently replay-verified against the declared DSL semantics. Search completeness and objective-specific optimality are reported separately; this does not authenticate whether the DSL models a real-world process."}
 
 

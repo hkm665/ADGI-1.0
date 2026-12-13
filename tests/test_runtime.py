@@ -79,9 +79,6 @@ class UnifiedRuntimeTests(unittest.TestCase):
             self.assertTrue(all(c['status'] == 'conditional' for c in saved['claims'].values()))
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 class FiniteDomainRuntimeIntegrationTests(unittest.TestCase):
     def test_finite_domain_reasoning_is_runtime_task(self):
         import tempfile
@@ -124,3 +121,7 @@ class RuntimeSearchReportTests(unittest.TestCase):
         self.assertEqual(result["search_report"]["status"], "CANDIDATE_LIMIT_REACHED")
         self.assertEqual(result["candidate_validity"], "INDEPENDENTLY_VERIFIED")
         self.assertEqual(result["verified_count"], 1)
+
+
+if __name__ == '__main__':
+    unittest.main()
