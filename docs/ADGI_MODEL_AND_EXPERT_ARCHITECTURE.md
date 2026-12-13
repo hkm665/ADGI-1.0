@@ -127,3 +127,6 @@ Reconciliation is not truth certification. Evidence references are caller-suppli
 Result reconciliation now applies explicit resource ceilings: at most 12 planned work items, 64 claims per expert result, 32 evidence references per claim, 128 characters per claim ID, 512 characters per evidence reference, 16 KiB per claim value, 1 MB per result batch, and 256 KiB per plan. It also revalidates the plan structure at reconciliation time rather than trusting a matching digest alone: current orchestrator version, unique work-item IDs, registered expert versions, dependency references, recomputed topological waves, parallelism declaration, and proposal-only execution flags must all remain consistent.
 
 These checks reduce malformed-plan and oversized-result risks; they do not authenticate the producer, independently validate evidence, or establish that a claim is true. Digests remain integrity checks rather than signatures.
+
+
+Additional reconciliation safeguards now require task-candidate and routing-proposal provenance digests to be lowercase SHA-256 hex strings, and reject duplicate claim IDs within a single expert result rather than allowing repeated entries to inflate or confuse a claim group. These checks complement the size limits above; they still do not authenticate the result producer.
