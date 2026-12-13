@@ -201,6 +201,15 @@ class FoundationSkillLedgerTests(unittest.TestCase):
         with self.assertRaises(SkillLedgerError):
             load_active_skill(ledger, "payload-validation")
 
+    def test_artifact_evidence_tampering_is_rejected(self):
+        ledger = _empty_ledger()
+        artifact = self.eligible(ledger, sample_skill())
+        promote_skill(ledger, "payload-validation", artifact["version"],
+                      approver="release-manager", approval_ref="approval-001")
+        ledger["skills"]["payload-validation"]["v1"]["evidence"]["oracle_id"] = "rewritten-oracle"
+        with self.assertRaises(SkillLedgerError):
+            load_active_skill(ledger, "payload-validation")
+
     def test_event_evidence_is_covered_by_hash_chain(self):
         ledger = _empty_ledger()
         artifact = self.eligible(ledger, sample_skill())
