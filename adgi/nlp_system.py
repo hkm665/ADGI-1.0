@@ -395,6 +395,18 @@ class NLPSystem:
             raise NLPSystemError("conversation_id must be non-empty")
         if not isinstance(text, str) or not text.strip():
             raise NLPSystemError("text must be non-empty")
+        effective_request_id = request_id or str(uuid.uuid4())
+        if not isinstance(effective_request_id, str) or not effective_request_id.strip():
+            raise NLPSystemError("request_id must be a non-empty string when supplied")
+        request_fingerprint = _digest({
+            "conversation_id": conversation_id,
+            "text": text.strip(),
+        })
+        prior = self.store.lookup_request(
+            conversation_id, effective_request_id, request_fingerprint)
+        if prior is not None:
+            return prior
+
         state = self.store.load(conversation_id)
         if expected_version is not None and state.version != expected_version:
             raise ConversationConflict(
@@ -405,7 +417,7 @@ class NLPSystem:
             source="user_input", created_at=_utcnow())
         context = self._context(state)
         request = LanguageRequest(
-            request_id=request_id or str(uuid.uuid4()),
+            request_id=effective_request_id,
             text=text.strip(), context=context,
             temperature=self.config.temperature,
             max_tokens=self.config.max_tokens,
@@ -421,8 +433,6 @@ class NLPSystem:
             audit_digest=_digest(interpreted["audit"]) if interpreted.get("audit") else None,
             created_at=_utcnow())
 
-        # Save the raw user utterance and model candidate separately. No inferred
-        # fact is written into a world-state store by this subsystem.
         next_state = ConversationState(
             conversation_id=conversation_id,
             version=state.version,
@@ -430,11 +440,11 @@ class NLPSystem:
             interpretations=(state.interpretations + (interpretation,))[-self.config.max_interpretations:],
             created_at=state.created_at,
             updated_at=_utcnow())
-        saved = self.store.save(next_state, expected_version=state.version)
-        return {
+        response = {
             "status": interpreted["status"],
             "conversation_id": conversation_id,
-            "conversation_version": saved.version,
+            "conversation_version": state.version + 1,
+            "request_id": effective_request_id,
             "turn_id": turn.turn_id,
             "interpretation_id": interpretation.interpretation_id,
             "semantic_frame": interpreted.get("semantic_frame"),
@@ -452,3 +462,19 @@ class NLPSystem:
                 "verify world facts, promote memories, resolve capabilities, authorize actions, "
                 "plan side effects, or execute tools.")
         }
+        try:
+            self.store.save(
+                next_state, expected_version=state.version,
+                request_id=effective_request_id,
+                request_fingerprint=request_fingerprint,
+                response=response)
+        except ConversationConflict:
+            # A concurrent retry with the same idempotency key may have won the
+            # transaction while this request was waiting on the provider.
+            prior = self.store.lookup_request(
+                conversation_id, effective_request_id, request_fingerprint)
+            if prior is not None:
+                return prior
+            raise
+        return self.store.lookup_request(
+            conversation_id, effective_request_id, request_fingerprint) or response
