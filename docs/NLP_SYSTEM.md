@@ -183,7 +183,9 @@ The Runtime capability `nlp_task_model_candidate` loads a conversation from the 
 conversation store used by `nlp_system_process` and requires the exact
 `conversation_id`, `turn_id`, and `interpretation_id` returned by that process.
 It rejects missing IDs, cross-turn interpretation references, assistant/model-generated
-turns, and interpretations that are not in `semantic_frame_drafted` state.
+turns, stale user turns superseded by a later user message, and interpretations without
+a usable semantic frame. Candidate preparation must therefore use the latest user
+utterance and its own interpretation after any correction or clarification.
 
 The resulting `adgi-task-model-candidate-v1` is a reviewable, non-executable
 normalization of the semantic frame. It preserves source text digest, turn and
