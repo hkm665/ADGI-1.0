@@ -69,8 +69,11 @@ def _speech_act(sentence: str) -> str:
     return "assertion_candidate"
 
 
-def _event_graph(clause: dict[str, Any], source: str, offset: int, speech_act: str) -> dict[str, Any]:
+def _event_graph(clause: dict[str, Any], source: str, offset: int, speech_act: str,
+                 actor_resolution: dict[str, Any] | None = None) -> dict[str, Any]:
     actors = clause.get("actor", [])
+    if not actors and actor_resolution and actor_resolution.get("actor"):
+        actors = [actor_resolution["actor"]]
     actions = clause.get("actions", [])
     objects = clause.get("objects", [])
     recipients = clause.get("recipients", [])
@@ -103,6 +106,7 @@ def _event_graph(clause: dict[str, Any], source: str, offset: int, speech_act: s
                                 if speech_act == "assertion_candidate" else "not_asserted"),
             "illocutionary_force": speech_act,
             "asserted": speech_act == "assertion_candidate",
+            "actor_resolution": actor_resolution or {"method": "explicit_span", "inferred": False},
             "source_text": source, "source_offset": offset,
         },
     }
@@ -138,15 +142,30 @@ def interpret_raw_chinese(text: str, language_model: dict[str, Any], *,
             # The learned parser exposes clause-local role lists; each clause is
             # independently framed so negation does not leak across conjunctions.
             cursor = 0
+            previous_actor = None
+            previous_clause_text = ""
             for clause in parsed.get("clauses", []):
                 local_text = clause.get("text", "")
                 position = sentence.find(local_text, cursor)
                 if position < 0:
                     position = cursor
                 cursor = position + len(local_text)
-                frame = _event_graph(clause, local_text, item["start"] + position, act)
+                actor_resolution = None
+                if not clause.get("actor") and previous_actor and any(
+                    marker in previous_clause_text for marker in ("而且", "并且", "并", "且")
+                ):
+                    actor_resolution = {"actor": previous_actor, "method": "coordinated_subject_ellipsis",
+                                        "inferred": True, "antecedent_clause": previous_clause_text}
+                frame = _event_graph(clause, local_text, item["start"] + position, act, actor_resolution)
                 clauses.append({"text": local_text, "offset": item["start"] + position,
                                 "negated": bool(clause.get("negated")), **frame})
+                if clause.get("actor") and len(clause["actor"]) == 1:
+                    previous_actor = clause["actor"][0]
+                elif actor_resolution:
+                    previous_actor = actor_resolution["actor"]
+                else:
+                    previous_actor = None
+                previous_clause_text = local_text
         accepted = parsed.get("status") == "conditional" and clauses and all(
             clause["status"] == "interpreted" for clause in clauses
         )

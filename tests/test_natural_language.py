@@ -46,6 +46,10 @@ class NaturalLanguageIngressTests(unittest.TestCase):
         self.assertEqual(len(clauses), 2)
         self.assertFalse(clauses[0]["semantic_graph"]["nodes"][-1].get("polarity") is False)
         self.assertTrue(clauses[1]["semantic_graph"]["nodes"][-1].get("polarity") is False)
+        roles = {edge["role"]: next(node["value"] for node in clauses[1]["semantic_graph"]["nodes"] if node["id"] == edge["target"])
+                 for edge in clauses[1]["semantic_graph"]["edges"]}
+        self.assertEqual(roles["agent"], "小吴")
+        self.assertTrue(clauses[1]["semantic_graph"]["nodes"][-1]["actor_resolution"]["inferred"])
 
     def test_question_and_request_are_not_asserted_facts(self):
         question = interpret_raw_chinese("小吴买了报纸吗？", self.model)
