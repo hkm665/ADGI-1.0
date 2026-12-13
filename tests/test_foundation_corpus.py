@@ -36,6 +36,8 @@ def sample(**overrides):
         "split_family": "python-resource-lifecycle-family-1",
     }
     row.update(overrides)
+    if row.get("split") == "sealed_test" and "custody" not in row:
+        row["custody"] = {"status": "LOCAL_NOT_BLIND"}
     return row
 
 
@@ -108,6 +110,24 @@ class FoundationCorpusTests(unittest.TestCase):
         manifest = build_manifest(validate_records([sample()]))
         self.assertEqual(manifest["training_status"], "NOT_TRAINED")
         self.assertIsNone(manifest["model_checkpoint"])
+
+    def test_local_sealed_test_is_never_claimed_as_blind(self):
+        rows = [
+            sample(id="train", split="train", split_family="family-train"),
+            sample(id="validation", split="validation", split_family="family-validation"),
+            sample(id="sealed", split="sealed_test", split_family="family-sealed"),
+        ]
+        manifest = build_manifest(validate_records(rows))
+        self.assertFalse(manifest["sealed_test_blind_ready"])
+        self.assertEqual(manifest["sealed_test_custody_status"], {"LOCAL_NOT_BLIND": 1})
+        self.assertTrue(manifest["external_custodian_required_for_blind_claims"])
+
+    def test_sealed_test_without_custody_metadata_is_quarantined(self):
+        row = sample(id="sealed-missing-custody", split="sealed_test", split_family="family-sealed")
+        del row["custody"]
+        report = validate_records([row])
+        self.assertIn("missing_sealed_test_custody_metadata",
+                      report["quarantined"][0]["quarantine_reasons"])
 
     def test_manifest_marks_missing_validation_and_sealed_test_as_incomplete(self):
         manifest = build_manifest(validate_records([sample()]))
