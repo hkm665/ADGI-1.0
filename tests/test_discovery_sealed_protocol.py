@@ -139,8 +139,8 @@ class SealedDiscoveryIntegrationTests(unittest.TestCase):
             },
         }
         with tempfile.TemporaryDirectory() as temp:
-            freeze_path = Path(temp) / "freeze.json"
-            unseal_path = Path(temp) / "unseal.json"
+            freeze_path = Path(temp) / "freeze-incomplete-contract.json"
+            unseal_path = Path(temp) / "unseal-incomplete-contract.json"
             with patch("adgi.discovery.discover", return_value=incomplete_but_otherwise_unflagged):
                 result = self.run_protocol(self.data, temp, "incomplete-contract")
             self.assertEqual(result["status"], "sealed_test_blocked_incomplete_candidate_manifest")
