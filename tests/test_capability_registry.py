@@ -37,7 +37,7 @@ class CapabilityRegistryTests(unittest.TestCase):
             "split": "train", "split_family": "runtime-family-1",
         }
         self.assertIn("foundation_corpus_validate", _HANDLERS)
-        workflow = {"name": "foundation-corpus-smoke", "tasks": [
+        workflow = {"schema_version": 1, "name": "foundation-corpus-smoke", "tasks": [
             {"id": "validate", "type": "foundation_corpus_validate", "input": {"records": [record]}}
         ]}
         with tempfile.TemporaryDirectory() as temp:
@@ -50,7 +50,7 @@ class CapabilityRegistryTests(unittest.TestCase):
 
     def test_foundation_lesson_to_candidate_pipeline_runs_through_runtime(self):
         curriculum = json.loads((ROOT / "knowledge/foundation/technical_foundations_expanded_v2.json").read_text(encoding="utf-8"))
-        workflow = {"name": "foundation-task-generation-smoke", "tasks": [
+        workflow = {"schema_version": 1, "name": "foundation-task-generation-smoke", "tasks": [
             {"id": "generate", "type": "foundation_tasks_generate", "input": {
                 "curriculum": curriculum,
                 "source_url": "https://github.com/hkm665/ADGI-1.0/blob/main/knowledge/foundation/technical_foundations_expanded_v2.json",
