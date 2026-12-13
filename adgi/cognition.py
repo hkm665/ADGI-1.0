@@ -27,9 +27,11 @@ def _now() -> str:
 
 
 class CognitiveStateStore:
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, *, defer_writes: bool = False):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.defer_writes = defer_writes
+        self._dirty = False
         if self.path.exists():
             try:
                 self.data = json.loads(self.path.read_text(encoding="utf-8"))
@@ -48,6 +50,9 @@ class CognitiveStateStore:
         self._save()
 
     def _save(self) -> None:
+        if self.defer_writes:
+            self._dirty = True
+            return
         fd, temp_path = tempfile.mkstemp(prefix=self.path.name + ".", suffix=".tmp", dir=str(self.path.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -59,6 +64,16 @@ class CognitiveStateStore:
         finally:
             if os.path.exists(temp_path):
                 os.unlink(temp_path)
+
+    def commit(self) -> None:
+        """Atomically persist all deferred changes as one transaction."""
+        if not self.defer_writes:
+            return
+        was_dirty = self._dirty
+        self.defer_writes = False
+        self._dirty = False
+        if was_dirty:
+            self._save()
 
     def add_evidence(self, evidence_id: str, content: str, source: str, independence_group: str) -> None:
         if not all(isinstance(value, str) and value.strip() for value in (evidence_id, content, source, independence_group)):
