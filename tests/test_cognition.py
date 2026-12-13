@@ -77,6 +77,27 @@ class CognitiveStateTests(unittest.TestCase):
         final = self.store.find_reusable_knowledge("base claim")
         self.assertGreaterEqual(final["returned_count"], 1)
 
+    def test_strategy_experiences_require_independent_missions_for_positive_signal(self):
+        self.store.record_strategy_experience(
+            mission_id="mission-A", trigger="search_incomplete", action="increase_candidate_budget",
+            context={"max_features": 2}, outcome="effective",
+            before_fingerprint="before-A", after_fingerprint="after-A")
+        first = self.store.find_strategy_experiences("search_incomplete", {"max_features": 2})
+        self.assertEqual(first["action_signals"][0]["historical_signal"], "insufficient_or_mixed_evidence")
+        self.store.record_strategy_experience(
+            mission_id="mission-B", trigger="search_incomplete", action="increase_candidate_budget",
+            context={"max_features": 2}, outcome="effective",
+            before_fingerprint="before-B", after_fingerprint="after-B")
+        repeated = self.store.find_strategy_experiences("search_incomplete", {"max_features": 2})
+        self.assertEqual(repeated["action_signals"][0]["independent_mission_count"], 2)
+        self.assertEqual(repeated["action_signals"][0]["historical_signal"],
+                         "repeated_positive_signal_candidate_for_revalidation")
+        self.assertFalse(repeated["action_signals"][0]["automatic_adoption"])
+        with self.assertRaises(CognitiveStateError):
+            self.store.record_strategy_experience(
+                mission_id="mission-A", trigger="search_incomplete", action="increase_candidate_budget",
+                context={"max_features": 2}, outcome="effective")
+
     def test_evidence_revision_history_preserves_prior_content_and_provenance(self):
         self.store.add_evidence("ev1", "original measurement", "sensor-A", "group-A")
         self.store.revise_evidence("ev1", "corrected measurement", source="audit-B",

@@ -41,8 +41,9 @@ class CognitiveStateStore:
                 raise CognitiveStateError(f"cannot load cognitive state: {exc}") from exc
             if not isinstance(self.data, dict) or self.data.get("schema_version") != 1:
                 raise CognitiveStateError("unsupported or malformed cognitive state file")
+            self.data.setdefault("strategy_experiences", [])
         else:
-            self.data = {"schema_version": 1, "revision": 0, "evidence": {}, "claims": {}, "events": []}
+            self.data = {"schema_version": 1, "revision": 0, "evidence": {}, "claims": {}, "events": [], "strategy_experiences": []}
             self._save()
 
     def _event(self, event_type: str, payload: dict[str, Any]) -> None:
@@ -653,6 +654,79 @@ class CognitiveStateStore:
             "target_scope": dict(target_scope) if target_scope is not None else None,
             "transfer_boundary": "retrieval is advisory; it does not alter candidate generation or validate claims in a new task; scope matching checks only declared dimensions, missing dimensions are excluded as unverified, and cross-domain applicability is not established",
         }
+
+    def record_strategy_experience(self, *, mission_id: str, trigger: str, action: str,
+                                   context: dict[str, Any], outcome: str,
+                                   before_fingerprint: str | None = None,
+                                   after_fingerprint: str | None = None) -> dict[str, Any]:
+        """Append an auditable, non-authoritative observation about a strategy trial."""
+        if not all(isinstance(value, str) and value.strip()
+                   for value in (mission_id, trigger, action, outcome)):
+            raise CognitiveStateError("strategy experience identity, trigger, action, and outcome must be non-empty")
+        if outcome not in {"effective", "ineffective", "inconclusive"}:
+            raise CognitiveStateError("strategy experience outcome must be effective, ineffective, or inconclusive")
+        if not isinstance(context, dict):
+            raise CognitiveStateError("strategy experience context must be an object")
+        if any(item.get("mission_id") == mission_id and item.get("trigger") == trigger
+               and item.get("action") == action for item in self.data.setdefault("strategy_experiences", [])):
+            raise CognitiveStateError("duplicate strategy experience for this mission, trigger, and action")
+        record = {
+            "experience_id": f"strategy:{len(self.data['strategy_experiences']) + 1}",
+            "mission_id": mission_id, "trigger": trigger, "action": action,
+            "context": dict(context), "outcome": outcome,
+            "before_fingerprint": before_fingerprint,
+            "after_fingerprint": after_fingerprint,
+            "recorded_at": _now(),
+            "authority": "observational_only_requires_target_task_revalidation",
+        }
+        self.data["strategy_experiences"].append(record)
+        self._event("strategy_experience_recorded", {
+            "experience_id": record["experience_id"], "mission_id": mission_id,
+            "trigger": trigger, "action": action, "outcome": outcome,
+        })
+        return dict(record)
+
+    def find_strategy_experiences(self, trigger: str, context: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Summarize prior strategy trials; never treats historical success as proof."""
+        if not isinstance(trigger, str) or not trigger.strip():
+            raise CognitiveStateError("strategy trigger must be a non-empty string")
+        if context is not None and not isinstance(context, dict):
+            raise CognitiveStateError("strategy context must be an object")
+        matches = []
+        for item in self.data.get("strategy_experiences", []):
+            if item.get("trigger") != trigger:
+                continue
+            recorded_context = item.get("context", {})
+            if context is not None and any(recorded_context.get(key) != value for key, value in context.items()):
+                continue
+            matches.append(dict(item))
+        by_action = {}
+        for item in matches:
+            summary = by_action.setdefault(item["action"], {"missions": set(), "effective": 0,
+                                                               "ineffective": 0, "inconclusive": 0})
+            summary["missions"].add(item["mission_id"])
+            summary[item["outcome"]] += 1
+        recommendations = []
+        for action, summary in sorted(by_action.items()):
+            independent_missions = len(summary["missions"])
+            recommendations.append({
+                "action": action, "independent_mission_count": independent_missions,
+                "effective_trials": summary["effective"],
+                "ineffective_trials": summary["ineffective"],
+                "inconclusive_trials": summary["inconclusive"],
+                "historical_signal": (
+                    "repeated_positive_signal_candidate_for_revalidation"
+                    if independent_missions >= 2 and summary["effective"] > summary["ineffective"]
+                    else "insufficient_or_mixed_evidence"
+                ),
+                "automatic_adoption": False,
+            })
+        recommendations.sort(key=lambda item: (-item["independent_mission_count"],
+                                                -item["effective_trials"], item["action"]))
+        return {"trigger": trigger, "matched_experience_count": len(matches),
+                "independent_mission_count": len({item["mission_id"] for item in matches}),
+                "experiences": matches, "action_signals": recommendations,
+                "boundary": "historical strategy outcomes are observational; they cannot establish causality or be auto-adopted without revalidation in the target mission"}
 
     def snapshot(self) -> dict[str, Any]:
         return json.loads(json.dumps(self.data, ensure_ascii=False))

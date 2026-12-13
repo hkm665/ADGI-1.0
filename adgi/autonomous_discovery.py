@@ -254,6 +254,10 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         raise DiscoveryMissionError(
             "mission_id already exists in cognitive state; use a new mission_id or an explicit resume workflow"
         )
+    prior_strategy_experience = store.find_strategy_experiences(
+        "feedback_added_but_no_candidate_change",
+        {"max_features": max_features, "max_candidates": max_candidates},
+    )
     prior_knowledge = (
         store.find_reusable_knowledge(knowledge_query, target_scope=knowledge_target_scope)
         if knowledge_query is not None
@@ -484,6 +488,7 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
             "history": strategy_history,
         },
         "prior_knowledge": prior_knowledge,
+        "prior_strategy_experience": prior_strategy_experience,
         "prior_knowledge_used_for_candidate_generation": False,
         "knowledge_target_scope": knowledge_target_scope,
         "mission_scope": mission_scope,
@@ -497,6 +502,34 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
             "not_claimed": ["open-ended representation invention", "causal discovery", "global truth proof", "autonomous access to the physical world"]
         }
     }
+    # Evaluate the effect of each prior strategy change using the next round's
+    # TRAIN-derived candidate-set diagnosis. Holdout metrics never enter this ledger.
+    mission_id = str(mission.get("mission_id", "unnamed"))
+    for index in range(1, len(rounds)):
+        previous = rounds[index - 1]
+        current = rounds[index]
+        strategy = previous.get("next_round_strategy", {})
+        trigger = strategy.get("trigger")
+        action = strategy.get("action")
+        if not trigger or not action or action == "keep_strategy":
+            continue
+        diagnosis = current.get("research_diagnosis", {})
+        changed = diagnosis.get("candidate_set_changed")
+        outcome = (
+            "effective" if changed is True and current.get("search_complete") is True
+            else "ineffective" if changed is False and current.get("search_complete") is True
+            else "inconclusive"
+        )
+        store.record_strategy_experience(
+            mission_id=mission_id, trigger=trigger, action=action,
+            context={"max_features": previous["strategy_used"]["max_features"],
+                     "max_candidates": previous["strategy_used"]["max_candidates"]},
+            outcome=outcome,
+            before_fingerprint=diagnosis.get("previous_candidate_fingerprint"),
+            after_fingerprint=diagnosis.get("current_candidate_fingerprint"),
+        )
+    report["final_cognitive_state"] = store.summary()
+    report["strategy_experience_count"] = len(store.data.get("strategy_experiences", []))
     store.commit()
     return report
 
