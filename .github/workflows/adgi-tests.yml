@@ -46,8 +46,16 @@ jobs:
         run: python -m unittest tests.test_synthesis_reporting.SearchReportTests.test_candidate_limit_validation -v
       - name: Cost optimization regression
         run: python -m unittest discover -s tests -p 'test_cost_optimization.py' -v
-      - name: Runtime integration regression
+      - name: Runtime legacy regression suite
         run: python -m unittest discover -s tests -p 'test_runtime.py' -v
+      - name: Runtime sealed discovery protocol
+        run: python -m unittest tests.test_runtime.RuntimeSearchReportTests.test_exact_discovery_runtime_uses_three_way_sealed_protocol -v
+      - name: Runtime incomplete-search dependency gate
+        run: python -m unittest tests.test_runtime.RuntimeSearchReportTests.test_incomplete_search_is_negative_and_blocks_dependents -v
+      - name: Runtime resource-limit persistence
+        run: python -m unittest tests.test_runtime.RuntimeSearchReportTests.test_planning_runtime_preserves_resource_limit_without_candidate -v
+      - name: Sealed discovery integration suite
+        run: python -m unittest discover -s tests -p 'test_discovery_sealed_protocol.py' -v
       - name: Structure competition no-prior recovery
         run: python -m unittest tests.test_structure_competition.StructureCompetitionTests.test_no_prior_mode_generates_candidates_from_training_data -v
       - name: Structure competition zero-budget rejection
