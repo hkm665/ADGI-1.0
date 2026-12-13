@@ -8,6 +8,8 @@ from adgi.runtime import _HANDLERS, run_workflow
 from adgi.capability_registry import CAPABILITIES
 from adgi.induced_language_grounding import train_induced_language_model
 from adgi.induced_action_models import train_action_models
+from adgi.foundation_skill_ledger import (_empty_ledger, add_candidate, record_validation,
+                                           promote_skill, save_ledger)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -89,6 +91,47 @@ class CapabilityRegistryTests(unittest.TestCase):
         validation = CAPABILITIES["foundation_corpus_validate"][0]({"records": output["candidates"]})
         self.assertEqual(validation["training_eligible_count"], 0)
         self.assertEqual(validation["quarantined_count"], dataset["record_count"])
+
+    def test_promoted_foundation_skill_executes_through_unified_runtime(self):
+        skill = {
+            "skill_id": "employee-payload",
+            "task_family": "employee_payload_validation",
+            "description": "Validate a minimal employee payload.",
+            "input_schema": {"type": "object", "required": ["employee_id", "status"],
+                             "properties": {"employee_id": {"type": "string"},
+                                            "status": {"type": "string", "enum": ["active", "inactive"]}},
+                             "additionalProperties": False},
+            "output_schema": {"type": "object", "required": ["valid"]},
+            "operators": [{"name": "require_fields", "config": {"fields": ["employee_id", "status"]}},
+                          {"name": "enum_check", "config": {"field": "status", "values": ["active", "inactive"]}}],
+            "preconditions": ["Payload is decoded JSON."],
+            "failure_boundaries": ["Does not verify identity or employment authority."],
+        }
+        ledger = _empty_ledger()
+        candidate = add_candidate(ledger, skill)
+        record_validation(ledger, "employee-payload", candidate["version"],
+                          license_status="approved_reuse", content_review_status="expert_approved",
+                          verification_status="passed", oracle_id="json-schema-oracle-v1",
+                          evidence_ref="sha256:independent-test-evidence",
+                          oracle_kind="json_schema", generator_id="curriculum-author-v1")
+        promote_skill(ledger, "employee-payload", candidate["version"],
+                      approver="release-manager", approval_ref="approval-001")
+        workflow = {"schema_version": 1, "name": "foundation-skill-runtime", "tasks": [
+            {"id": "execute", "type": "foundation_skill_execute_active", "input": {
+                "ledger_path": "", "skill_id": "employee-payload",
+                "payload": {"employee_id": "E-100", "status": "active"}}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            ledger_path = Path(temp) / "foundation-ledger.json"
+            save_ledger(ledger_path, ledger)
+            workflow["tasks"][0]["input"]["ledger_path"] = str(ledger_path)
+            report = run_workflow(workflow, state_path=Path(temp) / "runtime-state.json",
+                                  run_id="foundation-skill-runtime")
+        self.assertEqual(report["summary"]["failed"], 0, msg=json.dumps(report["tasks"], ensure_ascii=False))
+        output = report["tasks"][0]["output"]
+        self.assertEqual(output["status"], "succeeded")
+        self.assertTrue(output["output"]["valid"])
+        self.assertFalse(output["state_mutated"])
 
     def test_semantic_grounding_suite_runs_through_one_runtime(self):
         workflow = json.loads((ROOT / 'examples/workflows/alpha53_semantic_grounding_suite.json').read_text(encoding='utf-8'))
