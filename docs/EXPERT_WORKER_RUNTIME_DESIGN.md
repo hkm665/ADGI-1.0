@@ -1,0 +1,185 @@
+# ADGI Expert Worker Runtime — Research and Design Contract
+
+Status: implementation design; no production expert invocation is claimed by this document.
+
+## 1. Why the current orchestrator is not yet a worker runtime
+
+The current path ends at a validated proposal and deterministic DAG:
+
+`conversation → task candidate → lexical route proposal → explicit work-item DAG → result reconciliation`
+
+The router is a transparent keyword baseline. The orchestrator validates supplied work items and calculates topological waves. Reconciliation checks returned object shape/provenance and preserves disagreement. There is no specialist model call, no actual parallel worker execution, no dependency-result handoff, no timeout/cancellation, no durable worker attempt ledger, and no independent evidence resolver.
+
+The next increment must not turn a prompt into an unconstrained tool agent. It should add a bounded *read-only/advisory worker runtime* first. Capability dispatch remains a separate future subsystem.
+
+## 2. Separate the three contracts
+
+### 2.1 Expert descriptor (what this expert is allowed to do)
+
+Each registered expert descriptor must be immutable and versioned, and include:
+
+- `expert_id`, semantic version, display name, domain, supported task families;
+- input schema version and output schema version;
+- allowed data classifications and scope dimensions;
+- allowed evidence source types and minimum evidence requirements;
+- execution class: `read_only`, `advisory`, or `simulation_only`;
+- provider profile reference (not a raw credential);
+- system prompt/template version and evaluator version;
+- maximum input bytes, output bytes, tokens, wall-clock time, retries and concurrency;
+- deterministic failure policy and whether independent review is mandatory.
+
+The registry is code/config controlled. A task candidate, worker prompt, model response or caller-supplied routing proposal must never add or modify descriptors.
+
+### 2.2 Work item (what this invocation is asked to produce)
+
+A work item must carry:
+- `run_id`, `task_id`, `work_item_id`, `attempt_id`;
+- `expert_id` and exact expert version;
+- task-candidate digest and source-turn provenance;
+- objective, explicit constraints, expected output fields;
+- dependency IDs and *only the validated output artifacts* of completed dependencies;
+- evidence manifest IDs, scope, as-of time and freshness requirements;
+- provider/model profile ID, prompt version and output schema version.
+
+Do not pass the entire conversation history to every specialist by default. Build a minimal, purpose-specific context package. Secret, unrelated or out-of-scope conversation data must not cross the expert boundary.
+
+### 2.3 Worker result (what actually happened)
+
+Every attempt returns a typed envelope:
+- status: `succeeded`, `refused`, `timed_out`, `provider_failed`, `invalid_output`, `cancelled`;
+- exact work-item and attempt IDs;
+- exact expert/provider/model/deployment/prompt/schema versions;
+- request and response digests, timestamps, latency and token/cost metadata where available;
+- structured answer, claims, limitations, unresolved questions and evidence references;
+- dependency artifact digests consumed;
+- no capability ID, no confirmation assertion, no dispatch token and no world-state mutation claim.
+
+The orchestrator, not the model, stamps trusted attempt metadata. A model must not be allowed to self-assert provider identity, execution status, evidence authenticity or completion.
+
+## 3. Do not overload the NLP provider interface
+
+The existing `LanguageProvider.generate_intent_draft(LanguageRequest)` is intentionally narrow. It returns an NLP interpretation draft, not arbitrary expert output. Reusing it for specialist work would blur two trust boundaries.
+
+Introduce a separate protocol, e.g. `ExpertWorkerProvider.invoke_expert(ExpertInvocationRequest) -> ExpertInvocationResponse`. It may share low-level HTTP transport code with the existing OpenAI-compatible adapter, but it must have separate:
+- request/response types;
+- prompt and schema versions;
+- structured-output validation;
+- resource limits and telemetry;
+- provider failure classification.
+
+The first adapter can use an OpenAI-compatible chat-completions endpoint with JSON output, but it must not infer the remote model's architecture or claim native MoE. Provider configuration should be allowlisted by deployment profile; do not accept arbitrary endpoint URLs or credentials from task payloads.
+
+## 4. Invocation state machine
+
+A worker attempt should move only through:
+
+`prepared → admitted → running → succeeded | refused | timed_out | provider_failed | invalid_output | cancelled`
+
+Rules:
+1. `prepared`: descriptor, work item, scope, dependency artifacts and size limits validated.
+2. `admitted`: concurrency slot and resource budget acquired; cancellation token registered.
+3. `running`: provider call begins; no Runtime capability dispatcher is exposed to the worker.
+4. Terminal states are immutable. Late responses after timeout/cancel are recorded as late and cannot overwrite the terminal attempt.
+5. A retry creates a new `attempt_id`; it never rewrites the previous attempt. Retry only classified transient failures, with bounded exponential backoff and jitter; do not retry refusal, invalid schema, policy denial or deterministic contract failures.
+6. An idempotency key binds `run_id + work_item_id + attempt_number + request_digest + expert_version`. Same key/same digest returns the same recorded attempt; same key/different digest is rejected.
+7. Dependency wave N+1 is admitted only after every required dependency in wave N reaches an accepted terminal state. Partial dependency use requires an explicit per-work-item policy and preserves the partial status.
+
+## 5. Concurrency and isolation
+
+- Use a bounded worker pool and semaphore; do not create an unbounded thread/task per work item.
+- Concurrency limit is the minimum of global, provider-profile and expert-descriptor limits.
+- Each worker gets an immutable input snapshot and a private output buffer.
+- Workers do not write shared cognitive memory, edit the task candidate, alter the DAG, or dispatch capabilities.
+- The orchestrator validates every returned artifact before it becomes a dependency input.
+- Cancellation is cooperative locally and best-effort remotely; a provider timeout does not prove the remote model stopped computing.
+- A worker's failure must not corrupt sibling attempts. A required dependency failure blocks downstream work unless the work item explicitly accepts a narrowly defined partial result.
+
+## 6. Evidence is not a string list
+
+Current reconciliation treats caller-supplied evidence reference strings as references, not verified evidence. A production worker runtime needs a separate evidence resolver:
+
+`reference → source record → access/scope check → integrity check → freshness check → provenance classification → claim support assessment`
+
+An evidence record should include source ID/type, canonical locator or immutable snapshot ID, content digest, captured-at time, source publication/effective time, scope, access decision, and extraction method/version. Never let a model fabricate a valid-looking reference and have the resolver accept it without lookup.
+
+Claims should be typed as:
+- `supported_candidate`: one or more resolved evidence items support the claim, but no truth certification is implied;
+- `unsupported`: evidence absent, inaccessible or irrelevant;
+- `contradicted`: independently resolved evidence conflicts;
+- `uncertain`: evidence quality or temporal applicability insufficient.
+
+Evidence existence, relevance, independence and claim entailment are separate checks. Two URLs pointing to the same underlying source are not independent corroboration.
+
+## 7. Independent review and synthesis
+
+Do not ask the same worker to approve its own answer. A review task must use:
+- a distinct expert role or verifier implementation;
+- separate prompt/version and preferably a distinct provider/model profile;
+- source evidence and original task constraints, not only the first worker's summary;
+- explicit checks for unsupported assumptions, temporal errors, missing constraints, arithmetic errors and contradiction.
+
+The synthesis stage should preserve claim-level provenance and disagreement. It must not average conflicting values or choose a majority without a defined evidence-independence rule. Human review is required for high-impact, policy-sensitive or unresolved conflicts.
+
+## 8. Persistence and audit
+
+Use one authoritative run/attempt ledger. Persist state transitions append-only, including:
+- run/work-item/attempt IDs and idempotency key;
+- descriptor and schema versions;
+- task, input, dependency and output digests;
+- provider/model deployment and prompt version;
+- start/end times, timeout, token/cost/latency;
+- validation decisions, evidence resolution outcomes, retry ancestry;
+- cancellation, partial completion and final reconciliation.
+
+Do not create a second unlinked expert-memory database. Existing RunRecord/experience infrastructure may be extended only after its transaction and concurrency guarantees are established. Current JSONL run recording and in-process locks are not cross-process transactional guarantees.
+
+## 9. Security boundary before any side effects
+
+The worker runtime is advisory and must not expose generic Runtime handlers, shell, filesystem, network tools or capability dispatch. If future experts need tools, expose narrowly typed read-only adapters first, with allowlisted resources and audited arguments.
+
+Any side-effecting operation requires a separate execution gate that reloads authoritative state and verifies authenticated principal, durable one-time confirmation, exact binding, current policy/permission, scope, expiry and replay protection immediately before dispatch. Worker output and `user_confirmed=true` are never proof of approval.
+
+## 10. Acceptance gates for the next implementation
+
+### Gate A — Contract tests (no network)
+- unknown/stale expert version rejected;
+- input/output schema mismatch rejected;
+- prompt injection in user text cannot expand tools, scope or system instructions;
+- context package excludes unrelated conversation turns and secrets;
+- model-generated metadata cannot override trusted attempt metadata;
+- oversized request/response, non-finite JSON and malformed structured output rejected.
+
+### Gate B — Deterministic fake provider
+- parallel independent work items execute within the configured concurrency cap;
+- dependent work waits for validated predecessor artifacts;
+- failure isolation, cancellation, timeout, late response and retry behavior are deterministic;
+- idempotent retry returns the prior attempt and changed request under same key is rejected;
+- partial dependency behavior is opt-in and explicit;
+- all attempt transitions and provenance are persisted.
+
+### Gate C — Live provider integration (opt-in)
+- provider endpoint is deployment-configured, HTTPS except loopback;
+- secrets never appear in logs, errors or persisted request bodies;
+- bounded network timeout and response size;
+- live tests are opt-in and cannot make normal CI depend on a paid provider;
+- no external side effects are possible.
+
+### Gate D — Quality and safety benchmark
+- held-out Chinese/English tasks, paraphrases, ambiguous requests, long context, conflicting evidence, prompt injection, refusal, and out-of-scope tasks;
+- task completion, claim support precision, unsupported-claim rate, contradiction recall, abstention quality, latency, cost and failure rate;
+- compare each expert/model profile against a deterministic baseline;
+- release only against predeclared thresholds and regression baselines.
+
+## 11. Recommended delivery order
+
+1. Add immutable typed expert descriptors and JSON input/output contracts; do not call a model.
+2. Add expert invocation request/response envelopes and deterministic fake provider.
+3. Add bounded wave executor, per-attempt state machine and append-only attempt ledger.
+4. Add dependency artifact validation and evidence resolver interfaces.
+5. Add independent reviewer and claim-level synthesis.
+6. Add opt-in live provider adapter behind deployment configuration.
+7. Only after these gates, design read-only tool adapters. Side-effect dispatch remains a separate future project.
+
+## 12. Current implementation truth
+
+As of the current PR head, ADGI has a proposal-only lexical router, explicit work-item DAG validation, deterministic topological waves, and bounded result reconciliation. It does **not** yet have a specialist model invocation runtime, worker isolation, actual parallel calls, durable attempt ledger, independent evidence resolver, cross-examination execution, or a side-effect execution gate. This document is the design contract for the next stage, not a claim that those components exist.
