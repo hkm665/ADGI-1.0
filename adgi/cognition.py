@@ -220,6 +220,50 @@ class CognitiveStateStore:
         })
         return invalidated
 
+    def resolve_counterevidence(self, claim_id: str, counter_evidence_id: str, disposition: str,
+                                reason: str, resolution_evidence_ids: list[str] | None = None) -> dict[str, Any]:
+        """Record an explicit, evidence-backed disposition for linked counterevidence."""
+        if claim_id not in self.data["claims"]:
+            raise CognitiveStateError(f"unknown claim: {claim_id}")
+        claim = self.data["claims"][claim_id]
+        if counter_evidence_id not in claim.get("counter_evidence_ids", []):
+            raise CognitiveStateError("counterevidence is not linked to this claim")
+        if not isinstance(reason, str) or not reason.strip():
+            raise CognitiveStateError("counterevidence resolution reason must be non-empty")
+        if disposition not in {"rebutted", "accepted"}:
+            raise CognitiveStateError("unsupported counterevidence disposition")
+        resolutions = claim.setdefault("counter_evidence_resolutions", {})
+        if counter_evidence_id in resolutions:
+            raise CognitiveStateError("counterevidence already has a recorded disposition")
+        evidence_ids = list(resolution_evidence_ids or [])
+        if disposition == "rebutted":
+            if not evidence_ids or len(set(evidence_ids)) != len(evidence_ids):
+                raise CognitiveStateError("rebuttal requires unique, independent resolution evidence")
+            if any(item not in self.data["evidence"] for item in evidence_ids):
+                raise CognitiveStateError("rebuttal references missing resolution evidence")
+            if set(evidence_ids) & (set(claim.get("evidence_ids", [])) | {counter_evidence_id}):
+                raise CognitiveStateError("rebuttal must use evidence not already supporting or challenging the claim")
+            counter_group = self.data["evidence"][counter_evidence_id]["independence_group"]
+            if not any(self.data["evidence"][item]["independence_group"] != counter_group
+                       for item in evidence_ids):
+                raise CognitiveStateError("rebuttal evidence must include an independence group distinct from counterevidence")
+        elif evidence_ids:
+            raise CognitiveStateError("accepted counterevidence must not include rebuttal evidence")
+        record = {
+            "disposition": disposition,
+            "reason": reason.strip(),
+            "resolution_evidence_ids": evidence_ids,
+            "recorded_at": _now(),
+        }
+        resolutions[counter_evidence_id] = record
+        self._event("counterevidence_resolved", {
+            "claim_id": claim_id,
+            "counter_evidence_id": counter_evidence_id,
+            "disposition": disposition,
+            "resolution_evidence_ids": evidence_ids,
+        })
+        return dict(record)
+
     def revise_evidence(self, evidence_id: str, content: str, source: str | None = None,
                         independence_group: str | None = None) -> list[str]:
         if evidence_id not in self.data["evidence"]:
