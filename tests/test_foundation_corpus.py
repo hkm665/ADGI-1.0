@@ -22,6 +22,7 @@ def sample(**overrides):
         },
         "license": {
             "status": "approved_reuse",
+            "reuse_allowed": True,
             "spdx": "CC0-1.0",
             "evidence_url": "https://example.invalid/license",
         },
@@ -42,7 +43,7 @@ class FoundationCorpusTests(unittest.TestCase):
 
     def test_unknown_license_is_quarantined(self):
         row = sample()
-        row["license"] = {"status": "review_required", "spdx": "NOASSERTION",
+        row["license"] = {"status": "review_required", "reuse_allowed": False, "spdx": "NOASSERTION",
                           "evidence_url": "https://example.invalid/license"}
         report = validate_records([row])
         self.assertEqual(report["training_eligible_count"], 0)
