@@ -380,6 +380,10 @@ def discover_with_sealed_protocol(data: dict[str, Any], train_ids: list[str],
     train = [by_id[x] for x in train_ids]
     validation = [by_id[x] for x in validation_ids]
     sealed = [by_id[x] for x in sealed_test_ids]
+    # Validate schema, rational values, and source metadata for every split,
+    # including SEALED_TEST, without passing sealed rows to candidate search.
+    _dataset({"variables": data.get("variables"), "observations": observations,
+              "holdout_ids": list(validation_ids) + list(sealed_test_ids)})
     split_manifest = build_split_manifest(train, validation, sealed)
     candidate_data = {
         "variables": list(data.get("variables", [])),

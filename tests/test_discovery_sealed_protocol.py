@@ -50,6 +50,15 @@ class SealedDiscoveryIntegrationTests(unittest.TestCase):
         self.assertNotEqual(baseline["freeze_record"]["split_manifest_sha256"],
                             changed["freeze_record"]["split_manifest_sha256"])
 
+    def test_sealed_rows_are_schema_validated_before_release(self):
+        with tempfile.TemporaryDirectory() as temp:
+            bad = {**self.data, "observations": [
+                dict(row, state={"unexpected": "1"}) if row["id"] == "se1" else row
+                for row in self.data["observations"]
+            ]}
+            with self.assertRaises(ValueError):
+                self.run_protocol(bad, temp, "bad-sealed-schema")
+
     def test_all_observations_must_belong_to_exactly_one_split(self):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaises(ValueError):
