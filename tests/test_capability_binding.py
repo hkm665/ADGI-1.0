@@ -86,6 +86,14 @@ class CapabilityBindingCandidateTests(unittest.TestCase):
         self.assertEqual(result["policy_status"], "not_checked")
         self.assertEqual(result["input_contract"]["validation_level"], "typed_json_schema_subset")
 
+    def test_versioned_schema_envelope_is_not_treated_as_schema_keyword(self):
+        result = self.bind()
+        self.assertEqual(
+            result["input_contract"]["schema_version"], CAPABILITY_SCHEMA_VERSION
+        )
+        self.assertEqual(result["input_contract"]["validation_level"],
+                         "typed_json_schema_subset")
+
     def test_model_operation_hint_does_not_select_capability(self):
         result = self.bind(capability_id="two_input_operation",
                            arguments={"left": 1, "right": 2})
