@@ -93,6 +93,9 @@ class CognitiveStateTests(unittest.TestCase):
         self.assertEqual(repeated["action_signals"][0]["historical_signal"],
                          "repeated_positive_signal_candidate_for_revalidation")
         self.assertFalse(repeated["action_signals"][0]["automatic_adoption"])
+        reloaded = CognitiveStateStore(self.store.path)
+        self.assertEqual(reloaded.summary()["strategy_experience_count"], 2)
+        self.assertEqual(reloaded.find_strategy_experiences("search_incomplete")["matched_experience_count"], 2)
         with self.assertRaises(CognitiveStateError):
             self.store.record_strategy_experience(
                 mission_id="mission-A", trigger="search_incomplete", action="increase_candidate_budget",

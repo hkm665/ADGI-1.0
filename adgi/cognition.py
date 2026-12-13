@@ -735,6 +735,9 @@ class CognitiveStateStore:
         counts = {status: 0 for status in sorted(CLAIM_STATUSES)}
         for claim in self.data["claims"].values():
             counts[claim["status"]] = counts.get(claim["status"], 0) + 1
+        strategy_experiences = self.data.get("strategy_experiences", [])
         return {"revision": self.data["revision"], "evidence_count": len(self.data["evidence"]),
                 "claim_count": len(self.data["claims"]), "claim_status_counts": counts,
+                "strategy_experience_count": len(strategy_experiences),
+                "strategy_experience_mission_count": len({item.get("mission_id") for item in strategy_experiences}),
                 "event_count": len(self.data["events"])}
