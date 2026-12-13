@@ -130,3 +130,39 @@ def record_nlp_candidate_from_path(path: str | Path, **kwargs: Any) -> dict[str,
     if not str(path).strip():
         raise NLPMemoryBridgeError("cognitive_state_path must be non-empty")
     return record_nlp_candidate(CognitiveStateStore(path), **kwargs)
+
+
+
+def retrieve_nlp_memory_candidates(
+    store: CognitiveStateStore,
+    *,
+    query: str,
+    target_scope: Mapping[str, str] | None = None,
+    limit: int = 10,
+) -> dict[str, Any]:
+    """Retrieve only existing reusable claims; candidate NLP drafts stay excluded.
+
+    The current CognitiveStateStore retrieval is lexical. This wrapper labels that
+    method honestly and preserves its scope/evidence/status restrictions.
+    """
+    if not isinstance(query, str) or not query.strip():
+        raise NLPMemoryBridgeError("query must be a non-empty string")
+    if target_scope is not None and not isinstance(target_scope, Mapping):
+        raise NLPMemoryBridgeError("target_scope must be an object")
+    result = store.find_reusable_knowledge(
+        query, limit=limit,
+        target_scope=dict(target_scope) if target_scope is not None else None,
+    )
+    return {
+        **result,
+        "retrieval_method": "deterministic_lexical_overlap",
+        "semantic_similarity_available": False,
+        "candidate_claims_auto_promoted": False,
+        "transfer_requires_current_task_revalidation": True,
+    }
+
+
+def retrieve_nlp_memory_candidates_from_path(path: str | Path, **kwargs: Any) -> dict[str, Any]:
+    if not str(path).strip():
+        raise NLPMemoryBridgeError("cognitive_state_path must be non-empty")
+    return retrieve_nlp_memory_candidates(CognitiveStateStore(path), **kwargs)
