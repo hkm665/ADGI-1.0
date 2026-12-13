@@ -275,17 +275,19 @@ def reconcile_expert_results(
             invalid_results.append({"index": str(index), "reason": "claims exceed per-result limit"})
             continue
         result_claim_ids: set[str] = set()
+        duplicate_claim_id: str | None = None
         for claim in raw_claims:
             claim_id = claim.get("claim_id") if isinstance(claim, Mapping) else None
             if isinstance(claim_id, str):
                 if claim_id in result_claim_ids:
-                    invalid_results.append({"index": str(index), "reason": f"duplicate claim_id {claim_id} in one result"})
+                    duplicate_claim_id = claim_id
                     break
                 result_claim_ids.add(claim_id)
-        else:
-            pass
-        if any("duplicate claim_id" in item["reason"] and item["index"] == str(index)
-               for item in invalid_results):
+        if duplicate_claim_id is not None:
+            invalid_results.append({
+                "index": str(index),
+                "reason": f"duplicate claim_id {duplicate_claim_id} in one result",
+            })
             continue
         valid_results.append(item_id)
         for claim_index, claim in enumerate(raw_claims):
