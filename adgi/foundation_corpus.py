@@ -163,6 +163,19 @@ def validate_records(records: Any, *, near_duplicate_threshold: float = 0.92) ->
         verification = row.get("verification")
         if not isinstance(verification, dict) or verification.get("status") not in VERIFIED_STATES:
             reasons.append("not_independently_verified")
+        else:
+            negative_case = verification.get("negative_case")
+            if not isinstance(negative_case, dict):
+                reasons.append("missing_negative_case")
+            else:
+                if not isinstance(negative_case.get("input"), dict):
+                    reasons.append("invalid_negative_case_input")
+                if not _text(negative_case.get("expected_failure_kind")):
+                    reasons.append("missing_negative_case_expected_failure_kind")
+                if negative_case.get("status") != "passed":
+                    reasons.append("negative_case_not_passed")
+                if not _text(negative_case.get("evidence")):
+                    reasons.append("missing_negative_case_evidence")
 
         if all(_text(row.get(k)) for k in TEXT_FIELDS):
             fingerprint = _record_fingerprint(row)
