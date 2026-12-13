@@ -319,6 +319,9 @@ def _nlp_system_process(p: dict[str, Any]) -> dict[str, Any]:
     # Persistence is opt-in and explicit: only a drafted semantic candidate with
     # actual provider audit metadata may enter the existing cognitive ledger.
     cognitive_path = p.get("cognitive_state_path")
+    candidate_scope = p.get("scope")
+    if candidate_scope is not None and not isinstance(candidate_scope, dict):
+        raise ValueError("scope must be an object")
     if cognitive_path and result.get("semantic_frame") is not None:
         audit = result.get("audit") or {}
         provider = audit.get("provider")
@@ -339,7 +342,7 @@ def _nlp_system_process(p: dict[str, Any]) -> dict[str, Any]:
                 provider=provider,
                 model=model,
                 prompt_version=system.config.prompt_version,
-                scope=p.get("scope"),
+                scope=candidate_scope,
             )
     else:
         result["memory_record"] = {
