@@ -19,7 +19,7 @@ class FoundationScenarioAdapterTests(unittest.TestCase):
             "verification": {"method": "Barrier-started concurrent test", "acceptance": "At most one worker enters."},
             "learning_objective": "thread synchronization", "difficulty": "intermediate",
             "provenance": {"authoring": "ADGI-original-human-authored-scenario", "license": "CC0-1.0",
-                           "third_party_text": False, "review_status": "needs_domain_expert_review"},
+                           "third_party_text": False, "reuse_allowed": True, "review_status": "needs_domain_expert_review"},
             "split": "train_candidate",
         }
         row.update(overrides)
@@ -58,6 +58,24 @@ class FoundationScenarioAdapterTests(unittest.TestCase):
         )
         self.assertFalse(result["candidates"][0]["license"]["reuse_allowed"])
         self.assertEqual(result["candidates"][0]["license"]["status"], "review_required")
+
+    def test_cc0_without_explicit_reuse_permission_is_not_approved(self):
+        row = self.record()
+        row["provenance"]["reuse_allowed"] = False
+        result = generate_scenario_task_candidates(
+            {"license": "CC0-1.0", "records": [row]},
+            source_url="https://example.invalid/scenarios.json")
+        self.assertFalse(result["candidates"][0]["license"]["reuse_allowed"])
+        self.assertEqual(result["candidates"][0]["license"]["status"], "review_required")
+
+    def test_task_content_hash_is_distinct_from_source_record_hash(self):
+        result = generate_scenario_task_candidates(
+            {"license": "CC0-1.0", "records": [self.record()]},
+            source_url="https://example.invalid/scenarios.json")
+        provenance = result["candidates"][0]["provenance"]
+        self.assertEqual(len(provenance["content_hash"]), 64)
+        self.assertEqual(len(provenance["source_record_sha256"]), 64)
+        self.assertNotEqual(provenance["content_hash"], provenance["source_record_sha256"])
 
     def test_rejects_malformed_records(self):
         result = generate_scenario_task_candidates(
