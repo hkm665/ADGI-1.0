@@ -84,6 +84,10 @@ def generate_scenario_task_candidates(
         if not isinstance(task.get("type"), str) or not task["type"].strip() or not isinstance(task.get("prompt"), str) or not task["prompt"].strip():
             rejected.append({"index": str(index), "reason": "invalid_task_contract"})
             continue
+        task_constraints = task.get("constraints", {})
+        if not isinstance(task_constraints, dict):
+            rejected.append({"index": str(index), "reason": "invalid_task_constraints"})
+            continue
         if not isinstance(verification.get("method"), str) or not verification["method"].strip():
             rejected.append({"index": str(index), "reason": "missing_verification_method"})
             continue
@@ -119,6 +123,7 @@ def generate_scenario_task_candidates(
                 "learning_objective": raw.get("learning_objective"),
                 "must_not_assume_unstated_runtime_or_version": True,
                 "verification_acceptance": verification.get("acceptance"),
+                "task_specific_constraints": task_constraints,
             },
         }
         task_hash = _sha(_canonical(task_body))
@@ -151,6 +156,7 @@ def generate_scenario_task_candidates(
                 "learning_objective": raw.get("learning_objective"),
                 "must_not_assume_unstated_runtime_or_version": True,
                 "verification_acceptance": verification.get("acceptance"),
+                "task_specific_constraints": task_constraints,
             },
             "verification": verification_record,
             "provenance": {

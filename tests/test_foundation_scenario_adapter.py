@@ -96,6 +96,29 @@ class FoundationScenarioAdapterTests(unittest.TestCase):
             source_url="https://example.invalid/scenarios.json")
         self.assertFalse(result["candidates"][0]["license"]["reuse_allowed"])
 
+    def test_task_specific_constraints_are_included_in_task_hash(self):
+        first = self.record()
+        first["task"]["constraints"] = {"python": "3.12", "must_be_thread_safe": True}
+        second = self.record()
+        second["task"]["constraints"] = {"python": "3.13", "must_be_thread_safe": True}
+        result = generate_scenario_task_candidates(
+            {"license": "CC0-1.0", "records": [first, second]},
+            source_url="https://example.invalid/scenarios.json")
+        self.assertEqual(result["candidate_count"], 2)
+        self.assertNotEqual(result["candidates"][0]["provenance"]["content_hash"],
+                            result["candidates"][1]["provenance"]["content_hash"])
+        self.assertEqual(result["candidates"][0]["constraints"]["task_specific_constraints"],
+                         {"python": "3.12", "must_be_thread_safe": True})
+
+    def test_malformed_task_constraints_are_rejected(self):
+        row = self.record()
+        row["task"]["constraints"] = "not-an-object"
+        result = generate_scenario_task_candidates(
+            {"license": "CC0-1.0", "records": [row]},
+            source_url="https://example.invalid/scenarios.json")
+        self.assertEqual(result["candidate_count"], 0)
+        self.assertEqual(result["rejected"][0]["reason"], "invalid_task_constraints")
+
     def test_task_content_hash_is_distinct_from_source_record_hash(self):
         result = generate_scenario_task_candidates(
             {"license": "CC0-1.0", "records": [self.record()]},
