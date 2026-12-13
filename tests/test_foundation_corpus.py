@@ -61,6 +61,18 @@ class FoundationCorpusTests(unittest.TestCase):
         reasons = validate_records([row])["quarantined"][0]["quarantine_reasons"]
         self.assertIn("reuse_not_explicitly_allowed", reasons)
 
+    def test_positive_only_verification_is_quarantined(self):
+        row = sample()
+        del row["verification"]["negative_case"]
+        reasons = validate_records([row])["quarantined"][0]["quarantine_reasons"]
+        self.assertIn("missing_negative_case", reasons)
+
+    def test_negative_case_must_pass_with_evidence(self):
+        row = sample()
+        row["verification"]["negative_case"]["status"] = "not_run"
+        reasons = validate_records([row])["quarantined"][0]["quarantine_reasons"]
+        self.assertIn("negative_case_not_passed", reasons)
+
     def test_unreviewed_or_unverified_record_is_quarantined(self):
         row = sample()
         row["review"] = {"status": "pending"}
