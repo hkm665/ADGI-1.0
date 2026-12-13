@@ -5,8 +5,10 @@ never upgrades review, license, or verification state on its own.
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+from pathlib import Path
 from typing import Any
 
 
@@ -146,3 +148,31 @@ def generate_lesson_task_candidates(
         "rejected": rejected,
         "assurance": "Deterministic extraction only. Candidates remain unreviewed and unverified; this is not model training.",
     }
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate auditable task candidates from an ADGI foundation curriculum")
+    parser.add_argument("curriculum", type=Path)
+    parser.add_argument("--source-url", required=True)
+    parser.add_argument("--source-version")
+    parser.add_argument("--output", type=Path, required=True, help="Output JSONL candidate file")
+    parser.add_argument("--report", type=Path, required=True, help="Output JSON report")
+    args = parser.parse_args()
+    curriculum = json.loads(args.curriculum.read_text(encoding="utf-8"))
+    result = generate_lesson_task_candidates(
+        curriculum, source_url=args.source_url, source_version=args.source_version
+    )
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(
+        "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\\n"
+                for row in result["candidates"]),
+        encoding="utf-8",
+    )
+    args.report.parent.mkdir(parents=True, exist_ok=True)
+    summary = {key: value for key, value in result.items() if key != "candidates"}
+    args.report.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    print(json.dumps({key: value for key, value in summary.items()
+                      if key not in {"rejected", "assurance"}}, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
