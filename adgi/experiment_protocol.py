@@ -111,7 +111,8 @@ def freeze_experiment(split_manifest: dict[str, Any], candidate_manifest: Any,
         "candidate_manifest_sha256": _digest(candidate_manifest),
         "configuration_sha256": _digest(configuration),
         "code_commit": code_commit,
-        "sealed_test_accessed_before_freeze": False,
+        "sealed_test_content_digest_computed_before_freeze": True,
+        "sealed_test_values_used_for_candidate_selection_before_freeze": False,
         "blindness_status": "NOT_INDEPENDENTLY_BLINDED",
     }
     payload["freeze_sha256"] = _digest(payload)
@@ -121,7 +122,8 @@ def freeze_experiment(split_manifest: dict[str, Any], candidate_manifest: Any,
 
 def unseal_sealed_test(freeze_path: str | Path, train: list[dict[str, Any]],
                        validation: list[dict[str, Any]], sealed_test: list[dict[str, Any]],
-                       unseal_path: str | Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                       unseal_path: str | Path, *, candidate_manifest: Any,
+                       configuration: dict[str, Any], code_commit: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Verify frozen split digest and create a one-time, immutable unseal record."""
     try:
         freeze = json.loads(Path(freeze_path).read_text(encoding="utf-8"))
@@ -135,6 +137,12 @@ def unseal_sealed_test(freeze_path: str | Path, train: list[dict[str, Any]],
     manifest = build_split_manifest(train, validation, sealed_test)
     if manifest["manifest_sha256"] != freeze.get("split_manifest_sha256"):
         raise ExperimentProtocolError("data partitions differ from the frozen split manifest")
+    if _digest(candidate_manifest) != freeze.get("candidate_manifest_sha256"):
+        raise ExperimentProtocolError("candidate manifest differs from the frozen selection")
+    if _digest(configuration) != freeze.get("configuration_sha256"):
+        raise ExperimentProtocolError("configuration differs from the frozen experiment")
+    if not isinstance(code_commit, str) or code_commit != freeze.get("code_commit"):
+        raise ExperimentProtocolError("code commit differs from the frozen experiment")
     record = {
         "schema": "adgi.sealed-unseal.v1",
         "freeze_sha256": supplied,
