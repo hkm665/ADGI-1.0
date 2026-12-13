@@ -7,6 +7,7 @@ or execute tools. Durable storage is supplied through ConversationStore adapters
 from __future__ import annotations
 
 import copy
+from contextlib import closing
 import hashlib
 import json
 import sqlite3
@@ -181,7 +182,7 @@ class SQLiteConversationStore:
         self.path = str(Path(path))
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self.timeout = float(timeout)
-        with self._connect() as connection:
+        with closing(self._connect()) as connection:
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS conversations ("
                 "conversation_id TEXT PRIMARY KEY, version INTEGER NOT NULL, payload TEXT NOT NULL)"
