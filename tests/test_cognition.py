@@ -48,6 +48,33 @@ class CognitiveStateTests(unittest.TestCase):
         snapshot = self.store.snapshot()
         self.assertTrue(all(snapshot["claims"][key]["status"] == "unknown" for key in invalidated))
 
+    def test_evidence_revision_requires_explicit_reassessment_before_reuse(self):
+        self.store.add_evidence("ev-base", "original observation", "sensor-A", "group-A")
+        self.store.add_claim("base", "base claim", ["ev-base"])
+        self.store.set_claim_status("base", "validated", "initial review")
+        self.store.add_claim("derived", "derived claim", ["ev-base"], ["base"])
+        self.store.set_claim_status("derived", "validated", "initial review")
+        self.store.add_claim("third", "third-level claim", [], ["derived"])
+        self.store.set_claim_status("third", "validated", "initial review")
+        affected = self.store.revise_evidence("ev-base", "corrected observation")
+        self.assertEqual(affected, ["base", "derived", "third"])
+        for claim_id in affected:
+            with self.subTest(claim_id=claim_id):
+                with self.assertRaises(CognitiveStateError):
+                    self.store.set_claim_status(claim_id, "validated", "attempt without reassessment")
+        self.store.data["claims"]["base"]["status"] = "conditional"
+        result = self.store.find_reusable_knowledge("base claim")
+        self.assertEqual(result["returned_count"], 0)
+        self.assertEqual(result["excluded_claim_counts"]["evidence_reassessment_required"], 1)
+        self.store.reassess_claim("base", "reviewed corrected source and provenance")
+        self.store.set_claim_status("base", "validated", "revalidated after evidence review")
+        self.store.reassess_claim("derived", "reviewed corrected evidence and restored dependency")
+        self.store.set_claim_status("derived", "validated", "revalidated after dependency")
+        self.store.reassess_claim("third", "reviewed dependency chain")
+        self.store.set_claim_status("third", "validated", "revalidated after dependency chain")
+        final = self.store.find_reusable_knowledge("base claim")
+        self.assertGreaterEqual(final["returned_count"], 1)
+
     def test_evidence_revision_history_preserves_prior_content_and_provenance(self):
         self.store.add_evidence("ev1", "original measurement", "sensor-A", "group-A")
         self.store.revise_evidence("ev1", "corrected measurement", source="audit-B",

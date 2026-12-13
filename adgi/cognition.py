@@ -120,6 +120,8 @@ class CognitiveStateStore:
             "id": claim_id, "content": content, "status": "candidate",
             "evidence_ids": evidence_ids, "depends_on": depends_on,
             "scope": dict(scope or {}),
+            "evidence_revision_snapshot": {item: self.data["evidence"][item].get("revision", 1) for item in evidence_ids},
+            "reassessment_required": False,
             "reason": "awaiting assessment", "revision": 1,
             "created_at": created_at, "updated_at": created_at,
             "status_history": [{
@@ -150,6 +152,15 @@ class CognitiveStateStore:
                     + ", ".join(unresolved)
                 )
         if status == "validated":
+            if claim.get("reassessment_required", False):
+                raise CognitiveStateError("claim evidence or dependencies changed; explicit reassessment is required before validation")
+            current_revisions = {
+                item: self.data["evidence"].get(item, {}).get("revision", 1)
+                for item in claim["evidence_ids"]
+            }
+            recorded_revisions = claim.get("evidence_revision_snapshot", {})
+            if current_revisions != recorded_revisions:
+                raise CognitiveStateError("claim evidence revisions are stale; explicit reassessment is required before validation")
             if not claim["evidence_ids"]:
                 raise CognitiveStateError("a claim cannot be marked validated without recorded evidence")
             counter_ids = claim.get("counter_evidence_ids", [])
@@ -330,6 +341,7 @@ class CognitiveStateStore:
                     changed = True
         for claim_id in affected:
             claim = self.data["claims"][claim_id]
+            claim["reassessment_required"] = True
             invalidated_at = _now()
             invalidation_reason = f"evidence {evidence_id} revised; reassessment required"
             claim.setdefault("status_history", [{
@@ -348,6 +360,27 @@ class CognitiveStateStore:
             })
         self._event("evidence_revised", {"evidence_id": evidence_id, "invalidated_claims": sorted(affected)})
         return sorted(affected)
+
+    def reassess_claim(self, claim_id: str, reason: str) -> dict[str, Any]:
+        """Explicitly acknowledge current evidence revisions after human review.
+
+        This records review of the claim's current evidence set; it does not
+        validate the claim or bypass dependency/counterevidence gates.
+        """
+        if claim_id not in self.data["claims"]:
+            raise CognitiveStateError(f"unknown claim: {claim_id}")
+        if not isinstance(reason, str) or not reason.strip():
+            raise CognitiveStateError("reassessment reason must be non-empty")
+        claim = self.data["claims"][claim_id]
+        missing = [item for item in claim.get("evidence_ids", []) if item not in self.data["evidence"]]
+        if missing:
+            raise CognitiveStateError("cannot reassess with missing evidence: " + ", ".join(missing))
+        reviewed = {item: self.data["evidence"][item].get("revision", 1) for item in claim.get("evidence_ids", [])}
+        claim["evidence_revision_snapshot"] = reviewed
+        claim["reassessment_required"] = False
+        claim["reassessment"] = {"reason": reason.strip(), "evidence_revisions": dict(reviewed), "recorded_at": _now()}
+        self._event("claim_reassessed", {"claim_id": claim_id, "reason": reason.strip(), "evidence_revisions": reviewed})
+        return dict(claim["reassessment"])
 
     def evidence_integrity_report(self, claim_id: str) -> dict[str, Any]:
         """Report exact-content duplication and source independence without guessing truth."""
@@ -550,6 +583,10 @@ class CognitiveStateStore:
             ]
             if unresolved_counterevidence:
                 excluded["counterevidence_unresolved"] = excluded.get("counterevidence_unresolved", 0) + 1
+                continue
+            current_revisions = {item: self.data["evidence"].get(item, {}).get("revision", 1) for item in claim.get("evidence_ids", [])}
+            if claim.get("reassessment_required", False) or current_revisions != claim.get("evidence_revision_snapshot", current_revisions):
+                excluded["evidence_reassessment_required"] = excluded.get("evidence_reassessment_required", 0) + 1
                 continue
             evidence_items = [self.data["evidence"].get(item) for item in claim.get("evidence_ids", [])]
             if not evidence_items or any(
