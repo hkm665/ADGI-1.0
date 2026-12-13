@@ -48,6 +48,24 @@ class CognitiveStateTests(unittest.TestCase):
         snapshot = self.store.snapshot()
         self.assertTrue(all(snapshot["claims"][key]["status"] == "unknown" for key in invalidated))
 
+    def test_evidence_revision_rejects_blank_provenance_without_mutation(self):
+        self.store.add_evidence("ev1", "original", "source-A", "group-A")
+        before = self.store.snapshot()
+        for kwargs in ({"source": ""}, {"source": "   "},
+                       {"independence_group": ""}, {"independence_group": "  "}):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(CognitiveStateError):
+                    self.store.revise_evidence("ev1", "replacement", **kwargs)
+                self.assertEqual(self.store.snapshot(), before)
+
+    def test_evidence_revision_rejects_non_string_provenance(self):
+        self.store.add_evidence("ev1", "original", "source-A", "group-A")
+        with self.assertRaises(CognitiveStateError):
+            self.store.revise_evidence("ev1", "replacement", source=123)
+        with self.assertRaises(CognitiveStateError):
+            self.store.revise_evidence("ev1", "replacement", independence_group=[])
+        self.assertEqual(self.store.snapshot()["evidence"]["ev1"]["content"], "original")
+
     def test_changing_validated_dependency_invalidates_dependents(self):
         self.store.add_evidence("ev1", "evidence", "source", "group")
         self.store.add_claim("base", "base claim", ["ev1"])
