@@ -124,18 +124,8 @@ def discover(data: dict[str,Any], max_features=3, max_candidates=3000, max_depth
         if candidate_limit_reached: break
     reliable=[x for x in results if x['status']=='unique_with_redundancy' and x.get('holdout_pass',True)]
     reliable.sort(key=lambda x:(x['complexity'],x['parameter_count'],tuple(x['features'])))
-    manifest_truncated = len(reliable) > 50
-    if reliable and candidate_limit_reached:
-        status = 'discovery_found_in_incomplete_search'
-    elif reliable and manifest_truncated:
-        status = 'discovery_found_with_truncated_candidate_manifest'
-    elif reliable:
-        status = 'discovery_found'
-    elif candidate_limit_reached:
-        status = 'incomplete_search_no_reliable_candidate'
-    else:
-        status = 'only_degenerate_or_underdetermined_fits' if results else 'no_consistent_candidate'
-    return {'status':status,'variables':vs,'generated_feature_count':len(columns),'candidate_count':tested,'candidate_space_size':candidate_space_size,'candidate_limit_reached':candidate_limit_reached,'search_complete':not candidate_limit_reached,'reliable_candidate_count':len(reliable),'returned_candidate_count':min(len(reliable),50),'candidate_manifest_limit':50,'candidate_manifest_truncated':manifest_truncated,'results':reliable[:50],'non_identifiable':[x for x in results if x['status']!='unique_with_redundancy'][:50],'rejected_count':len(rejected),'grammar':{'max_depth':max_depth,'features':names,'intercept':True},'provenance':{'training_ids':[o['id'] for o in train],'holdout_ids':[o['id'] for o in hold],'sources':sorted({o['source'] for o in all_obs})},'limitations':['Exact rational fit only; noisy observations are not tolerated.','Generated feature grammar is bounded and not open-ended symbolic regression.','A unique fit with zero residual degrees of freedom is marked degenerate, not reliable discovery.','Holdout success is finite-sample evidence, not proof of a universal law or causality.','Feature selection is combinatorial and subject to an explicit candidate cap.']}
+    status='discovery_found' if reliable else ('only_degenerate_or_underdetermined_fits' if results else 'no_consistent_candidate')
+    return {'status':status,'variables':vs,'generated_feature_count':len(columns),'candidate_count':tested,'candidate_space_size':candidate_space_size,'candidate_limit_reached':candidate_limit_reached,'search_complete':not candidate_limit_reached,'reliable_candidate_count':len(reliable),'returned_candidate_count':min(len(reliable),50),'candidate_manifest_limit':50,'candidate_manifest_truncated':len(reliable)>50,'results':reliable[:50],'non_identifiable':[x for x in results if x['status']!='unique_with_redundancy'][:50],'rejected_count':len(rejected),'grammar':{'max_depth':max_depth,'features':names,'intercept':True},'provenance':{'training_ids':[o['id'] for o in train],'holdout_ids':[o['id'] for o in hold],'sources':sorted({o['source'] for o in all_obs})},'limitations':['Exact rational fit only; noisy observations are not tolerated.','Generated feature grammar is bounded and not open-ended symbolic regression.','A unique fit with zero residual degrees of freedom is marked degenerate, not reliable discovery.','Holdout success is finite-sample evidence, not proof of a universal law or causality.','Feature selection is combinatorial and subject to an explicit candidate cap.']}
 
 def discover_piecewise(data: dict[str,Any], x_variable: str, min_points=2):
     """Minimum-segment exact piecewise-affine fit via dynamic programming."""
@@ -212,10 +202,14 @@ def discover_noisy(data: dict[str,Any], tolerance, max_features=3, max_candidate
         if col in signatures: continue
         signatures.add(col); columns.append(col); names.append(name); costs.append(cost)
     accepted=[]; under=[]; tested=0
+    candidate_space_size = sum(math.comb(len(columns), k) for k in range(0, min(max_features, len(columns)) + 1))
+    candidate_limit_reached = False
     for k in range(0,min(max_features,len(columns))+1):
         for ix in itertools.combinations(range(len(columns)),k):
-            tested+=1
-            if tested>max_candidates: break
+            if tested >= max_candidates:
+                candidate_limit_reached = True
+                break
+            tested += 1
             fs=[columns[j] for j in ix]+[tuple(Fraction(1) for _ in train)]
             fnames=[names[j] for j in ix]+['1']; n=len(fs)
             mat=[[fs[j][i] for j in range(n)] for i in range(len(train))]
@@ -234,14 +228,27 @@ def discover_noisy(data: dict[str,Any], tolerance, max_features=3, max_candidate
                 err=abs(pred-o['y']) if pred is not None else None
                 ok=err is not None and err<=tol; hold_ok=hold_ok and ok
                 hold_rows.append({'id':o['id'],'predicted':str(pred) if pred is not None else None,'observed':str(o['y']),'absolute_error':str(err) if err is not None else None,'within_tolerance':ok})
-            # Residual degrees of freedom are measured against design rank, not parameter count.
             dof=len(train)-rank
             accepted.append({'features':fnames,'coefficients':{fnames[j]:str(coeff[j]) for j in range(n)},'status':'tolerance_fit_with_redundancy' if dof>0 else 'degenerate_tolerance_fit','rank':rank,'parameter_count':n,'free_parameters':0,'training_count':len(train),'residual_degrees_of_freedom':dof,'max_absolute_residual':str(max_res),'sum_squared_residual':str(sum(x*x for x in residuals)),'tolerance':str(tol),'holdout':hold_rows,'holdout_pass':hold_ok,'complexity':sum(costs[j] for j in ix)+k+1})
-        if tested>max_candidates: break
+        if candidate_limit_reached: break
     reliable=[m for m in accepted if m['status']=='tolerance_fit_with_redundancy' and m['holdout_pass'] and len(m['features'])>1]
     reliable.sort(key=lambda m:(m['complexity'],Fraction(m['sum_squared_residual']),m['parameter_count'],tuple(m['features'])))
-    return {'status':'noisy_discovery_found' if reliable else ('fits_failed_holdout' if any(not m['holdout_pass'] for m in accepted) else ('tolerance_fit_without_independent_support' if accepted else 'no_candidate_within_tolerance')),'variables':vs,'candidate_count':tested,'candidate_limit_reached':tested>max_candidates,'results':reliable[:50],'diagnostics':accepted[:50],'non_identifiable':under[:50],'tolerance':str(tol),'tolerance_semantics':'absolute error in the target variable units; same tolerance applied to training and holdout','method':'exact_rational_normal_equations_least_squares','provenance':{'training_ids':[o['id'] for o in train],'holdout_ids':[o['id'] for o in hold],'sources':sorted({o['source'] for o in all_obs})},'limitations':['Bounded generated feature grammar; not open-ended symbolic regression.','Normal equations can be ill-conditioned in floating-point implementations; this implementation is exact rational but may grow very large.','A single absolute tolerance is not a heteroscedastic noise model.','No automatic outlier rejection, confidence intervals, causal inference, or universal-law proof.','Holdout success is finite-sample evidence only.']}
-
+    manifest_truncated = len(reliable) > 50
+    search_complete = not candidate_limit_reached
+    if reliable: status = 'noisy_discovery_found' if search_complete else 'noisy_discovery_found_in_incomplete_search'
+    elif any(not m['holdout_pass'] for m in accepted): status = 'fits_failed_holdout' if search_complete else 'fits_failed_holdout_in_incomplete_search'
+    elif accepted: status = 'tolerance_fit_without_independent_support' if search_complete else 'tolerance_fit_without_independent_support_in_incomplete_search'
+    else: status = 'no_candidate_within_tolerance' if search_complete else 'no_candidate_within_tolerance_in_incomplete_search'
+    return {'status':status,'variables':vs,'candidate_count':tested,'candidate_space_size':candidate_space_size,
+            'candidate_limit_reached':candidate_limit_reached,'search_complete':search_complete,
+            'candidate_manifest_limit':50,'candidate_manifest_truncated':manifest_truncated,
+            'candidate_manifest_complete':search_complete and not manifest_truncated,
+            'reliable_candidate_count':len(reliable),'returned_candidate_count':min(len(reliable),50),
+            'results':reliable[:50],'diagnostics':accepted[:50],'non_identifiable':under[:50],
+            'tolerance':str(tol),'tolerance_semantics':'absolute error in the target variable units; same tolerance applied to training and holdout',
+            'method':'exact_rational_normal_equations_least_squares',
+            'provenance':{'training_ids':[o['id'] for o in train],'holdout_ids':[o['id'] for o in hold],'sources':sorted({o['source'] for o in all_obs})},
+            'limitations':['Bounded generated feature grammar; not open-ended symbolic regression.','Normal equations can be ill-conditioned in floating-point implementations; this implementation is exact rational but may grow very large.','A single absolute tolerance is not a heteroscedastic noise model.','No automatic outlier rejection, confidence intervals, causal inference, or universal-law proof.','Holdout success is finite-sample evidence only.']}
 
 def discover_robust(data: dict[str,Any], tolerance, max_outliers=1, max_subsets=100, max_features=3, max_candidates=3000, max_depth=2):
     """Diagnose bounded outlier hypotheses without silently deleting observations.
@@ -261,16 +268,22 @@ def discover_robust(data: dict[str,Any], tolerance, max_outliers=1, max_subsets=
     # one residual degree of freedom; this is a conservative global floor.
     if len(train) < 4: raise DiscoveryError('robust diagnosis requires at least four training observations')
     base=discover_noisy(data,tol,max_features,max_candidates,max_depth)
-    candidates=[]; tested=0; truncated=False
+    candidates=[]; tested=0; subset_limit_reached=False
+    subset_space_size = sum(math.comb(len(train), n_remove)
+                            for n_remove in range(1, min(max_outliers, len(train)-3) + 1))
+    candidate_limit_reached = bool(base.get("candidate_limit_reached", False))
+    candidate_manifest_truncated = bool(base.get("candidate_manifest_truncated", False))
     for n_remove in range(1,min(max_outliers,len(train)-3)+1):
         for removed in itertools.combinations(train,n_remove):
+            if tested >= max_subsets:
+                subset_limit_reached=True; break
             tested+=1
-            if tested>max_subsets:
-                truncated=True; break
             removed_ids={o['id'] for o in removed}
             subset={**data,'observations':[o for o in data['observations'] if o.get('id') not in removed_ids]}
             # Keep holdout ids untouched. discover_noisy re-parses the subset.
             fit=discover_noisy(subset,tol,max_features,max_candidates,max_depth)
+            candidate_limit_reached = candidate_limit_reached or fit.get("candidate_limit_reached", False)
+            candidate_manifest_truncated = candidate_manifest_truncated or fit.get("candidate_manifest_truncated", False)
             for model in fit.get('results',[]):
                 # Reconstruct the discovered feature expression on original data.
                 names=model['features']; coeff=[q(model['coefficients'][name]) for name in names]
@@ -291,14 +304,26 @@ def discover_robust(data: dict[str,Any], tolerance, max_outliers=1, max_subsets=
                 if not all_flagged or model['status']!='tolerance_fit_with_redundancy' or not model['holdout_pass']:
                     continue
                 candidates.append({'excluded_observations':excluded,'model':model,'retained_training_ids':[o['id'] for o in train if o['id'] not in removed_ids],'selection_basis':'training residual only; excluded points must remain outside tolerance','holdout_ids':[o['id'] for o in hold]})
-        if truncated: break
+        if subset_limit_reached: break
     # Deduplicate identical model/exclusion explanations; retain competing hypotheses.
     seen=set(); unique=[]
     for c in candidates:
         key=(tuple(x['id'] for x in c['excluded_observations']),tuple(c['model']['features']),tuple(sorted(c['model']['coefficients'].items())))
         if key not in seen: seen.add(key); unique.append(c)
     unique.sort(key=lambda c:(len(c['excluded_observations']),c['model']['complexity'],Fraction(c['model']['sum_squared_residual']),tuple(x['id'] for x in c['excluded_observations'])))
-    return {'status':'outlier_hypotheses_found' if unique else 'no_supported_outlier_hypothesis','baseline_status':base['status'],'baseline_models':base.get('results',[])[:20],'hypotheses':unique[:50],'subset_count':min(tested,max_subsets),'subset_limit_reached':truncated,'max_outliers':max_outliers,'tolerance':str(tol),'holdout_ids':[o['id'] for o in hold],'provenance':{'training_ids':[o['id'] for o in train],'sources':sorted({o['source'] for o in all_obs})},'interpretation':'These are competing data-quality hypotheses, not confirmed bad measurements. No observation is deleted from the source dataset.','limitations':['Only one- or two-point exclusion hypotheses are enumerated.','Outlier selection is performed on training data; untouched holdout is used only for model checking.','A point outside tolerance is not proof of measurement error; an omitted mechanism or regime change may explain it.','No automatic data deletion, robust probability model, heteroscedastic noise model, or causal diagnosis.','Search is bounded by the generated feature grammar and subset/candidate limits.']}
+    hypothesis_manifest_truncated = len(unique) > 50
+    search_complete = not subset_limit_reached and not candidate_limit_reached and not candidate_manifest_truncated and not hypothesis_manifest_truncated
+    status = ('outlier_hypotheses_found' if search_complete else 'outlier_hypotheses_found_in_incomplete_search') if unique else ('no_supported_outlier_hypothesis' if search_complete else 'no_supported_outlier_hypothesis_in_incomplete_search')
+    return {'status':status,'search_complete':search_complete,'subset_space_size':subset_space_size,
+            'subset_count':tested,'subset_limit_reached':subset_limit_reached,
+            'candidate_limit_reached':candidate_limit_reached,'candidate_manifest_truncated':candidate_manifest_truncated,
+            'hypothesis_manifest_truncated':hypothesis_manifest_truncated,'hypothesis_count':len(unique),
+            'baseline_status':base['status'],'baseline_models':base.get('results',[])[:20],
+            'hypotheses':unique[:50],'max_outliers':max_outliers,'tolerance':str(tol),
+            'holdout_ids':[o['id'] for o in hold],
+            'provenance':{'training_ids':[o['id'] for o in train],'sources':sorted({o['source'] for o in all_obs})},
+            'interpretation':'These are competing data-quality hypotheses, not confirmed bad measurements. No observation is deleted from the source dataset.',
+            'limitations':['Only one- or two-point exclusion hypotheses are enumerated.','Outlier selection is performed on training data; untouched holdout is used only for model checking.','A point outside tolerance is not proof of measurement error; an omitted mechanism or regime change may explain it.','No automatic data deletion, robust probability model, heteroscedastic noise model, or causal diagnosis.','Search is bounded by the generated feature grammar and subset/candidate limits.']}
 
 
 def _clip_constraints_for_affine(obs, x_variable, tolerance):

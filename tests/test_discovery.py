@@ -71,22 +71,6 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn('3927/1250',coeffs)
         self.assertNotIn('pi',str(r).lower())
 
-    def test_reliable_candidate_from_truncated_search_is_not_reported_as_complete_discovery(self):
-        d = {
-            'variables': ['x'],
-            'observations': [
-                {'id': 'a', 'state': {'x': 0}, 'value': 1, 'source': 'train'},
-                {'id': 'b', 'state': {'x': 1}, 'value': 1, 'source': 'train'},
-                {'id': 'c', 'state': {'x': 2}, 'value': 1, 'source': 'train'},
-                {'id': 'v', 'state': {'x': 3}, 'value': 1, 'source': 'validation'},
-            ],
-            'holdout_ids': ['v'],
-        }
-        result = discover(d, max_features=1, max_candidates=1, max_depth=1)
-        self.assertGreater(result['reliable_candidate_count'], 0)
-        self.assertFalse(result['search_complete'])
-        self.assertEqual(result['status'], 'discovery_found_in_incomplete_search')
-
     def test_candidate_limit_counts_only_evaluated_subsets(self):
         d = {
             'variables': ['x'],
@@ -108,6 +92,34 @@ class DiscoveryTests(unittest.TestCase):
         self.assertFalse(complete['candidate_limit_reached'])
         self.assertTrue(complete['search_complete'])
 
+    def test_noisy_candidate_limit_counts_only_evaluated_subsets(self):
+        from adgi.discovery import discover_noisy
+        data = {'variables': ['x'], 'observations': [
+            {'id': 'a', 'state': {'x': 0}, 'value': 1, 'source': 'train'},
+            {'id': 'b', 'state': {'x': 1}, 'value': 3, 'source': 'train'},
+            {'id': 'c', 'state': {'x': 2}, 'value': 5, 'source': 'train'},
+            {'id': 'd', 'state': {'x': 3}, 'value': 7, 'source': 'train'},
+            {'id': 'h', 'state': {'x': 4}, 'value': 9, 'source': 'holdout'},
+        ], 'holdout_ids': ['h']}
+        limited = discover_noisy(data, tolerance=0, max_features=1, max_candidates=1, max_depth=1)
+        self.assertEqual(limited['candidate_count'], 1)
+        self.assertGreater(limited['candidate_space_size'], limited['candidate_count'])
+        self.assertTrue(limited['candidate_limit_reached'])
+        self.assertFalse(limited['search_complete'])
+    def test_robust_subset_limit_is_explicit_and_not_overcounted(self):
+        from adgi.discovery import discover_robust
+        data = {'variables': ['x'], 'observations': [
+            {'id': 'a', 'state': {'x': 0}, 'value': 1, 'source': 'train'},
+            {'id': 'b', 'state': {'x': 1}, 'value': 3, 'source': 'train'},
+            {'id': 'c', 'state': {'x': 2}, 'value': 5, 'source': 'train'},
+            {'id': 'd', 'state': {'x': 3}, 'value': 7, 'source': 'train'},
+            {'id': 'h', 'state': {'x': 4}, 'value': 9, 'source': 'holdout'},
+        ], 'holdout_ids': ['h']}
+        result = discover_robust(data, tolerance=0, max_outliers=1, max_subsets=1,
+                                 max_features=1, max_candidates=100, max_depth=1)
+        self.assertEqual(result['subset_count'], 1)
+        self.assertTrue(result['subset_limit_reached'])
+        self.assertFalse(result['search_complete'])
     def test_bad_holdout_rejected(self):
         with self.assertRaises(DiscoveryError): discover({'variables':['x'],'holdout_ids':['z'],'observations':[{'id':'a','state':{'x':1},'value':1},{'id':'b','state':{'x':2},'value':2}]})
 

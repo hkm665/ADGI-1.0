@@ -54,6 +54,10 @@ jobs:
         run: python -m unittest tests.test_runtime.RuntimeSearchReportTests.test_planning_runtime_preserves_resource_limit_without_candidate -v
       - name: Sealed discovery integration suite
         run: python -m unittest discover -s tests -p 'test_discovery_sealed_protocol.py' -v
+      - name: Robust discovery subset-cap accounting
+        run: python -m unittest tests.test_discovery.DiscoveryTests.test_robust_subset_limit_is_explicit_and_not_overcounted -v
+      - name: Noisy discovery candidate-cap accounting
+        run: python -m unittest tests.test_discovery.DiscoveryTests.test_noisy_candidate_limit_counts_only_evaluated_subsets -v
       - name: Discovery candidate-cap accounting
         run: python -m unittest tests.test_discovery.DiscoveryTests.test_candidate_limit_counts_only_evaluated_subsets -v
       - name: Integrated planner returns candidates
