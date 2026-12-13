@@ -265,7 +265,7 @@
             "max_nodes": 10000
           }
         },
-        "candidate_limit": 100
+        "candidate_limit": 1000
       }
     },
     {
