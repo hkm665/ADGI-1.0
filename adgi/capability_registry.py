@@ -36,6 +36,7 @@ from .nlp_memory_bridge import (record_nlp_candidate_from_path,
 from .nlp_task_pipeline import run_nlp_task_pipeline
 from .task_model import prepare_task_model_candidate
 from .capability_binding import prepare_capability_binding_candidate
+from .capability_schemas import CAPABILITY_INPUT_SCHEMAS
 
 _NLP_RUNTIME_STORE = InMemoryConversationStore()
 from .induction import induce_constant_delta_operator
@@ -413,15 +414,11 @@ def _nlp_task_model_candidate(p: dict[str, Any]) -> dict[str, Any]:
 
 def _nlp_capability_binding_candidate(p: dict[str, Any]) -> dict[str, Any]:
     """Create a review-only binding against the static registry; never dispatch."""
-    contracts = {
-        name: item[2] for name, item in CAPABILITIES.items()
-        if name != "nlp_capability_binding_candidate"
-    }
     result = prepare_capability_binding_candidate(
         _required(p, "task_candidate"),
         capability_id=_required(p, "capability_id"),
         arguments=_required(p, "arguments"),
-        capability_contracts=contracts,
+        capability_schemas=CAPABILITY_INPUT_SCHEMAS,
     )
     result["registry_source"] = "static_capability_registry"
     return result
