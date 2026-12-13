@@ -218,10 +218,20 @@ capability exists in the static registry and that argument names satisfy the
 registry's documented required/optional field list. Unknown and missing fields
 are rejected. Unsupported contract syntax fails closed.
 
-Important current boundary: registry input contracts are human-readable field
-lists, not typed JSON Schema. This stage therefore validates field names and
-JSON serializability only; it does not validate field types, authorize the
-caller, evaluate policy, collect confirmation, compile an executable workflow,
-or dispatch a capability. Its output remains non-executable, unconfirmed, and
-without dispatch authority. Typed capability schemas and the separate
-authorization/confirmation workflow are still required before real actions.
+The typed schema registry is versioned as `adgi-capability-input-schema-v1`
+and currently enables only a deliberately small allowlist:
+`bounded_counter_problem_modeling`, `nlp_task_model_candidate`, and
+`nlp_system_process`. Other capabilities fail closed at the binding stage until
+their schemas are explicitly authored and tested. The implemented JSON Schema
+subset checks scalar types (including the bool-vs-integer distinction), required
+fields, unknown fields, string minimum length, numeric bounds, and enums; nested
+objects/arrays can be validated through explicit property/item schemas.
+
+This is still not an authorization system. The candidate digest is a content
+integrity check, not a signature or proof of who created the candidate; source
+provenance remains traceable data, not authenticated identity. The stage does
+not authorize the caller, evaluate policy, collect confirmation, compile an
+executable workflow, or dispatch a capability. Its output remains
+non-executable, unconfirmed, and without dispatch authority. Identity-bound
+confirmation, policy/permission checks, and trusted provenance are still
+required before real actions.
