@@ -69,7 +69,7 @@ def _speech_act(sentence: str) -> str:
     return "assertion_candidate"
 
 
-def _event_graph(clause: dict[str, Any], source: str, offset: int) -> dict[str, Any]:
+def _event_graph(clause: dict[str, Any], source: str, offset: int, speech_act: str) -> dict[str, Any]:
     actors = clause.get("actor", [])
     actions = clause.get("actions", [])
     objects = clause.get("objects", [])
@@ -99,7 +99,10 @@ def _event_graph(clause: dict[str, Any], source: str, offset: int) -> dict[str, 
         "status": "interpreted",
         "semantic_graph": {
             "kind": "event_proposition", "nodes": nodes, "edges": edges,
-            "truth_condition": "event_does_not_hold" if clause.get("negated") else "event_holds",
+            "truth_condition": (("event_does_not_hold" if clause.get("negated") else "event_holds")
+                                if speech_act == "assertion_candidate" else "not_asserted"),
+            "illocutionary_force": speech_act,
+            "asserted": speech_act == "assertion_candidate",
             "source_text": source, "source_offset": offset,
         },
     }
@@ -141,7 +144,7 @@ def interpret_raw_chinese(text: str, language_model: dict[str, Any], *,
                 if position < 0:
                     position = cursor
                 cursor = position + len(local_text)
-                frame = _event_graph(clause, local_text, item["start"] + position)
+                frame = _event_graph(clause, local_text, item["start"] + position, act)
                 clauses.append({"text": local_text, "offset": item["start"] + position,
                                 "negated": bool(clause.get("negated")), **frame})
         accepted = parsed.get("status") == "conditional" and clauses and all(

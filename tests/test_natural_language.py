@@ -50,11 +50,14 @@ class NaturalLanguageIngressTests(unittest.TestCase):
     def test_question_and_request_are_not_asserted_facts(self):
         question = interpret_raw_chinese("小吴买了报纸吗？", self.model)
         self.assertEqual(question["sentences"][0]["speech_act"], "question")
-        self.assertEqual(question["semantic_graphs"], [])
         request = interpret_raw_chinese("请小吴买了报纸。", self.model)
         self.assertEqual(request["sentences"][0]["speech_act"], "request_or_instruction")
-        self.assertEqual(request["semantic_graphs"], [])
-        self.assertEqual(question["state_delta"], [])
+        for report in (question, request):
+            for graph in report["semantic_graphs"]:
+                proposition = next(node for node in graph["nodes"] if node["type"] == "proposition")
+                self.assertFalse(proposition["asserted"])
+                self.assertEqual(proposition["truth_condition"], "not_asserted")
+            self.assertEqual(report["state_delta"], [])
 
     def test_multiple_clauses_are_not_flattened_into_one_event(self):
         report = interpret_raw_chinese("小吴买了报纸，而且小王买了杂志。", self.model)
