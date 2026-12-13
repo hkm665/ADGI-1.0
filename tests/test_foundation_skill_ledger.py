@@ -40,9 +40,6 @@ class FoundationSkillLedgerTests(unittest.TestCase):
             oracle_id="isolated-json-validator-v1",
             evidence_ref="sha256:independent-test-report",
             oracle_kind="json_schema", generator_id="task-authoring-service",
-            negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
-            reviewer_id="independent-reviewer-01", reviewer_domain="software-engineering",
-            review_evidence_ref="sha256:expert-review-report",
         )
         return artifact
 
