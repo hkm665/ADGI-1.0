@@ -97,6 +97,28 @@ class ExpertOrchestrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ExpertOrchestrationError, "does not belong"):
             prepare_expert_orchestration(other, self.route, self.items)
 
+    def test_rejects_forged_expert_added_to_routing_proposal(self):
+        forged = json.loads(json.dumps(self.route))
+        forged["proposals"].append({
+            "expert_id": "research_expert",
+            "expert_version": "1.0.0",
+        })
+        items = [dict(self.items[0], expert_id="research_expert")]
+        with self.assertRaisesRegex(ExpertOrchestrationError, "recomputed route"):
+            prepare_expert_orchestration(self.candidate, forged, items)
+
+    def test_rejects_unresolved_task_candidate(self):
+        unresolved = json.loads(json.dumps(self.candidate))
+        unresolved["review_status"] = "needs_clarification"
+        unsigned = {key: value for key, value in unresolved.items()
+                    if key != "candidate_digest"}
+        encoded = json.dumps(unsigned, ensure_ascii=False, sort_keys=True,
+                             separators=(",", ":"), allow_nan=False)
+        unresolved["candidate_digest"] = hashlib.sha256(encoded.encode()).hexdigest()
+        with self.assertRaisesRegex(ExpertOrchestrationError, "unresolved"):
+            prepare_expert_orchestration(
+                unresolved, propose_expert_routes(unresolved), self.items)
+
     def test_rejects_unproposed_expert_or_version(self):
         items = [dict(self.items[0], expert_id="research_expert")]
         with self.assertRaisesRegex(ExpertOrchestrationError, "not present"):
