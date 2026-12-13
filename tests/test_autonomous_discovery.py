@@ -138,6 +138,19 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         self.assertEqual(report['holdout_ids_immutable'], ['o4', 'o5'])
         self.assertEqual(report['rounds'][-1]['holdout_observation_ids'], ['o4', 'o5'])
 
+    def test_reusing_mission_id_cannot_silently_keep_stale_evidence(self):
+        mission = sample_mission()
+        with tempfile.TemporaryDirectory() as temp:
+            state_path = Path(temp) / "state.json"
+            run_discovery_mission(mission, state_path=state_path)
+            before = json.loads(state_path.read_text(encoding="utf-8"))
+            changed = sample_mission()
+            changed["dataset"]["observations"][0]["value"] = "999999"
+            with self.assertRaises(DiscoveryMissionError):
+                run_discovery_mission(changed, state_path=state_path)
+            after = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertEqual(after, before)
+
     def test_all_feedback_batches_are_validated_before_cognitive_state_writes(self):
         mission = sample_mission()
         mission["feedback_batches"] = [
