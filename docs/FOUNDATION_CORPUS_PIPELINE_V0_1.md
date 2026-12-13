@@ -2,8 +2,8 @@
 
 ## Implemented surface
 
-- Module: `adgi.foundation_corpus`
-- Runtime capabilities: `foundation_corpus_validate`, `foundation_corpus_manifest`
+- Task candidate generator: `adgi.foundation_task_generation`\n- Module: `adgi.foundation_corpus`
+- Runtime capabilities: `foundation_tasks_generate`, `foundation_corpus_validate`, `foundation_corpus_manifest`
 - Unit tests: `tests/test_foundation_corpus.py`
 - Runtime integration test: `tests/test_capability_registry.py::test_foundation_corpus_validation_is_registered_and_runtime_callable`
 
@@ -39,7 +39,7 @@ Unknown license status, missing license evidence, pending review, missing verifi
 
 A declarative workflow can call `foundation_corpus_validate` with `input.records`. The output separates `training_eligible` and `quarantined` records. `foundation_corpus_manifest` returns the content manifest for the eligible subset.
 
-The Runtime handler is pure with respect to the filesystem: it validates the records supplied in the task input. Use the CLI for file-based preparation. Do not pass untrusted executable code to this pipeline.
+The Runtime handler is pure with respect to the filesystem: `foundation_tasks_generate` extracts candidate tasks from supplied lesson objects; `foundation_corpus_validate` audits supplied records; `foundation_corpus_manifest` returns the eligible-record manifest. Use the CLI for file-based preparation. Do not pass untrusted executable code to this pipeline. Candidate generation deliberately leaves expert review pending and verification not run; generated candidates must pass separate review and domain-specific validators.
 
 ## Deduplication scope and scaling boundary
 
