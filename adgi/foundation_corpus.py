@@ -147,6 +147,8 @@ def validate_records(records: Any, *, near_duplicate_threshold: float = 0.92) ->
         else:
             if license_info.get("status") not in APPROVED_LICENSE_STATUSES:
                 reasons.append("license_not_approved")
+            if license_info.get("reuse_allowed") is not True:
+                reasons.append("reuse_not_explicitly_allowed")
             if not _text(license_info.get("spdx")):
                 reasons.append("missing_license_spdx")
             if not _text(license_info.get("evidence_url")):
