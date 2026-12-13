@@ -395,7 +395,7 @@ class AutonomousDiscoveryTests(unittest.TestCase):
             training_states=[{'x': Fraction(1), 'z': Fraction(1)}],
         )
         self.assertEqual(result['status'], 'probe_proposed')
-        self.assertEqual(result['proposal']['state'], {'x': '2', 'z': '0'})
+        self.assertEqual(result['proposal']['state'], {'x': '2', 'z': '1'})
 
     def test_probe_design_ignores_undefined_unused_ratio_feature(self):
         survivors = [
