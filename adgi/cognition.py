@@ -241,10 +241,22 @@ class CognitiveStateStore:
                     changed = True
         for claim_id in affected:
             claim = self.data["claims"][claim_id]
+            invalidated_at = _now()
+            invalidation_reason = f"evidence {evidence_id} revised; reassessment required"
+            claim.setdefault("status_history", [{
+                "revision": max(1, claim.get("revision", 1)),
+                "status": claim.get("status", "unknown"),
+                "reason": claim.get("reason", "legacy record"),
+                "recorded_at": claim.get("updated_at", claim.get("created_at", invalidated_at)),
+            }])
             claim["status"] = "unknown"
-            claim["reason"] = f"evidence {evidence_id} revised; reassessment required"
+            claim["reason"] = invalidation_reason
             claim["revision"] += 1
-            claim["updated_at"] = _now()
+            claim["updated_at"] = invalidated_at
+            claim["status_history"].append({
+                "revision": claim["revision"], "status": "unknown",
+                "reason": invalidation_reason, "recorded_at": invalidated_at,
+            })
         self._event("evidence_revised", {"evidence_id": evidence_id, "invalidated_claims": sorted(affected)})
         return sorted(affected)
 
