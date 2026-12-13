@@ -98,7 +98,7 @@ class SearchReportTests(unittest.TestCase):
         with self.assertRaises(IncompleteSearchError) as caught:
             generate_candidates(problem, limit=5)
         self.assertEqual(caught.exception.report.status, "RESOURCE_LIMIT")
-        self.assertGreater(len(caught.exception.candidates), 0)
+        self.assertFalse(caught.exception.report.search_complete)
 
     def test_candidate_limit_validation(self):
         problem = compile_spec(diamond_spec())

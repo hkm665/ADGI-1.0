@@ -26,8 +26,22 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
       - name: Syntax and import compilation
         run: python -m compileall -q adgi tests scripts
-      - name: Search reporting regression
-        run: python -m unittest discover -s tests -p 'test_synthesis_reporting.py' -v
+      - name: Search report diamond and objective semantics
+        run: python -m unittest tests.test_synthesis_reporting.SearchReportTests.test_diamond_reports_repeated_state_without_losing_distinct_plans -v
+      - name: Search candidate cap semantics
+        run: python -m unittest tests.test_synthesis_reporting.SearchReportTests.test_candidate_limit_is_explicitly_incomplete -v
+      - name: Search node budget semantics
+        run: python -m unittest tests.test_synthesis_reporting.SearchReportTests.test_node_budget_after_expansion_is_resource_limit -v
+      - name: Search bounded no-solution semantics
+        run: python -m unittest tests.test_synthesis_reporting.SearchReportTests.test_no_solution_within_depth_is_not_global_impossibility -v
+      - name: Legacy list API complete result
+        run: python -m unittest tests.test_synthesis_reporting.SearchReportTests.test_legacy_api_remains_list_compatible -v
+      - name: Legacy list API candidate-cap rejection
+        run: python -m unittest tests.test_synthesis_reporting.SearchReportTests.test_legacy_api_refuses_to_hide_candidate_truncation -v
+      - name: Legacy list API node-budget rejection
+        run: python -m unittest tests.test_synthesis_reporting.SearchReportTests.test_legacy_api_refuses_to_hide_node_budget_exhaustion -v
+      - name: Search argument validation
+        run: python -m unittest tests.test_synthesis_reporting.SearchReportTests.test_candidate_limit_validation -v
       - name: Cost optimization regression
         run: python -m unittest discover -s tests -p 'test_cost_optimization.py' -v
       - name: Runtime integration regression
