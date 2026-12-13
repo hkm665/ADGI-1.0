@@ -35,6 +35,7 @@ from .nlp_memory_bridge import (record_nlp_candidate_from_path,
                                retrieve_nlp_memory_candidates_from_path)
 from .nlp_task_pipeline import run_nlp_task_pipeline
 from .task_model import prepare_task_model_candidate
+from .capability_binding import prepare_capability_binding_candidate
 
 _NLP_RUNTIME_STORE = InMemoryConversationStore()
 from .induction import induce_constant_delta_operator
@@ -410,6 +411,22 @@ def _nlp_task_model_candidate(p: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _nlp_capability_binding_candidate(p: dict[str, Any]) -> dict[str, Any]:
+    """Create a review-only binding against the static registry; never dispatch."""
+    contracts = {
+        name: item[2] for name, item in CAPABILITIES.items()
+        if name != "nlp_capability_binding_candidate"
+    }
+    result = prepare_capability_binding_candidate(
+        _required(p, "task_candidate"),
+        capability_id=_required(p, "capability_id"),
+        arguments=_required(p, "arguments"),
+        capability_contracts=contracts,
+    )
+    result["registry_source"] = "static_capability_registry"
+    return result
+
+
 def _foundation_skill_synthesize(p: dict[str, Any]) -> dict[str, Any]:
     ledger_path = _required(p, "ledger_path")
     if not isinstance(ledger_path, str) or not ledger_path.strip():
@@ -624,6 +641,8 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         "conversation_id,task_id,run_id,user_text,problem,run_history_path[,semantic_candidate,cognitive_state_path,scope,candidate_limit,experience_limit]", "planning"),
     "nlp_task_model_candidate": (_nlp_task_model_candidate, "task_model",
         "conversation_id,turn_id,interpretation_id[,conversation_db_path]", "language"),
+    "nlp_capability_binding_candidate": (_nlp_capability_binding_candidate, "capability_binding",
+        "task_candidate,capability_id,arguments", "planning"),
     "foundation_skill_synthesize_candidate": (_foundation_skill_synthesize, "foundation_skill_synthesizer",
         "ledger_path,source_examples,skill_id,task_family,description,dataset_id,dataset_version,code_version,dependency_version,validator_version,generator_id", "foundation_learning"),
     "foundation_skill_screen_validation": (_foundation_skill_screen_validation, "foundation_skill_synthesizer",
