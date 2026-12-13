@@ -27,8 +27,8 @@ from .foundation_skill_ledger import load_ledger
 from .foundation_skill_runtime import execute_active_skill, payload_sha256
 from .foundation_skill_synthesizer import synthesize_and_record_candidate, screen_rule_candidate_on_validation
 from .foundation_oracles import run_foundation_oracle
-from .language_provider import (LanguageRequest, get_configured_language_provider,
-                                invoke_language_provider)
+from .language_provider import (LanguageRequest, OpenAICompatibleLanguageProvider,
+                                get_configured_language_provider, invoke_language_provider)
 from .induction import induce_constant_delta_operator
 from .model_misspecification import diagnose_and_expand
 from .model_revision import revise_model_set
@@ -270,7 +270,10 @@ def _language_provider_intent_draft(p: dict[str, Any]) -> dict[str, Any]:
         context=p.get("context", {}), temperature=p.get("temperature", 0.0),
         max_tokens=p.get("max_tokens", 1024),
         prompt_version=p.get("prompt_version", "adgi-intent-draft-v1"))
-    result = invoke_language_provider(get_configured_language_provider(), request)
+    provider = get_configured_language_provider()
+    if provider is None:
+        provider = OpenAICompatibleLanguageProvider.from_environment()
+    result = invoke_language_provider(provider, request)
     result["dispatch_authority"] = "none"
     result["state_mutated"] = False
     result["claim_scope"] = (

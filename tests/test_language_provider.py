@@ -1,8 +1,9 @@
 import unittest
+import json
 
 from adgi.language_provider import (
-    LanguageRequest, ProviderResponse, invoke_language_provider,
-    LanguageProviderContractError, validate_intent_draft,
+    LanguageRequest, ProviderResponse, OpenAICompatibleLanguageProvider,
+    invoke_language_provider, LanguageProviderContractError, validate_intent_draft,
 )
 from adgi.capability_registry import CAPABILITIES
 
@@ -12,7 +13,10 @@ class MockProvider:
         return ProviderResponse(
             provider="mock", model="mock-model", model_version="test-1",
             intent_draft={"operation_hint": "lookup_employee",
-                          "arguments": {"employee_id": "E-100"}},
+                          "arguments": {"employee_id": "E-100"},
+                          "speech_act": "question",
+                          "entities": [{"type": "employee_id", "value": "E-100"}],
+                          "user_goal": "查找员工信息"},
             raw_response={"choices": [{"text": "draft"}]},
             cost=0.001,
         )
@@ -71,6 +75,8 @@ class LanguageProviderTests(unittest.TestCase):
         self.assertEqual(len(result["audit"]["request_sha256"]), 64)
         self.assertEqual(len(result["audit"]["response_sha256"]), 64)
         self.assertIn("response_body", result["audit"])
+        self.assertEqual(result["intent_draft"]["speech_act"], "question")
+        self.assertEqual(result["intent_draft"]["entities"][0]["value"], "E-100")
 
     def test_provider_cannot_select_or_execute_capabilities(self):
         for forbidden in ("capability", "handler", "execute", "confirmed_by_user"):
@@ -91,6 +97,56 @@ class LanguageProviderTests(unittest.TestCase):
     def test_request_rejects_non_finite_sampling_parameters(self):
         with self.assertRaises(ValueError):
             LanguageRequest(request_id="r", text="x", temperature=float("nan"))
+
+
+
+
+    def test_openai_compatible_adapter_parses_semantic_frame(self):
+        from unittest.mock import patch
+        import io
+        response_body = {
+            "id": "chatcmpl-test", "model": "local-model-v1",
+            "system_fingerprint": "fp-test",
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps({
+                "operation_hint": "find_employee",
+                "arguments": {"employee_id": "E-100"},
+                "speech_act": "question",
+                "user_goal": "查询员工信息",
+                "entities": [{"type": "employee_id", "value": "E-100"}],
+                "relations": [], "constraints": [], "temporal_context": {},
+                "coreferences": [], "ambiguities": [], "clarification_questions": [],
+                "confidence": 0.94
+            })}}],
+            "usage": {"prompt_tokens": 20, "completion_tokens": 30}
+        }
+        adapter = OpenAICompatibleLanguageProvider(
+            api_base="http://127.0.0.1:11434/v1", model="local-model")
+        fake_response = io.BytesIO(json.dumps(response_body).encode("utf-8"))
+        with patch("adgi.language_provider.urlopen", return_value=fake_response):
+            result = adapter.generate_intent_draft(self.request)
+        self.assertEqual(result.provider, "openai-compatible")
+        self.assertEqual(result.intent_draft["speech_act"], "question")
+        self.assertEqual(result.intent_draft["entities"][0]["value"], "E-100")
+        self.assertEqual(result.raw_response["usage"]["prompt_tokens"], 20)
+
+    def test_remote_adapter_requires_https_and_api_key(self):
+        with self.assertRaises(ValueError):
+            OpenAICompatibleLanguageProvider(
+                api_base="http://api.example.com/v1", model="m", api_key="secret")
+        with self.assertRaises(ValueError):
+            OpenAICompatibleLanguageProvider(
+                api_base="https://api.example.com/v1", model="m")
+
+    def test_local_adapter_can_be_configured_without_api_key(self):
+        adapter = OpenAICompatibleLanguageProvider(
+            api_base="http://localhost:11434/v1", model="qwen-local")
+        self.assertIsNone(adapter.api_key)
+
+    def test_intent_draft_rejects_unknown_fields_and_bad_confidence(self):
+        with self.assertRaises(LanguageProviderContractError):
+            validate_intent_draft({"operation_hint": "x", "arguments": {}, "capability": "delete"})
+        with self.assertRaises(LanguageProviderContractError):
+            validate_intent_draft({"operation_hint": "x", "arguments": {}, "confidence": 1.5})
 
 
 if __name__ == "__main__":

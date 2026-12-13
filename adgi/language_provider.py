@@ -1,8 +1,8 @@
-"""Provider-neutral language model boundary for ADGI.
+"""Provider boundary and OpenAI-compatible adapter for ADGI language understanding.
 
-Providers may draft language interpretations only. They do not select or invoke
-capabilities, satisfy policy gates, confirm user intent, or perform side effects.
-No network client or credential handling is implemented in this module.
+A model may produce a rich semantic interpretation/intent draft only. It never
+selects or invokes capabilities, satisfies policy gates, confirms user intent,
+or performs side effects. Network access is opt-in through environment config.
 """
 from __future__ import annotations
 
@@ -15,6 +15,9 @@ from datetime import datetime, timezone
 from typing import Any, Protocol, runtime_checkable
 from threading import RLock
 from collections.abc import Mapping
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
+from urllib.error import URLError, HTTPError
 
 
 class LanguageProviderError(RuntimeError):
@@ -134,8 +137,29 @@ def validate_intent_draft(draft: Mapping[str, Any]) -> dict[str, Any]:
         clean_arguments = json.loads(json.dumps(arguments, ensure_ascii=False, allow_nan=False))
     except (TypeError, ValueError) as exc:
         raise LanguageProviderContractError(f"intent_draft.arguments must be finite JSON: {exc}") from exc
-    return {"operation_hint": operation.strip(), "arguments": clean_arguments,
-            "requires_adgi_resolution": True, "requires_policy_validation": True,
+    allowed = {"operation_hint", "arguments", "user_goal", "speech_act",
+               "entities", "relations", "constraints", "temporal_context",
+               "coreferences", "ambiguities", "clarification_questions",
+               "response_draft", "language", "confidence"}
+    unknown = sorted(set(draft) - allowed)
+    if unknown:
+        raise LanguageProviderContractError("unsupported intent_draft fields: " + ", ".join(unknown))
+    clean = {"operation_hint": operation.strip(), "arguments": clean_arguments}
+    for key in allowed - {"operation_hint", "arguments"}:
+        if key in draft:
+            try:
+                clean[key] = json.loads(json.dumps(draft[key], ensure_ascii=False, allow_nan=False))
+            except (TypeError, ValueError) as exc:
+                raise LanguageProviderContractError(f"intent_draft.{key} must be finite JSON: {exc}") from exc
+    if "speech_act" in clean and clean["speech_act"] not in {
+        "question", "request", "instruction", "assertion", "correction", "clarification", "other"
+    }:
+        raise LanguageProviderContractError("intent_draft.speech_act is unsupported")
+    if "confidence" in clean:
+        confidence = clean["confidence"]
+        if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not math.isfinite(float(confidence)) or not 0 <= confidence <= 1:
+            raise LanguageProviderContractError("intent_draft.confidence must be between 0 and 1")
+    return {**clean, "requires_adgi_resolution": True, "requires_policy_validation": True,
             "requires_user_confirmation_when_sensitive": True}
 
 
@@ -194,3 +218,121 @@ def invoke_language_provider(provider: LanguageProvider | None,
                           "timestamp": timestamp, "finish_reason": None,
                           "cached": False, "fallback_used": False,
                           "request_body": request_body, "response_body": None}}
+
+
+
+class OpenAICompatibleLanguageProvider:
+    """Minimal Chat Completions adapter for OpenAI-compatible endpoints.
+
+    Configure with ADGI_LLM_API_BASE, ADGI_LLM_MODEL and optionally
+    ADGI_LLM_API_KEY. Remote endpoints require HTTPS and a key. Plain HTTP is
+    permitted only for loopback hosts (for local Ollama/vLLM deployments).
+    Uses stdlib urllib; no SDK or implicit provider fallback is involved.
+    """
+
+    def __init__(self, *, api_base: str, model: str, api_key: str | None = None,
+                 provider_name: str = "openai-compatible", timeout_seconds: float = 30.0):
+        parsed = urlparse(api_base)
+        if parsed.scheme not in {"https", "http"} or not parsed.netloc:
+            raise ValueError("api_base must be an absolute HTTP(S) URL")
+        host = (parsed.hostname or "").lower()
+        loopback = host in {"localhost", "127.0.0.1", "::1"}
+        if parsed.scheme != "https" and not loopback:
+            raise ValueError("non-loopback language provider endpoints must use HTTPS")
+        if not loopback and (not isinstance(api_key, str) or not api_key.strip()):
+            raise ValueError("remote language provider requires an API key")
+        if not isinstance(model, str) or not model.strip():
+            raise ValueError("model must be non-empty")
+        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or not 1 <= timeout_seconds <= 180:
+            raise ValueError("timeout_seconds must be between 1 and 180")
+        self.api_base = api_base.rstrip("/")
+        self.model = model.strip()
+        self.api_key = api_key.strip() if isinstance(api_key, str) and api_key.strip() else None
+        self.provider_name = provider_name
+        self.timeout_seconds = float(timeout_seconds)
+
+    @classmethod
+    def from_environment(cls):
+        import os
+        api_base = os.environ.get("ADGI_LLM_API_BASE", "").strip()
+        model = os.environ.get("ADGI_LLM_MODEL", "").strip()
+        api_key = os.environ.get("ADGI_LLM_API_KEY")
+        provider_name = os.environ.get("ADGI_LLM_PROVIDER", "openai-compatible").strip()
+        if not api_base or not model:
+            return None
+        return cls(api_base=api_base, model=model, api_key=api_key,
+                   provider_name=provider_name or "openai-compatible",
+                   timeout_seconds=float(os.environ.get("ADGI_LLM_TIMEOUT_SECONDS", "30")))
+
+    def generate_intent_draft(self, request: LanguageRequest) -> ProviderResponse:
+        system_prompt = (
+            "You are ADGI's language-understanding component. Interpret the user's utterance "
+            "in context and return exactly one JSON object. This is an interpretation draft, "
+            "not an execution command. Never select a capability, claim user confirmation, "
+            "or claim an action has happened. Preserve ambiguity and ask clarification when "
+            "needed. Extract speech act, user goal, entities, relations, constraints, temporal "
+            "references, coreference links, ambiguities and a concise response draft when useful. "
+            "Use operation_hint as a semantic verb phrase, not a capability identifier. "
+            "Use arguments only as candidate values, never as authorization. If intent is unclear, "
+            "use operation_hint='clarify' and populate clarification_questions. "
+            "Allowed fields: operation_hint, arguments, user_goal, speech_act, entities, relations, "
+            "constraints, temporal_context, coreferences, ambiguities, clarification_questions, "
+            "response_draft, language, confidence."
+        )
+        user_payload = {"text": request.text, "context": dict(request.context)}
+        body = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False, allow_nan=False)}
+            ],
+            "temperature": request.temperature,
+            "max_tokens": request.max_tokens,
+            "response_format": {"type": "json_object"}
+        }
+        encoded = json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = "Bearer " + self.api_key
+        http_request = Request(self.api_base + "/chat/completions", data=encoded,
+                               headers=headers, method="POST")
+        try:
+            with urlopen(http_request, timeout=self.timeout_seconds) as response:
+                raw_bytes = response.read(2_000_001)
+                if len(raw_bytes) > 2_000_000:
+                    raise LanguageProviderError("provider response exceeds 2 MB limit")
+                payload = json.loads(raw_bytes.decode("utf-8"))
+        except HTTPError as exc:
+            # Do not expose request headers or credential-bearing objects.
+            detail = exc.read(2048).decode("utf-8", errors="replace")
+            raise LanguageProviderError(f"provider HTTP {exc.code}: {detail}") from exc
+        except (URLError, TimeoutError, OSError) as exc:
+            raise LanguageProviderUnavailable(f"provider transport failure: {type(exc).__name__}") from exc
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise LanguageProviderContractError("provider returned invalid JSON response") from exc
+        try:
+            choice = payload["choices"][0]
+            message = choice["message"]
+            content = message["content"]
+            if not isinstance(content, str):
+                raise TypeError("assistant content is not text")
+            draft = json.loads(content)
+            if not isinstance(draft, Mapping):
+                raise TypeError("assistant content is not a JSON object")
+        except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+            raise LanguageProviderContractError(f"provider response did not contain a valid JSON intent draft: {exc}") from exc
+        usage = payload.get("usage")
+        raw_meta = {
+            "response_id": payload.get("id"),
+            "system_fingerprint": payload.get("system_fingerprint"),
+            "usage": usage if isinstance(usage, Mapping) else {},
+        }
+        return ProviderResponse(
+            provider=self.provider_name,
+            model=str(payload.get("model") or self.model),
+            model_version=str(payload.get("system_fingerprint") or payload.get("model") or self.model),
+            intent_draft=draft,
+            finish_reason=str(choice.get("finish_reason") or "stop"),
+            cost=None,
+            raw_response=raw_meta,
+        )
