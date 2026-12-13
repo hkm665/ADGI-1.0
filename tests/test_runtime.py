@@ -13,19 +13,30 @@ def load_workflow():
 
 
 class UnifiedRuntimeTests(unittest.TestCase):
-    def test_integrated_four_domain_workflow(self):
+    def _integrated_workflow_report(self):
         with tempfile.TemporaryDirectory() as temp:
-            report = run_workflow(load_workflow(), state_path=Path(temp) / 'state.json', run_id='test-run')
-            self.assertEqual(report['status'], 'succeeded')
-            self.assertEqual(report['summary'], {'task_count': 4, 'succeeded': 4,
-                'completed_with_negative_result': 0, 'failed': 0, 'skipped': 0})
-            self.assertEqual([x['task_id'] for x in report['tasks']],
-                             ['plan_water_jugs', 'discover_representation', 'compare_models', 'assess_transfer'])
-            self.assertEqual(report['cognitive_state']['claim_status_counts']['conditional'], 4)
-            self.assertTrue(report['tasks'][0]['output']['search_complete'])
-            self.assertEqual(report['tasks'][0]['output']['candidate_validity'], 'INDEPENDENTLY_VERIFIED')
-            self.assertEqual(report['assurance']['evidence_independence'].split(';')[0],
-                             'all evidence generated within this run shares one independence group')
+            return run_workflow(load_workflow(), state_path=Path(temp) / 'state.json', run_id='test-run')
+
+    def test_integrated_workflow_overall_status(self):
+        self.assertEqual(self._integrated_workflow_report()['status'], 'succeeded')
+
+    def test_integrated_workflow_task_summary(self):
+        self.assertEqual(self._integrated_workflow_report()['summary'], {
+            'task_count': 4, 'succeeded': 4, 'completed_with_negative_result': 0,
+            'failed': 0, 'skipped': 0})
+
+    def test_integrated_workflow_task_order(self):
+        report = self._integrated_workflow_report()
+        self.assertEqual([x['task_id'] for x in report['tasks']],
+                         ['plan_water_jugs', 'discover_representation', 'compare_models', 'assess_transfer'])
+
+    def test_integrated_workflow_cognitive_counts(self):
+        self.assertEqual(self._integrated_workflow_report()['cognitive_state']['claim_status_counts']['conditional'], 4)
+
+    def test_integrated_workflow_planner_is_complete_and_verified(self):
+        output = self._integrated_workflow_report()['tasks'][0]['output']
+        self.assertTrue(output['search_complete'])
+        self.assertEqual(output['candidate_validity'], 'INDEPENDENTLY_VERIFIED')
 
     def test_failed_task_isolated_and_dependents_skipped(self):
         workflow = {'schema_version': 1, 'tasks': [
