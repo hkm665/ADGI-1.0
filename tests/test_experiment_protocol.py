@@ -49,23 +49,12 @@ class ExperimentProtocolTests(unittest.TestCase):
             freeze = json.loads((root / "freeze.json").read_text())
             self.assertNotEqual(freeze["candidate_manifest_sha256"], "0" * 64)
 
-    def test_candidate_configuration_and_commit_must_match_freeze(self):
+    def test_invalid_commit_sha_rejected_at_freeze(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
             manifest = build_split_manifest(self.train, self.validation, self.sealed)
-            freeze_experiment(manifest, ["candidate-a"], {"budget": 100}, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", root / "freeze.json")
             with self.assertRaises(ExperimentProtocolError):
-                unseal_sealed_test(root / "freeze.json", self.train, self.validation, self.sealed,
-                                   root / "bad-candidate.json", candidate_manifest=["candidate-b"],
-                                   configuration={"budget": 100}, code_commit="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-            with self.assertRaises(ExperimentProtocolError):
-                unseal_sealed_test(root / "freeze.json", self.train, self.validation, self.sealed,
-                                   root / "bad-config.json", candidate_manifest=["candidate-a"],
-                                   configuration={"budget": 101}, code_commit="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-            with self.assertRaises(ExperimentProtocolError):
-                unseal_sealed_test(root / "freeze.json", self.train, self.validation, self.sealed,
-                                   root / "bad-commit.json", candidate_manifest=["candidate-a"],
-                                   configuration={"budget": 100}, code_commit="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+                freeze_experiment(manifest, ["candidate-a"], {"budget": 100}, "not-a-full-sha",
+                                  Path(tmp) / "freeze.json")
 
     def test_candidate_configuration_and_commit_must_match_freeze(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -83,7 +72,7 @@ class ExperimentProtocolTests(unittest.TestCase):
             with self.assertRaises(ExperimentProtocolError):
                 unseal_sealed_test(root / "freeze.json", self.train, self.validation, self.sealed,
                                    root / "bad-commit.json", candidate_manifest=["candidate-a"],
-                                   configuration={"budget": 100}, code_commit="different-commit")
+                                   configuration={"budget": 100}, code_commit="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
 
     def test_sealed_partition_mutation_blocks_unseal(self):
         with tempfile.TemporaryDirectory() as tmp:

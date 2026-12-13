@@ -418,6 +418,8 @@ def discover_with_sealed_protocol(data: dict[str, Any], train_ids: list[str],
             "candidate_generation": validation_result,
             "candidate_manifest": [],
             "candidate_manifest_sha256": freeze["candidate_manifest_sha256"],
+            "candidate_manifest_complete": candidate_manifest_complete,
+            "candidate_manifest_truncated": not candidate_manifest_complete,
             "freeze_record": freeze,
             "unseal_record": None,
             "sealed_test_evaluation": {
