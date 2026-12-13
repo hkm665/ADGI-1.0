@@ -21,8 +21,8 @@ def sample_skill(description="Validate a bounded user payload"):
         "preconditions": ["Input is a decoded JSON object."],
         "failure_boundaries": ["Does not validate authorization or database state."],
         "provenance": {
-            "dataset_id": "foundation-test", "dataset_version": "1", "split": "train",
-            "training_record_ids": ["train-001"], "training_record_hashes": ["a" * 64],
+            "dataset_id": "foundation-test", "dataset_version": "1", "source_partition": "synthesis_input",
+            "source_example_ids": ["train-001"], "source_example_hashes": ["a" * 64],
             "generator_id": "task-authoring-service", "code_version": "git:abc123",
             "dependency_version": "stdlib", "validator_version": "validator-v1",
         },
@@ -80,14 +80,14 @@ class FoundationSkillLedgerTests(unittest.TestCase):
 
     def test_validation_partition_cannot_be_used_as_skill_training_lineage(self):
         skill = sample_skill()
-        skill["provenance"]["split"] = "validation"
+        skill["provenance"]["source_partition"] = "validation"
         with self.assertRaises(SkillLedgerError):
             add_candidate(_empty_ledger(), skill)
 
     def test_duplicate_training_record_hash_is_rejected(self):
         skill = sample_skill()
-        skill["provenance"]["training_record_ids"] = ["train-001", "train-002"]
-        skill["provenance"]["training_record_hashes"] = ["a" * 64, "a" * 64]
+        skill["provenance"]["source_example_ids"] = ["train-001", "train-002"]
+        skill["provenance"]["source_example_hashes"] = ["a" * 64, "a" * 64]
         with self.assertRaises(SkillLedgerError):
             add_candidate(_empty_ledger(), skill)
 

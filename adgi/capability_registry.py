@@ -25,7 +25,7 @@ from .foundation_task_generation import generate_lesson_task_candidates
 from .foundation_scenario_adapter import generate_scenario_task_candidates
 from .foundation_skill_ledger import load_ledger
 from .foundation_skill_runtime import execute_active_skill, payload_sha256
-from .foundation_skill_learner import induce_and_record_candidate, evaluate_validation_candidate
+from .foundation_skill_synthesizer import synthesize_and_record_candidate, screen_rule_candidate_on_validation
 from .foundation_oracles import run_foundation_oracle
 from .language_provider import (LanguageRequest, get_configured_language_provider,
                                 invoke_language_provider)
@@ -278,13 +278,13 @@ def _language_provider_intent_draft(p: dict[str, Any]) -> dict[str, Any]:
         "input validation, permissions, policy and user confirmation remain ADGI Runtime duties.")
     return result
 
-def _foundation_skill_induce(p: dict[str, Any]) -> dict[str, Any]:
+def _foundation_skill_synthesize(p: dict[str, Any]) -> dict[str, Any]:
     ledger_path = _required(p, "ledger_path")
     if not isinstance(ledger_path, str) or not ledger_path.strip():
         raise ValueError("ledger_path must be a non-empty path string")
     ledger = load_ledger(ledger_path)
-    report = induce_and_record_candidate(
-        ledger, _required(p, "training_records"),
+    report = synthesize_and_record_candidate(
+        ledger, _required(p, "source_examples"),
         skill_id=_required(p, "skill_id"), task_family=_required(p, "task_family"),
         description=_required(p, "description"), dataset_id=_required(p, "dataset_id"),
         dataset_version=_required(p, "dataset_version"), code_version=_required(p, "code_version"),
@@ -297,8 +297,8 @@ def _foundation_skill_induce(p: dict[str, Any]) -> dict[str, Any]:
     return report
 
 
-def _foundation_skill_validation(p: dict[str, Any]) -> dict[str, Any]:
-    return evaluate_validation_candidate(_required(p, "skill"),
+def _foundation_skill_screen_validation(p: dict[str, Any]) -> dict[str, Any]:
+    return screen_rule_candidate_on_validation(_required(p, "skill"),
                                          _required(p, "validation_records"),
                                          validation_run_id=_required(p, "validation_run_id"))
 
@@ -480,9 +480,9 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         "ledger_path,skill_id,payload", "foundation_learning"),
     "language_provider_intent_draft": (_language_provider_intent_draft, "language_provider",
         "request_id,text[,context,temperature,max_tokens,prompt_version]", "language"),
-    "foundation_skill_induce_candidate": (_foundation_skill_induce, "foundation_skill_learner",
-        "ledger_path,training_records,skill_id,task_family,description,dataset_id,dataset_version,code_version,dependency_version,validator_version,generator_id", "foundation_learning"),
-    "foundation_skill_evaluate_validation": (_foundation_skill_validation, "foundation_skill_learner",
+    "foundation_skill_synthesize_candidate": (_foundation_skill_synthesize, "foundation_skill_synthesizer",
+        "ledger_path,source_examples,skill_id,task_family,description,dataset_id,dataset_version,code_version,dependency_version,validator_version,generator_id", "foundation_learning"),
+    "foundation_skill_screen_validation": (_foundation_skill_screen_validation, "foundation_skill_synthesizer",
         "skill,validation_records,validation_run_id", "foundation_learning"),
     "foundation_oracle_run": (_foundation_oracle, "foundation_oracles",
         "kind,case[,max_vm_steps,max_rows]", "foundation_learning"),

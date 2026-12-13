@@ -148,20 +148,20 @@ def validate_skill(skill: dict[str, Any]) -> dict[str, Any]:
     for field in ("dataset_id", "dataset_version", "code_version",
                   "dependency_version", "validator_version", "generator_id"):
         _require_text(provenance.get(field), f"provenance.{field}")
-    if provenance.get("split") != "train":
-        raise SkillLedgerError("FoundationSkill induction may consume TRAIN records only")
-    record_ids = provenance.get("training_record_ids")
-    record_hashes = provenance.get("training_record_hashes")
+    if provenance.get("source_partition") != "synthesis_input":
+        raise SkillLedgerError("FoundationSkill rule synthesis may consume SYNTHESIS_INPUT examples only")
+    record_ids = provenance.get("source_example_ids")
+    record_hashes = provenance.get("source_example_hashes")
     if not isinstance(record_ids, list) or not record_ids or any(not isinstance(x, str) or not x.strip() for x in record_ids):
-        raise SkillLedgerError("provenance.training_record_ids must be a non-empty string array")
+        raise SkillLedgerError("provenance.source_example_ids must be a non-empty string array")
     if len(record_ids) != len(set(record_ids)):
-        raise SkillLedgerError("provenance.training_record_ids must be unique")
+        raise SkillLedgerError("provenance.source_example_ids must be unique")
     if not isinstance(record_hashes, list) or len(record_hashes) != len(record_ids):
-        raise SkillLedgerError("training_record_hashes must align one-to-one with training_record_ids")
+        raise SkillLedgerError("source_example_hashes must align one-to-one with source_example_ids")
     if any(not isinstance(x, str) or len(x) != 64 or any(ch not in "0123456789abcdef" for ch in x.lower()) for x in record_hashes):
-        raise SkillLedgerError("training_record_hashes must contain SHA-256 hex digests")
+        raise SkillLedgerError("source_example_hashes must contain SHA-256 hex digests")
     if len(record_hashes) != len(set(record_hashes)):
-        raise SkillLedgerError("duplicate training record hashes are not allowed")
+        raise SkillLedgerError("duplicate source example hashes are not allowed")
     for field in ("operators", "preconditions", "failure_boundaries"):
         if not isinstance(skill[field], list) or not skill[field]:
             raise SkillLedgerError(f"{field} must be a non-empty list")

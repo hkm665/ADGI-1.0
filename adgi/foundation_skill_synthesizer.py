@@ -1,6 +1,6 @@
-"""Bounded induction of declarative validation skills from TRAIN examples only.
+"""Bounded induction of declarative validation skills from SYNTHESIS_INPUT examples only.
 
-This is a deliberately narrow first learner: it induces JSON payload constraints
+This is a deliberately narrow first synthesizer: it induces JSON payload constraints
 from labelled examples. It does not read VALIDATION or SEALED_TEST during induction,
 does not execute generated code, and never promotes a candidate.
 """
@@ -15,8 +15,8 @@ from .foundation_skill_ledger import add_candidate
 from .foundation_skill_runtime import execute_skill
 
 
-class FoundationLearnerError(ValueError):
-    """Raised when training data violates the learner's closed input contract."""
+class FoundationSynthesisError(ValueError):
+    """Raised when source-example data violates the synthesizer's closed input contract."""
 
 
 def _canonical(value: Any) -> str:
@@ -24,7 +24,7 @@ def _canonical(value: Any) -> str:
                       separators=(",", ":"), allow_nan=False)
 
 
-def record_digest(record: dict[str, Any]) -> str:
+def source_example_digest(record: dict[str, Any]) -> str:
     payload = {key: value for key, value in record.items() if key != "record_sha256"}
     return hashlib.sha256(_canonical(payload).encode("utf-8")).hexdigest()
 
@@ -44,7 +44,7 @@ def _kind(value: Any) -> str:
         return "array"
     if isinstance(value, dict):
         return "object"
-    raise FoundationLearnerError(f"unsupported JSON value type: {type(value).__name__}")
+    raise FoundationSynthesisError(f"unsupported JSON value type: {type(value).__name__}")
 
 
 def _same_type(values: list[Any]) -> str | None:
@@ -56,55 +56,55 @@ def _same_type(values: list[Any]) -> str | None:
     return None
 
 
-def induce_validation_skill(training_records: list[dict[str, Any]], *,
+def synthesize_rule_skill(source_examples: list[dict[str, Any]], *,
                             skill_id: str, task_family: str, description: str,
                             dataset_id: str, dataset_version: str,
                             code_version: str, dependency_version: str,
                             validator_version: str, generator_id: str,
                             min_positive: int = 3, min_negative: int = 2) -> dict[str, Any]:
-    """Infer a schema candidate from labelled TRAIN examples; no other split is accepted."""
+    """Infer a schema candidate from labelled SYNTHESIS_INPUT examples; no other split is accepted."""
     for name, value in (("skill_id", skill_id), ("task_family", task_family),
                         ("description", description), ("dataset_id", dataset_id),
                         ("dataset_version", dataset_version), ("code_version", code_version),
                         ("dependency_version", dependency_version),
                         ("validator_version", validator_version), ("generator_id", generator_id)):
         if not isinstance(value, str) or not value.strip():
-            raise FoundationLearnerError(f"{name} must be a non-empty string")
-    if not isinstance(training_records, list) or not training_records:
-        raise FoundationLearnerError("training_records must be a non-empty list")
+            raise FoundationSynthesisError(f"{name} must be a non-empty string")
+    if not isinstance(source_examples, list) or not source_examples:
+        raise FoundationSynthesisError("source_examples must be a non-empty list")
     ids: set[str] = set()
     hashes: set[str] = set()
     split_families: set[str] = set()
     positives: list[dict[str, Any]] = []
     negatives: list[dict[str, Any]] = []
-    for index, row in enumerate(training_records):
+    for index, row in enumerate(source_examples):
         if not isinstance(row, dict):
-            raise FoundationLearnerError(f"training_records[{index}] must be an object")
-        if row.get("split") != "train":
-            raise FoundationLearnerError("induction accepts TRAIN records only; validation/sealed rows are forbidden")
+            raise FoundationSynthesisError(f"source_examples[{index}] must be an object")
+        if row.get("partition") != "synthesis_input":
+            raise FoundationSynthesisError("induction accepts SYNTHESIS_INPUT examples only; validation/sealed rows are forbidden")
         if row.get("task_family") != task_family:
-            raise FoundationLearnerError("mixed task_family values are not allowed in one induction run")
+            raise FoundationSynthesisError("mixed task_family values are not allowed in one induction run")
         record_id = row.get("id")
         if not isinstance(record_id, str) or not record_id.strip() or record_id in ids:
-            raise FoundationLearnerError("record IDs must be non-empty and unique")
+            raise FoundationSynthesisError("record IDs must be non-empty and unique")
         ids.add(record_id)
         split_family = row.get("split_family")
         if not isinstance(split_family, str) or not split_family.strip():
-            raise FoundationLearnerError(f"{record_id}: split_family must be a non-empty string")
+            raise FoundationSynthesisError(f"{record_id}: split_family must be a non-empty string")
         split_families.add(split_family)
         digest = row.get("record_sha256")
-        if not isinstance(digest, str) or digest != record_digest(row):
-            raise FoundationLearnerError(f"training record hash mismatch: {record_id}")
+        if not isinstance(digest, str) or digest != source_example_digest(row):
+            raise FoundationSynthesisError(f"source-example record hash mismatch: {record_id}")
         if digest in hashes:
-            raise FoundationLearnerError("duplicate training record hashes are not allowed")
+            raise FoundationSynthesisError("duplicate source-example record hashes are not allowed")
         hashes.add(digest)
         if not isinstance(row.get("input"), dict) or not isinstance(row.get("expected_valid"), bool):
-            raise FoundationLearnerError(f"{record_id}: input object and expected_valid boolean are required")
+            raise FoundationSynthesisError(f"{record_id}: input object and expected_valid boolean are required")
         (positives if row["expected_valid"] else negatives).append(row["input"])
     if len(positives) < min_positive or len(negatives) < min_negative:
         return {"status": "underdetermined", "candidate": None,
                 "reason": "insufficient_positive_or_negative_examples",
-                "counts": {"train": len(training_records), "positive": len(positives),
+                "counts": {"source_examples": len(source_examples), "positive": len(positives),
                            "negative": len(negatives)}}
 
     positive_keys = set.intersection(*(set(row) for row in positives))
@@ -204,44 +204,44 @@ def induce_validation_skill(training_records: list[dict[str, Any]], *,
                           "additionalProperties": False},
         "operators": operators,
         "preconditions": ["Input is a decoded finite JSON object.",
-                          "The candidate was induced from labelled TRAIN examples only."],
+                          "The candidate was induced from labelled SYNTHESIS_INPUT examples only."],
         "failure_boundaries": ["Induced constraints are hypotheses, not expert-approved policy.",
                                "No VALIDATION or SEALED_TEST examples were read during induction.",
                                "This candidate is not eligible or promoted until independent review and oracle evidence."],
         "provenance": {
-            "dataset_id": dataset_id, "dataset_version": dataset_version, "split": "train",
-            "training_record_ids": [row["id"] for row in training_records],
-            "training_record_hashes": [row["record_sha256"] for row in training_records],
-            "training_split_families": sorted(split_families),
+            "dataset_id": dataset_id, "dataset_version": dataset_version, "source_partition": "synthesis_input",
+            "source_example_ids": [row["id"] for row in source_examples],
+            "source_example_hashes": [row["record_sha256"] for row in source_examples],
+            "source_example_families": sorted(split_families),
             "generator_id": generator_id, "code_version": code_version,
             "dependency_version": dependency_version, "validator_version": validator_version,
         },
     }
 
-    # Measure only training fit. It is not a generalization or mastery claim.
+    # Measure only source-example fit. It is not a generalization or mastery claim.
     fit = []
-    for row in training_records:
+    for row in source_examples:
         result = execute_skill(skill, row["input"])
         predicted = result["status"] == "succeeded"
         fit.append({"id": row["id"], "expected_valid": row["expected_valid"],
                     "predicted_valid": predicted, "matched": predicted == row["expected_valid"]})
     if not all(item["matched"] for item in fit):
         return {"status": "underdetermined", "candidate": None,
-                "reason": "inferred_rules_do_not_reproduce_training_labels",
-                "counts": {"train": len(training_records), "positive": len(positives),
+                "reason": "inferred_rules_do_not_reproduce_source-example_labels",
+                "counts": {"source_examples": len(source_examples), "positive": len(positives),
                            "negative": len(negatives)},
-                "inference": inferred, "training_fit": fit}
-    return {"status": "candidate_induced", "candidate": skill,
-            "counts": {"train": len(training_records), "positive": len(positives),
+                "inference": inferred, "source_example_fit": fit}
+    return {"status": "rule_candidate_synthesized", "candidate": skill,
+            "counts": {"source_examples": len(source_examples), "positive": len(positives),
                        "negative": len(negatives)},
-            "inference": inferred, "training_fit": fit,
+            "inference": inferred, "source_example_fit": fit,
             "assurance": "Training fit only; validation generalization, expert review, independent oracle and sealed evaluation are not established."}
 
 
-def induce_and_record_candidate(ledger: dict[str, Any],
-                                training_records: list[dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
-    report = induce_validation_skill(training_records, **kwargs)
-    if report["status"] != "candidate_induced":
+def synthesize_and_record_candidate(ledger: dict[str, Any],
+                                source_examples: list[dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
+    report = synthesize_rule_skill(source_examples, **kwargs)
+    if report["status"] != "rule_candidate_synthesized":
         return report
     artifact = add_candidate(ledger, report["candidate"])
     return {**report, "ledger_candidate": {"skill_id": kwargs["skill_id"],
@@ -249,32 +249,32 @@ def induce_and_record_candidate(ledger: dict[str, Any],
             "artifact_sha256": artifact["artifact_sha256"]}}
 
 
-def evaluate_validation_candidate(skill: dict[str, Any],
+def screen_rule_candidate_on_validation(skill: dict[str, Any],
                                   validation_records: list[dict[str, Any]], *,
                                   validation_run_id: str) -> dict[str, Any]:
     """Evaluate on VALIDATION only; never accepts SEALED_TEST and never promotes."""
     if not isinstance(validation_run_id, str) or not validation_run_id.strip():
-        raise FoundationLearnerError("validation_run_id must be a non-empty string")
+        raise FoundationSynthesisError("validation_run_id must be a non-empty string")
     if not isinstance(validation_records, list) or not validation_records:
-        raise FoundationLearnerError("validation_records must be a non-empty list")
+        raise FoundationSynthesisError("validation_records must be a non-empty list")
     seen: set[str] = set()
     results = []
     for index, row in enumerate(validation_records):
-        if not isinstance(row, dict) or row.get("split") != "validation":
-            raise FoundationLearnerError("candidate evaluation accepts VALIDATION records only")
+        if not isinstance(row, dict) or row.get("partition") != "validation":
+            raise FoundationSynthesisError("candidate evaluation accepts VALIDATION records only")
         split_family = row.get("split_family")
         if not isinstance(split_family, str) or not split_family.strip():
-            raise FoundationLearnerError("validation split_family must be a non-empty string")
-        if split_family in set(skill.get("provenance", {}).get("training_split_families", [])):
-            raise FoundationLearnerError("validation split family overlaps TRAIN lineage")
+            raise FoundationSynthesisError("validation split_family must be a non-empty string")
+        if split_family in set(skill.get("provenance", {}).get("source_example_families", [])):
+            raise FoundationSynthesisError("validation split family overlaps TRAIN lineage")
         record_id = row.get("id")
         if not isinstance(record_id, str) or not record_id.strip() or record_id in seen:
-            raise FoundationLearnerError("validation record IDs must be non-empty and unique")
+            raise FoundationSynthesisError("validation record IDs must be non-empty and unique")
         seen.add(record_id)
-        if row.get("record_sha256") != record_digest(row):
-            raise FoundationLearnerError(f"validation record hash mismatch: {record_id}")
+        if row.get("record_sha256") != source_example_digest(row):
+            raise FoundationSynthesisError(f"validation record hash mismatch: {record_id}")
         if not isinstance(row.get("input"), dict) or not isinstance(row.get("expected_valid"), bool):
-            raise FoundationLearnerError(f"{record_id}: input and expected_valid are required")
+            raise FoundationSynthesisError(f"{record_id}: input and expected_valid are required")
         execution = execute_skill(skill, row["input"])
         predicted = execution["status"] == "succeeded"
         results.append({"id": record_id, "expected_valid": row["expected_valid"],
