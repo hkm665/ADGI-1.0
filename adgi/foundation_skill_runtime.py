@@ -11,7 +11,7 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from .foundation_skill_ledger import load_active_skill, validate_skill
+from .foundation_skill_ledger import SkillLedgerError, load_active_skill, validate_skill
 
 
 class SkillExecutionError(ValueError):
@@ -187,7 +187,7 @@ def execute_skill(skill: dict[str, Any], payload: Any) -> dict[str, Any]:
     """Run a bounded skill and validate both input and produced output contracts."""
     try:
         validate_skill(skill)
-    except Exception as exc:
+    except SkillLedgerError as exc:
         raise SkillExecutionError(f"invalid skill contract: {exc}") from exc
     # Validate both contracts before running operators; malformed declarations never
     # become data-dependent and cannot escape as incidental Python TypeErrors.
