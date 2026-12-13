@@ -1,0 +1,112 @@
+import unittest
+
+from adgi.nlp_system import InMemoryConversationStore, NLPSystem, CandidateInterpretation
+from adgi.task_model import TaskModelCandidateError, prepare_task_model_candidate
+
+
+class _Provider:
+    def __init__(self, frame):
+        self.frame = frame
+
+    def generate_intent_draft(self, request):
+        from adgi.language_provider import ProviderResponse
+        return ProviderResponse(provider="test", model="task-model-test",
+                                intent_draft=self.frame)
+
+
+class TaskModelCandidateTests(unittest.TestCase):
+    def _make(self, frame=None, text="请查询员工 E-100 的部门"):
+        frame = frame or {
+            "operation_hint": "query", "user_goal": "查询员工部门",
+            "speech_act": "request", "arguments": {"employee_id": "E-100"},
+            "entities": [{"type": "employee", "value": "E-100"}],
+            "relations": [], "constraints": [], "temporal_context": [],
+            "coreferences": [], "ambiguities": [], "clarification_questions": [],
+            "confidence": 0.9,
+        }
+        store = InMemoryConversationStore()
+        result = NLPSystem(provider=_Provider(frame), store=store).process("conv-1", text)
+        return store, result
+
+    def test_exact_persisted_turn_becomes_non_executable_candidate(self):
+        store, result = self._make()
+        candidate = prepare_task_model_candidate(
+            store, conversation_id="conv-1", turn_id=result["turn_id"],
+            interpretation_id=result["interpretation_id"])
+        self.assertEqual(candidate["source_text"], "请查询员工 E-100 的部门")
+        self.assertEqual(candidate["review_status"], "awaiting_user_confirmation")
+        self.assertFalse(candidate["executable"])
+        self.assertIsNone(candidate["capability_id"])
+        self.assertFalse(candidate["user_confirmed"])
+        self.assertEqual(candidate["dispatch_authority"], "none")
+
+    def test_ambiguity_and_questions_block_confirmation(self):
+        frame = {
+            "operation_hint": "update", "user_goal": "调整员工部门",
+            "arguments": {}, "entities": [], "constraints": [],
+            "temporal_context": [], "coreferences": [],
+            "ambiguities": ["员工指代不明确"],
+            "clarification_questions": ["要调整哪位员工？"],
+        }
+        store, result = self._make(frame)
+        candidate = prepare_task_model_candidate(
+            store, conversation_id="conv-1", turn_id=result["turn_id"],
+            interpretation_id=result["interpretation_id"])
+        self.assertEqual(candidate["review_status"], "needs_clarification")
+        self.assertEqual(len(candidate["unresolved_slots"]), 2)
+
+    def test_missing_goal_and_unknown_operation_are_unresolved(self):
+        store, result = self._make({"operation_hint": "unknown", "arguments": {}})
+        candidate = prepare_task_model_candidate(
+            store, conversation_id="conv-1", turn_id=result["turn_id"],
+            interpretation_id=result["interpretation_id"])
+        self.assertEqual(candidate["review_status"], "needs_clarification")
+        self.assertEqual({x["kind"] for x in candidate["unresolved_slots"]},
+                         {"missing_user_goal", "unknown_operation_hint"})
+
+    def test_unknown_conversation_turn_is_rejected(self):
+        store, result = self._make()
+        with self.assertRaises(TaskModelCandidateError):
+            prepare_task_model_candidate(
+                store, conversation_id="other", turn_id=result["turn_id"],
+                interpretation_id=result["interpretation_id"])
+
+    def test_interpretation_from_another_turn_is_rejected(self):
+        store, first = self._make()
+        second = NLPSystem(provider=_Provider({
+            "operation_hint": "query", "user_goal": "查询", "arguments": {}
+        }), store=store).process("conv-1", "再查一次")
+        with self.assertRaises(TaskModelCandidateError):
+            prepare_task_model_candidate(
+                store, conversation_id="conv-1", turn_id=first["turn_id"],
+                interpretation_id=second["interpretation_id"])
+
+    def test_model_generated_assistant_turn_cannot_be_used_as_source(self):
+        store, result = self._make()
+        state = store.load("conv-1")
+        assistant = next(t for t in state.turns if t.role == "assistant")
+        with self.assertRaises(TaskModelCandidateError):
+            prepare_task_model_candidate(
+                store, conversation_id="conv-1", turn_id=assistant.turn_id,
+                interpretation_id=result["interpretation_id"])
+
+    def test_needs_clarification_interpretation_is_rejected(self):
+        frame = {"operation_hint": "unknown", "arguments": {},
+                 "ambiguities": ["不确定"], "clarification_questions": ["请说明"]}
+        store, result = self._make(frame)
+        with self.assertRaises(TaskModelCandidateError):
+            prepare_task_model_candidate(
+                store, conversation_id="conv-1", turn_id=result["turn_id"],
+                interpretation_id=result["interpretation_id"])
+
+    def test_malformed_model_arguments_fail_closed(self):
+        store, result = self._make({"operation_hint": "query",
+                                    "user_goal": "查询", "arguments": []})
+        with self.assertRaises(TaskModelCandidateError):
+            prepare_task_model_candidate(
+                store, conversation_id="conv-1", turn_id=result["turn_id"],
+                interpretation_id=result["interpretation_id"])
+
+
+if __name__ == "__main__":
+    unittest.main()
