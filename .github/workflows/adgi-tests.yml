@@ -80,6 +80,14 @@ jobs:
         run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_workflow_planner_is_incomplete_but_verified -v
       - name: Runtime task failure isolation
         run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_failed_task_isolated_and_dependents_skipped -v
+      - name: Explicit incomplete-search acceptance
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_workflow_task_one_explicitly_accepts_verified_partial_search -v
+      - name: Incomplete search remains negative without opt-in
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_incomplete_search_is_negative_without_explicit_acceptance -v
+      - name: Partial dependency remains explicit
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_partial_dependency_opt_in_remains_explicit_and_audited -v
+      - name: Incomplete-search opt-in validation
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_accept_incomplete_search_requires_boolean_and_planning_task -v
       - name: Runtime partial dependency opt-in validation
         run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_accept_partial_dependencies_requires_boolean -v
       - name: Runtime dependency order validation
