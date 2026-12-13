@@ -107,6 +107,42 @@ class TaskModelCandidateTests(unittest.TestCase):
                 store, conversation_id="conv-1", turn_id=result["turn_id"],
                 interpretation_id=result["interpretation_id"])
 
+    def test_runtime_capabilities_share_the_same_durable_conversation_store(self):
+        import tempfile
+        from pathlib import Path
+        from adgi.capability_registry import CAPABILITIES
+        from adgi.language_provider import configure_language_provider
+
+        provider = _Provider({
+            "operation_hint": "query", "user_goal": "查询员工部门",
+            "arguments": {"employee_id": "E-100"},
+            "entities": [], "constraints": [], "temporal_context": [],
+            "coreferences": [], "ambiguities": [], "clarification_questions": [],
+        })
+        configure_language_provider(provider)
+        try:
+            with tempfile.TemporaryDirectory() as temp:
+                db_path = str(Path(temp) / "conversation.sqlite3")
+                process = CAPABILITIES["nlp_system_process"][0]
+                prepare = CAPABILITIES["nlp_task_model_candidate"][0]
+                interpreted = process({
+                    "conversation_id": "runtime-durable-task",
+                    "text": "查询员工 E-100 的部门",
+                    "request_id": "runtime-request-1",
+                    "conversation_db_path": db_path,
+                })
+                candidate = prepare({
+                    "conversation_id": "runtime-durable-task",
+                    "turn_id": interpreted["turn_id"],
+                    "interpretation_id": interpreted["interpretation_id"],
+                    "conversation_db_path": db_path,
+                })
+                self.assertEqual(candidate["conversation_store_scope"], "durable_sqlite")
+                self.assertEqual(candidate["review_status"], "awaiting_user_confirmation")
+                self.assertFalse(candidate["executable"])
+        finally:
+            configure_language_provider(None)
+
 
 if __name__ == "__main__":
     unittest.main()
