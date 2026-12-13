@@ -171,6 +171,13 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
 
     working = json.loads(json.dumps(dataset, ensure_ascii=False))
     existing_ids = {str(item.get("id")) for item in observations if isinstance(item, dict)}
+    # Validate every supplied batch before the first persistent cognitive-state write.
+    validated_feedback_batches = []
+    validation_ids = set(existing_ids)
+    for batch in feedback_batches:
+        validated_batch = _validate_feedback(batch, variables, validation_ids)
+        validated_feedback_batches.append(validated_batch)
+        validation_ids.update(item["id"] for item in validated_batch)
     store = CognitiveStateStore(state_path)
     rounds = []
     total_feedback = 0
@@ -231,7 +238,7 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         round_record["claim_status"] = claim_status
 
         if round_index < len(feedback_batches):
-            feedback = _validate_feedback(feedback_batches[round_index], variables, existing_ids)
+            feedback = validated_feedback_batches[round_index]
             existing_ids.update(item["id"] for item in feedback)
             working["observations"] = list(working["observations"]) + feedback
             # The original holdout set is deliberately unchanged. New external measurements
