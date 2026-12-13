@@ -22,6 +22,7 @@ ALLOWED_OPERATORS = {
     "identity", "require_fields", "enum_check", "range_check",
     "json_type_check", "reject_unknown_fields",
 }
+ALLOWED_ORACLE_KINDS = {"python3_exec", "sqlite3_exec", "json_schema", "shell_exec", "human_expert"}
 
 
 class SkillLedgerError(ValueError):
@@ -89,22 +90,48 @@ def _validate_ledger(ledger: Any) -> dict[str, Any]:
         raise SkillLedgerError("ledger skills and active must be objects")
     if not isinstance(ledger.get("events"), list) or not isinstance(ledger.get("ledger_revision"), int):
         raise SkillLedgerError("ledger events/revision malformed")
+    if ledger["ledger_revision"] < 0 or ledger["ledger_revision"] != len(ledger["events"]):
+        raise SkillLedgerError("ledger_revision must equal the number of audit events")
+    for expected_revision, event in enumerate(ledger["events"], start=1):
+        if not isinstance(event, dict) or event.get("revision") != expected_revision:
+            raise SkillLedgerError("audit event revisions must be contiguous and ordered")
+        for field in ("at", "action", "skill_id", "version"):
+            _require_text(event.get(field), f"events[{expected_revision}].{field}")
+        if not isinstance(event.get("evidence", {}), dict):
+            raise SkillLedgerError(f"events[{expected_revision}].evidence must be an object")
+    promoted = {}
     for skill_id, versions in ledger["skills"].items():
         if not isinstance(versions, dict):
             raise SkillLedgerError(f"invalid version map for {skill_id}")
+        parsed_versions = []
         for version, artifact in versions.items():
             if not isinstance(artifact, dict) or artifact.get("version") != version:
                 raise SkillLedgerError(f"invalid artifact {skill_id}@{version}")
             body = artifact.get("skill")
             validate_skill(body)
+            if body.get("skill_id") != skill_id:
+                raise SkillLedgerError(f"skill_id/key mismatch: {skill_id}@{version}")
             if artifact.get("artifact_sha256") != _digest(body):
                 raise SkillLedgerError(f"artifact hash mismatch: {skill_id}@{version}")
             if artifact.get("state") not in LIFECYCLE:
                 raise SkillLedgerError(f"invalid lifecycle state: {skill_id}@{version}")
+            if not version.startswith("v") or not version[1:].isdigit():
+                raise SkillLedgerError(f"invalid version label: {skill_id}@{version}")
+            parsed_versions.append(int(version[1:]))
+            parent = artifact.get("parent_version")
+            if parent is not None and (parent not in versions or parent == version):
+                raise SkillLedgerError(f"invalid parent version: {skill_id}@{version}")
+            if artifact.get("state") == "promoted":
+                if skill_id in promoted:
+                    raise SkillLedgerError(f"multiple promoted versions for skill: {skill_id}")
+                promoted[skill_id] = version
+        if len(parsed_versions) != len(set(parsed_versions)):
+            raise SkillLedgerError(f"duplicate numeric versions for skill: {skill_id}")
+    if set(ledger["active"]) != set(promoted):
+        raise SkillLedgerError("active pointers and promoted skill versions must match exactly")
     for skill_id, version in ledger["active"].items():
-        artifact = ledger["skills"].get(skill_id, {}).get(version)
-        if not artifact or artifact.get("state") != "promoted":
-            raise SkillLedgerError(f"active pointer is not promoted: {skill_id}@{version}")
+        if promoted.get(skill_id) != version:
+            raise SkillLedgerError(f"active pointer mismatch: {skill_id}@{version}")
     return ledger
 
 
@@ -159,7 +186,7 @@ def add_candidate(ledger: dict[str, Any], skill: dict[str, Any], *,
         raise SkillLedgerError("identical skill artifact already exists")
     if parent_version is not None and parent_version not in versions:
         raise SkillLedgerError("parent_version does not exist")
-    version = f"v{len(versions) + 1}"
+    version = f"v{max((int(name[1:]) for name in versions if name.startswith("v") and name[1:].isdigit()), default=0) + 1}"
     artifact = {"version": version, "parent_version": parent_version,
                 "skill": skill, "artifact_sha256": _digest(skill),
                 "state": "synthesized", "created_at": _now(),
@@ -174,12 +201,13 @@ def add_candidate(ledger: dict[str, Any], skill: dict[str, Any], *,
 def record_validation(ledger: dict[str, Any], skill_id: str, version: str, *,
                       license_status: str, content_review_status: str,
                       verification_status: str, oracle_id: str | None,
-                      evidence_ref: str | None) -> dict[str, Any]:
+                      evidence_ref: str | None, oracle_kind: str,
+                      generator_id: str) -> dict[str, Any]:
     _validate_ledger(ledger)
     artifact = ledger["skills"].get(skill_id, {}).get(version)
     if not artifact:
         raise SkillLedgerError("skill version not found")
-    if artifact["state"] not in {"synthesized", "validated", "eligible"}:
+    if artifact["state"] != "synthesized":
         raise SkillLedgerError("validation is not allowed in current state")
     if license_status not in {"approved_reuse", "not_applicable"}:
         raise SkillLedgerError("license gate not passed")
@@ -189,10 +217,16 @@ def record_validation(ledger: dict[str, Any], skill_id: str, version: str, *,
         raise SkillLedgerError("independent verification gate not passed")
     _require_text(oracle_id, "oracle_id")
     _require_text(evidence_ref, "evidence_ref")
+    _require_text(generator_id, "generator_id")
+    if oracle_kind not in ALLOWED_ORACLE_KINDS:
+        raise SkillLedgerError("oracle_kind is not an approved independent oracle type")
+    if generator_id == oracle_id:
+        raise SkillLedgerError("generator and oracle identities must be different")
     evidence = {"license_status": license_status,
                 "content_review_status": content_review_status,
                 "verification_status": verification_status,
-                "oracle_id": oracle_id, "evidence_ref": evidence_ref,
+                "oracle_id": oracle_id, "oracle_kind": oracle_kind,
+                "generator_id": generator_id, "evidence_ref": evidence_ref,
                 "validated_at": _now()}
     artifact["evidence"] = evidence
     artifact["state"] = "eligible"
