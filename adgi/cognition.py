@@ -127,7 +127,7 @@ class CognitiveStateStore:
         }
         self._event("claim_added", {"claim_id": claim_id, "evidence_ids": evidence_ids, "depends_on": depends_on})
 
-    def set_claim_status(self, claim_id: str, status: str, reason: str) -> None:
+    def set_claim_status(self, claim_id: str, status: str, reason: str) -> list[str]:
         if claim_id not in self.data["claims"]:
             raise CognitiveStateError(f"unknown claim: {claim_id}")
         if status not in CLAIM_STATUSES:
@@ -188,6 +188,7 @@ class CognitiveStateStore:
                 })
         self._event("claim_status_changed", {"claim_id": claim_id, "status": status, "reason": reason,
                                               "invalidated_dependents": sorted(invalidated)})
+        return sorted(invalidated)
 
     def challenge_claim(self, claim_id: str, counter_evidence_id: str, reason: str) -> list[str]:
         """Attach counterevidence, reject a challenged claim, and invalidate dependents."""
