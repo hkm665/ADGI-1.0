@@ -1,0 +1,253 @@
+"""Bounded induction of declarative validation skills from TRAIN examples only.
+
+This is a deliberately narrow first learner: it induces JSON payload constraints
+from labelled examples. It does not read VALIDATION or SEALED_TEST during induction,
+does not execute generated code, and never promotes a candidate.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import defaultdict
+from typing import Any
+
+from .foundation_skill_ledger import add_candidate
+from .foundation_skill_runtime import execute_skill
+
+
+class FoundationLearnerError(ValueError):
+    """Raised when training data violates the learner's closed input contract."""
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"), allow_nan=False)
+
+
+def record_digest(record: dict[str, Any]) -> str:
+    payload = {key: value for key, value in record.items() if key != "record_sha256"}
+    return hashlib.sha256(_canonical(payload).encode("utf-8")).hexdigest()
+
+
+def _kind(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int):
+        return "integer"
+    if isinstance(value, float):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "array"
+    if isinstance(value, dict):
+        return "object"
+    raise FoundationLearnerError(f"unsupported JSON value type: {type(value).__name__}")
+
+
+def _same_type(values: list[Any]) -> str | None:
+    kinds = {_kind(value) for value in values}
+    if len(kinds) == 1:
+        return next(iter(kinds))
+    if kinds <= {"integer", "number"}:
+        return "number"
+    return None
+
+
+def induce_validation_skill(training_records: list[dict[str, Any]], *,
+                            skill_id: str, task_family: str, description: str,
+                            dataset_id: str, dataset_version: str,
+                            code_version: str, dependency_version: str,
+                            validator_version: str, generator_id: str,
+                            min_positive: int = 3, min_negative: int = 2) -> dict[str, Any]:
+    """Infer a schema candidate from labelled TRAIN examples; no other split is accepted."""
+    for name, value in (("skill_id", skill_id), ("task_family", task_family),
+                        ("description", description), ("dataset_id", dataset_id),
+                        ("dataset_version", dataset_version), ("code_version", code_version),
+                        ("dependency_version", dependency_version),
+                        ("validator_version", validator_version), ("generator_id", generator_id)):
+        if not isinstance(value, str) or not value.strip():
+            raise FoundationLearnerError(f"{name} must be a non-empty string")
+    if not isinstance(training_records, list) or not training_records:
+        raise FoundationLearnerError("training_records must be a non-empty list")
+    ids: set[str] = set()
+    hashes: set[str] = set()
+    positives: list[dict[str, Any]] = []
+    negatives: list[dict[str, Any]] = []
+    for index, row in enumerate(training_records):
+        if not isinstance(row, dict):
+            raise FoundationLearnerError(f"training_records[{index}] must be an object")
+        if row.get("split") != "train":
+            raise FoundationLearnerError("induction accepts TRAIN records only; validation/sealed rows are forbidden")
+        if row.get("task_family") != task_family:
+            raise FoundationLearnerError("mixed task_family values are not allowed in one induction run")
+        record_id = row.get("id")
+        if not isinstance(record_id, str) or not record_id.strip() or record_id in ids:
+            raise FoundationLearnerError("record IDs must be non-empty and unique")
+        ids.add(record_id)
+        digest = row.get("record_sha256")
+        if not isinstance(digest, str) or digest != record_digest(row):
+            raise FoundationLearnerError(f"training record hash mismatch: {record_id}")
+        if digest in hashes:
+            raise FoundationLearnerError("duplicate training record hashes are not allowed")
+        hashes.add(digest)
+        if not isinstance(row.get("input"), dict) or not isinstance(row.get("expected_valid"), bool):
+            raise FoundationLearnerError(f"{record_id}: input object and expected_valid boolean are required")
+        (positives if row["expected_valid"] else negatives).append(row["input"])
+    if len(positives) < min_positive or len(negatives) < min_negative:
+        return {"status": "underdetermined", "candidate": None,
+                "reason": "insufficient_positive_or_negative_examples",
+                "counts": {"train": len(training_records), "positive": len(positives),
+                           "negative": len(negatives)}}
+
+    positive_keys = set.intersection(*(set(row) for row in positives))
+    known_keys = set.union(*(set(row) for row in positives))
+    properties: dict[str, Any] = {}
+    inferred: dict[str, Any] = {"types": {}, "enums": {}, "ranges": {},
+                                "required": [], "reject_unknown_fields": False}
+    for key in sorted(known_keys):
+        values = [row[key] for row in positives if key in row]
+        expected_type = _same_type(values)
+        if expected_type is None:
+            continue
+        prop: dict[str, Any] = {"type": expected_type}
+        inferred["types"][key] = expected_type
+        if key in positive_keys:
+            inferred["required"].append(key)
+        if expected_type == "string":
+            enum_values = sorted(set(values))
+            if 1 < len(enum_values) <= 16 and any(
+                key in row and row[key] not in enum_values for row in negatives
+            ):
+                prop["enum"] = enum_values
+                inferred["enums"][key] = enum_values
+        elif expected_type in {"integer", "number"}:
+            numeric = [value for value in values if isinstance(value, (int, float)) and not isinstance(value, bool)]
+            if numeric:
+                lower, upper = min(numeric), max(numeric)
+                below = any(key in row and isinstance(row[key], (int, float))
+                            and not isinstance(row[key], bool) and row[key] < lower for row in negatives)
+                above = any(key in row and isinstance(row[key], (int, float))
+                            and not isinstance(row[key], bool) and row[key] > upper for row in negatives)
+                if below or above:
+                    if below:
+                        prop["minimum"] = lower
+                    if above:
+                        prop["maximum"] = upper
+                    inferred["ranges"][key] = {k: prop[k] for k in ("minimum", "maximum") if k in prop}
+        properties[key] = prop
+
+    # A required field is inferred only when a negative differs from the positive
+    # key set by exactly that one missing key and contains no extra keys.
+    required = []
+    for key in sorted(positive_keys):
+        if any(set(row) == positive_keys - {key} for row in negatives):
+            required.append(key)
+    inferred["required"] = required
+    inferred["reject_unknown_fields"] = any(
+        bool(set(row) - known_keys) and known_keys.issubset(row) for row in negatives
+    )
+
+    schema: dict[str, Any] = {"type": "object", "properties": properties}
+    if required:
+        schema["required"] = required
+    if inferred["reject_unknown_fields"]:
+        schema["additionalProperties"] = False
+
+    operators: list[dict[str, Any]] = []
+    if required:
+        operators.append({"name": "require_fields", "config": {"fields": required}})
+    for key, values in sorted(inferred["enums"].items()):
+        operators.append({"name": "enum_check", "config": {"field": key, "values": values}})
+    for key, bounds in sorted(inferred["ranges"].items()):
+        operators.append({"name": "range_check", "config": {"field": key, **bounds}})
+    for key, expected_type in sorted(inferred["types"].items()):
+        operators.append({"name": "json_type_check", "config": {"field": key, "type": expected_type}})
+    if inferred["reject_unknown_fields"]:
+        operators.append({"name": "reject_unknown_fields", "config": {"allowed_fields": sorted(known_keys)}})
+    if not operators:
+        operators = [{"name": "identity", "config": {}}]
+
+    skill = {
+        "skill_id": skill_id, "task_family": task_family, "description": description,
+        "input_schema": schema,
+        "output_schema": {"type": "object", "required": ["valid"],
+                          "properties": {"valid": {"type": "boolean"}},
+                          "additionalProperties": False},
+        "operators": operators,
+        "preconditions": ["Input is a decoded finite JSON object.",
+                          "The candidate was induced from labelled TRAIN examples only."],
+        "failure_boundaries": ["Induced constraints are hypotheses, not expert-approved policy.",
+                               "No VALIDATION or SEALED_TEST examples were read during induction.",
+                               "This candidate is not eligible or promoted until independent review and oracle evidence."],
+        "provenance": {
+            "dataset_id": dataset_id, "dataset_version": dataset_version, "split": "train",
+            "training_record_ids": sorted(ids), "training_record_hashes": [row["record_sha256"] for row in training_records],
+            "generator_id": generator_id, "code_version": code_version,
+            "dependency_version": dependency_version, "validator_version": validator_version,
+        },
+    }
+
+    # Measure only training fit. It is not a generalization or mastery claim.
+    fit = []
+    for row in training_records:
+        result = execute_skill(skill, row["input"])
+        predicted = result["status"] == "succeeded"
+        fit.append({"id": row["id"], "expected_valid": row["expected_valid"],
+                    "predicted_valid": predicted, "matched": predicted == row["expected_valid"]})
+    if not all(item["matched"] for item in fit):
+        return {"status": "underdetermined", "candidate": None,
+                "reason": "inferred_rules_do_not_reproduce_training_labels",
+                "counts": {"train": len(training_records), "positive": len(positives),
+                           "negative": len(negatives)},
+                "inference": inferred, "training_fit": fit}
+    return {"status": "candidate_induced", "candidate": skill,
+            "counts": {"train": len(training_records), "positive": len(positives),
+                       "negative": len(negatives)},
+            "inference": inferred, "training_fit": fit,
+            "assurance": "Training fit only; validation generalization, expert review, independent oracle and sealed evaluation are not established."}
+
+
+def induce_and_record_candidate(ledger: dict[str, Any],
+                                training_records: list[dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
+    report = induce_validation_skill(training_records, **kwargs)
+    if report["status"] != "candidate_induced":
+        return report
+    artifact = add_candidate(ledger, report["candidate"])
+    return {**report, "ledger_candidate": {"skill_id": kwargs["skill_id"],
+            "version": artifact["version"], "state": artifact["state"],
+            "artifact_sha256": artifact["artifact_sha256"]}}
+
+
+def evaluate_validation_candidate(skill: dict[str, Any],
+                                  validation_records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Evaluate on VALIDATION only; never accepts SEALED_TEST and never promotes."""
+    if not isinstance(validation_records, list) or not validation_records:
+        raise FoundationLearnerError("validation_records must be a non-empty list")
+    seen: set[str] = set()
+    results = []
+    for index, row in enumerate(validation_records):
+        if not isinstance(row, dict) or row.get("split") != "validation":
+            raise FoundationLearnerError("candidate evaluation accepts VALIDATION records only")
+        record_id = row.get("id")
+        if not isinstance(record_id, str) or not record_id.strip() or record_id in seen:
+            raise FoundationLearnerError("validation record IDs must be non-empty and unique")
+        seen.add(record_id)
+        if row.get("record_sha256") != record_digest(row):
+            raise FoundationLearnerError(f"validation record hash mismatch: {record_id}")
+        if not isinstance(row.get("input"), dict) or not isinstance(row.get("expected_valid"), bool):
+            raise FoundationLearnerError(f"{record_id}: input and expected_valid are required")
+        execution = execute_skill(skill, row["input"])
+        predicted = execution["status"] == "succeeded"
+        results.append({"id": record_id, "expected_valid": row["expected_valid"],
+                        "predicted_valid": predicted, "matched": predicted == row["expected_valid"]})
+    passed = all(item["matched"] for item in results)
+    return {"status": "passed" if passed else "failed",
+            "validation_count": len(results),
+            "correct_count": sum(item["matched"] for item in results),
+            "accuracy": sum(item["matched"] for item in results) / len(results),
+            "results": results, "independent_oracle_required": True,
+            "sealed_test_accessed": False, "promotion_performed": False,
+            "assurance": "VALIDATION screening only; the same ADGI interpreter is not an independent oracle."}
