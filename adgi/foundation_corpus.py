@@ -205,7 +205,8 @@ def validate_records(records: Any, *, near_duplicate_threshold: float = 0.92) ->
 
     return {
         "schema_version": SCHEMA_VERSION,
-        "status": "passed" if not errors else "failed",
+        "status": ("failed" if errors else "no_eligible_records" if not accepted else
+                   "passed_with_quarantine" if quarantined else "passed"),
         "input_count": len(records),
         "training_eligible_count": len(accepted),
         "quarantined_count": len(quarantined),
@@ -243,9 +244,14 @@ def build_manifest(report: dict[str, Any]) -> dict[str, Any]:
         "split_protocol_status": "complete" if split_protocol_complete else "incomplete",
         "training_eligibility_status": "eligible_records_present" if eligible else "no_eligible_records",
         "domain_counts": dict(sorted(Counter(row["domain"] for row in eligible).items())),
+        "training_readiness": (
+            "ready_for_training_data_review" if eligible and split_protocol_complete
+            else "blocked_no_eligible_records" if not eligible
+            else "blocked_missing_validation_or_sealed_test"
+        ),
         "training_status": "NOT_TRAINED",
         "model_checkpoint": None,
-        "claim_scope": "Prepared data manifest only; split protocol, parameter training and mastery are separately gated.",
+        "claim_scope": "Prepared data manifest only; readiness requires eligible records and all three partitions. This is not parameter training or mastery.",
     }
 
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
