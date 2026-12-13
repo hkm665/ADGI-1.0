@@ -5,6 +5,8 @@ human-readable field-list contract remains documentation, not a type system.
 """
 from __future__ import annotations
 
+import math
+
 CAPABILITY_SCHEMA_VERSION = "adgi-capability-input-schema-v1"
 
 CAPABILITY_INPUT_SCHEMAS = {
@@ -51,22 +53,88 @@ class CapabilitySchemaError(ValueError):
     """Raised when a capability input schema or value is invalid."""
 
 
-def validate_json_schema_subset(value, schema, *, path="$"):
-    """Validate the deliberately small JSON Schema subset used by this registry."""
+def _validate_schema_definition(schema, *, path="$schema"):
+    """Reject malformed or unsupported schema definitions before validating data."""
     if not isinstance(schema, dict):
         raise CapabilitySchemaError(f"{path}: schema must be an object")
     kind = schema.get("type")
+    allowed_by_type = {
+        "object": {"type", "required", "properties", "additionalProperties"},
+        "string": {"type", "minLength", "enum"},
+        "integer": {"type", "minimum", "maximum"},
+        "number": {"type", "minimum", "maximum"},
+        "boolean": {"type"},
+        "null": {"type"},
+        "array": {"type", "items"},
+    }
+    if kind not in allowed_by_type:
+        raise CapabilitySchemaError(f"{path}: unsupported schema type {kind!r}")
+    unsupported = set(schema) - allowed_by_type[kind]
+    if unsupported:
+        raise CapabilitySchemaError(
+            f"{path}: unsupported schema keywords: {', '.join(sorted(unsupported))}"
+        )
+
+    if kind == "object":
+        required = schema.get("required", [])
+        properties = schema.get("properties", {})
+        additional = schema.get("additionalProperties", False)
+        if (not isinstance(required, list)
+                or any(not isinstance(key, str) or not key for key in required)
+                or len(required) != len(set(required))):
+            raise CapabilitySchemaError(f"{path}: required must contain unique non-empty field names")
+        if not isinstance(properties, dict) or any(
+                not isinstance(key, str) or not key for key in properties):
+            raise CapabilitySchemaError(f"{path}: properties must be an object with string keys")
+        if not isinstance(additional, bool):
+            raise CapabilitySchemaError(f"{path}: additionalProperties must be boolean")
+        missing_definitions = set(required) - set(properties)
+        if missing_definitions:
+            raise CapabilitySchemaError(
+                f"{path}: required fields lack definitions: {', '.join(sorted(missing_definitions))}"
+            )
+        for key, child in properties.items():
+            _validate_schema_definition(child, path=f"{path}.properties.{key}")
+
+    elif kind == "string":
+        minimum = schema.get("minLength", 0)
+        if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum < 0:
+            raise CapabilitySchemaError(f"{path}: minLength must be a non-negative integer")
+        if "enum" in schema and (
+                not isinstance(schema["enum"], list) or not schema["enum"]):
+            raise CapabilitySchemaError(f"{path}: enum must be a non-empty list")
+
+    elif kind in ("integer", "number"):
+        for bound in ("minimum", "maximum"):
+            if bound in schema:
+                value = schema[bound]
+                if (isinstance(value, bool) or not isinstance(value, (int, float))
+                        or not math.isfinite(value)):
+                    raise CapabilitySchemaError(f"{path}: {bound} must be a finite number")
+        if ("minimum" in schema and "maximum" in schema
+                and schema["minimum"] > schema["maximum"]):
+            raise CapabilitySchemaError(f"{path}: minimum exceeds maximum")
+
+    elif kind == "array":
+        if "items" in schema:
+            _validate_schema_definition(schema["items"], path=f"{path}.items")
+    return True
+
+
+def validate_json_schema_subset(value, schema, *, path="$"):
+    """Validate values against the deliberately small, strictly checked schema subset."""
+    _validate_schema_definition(schema, path=f"{path} schema")
+    kind = schema["type"]
     matches = {
         "object": lambda v: isinstance(v, dict),
         "array": lambda v: isinstance(v, list),
         "string": lambda v: isinstance(v, str),
         "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
-        "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+        "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+                       and math.isfinite(v),
         "boolean": lambda v: isinstance(v, bool),
         "null": lambda v: v is None,
     }
-    if kind not in matches:
-        raise CapabilitySchemaError(f"{path}: unsupported schema type {kind!r}")
     if not matches[kind](value):
         raise CapabilitySchemaError(f"{path}: expected {kind}")
     if kind == "string":
@@ -82,13 +150,11 @@ def validate_json_schema_subset(value, schema, *, path="$"):
     if kind == "object":
         required = schema.get("required", [])
         properties = schema.get("properties", {})
-        if not isinstance(required, list) or not isinstance(properties, dict):
-            raise CapabilitySchemaError(f"{path}: malformed object schema")
         missing = sorted(set(required) - set(value))
         if missing:
             raise CapabilitySchemaError(f"{path}: missing required fields: {', '.join(missing)}")
         unknown = sorted(set(value) - set(properties))
-        if unknown and schema.get("additionalProperties", False) is not True:
+        if unknown and not schema.get("additionalProperties", False):
             raise CapabilitySchemaError(f"{path}: unknown fields: {', '.join(unknown)}")
         for key, child in properties.items():
             if key in value:
