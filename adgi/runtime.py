@@ -222,6 +222,8 @@ def _validate_workflow(workflow: dict[str, Any]) -> list[dict[str, Any]]:
             raise RuntimeErrorADGI(f"tasks[{index}] dependencies must reference unique earlier tasks")
         if not isinstance(task.get("input", {}), dict):
             raise RuntimeErrorADGI(f"tasks[{index}].input must be an object")
+        if type(task.get("accept_partial_dependencies", False)) is not bool:
+            raise RuntimeErrorADGI(f"tasks[{index}].accept_partial_dependencies must be boolean")
         seen.add(task_id)
     return tasks
 
@@ -243,12 +245,28 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
 
     for task in tasks:
         task_id = task["id"]
-        blocked = [dep for dep in task.get("depends_on", [])
-                   if results.get(dep, {}).get("status") != "succeeded"]
+        accepted_partial_dependencies = []
+        blocked = []
+        for dep in task.get("depends_on", []):
+            dependency = results.get(dep, {})
+            if dependency.get("status") == "succeeded":
+                continue
+            dependency_output = dependency.get("output", {})
+            safely_usable_partial = (
+                task.get("accept_partial_dependencies", False)
+                and dependency.get("status") == "completed_with_negative_result"
+                and dependency_output.get("candidate_validity") == "INDEPENDENTLY_VERIFIED"
+                and dependency_output.get("verified_count", 0) > 0
+            )
+            if safely_usable_partial:
+                accepted_partial_dependencies.append(dep)
+            else:
+                blocked.append(dep)
         started = _now()
         if blocked:
             record = {"task_id": task_id, "type": task["type"], "status": "skipped",
                       "reason": "dependency_failed_or_skipped", "blocked_by": blocked,
+                      "accepted_partial_dependencies": accepted_partial_dependencies,
                       "started_at": started, "finished_at": _now()}
             results[task_id] = record
             records.append(record)

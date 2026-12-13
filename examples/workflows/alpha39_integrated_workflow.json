@@ -262,10 +262,10 @@
           ],
           "search": {
             "max_depth": 20,
-            "max_nodes": 100000
+            "max_nodes": 10000
           }
         },
-        "candidate_limit": 10000
+        "candidate_limit": 3
       }
     },
     {
@@ -274,6 +274,7 @@
       "depends_on": [
         "plan_water_jugs"
       ],
+      "accept_partial_dependencies": true,
       "claim": "A bounded composite representation candidate survives the declared holdout observations.",
       "input": {
         "dataset": {

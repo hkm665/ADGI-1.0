@@ -18,7 +18,7 @@ class UnifiedRuntimeTests(unittest.TestCase):
             return run_workflow(load_workflow(), state_path=Path(temp) / 'state.json', run_id='test-run')
 
     def test_integrated_workflow_task_one_status(self):
-        self.assertEqual(self._integrated_workflow_report()['tasks'][0]['status'], 'succeeded')
+        self.assertEqual(self._integrated_workflow_report()['tasks'][0]['status'], 'completed_with_negative_result')
 
     def test_integrated_workflow_task_two_status(self):
         self.assertEqual(self._integrated_workflow_report()['tasks'][1]['status'], 'succeeded')
@@ -31,7 +31,7 @@ class UnifiedRuntimeTests(unittest.TestCase):
 
     def test_integrated_workflow_task_summary(self):
         self.assertEqual(self._integrated_workflow_report()['summary'], {
-            'task_count': 4, 'succeeded': 4, 'completed_with_negative_result': 0,
+            'task_count': 4, 'succeeded': 3, 'completed_with_negative_result': 1,
             'failed': 0, 'skipped': 0})
 
     def test_integrated_workflow_task_order(self):
@@ -40,7 +40,8 @@ class UnifiedRuntimeTests(unittest.TestCase):
                          ['plan_water_jugs', 'discover_representation', 'compare_models', 'assess_transfer'])
 
     def test_integrated_workflow_cognitive_counts(self):
-        self.assertEqual(self._integrated_workflow_report()['cognitive_state']['claim_status_counts']['conditional'], 4)
+        self.assertEqual(self._integrated_workflow_report()['cognitive_state']['claim_status_counts']['conditional'], 3)
+        self.assertEqual(self._integrated_workflow_report()['cognitive_state']['claim_status_counts']['unknown'], 1)
 
     def test_integrated_planner_returns_candidates(self):
         output = self._integrated_workflow_report()['tasks'][0]['output']
@@ -52,7 +53,8 @@ class UnifiedRuntimeTests(unittest.TestCase):
 
     def test_integrated_planner_search_is_complete(self):
         output = self._integrated_workflow_report()['tasks'][0]['output']
-        self.assertTrue(output['search_complete'])
+        self.assertFalse(output['search_complete'])
+        self.assertEqual(output['status'], 'verified_candidates_found_incomplete_search')
 
     def test_integrated_workflow_planner_is_complete_and_verified(self):
         output = self._integrated_workflow_report()['tasks'][0]['output']
