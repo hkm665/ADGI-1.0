@@ -19,6 +19,7 @@ from .grammar_induction import induce_sequence_grammar
 from .grounded_learning import learn_grounded_events, update_with_feedback
 from .foundation_corpus import validate_records as validate_foundation_records, build_manifest as build_foundation_manifest
 from .foundation_task_generation import generate_lesson_task_candidates
+from .foundation_scenario_adapter import generate_scenario_task_candidates
 from .induction import induce_constant_delta_operator
 from .model_misspecification import diagnose_and_expand
 from .model_revision import revise_model_set
@@ -385,6 +386,10 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         _required(p, "curriculum"), source_url=_required(p, "source_url"),
         source_version=p.get("source_version")), "foundation_task_generation",
         "curriculum,source_url[,source_version]", "foundation_learning"),
+    "foundation_scenarios_generate": (lambda p: generate_scenario_task_candidates(
+        _required(p, "dataset"), source_url=_required(p, "source_url"),
+        source_version=p.get("source_version")), "foundation_scenario_adapter",
+        "dataset{records},source_url[,source_version]", "foundation_learning"),
 }
 
 
