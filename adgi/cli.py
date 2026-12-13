@@ -359,7 +359,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             lexicon = json.loads(Path(args.lexicon_model).read_text(encoding="utf-8")) if args.lexicon_model else None
             report = interpret_raw_chinese(args.text, model, lexicon_model=lexicon)
             output = Path(args.output); output.parent.mkdir(parents=True, exist_ok=True)
-            output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+            output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             print(json.dumps({"status": report["status"], "sentence_count": len(report["sentences"]),
                               "interpreted_count": report["interpreted_sentence_count"],
                               "speech_acts": report["speech_acts"], "state_mutated": False,
