@@ -29,6 +29,11 @@ def diagnose_and_expand(dataset: dict[str, Any], training: list[dict[str, Any]],
     if not isinstance(dataset, dict) or not isinstance(dataset.get("variables"), list):
         raise RelationReasoningError("dataset.variables must be a list")
     declared = list(dataset["variables"])
+    models = dataset.get("models")
+    if not isinstance(models, list) or not models:
+        raise RelationReasoningError("at least one seed model is required for misspecification diagnosis")
+    if not isinstance(models[0], dict) or not isinstance(models[0].get("coefficients"), dict):
+        raise RelationReasoningError("the first seed model must contain a coefficients object")
     if not training or not holdout:
         raise RelationReasoningError("training and holdout observations are both required")
     all_obs = training + holdout
@@ -77,7 +82,8 @@ def diagnose_and_expand(dataset: dict[str, Any], training: list[dict[str, Any]],
                                 "proposal_signal": "nonzero_residual_association" if covariance_numerator else "no_linear_association_detected"})
 
     competition = compete_model_structures(
-        expanded, training, holdout, edit_deltas=edit_deltas or ["-3", "-2", "-1", "1", "2", "3"],
+        expanded, training, holdout,
+        edit_deltas=["-3", "-2", "-1", "1", "2", "3"] if edit_deltas is None else edit_deltas,
         max_joint_edits=1, max_candidates=max_candidates,
         include_piecewise=False, max_piecewise_candidates=0)
     # Identify candidates that assign a nonzero coefficient to at least one
