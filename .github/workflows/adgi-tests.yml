@@ -198,6 +198,11 @@ jobs:
       - name: Human-feedback language revision gate
         run: python -m unittest discover -s tests -p 'test_language_revision.py' -v
 
+      - name: FoundationSkill runtime schema contracts
+        run: python -m unittest discover -s tests -p 'test_foundation_skill_runtime.py' -v
+      - name: Language provider intent boundary
+        run: python -m unittest discover -s tests -p 'test_language_provider.py' -v
+
   full-suite:
     runs-on: ubuntu-latest
     timeout-minutes: 20
