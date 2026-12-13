@@ -96,3 +96,15 @@ Benchmark dense and MoE providers behind the same contract on fixed held-out cor
 ## 9. Current boundary
 
 ADGI has a replaceable OpenAI-compatible language-provider adapter and candidate-oriented NLP/task pipeline. The adapter does not reveal the underlying model's neural architecture. No repository-owned Transformer/MoE weight implementation is implied. After the current regression is green, the next implementation stage is the system-level expert registry and proposal-only router.
+
+
+## 10. First system-router implementation (proposal-only)
+
+The repository now includes `adgi/expert_routing.py` and Runtime capability `nlp_expert_route_proposal`. The first registry contains versioned descriptors for HR policy, software engineering, data analysis, planning/optimization, and research.
+
+Current routing is a deterministic keyword baseline over the user-authored `source_text` of a digest- and provenance-checked task candidate. It deliberately ignores model-generated `operation_hint` and candidate arguments. It returns up to three ranked proposals, matched terms, evidence prerequisites, and one of three outcomes:
+- `proposal_ready`: a unique lexical leader exists;
+- `needs_clarification`: top scores tie;
+- `no_supported_expert`: no registered expert matches.
+
+This is not a trained classifier, embedding router, model-internal MoE router, probability estimate, or final domain determination. Every result requires human review and has no capability ID, execution authority, confirmation, or side effect. Next increments should add a held-out routing corpus, false-positive/false-negative metrics, multilingual paraphrase tests, then a learned semantic router whose outputs remain proposals checked against the same registry and safety gates.
