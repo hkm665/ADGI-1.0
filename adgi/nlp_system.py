@@ -374,19 +374,30 @@ class NLPSystem:
                 "Return a semantic draft only; do not select or execute tools or capabilities.",
             ],
         }
+        payload["context_truncated"] = False
+        # Enforce the budget over the entire serialized context, including model
+        # candidates and policy text, not only the raw user turns.
+        while len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
+            if payload["prior_interpretation_candidates"]:
+                payload["prior_interpretation_candidates"].pop(0)
+            elif payload["recent_turns"]:
+                payload["recent_turns"].pop(0)
+            else:
+                break
+            payload["context_truncated"] = True
         encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         if len(encoded) > self.config.context_char_limit:
-            # Keep newest turns first; never silently truncate the current utterance.
-            kept = []
-            for turn in reversed(turns):
-                trial = dict(payload, recent_turns=list(reversed(kept + [turn])))
-                if len(json.dumps(trial, ensure_ascii=False)) > self.config.context_char_limit:
-                    break
-                kept.append(turn)
-            payload["recent_turns"] = list(reversed(kept))
-            payload["context_truncated"] = True
-        else:
-            payload["context_truncated"] = False
+            minimal = {
+                "conversation_id": state.conversation_id,
+                "conversation_version": state.version,
+                "recent_turns": [],
+                "prior_interpretation_candidates": [],
+                "context_rules": ["Semantic draft only; never select or execute capabilities."],
+                "context_truncated": True,
+            }
+            if len(json.dumps(minimal, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
+                raise NLPSystemError("context_char_limit is too small for the minimum safe context envelope")
+            payload = minimal
         return _json_copy(payload)
 
     def process(self, conversation_id: str, text: str, *,
@@ -434,10 +445,25 @@ class NLPSystem:
             audit_digest=_digest(interpreted["audit"]) if interpreted.get("audit") else None,
             created_at=_utcnow())
 
+        assistant_turns: tuple[ConversationTurn, ...] = ()
+        frame = interpreted.get("semantic_frame")
+        if isinstance(frame, Mapping):
+            assistant_text = frame.get("response_draft")
+            if not isinstance(assistant_text, str) or not assistant_text.strip():
+                questions = frame.get("clarification_questions")
+                if isinstance(questions, list) and questions:
+                    assistant_text = "\\n".join(
+                        str(item).strip() for item in questions
+                        if isinstance(item, str) and item.strip())
+            if isinstance(assistant_text, str) and assistant_text.strip():
+                assistant_turns = (ConversationTurn(
+                    turn_id=str(uuid.uuid4()), role="assistant",
+                    content=assistant_text.strip(), source="model_candidate",
+                    created_at=_utcnow()),)
         next_state = ConversationState(
             conversation_id=conversation_id,
             version=state.version,
-            turns=state.turns + (turn,),
+            turns=state.turns + (turn,) + assistant_turns,
             interpretations=(state.interpretations + (interpretation,))[-self.config.max_interpretations:],
             created_at=state.created_at,
             updated_at=_utcnow())
