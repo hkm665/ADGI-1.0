@@ -295,6 +295,7 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
                                    "bounded computational result recorded; external truth and source authenticity are not established")
             record = {"task_id": task_id, "type": task["type"], "status": status,
                       "started_at": started, "finished_at": _now(), "output": output,
+                      "accepted_partial_dependencies": accepted_partial_dependencies,
                       "evidence_id": evidence_id, "claim_id": claim_id}
         except Exception as exc:
             record = {"task_id": task_id, "type": task["type"], "status": "failed",
