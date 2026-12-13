@@ -104,7 +104,7 @@ def induce_validation_skill(training_records: list[dict[str, Any]], *,
 
     positive_keys = set.intersection(*(set(row) for row in positives))
     known_keys = set.union(*(set(row) for row in positives))
-    positive_values = {key: {row[key] for row in positives if key in row} for key in known_keys}
+    positive_values = {key: [row[key] for row in positives if key in row] for key in known_keys}
 
     def other_fields_are_observed(row: dict[str, Any], target: str) -> bool:
         return (set(row) == positive_keys and all(

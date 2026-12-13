@@ -95,6 +95,25 @@ class FoundationSkillLearnerTests(unittest.TestCase):
         self.assertEqual(report["status"], "underdetermined")
         self.assertIsNone(report["candidate"])
 
+
+    def test_training_lineage_ids_and_hashes_keep_record_order_aligned(self):
+        rows = training_rows()
+        report = induce_validation_skill(rows, **learner_args())
+        provenance = report["candidate"]["provenance"]
+        self.assertEqual(provenance["training_record_ids"], [row["id"] for row in rows])
+        self.assertEqual(provenance["training_record_hashes"], [row["record_sha256"] for row in rows])
+
+    def test_nested_json_values_do_not_crash_value_domain_inference(self):
+        rows = [
+            record("tr-n1", "train", {"status": "active", "age": 25, "meta": {"region": "A"}}, True),
+            record("tr-n2", "train", {"status": "inactive", "age": 30, "meta": {"region": "B"}}, True),
+            record("tr-n3", "train", {"status": "active", "age": 35, "meta": {"region": "A"}}, True),
+            record("tr-n4", "train", {"status": "pending", "age": 30, "meta": {"region": "A"}}, False),
+            record("tr-n5", "train", {"status": "active", "age": 15, "meta": {"region": "A"}}, False),
+        ]
+        report = induce_validation_skill(rows, **learner_args())
+        self.assertEqual(report["status"], "candidate_induced")
+
     def test_validation_hash_tampering_is_rejected(self):
         candidate = induce_validation_skill(training_rows(), **learner_args())["candidate"]
         rows = [record("va-001", "validation",
