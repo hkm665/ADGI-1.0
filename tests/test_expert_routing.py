@@ -1,6 +1,7 @@
 import hashlib
 import json
 import unittest
+from unittest.mock import patch
 
 from adgi.capability_registry import describe_capabilities, handlers
 from adgi.expert_routing import (
@@ -100,6 +101,41 @@ class ExpertRoutingTests(unittest.TestCase):
         })
         self.assertEqual(result["selected_expert_id"], "planning_optimization_expert")
         self.assertFalse(result["executable"])
+
+    def test_integrated_runtime_builds_candidate_then_routes(self):
+        candidate = _candidate("请优化门店排班计划")
+        with patch("adgi.capability_registry._prepare_task_candidate_from_payload",
+                   return_value=candidate) as prepare, \
+             patch("adgi.capability_registry.propose_expert_routes",
+                   wraps=propose_expert_routes) as route:
+            result = handlers()["nlp_task_expert_route_proposal"]({
+                "conversation_id": "c1", "turn_id": "t1",
+                "interpretation_id": "i1",
+            })
+        prepare.assert_called_once()
+        route.assert_called_once_with(candidate)
+        self.assertEqual(result["routing_status"], "proposal_ready")
+        self.assertEqual(result["selected_expert_id"], "planning_optimization_expert")
+        self.assertFalse(result["executable"])
+        self.assertEqual(result["dispatch_authority"], "none")
+        names = {item["task_type"] for item in describe_capabilities()}
+        self.assertIn("nlp_task_expert_route_proposal", names)
+
+    def test_integrated_runtime_blocks_unresolved_task_before_routing(self):
+        candidate = _candidate("请优化门店排班计划")
+        candidate["review_status"] = "needs_clarification"
+        with patch("adgi.capability_registry._prepare_task_candidate_from_payload",
+                   return_value=candidate), \
+             patch("adgi.capability_registry.propose_expert_routes") as route:
+            result = handlers()["nlp_task_expert_route_proposal"]({
+                "conversation_id": "c1", "turn_id": "t1",
+                "interpretation_id": "i1",
+            })
+        route.assert_not_called()
+        self.assertEqual(result["routing_status"], "task_clarification_required")
+        self.assertEqual(result["proposals"], [])
+        self.assertFalse(result["executable"])
+        self.assertEqual(result["dispatch_authority"], "none")
 
 
 if __name__ == "__main__":
