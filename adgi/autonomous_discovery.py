@@ -173,6 +173,24 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         not isinstance(knowledge_query, str) or not knowledge_query.strip()
     ):
         raise DiscoveryMissionError("knowledge_query must be a non-empty string when supplied")
+    knowledge_target_scope = mission.get("knowledge_target_scope")
+    if knowledge_target_scope is not None and (
+        not isinstance(knowledge_target_scope, dict)
+        or not knowledge_target_scope
+        or any(not isinstance(key, str) or not key.strip()
+               or not isinstance(value, str) or not value.strip()
+               for key, value in knowledge_target_scope.items())
+    ):
+        raise DiscoveryMissionError("knowledge_target_scope must map non-empty string dimensions to non-empty string values")
+    mission_scope = mission.get("scope")
+    if mission_scope is not None and (
+        not isinstance(mission_scope, dict)
+        or not mission_scope
+        or any(not isinstance(key, str) or not key.strip()
+               or not isinstance(value, str) or not value.strip()
+               for key, value in mission_scope.items())
+    ):
+        raise DiscoveryMissionError("scope must map non-empty string dimensions to non-empty string values")
 
     working = json.loads(json.dumps(dataset, ensure_ascii=False))
     existing_ids = {str(item.get("id")) for item in observations if isinstance(item, dict)}
@@ -194,7 +212,7 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
             "mission_id already exists in cognitive state; use a new mission_id or an explicit resume workflow"
         )
     prior_knowledge = (
-        store.find_reusable_knowledge(knowledge_query)
+        store.find_reusable_knowledge(knowledge_query, target_scope=knowledge_target_scope)
         if knowledge_query is not None
         else {
             "query": None,
@@ -251,7 +269,7 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         if claim_id not in store.data["claims"]:
             store.add_claim(claim_id,
                             f"Round {round_index + 1} generated {len(survivors)} candidate representations that passed the fixed holdout set.",
-                            evidence_ids=[evidence_id])
+                            evidence_ids=[evidence_id], scope=mission_scope)
         claim_status = (
             "conditional" if discovery.get("search_complete") is True and survivors
             else "unknown"
@@ -294,6 +312,8 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         "feedback_observation_count": total_feedback,
         "prior_knowledge": prior_knowledge,
         "prior_knowledge_used_for_candidate_generation": False,
+        "knowledge_target_scope": knowledge_target_scope,
+        "mission_scope": mission_scope,
         "holdout_ids_immutable": list(immutable_holdout),
         "holdout_integrity": "original holdout IDs were never changed or used for candidate generation or probe selection; holdout results are report-only, and all supplied feedback was added to training only",
         "rounds": rounds,
