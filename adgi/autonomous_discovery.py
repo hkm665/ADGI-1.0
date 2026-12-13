@@ -74,6 +74,33 @@ def _predict_survivor(candidate: dict[str, Any], expanded: dict[str, Fraction]) 
         return None
 
 
+def _deterministic_information_gain(predictions: dict[str, Fraction]) -> dict[str, Any]:
+    """Entropy reduction for a uniform prior and deterministic exact observations."""
+    import math
+    count = len(predictions)
+    if count < 2:
+        return {"bits": 0.0, "outcome_partition": [], "prior": "uniform_over_distinct_candidate_hypotheses",
+                "observation_model": "deterministic_exact_no_measurement_noise",
+                "prior_entropy_bits": 0.0, "expected_posterior_entropy_bits": 0.0}
+    groups: dict[str, list[str]] = {}
+    for model_id, prediction in predictions.items():
+        groups.setdefault(str(prediction), []).append(model_id)
+    prior_entropy = math.log2(count)
+    expected_posterior_entropy = sum(
+        (len(members) / count) * math.log2(len(members))
+        for members in groups.values()
+    )
+    gain = max(0.0, prior_entropy - expected_posterior_entropy)
+    partition = [{"predicted_outcome": outcome, "hypothesis_ids": members,
+                  "prior_probability": len(members) / count}
+                 for outcome, members in sorted(groups.items())]
+    return {"bits": gain, "outcome_partition": partition,
+            "prior": "uniform_over_distinct_candidate_hypotheses",
+            "observation_model": "deterministic_exact_no_measurement_noise",
+            "prior_entropy_bits": prior_entropy,
+            "expected_posterior_entropy_bits": expected_posterior_entropy}
+
+
 def _design_probe(variables: list[str], hypotheses: list[dict[str, Any]], probe_states: list[dict[str, Fraction]],
                   allow_ratio: bool, training_states: list[dict[str, Fraction]] | None = None) -> dict[str, Any]:
     if len(hypotheses) < 2:
@@ -121,8 +148,17 @@ def _design_probe(variables: list[str], hypotheses: list[dict[str, Any]], probe_
                 else:
                     range_flags[variable] = {"training_min": None, "training_max": None,
                                              "outside_training_range": None}
+            information = _deterministic_information_gain(predictions)
             scored.append({"probe_index": index, "state": {k: str(v) for k, v in state.items()},
-                           "prediction_spread": str(spread), "range_diagnostics": range_flags,
+                           "prediction_spread": str(spread),
+                           "expected_information_gain_bits": information["bits"],
+                           "information_gain_assumptions": {
+                               "prior": information["prior"],
+                               "observation_model": information["observation_model"],
+                               "prior_entropy_bits": information["prior_entropy_bits"],
+                               "expected_posterior_entropy_bits": information["expected_posterior_entropy_bits"]},
+                           "outcome_partition": information["outcome_partition"],
+                           "range_diagnostics": range_flags,
                            "is_extrapolation": any(v["outside_training_range"] is True for v in range_flags.values()),
                            "predictions": {k: str(v) for k, v in predictions.items()}})
     if not scored:
@@ -133,11 +169,12 @@ def _design_probe(variables: list[str], hypotheses: list[dict[str, Any]], probe_
         )
         return {"status": "no_discriminating_probe", "proposal": None,
                 "reason": reason, "skipped_observed_probe_count": skipped_observed_probe_count}
-    scored.sort(key=lambda item: (-_frac(item["prediction_spread"]), item["probe_index"]))
+    scored.sort(key=lambda item: (-item["expected_information_gain_bits"],
+                                      -_frac(item["prediction_spread"]), item["probe_index"]))
     return {"status": "probe_proposed", "proposal": scored[0],
             "ranked_alternatives": scored,
             "skipped_observed_probe_count": skipped_observed_probe_count,
-            "selection_rule": "maximum absolute prediction spread across TRAIN-consistent candidates; holdout results do not affect probe selection",
+            "selection_rule": "maximum expected entropy reduction under a uniform prior over candidate hypotheses and deterministic exact observations; prediction spread is a tie-breaker; holdout results do not affect probe selection",
             "epistemic_status": "design_proposal_not_observation"}
 
 
