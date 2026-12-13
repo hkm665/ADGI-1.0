@@ -131,11 +131,17 @@ class CognitiveStateTests(unittest.TestCase):
         same = self.store.find_reusable_knowledge(
             "pressure drift", target_scope={"machine": "M1", "environment": "hot"})
         self.assertEqual(same["returned_count"], 1)
-        self.assertEqual(same["results"][0]["scope_assessment"], "matched_declared_dimensions_only")
+        self.assertEqual(same["results"][0]["scope_assessment"], "exact_declared_scope_match")
         mismatch = self.store.find_reusable_knowledge(
             "pressure drift", target_scope={"machine": "M2", "environment": "hot"})
         self.assertEqual(mismatch["returned_count"], 0)
         self.assertEqual(mismatch["excluded_claim_counts"]["scope_mismatch"], 1)
+        narrower = self.store.find_reusable_knowledge("pressure drift", target_scope={"machine": "M1"})
+        self.assertEqual(narrower["returned_count"], 0)
+        self.assertEqual(narrower["excluded_claim_counts"]["scope_unverified"], 1)
+        broader = self.store.find_reusable_knowledge("pressure drift", target_scope={"machine": "M1", "environment": "hot", "site": "B"})
+        self.assertEqual(broader["returned_count"], 0)
+        self.assertEqual(broader["excluded_claim_counts"]["scope_unverified"], 1)
 
     def test_scoped_retrieval_excludes_legacy_or_incomplete_scope(self):
         self.store.add_evidence("ev-legacy", "pressure drift under high load", "sensor-A", "group-A")
