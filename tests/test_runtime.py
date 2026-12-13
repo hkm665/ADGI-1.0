@@ -122,6 +122,24 @@ class RuntimeSearchReportTests(unittest.TestCase):
         self.assertEqual(result["candidate_validity"], "INDEPENDENTLY_VERIFIED")
         self.assertEqual(result["verified_count"], 1)
 
+    def test_planning_runtime_preserves_resource_limit_without_candidate(self):
+        from adgi.runtime import _run_planning
+        problem = {
+            "problem_id": "runtime-search-budget",
+            "title": "Budget exhausted before a candidate",
+            "state_schema": {"x": {"type": "int"}, "goal": {"type": "bool"}},
+            "initial_state": {"x": 0, "goal": False},
+            "goal": {"eq": [{"var": "goal"}, True]},
+            "search": {"max_depth": 5, "max_nodes": 1, "strategy": "breadth_first"},
+            "operators": [{"name": "advance", "precondition": {"eq": [{"var": "goal"}, False]},
+                           "effects": [{"var": "x", "value": {"add": [{"var": "x"}, 1]}}]}]
+        }
+        result = _run_planning({"problem": problem, "candidate_limit": 3})
+        self.assertEqual(result["status"], "search_incomplete_no_candidate")
+        self.assertFalse(result["search_complete"])
+        self.assertEqual(result["search_report"]["status"], "RESOURCE_LIMIT")
+        self.assertEqual(result["candidate_validity"], "NOT_APPLICABLE")
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -51,10 +51,14 @@ def _run_planning(payload: dict[str, Any]) -> dict[str, Any]:
     search_report = generate_candidates_report(problem, limit=limit)
     plans = list(search_report.candidates)
     if not plans:
-        raise RuntimeErrorADGI(
-            f"finite_state_planning found no candidate: {search_report.status}/"
-            f"{search_report.termination_reason}; completeness={search_report.search_complete}"
-        )
+        return {
+            "status": "no_candidate_within_bounds" if search_report.search_complete else "search_incomplete_no_candidate",
+            "problem_id": problem.problem_id, "candidate_count": 0, "verified_count": 0,
+            "candidates": [], "search_report": search_report.to_dict(),
+            "search_complete": search_report.search_complete,
+            "candidate_validity": "NOT_APPLICABLE",
+            "claim_scope": "No candidate was returned within the declared search bounds. This is not a proof of global impossibility when the search was bounded or resource-limited."
+        }
     results = []
     for plan in plans:
         verification = verify_plan(problem, plan)
@@ -239,6 +243,8 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
             task_success = output.get("status") not in {
                 "no_adaptive_representation_survives", "rejected", "insufficient_evidence",
                 "no_plan_found", "failed", "unsatisfiable", "unknown_resource_limit", "verification_failed",
+                "no_verified_candidate", "verified_candidates_found_incomplete_search",
+                "no_candidate_within_bounds", "search_incomplete_no_candidate",
                 "no_consistent_candidate", "only_degenerate_or_underdetermined_fits", "no_surviving_hypothesis"
             }
             status = "succeeded" if task_success else "completed_with_negative_result"
