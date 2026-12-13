@@ -35,6 +35,7 @@ class FoundationTaskGenerationTests(unittest.TestCase):
         self.assertEqual(result["candidate_count"], 2)
         first = result["candidates"][0]
         self.assertEqual(first["license"]["status"], "approved_reuse")
+        self.assertTrue(first["license"]["reuse_allowed"])
         self.assertEqual(first["review"]["status"], "pending")
         self.assertEqual(first["verification"]["status"], "not_run")
         self.assertEqual(first["split_family"], "lesson-family:ADV-001")
@@ -68,6 +69,7 @@ class FoundationTaskGenerationTests(unittest.TestCase):
             source_url="https://example.invalid/curriculum.json",
         )
         self.assertEqual(result["candidates"][0]["license"]["status"], "review_required")
+        self.assertFalse(result["candidates"][0]["license"]["reuse_allowed"])
 
     def test_cli_writes_jsonl_candidates_and_report(self):
         with tempfile.TemporaryDirectory() as temp:
