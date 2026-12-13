@@ -15,6 +15,7 @@ from .operator_programming import OperatorProgram, OperatorProgrammingError
 from .personal_income_tax import compile_tax_chinese, calculate_annual_iit, run_chinese_tax_case
 from .language_core import LanguageCoreError, train_language_core, interpret_language, evaluate_language_core
 from .nlp_task_pipeline import NLPTaskPipelineError, run_nlp_task_pipeline
+from .task_model import TaskModelCandidateError, prepare_task_model_candidate
 from .nlp_system import (NLPSystem, NLPConfig, InMemoryConversationStore,
                         SQLiteConversationStore, ConversationConflict)
 
