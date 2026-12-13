@@ -335,7 +335,7 @@ def interpret_with_induced_model(text: str, model: dict[str,Any]) -> dict[str,An
     starts=[0]+[s['end'] for s in by['CONJ']]
     for a,b in zip(starts,boundaries[1:]):
         local=[s for s in spans if a<=s['start'] and s['end']<=b]
-        clauses.append({'text':text[a:b],'actor':[s['text'] for s in local if s['label']=='ACTOR'],'actions':[s['text'] for s in local if s['label']=='ACTION'],'objects':[s['text'] for s in local if s['label']=='OBJECT'],'adjuncts':[s['text'] for s in local if s['label']=='ADJUNCT'],'negated':bool([s for s in local if s['label']=='NEG'])})
+        clauses.append({'text':text[a:b],'actor':[s['text'] for s in local if s['label']=='ACTOR'],'actions':[s['text'] for s in local if s['label']=='ACTION'],'objects':[s['text'] for s in local if s['label']=='OBJECT'],'recipients':[s['text'] for s in local if s['label']=='RECIPIENT'],'adjuncts':[s['text'] for s in local if s['label']=='ADJUNCT'],'negated':bool([s for s in local if s['label']=='NEG'])})
     threshold=float(model.get('abstention_margin_threshold',0.12))
     training_chars=set(model.get('training_characters',[]))
     structural_labels={'ACTION','ADJUNCT','CONJ','NEG','RECIPIENT'}

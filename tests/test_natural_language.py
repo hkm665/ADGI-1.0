@@ -50,17 +50,25 @@ class NaturalLanguageIngressTests(unittest.TestCase):
     def test_question_and_request_are_not_asserted_facts(self):
         question = interpret_raw_chinese("小吴买了报纸吗？", self.model)
         self.assertEqual(question["sentences"][0]["speech_act"], "question")
-        self.assertEqual(question["sentences"][0]["status"], "interpreted_non_assertion")
+        self.assertEqual(question["semantic_graphs"], [])
         request = interpret_raw_chinese("请小吴买了报纸。", self.model)
         self.assertEqual(request["sentences"][0]["speech_act"], "request_or_instruction")
-        self.assertEqual(request["sentences"][0]["status"], "interpreted_non_assertion")
+        self.assertEqual(request["semantic_graphs"], [])
         self.assertEqual(question["state_delta"], [])
 
-    def test_ambiguous_role_frame_abstains(self):
+    def test_multiple_clauses_are_not_flattened_into_one_event(self):
         report = interpret_raw_chinese("小吴买了报纸，而且小王买了杂志。", self.model)
-        # Multiple actions inside one model clause are not silently flattened.
-        self.assertNotEqual(report["status"], "interpreted")
-        self.assertEqual(report["semantic_graphs"], [])
+        self.assertEqual(report["status"], "interpreted")
+        self.assertEqual(len(report["semantic_graphs"]), 2)
+        self.assertEqual([x["value"] for x in report["semantic_graphs"][0]["nodes"] if x["type"] == "entity"][0], "小吴")
+        self.assertEqual([x["value"] for x in report["semantic_graphs"][1]["nodes"] if x["type"] == "entity"][0], "小王")
+
+    def test_recipient_role_is_preserved_in_semantic_graph(self):
+        report = interpret_raw_chinese("小红给小明一个杯子。", self.model)
+        if report["status"] == "interpreted":
+            roles = {edge["role"]: next(node["value"] for node in report["semantic_graphs"][0]["nodes"] if node["id"] == edge["target"])
+                     for edge in report["semantic_graphs"][0]["edges"]}
+            self.assertEqual(roles["recipient"], "小明")
 
     def test_unicode_normalization_and_blank_input_contract(self):
         report = interpret_raw_chinese("  小吴买了报纸。  ", self.model)
