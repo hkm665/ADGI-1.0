@@ -17,9 +17,9 @@ def diamond_spec():
         "goal": {"eq": [{"var": "goal"}, True]},
         "search": {"max_depth": 5, "max_nodes": 100, "strategy": "breadth_first"},
         "operators": [
-            {"name": "branch_a", "precondition": {"eq": [{"var": "mode"}, 0]},
+            {"name": "branch_a", "precondition": {"and": [{"eq": [{"var": "mode"}, 0]}, {"eq": [{"var": "ready"}, False}]}},
              "effects": [{"var": "mode", "value": 1}]},
-            {"name": "branch_b", "precondition": {"eq": [{"var": "mode"}, 0]},
+            {"name": "branch_b", "precondition": {"and": [{"eq": [{"var": "mode"}, 0]}, {"eq": [{"var": "ready"}, False}]}},
              "effects": [{"var": "mode", "value": 2}]},
             {"name": "merge_a", "precondition": {"eq": [{"var": "mode"}, 1]},
              "effects": [{"var": "mode", "value": 0}, {"var": "ready", "value": True}]},
