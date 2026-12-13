@@ -269,6 +269,26 @@ class FoundationSkillLedgerTests(unittest.TestCase):
             with self.subTest(state=state), self.assertRaisesRegex(SkillLedgerError, "invalid lifecycle state"):
                 load_active_skill(forged, "payload-validation")
 
+
+    def test_validation_event_cannot_be_forged_with_malformed_report_hash_even_if_internal_hashes_recomputed(self):
+        ledger = _empty_ledger()
+        artifact = self.eligible(ledger, sample_skill())
+        artifact["evidence"]["validation_report_sha256"] = "not-a-sha256"
+        validation_event = next(event for event in ledger["events"]
+                                if event["action"] == "validation_passed_eligible")
+        validation_event["evidence"] = json.loads(json.dumps(artifact["evidence"]))
+        from adgi.foundation_skill_ledger import _artifact_digest, _evidence_digest, _event_digest
+        artifact["evidence_sha256"] = _evidence_digest(artifact["evidence"])
+        artifact["artifact_sha256"] = _artifact_digest(artifact)
+        previous = "GENESIS"
+        for index, event in enumerate(ledger["events"], 1):
+            event["revision"] = index
+            event["previous_event_sha256"] = previous
+            event["event_sha256"] = _event_digest(event)
+            previous = event["event_sha256"]
+        with self.assertRaisesRegex(SkillLedgerError, "validation_report_sha256"):
+            load_active_skill(ledger, "payload-validation")
+
     def test_validation_event_evidence_is_not_aliased_to_artifact(self):
         ledger = _empty_ledger()
         artifact = add_candidate(ledger, sample_skill())

@@ -210,6 +210,34 @@ def _empty_ledger() -> dict[str, Any]:
             "active": {}, "skills": {}, "events": []}
 
 
+def _validate_validation_evidence(evidence: dict[str, Any], skill_id: str, version: str) -> None:
+    for field in ("validation_run_id", "validation_split", "oracle_id", "oracle_kind",
+                  "generator_id", "reviewer_id", "reviewer_domain", "review_evidence_ref",
+                  "evidence_ref", "negative_case_evidence_ref"):
+        _require_text(evidence.get(field), f"{skill_id}@{version}.{field}")
+    _require_sha256(evidence.get("validation_report_sha256"),
+                    f"{skill_id}@{version}.validation_report_sha256")
+    _require_sha256(evidence.get("validation_dataset_sha256"),
+                    f"{skill_id}@{version}.validation_dataset_sha256")
+    if evidence.get("validation_split") != "validation":
+        raise SkillLedgerError(f"validation split mismatch: {skill_id}@{version}")
+    count, passed = evidence.get("validation_record_count"), evidence.get("validation_pass_count")
+    if (isinstance(count, bool) or not isinstance(count, int) or count < 1
+            or isinstance(passed, bool) or not isinstance(passed, int) or passed != count):
+        raise SkillLedgerError(f"validation pass counts invalid: {skill_id}@{version}")
+    if evidence.get("license_status") not in {"approved_reuse", "not_applicable"}:
+        raise SkillLedgerError(f"license gate missing: {skill_id}@{version}")
+    if evidence.get("content_review_status") != "expert_approved":
+        raise SkillLedgerError(f"expert review gate missing: {skill_id}@{version}")
+    if evidence.get("verification_status") != "passed" or evidence.get("negative_case_passed") is not True:
+        raise SkillLedgerError(f"machine/negative-case gate missing: {skill_id}@{version}")
+    if evidence.get("oracle_kind") not in ALLOWED_ORACLE_KINDS:
+        raise SkillLedgerError(f"oracle kind invalid: {skill_id}@{version}")
+    identities = (evidence.get("generator_id"), evidence.get("oracle_id"), evidence.get("reviewer_id"))
+    if len(set(identities)) != 3:
+        raise SkillLedgerError(f"generator/oracle/reviewer identities are not distinct: {skill_id}@{version}")
+
+
 def _validate_ledger(ledger: Any) -> dict[str, Any]:
     if not isinstance(ledger, dict) or ledger.get("schema_version") != SCHEMA_VERSION:
         raise SkillLedgerError("unsupported or missing ledger schema_version")
@@ -269,6 +297,7 @@ def _validate_ledger(ledger: Any) -> dict[str, Any]:
                     raise SkillLedgerError(f"validation event missing or duplicated: {skill_id}@{version}")
                 base_evidence = dict(evidence)
                 promotion_evidence = base_evidence.pop("promotion", None)
+                _validate_validation_evidence(base_evidence, skill_id, version)
                 if validation_events[0].get("evidence") != base_evidence:
                     raise SkillLedgerError(f"artifact/event validation evidence mismatch: {skill_id}@{version}")
             elif validation_events:
