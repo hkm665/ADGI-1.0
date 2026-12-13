@@ -1,6 +1,9 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
-from adgi.foundation_corpus import build_manifest, validate_records, CorpusError
+from adgi.foundation_corpus import build_manifest, validate_records, CorpusError, prepare_file
 
 
 def sample(**overrides):
@@ -98,6 +101,66 @@ class FoundationCorpusTests(unittest.TestCase):
         self.assertEqual(manifest["training_readiness"], "blocked_missing_validation_or_sealed_test")
         self.assertEqual(manifest["training_status"], "NOT_TRAINED")
         self.assertEqual(manifest["training_eligibility_status"], "eligible_records_present")
+
+    def test_training_and_evaluation_partitions_are_physically_separated(self):
+        rows = [
+            sample(id="train-1", split="train", split_family="family-train",
+                   prompt="Train-only task: identify the resource leak."),
+            sample(id="validation-1", split="validation", split_family="family-validation",
+                   prompt="Validation-only task: identify the resource leak."),
+            sample(id="sealed-1", split="sealed_test", split_family="family-sealed",
+                   prompt="Sealed-only task: identify the resource leak."),
+        ]
+        report = validate_records(rows)
+        self.assertEqual(report["training_eligible_count"], 1)
+        self.assertEqual(report["validation_eligible_count"], 1)
+        self.assertEqual(report["sealed_test_eligible_count"], 1)
+        self.assertEqual({row["split"] for row in report["training_eligible"]}, {"train"})
+        self.assertEqual({row["split"] for row in report["validation_eligible"]}, {"validation"})
+        self.assertEqual({row["split"] for row in report["sealed_test_eligible"]}, {"sealed_test"})
+        manifest = build_manifest(report)
+        self.assertEqual(manifest["training_readiness"], "ready_for_training_data_review")
+        self.assertEqual(manifest["training_eligible_count"], 1)
+        self.assertEqual(manifest["eligible_split_counts"],
+                         {"sealed_test": 1, "train": 1, "validation": 1})
+
+    def test_prepared_files_never_mix_sealed_rows_into_training_file(self):
+        rows = [
+            sample(id="train-file", split="train", split_family="family-train",
+                   prompt="Training file contains only this training case."),
+            sample(id="validation-file", split="validation", split_family="family-validation",
+                   prompt="Validation file contains only this validation case."),
+            sample(id="sealed-file", split="sealed_test", split_family="family-sealed",
+                   prompt="Sealed file contains only this sealed case."),
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "input.jsonl"
+            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            output = root / "prepared"
+            manifest = prepare_file(source, output)
+            training = [json.loads(line) for line in (output / "training_eligible.jsonl").read_text().splitlines()]
+            validation = [json.loads(line) for line in (output / "validation_eligible.jsonl").read_text().splitlines()]
+            sealed = [json.loads(line) for line in (output / "sealed_test_eligible.jsonl").read_text().splitlines()]
+            self.assertEqual([row["id"] for row in training], ["train-file"])
+            self.assertEqual([row["id"] for row in validation], ["validation-file"])
+            self.assertEqual([row["id"] for row in sealed], ["sealed-file"])
+            self.assertEqual(manifest["training_input_scope"], "TRAIN partition only; validation and sealed_test are emitted to separate files and must never be passed to a trainer.")
+
+    def test_quarantined_validation_or_sealed_rows_do_not_make_training_ready(self):
+        rows = [
+            sample(id="train-ready", split="train", split_family="family-train",
+                   prompt="Training record eligible."),
+            sample(id="validation-blocked", split="validation", split_family="family-validation",
+                   prompt="Validation record awaiting review.",
+                   review={"status": "pending", "reviewer_class": None}),
+            sample(id="sealed-blocked", split="sealed_test", split_family="family-sealed",
+                   prompt="Sealed record awaiting review.",
+                   verification={"status": "not_run", "method": "manual", "evidence": None}),
+        ]
+        manifest = build_manifest(validate_records(rows))
+        self.assertEqual(manifest["training_readiness"], "blocked_missing_validation_or_sealed_test")
+        self.assertEqual(manifest["eligible_split_counts"], {"train": 1})
 
     def test_invalid_input_and_threshold_rejected(self):
         with self.assertRaises(CorpusError):
