@@ -47,12 +47,12 @@ Every record must have:
 - `scenario, prompt, reference_answer`;
 - `verification.status=passed` with method/evidence;
 - `provenance.source_id, source_url, source_version, content_hash`;
-- `license.status=approved_reuse, license.spdx, license.evidence_url`;
+- `license.status=approved_reuse, license.reuse_allowed=true, license.spdx, license.evidence_url`;
 - `review.status=approved`;
 - `split=train|validation|sealed_test`;
 - `split_family` shared by all descendants of the same source/concept/template family.
 
-Unknown license status, missing license evidence, pending review, missing verification, incomplete provenance, invalid schema, duplicate IDs, exact/near duplicates and split-family leakage are quarantined. The tool does not grant rights or independently validate a reviewer claim; those remain upstream governance obligations.
+Unknown license status, `reuse_allowed` absent/false, missing license evidence, pending review, missing verification, incomplete provenance, invalid schema, duplicate IDs, exact/near duplicates and split-family leakage are quarantined. The tool does not grant rights or independently validate a reviewer claim; those remain upstream governance obligations.
 
 ## Runtime
 
