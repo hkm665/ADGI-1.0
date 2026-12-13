@@ -102,3 +102,9 @@ excluded from reusable-knowledge results. The current matcher is deterministic
 lexical token overlap (including Chinese bigrams), not embedding or semantic
 similarity. Results remain advisory and must be revalidated against the current
 task before transfer. No planner or executor is invoked by retrieval.
+
+
+When `cognitive_state_path` is omitted, NLP processing does not silently write to a
+default file; the response reports `memory_record.status=not_configured`. If a provider
+does not supply auditable provider/model identity, the candidate is not persisted.
+This keeps provenance explicit and avoids fabricated model metadata.
