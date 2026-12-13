@@ -45,6 +45,36 @@ class SearchReportTests(unittest.TestCase):
         self.assertEqual(report.optimality_scope, "FIRST_CANDIDATE_ONLY_WITHIN_DECLARED_DEPTH_BOUND")
         self.assertEqual(report.to_dict()["optimality_basis"], "BFS_FIRST_GOAL_MINIMUM_STEPS")
 
+    def test_uniform_cost_has_explicit_cost_optimality_basis(self):
+        spec = diamond_spec()
+        spec["search"]["strategy"] = "uniform_cost"
+        spec["operators"][0]["cost"] = 5
+        spec["operators"][1]["cost"] = 1
+        problem = compile_spec(spec)
+        report = generate_candidates_report(problem, limit=5)
+        self.assertEqual(report.objective, "total_cost")
+        self.assertEqual(report.optimality_status, "PROVEN_OPTIMAL_FOR_OBJECTIVE")
+        self.assertEqual(
+            report.to_dict()["optimality_basis"],
+            "UCS_FIRST_GOAL_MINIMUM_POSITIVE_TOTAL_COST",
+        )
+
+    def test_unproven_or_non_applicable_search_has_no_optimality_basis(self):
+        spec = diamond_spec()
+        spec["goal"] = {"eq": [{"var": "mode"}, 99]}
+        spec["search"]["max_depth"] = 1
+        report = generate_candidates_report(compile_spec(spec), limit=5)
+        self.assertEqual(report.optimality_status, "NOT_APPLICABLE")
+        self.assertIsNone(report.to_dict()["optimality_basis"])
+
+    def test_search_report_rejects_unregistered_or_mismatched_proof_basis(self):
+        from dataclasses import replace
+        report = generate_candidates_report(compile_spec(diamond_spec()), limit=5)
+        with self.assertRaises(ValueError):
+            replace(report, optimality_basis=None)
+        with self.assertRaises(ValueError):
+            replace(report, optimality_basis="UCS_FIRST_GOAL_MINIMUM_POSITIVE_TOTAL_COST")
+
     def test_candidate_limit_is_explicitly_incomplete(self):
         problem = compile_spec(diamond_spec())
         report = generate_candidates_report(problem, limit=1)
