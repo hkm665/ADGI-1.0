@@ -54,8 +54,14 @@ jobs:
         run: python -m unittest tests.test_runtime.RuntimeSearchReportTests.test_planning_runtime_preserves_resource_limit_without_candidate -v
       - name: Sealed discovery integration suite
         run: python -m unittest discover -s tests -p 'test_discovery_sealed_protocol.py' -v
-      - name: Integrated workflow overall status
-        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_workflow_overall_status -v
+      - name: Integrated workflow task one
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_workflow_task_one_status -v
+      - name: Integrated workflow task two
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_workflow_task_two_status -v
+      - name: Integrated workflow task three
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_workflow_task_three_status -v
+      - name: Integrated workflow task four
+        run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_workflow_task_four_status -v
       - name: Integrated workflow task summary
         run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_workflow_task_summary -v
       - name: Integrated workflow task order

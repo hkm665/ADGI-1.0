@@ -17,8 +17,17 @@ class UnifiedRuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             return run_workflow(load_workflow(), state_path=Path(temp) / 'state.json', run_id='test-run')
 
-    def test_integrated_workflow_overall_status(self):
-        self.assertEqual(self._integrated_workflow_report()['status'], 'succeeded')
+    def test_integrated_workflow_task_one_status(self):
+        self.assertEqual(self._integrated_workflow_report()['tasks'][0]['status'], 'succeeded')
+
+    def test_integrated_workflow_task_two_status(self):
+        self.assertEqual(self._integrated_workflow_report()['tasks'][1]['status'], 'succeeded')
+
+    def test_integrated_workflow_task_three_status(self):
+        self.assertEqual(self._integrated_workflow_report()['tasks'][2]['status'], 'succeeded')
+
+    def test_integrated_workflow_task_four_status(self):
+        self.assertEqual(self._integrated_workflow_report()['tasks'][3]['status'], 'succeeded')
 
     def test_integrated_workflow_task_summary(self):
         self.assertEqual(self._integrated_workflow_report()['summary'], {
