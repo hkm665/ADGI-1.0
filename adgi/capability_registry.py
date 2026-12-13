@@ -22,6 +22,8 @@ from .foundation_task_generation import generate_lesson_task_candidates
 from .foundation_scenario_adapter import generate_scenario_task_candidates
 from .foundation_skill_ledger import load_ledger
 from .foundation_skill_runtime import execute_active_skill, payload_sha256
+from .language_provider import (LanguageRequest, get_configured_language_provider,
+                                invoke_language_provider)
 from .induction import induce_constant_delta_operator
 from .model_misspecification import diagnose_and_expand
 from .model_revision import revise_model_set
@@ -236,6 +238,20 @@ def _foundation_skill_execute(p: dict[str, Any]) -> dict[str, Any]:
     result["claim_scope"] = "Executed one locally loaded, hash-verified promoted declarative skill; no external identity, authorization, or business-state verification is implied." 
     return result
 
+def _language_provider_intent_draft(p: dict[str, Any]) -> dict[str, Any]:
+    request = LanguageRequest(
+        request_id=_required(p, "request_id"), text=_required(p, "text"),
+        context=p.get("context", {}), temperature=p.get("temperature", 0.0),
+        max_tokens=p.get("max_tokens", 1024),
+        prompt_version=p.get("prompt_version", "adgi-intent-draft-v1"))
+    result = invoke_language_provider(get_configured_language_provider(), request)
+    result["dispatch_authority"] = "none"
+    result["state_mutated"] = False
+    result["claim_scope"] = (
+        "Provider output is an untrusted intent draft only; capability resolution, "
+        "input validation, permissions, policy and user confirmation remain ADGI Runtime duties.")
+    return result
+
 
 CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, str, str]] = {
     "bounded_counter_problem_modeling": ( _bounded_nl_model, "modeler", "text", "language_to_problem"),
@@ -407,6 +423,8 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         "dataset{records},source_url[,source_version]", "foundation_learning"),
     "foundation_skill_execute_active": (_foundation_skill_execute, "foundation_skill_runtime",
         "ledger_path,skill_id,payload", "foundation_learning"),
+    "language_provider_intent_draft": (_language_provider_intent_draft, "language_provider",
+        "request_id,text[,context,temperature,max_tokens,prompt_version]", "language"),
 }
 
 

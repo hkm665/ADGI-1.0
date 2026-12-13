@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Protocol, runtime_checkable
+from threading import RLock
 from collections.abc import Mapping
 
 
@@ -90,6 +91,24 @@ class LanguageProvider(Protocol):
     def generate_intent_draft(self, request: LanguageRequest) -> ProviderResponse:
         """Return a candidate interpretation; never execute an ADGI capability."""
         ...
+
+
+_PROVIDER_LOCK = RLock()
+_CONFIGURED_PROVIDER: LanguageProvider | None = None
+
+
+def configure_language_provider(provider: LanguageProvider | None) -> None:
+    """Install an in-process provider adapter; None explicitly disables model access."""
+    if provider is not None and not callable(getattr(provider, "generate_intent_draft", None)):
+        raise TypeError("provider must implement generate_intent_draft(request)")
+    global _CONFIGURED_PROVIDER
+    with _PROVIDER_LOCK:
+        _CONFIGURED_PROVIDER = provider
+
+
+def get_configured_language_provider() -> LanguageProvider | None:
+    with _PROVIDER_LOCK:
+        return _CONFIGURED_PROVIDER
 
 
 def validate_intent_draft(draft: Mapping[str, Any]) -> dict[str, Any]:

@@ -364,7 +364,7 @@ def run_validation_suite(project_root: str | Path) -> dict[str, Any]:
         if len(catalog) < 30:
             raise AssertionError(f"expected at least 30 registered task capabilities, got {len(catalog)}")
         if audit["unreachable_non_entrypoint_count"] != 0:
-            raise AssertionError(f"unclassified module islands remain: {audit['unreachable_and_not_test_referenced']}")
+            raise AssertionError(f"unclassified module islands remain: {audit['unreachable_unclassified_modules']}")
         return {"module_count": audit["module_count"],
                 "runtime_reachable_count": audit["runtime_reachable_count"],
                 "unreachable_non_entrypoint_count": audit["unreachable_non_entrypoint_count"],
