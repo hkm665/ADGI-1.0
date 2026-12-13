@@ -104,6 +104,13 @@ def induce_validation_skill(training_records: list[dict[str, Any]], *,
 
     positive_keys = set.intersection(*(set(row) for row in positives))
     known_keys = set.union(*(set(row) for row in positives))
+    positive_values = {key: {row[key] for row in positives if key in row} for key in known_keys}
+
+    def other_fields_are_observed(row: dict[str, Any], target: str) -> bool:
+        return (set(row) == positive_keys and all(
+            key in row and row[key] in positive_values[key]
+            for key in positive_keys if key != target))
+
     properties: dict[str, Any] = {}
     inferred: dict[str, Any] = {"types": {}, "enums": {}, "ranges": {},
                                 "required": [], "reject_unknown_fields": False}
@@ -112,42 +119,56 @@ def induce_validation_skill(training_records: list[dict[str, Any]], *,
         expected_type = _same_type(values)
         if expected_type is None:
             continue
-        prop: dict[str, Any] = {"type": expected_type}
-        inferred["types"][key] = expected_type
-        if key in positive_keys:
-            inferred["required"].append(key)
+        prop: dict[str, Any] = {}
+        wrong_type = any(key in row and other_fields_are_observed(row, key)
+                         and _kind(row[key]) != expected_type for row in negatives)
+        if wrong_type:
+            prop["type"] = expected_type
+            inferred["types"][key] = expected_type
         if expected_type == "string":
             enum_values = sorted(set(values))
             if 1 < len(enum_values) <= 16 and any(
-                key in row and row[key] not in enum_values for row in negatives
+                key in row and row[key] not in enum_values and other_fields_are_observed(row, key)
+                for row in negatives
             ):
+                prop["type"] = "string"
                 prop["enum"] = enum_values
+                inferred["types"][key] = "string"
                 inferred["enums"][key] = enum_values
         elif expected_type in {"integer", "number"}:
             numeric = [value for value in values if isinstance(value, (int, float)) and not isinstance(value, bool)]
             if numeric:
                 lower, upper = min(numeric), max(numeric)
                 below = any(key in row and isinstance(row[key], (int, float))
-                            and not isinstance(row[key], bool) and row[key] < lower for row in negatives)
+                            and not isinstance(row[key], bool) and row[key] < lower
+                            and other_fields_are_observed(row, key) for row in negatives)
                 above = any(key in row and isinstance(row[key], (int, float))
-                            and not isinstance(row[key], bool) and row[key] > upper for row in negatives)
+                            and not isinstance(row[key], bool) and row[key] > upper
+                            and other_fields_are_observed(row, key) for row in negatives)
                 if below or above:
+                    prop["type"] = expected_type
+                    inferred["types"][key] = expected_type
                     if below:
                         prop["minimum"] = lower
                     if above:
                         prop["maximum"] = upper
                     inferred["ranges"][key] = {k: prop[k] for k in ("minimum", "maximum") if k in prop}
-        properties[key] = prop
+        if prop:
+            properties[key] = prop
 
     # A required field is inferred only when a negative differs from the positive
     # key set by exactly that one missing key and contains no extra keys.
     required = []
     for key in sorted(positive_keys):
-        if any(set(row) == positive_keys - {key} for row in negatives):
+        if any(set(row) == positive_keys - {key} and
+               all(row.get(other) in positive_values[other] for other in positive_keys if other != key)
+               for row in negatives):
             required.append(key)
     inferred["required"] = required
     inferred["reject_unknown_fields"] = any(
-        bool(set(row) - known_keys) and known_keys.issubset(row) for row in negatives
+        bool(set(row) - known_keys) and known_keys.issubset(row) and
+        all(row[key] in positive_values[key] for key in positive_keys)
+        for row in negatives
     )
 
     schema: dict[str, Any] = {"type": "object", "properties": properties}
@@ -184,7 +205,8 @@ def induce_validation_skill(training_records: list[dict[str, Any]], *,
                                "This candidate is not eligible or promoted until independent review and oracle evidence."],
         "provenance": {
             "dataset_id": dataset_id, "dataset_version": dataset_version, "split": "train",
-            "training_record_ids": sorted(ids), "training_record_hashes": [row["record_sha256"] for row in training_records],
+            "training_record_ids": [row["id"] for row in training_records],
+            "training_record_hashes": [row["record_sha256"] for row in training_records],
             "generator_id": generator_id, "code_version": code_version,
             "dependency_version": dependency_version, "validator_version": validator_version,
         },

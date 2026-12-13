@@ -4,6 +4,7 @@ from adgi.language_provider import (
     LanguageRequest, ProviderResponse, invoke_language_provider,
     LanguageProviderContractError, validate_intent_draft,
 )
+from adgi.capability_registry import CAPABILITIES
 
 
 class MockProvider:

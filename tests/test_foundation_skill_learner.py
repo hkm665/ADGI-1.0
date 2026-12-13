@@ -21,6 +21,7 @@ def training_rows():
         record("tr-003", "train", {"status": "active", "age": 35, "department": "A"}, True),
         record("tr-004", "train", {"status": "pending", "age": 30, "department": "A"}, False),
         record("tr-005", "train", {"status": "active", "age": 15, "department": "A"}, False),
+        record("tr-006", "train", {"age": 30, "department": "A"}, False),
     ]
 
 
@@ -36,9 +37,10 @@ class FoundationSkillLearnerTests(unittest.TestCase):
     def test_induces_candidate_from_train_examples_and_retains_lineage(self):
         report = induce_validation_skill(training_rows(), **learner_args())
         self.assertEqual(report["status"], "candidate_induced")
-        self.assertEqual(report["counts"], {"train": 5, "positive": 3, "negative": 2})
+        self.assertEqual(report["counts"], {"train": 6, "positive": 3, "negative": 3})
         self.assertEqual(report["inference"]["enums"]["status"], ["active", "inactive"])
         self.assertEqual(report["inference"]["ranges"]["age"], {"minimum": 25})
+        self.assertIn("status", report["inference"]["required"])
         skill = report["candidate"]
         self.assertEqual(skill["provenance"]["split"], "train")
         self.assertEqual(len(skill["provenance"]["training_record_ids"]), 5)
