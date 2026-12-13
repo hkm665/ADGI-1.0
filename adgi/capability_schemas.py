@@ -31,6 +31,18 @@ CAPABILITY_INPUT_SCHEMAS = {
             "conversation_db_path": {"type": "string", "minLength": 1},
         },
     },
+    "nlp_task_expert_route_proposal": {
+        "schema_version": CAPABILITY_SCHEMA_VERSION,
+        "type": "object",
+        "required": ["conversation_id", "turn_id", "interpretation_id"],
+        "additionalProperties": False,
+        "properties": {
+            "conversation_id": {"type": "string", "minLength": 1},
+            "turn_id": {"type": "string", "minLength": 1},
+            "interpretation_id": {"type": "string", "minLength": 1},
+            "conversation_db_path": {"type": "string", "minLength": 1},
+        },
+    },
     "nlp_system_process": {
         "schema_version": CAPABILITY_SCHEMA_VERSION,
         "type": "object",
