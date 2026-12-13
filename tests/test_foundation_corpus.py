@@ -46,6 +46,7 @@ class FoundationCorpusTests(unittest.TestCase):
         row["license"] = {"status": "review_required", "reuse_allowed": False, "spdx": "NOASSERTION",
                           "evidence_url": "https://example.invalid/license"}
         report = validate_records([row])
+        self.assertEqual(report["status"], "no_eligible_records")
         self.assertEqual(report["training_eligible_count"], 0)
         self.assertIn("license_not_approved", report["quarantined"][0]["quarantine_reasons"])
 
@@ -94,6 +95,7 @@ class FoundationCorpusTests(unittest.TestCase):
     def test_manifest_marks_missing_validation_and_sealed_test_as_incomplete(self):
         manifest = build_manifest(validate_records([sample()]))
         self.assertEqual(manifest["split_protocol_status"], "incomplete")
+        self.assertEqual(manifest["training_readiness"], "blocked_missing_validation_or_sealed_test")
         self.assertEqual(manifest["training_status"], "NOT_TRAINED")
         self.assertEqual(manifest["training_eligibility_status"], "eligible_records_present")
 
