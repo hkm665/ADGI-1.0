@@ -81,6 +81,20 @@ class TaskModelCandidateTests(unittest.TestCase):
                 store, conversation_id="conv-1", turn_id=first["turn_id"],
                 interpretation_id=second["interpretation_id"])
 
+    def test_old_user_turn_is_rejected_after_newer_user_input(self):
+        store, first = self._make()
+        second = NLPSystem(provider=_Provider({
+            "operation_hint": "query", "user_goal": "查询", "arguments": {}
+        }), store=store).process("conv-1", "补充：只查在职员工")
+        with self.assertRaisesRegex(TaskModelCandidateError, "stale"):
+            prepare_task_model_candidate(
+                store, conversation_id="conv-1", turn_id=first["turn_id"],
+                interpretation_id=first["interpretation_id"])
+        current = prepare_task_model_candidate(
+            store, conversation_id="conv-1", turn_id=second["turn_id"],
+            interpretation_id=second["interpretation_id"])
+        self.assertEqual(current["source_text"], "补充：只查在职员工")
+
     def test_model_generated_assistant_turn_cannot_be_used_as_source(self):
         store, result = self._make()
         state = store.load("conv-1")
