@@ -123,6 +123,13 @@ class NLPMemoryBridgeTests(unittest.TestCase):
         self.assertEqual(len(persisted["claims"]), 1)
         self.assertEqual(next(iter(persisted["claims"].values()))["status"], "candidate")
 
+    def test_idempotent_interpretation_cannot_change_scope(self):
+        record_nlp_candidate(self.store, **self.kwargs)
+        kwargs = dict(self.kwargs)
+        kwargs["scope"] = {"tenant": "tenant-B", "domain": "hr"}
+        with self.assertRaises(NLPMemoryBridgeError):
+            record_nlp_candidate(self.store, **kwargs)
+
     def test_candidate_claim_is_not_returned_as_reusable_knowledge(self):
         record_nlp_candidate(self.store, **self.kwargs)
         result = retrieve_nlp_memory_candidates(
