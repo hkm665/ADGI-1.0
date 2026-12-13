@@ -7,7 +7,7 @@ prioritize candidates; fitting and holdout checks decide whether a candidate
 survives. No causal or open-ended discovery claim is made.
 """
 from __future__ import annotations
-import argparse, itertools, json, math
+import argparse, hashlib, itertools, json, math
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
