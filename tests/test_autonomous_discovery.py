@@ -377,11 +377,11 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         ]
         result = _design_probe(
             ['x', 'z'], survivors,
-            [{'x': 1, 'z': 1}, {'x': 2, 'z': 0}], True,
+            [{'x': 1, 'z': 1}, {'x': 2, 'z': 1}], True,
             training_states=[{'x': 1, 'z': 1}],
         )
         self.assertEqual(result['status'], 'probe_proposed')
-        self.assertEqual(result['proposal']['state'], {'x': '2', 'z': '0'})
+        self.assertEqual(result['proposal']['state'], {'x': '2', 'z': '1'})
         self.assertEqual(result['skipped_observed_probe_count'], 1)
 
     def test_probe_design_accepts_fraction_training_states(self):
@@ -391,11 +391,20 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         ]
         result = _design_probe(
             ['x', 'z'], survivors,
-            [{'x': 1, 'z': 1}, {'x': 2, 'z': 0}], True,
+            [{'x': 1, 'z': 1}, {'x': 2, 'z': 1}], True,
             training_states=[{'x': Fraction(1), 'z': Fraction(1)}],
         )
         self.assertEqual(result['status'], 'probe_proposed')
         self.assertEqual(result['proposal']['state'], {'x': '2', 'z': '0'})
+
+    def test_probe_design_ignores_undefined_unused_ratio_feature(self):
+        survivors = [
+            {'coefficients': {'x': 0, 'z': 0, '(x+z)^2': 1, '1': 0}, 'generated_features': ['(x+z)^2']},
+            {'coefficients': {'x': 1, 'z': 0, '1': 0}, 'generated_features': []},
+        ]
+        result = _design_probe(['x', 'z'], survivors, [{'x': 2, 'z': 0}], True)
+        self.assertEqual(result['status'], 'probe_proposed')
+        self.assertEqual(result['proposal']['prediction_spread'], '2')
 
     def test_probe_design_stops_when_every_probe_state_was_already_observed(self):
         survivors = [
