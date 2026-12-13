@@ -9,7 +9,26 @@
 
 ## CLI
 
-Input is JSONL, one record per line:
+Generate task candidates from the existing 54-unit expanded curriculum:
+
+```bash
+python -m adgi.foundation_task_generation knowledge/foundation/technical_foundations_expanded_v2.json \
+  --source-url https://github.com/hkm665/ADGI-1.0/blob/<commit>/knowledge/foundation/technical_foundations_expanded_v2.json \
+  --source-version technical-foundations-expanded-v2.0.0 \
+  --output build/foundation-candidates.jsonl \
+  --report build/foundation-task-generation-report.json
+```
+
+The current seed marks every lesson as `train`; when all lessons have that single split, the generator assigns deterministic train/validation/sealed-test partitions by lesson-family SHA-256 **before** expanding practice tasks. All descendants of one lesson stay in one partition. If the source already declares multiple partitions, those assignments are respected. This does not make the small seed a sufficient final holdout; it only prevents its current 54 lesson families from all leaking into training.
+
+Then validate and quarantine candidates:
+
+```bash
+python -m adgi.foundation_corpus build/foundation-candidates.jsonl \
+  --output-dir build/foundation-corpus
+```
+
+Input to the second command is JSONL, one record per line:
 
 ```bash
 python -m adgi.foundation_corpus candidates.jsonl --output-dir build/foundation-corpus
