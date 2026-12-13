@@ -97,8 +97,7 @@ validation remain authoritative.
 This is an opt-in automatic bridge from the NLP Runtime capability into the existing
 candidate ledger, not automatic promotion or a complete retrieval-to-plan pipeline.
 Provider/model identity is read from the actual NLP audit; missing metadata blocks
-persistence. Do not invent or substitute placeholder metadata. Semantic retrieval and
-ExperienceMemory plan reconstruction remain separate, guarded stages.
+persistence. Do not invent or substitute placeholder metadata. Semantic retrieval remains lexical and advisory. The bounded pipeline below now orchestrates it with the existing planner and verifier without granting the model execution authority.
 
 
 ### Guarded memory retrieval
@@ -135,3 +134,44 @@ stores them as assistant turns with source `model_candidate`; they are context, 
 verified facts or user-confirmed outcomes. The full serialized context budget includes
 prior interpretations, user turns, and context rules. Older candidates/turns are
 dropped first; if even the minimal safe envelope cannot fit, processing fails explicitly.
+
+
+### Bounded NLP-to-planning vertical pipeline
+
+The Runtime capability `nlp_task_pipeline` connects the existing subsystems in one
+auditable path:
+
+1. Accepts `conversation_id`, `task_id`, `run_id`, the original user text, and an
+   explicit declarative Problem DSL.
+2. Optionally retrieves reusable, scope-checked knowledge from the existing
+   CognitiveStateStore before planning. The result is advisory; unvalidated NLP
+   candidate claims remain excluded.
+3. Reads prior successful RunRecords through the existing ExperienceMemory,
+   reconstructs each sequence against the current Problem, and independently
+   re-verifies it with the current verifier.
+4. Generates fresh candidates with the existing bounded planner and independently
+   verifies every candidate. A recalled plan is never trusted merely because it
+   passed verification in an earlier run.
+5. Simulates the selected verified plan with the deterministic state-model executor
+   and appends a RunRecord to the existing JsonlMemory format.
+6. That same append-only RunRecord JSONL is the source for future ExperienceMemory
+   retrieval; no second episodic database is introduced. Failed/unverified records
+   are retained for audit but are not reusable experiences.
+
+Required inputs include `conversation_id`, `task_id`, `run_id`, `user_text`,
+`problem`, and `run_history_path`. Optional inputs include
+`semantic_candidate`, `cognitive_state_path`, `scope`, `candidate_limit`,
+`experience_limit`, and `memory_limit`.
+
+Important boundary: the Problem DSL must be explicitly supplied by a trusted caller
+and is compiled/validated by ADGI. A model semantic frame is retained only as
+provenance and cannot modify the executable problem, goal, operators, permissions,
+or confirmation state. The current pipeline performs deterministic simulation only;
+it does not dispatch external capabilities or claim that the DSL matches real-world
+conditions. External actions still require the existing Runtime workflow and its
+capability schema, policy, permissions, confirmation, and execution gates.
+
+A stable `run_id` is idempotent for sequential retries: the original RunRecord is
+returned when the request digest matches, and reuse with different inputs is rejected.
+The append-only JSONL adapter is not a cross-process transactional ledger; deployments
+must serialize writers until that adapter's concurrency contract is upgraded.
