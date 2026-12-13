@@ -514,3 +514,84 @@ def annotation_learning_curve(dataset: dict[str,Any], fractions=None, epochs=18,
                            'Character OOV is not structural OOV. Skeleton metrics require explicit, stable skeleton_id annotations.',
                            'Without fixed_oov_ids, fixed structural-OOV metrics are None rather than inferred from characters.',
                            'No synthetic labels or extrapolated performance estimates are used.']}
+
+
+
+def revise_induced_language_model(dataset: dict[str, Any], feedback_examples: Any, *,
+                                  epochs: int = 18, feature_profile: str = "base") -> dict[str, Any]:
+    """Train a candidate from human-corrected examples without touching holdout.
+
+    The caller supplies explicit span annotations. Feedback is appended only to
+    the training split; exact-text duplicates, ID collisions, and any overlap
+    with the predeclared holdout are rejected. The candidate is never promoted
+    automatically: a separate decision requires non-regression and improvement
+    on the unchanged holdout metrics.
+    """
+    if not isinstance(dataset, dict):
+        raise InductionError("dataset must be an object")
+    if isinstance(feedback_examples, dict):
+        feedback_examples = feedback_examples.get("examples")
+    feedback = _valid_rows(feedback_examples, "feedback")
+    training = _valid_rows(dataset.get("training"), "training")
+    holdout = _valid_rows(dataset.get("holdout"), "holdout")
+    existing_ids = {row["id"] for row in training} | {row["id"] for row in holdout}
+    feedback_ids = [row["id"] for row in feedback]
+    if len(set(feedback_ids)) != len(feedback_ids):
+        raise InductionError("feedback IDs must be unique")
+    collisions = sorted(set(feedback_ids) & existing_ids)
+    if collisions:
+        raise InductionError(f"feedback IDs collide with existing train/holdout IDs: {collisions}")
+    heldout_texts = {row["text"] for row in holdout}
+    training_texts = {row["text"] for row in training}
+    feedback_texts = [row["text"] for row in feedback]
+    if len(set(feedback_texts)) != len(feedback_texts):
+        raise InductionError("feedback contains duplicate texts")
+    if set(feedback_texts) & heldout_texts:
+        raise InductionError("feedback text overlaps the immutable holdout")
+    if set(feedback_texts) & training_texts:
+        raise InductionError("feedback text duplicates an existing training example")
+
+    baseline = train_induced_language_model(dataset, epochs=epochs, feature_profile=feature_profile)
+    candidate_dataset = json.loads(json.dumps(dataset, ensure_ascii=False))
+    candidate_dataset["training"] = list(candidate_dataset["training"]) + [
+        {"id": row["id"], "text": row["text"], "spans": row["spans"],
+         **({"construction": row["construction"]} if row["construction"] != "unspecified" else {})}
+        for row in feedback
+    ]
+    holdout_snapshot = json.dumps(candidate_dataset["holdout"], ensure_ascii=False, sort_keys=True)
+    candidate = train_induced_language_model(candidate_dataset, epochs=epochs, feature_profile=feature_profile)
+    holdout_unchanged = (
+        json.dumps(candidate_dataset["holdout"], ensure_ascii=False, sort_keys=True) == holdout_snapshot
+        and candidate.get("holdout_ids") == baseline.get("holdout_ids")
+        and candidate.get("evaluation", {}).get("holdout_used_for_learning") is False
+    )
+    metric_keys = ("span_f1", "exact_match", "oov_span_f1", "skeleton_oov_span_f1")
+    baseline_metrics = {key: baseline["evaluation"].get(key) for key in metric_keys}
+    candidate_metrics = {key: candidate["evaluation"].get(key) for key in metric_keys}
+    comparisons = []
+    for key in metric_keys:
+        old, new = baseline_metrics[key], candidate_metrics[key]
+        if isinstance(old, (int, float)) and isinstance(new, (int, float)):
+            comparisons.append({"metric": key, "baseline": old, "candidate": new,
+                                "non_regressed": new >= old - 1e-12,
+                                "improved": new > old + 1e-12})
+    non_regression = bool(comparisons) and all(item["non_regressed"] for item in comparisons)
+    improvement = any(item["improved"] for item in comparisons)
+    eligible = holdout_unchanged and non_regression and improvement
+    return {
+        "status": "candidate_promotable" if eligible else "candidate_not_promotable",
+        "candidate_model": candidate,
+        "baseline_metrics": baseline_metrics,
+        "candidate_metrics": candidate_metrics,
+        "metric_comparisons": comparisons,
+        "feedback_ids": feedback_ids,
+        "training_count_before": len(training),
+        "training_count_after": len(training) + len(feedback),
+        "holdout_ids": [row["id"] for row in holdout],
+        "holdout_unchanged": holdout_unchanged,
+        "holdout_used_for_learning": False,
+        "promotion_eligible": eligible,
+        "automatic_promotion": False,
+        "promotion_rule": "candidate must strictly improve at least one reported holdout metric and regress on none; fixed OOV metrics are included when available",
+        "claim_scope": "A candidate trained with explicit human annotations and evaluated on the unchanged predeclared holdout. This is not proof of open-domain language understanding."
+    }

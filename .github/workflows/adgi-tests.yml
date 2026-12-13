@@ -193,6 +193,8 @@ jobs:
         run: python -m unittest tests.test_experiment_design.ExperimentDesignTests.test_active_probe_selection_maximizes_information_gain_not_raw_spread tests.test_experiment_design.ExperimentDesignTests.test_information_gain_zero_when_all_hypotheses_predict_same_outcome -v
       - name: Raw Chinese natural-language ingress
         run: python -m unittest discover -s tests -p 'test_natural_language.py' -v
+      - name: Human-feedback language revision gate
+        run: python -m unittest discover -s tests -p 'test_language_revision.py' -v
 
   full-suite:
     runs-on: ubuntu-latest

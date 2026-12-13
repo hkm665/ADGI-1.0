@@ -1466,3 +1466,14 @@ This is a raw-text ingress, not open-domain comprehension. The underlying parser
 
 
 The unified runtime capability `chinese_sentence_to_world_state` uses the same raw-text semantic ingress as `world-zh`: it preserves speech-act and negation scope, then passes only asserted positive event frames to the learned action model. It records proposed effects without committing them to the supplied state.
+
+
+### Human-corrected language-model revision
+
+A parse correction is not silently learned as truth. Supply explicit character-span annotations in a feedback JSON object (`{"examples":[{"id":"fb-001","text":"…","spans":[{"start":0,"end":2,"label":"ACTOR"}]}]}`) and run:
+
+```bash
+python -m adgi revise-zh examples/language_grounding_zh/annotated_seed.json feedback.json
+```
+
+The revision trainer appends feedback only to the training split, rejects ID/text overlap with the original training or holdout, retrains a candidate, and compares it against the unchanged holdout (including fixed-OOV metrics where available). It writes a candidate model only when at least one metric strictly improves and none regress. It never replaces the active model automatically.

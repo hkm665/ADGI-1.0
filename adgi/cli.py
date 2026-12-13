@@ -212,6 +212,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     zhlearn_evaluate.add_argument("model")
     zhlearn_evaluate.add_argument("benchmark")
 
+    revise_parser = sub.add_parser("revise-zh", help="train a non-promoted language-model candidate from explicit human span corrections")
+    revise_parser.add_argument("dataset", help="versioned dataset with immutable holdout split")
+    revise_parser.add_argument("feedback", help="JSON file containing an examples list of {id,text,spans}")
+    revise_parser.add_argument("--output", default="artifacts/induced_language_zh_candidate.json")
+    revise_parser.add_argument("--report", default="artifacts/language_revision_report.json")
+    revise_parser.add_argument("--epochs", type=int, default=18)
+    revise_parser.add_argument("--feature-profile", choices=["base", "extended"], default="base")
+
     induce_parser = sub.add_parser("induce-zh", help="learn Chinese constituent/role spans from annotated examples; no pretrained parser")
     induce_sub = induce_parser.add_subparsers(dest="induce_command", required=True)
     induce_train = induce_sub.add_parser("train", help="train and evaluate an induced span model")
@@ -409,6 +417,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0 if result.get("status") in {"segmented", "feature_neighbors", "insufficient_context_model", "evaluated"} else 1
         except (ValueError, OSError) as exc:
             print(json.dumps({"status": "rejected", "error": str(exc)}, ensure_ascii=False)); return 2
+    if command == "revise-zh":
+        try:
+            from .induced_language_grounding import revise_induced_language_model
+            dataset=json.loads(Path(args.dataset).read_text(encoding="utf-8"))
+            feedback=json.loads(Path(args.feedback).read_text(encoding="utf-8"))
+            result=revise_induced_language_model(dataset,feedback,epochs=args.epochs,feature_profile=args.feature_profile)
+            report_path=Path(args.report); report_path.parent.mkdir(parents=True,exist_ok=True)
+            report={k:v for k,v in result.items() if k != "candidate_model"}
+            report_path.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+            candidate_path=None
+            if result["promotion_eligible"]:
+                candidate_path=Path(args.output); candidate_path.parent.mkdir(parents=True,exist_ok=True)
+                candidate_path.write_text(json.dumps(result["candidate_model"],ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+            print(json.dumps({"status":result["status"],"promotion_eligible":result["promotion_eligible"],
+                              "training_count_after":result["training_count_after"],"holdout_unchanged":result["holdout_unchanged"],
+                              "candidate_output":str(candidate_path) if candidate_path else None,"report":str(report_path)},
+                             ensure_ascii=False,indent=2))
+            return 0
+        except (ValueError,OSError) as exc:
+            print(json.dumps({"status":"rejected","error":str(exc)},ensure_ascii=False)); return 2
     if command == "induce-zh":
         try:
             from .induced_language_grounding import train_induced_language_model, interpret_with_induced_model, annotation_learning_curve
