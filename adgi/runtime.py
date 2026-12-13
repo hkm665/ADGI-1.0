@@ -286,6 +286,7 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
                     "task_status": dependency_status,
                     "accepted_as_partial": True,
                     "output": _json_copy(dependency_output),
+                    "output_sha256": _json_digest(dependency_output),
                 }
             else:
                 blocked.append(dep)

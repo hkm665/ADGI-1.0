@@ -176,6 +176,29 @@ class UnifiedRuntimeTests(unittest.TestCase):
         self.assertTrue(seen["source"]["accepted_as_partial"])
         self.assertEqual(seen["source"]["output"]["candidate"]["operators"], ["a", "b"])
 
+    def test_accepted_partial_dependency_digest_is_recorded(self):
+        from unittest.mock import patch
+        def source(_payload):
+            return {"status": "verified_candidates_found_incomplete_search",
+                    "candidate_validity": "INDEPENDENTLY_VERIFIED", "verified_count": 1,
+                    "search_complete": False, "candidate": {"plan": ["a"]}}
+        def sink(payload):
+            return {"status": "succeeded",
+                    "seen": payload["dependency_results"]["source"]["output_sha256"]}
+        workflow = {"schema_version": 1, "tasks": [
+            {"id": "source", "type": "test_source", "input": {}},
+            {"id": "sink", "type": "test_sink", "depends_on": ["source"],
+             "accept_partial_dependencies": True, "input": {}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp, patch.dict(_HANDLERS, {
+            "test_source": source, "test_sink": sink
+        }):
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json", run_id="partial-dependency-digest")
+        record = report["tasks"][1]
+        self.assertEqual(record["status"], "succeeded")
+        self.assertEqual(record["dependency_task_ids"], ["source"])
+        self.assertEqual(record["dependency_output_sha256"]["source"], record["output"]["seen"])
+        self.assertEqual(record["accepted_partial_dependencies"], ["source"])
     def test_dependency_output_digest_is_recorded_and_handler_cannot_mutate_it(self):
         from unittest.mock import patch
         def source(_payload):
