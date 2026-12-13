@@ -171,26 +171,26 @@ def validate_records(records: Any, *, near_duplicate_threshold: float = 0.92) ->
             else:
                 seen_hashes[fingerprint] = str(rid)
                 joined = "\n".join(row[k] for k in TEXT_FIELDS)
-            signature = _simhash64(joined)
-            candidates: dict[str, str] = {}
-            overflow = False
-            for bucket_key in _simhash_bands(signature):
-                for previous_id, previous_text in near_buckets.get(bucket_key, []):
-                    candidates[previous_id] = previous_text
-                    if len(candidates) > max_near_candidates:
-                        overflow = True
+                signature = _simhash64(joined)
+                candidates: dict[str, str] = {}
+                overflow = False
+                for bucket_key in _simhash_bands(signature):
+                    for previous_id, previous_text in near_buckets.get(bucket_key, []):
+                        candidates[previous_id] = previous_text
+                        if len(candidates) > max_near_candidates:
+                            overflow = True
+                            break
+                    if overflow:
                         break
                 if overflow:
-                    break
-            if overflow:
-                reasons.append("near_duplicate_candidate_overflow")
-            else:
-                for previous_id, previous_text in candidates.items():
-                    if _similarity(joined, previous_text) >= near_duplicate_threshold:
-                        reasons.append("near_duplicate_of:" + previous_id)
-                        break
-            for bucket_key in _simhash_bands(signature):
-                near_buckets[bucket_key].append((str(rid), joined))
+                    reasons.append("near_duplicate_candidate_overflow")
+                else:
+                    for previous_id, previous_text in candidates.items():
+                        if _similarity(joined, previous_text) >= near_duplicate_threshold:
+                            reasons.append("near_duplicate_of:" + previous_id)
+                            break
+                for bucket_key in _simhash_bands(signature):
+                    near_buckets[bucket_key].append((str(rid), joined))
         else:
             fingerprint = None
 
