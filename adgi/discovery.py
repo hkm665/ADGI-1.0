@@ -125,7 +125,7 @@ def discover(data: dict[str,Any], max_features=3, max_candidates=3000, max_depth
     reliable=[x for x in results if x['status']=='unique_with_redundancy' and x.get('holdout_pass',True)]
     reliable.sort(key=lambda x:(x['complexity'],x['parameter_count'],tuple(x['features'])))
     status='discovery_found' if reliable else ('only_degenerate_or_underdetermined_fits' if results else 'no_consistent_candidate')
-    return {'status':status,'variables':vs,'generated_feature_count':len(columns),'candidate_count':tested,'candidate_space_size':candidate_space_size,'candidate_limit_reached':candidate_limit_reached,'search_complete':not candidate_limit_reached,'reliable_candidate_count':len(reliable),'returned_candidate_count':min(len(reliable),50),'candidate_manifest_limit':50,'candidate_manifest_truncated':len(reliable)>50,'results':reliable[:50],'non_identifiable':[x for x in results if x['status']!='unique_with_redundancy'][:50],'rejected_count':len(rejected),'grammar':{'max_depth':max_depth,'features':names,'intercept':True},'provenance':{'training_ids':[o['id'] for o in train],'holdout_ids':[o['id'] for o in hold],'sources':sorted({o['source'] for o in all_obs})},'limitations':['Exact rational fit only; noisy observations are not tolerated.','Generated feature grammar is bounded and not open-ended symbolic regression.','A unique fit with zero residual degrees of freedom is marked degenerate, not reliable discovery.','Holdout success is finite-sample evidence, not proof of a universal law or causality.','Feature selection is combinatorial and subject to an explicit candidate cap.']}
+    return {'status':status,'variables':vs,'generated_feature_count':len(columns),'candidate_count':tested,'candidate_space_size':candidate_space_size,'candidate_limit_reached':candidate_limit_reached,'search_complete':not candidate_limit_reached,'reliable_candidate_count':len(reliable),'returned_candidate_count':min(len(reliable),50),'candidate_manifest_limit':50,'candidate_manifest_truncated':len(reliable)>50,'candidate_manifest_complete':(not candidate_limit_reached and len(reliable)<=50),'results':reliable[:50],'non_identifiable':[x for x in results if x['status']!='unique_with_redundancy'][:50],'rejected_count':len(rejected),'grammar':{'max_depth':max_depth,'features':names,'intercept':True},'provenance':{'training_ids':[o['id'] for o in train],'holdout_ids':[o['id'] for o in hold],'sources':sorted({o['source'] for o in all_obs})},'limitations':['Exact rational fit only; noisy observations are not tolerated.','Generated feature grammar is bounded and not open-ended symbolic regression.','A unique fit with zero residual degrees of freedom is marked degenerate, not reliable discovery.','Holdout success is finite-sample evidence, not proof of a universal law or causality.','Feature selection is combinatorial and subject to an explicit candidate cap.']}
 
 def discover_piecewise(data: dict[str,Any], x_variable: str, min_points=2):
     """Minimum-segment exact piecewise-affine fit via dynamic programming."""
@@ -490,7 +490,9 @@ def discover_with_sealed_protocol(data: dict[str, Any], train_ids: list[str],
         selection_observation_ids=selection_ids,
     )
     candidate_manifest_complete = (
-        not validation_result.get("candidate_limit_reached", False)
+        validation_result.get("search_complete") is True
+        and validation_result.get("candidate_manifest_complete") is True
+        and not validation_result.get("candidate_limit_reached", False)
         and not validation_result.get("candidate_manifest_truncated", False)
     )
     if candidate_manifest and not candidate_manifest_complete:
