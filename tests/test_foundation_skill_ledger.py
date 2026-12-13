@@ -20,6 +20,12 @@ def sample_skill(description="Validate a bounded user payload"):
         "operators": [{"name": "require_fields", "config": {"fields": ["name"]}}],
         "preconditions": ["Input is a decoded JSON object."],
         "failure_boundaries": ["Does not validate authorization or database state."],
+        "provenance": {"dataset_id": "foundation-test", "dataset_version": "1",
+                       "split": "train", "training_record_ids": ["train-001"],
+                       "training_record_hashes": ["a" * 64],
+                       "generator_id": "task-authoring-service",
+                       "code_version": "git:abc123", "dependency_version": "stdlib",
+                       "validator_version": "validator-v1"},
     }
 
 
@@ -34,6 +40,7 @@ class FoundationSkillLedgerTests(unittest.TestCase):
             oracle_id="isolated-json-validator-v1",
             evidence_ref="sha256:independent-test-report",
             oracle_kind="json_schema", generator_id="task-authoring-service",
+            negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
         )
         return artifact
 
@@ -56,6 +63,12 @@ class FoundationSkillLedgerTests(unittest.TestCase):
         self.assertNotIn("payload-validation", ledger["skills"])
         self.assertEqual(ledger["ledger_revision"], 0)
 
+    def test_validation_partition_cannot_be_used_as_skill_training_lineage(self):
+        skill = sample_skill()
+        skill["provenance"]["split"] = "validation"
+        with self.assertRaises(SkillLedgerError):
+            add_candidate(_empty_ledger(), skill)
+
     def test_malformed_operator_config_is_rejected_at_artifact_creation(self):
         skill = sample_skill()
         skill["operators"] = [{"name": "range_check",
@@ -73,6 +86,7 @@ class FoundationSkillLedgerTests(unittest.TestCase):
                 content_review_status="expert_approved",
                 verification_status="passed", oracle_id="oracle",
                 evidence_ref="report", oracle_kind="json_schema", generator_id="task-authoring-service",
+            negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
             )
         self.assertEqual(artifact["state"], "synthesized")
 
@@ -86,6 +100,7 @@ class FoundationSkillLedgerTests(unittest.TestCase):
                 content_review_status="pending",
                 verification_status="passed", oracle_id="oracle",
                 evidence_ref="report", oracle_kind="json_schema", generator_id="task-authoring-service",
+            negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
             )
 
     def test_promoted_skill_survives_clean_reload_and_hash_check(self):
@@ -122,6 +137,7 @@ class FoundationSkillLedgerTests(unittest.TestCase):
             verification_status="passed", oracle_id="isolated-json-validator-v1",
             evidence_ref="sha256:independent-test-report-v2",
             oracle_kind="json_schema", generator_id="task-authoring-service",
+            negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
         )
         promote_skill(ledger, "payload-validation", second["version"],
                       approver="release-manager", approval_ref="approval-002")
@@ -163,6 +179,7 @@ class FoundationSkillLedgerTests(unittest.TestCase):
                 verification_status="passed", oracle_id="oracle",
                 evidence_ref="report", oracle_kind="llm_self_judge",
                 generator_id="task-authoring-service",
+            negative_case_passed=True, negative_case_evidence_ref="sha256:negative-case-report",
             )
 
     def test_event_tampering_is_rejected(self):
