@@ -3,7 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from adgi.cognition import CognitiveStateStore\nfrom adgi.nlp_memory_bridge import record_nlp_candidate\nfrom adgi.nlp_task_pipeline import NLPTaskPipelineError, run_nlp_task_pipeline
+from adgi.cognition import CognitiveStateStore
+from adgi.nlp_memory_bridge import record_nlp_candidate
+from adgi.nlp_task_pipeline import NLPTaskPipelineError, run_nlp_task_pipeline
 
 
 def simple_problem():
