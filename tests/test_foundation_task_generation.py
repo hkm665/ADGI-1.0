@@ -61,6 +61,22 @@ class FoundationTaskGenerationTests(unittest.TestCase):
         )
         self.assertEqual(result["candidates"][0]["split"], "sealed_test")
 
+    def test_adapts_legacy_seed_lesson_shape(self):
+        lesson = {
+            "id": "TF-001", "domain": "python", "topic": "syntax_control",
+            "title": "Python syntax", "concept": "Indentation defines blocks.",
+            "level": "foundation", "split": "train",
+            "source": {"kind": "originally_authored_curriculum", "license": "CC0-1.0",
+                       "third_party_text_included": False},
+            "practice": {"task_type": "concept_application", "question": "Why use return?",
+                         "expected_answer": "Return sends a value to the caller."},
+        }
+        result = generate_lesson_task_candidates(
+            {"lessons": [lesson]}, source_url="https://example.invalid/seed.json")
+        self.assertEqual(result["candidate_count"], 1)
+        self.assertTrue(result["candidates"][0]["license"]["reuse_allowed"])
+        self.assertEqual(result["candidates"][0]["source_split"], "train")
+
     def test_unknown_license_is_not_promoted(self):
         provenance = {"kind": "external", "license": "NOASSERTION",
                       "third_party_text_included": True}
