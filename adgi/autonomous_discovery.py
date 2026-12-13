@@ -76,7 +76,16 @@ def _design_probe(variables: list[str], hypotheses: list[dict[str, Any]], probe_
         return {"status": "no_competing_hypotheses", "proposal": None,
                 "reason": "At least two TRAIN-consistent hypotheses are required for disagreement-based probe design."}
     scored = []
+    observed_state_keys = {
+        tuple((name, _frac(row[name])) for name in variables)
+        for row in (training_states or [])
+    }
+    skipped_observed_probe_count = 0
     for index, state in enumerate(probe_states):
+        state_key = tuple((name, _frac(state[name])) for name in variables)
+        if state_key in observed_state_keys:
+            skipped_observed_probe_count += 1
+            continue
         expanded = _feature_values(variables, state, allow_ratio)
         if expanded is None:
             continue
@@ -109,11 +118,17 @@ def _design_probe(variables: list[str], hypotheses: list[dict[str, Any]], probe_
                            "is_extrapolation": any(v["outside_training_range"] is True for v in range_flags.values()),
                            "predictions": {k: str(v) for k, v in predictions.items()}})
     if not scored:
+        reason = (
+            "All supplied probe states have already been observed in training; repeating them would add no new experimental discrimination."
+            if skipped_observed_probe_count == len(probe_states)
+            else "Surviving hypotheses agree on all unobserved supplied admissible probe states, or no valid unobserved state remains."
+        )
         return {"status": "no_discriminating_probe", "proposal": None,
-                "reason": "Surviving hypotheses agree on all supplied admissible probe states."}
+                "reason": reason, "skipped_observed_probe_count": skipped_observed_probe_count}
     scored.sort(key=lambda item: (-_frac(item["prediction_spread"]), item["probe_index"]))
     return {"status": "probe_proposed", "proposal": scored[0],
             "ranked_alternatives": scored,
+            "skipped_observed_probe_count": skipped_observed_probe_count,
             "selection_rule": "maximum absolute prediction spread across TRAIN-consistent candidates; holdout results do not affect probe selection",
             "epistemic_status": "design_proposal_not_observation"}
 

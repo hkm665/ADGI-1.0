@@ -160,6 +160,34 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         self.assertEqual(result['proposal']['state'], {'x': '1', 'z': '1'})
         self.assertEqual(result['proposal']['prediction_spread'], '4')
 
+    def test_probe_design_never_recommends_an_already_observed_training_state(self):
+        survivors = [
+            {'coefficients': {'x': 0, 'z': 0, '(x+z)^2': 1, '1': 0}, 'generated_features': ['(x+z)^2']},
+            {'coefficients': {'x': 0, 'z': 0, '(x-z)^2': 1, '1': 0}, 'generated_features': ['(x-z)^2']},
+        ]
+        result = _design_probe(
+            ['x', 'z'], survivors,
+            [{'x': 1, 'z': 1}, {'x': 2, 'z': 0}], True,
+            training_states=[{'x': 1, 'z': 1}],
+        )
+        self.assertEqual(result['status'], 'probe_proposed')
+        self.assertEqual(result['proposal']['state'], {'x': '2', 'z': '0'})
+        self.assertEqual(result['skipped_observed_probe_count'], 1)
+
+    def test_probe_design_stops_when_every_probe_state_was_already_observed(self):
+        survivors = [
+            {'coefficients': {'x': 0, 'z': 0, '(x+z)^2': 1, '1': 0}, 'generated_features': ['(x+z)^2']},
+            {'coefficients': {'x': 0, 'z': 0, '(x-z)^2': 1, '1': 0}, 'generated_features': ['(x-z)^2']},
+        ]
+        result = _design_probe(
+            ['x', 'z'], survivors, [{'x': 1, 'z': 1}], True,
+            training_states=[{'x': 1, 'z': 1}],
+        )
+        self.assertEqual(result['status'], 'no_discriminating_probe')
+        self.assertIsNone(result['proposal'])
+        self.assertEqual(result['skipped_observed_probe_count'], 1)
+        self.assertIn("already been observed", result['reason'])
+
     def test_one_survivor_does_not_invent_disagreement(self):
         survivor = [{'coefficients': {'x': 0, '(x+z)^2': 1, '1': 0}, 'generated_features': ['(x+z)^2']}]
         result = _design_probe(['x', 'z'], survivor, [{'x': 1, 'z': 1}], True)
