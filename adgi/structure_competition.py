@@ -99,6 +99,9 @@ def compete_model_structures(dataset: dict[str, Any], training_observations: lis
         "status": status,
         "candidate_generation": {
             "method": "bounded_joint_affine_and_one_threshold_piecewise_revision",
+            "generation_mode": generated["search_space"]["generation_mode"],
+            "prior_used": generated["provenance"]["prior_used"],
+            "prior_free_search": generated["search_space"]["prior_free_search"],
             "training_observation_ids": [o["id"] for o in train],
             "generated_candidate_count": generated["generated_candidate_count"],
             "training_consistent_candidate_count": len(generated["consistent_candidates_ranked"]),
@@ -127,7 +130,7 @@ def compete_model_structures(dataset: dict[str, Any], training_observations: lis
             "Holdout data are separate from candidate generation but may still share source or measurement biases.",
             "Exact consistency is suitable only for deterministic exact-valued observations in this version.",
             "A single surviving candidate is not proof of a unique real-world law.",
-            "The candidate family remains bounded to affine edits and one-threshold two-branch piecewise-affine structures.",
+            "The candidate family remains bounded to seed-edited affine or TRAIN-only prior-free affine structures, plus one-threshold two-branch piecewise-affine structures.",
         ],
     }
 

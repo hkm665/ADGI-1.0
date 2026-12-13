@@ -25,6 +25,35 @@ class StructureCompetitionTests(unittest.TestCase):
                                         edit_deltas=["-1", "1"], max_joint_edits=1,
                                         max_candidates=30, max_piecewise_candidates=100, **kwargs)
 
+    def test_no_prior_mode_generates_candidates_from_training_data(self):
+        no_prior = {"variables": ["x"], "models": []}
+        train = [
+            {"id": "n1", "state": {"x": "0"}, "value": "1", "source": "synthetic_train"},
+            {"id": "n2", "state": {"x": "1"}, "value": "3", "source": "synthetic_train"},
+            {"id": "n3", "state": {"x": "2"}, "value": "5", "source": "synthetic_train"},
+        ]
+        validation = [{"id": "v1", "state": {"x": "3"}, "value": "7", "source": "synthetic_validation"}]
+        result = compete_model_structures(no_prior, train, validation, include_piecewise=False, max_candidates=20)
+        self.assertFalse(result["candidate_generation"]["prior_used"])
+        self.assertEqual(result["candidate_generation"]["generation_mode"], "PRIOR_FREE_TRAINING_ENUMERATION")
+        self.assertGreater(result["candidate_generation"]["generated_candidate_count"], 0)
+        self.assertTrue(any(m["coefficients"]["x"] == "2" and m["constant"] == "1"
+                            for m in result["surviving_candidates"]))
+
+    def test_no_prior_candidates_do_not_depend_on_validation_values(self):
+        no_prior = {"variables": ["x"], "models": []}
+        train = [
+            {"id": "n1", "state": {"x": "0"}, "value": "1", "source": "synthetic_train"},
+            {"id": "n2", "state": {"x": "1"}, "value": "3", "source": "synthetic_train"},
+            {"id": "n3", "state": {"x": "2"}, "value": "5", "source": "synthetic_train"},
+        ]
+        valid_a = [{"id": "v1", "state": {"x": "3"}, "value": "7", "source": "synthetic_validation"}]
+        valid_b = [{"id": "v1", "state": {"x": "3"}, "value": "999", "source": "synthetic_validation"}]
+        a = compete_model_structures(no_prior, train, valid_a, include_piecewise=False, max_candidates=20)
+        b = compete_model_structures(no_prior, train, valid_b, include_piecewise=False, max_candidates=20)
+        self.assertEqual([x["model"]["id"] for x in a["ranked_competitors"]],
+                         [x["model"]["id"] for x in b["ranked_competitors"]])
+
     def test_piecewise_structure_survives_holdout(self):
         result = self.run_competition()
         self.assertIn(result["status"], {"one_holdout_survivor", "multiple_holdout_survivors"})
