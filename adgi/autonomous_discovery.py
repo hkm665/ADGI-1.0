@@ -165,6 +165,19 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         raise DiscoveryMissionError("feedback_batches is limited to 20 rounds")
     max_features = mission.get("max_features", 2)
     max_candidates = mission.get("max_candidates", 300)
+    adaptive_strategy = mission.get("adaptive_strategy", True)
+    max_features_ceiling = mission.get("max_features_ceiling", 3)
+    max_candidates_ceiling = mission.get("max_candidates_ceiling", 3000)
+    if type(adaptive_strategy) is not bool:
+        raise DiscoveryMissionError("adaptive_strategy must be boolean")
+    if type(max_features) is not int or not 1 <= max_features <= 3:
+        raise DiscoveryMissionError("max_features must be 1..3")
+    if type(max_candidates) is not int or not 1 <= max_candidates <= 3000:
+        raise DiscoveryMissionError("max_candidates must be 1..3000")
+    if type(max_features_ceiling) is not int or not max_features <= max_features_ceiling <= 3:
+        raise DiscoveryMissionError("max_features_ceiling must be between max_features and 3")
+    if type(max_candidates_ceiling) is not int or not max_candidates <= max_candidates_ceiling <= 3000:
+        raise DiscoveryMissionError("max_candidates_ceiling must be between max_candidates and 3000")
     allow_ratio = mission.get("allow_ratio", True)
     if type(allow_ratio) is not bool:
         raise DiscoveryMissionError("allow_ratio must be boolean")
@@ -226,9 +239,15 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
     )
     rounds = []
     total_feedback = 0
+    strategy_history = []
 
     # One initial analysis plus one re-analysis after each supplied feedback batch.
     for round_index in range(len(feedback_batches) + 1):
+        round_strategy = {
+            "max_features": max_features,
+            "max_candidates": max_candidates,
+            "adaptive_strategy_enabled": adaptive_strategy,
+        }
         discovery = discover_adaptive_representation(
             working, max_features=max_features, max_candidates=max_candidates,
             allow_ratio=allow_ratio)
@@ -248,6 +267,7 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         proposal = _design_probe(variables, probe_hypotheses, probe_states, allow_ratio, training_states)
         round_record: dict[str, Any] = {
             "round": round_index + 1,
+            "strategy_used": round_strategy,
             "training_observation_ids": discovery["training_observation_ids"],
             "holdout_observation_ids": discovery["holdout_observation_ids"],
             "survivor_count": len(survivors),
@@ -282,7 +302,48 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         store.set_claim_status(claim_id, claim_status, claim_reason)
         round_record["claim_status"] = claim_status
 
+        # Learn from bounded-search failure before the next feedback/research round.
+        # An incomplete search gets more candidate budget; a complete search with
+        # no survivors gets a richer grammar. Neither path touches holdout values.
         if round_index < len(feedback_batches):
+            strategy_change = {"trigger": None, "action": "keep_strategy"}
+            if adaptive_strategy and discovery.get("search_complete") is not True:
+                if max_candidates < max_candidates_ceiling:
+                    previous_budget = max_candidates
+                    max_candidates = min(max_candidates_ceiling, max(max_candidates + 1, max_candidates * 2))
+                    strategy_change = {
+                        "trigger": "search_incomplete",
+                        "action": "increase_candidate_budget",
+                        "previous_max_candidates": previous_budget,
+                        "next_max_candidates": max_candidates,
+                    }
+                else:
+                    strategy_change = {
+                        "trigger": "search_incomplete",
+                        "action": "budget_ceiling_reached",
+                        "max_candidates": max_candidates,
+                    }
+            elif adaptive_strategy and not discovery.get("survivors"):
+                if max_features < max_features_ceiling:
+                    previous_features = max_features
+                    max_features += 1
+                    strategy_change = {
+                        "trigger": "complete_search_without_survivors",
+                        "action": "expand_representation_grammar",
+                        "previous_max_features": previous_features,
+                        "next_max_features": max_features,
+                    }
+                else:
+                    strategy_change = {
+                        "trigger": "complete_search_without_survivors",
+                        "action": "grammar_ceiling_reached",
+                        "max_features": max_features,
+                    }
+            round_record["next_round_strategy"] = strategy_change
+            strategy_history.append({
+                "after_round": round_index + 1,
+                **strategy_change,
+            })
             feedback = validated_feedback_batches[round_index]
             existing_ids.update(item["id"] for item in feedback)
             working["observations"] = list(working["observations"]) + feedback
@@ -310,6 +371,17 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         "search_complete": final.get("search_complete") is True,
         "round_count": len(rounds),
         "feedback_observation_count": total_feedback,
+        "adaptive_strategy": {
+            "enabled": adaptive_strategy,
+            "policy": {
+                "incomplete_search": "double max_candidates up to max_candidates_ceiling",
+                "complete_search_without_survivors": "increase max_features by one up to max_features_ceiling",
+                "holdout_usage": "never used to choose strategy changes",
+            },
+            "max_features_ceiling": max_features_ceiling,
+            "max_candidates_ceiling": max_candidates_ceiling,
+            "history": strategy_history,
+        },
         "prior_knowledge": prior_knowledge,
         "prior_knowledge_used_for_candidate_generation": False,
         "knowledge_target_scope": knowledge_target_scope,

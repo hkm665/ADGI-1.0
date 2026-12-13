@@ -69,6 +69,64 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         self.assertIn("holdout results do not affect probe selection",
                       probe_a.get("selection_rule", ""))
 
+    def test_adaptive_strategy_expands_candidate_budget_after_incomplete_search(self):
+        from unittest.mock import patch
+        from adgi.adaptive_representation import discover_adaptive_representation as real_discover
+
+        mission = sample_mission()
+        mission["mission_id"] = "adaptive_budget_escalation"
+        mission["max_candidates"] = 10
+        mission["max_candidates_ceiling"] = 80
+        calls = []
+        def observe(data, max_features=2, max_candidates=300, allow_ratio=True):
+            calls.append(max_candidates)
+            result = real_discover(data, max_features, max_candidates, allow_ratio)
+            if len(calls) == 1:
+                result["search_complete"] = False
+                result["search_truncated"] = True
+            return result
+        with tempfile.TemporaryDirectory() as temp:
+            with patch("adgi.autonomous_discovery.discover_adaptive_representation", side_effect=observe):
+                report = run_discovery_mission(mission, state_path=Path(temp) / "state.json")
+        self.assertEqual(calls, [10, 20])
+        self.assertEqual(report["adaptive_strategy"]["history"][0]["action"], "increase_candidate_budget")
+        self.assertEqual(report["rounds"][1]["strategy_used"]["max_candidates"], 20)
+
+    def test_adaptive_strategy_expands_grammar_after_complete_zero_survivor_search(self):
+        from unittest.mock import patch
+        from adgi.adaptive_representation import discover_adaptive_representation as real_discover
+
+        mission = sample_mission()
+        mission["mission_id"] = "adaptive_grammar_escalation"
+        mission["max_features"] = 1
+        mission["max_features_ceiling"] = 3
+        calls = []
+        def observe(data, max_features=2, max_candidates=300, allow_ratio=True):
+            calls.append(max_features)
+            result = real_discover(data, max_features, max_candidates, allow_ratio)
+            if len(calls) == 1:
+                result["survivors"] = []
+                result["ranked_candidates"] = []
+                result["search_complete"] = True
+                result["search_truncated"] = False
+            return result
+        with tempfile.TemporaryDirectory() as temp:
+            with patch("adgi.autonomous_discovery.discover_adaptive_representation", side_effect=observe):
+                report = run_discovery_mission(mission, state_path=Path(temp) / "state.json")
+        self.assertEqual(calls, [1, 2])
+        self.assertEqual(report["adaptive_strategy"]["history"][0]["action"], "expand_representation_grammar")
+        self.assertEqual(report["rounds"][1]["strategy_used"]["max_features"], 2)
+
+    def test_adaptive_strategy_can_be_disabled(self):
+        mission = sample_mission()
+        mission["mission_id"] = "adaptive_strategy_disabled"
+        mission["adaptive_strategy"] = False
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_discovery_mission(mission, state_path=Path(temp) / "state.json")
+        self.assertFalse(report["adaptive_strategy"]["enabled"])
+        self.assertTrue(all(item["action"] == "keep_strategy"
+                            for item in report["adaptive_strategy"]["history"]))
+
     def test_incomplete_search_never_claims_no_surviving_hypothesis(self):
         mission = sample_mission()
         mission["feedback_batches"] = []
