@@ -21,6 +21,33 @@ class CapabilityRegistryTests(unittest.TestCase):
             self.assertTrue(item['module'])
             self.assertTrue(item['input_contract'])
 
+    def test_foundation_corpus_validation_is_registered_and_runtime_callable(self):
+        record = {
+            "id": "runtime-foundation-1", "domain": "python", "topic": "resource-lifecycle",
+            "task_type": "debugging", "difficulty": "L2",
+            "scenario": "A file handle leaks when an exception is raised.",
+            "prompt": "Explain a safe resource-lifecycle fix.",
+            "reference_answer": "Use a context manager.",
+            "verification": {"status": "passed", "method": "unit_test", "evidence": "test-close"},
+            "provenance": {"source_id": "ORIGINAL-1", "source_url": "https://example.invalid",
+                           "source_version": "1", "content_hash": "a" * 64},
+            "license": {"status": "approved_reuse", "spdx": "CC0-1.0",
+                        "evidence_url": "https://example.invalid/license"},
+            "review": {"status": "approved", "reviewer_class": "domain_expert"},
+            "split": "train", "split_family": "runtime-family-1",
+        }
+        self.assertIn("foundation_corpus_validate", _HANDLERS)
+        workflow = {"name": "foundation-corpus-smoke", "tasks": [
+            {"id": "validate", "type": "foundation_corpus_validate", "input": {"records": [record]}}
+        ]}
+        with tempfile.TemporaryDirectory() as temp:
+            report = run_workflow(workflow, state_path=Path(temp) / "state.json",
+                                  run_id="foundation-corpus-smoke")
+        self.assertEqual(report["summary"]["failed"], 0)
+        output = report["tasks"][0]["output"]
+        self.assertEqual(output["training_eligible_count"], 1)
+        self.assertEqual(output["quarantined_count"], 0)
+
     def test_semantic_grounding_suite_runs_through_one_runtime(self):
         workflow = json.loads((ROOT / 'examples/workflows/alpha53_semantic_grounding_suite.json').read_text(encoding='utf-8'))
         with tempfile.TemporaryDirectory() as temp:
