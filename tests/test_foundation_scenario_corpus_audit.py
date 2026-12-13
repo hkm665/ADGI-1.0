@@ -9,6 +9,7 @@ def row(rid, *, prompt=None, difficulty="L2", acceptance="specific pass conditio
         "context": "A detailed context for " + rid,
         "task": {"type": "diagnose" if rid.endswith("1") else "repair", "prompt": prompt or "Investigate failure " + rid},
         "expected_solution": "A distinct reference solution for " + rid,
+        "pitfalls": ["Do not assume the shared state update is atomic."],
         "verification": {"method": "Run a reproducible test for " + rid, "acceptance": acceptance},
         "learning_objective": "resource lifecycle " + rid,
         "difficulty": difficulty,
@@ -43,6 +44,31 @@ class FoundationScenarioCorpusAuditTests(unittest.TestCase):
         self.assertIn("expert_review_pending", codes)
         self.assertIn("independent_verification_pending", codes)
         self.assertNotEqual(report["status"], "passed")
+
+    def test_accepts_legacy_singular_pitfall_and_counts_it(self):
+        item = row("legacy-1")
+        item["pitfall"] = "Do not swallow the transaction failure."
+        del item["pitfalls"]
+        report = audit_scenario_corpus({"records": [item]})
+        self.assertEqual(report["pitfall_occurrence_count"], 1)
+        self.assertEqual(report["unique_pitfall_count"], 1)
+        self.assertNotIn("missing_pitfall_or_pitfalls",
+                         {issue["code"] for issue in report["issues"]})
+
+    def test_missing_pitfalls_is_an_error_not_zero(self):
+        item = row("missing-1")
+        del item["pitfalls"]
+        report = audit_scenario_corpus({"records": [item]})
+        self.assertEqual(report["status"], "failed")
+        self.assertIn("missing_pitfall_or_pitfalls",
+                      {issue["code"] for issue in report["issues"]})
+
+    def test_plural_pitfalls_are_all_counted(self):
+        item = row("plural-1")
+        item["pitfalls"] = ["Race condition", "Lost update"]
+        report = audit_scenario_corpus({"records": [item]})
+        self.assertEqual(report["pitfall_occurrence_count"], 2)
+        self.assertEqual(report["unique_pitfall_count"], 2)
 
     def test_rejects_non_array_dataset(self):
         with self.assertRaises(ValueError):
