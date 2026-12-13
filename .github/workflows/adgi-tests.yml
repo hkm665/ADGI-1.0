@@ -7,6 +7,8 @@ concurrency:
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [chatgpt/nlp-system-integrated-20261214]
   workflow_dispatch:
 
 permissions:
@@ -210,6 +212,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_foundation_skill_runtime.py' -v
       - name: Language provider intent boundary
         run: python -m unittest discover -s tests -p 'test_language_provider.py' -v
+      - name: Integrated NLP system conversation and provenance contracts
+        run: python -m unittest discover -s tests -p 'test_nlp_system.py' -v
       - name: Foundation task generation and license provenance
         run: python -m unittest discover -s tests -p 'test_foundation_task_generation.py' -v
       - name: Foundation scenario adapter and license provenance
