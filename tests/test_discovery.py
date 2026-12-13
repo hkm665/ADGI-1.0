@@ -71,6 +71,22 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn('3927/1250',coeffs)
         self.assertNotIn('pi',str(r).lower())
 
+    def test_reliable_candidate_from_truncated_search_is_not_reported_as_complete_discovery(self):
+        d = {
+            'variables': ['x'],
+            'observations': [
+                {'id': 'a', 'state': {'x': 0}, 'value': 1, 'source': 'train'},
+                {'id': 'b', 'state': {'x': 1}, 'value': 1, 'source': 'train'},
+                {'id': 'c', 'state': {'x': 2}, 'value': 1, 'source': 'train'},
+                {'id': 'v', 'state': {'x': 3}, 'value': 1, 'source': 'validation'},
+            ],
+            'holdout_ids': ['v'],
+        }
+        result = discover(d, max_features=1, max_candidates=1, max_depth=1)
+        self.assertGreater(result['reliable_candidate_count'], 0)
+        self.assertFalse(result['search_complete'])
+        self.assertEqual(result['status'], 'discovery_found_in_incomplete_search')
+
     def test_candidate_limit_counts_only_evaluated_subsets(self):
         d = {
             'variables': ['x'],

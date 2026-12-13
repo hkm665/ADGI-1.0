@@ -298,6 +298,8 @@ def run_workflow(workflow: dict[str, Any], *, state_path: str | Path,
                 "no_verified_candidate", "verified_candidates_found_incomplete_search",
                 "no_candidate_within_bounds", "search_incomplete_no_candidate",
                 "no_candidate_to_evaluate", "sealed_test_blocked_incomplete_candidate_manifest", "sealed_test_failed",
+                "discovery_found_in_incomplete_search", "discovery_found_with_truncated_candidate_manifest",
+                "incomplete_search_no_reliable_candidate",
                 "sealed_test_no_pass_incomplete_candidate_manifest",
                 "sealed_test_passed_incomplete_candidate_manifest",
                 "no_consistent_candidate", "only_degenerate_or_underdetermined_fits", "no_surviving_hypothesis"
