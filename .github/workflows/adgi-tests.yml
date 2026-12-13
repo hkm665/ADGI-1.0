@@ -111,7 +111,7 @@ jobs:
       - name: Runtime autonomous discovery mission
         run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_autonomous_discovery_mission_runs_inside_unified_runtime -v
       - name: Autonomous discovery holdout non-interference
-        run: python -m unittest tests.test_autonomous_discovery.AutonomousDiscoveryTests.test_holdout_values_cannot_change_probe_design -v
+        run: python -m unittest tests.test_autonomous_discovery.AutonomousDiscoveryTests.test_holdout_values_cannot_change_probe_design tests.test_autonomous_discovery.AutonomousDiscoveryTests.test_holdout_values_cannot_change_strategy_diagnostics_or_learning -v
       - name: Autonomous mission feedback preflight atomicity
         run: python -m unittest tests.test_autonomous_discovery.AutonomousDiscoveryTests.test_all_feedback_batches_are_validated_before_cognitive_state_writes -v
       - name: Adaptive research strategy escalation and cross-mission policy learning

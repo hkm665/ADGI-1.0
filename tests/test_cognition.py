@@ -81,13 +81,15 @@ class CognitiveStateTests(unittest.TestCase):
         self.store.record_strategy_experience(
             mission_id="mission-A", trigger="search_incomplete", action="increase_candidate_budget",
             context={"max_features": 2}, outcome="effective",
-            before_fingerprint="before-A", after_fingerprint="after-A")
+            before_fingerprint="before-A", after_fingerprint="after-A",
+            assessment={"assessment_version": 2})
         first = self.store.find_strategy_experiences("search_incomplete", {"max_features": 2})
         self.assertEqual(first["action_signals"][0]["historical_signal"], "insufficient_or_mixed_evidence")
         self.store.record_strategy_experience(
             mission_id="mission-B", trigger="search_incomplete", action="increase_candidate_budget",
             context={"max_features": 2}, outcome="effective",
-            before_fingerprint="before-B", after_fingerprint="after-B")
+            before_fingerprint="before-B", after_fingerprint="after-B",
+            assessment={"assessment_version": 2})
         repeated = self.store.find_strategy_experiences("search_incomplete", {"max_features": 2})
         self.assertEqual(repeated["action_signals"][0]["independent_mission_count"], 2)
         self.assertEqual(repeated["action_signals"][0]["historical_signal"],
@@ -96,6 +98,19 @@ class CognitiveStateTests(unittest.TestCase):
         reloaded = CognitiveStateStore(self.store.path)
         self.assertEqual(reloaded.summary()["strategy_experience_count"], 2)
         self.assertEqual(reloaded.find_strategy_experiences("search_incomplete")["matched_experience_count"], 2)
+
+    def test_legacy_strategy_experiences_are_audited_but_excluded_from_policy(self):
+        self.store.record_strategy_experience(
+            mission_id="legacy-A", trigger="search_incomplete", action="increase_candidate_budget",
+            context={"max_features": 1}, outcome="ineffective")
+        self.store.record_strategy_experience(
+            mission_id="modern-A", trigger="search_incomplete", action="increase_candidate_budget",
+            context={"max_features": 1}, outcome="effective",
+            assessment={"assessment_version": 2})
+        result = self.store.find_strategy_experiences("search_incomplete", {"max_features": 1})
+        self.assertEqual(result["matched_experience_count"], 1)
+        self.assertEqual(result["excluded_legacy_experience_count"], 1)
+        self.assertEqual(result["action_signals"][0]["historical_signal"], "insufficient_or_mixed_evidence")
         with self.assertRaises(CognitiveStateError):
             self.store.record_strategy_experience(
                 mission_id="mission-A", trigger="search_incomplete", action="increase_candidate_budget",
@@ -106,7 +121,8 @@ class CognitiveStateTests(unittest.TestCase):
         for mission_id in ("failed-A", "failed-B"):
             self.store.record_strategy_experience(
                 mission_id=mission_id, trigger="search_incomplete", action="increase_candidate_budget",
-                context={"max_features": 1}, outcome="ineffective")
+                context={"max_features": 1}, outcome="ineffective",
+                assessment={"assessment_version": 2})
         result = self.store.find_strategy_experiences("search_incomplete", {"max_features": 1})
         self.assertEqual(result["action_signals"][0]["historical_signal"],
                          "repeated_negative_signal_candidate_for_replacement")

@@ -50,6 +50,30 @@ class AutonomousDiscoveryTests(unittest.TestCase):
         self.assertEqual(report['rounds'][1]['training_observation_ids'][-1], 'external_1')
         self.assertEqual(report['rounds'][1]['holdout_observation_ids'], ['o4', 'o5'])
 
+    def test_holdout_values_cannot_change_strategy_diagnostics_or_learning(self):
+        mission_a = sample_mission()
+        mission_b = sample_mission()
+        mission_a["mission_id"] = "holdout_policy_isolation_A"
+        mission_b["mission_id"] = "holdout_policy_isolation_B"
+        for row in mission_b["dataset"]["observations"]:
+            if row["id"] in set(mission_b["dataset"]["holdout_ids"]):
+                row["value"] = str(int(row["value"]) + 987654)
+        with tempfile.TemporaryDirectory() as temp_a, tempfile.TemporaryDirectory() as temp_b:
+            report_a = run_discovery_mission(mission_a, state_path=Path(temp_a) / "state.json")
+            report_b = run_discovery_mission(mission_b, state_path=Path(temp_b) / "state.json")
+            from adgi.cognition import CognitiveStateStore
+            ledger_a = CognitiveStateStore(Path(temp_a) / "state.json").snapshot()["strategy_experiences"]
+            ledger_b = CognitiveStateStore(Path(temp_b) / "state.json").snapshot()["strategy_experiences"]
+        self.assertEqual([r["research_diagnosis"] for r in report_a["rounds"]],
+                         [r["research_diagnosis"] for r in report_b["rounds"]])
+        self.assertEqual([r.get("next_round_strategy") for r in report_a["rounds"]],
+                         [r.get("next_round_strategy") for r in report_b["rounds"]])
+        self.assertEqual([(x["outcome"], x["assessment"]) for x in ledger_a],
+                         [(x["outcome"], x["assessment"]) for x in ledger_b])
+        self.assertTrue(all(x["assessment"]["assessment_version"] == 2 for x in ledger_a))
+        self.assertTrue(all(x["assessment"]["candidate_diagnostic_basis"] == "TRAIN_FITTED_CANDIDATES_ONLY" for x in ledger_a))
+        self.assertTrue(all(not x["assessment"]["holdout_used_for_assessment"] for x in ledger_a))
+
     def test_holdout_values_cannot_change_probe_design(self):
         mission_a = sample_mission()
         mission_b = sample_mission()
@@ -172,7 +196,7 @@ class AutonomousDiscoveryTests(unittest.TestCase):
                     mission_id=mission_id, trigger="search_incomplete",
                     action="increase_candidate_budget",
                     context={"max_features": 1, "max_candidates": 10, "allow_ratio": True},
-                    outcome="ineffective")
+                    outcome="ineffective", assessment={"assessment_version": 2})
             calls = []
             def force_first_round_incomplete(data, max_features=2, max_candidates=300, allow_ratio=True):
                 result = real_discover(data, max_features, max_candidates, allow_ratio)
