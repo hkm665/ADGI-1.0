@@ -179,6 +179,15 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         validated_feedback_batches.append(validated_batch)
         validation_ids.update(item["id"] for item in validated_batch)
     store = CognitiveStateStore(state_path)
+    mission_prefix = f"mission:{mission.get('mission_id', 'unnamed')}:"
+    prior_mission_records = any(
+        item_id.startswith(mission_prefix)
+        for item_id in list(store.data["evidence"]) + list(store.data["claims"])
+    )
+    if prior_mission_records:
+        raise DiscoveryMissionError(
+            "mission_id already exists in cognitive state; use a new mission_id or an explicit resume workflow"
+        )
     rounds = []
     total_feedback = 0
 
