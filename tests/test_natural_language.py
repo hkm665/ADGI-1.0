@@ -180,6 +180,31 @@ class NaturalLanguageIngressTests(unittest.TestCase):
         self.assertEqual(second["coreference"]["resolved_count"], 2)
         self.assertEqual(report["discourse"]["status"], "resolved")
         self.assertEqual(len(report["discourse"]["entity_chains"]), 2)
+        resolved = [item for item in report["discourse"]["mentions"] if item["status"] == "resolved"]
+        self.assertEqual([item["antecedent_source_offset"] for item in resolved], [0, 4])
+        self.assertEqual([item["mention_source_offset"] for item in resolved], [7, 10])
+
+    def test_resolved_discourse_entities_feed_the_world_action_model(self):
+        data = copy.deepcopy(DATA)
+        data["training"].append(
+            {"id": "coref-action", "text": "他买了它",
+             "spans": [{"start": 0, "end": 1, "label": "ACTOR"},
+                       {"start": 1, "end": 3, "label": "ACTION"},
+                       {"start": 3, "end": 4, "label": "OBJECT"}]})
+        model = train_induced_language_model(data)
+        state = {"facts": [{"predicate": "has_funds", "subject": "小吴"},
+                           {"predicate": "available", "subject": "报纸"}]}
+        report = interpret_and_predict_raw_chinese(
+            "小吴买了报纸。他买了它。", model, self.action_model, state=state)
+        self.assertEqual(len(report["event_predictions"]), 2)
+        second = report["event_predictions"][1]
+        self.assertEqual(second["roles"]["actor"], "小吴")
+        self.assertEqual(second["roles"]["object"], "报纸")
+        self.assertEqual(second["status"], "conditional_prediction")
+        self.assertEqual(report["state_before"], state)
+        self.assertEqual(report["state_after"], state)
+        self.assertEqual(report["state_delta"], [])
+        self.assertFalse(report["state_mutated"])
 
     def test_coreference_abstains_when_multiple_antecedents_exist(self):
         data = copy.deepcopy(DATA)
@@ -195,6 +220,21 @@ class NaturalLanguageIngressTests(unittest.TestCase):
         self.assertEqual(third["coreference"]["mentions"][0]["reason"], "multiple_compatible_antecedents")
         self.assertEqual(third["coreference"]["mentions"][1]["reason"], "multiple_compatible_antecedents")
         self.assertEqual(report["discourse"]["status"], "unresolved")
+
+    def test_plural_and_reflexive_pronouns_are_not_misclassified_as_named_entities(self):
+        data = copy.deepcopy(DATA)
+        data["training"].append(
+            {"id": "coref-plural", "text": "他们买了它们",
+             "spans": [{"start": 0, "end": 2, "label": "ACTOR"},
+                       {"start": 2, "end": 4, "label": "ACTION"},
+                       {"start": 4, "end": 6, "label": "OBJECT"}]})
+        model = train_induced_language_model(data)
+        report = interpret_raw_chinese("小吴买了报纸。他们买了它们。", model)
+        second = report["sentences"][1]["semantic_clauses"][0]["semantic_graph"]
+        self.assertEqual(second["coreference"]["unresolved_count"], 2)
+        self.assertEqual([item["reason"] for item in second["coreference"]["mentions"]],
+                         ["unsupported_pronoun_form", "unsupported_pronoun_form"])
+        self.assertEqual(len(report["discourse"]["entity_chains"]), 2)
 
     def test_coreference_does_not_use_question_or_request_as_antecedent(self):
         data = copy.deepcopy(DATA)

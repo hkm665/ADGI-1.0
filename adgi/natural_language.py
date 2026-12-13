@@ -129,6 +129,7 @@ def _lexical_segmentation(sentence: str, lexicon_model: dict[str, Any] | None) -
 
 _ACTOR_PRONOUNS = {"他", "她"}
 _OBJECT_PRONOUNS = {"它"}
+_UNSUPPORTED_PRONOUNS = {"他们", "她们", "它们", "其", "自己"}
 
 
 def _resolve_discourse_coreference(reports: list[dict[str, Any]]) -> dict[str, Any]:
@@ -153,7 +154,6 @@ def _resolve_discourse_coreference(reports: list[dict[str, Any]]) -> dict[str, A
                 continue
             graph = clause.get("semantic_graph", {})
             nodes = graph.get("nodes", [])
-            node_by_id = {node.get("id"): node for node in nodes}
             role_by_target = {
                 edge.get("target"): edge.get("role")
                 for edge in graph.get("edges", [])
@@ -175,15 +175,13 @@ def _resolve_discourse_coreference(reports: list[dict[str, Any]]) -> dict[str, A
                 mention_offset = clause_offset + local_position
                 if isinstance(surface, str) and local_position >= mention_cursor:
                     mention_cursor = local_position + len(surface)
-                mention = {
-                    "surface_form": surface, "role": role,
-                    "sentence_index": sentence_index, "clause_index": clause_index,
-                    "source_offset": mention_offset,
-                }
-                pronoun = surface in _ACTOR_PRONOUNS or surface in _OBJECT_PRONOUNS
+                pronoun = (surface in _ACTOR_PRONOUNS or surface in _OBJECT_PRONOUNS
+                           or surface in _UNSUPPORTED_PRONOUNS)
                 if pronoun:
                     pronoun_count += 1
-                    if surface in _ACTOR_PRONOUNS and role == "agent":
+                    if surface in _UNSUPPORTED_PRONOUNS:
+                        compatible_roles = set()
+                    elif surface in _ACTOR_PRONOUNS and role == "agent":
                         compatible_roles = {"agent", "recipient"}
                     elif surface in _OBJECT_PRONOUNS and role == "patient":
                         compatible_roles = {"patient"}
@@ -218,8 +216,9 @@ def _resolve_discourse_coreference(reports: list[dict[str, Any]]) -> dict[str, A
                             "mentions": [antecedent["source_offset"]],
                         })["mentions"].append(mention_offset)
                     else:
-                        reason = ("no_compatible_antecedent" if not candidates
-                                  else "multiple_compatible_antecedents")
+                        reason = ("unsupported_pronoun_form" if surface in _UNSUPPORTED_PRONOUNS else
+                                  "no_compatible_antecedent" if not candidates else
+                                  "multiple_compatible_antecedents")
                         resolution = {
                             "status": "unresolved", "surface_form": surface,
                             "reason": reason, "candidate_count": len(candidates),
@@ -256,10 +255,13 @@ def _resolve_discourse_coreference(reports: list[dict[str, Any]]) -> dict[str, A
                     "value": surface, "role": role, "entity_id": entity_id,
                     "source_offset": mention_offset,
                 })
-                chains.setdefault(entity_id, {
-                    "entity_id": entity_id, "canonical_value": surface,
-                    "mentions": [mention_offset],
-                })
+                if entity_id in chains:
+                    chains[entity_id]["mentions"].append(mention_offset)
+                else:
+                    chains[entity_id] = {
+                        "entity_id": entity_id, "canonical_value": surface,
+                        "mentions": [mention_offset],
+                    }
                 graph_mentions.append({
                     "status": "explicit", "surface_form": surface,
                     "referent": surface, "entity_id": entity_id,
@@ -378,11 +380,11 @@ def interpret_raw_chinese(text: str, language_model: dict[str, Any], *,
             "The character-span parser is trained on annotated finite-domain examples; this is not open-domain language understanding.",
             "Raw Chinese word segmentation is optional and comes from a separate unsupervised lexicon model.",
             "Confidence is an uncalibrated sequence-margin abstention heuristic, not a probability.",
-            "Coreference, nested syntax, modality, quantifier scope, temporal reasoning, and discourse relations are not solved.",
+            "General coreference beyond the bounded singular-pronoun heuristic, nested syntax, modality, quantifier scope, temporal reasoning, and discourse relations are not solved.",
             "Question/request classification uses conservative surface cues and is not a full speech-act model.",
             "No world-state update or action execution is performed by language interpretation.",
         ],
-        "assurance": "raw-text ingress with sentence boundaries, learned role hypotheses, clause-local polarity, explicit abstention, and non-mutating semantic graphs",
+        "assurance": "raw-text ingress with sentence boundaries, learned role hypotheses, clause-local polarity, conservative cross-sentence entity linking, explicit abstention, and non-mutating semantic graphs",
     }
 
 
