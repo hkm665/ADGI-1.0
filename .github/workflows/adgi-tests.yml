@@ -60,6 +60,8 @@ jobs:
         run: python -m unittest tests.test_discovery.DiscoveryTests.test_noisy_candidate_limit_counts_only_evaluated_subsets -v
       - name: Discovery candidate-cap accounting
         run: python -m unittest tests.test_discovery.DiscoveryTests.test_candidate_limit_counts_only_evaluated_subsets -v
+      - name: Structure competition sealed protocol
+        run: python -m unittest discover -s tests -p 'test_structure_competition_sealed_protocol.py' -v
       - name: Integrated planner returns candidates
         run: python -m unittest tests.test_runtime.UnifiedRuntimeTests.test_integrated_planner_returns_candidates -v
       - name: Integrated planner verifies candidates

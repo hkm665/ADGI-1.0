@@ -19,3 +19,8 @@ This patch is a narrow correction on top of ChatGPT's search-contract baseline.
 ## Status
 
 Code changes are committed as a reviewable patch, but tests remain `PATCHED_PENDING_TEST` until Doubao runs the focused and full test suites.
+
+
+## SEALED_TEST for structure competition
+
+The structure-competition path now has a three-way wrapper. Candidate structures are generated only from TRAIN, filtered on VALIDATION, frozen with their candidate manifest/configuration/code digest and declared selection IDs, and evaluated on SEALED_TEST only after complete candidate enumeration. Incomplete enumeration or an empty validation survivor set leaves SEALED_TEST unopened. Post-unseal results are report-only and cannot reorder, filter, retrain, or select a winner. This remains local tamper-evident bookkeeping, not independent blinding or custody.
