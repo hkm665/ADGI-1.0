@@ -461,7 +461,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 action_model=json.loads(Path(args.action_model).read_text(encoding="utf-8"))
                 result=interpret_and_predict_raw_chinese(args.text,language_model,action_model,state=state)
             output = Path(args.output); output.parent.mkdir(parents=True, exist_ok=True)
-            output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+            output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             print(json.dumps({"status": result["status"], "event_count": len(result.get("event_predictions", [])),
                               "proposed_deltas": result.get("proposed_deltas", []),
                               "state_mutated":False, "output": str(output)}, ensure_ascii=False, indent=2))

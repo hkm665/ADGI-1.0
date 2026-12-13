@@ -84,7 +84,11 @@ def _event_graph(clause: dict[str, Any], source: str, offset: int, speech_act: s
         {"id": "e1", "type": "entity", "value": actors[0]},
         {"id": "p1", "type": "predicate", "value": actions[0]},
         {"id": "e2", "type": "entity", "value": objects[0]},
-        {"id": "q1", "type": "proposition", "polarity": not bool(clause.get("negated"))},
+        {"id": "q1", "type": "proposition", "polarity": not bool(clause.get("negated")),
+         "asserted": speech_act == "assertion_candidate",
+         "truth_condition": (("event_does_not_hold" if clause.get("negated") else "event_holds")
+                            if speech_act == "assertion_candidate" else "not_asserted"),
+         "illocutionary_force": speech_act},
     ]
     edges = [
         {"source": "q1", "role": "agent", "target": "e1"},

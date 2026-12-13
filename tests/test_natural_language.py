@@ -131,6 +131,29 @@ class NaturalLanguageIngressTests(unittest.TestCase):
         self.assertEqual([x["roles"]["actor"] for x in report["event_predictions"]], ["小吴", "小林"])
         self.assertFalse(report["state_mutated"])
 
+    def test_world_zh_cli_runs_the_full_raw_language_grounding_pipeline(self):
+        with tempfile.TemporaryDirectory() as temp:
+            language_path = Path(temp) / "language.json"
+            action_path = Path(temp) / "actions.json"
+            state_path = Path(temp) / "state.json"
+            output_path = Path(temp) / "report.json"
+            language_path.write_text(json.dumps(self.model, ensure_ascii=False), encoding="utf-8")
+            action_path.write_text(json.dumps(self.action_model, ensure_ascii=False), encoding="utf-8")
+            state = {"facts": [{"predicate": "has_funds", "subject": "小吴"},
+                               {"predicate": "available", "subject": "报纸"}]}
+            state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, "-m", "adgi", "world-zh", "小吴买了报纸。",
+                 "--language-model", str(language_path), "--action-model", str(action_path),
+                 "--state", str(state_path), "--output", str(output_path)],
+                cwd=ROOT, text=True, capture_output=True,
+            )
+            self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+            report = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["status"], "conditional_predictions")
+            self.assertFalse(report["state_mutated"])
+            self.assertEqual(json.loads(state_path.read_text(encoding="utf-8")), state)
+
     def test_unicode_normalization_and_blank_input_contract(self):
         report = interpret_raw_chinese("  小吴买了报纸。  ", self.model)
         self.assertEqual(report["normalized_text"], "小吴买了报纸。")
