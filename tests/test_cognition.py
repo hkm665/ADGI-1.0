@@ -48,6 +48,19 @@ class CognitiveStateTests(unittest.TestCase):
         snapshot = self.store.snapshot()
         self.assertTrue(all(snapshot["claims"][key]["status"] == "unknown" for key in invalidated))
 
+    def test_evidence_revision_history_preserves_prior_content_and_provenance(self):
+        self.store.add_evidence("ev1", "original measurement", "sensor-A", "group-A")
+        self.store.revise_evidence("ev1", "corrected measurement", source="audit-B",
+                                   independence_group="group-B")
+        evidence = self.store.snapshot()["evidence"]["ev1"]
+        self.assertEqual(evidence["revision"], 2)
+        self.assertEqual(len(evidence["history"]), 2)
+        self.assertEqual(evidence["history"][0]["content"], "original measurement")
+        self.assertEqual(evidence["history"][0]["source"], "sensor-A")
+        self.assertEqual(evidence["history"][1]["content"], "corrected measurement")
+        self.assertEqual(evidence["history"][1]["source"], "audit-B")
+        self.assertEqual(evidence["content"], "corrected measurement")
+
     def test_evidence_revision_rejects_blank_provenance_without_mutation(self):
         self.store.add_evidence("ev1", "original", "source-A", "group-A")
         before = self.store.snapshot()
