@@ -41,6 +41,25 @@ class AdaptiveRepresentationTests(unittest.TestCase):
     def test_candidate_limit_validated(self):
         with self.assertRaises(RelationReasoningError): discover_adaptive_representation(self.data,max_candidates=0)
 
+    def test_feature_priority_truncation_is_reported_as_incomplete(self):
+        result = discover_adaptive_representation(
+            self.data, max_features=1, max_candidates=1
+        )
+        self.assertTrue(result["feature_priority_truncated"])
+        self.assertTrue(result["search_truncated"])
+        self.assertFalse(result["search_complete"])
+        self.assertEqual(result["full_candidate_space_size_before_feature_priority_limit"], 6)
+        self.assertIn("in_incomplete_search", result["status"])
+
+    def test_candidate_combination_budget_is_reported_as_incomplete(self):
+        result = discover_adaptive_representation(
+            self.data, max_features=2, max_candidates=6
+        )
+        self.assertFalse(result["feature_priority_truncated"])
+        self.assertTrue(result["candidate_limit_reached"])
+        self.assertFalse(result["search_complete"])
+        self.assertGreater(result["candidate_space_size"], result["candidate_count"])
+
     def test_grammar_boundary_is_reported(self):
         r=discover_adaptive_representation(self.data,max_features=1)
         self.assertIn("square_of_pairwise_sum",r["grammar"]["operators"])
