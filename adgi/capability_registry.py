@@ -37,6 +37,7 @@ from .nlp_task_pipeline import run_nlp_task_pipeline
 from .task_model import prepare_task_model_candidate
 from .capability_binding import prepare_capability_binding_candidate
 from .capability_schemas import CAPABILITY_INPUT_SCHEMAS
+from .expert_routing import propose_expert_routes
 
 _NLP_RUNTIME_STORE = InMemoryConversationStore()
 from .induction import induce_constant_delta_operator
@@ -412,6 +413,11 @@ def _nlp_task_model_candidate(p: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _nlp_expert_route_proposal(p: dict[str, Any]) -> dict[str, Any]:
+    """Propose domain experts from a provenance-bound task candidate; never dispatch."""
+    return propose_expert_routes(_required(p, "task_candidate"))
+
+
 def _nlp_capability_binding_candidate(p: dict[str, Any]) -> dict[str, Any]:
     """Create a review-only binding against the static registry; never dispatch."""
     result = prepare_capability_binding_candidate(
@@ -640,6 +646,8 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         "conversation_id,turn_id,interpretation_id[,conversation_db_path]", "language"),
     "nlp_capability_binding_candidate": (_nlp_capability_binding_candidate, "capability_binding",
         "task_candidate,capability_id,arguments", "planning"),
+    "nlp_expert_route_proposal": (_nlp_expert_route_proposal, "expert_routing",
+        "task_candidate", "expert_orchestration"),
     "foundation_skill_synthesize_candidate": (_foundation_skill_synthesize, "foundation_skill_synthesizer",
         "ledger_path,source_examples,skill_id,task_family,description,dataset_id,dataset_version,code_version,dependency_version,validator_version,generator_id", "foundation_learning"),
     "foundation_skill_screen_validation": (_foundation_skill_screen_validation, "foundation_skill_synthesizer",
