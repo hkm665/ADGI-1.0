@@ -1,0 +1,95 @@
+{
+  "schema_version": "1.0",
+  "dataset": "ADGI-MTC-3M",
+  "version": "0.1.0",
+  "target_total_records": 3000000,
+  "status": "scale_target_and_pipeline_contract_only",
+  "warning": "This manifest defines the target and quality gates. It does not claim that 3,000,000 records have been collected, generated, reviewed, or trained.",
+  "target_mix": {
+    "licensed_code_and_tests": {
+      "records": 900000,
+      "share": 0.3,
+      "notes": "Only license-filtered sources; preserve repository/file/commit/SPDX provenance; exclude ambiguous rights."
+    },
+    "official_docs_standards_and_api_reference": {
+      "records": 450000,
+      "share": 0.15,
+      "notes": "Prefer source-grounded original paraphrases, clause/API references, version pins; do not bulk copy restricted text."
+    },
+    "original_expert_scenarios": {
+      "records": 300000,
+      "share": 0.1,
+      "notes": "Human-authored root-cause, design, debugging, security, migration and production incidents."
+    },
+    "verified_synthetic_multitask": {
+      "records": 1050000,
+      "share": 0.35,
+      "notes": "Generated from approved concepts and scenario graphs; every executable answer must pass independent tool validation."
+    },
+    "executable_conformance_and_property_tests": {
+      "records": 300000,
+      "share": 0.1,
+      "notes": "Compiler/interpreter/database/protocol/standard-library based tests, metamorphic and property-based cases."
+    }
+  },
+  "quality_gates": {
+    "required_fields": [
+      "id",
+      "domain",
+      "topic",
+      "task_type",
+      "difficulty",
+      "scenario",
+      "prompt",
+      "reference_answer",
+      "reasoning_outline",
+      "counterexamples",
+      "constraints",
+      "verification",
+      "provenance",
+      "license",
+      "source_version",
+      "content_hash",
+      "split"
+    ],
+    "unique_id": true,
+    "exact_duplicate_rate_max": 0,
+    "near_duplicate_threshold": "Use embedding + token/AST similarity; quarantine clusters for review rather than silently deleting.",
+    "executable_answer_verification": "Required for code, SQL, shell, config, protocol and structured-data tasks where safe execution is possible.",
+    "independent_answer_review": "High-risk and normative answers require domain-expert approval or authoritative cross-check.",
+    "train_validation_holdout": "Split by source repository, document family, concept family and template lineage before augmentation.",
+    "holdout_firewall": true,
+    "sensitive_or_dangerous_content": "Exclude actionable abuse instructions; allow defensive explanation, safe toy examples and isolated validation only.",
+    "license_gate": "No ingestion until file-level rights and obligations are recorded.",
+    "mastery_claim_gate": "Retrieval, parser success, synthetic generation, and task execution are reported separately from model parameter training."
+  },
+  "record_states": [
+    "raw_candidate",
+    "license_cleared",
+    "normalized",
+    "deduplicated",
+    "expert_reviewed",
+    "execution_verified",
+    "training_eligible",
+    "trained_checkpoint_evaluated",
+    "rejected"
+  ],
+  "storage": {
+    "git": "Store schemas, manifests, source catalogs, small curated batches and reproducible pipeline code; do not commit multi-million raw corpora or model weights.",
+    "bulk_data": "Versioned object storage or dataset registry with immutable shards, checksums and manifests.",
+    "shard_format": "JSONL or Parquet; deterministic shard IDs and content hashes.",
+    "lineage": "Every derived sample points to parent concept/scenario/source IDs and generation recipe version."
+  },
+  "current_inventory": {
+    "previous_expanded_knowledge_units": 54,
+    "authored_scenario_batch01": 74,
+    "source_catalog_entries": 32,
+    "verified_training_records": 0
+  },
+  "next_milestones": [
+    "10k curated high-quality scenario/task records",
+    "100k license-cleared and validated mixed corpus",
+    "1M multi-domain corpus with holdout firewall",
+    "3M corpus with quality sampling, domain balance and checkpoint-based capability evaluation"
+  ]
+}
