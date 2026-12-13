@@ -30,6 +30,9 @@ from .foundation_oracles import run_foundation_oracle
 from .language_provider import (LanguageRequest, OpenAICompatibleLanguageProvider,
                                 get_configured_language_provider, invoke_language_provider)
 from .language_understanding import understand_text
+from .nlp_system import NLPSystem, InMemoryConversationStore
+
+_NLP_RUNTIME_STORE = InMemoryConversationStore()
 from .induction import induce_constant_delta_operator
 from .model_misspecification import diagnose_and_expand
 from .model_revision import revise_model_set
@@ -295,6 +298,17 @@ def _language_understand(p: dict[str, Any]) -> dict[str, Any]:
         "verified world truth and has no capability-dispatch authority.")
     return result
 
+def _nlp_system_process(p: dict[str, Any]) -> dict[str, Any]:
+    system = NLPSystem.from_environment(store=_NLP_RUNTIME_STORE)
+    result = system.process(
+        _required(p, "conversation_id"),
+        _required(p, "text"),
+        request_id=p.get("request_id"),
+        expected_version=p.get("expected_version"),
+    )
+    result["runtime_store_scope"] = "process_lifetime_in_memory"
+    return result
+
 
 def _foundation_skill_synthesize(p: dict[str, Any]) -> dict[str, Any]:
     ledger_path = _required(p, "ledger_path")
@@ -500,6 +514,8 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         "request_id,text[,context,temperature,max_tokens,prompt_version]", "language"),
     "language_understand": (_language_understand, "language_understanding",
         "request_id,text[,context,temperature,max_tokens,prompt_version]", "language"),
+    "nlp_system_process": (_nlp_system_process, "integrated_nlp_system",
+        "conversation_id,text[,request_id,expected_version]", "language"),
     "foundation_skill_synthesize_candidate": (_foundation_skill_synthesize, "foundation_skill_synthesizer",
         "ledger_path,source_examples,skill_id,task_family,description,dataset_id,dataset_version,code_version,dependency_version,validator_version,generator_id", "foundation_learning"),
     "foundation_skill_screen_validation": (_foundation_skill_screen_validation, "foundation_skill_synthesizer",
