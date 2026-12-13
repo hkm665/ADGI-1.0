@@ -198,6 +198,8 @@ jobs:
       - name: Human-feedback language revision gate
         run: python -m unittest discover -s tests -p 'test_language_revision.py' -v
 
+      - name: FoundationSkill learner TRAIN-only induction and VALIDATION screening
+        run: python -m unittest discover -s tests -p 'test_foundation_skill_learner.py' -v
       - name: FoundationSkill ledger lifecycle and audit integrity
         run: python -m unittest discover -s tests -p 'test_foundation_skill_ledger.py' -v
       - name: FoundationSkill Runtime capability integration
