@@ -42,6 +42,18 @@ class UnifiedRuntimeTests(unittest.TestCase):
     def test_integrated_workflow_cognitive_counts(self):
         self.assertEqual(self._integrated_workflow_report()['cognitive_state']['claim_status_counts']['conditional'], 4)
 
+    def test_integrated_planner_returns_candidates(self):
+        output = self._integrated_workflow_report()['tasks'][0]['output']
+        self.assertGreater(output['candidate_count'], 0)
+
+    def test_integrated_planner_verifies_all_candidates(self):
+        output = self._integrated_workflow_report()['tasks'][0]['output']
+        self.assertEqual(output['verified_count'], output['candidate_count'])
+
+    def test_integrated_planner_search_is_complete(self):
+        output = self._integrated_workflow_report()['tasks'][0]['output']
+        self.assertTrue(output['search_complete'])
+
     def test_integrated_workflow_planner_is_complete_and_verified(self):
         output = self._integrated_workflow_report()['tasks'][0]['output']
         self.assertTrue(output['search_complete'])

@@ -262,10 +262,10 @@
           ],
           "search": {
             "max_depth": 20,
-            "max_nodes": 10000
+            "max_nodes": 100000
           }
         },
-        "candidate_limit": 1000
+        "candidate_limit": 10000
       }
     },
     {
