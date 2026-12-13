@@ -15,7 +15,8 @@ class FoundationTaskGenerationTests(unittest.TestCase):
             "title": "Object identity and mutability", "concept": "Names bind to objects.",
             "level": "L2", "split": "train",
             "provenance": {"kind": "ADGI_originally_authored", "license": "CC0-1.0",
-                           "third_party_text_included": False, "reuse_allowed": True},
+                           "third_party_text_included": False, "reuse_allowed": True,
+                           "license_evidence_url": "https://example.invalid/declarations/cc0"},
             "practice": [
                 {"task_type": "explain", "question": "Why avoid mutable defaults?",
                  "expected_answer": "Defaults are created once at function definition."},
@@ -67,7 +68,8 @@ class FoundationTaskGenerationTests(unittest.TestCase):
             "title": "Python syntax", "concept": "Indentation defines blocks.",
             "level": "foundation", "split": "train",
             "source": {"kind": "originally_authored_curriculum", "license": "CC0-1.0",
-                       "third_party_text_included": False, "reuse_allowed": True},
+                       "third_party_text_included": False, "reuse_allowed": True,
+                       "license_evidence_url": "https://example.invalid/declarations/cc0"},
             "practice": {"task_type": "concept_application", "question": "Why use return?",
                          "expected_answer": "Return sends a value to the caller."},
         }
@@ -140,6 +142,22 @@ class FoundationTaskGenerationTests(unittest.TestCase):
         result = generate_lesson_task_candidates(
             {"lessons": [lesson]}, source_url="https://example.invalid/curriculum.json")
         self.assertFalse(result["candidates"][0]["license"]["reuse_allowed"])
+        self.assertEqual(result["candidates"][0]["license"]["status"], "review_required")
+
+    def test_cc0_without_record_license_evidence_is_not_approved(self):
+        lesson = self.lesson()
+        lesson["provenance"].pop("license_evidence_url", None)
+        result = generate_lesson_task_candidates(
+            {"lessons": [lesson]}, source_url="https://example.invalid/curriculum.json")
+        self.assertEqual(result["candidates"][0]["license"]["status"], "review_required")
+        self.assertFalse(result["candidates"][0]["license"]["reuse_allowed"])
+        self.assertIsNone(result["candidates"][0]["license"]["evidence_url"])
+
+    def test_generic_cc0_license_text_is_not_record_evidence(self):
+        lesson = self.lesson()
+        lesson["provenance"]["license_evidence_url"] = "https://creativecommons.org/publicdomain/zero/1.0/"
+        result = generate_lesson_task_candidates(
+            {"lessons": [lesson]}, source_url="https://example.invalid/curriculum.json")
         self.assertEqual(result["candidates"][0]["license"]["status"], "review_required")
 
     def test_requires_explicit_source_url(self):

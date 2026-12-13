@@ -57,6 +57,12 @@ class FoundationCorpusTests(unittest.TestCase):
         self.assertEqual(report["training_eligible_count"], 0)
         self.assertIn("license_not_approved", report["quarantined"][0]["quarantine_reasons"])
 
+    def test_generic_license_text_url_is_not_record_evidence(self):
+        row = sample()
+        row["license"]["evidence_url"] = "https://creativecommons.org/publicdomain/zero/1.0/"
+        reasons = validate_records([row])["quarantined"][0]["quarantine_reasons"]
+        self.assertIn("invalid_license_evidence_url", reasons)
+
     def test_approved_license_status_without_explicit_reuse_permission_is_quarantined(self):
         row = sample()
         row["license"]["reuse_allowed"] = False

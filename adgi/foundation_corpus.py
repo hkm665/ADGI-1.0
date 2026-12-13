@@ -168,8 +168,12 @@ def validate_records(records: Any, *, near_duplicate_threshold: float = 0.92) ->
                 reasons.append("reuse_not_explicitly_allowed")
             if not _text(license_info.get("spdx")):
                 reasons.append("missing_license_spdx")
-            if not _text(license_info.get("evidence_url")):
+            evidence_url = license_info.get("evidence_url")
+            if not _text(evidence_url):
                 reasons.append("missing_license_evidence")
+            elif (not evidence_url.startswith("https://")
+                  or evidence_url.rstrip("/") == "https://creativecommons.org/publicdomain/zero/1.0"):
+                reasons.append("invalid_license_evidence_url")
 
         review = row.get("review")
         if not isinstance(review, dict) or review.get("status") not in REVIEW_STATES:

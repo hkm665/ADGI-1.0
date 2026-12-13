@@ -15,14 +15,17 @@ def _canonical(value: Any) -> str:
 def _sha(value: Any) -> str:
     return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
 
-def _license_decision(provenance: dict[str, Any]) -> tuple[str, str, bool]:
+def _license_decision(provenance: dict[str, Any]) -> tuple[str, str, bool, str | None]:
     license_id = provenance.get("license")
     explicit = provenance.get("reuse_allowed") is True
     original = provenance.get("kind") in {"ADGI_originally_authored", "originally_authored_curriculum"}
     no_third_party = provenance.get("third_party_text_included") is False
-    if license_id == "CC0-1.0" and explicit and original and no_third_party:
-        return "approved_reuse", "CC0-1.0", True
-    return "review_required", str(license_id or "NOASSERTION"), False
+    evidence_url = provenance.get("license_evidence_url")
+    valid_evidence = (isinstance(evidence_url, str) and evidence_url.startswith("https://")
+                      and evidence_url.rstrip("/") != "https://creativecommons.org/publicdomain/zero/1.0")
+    if license_id == "CC0-1.0" and explicit and original and no_third_party and valid_evidence:
+        return "approved_reuse", "CC0-1.0", True, evidence_url
+    return "review_required", str(license_id or "NOASSERTION"), False, None
 
 def generate_lesson_task_candidates(curriculum: dict[str, Any], *, source_url: str,
                                     source_version: str | None = None) -> dict[str, Any]:
@@ -67,7 +70,7 @@ def generate_lesson_task_candidates(curriculum: dict[str, Any], *, source_url: s
             rejected.append({"index": str(index), "reason": "no_practice_tasks"})
             continue
         lesson_hash = _sha(lesson)
-        license_status, spdx, reuse_allowed = _license_decision(provenance)
+        license_status, spdx, reuse_allowed, license_evidence_url = _license_decision(provenance)
         for task_index, task in enumerate(items):
             if not isinstance(task, dict):
                 rejected.append({"index": str(index), "reason": f"invalid_practice_task:{task_index}"})
@@ -120,7 +123,7 @@ def generate_lesson_task_candidates(curriculum: dict[str, Any], *, source_url: s
                                "lesson_sha256": lesson_hash, "content_hash": task_hash,
                                "transformation": "deterministic_lesson_practice_extraction_v2"},
                 "license": {"status": license_status, "reuse_allowed": reuse_allowed, "spdx": spdx,
-                            "evidence_url": "https://creativecommons.org/publicdomain/zero/1.0/" if reuse_allowed else None},
+                            "evidence_url": license_evidence_url},
                 "review": {"status": "pending", "reviewer_class": None,
                            "note": "Generated candidate; expert review required."},
                 "split": split,

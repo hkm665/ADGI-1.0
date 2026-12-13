@@ -94,12 +94,19 @@ def generate_scenario_task_candidates(
         split_counts[prior] += 1
 
         license_id = provenance.get("license") or "NOASSERTION"
+        license_evidence_url = provenance.get("license_evidence_url")
+        valid_license_evidence = (
+            isinstance(license_evidence_url, str)
+            and license_evidence_url.startswith("https://")
+            and license_evidence_url.rstrip("/") != "https://creativecommons.org/publicdomain/zero/1.0"
+        )
         original_cc0 = (
             license_id == "CC0-1.0"
             and provenance.get("authoring") == "ADGI-original-human-authored-scenario"
             and provenance.get("third_party_text") is False
             and provenance.get("reuse_allowed") is True
             and dataset.get("license") == "CC0-1.0"
+            and valid_license_evidence
         )
         license_status = "approved_reuse" if original_cc0 else "review_required"
         source_hash = _sha(_canonical(raw))
@@ -159,7 +166,7 @@ def generate_scenario_task_candidates(
                 "status": license_status,
                 "reuse_allowed": original_cc0,
                 "spdx": license_id,
-                "evidence_url": "https://creativecommons.org/publicdomain/zero/1.0/" if original_cc0 else None,
+                "evidence_url": license_evidence_url if original_cc0 else None,
             },
             "review": {
                 "status": "pending",

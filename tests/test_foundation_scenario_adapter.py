@@ -19,7 +19,9 @@ class FoundationScenarioAdapterTests(unittest.TestCase):
             "verification": {"method": "Barrier-started concurrent test", "acceptance": "At most one worker enters."},
             "learning_objective": "thread synchronization", "difficulty": "intermediate",
             "provenance": {"authoring": "ADGI-original-human-authored-scenario", "license": "CC0-1.0",
-                           "third_party_text": False, "reuse_allowed": True, "review_status": "needs_domain_expert_review"},
+                           "third_party_text": False, "reuse_allowed": True,
+                           "license_evidence_url": "https://example.invalid/declarations/cc0",
+                           "review_status": "needs_domain_expert_review"},
             "split": "train_candidate",
         }
         row.update(overrides)
@@ -76,6 +78,23 @@ class FoundationScenarioAdapterTests(unittest.TestCase):
             source_url="https://example.invalid/scenarios.json")
         self.assertFalse(result["candidates"][0]["license"]["reuse_allowed"])
         self.assertEqual(result["candidates"][0]["license"]["status"], "review_required")
+
+    def test_generic_cc0_license_text_is_not_record_evidence(self):
+        row = self.record()
+        row["provenance"]["license_evidence_url"] = "https://creativecommons.org/publicdomain/zero/1.0/"
+        result = generate_scenario_task_candidates(
+            {"license": "CC0-1.0", "records": [row]},
+            source_url="https://example.invalid/scenarios.json")
+        self.assertFalse(result["candidates"][0]["license"]["reuse_allowed"])
+        self.assertEqual(result["candidates"][0]["license"]["status"], "review_required")
+
+    def test_missing_record_license_evidence_is_not_approved(self):
+        row = self.record()
+        row["provenance"].pop("license_evidence_url", None)
+        result = generate_scenario_task_candidates(
+            {"license": "CC0-1.0", "records": [row]},
+            source_url="https://example.invalid/scenarios.json")
+        self.assertFalse(result["candidates"][0]["license"]["reuse_allowed"])
 
     def test_task_content_hash_is_distinct_from_source_record_hash(self):
         result = generate_scenario_task_candidates(
