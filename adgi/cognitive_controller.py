@@ -109,7 +109,6 @@ def _holdout_fingerprint(dataset: dict[str, Any]) -> str:
 def _analysis_mission(mission: dict[str, Any], round_number: int) -> dict[str, Any]:
     one_round = json.loads(json.dumps(mission, ensure_ascii=False))
     one_round["feedback_batches"] = []
-    one_round["mission_id"] = f"{mission.get('mission_id', 'mission')}:controller-round:{round_number}"
     dataset = one_round["dataset"]
     if _is_three_way_mission(one_round):
         by_id = {row["id"]: row for row in dataset["observations"]}
@@ -189,7 +188,7 @@ def start_controller(mission: dict[str, Any], *, controller_path: str | Path) ->
         raise ControllerError(f"controller state already exists: {path}; use a new path or explicit reset")
     holdout_hash = _holdout_fingerprint(clean_mission["dataset"])
     cognition_path = path.with_suffix(path.suffix + ".cognition.json")
-    report = _analyze(clean_mission, cognition_path, 1)
+    report = _analyze(_analysis_mission(clean_mission, 1), cognition_path, 1)
     proposal = report["rounds"][-1].get("probe_design", {}).get("proposal")
     status = ("round_budget_exhausted" if max_rounds == 1 else
               "awaiting_external_observation" if proposal else "no_discriminating_experiment")
@@ -314,7 +313,7 @@ def resume_controller(observation: dict[str, Any], *, controller_path: str | Pat
                                 "observation_id": oid, "holdout_fingerprint_unchanged": True})
         _write_atomic(path, state)
         return _public_state(state)
-    report = _analyze(state["mission"], cognition_path, state["round"])
+    report = _analyze(_analysis_mission(state["mission"], state["round"]), cognition_path, state["round"])
     new_signature = _signature(report)
     old_set, new_set = set(previous_signature), set(new_signature)
     proposal = report["rounds"][-1].get("probe_design", {}).get("proposal")
