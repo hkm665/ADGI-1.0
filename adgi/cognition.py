@@ -703,14 +703,17 @@ class CognitiveStateStore:
             raise CognitiveStateError("strategy trigger must be a non-empty string")
         if context is not None and not isinstance(context, dict):
             raise CognitiveStateError("strategy context must be an object")
-        matches = []
+        context_matches = []
         for item in self.data.get("strategy_experiences", []):
             if item.get("trigger") != trigger:
                 continue
             recorded_context = item.get("context", {})
             if context is not None and any(recorded_context.get(key) != value for key, value in context.items()):
                 continue
-            matches.append(dict(item))
+            context_matches.append(dict(item))
+        # Legacy assessments may depend on holdout-selected survivors. Preserve for audit only.
+        matches = [item for item in context_matches if item.get("assessment", {}).get("assessment_version") == 2]
+        excluded_legacy_count = len(context_matches) - len(matches)
         by_action = {}
         for item in matches:
             summary = by_action.setdefault(item["action"], {"missions": set(), "effective": 0,
@@ -740,9 +743,11 @@ class CognitiveStateStore:
         recommendations.sort(key=lambda item: (-item["independent_mission_count"],
                                                 -item["effective_trials"], item["action"]))
         return {"trigger": trigger, "matched_experience_count": len(matches),
+                "excluded_legacy_experience_count": excluded_legacy_count,
                 "independent_mission_count": len({item["mission_id"] for item in matches}),
                 "experiences": matches, "action_signals": recommendations,
-                "boundary": "historical strategy outcomes are observational; they cannot establish causality or be auto-adopted without revalidation in the target mission"}
+                "policy_eligible_assessment_version": 2,
+                "boundary": "only version-2 training-only assessments inform policy; legacy outcomes remain auditable but are excluded; historical outcomes are observational and cannot establish causality or be auto-adopted without target-task revalidation"}
 
     def snapshot(self) -> dict[str, Any]:
         return json.loads(json.dumps(self.data, ensure_ascii=False))

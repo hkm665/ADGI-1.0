@@ -265,7 +265,7 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         )
     strategy_triggers = (
         "search_incomplete",
-        "complete_search_without_survivors",
+        "complete_search_without_training_candidates",
         "feedback_added_but_no_candidate_change",
         "probe_not_discriminating",
     )
@@ -318,36 +318,34 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
             ),
         )
         proposal = _design_probe(variables, probe_hypotheses, probe_states, allow_ratio, training_states)
-        current_signatures = sorted({_candidate_signature(item) for item in survivors})
-        previous_signatures = (
-            sorted({_candidate_signature(item) for item in rounds[-1].get("survivors", [])})
-            if rounds else None
-        )
+        # Strategy diagnostics use candidates fitted on TRAIN only.
+        # Holdout-selected survivors are report-only and must never steer policy.
+        training_candidate_signatures = sorted({_candidate_signature(item) for item in discovery.get("ranked_candidates", [])})
+        training_candidate_fingerprint = hashlib.sha256("\\n".join(training_candidate_signatures).encode("utf-8")).hexdigest()
+        previous_candidate_fingerprint = rounds[-1].get("training_candidate_fingerprint") if rounds else None
+        previous_candidate_count = rounds[-1].get("training_candidate_count") if rounds else None
+        candidate_set_changed = training_candidate_fingerprint != previous_candidate_fingerprint if rounds else None
         research_diagnosis = {"classification": "initial_search", "candidate_set_changed": None}
         if rounds:
             if discovery.get("search_complete") is not True:
                 classification = "search_incomplete"
-            elif not current_signatures:
-                classification = "candidate_space_exhausted"
-            elif current_signatures == previous_signatures:
-                classification = (
-                    "feedback_added_but_no_candidate_change"
-                    if rounds[-1].get("assimilated_observation_ids")
-                    else "candidate_set_unchanged"
-                )
-            elif len(current_signatures) < len(previous_signatures):
-                classification = "survivor_set_shrank"
-            elif len(current_signatures) > len(previous_signatures):
-                classification = "survivor_set_expanded"
+            elif not training_candidate_signatures:
+                classification = "training_candidate_space_exhausted"
+            elif not candidate_set_changed:
+                classification = "feedback_added_but_no_candidate_change" if rounds[-1].get("assimilated_observation_ids") else "candidate_set_unchanged"
+            elif len(training_candidate_signatures) < previous_candidate_count:
+                classification = "training_candidate_set_shrank"
+            elif len(training_candidate_signatures) > previous_candidate_count:
+                classification = "training_candidate_set_expanded"
             else:
-                classification = "survivor_set_changed"
+                classification = "training_candidate_set_changed"
             research_diagnosis = {
-                "classification": classification,
-                "candidate_set_changed": current_signatures != previous_signatures,
-                "previous_candidate_count": len(previous_signatures),
-                "current_candidate_count": len(current_signatures),
-                "previous_candidate_fingerprint": hashlib.sha256("\\n".join(previous_signatures).encode("utf-8")).hexdigest(),
-                "current_candidate_fingerprint": hashlib.sha256("\\n".join(current_signatures).encode("utf-8")).hexdigest(),
+                "classification": classification, "candidate_set_changed": candidate_set_changed,
+                "candidate_set_basis": "TRAIN_FITTED_CANDIDATES_ONLY",
+                "previous_candidate_count": previous_candidate_count,
+                "current_candidate_count": len(training_candidate_signatures),
+                "previous_candidate_fingerprint": previous_candidate_fingerprint,
+                "current_candidate_fingerprint": training_candidate_fingerprint,
                 "feedback_observation_ids": list(rounds[-1].get("assimilated_observation_ids", [])),
             }
         if proposal.get("status") == "no_discriminating_probe" and len(probe_hypotheses) >= 2:
@@ -361,6 +359,9 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
             "training_observation_ids": discovery["training_observation_ids"],
             "holdout_observation_ids": discovery["holdout_observation_ids"],
             "survivor_count": len(survivors),
+            "training_candidate_count": len(training_candidate_signatures),
+            "training_candidate_fingerprint": training_candidate_fingerprint,
+            "candidate_diagnostic_basis": "TRAIN_FITTED_CANDIDATES_ONLY",
             "discovery_status": discovery["status"],
             "search_complete": discovery.get("search_complete", False),
             "survivors": survivors,
@@ -413,19 +414,19 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
                         "action": "budget_ceiling_reached",
                         "max_candidates": max_candidates,
                     }
-            elif adaptive_strategy and not discovery.get("survivors"):
+            elif adaptive_strategy and not discovery.get("ranked_candidates"):
                 if max_features < max_features_ceiling:
                     previous_features = max_features
                     max_features += 1
                     strategy_change = {
-                        "trigger": "complete_search_without_survivors",
+                        "trigger": "complete_search_without_training_candidates",
                         "action": "expand_representation_grammar",
                         "previous_max_features": previous_features,
                         "next_max_features": max_features,
                     }
                 else:
                     strategy_change = {
-                        "trigger": "complete_search_without_survivors",
+                        "trigger": "complete_search_without_training_candidates",
                         "action": "grammar_ceiling_reached",
                         "max_features": max_features,
                     }
@@ -528,7 +529,7 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
             "enabled": adaptive_strategy,
             "policy": {
                 "incomplete_search": "double max_candidates up to max_candidates_ceiling",
-                "complete_search_without_survivors": "increase max_features by one up to max_features_ceiling",
+                "complete_search_without_training_candidates": "increase max_features only when no training-fitted candidate exists; holdout failures never trigger grammar changes",
                 "feedback_without_candidate_change": "increase max_features by one to test a richer representation grammar",
                 "non_discriminating_probe": "increase max_features by one; report ceiling when no further expansion is permitted",
                 "holdout_usage": "never used to choose strategy changes",
@@ -542,7 +543,10 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         "strategy_learning_policy": {
             "negative_signal_threshold": "at least two independent missions with more ineffective than effective outcomes",
             "negative_signal_response": "combine the default escalation with the other bounded search dimension when ceiling permits",
-            "effectiveness_basis": ["search completeness improvement", "candidate set change", "probe discrimination improvement"],
+            "effectiveness_basis": ["search completeness improvement", "probe discrimination improvement"],
+            "candidate_set_change_alone": "inconclusive, not effective",
+            "candidate_diagnostics": "TRAIN_FITTED_CANDIDATES_ONLY",
+            "legacy_strategy_assessments": "excluded from policy learning because prior versions could depend on holdout-derived survivors",
             "holdout_influence": False,
             "automatic_truth_claim": False,
         },
@@ -578,29 +582,31 @@ def run_discovery_mission(mission: dict[str, Any], *, state_path: str | Path) ->
         after_probe = current.get("probe_design", {}).get("status")
         completion_improved = not before_complete and after_complete
         probe_improved = before_probe != "probe_proposed" and after_probe == "probe_proposed"
-        if after_complete and (completion_improved or changed is True or probe_improved):
+        if after_complete and (completion_improved or probe_improved):
             outcome = "effective"
-            effectiveness_basis = "search_completion_improved" if completion_improved else (
-                "probe_discrimination_improved" if probe_improved else "candidate_set_changed"
-            )
+            effectiveness_basis = "search_completion_improved" if completion_improved else "probe_discrimination_improved"
         elif before_complete and after_complete and changed is False and not probe_improved:
             outcome = "ineffective"
-            effectiveness_basis = "complete_search_without_candidate_or_probe_progress"
+            effectiveness_basis = "complete_search_without_training_candidate_or_probe_progress"
         else:
+            # Candidate-set change is exploration, not proof of measurable benefit.
             outcome = "inconclusive"
-            effectiveness_basis = "search_or_evidence_progress_not_established"
+            effectiveness_basis = "training_candidate_set_changed_without_measurable_search_or_probe_gain"
         assessment = {
+            "assessment_version": 2,
+            "candidate_diagnostic_basis": "TRAIN_FITTED_CANDIDATES_ONLY",
             "before_search_complete": before_complete,
             "after_search_complete": after_complete,
             "search_completion_improved": completion_improved,
-            "candidate_set_changed": changed,
-            "before_candidate_count": diagnosis.get("previous_candidate_count"),
-            "after_candidate_count": diagnosis.get("current_candidate_count"),
+            "training_candidate_set_changed": changed,
+            "before_training_candidate_count": diagnosis.get("previous_candidate_count"),
+            "after_training_candidate_count": diagnosis.get("current_candidate_count"),
             "before_probe_status": before_probe,
             "after_probe_status": after_probe,
             "probe_discrimination_improved": probe_improved,
             "effectiveness_basis": effectiveness_basis,
             "holdout_used_for_assessment": False,
+            "holdout_fields_read_for_policy": False,
         }
         store.record_strategy_experience(
             mission_id=mission_id, trigger=trigger, action=action,
