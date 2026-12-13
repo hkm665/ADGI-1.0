@@ -7,7 +7,7 @@ prioritize candidates; fitting and holdout checks decide whether a candidate
 survives. No causal or open-ended discovery claim is made.
 """
 from __future__ import annotations
-import argparse, itertools, json
+import argparse, itertools, json, math
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -102,7 +102,7 @@ def discover_adaptive_representation(data: dict[str, Any], max_features: int = 2
     prioritized = [x[0] for x in signals[:max_candidates]]
     feature_priority_truncated = len(signals) > len(prioritized)
     candidate_space_size = sum(
-        __import__("math").comb(len(prioritized), count)
+        math.comb(len(prioritized), count)
         for count in range(1, min(max_features, len(prioritized)) + 1)
     )
     full_candidate_space_size = sum(
