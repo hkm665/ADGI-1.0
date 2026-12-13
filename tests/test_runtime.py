@@ -22,6 +22,8 @@ class UnifiedRuntimeTests(unittest.TestCase):
             self.assertEqual([x['task_id'] for x in report['tasks']],
                              ['plan_water_jugs', 'discover_representation', 'compare_models', 'assess_transfer'])
             self.assertEqual(report['cognitive_state']['claim_status_counts']['conditional'], 4)
+            self.assertTrue(report['tasks'][0]['output']['search_complete'])
+            self.assertEqual(report['tasks'][0]['output']['candidate_validity'], 'INDEPENDENTLY_VERIFIED')
             self.assertEqual(report['assurance']['evidence_independence'].split(';')[0],
                              'all evidence generated within this run shares one independence group')
 
