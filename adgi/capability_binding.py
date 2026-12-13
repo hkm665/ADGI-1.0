@@ -78,7 +78,11 @@ def prepare_capability_binding_candidate(
     try:
         normalized_arguments = json.loads(json.dumps(
             dict(arguments), ensure_ascii=False, allow_nan=False))
-        validate_json_schema_subset(normalized_arguments, schema)
+        # Version metadata belongs to the trusted registry envelope, not the JSON Schema subset.
+        # Validate the executable schema body only after the exact version check above.
+        schema_body = {key: value for key, value in schema.items()
+                       if key != "schema_version"}
+        validate_json_schema_subset(normalized_arguments, schema_body)
     except (TypeError, ValueError, CapabilitySchemaError) as exc:
         raise CapabilityBindingError(f"capability input schema validation failed: {exc}") from exc
 
