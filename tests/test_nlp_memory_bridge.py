@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from adgi.cognition import CognitiveStateStore
+from adgi.language_provider import ProviderResponse, configure_language_provider
 from adgi.nlp_memory_bridge import (NLPMemoryBridgeError, record_nlp_candidate,\n                                    retrieve_nlp_memory_candidates)
 
 
@@ -63,6 +64,42 @@ class NLPMemoryBridgeTests(unittest.TestCase):
         self.assertEqual(result["dispatch_authority"], "none")
         persisted = CognitiveStateStore(payload["cognitive_state_path"]).snapshot()
         self.assertEqual(persisted["claims"][result["claim_id"]]["status"], "candidate")
+
+    def test_nlp_runtime_can_persist_candidate_into_existing_cognitive_ledger(self):
+        class Provider:
+            def generate_intent_draft(self, request):
+                return ProviderResponse(
+                    provider="mock-provider", model="mock-model", model_version="test-1",
+                    intent_draft={
+                        "operation_hint": "query",
+                        "arguments": {},
+                        "user_goal": "查询员工所属部门",
+                        "speech_act": "question",
+                        "entities": [{"type": "employee", "value": "E-100"}],
+                        "relations": [], "constraints": [], "temporal_context": [],
+                        "coreferences": [], "ambiguities": [],
+                        "clarification_questions": [],
+                    })
+
+        from adgi.capability_registry import CAPABILITIES
+        path = Path(self.temp.name) / "nlp-runtime-cognition.json"
+        configure_language_provider(Provider())
+        try:
+            handler = CAPABILITIES["nlp_system_process"][0]
+            result = handler({
+                "conversation_id": "integrated-conversation",
+                "text": "员工 E-100 属于哪个部门？",
+                "cognitive_state_path": str(path),
+                "scope": {"tenant": "tenant-A", "domain": "hr"},
+            })
+        finally:
+            configure_language_provider(None)
+        self.assertEqual(result["status"], "semantic_frame_drafted")
+        self.assertEqual(result["memory_record"]["status"], "recorded")
+        self.assertEqual(result["memory_record"]["claim_status"], "candidate")
+        persisted = CognitiveStateStore(path).snapshot()
+        self.assertEqual(len(persisted["claims"]), 1)
+        self.assertEqual(next(iter(persisted["claims"].values()))["status"], "candidate")
 
     def test_candidate_claim_is_not_returned_as_reusable_knowledge(self):
         record_nlp_candidate(self.store, **self.kwargs)
