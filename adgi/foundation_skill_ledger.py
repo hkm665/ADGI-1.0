@@ -38,6 +38,17 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
 
 
+def _artifact_digest(artifact: dict[str, Any]) -> str:
+    immutable = {key: artifact.get(key) for key in
+                 ("version", "parent_version", "skill", "created_at")}
+    return _digest(immutable)
+
+
+def _event_digest(event: dict[str, Any]) -> str:
+    payload = {key: value for key, value in event.items() if key != "event_sha256"}
+    return _digest(payload)
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -190,7 +201,7 @@ def add_candidate(ledger: dict[str, Any], skill: dict[str, Any], *,
     validate_skill(skill)
     skill_id = skill["skill_id"]
     versions = ledger["skills"].setdefault(skill_id, {})
-    if any(item["artifact_sha256"] == _digest(skill) for item in versions.values()):
+    if any(_digest(item.get("skill")) == _digest(skill) for item in versions.values()):
         raise SkillLedgerError("identical skill artifact already exists")
     if parent_version is not None and parent_version not in versions:
         raise SkillLedgerError("parent_version does not exist")
