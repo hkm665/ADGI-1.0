@@ -62,6 +62,11 @@ def run_spec(spec_path: str, history_path: str = "artifacts/runs.jsonl", operato
                 f"Candidate synthesis node limit {search_report.max_nodes} reached; "
                 "result is unknown."
             )
+        elif not generated and search_report.status == "NO_SOLUTION_WITHIN_BOUNDS":
+            synthesis_error = (
+                f"No candidate found within depth {search_report.max_depth}; "
+                "this does not prove global impossibility."
+            )
     except NoPlanError as exc:
         synthesis_error = str(exc)
 
