@@ -229,3 +229,19 @@ resolver is still absent. The executor performs one attempt per work item and
 does not yet implement durable persistence, retry scheduling, provider rate
 limits, independent evidence verification, live model integration, or external
 capability dispatch. These are explicit remaining gates, not implied features.
+
+
+### Execution hardening follow-up
+
+The executor now submits each DAG wave in batches no larger than `max_workers`.
+This bounds both active threads and queued futures; a thread-pool worker limit
+alone would not bound its internal submission queue. Provider failure/refusal
+statuses remain distinct from malformed output, and failed or timed-out
+dependencies block downstream work. Provider-unavailable attempts are recorded
+in the attempt ledger as well.
+
+Idempotency keys are stable for the same run/task/plan/work-item/expert version
+across distinct attempt IDs. They are audit identifiers only: the current
+in-memory ledger does not enforce uniqueness or deduplicate concurrent/replayed
+submissions. The expanded tests cover failure propagation, timeout/late-result
+rejection, and stable idempotency-key derivation.
