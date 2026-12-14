@@ -48,5 +48,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: adgi-context-factorial-experiment
-          path: artifacts/context_*_experiment.json\n            artifacts/native_decode_benchmark_smoke.json
+          path: |\n            artifacts/context_*_experiment.json\n            artifacts/native_decode_benchmark_smoke.json
           if-no-files-found: warn

@@ -139,6 +139,7 @@ def run_case(model, device, prompt_len, generation_steps, warmups, repetitions, 
 
         synchronize(device)
         started = time.perf_counter()
+        cached_started = time.perf_counter()
         prefill = model(
             prompt,
             context_input_ids=context_ids,
@@ -159,7 +160,6 @@ def run_case(model, device, prompt_len, generation_steps, warmups, repetitions, 
         sequence = prompt.clone()
         cached_step_times = []
         synchronize(device)
-        cached_started = time.perf_counter()
         for step in range(generation_steps):
             next_token = logits.argmax(dim=-1, keepdim=True)
             sequence = torch.cat((sequence, next_token), dim=1)
