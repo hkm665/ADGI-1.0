@@ -1,0 +1,22 @@
+name: ADGI Native Transformer
+on:
+  pull_request:
+  push:
+    branches: [main, "chatgpt/**"]
+jobs:
+  native-transformer-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile ADGI neural model and cognitive interfaces
+        run: python -m compileall -q adgi/native_transformer.py adgi/cognitive_context.py tests
+      - name: Transformer architecture numerical tests
+        run: python -m unittest tests.test_native_transformer -v
+      - name: ADGI cognitive context integration tests
+        run: python -m unittest tests.test_cognitive_context_integration -v
