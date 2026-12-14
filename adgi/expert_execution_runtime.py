@@ -1,7 +1,8 @@
 """Plan-bound, bounded, advisory expert execution.
 
 The executor uses the existing orchestration plan and reconciliation contract.
-It does not resolve evidence, invoke capabilities, or mutate external state.
+Optional ledger-reference resolution is provenance-only; no capability is invoked
+and no external state is mutated.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from .expert_evidence_runtime import CognitiveEvidenceResolver
 from .expert_orchestration import (
     ExpertOrchestrationError, reconcile_expert_results,
 )
@@ -213,6 +215,7 @@ def adapt_worker_result_to_reconciliation(
     if missing:
         raise ExpertExecutionError("worker output is missing expected fields: " + ", ".join(sorted(missing)))
     normalized_claims = []
+    evidence_resolution: dict[str, list[dict[str, Any]]] = {}
     for index, claim in enumerate(claims):
         if not isinstance(claim, Mapping) or set(claim) != {"claim_id", "value", "evidence_refs"}:
             raise ExpertExecutionError(f"claim {index} must contain exactly claim_id, value, evidence_refs")
@@ -283,6 +286,7 @@ def execute_expert_plan(
     run_id: str, task_id: str, context: Mapping[str, Any] | None = None,
     max_workers: int = 4, timeout_seconds: float = 30.0,
     ledger: InMemoryAttemptLedger | None = None,
+    evidence_resolver: CognitiveEvidenceResolver | None = None,
 ) -> dict[str, Any]:
     """Execute strictly bounded DAG batches and reconcile accepted results.
 
@@ -299,6 +303,8 @@ def execute_expert_plan(
         raise ExpertExecutionError("timeout_seconds must be in (0, 300]")
     if not isinstance(providers, Mapping):
         raise ExpertExecutionError("providers must map expert IDs to providers")
+    if evidence_resolver is not None and not isinstance(evidence_resolver, CognitiveEvidenceResolver):
+        raise ExpertExecutionError("evidence_resolver must be a CognitiveEvidenceResolver")
     event_ledger = ledger if ledger is not None else InMemoryAttemptLedger()
     item_map = {x["work_item_id"]: x for x in verified["work_items"]}
     raw_results: dict[str, dict[str, Any]] = {}
@@ -306,6 +312,7 @@ def execute_expert_plan(
     attempts: list[dict[str, Any]] = []
     blocked: set[str] = set()
     dependency_claims: dict[str, dict[str, Any]] = {}
+    evidence_resolutions: dict[str, dict[str, list[dict[str, Any]]]] = {}
 
     def record_attempt(
         item: Mapping[str, Any], request: ExpertInvocationRequest, status: str,
@@ -510,7 +517,6 @@ def execute_expert_plan(
             } for event in event_ledger.snapshot()
         ],
         "human_review_required": True,
-        "evidence_refs_are_unresolved": True,
         "durable_ledger": False,
         "executable": False, "capability_id": None,
         "dispatch_authority": "none", "world_state_mutated": False,
