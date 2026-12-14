@@ -70,6 +70,20 @@ python scripts/evaluate_nlp_model.py \
 
 The same ten Chinese scenarios evaluate either the configured native checkpoint or an external provider through NLPSystem. Do not tune against the benchmark cases: they are acceptance holdouts, not training labels.
 
+### Exact semantic-frame holdout evaluation
+
+For an SFT checkpoint, the untouched generated holdout can be evaluated with strict field-level and whole-frame exact match:
+
+```bash
+python scripts/evaluate_native_semantic_holdout.py \
+  --checkpoint ./artifacts/adgi-semantic-sft.pt \
+  --data ./artifacts/semantic-sft-fixture/test_holdout.jsonl \
+  --output ./artifacts/native-semantic-holdout-report.json \
+  --minimum-exact-match 0.85
+```
+
+The evaluator verifies that holdout example IDs and scenario groups do not overlap the checkpoint's recorded SFT train/validation partitions. When a generator manifest is present, it also verifies the declared holdout-exclusion flag and test-family membership. Reports include checkpoint/data digests, exact-frame accuracy, per-field accuracy, per-family accuracy, and generation/parse errors. It fails closed when checkpoint split provenance is absent or overlapping.
+
 ## Scientific acceptance
 
 A falling training loss is necessary but insufficient. Report per-case results for entity binding, negation scope, multi-turn coreference, correction, time, compound constraints, ambiguity, multi-intent, unsupported premises, and cross-turn revision. Add untouched scenario families and paraphrase families before making any generalization claim. A checkpoint that fails the live benchmark must not be enabled as the production language-understanding provider.
