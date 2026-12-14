@@ -68,7 +68,7 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertTrue(result.raw_response["output_validated"])
 
     def test_short_context_checkpoint_reserves_dynamic_output_budget(self):
-        model = FakeNativeModel(valid_frame(), max_seq_len=256)
+        model = FakeNativeModel({"operation_hint": "查询", "arguments": {}}, max_seq_len=256)
         provider = NativeTransformerLanguageProvider(model)
         result = provider.generate_intent_draft(LanguageRequest(
             request_id="native-short-window",
@@ -78,6 +78,17 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         ))
         self.assertEqual(result.intent_draft["operation_hint"], "查询")
         self.assertLessEqual(result.raw_response["generated_token_count"], 256)
+
+    def test_native_prompt_requests_the_same_complete_frame_as_sft(self):
+        prompt = NativeTransformerLanguageProvider._prompt("查询员工 E-100", {})
+        for field in (
+            "operation_hint", "arguments", "speech_act", "entities", "relations",
+            "constraints", "temporal_context", "coreferences", "ambiguities",
+            "clarification_questions",
+        ):
+            with self.subTest(field=field):
+                self.assertIn(field, prompt)
+        self.assertIn("No invented facts", prompt)
 
     def test_native_output_cannot_claim_execution_authority(self):
         unsafe = valid_frame()
