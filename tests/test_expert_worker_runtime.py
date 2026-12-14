@@ -47,8 +47,18 @@ class ExpertWorkerContractTests(unittest.TestCase):
         request = self.make_request(context=context)
         context["facts"].append("mutated")
         self.assertEqual(request.context["facts"], ["a"])
-        self.assertEqual(request.to_dict()["schema"], "adgi-expert-invocation-request-v1")
+        serialized = request.to_dict()
+        self.assertEqual(serialized["schema"], "adgi-expert-invocation-request-v1")
         self.assertEqual(len(request.request_digest), 64)
+        digest_body = {key: value for key, value in serialized.items()
+                       if key != "request_digest"}
+        import hashlib
+        import json
+        expected = hashlib.sha256(json.dumps(
+            digest_body, ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8")).hexdigest()
+        self.assertEqual(request.request_digest, expected)
 
     def test_nested_request_snapshot_is_deeply_immutable_and_detached(self):
         context = {"nested": {"items": ["original"]}}
