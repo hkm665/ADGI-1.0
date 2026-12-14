@@ -11,7 +11,7 @@ class CanonicalBatchOrderTests(unittest.TestCase):
 
     def test_all_orders_preserve_exact_balanced_batch_multiset(self):
         expected = sorted(range(32))
-        for mode in ("grouped", "interleaved", "interleaved_reverse", "block_4", "balanced_shuffle"):
+        for mode in ("grouped", "interleaved", "interleaved_reverse", "block_2", "block_2_reverse", "block_4", "block_4_reverse", "block_8", "block_8_reverse", "balanced_shuffle"):
             with self.subTest(mode=mode):
                 order = canonical_batch_indices(self.targets, mode)
                 self.assertEqual(sorted(order.tolist()), expected)
