@@ -17,6 +17,7 @@ from adgi.native_data import (
     split_text_documents,
 )
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_training import NativeTrainingConfig, train_native_transformer
 
 
@@ -117,6 +118,36 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertGreater(result["global_step"], 0)
             self.assertTrue(result["history"][0]["validation"]["loss"] > 0)
 
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_bpe_tokenizer_is_used_consistently_by_pretraining_loader(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corpus.jsonl"
+            rows = [
+                {"id": f"doc-{i}", "text": ("ADGI 理解语言并进行推理。" * 5) + str(i)}
+                for i in range(8)
+            ]
+            self.write_jsonl(path, rows)
+            tokenizer = ByteBPETokenizer.train(
+                [row["text"] for row in rows[:6]],
+                vocab_size=300,
+            )
+            train_loader, validation_loader, manifest = build_text_dataloaders(
+                path, batch_size=2, max_seq_len=32, seed=9, tokenizer=tokenizer
+            )
+            self.assertEqual(manifest["tokenizer"], ByteBPETokenizer.tokenizer_id)
+            self.assertEqual(manifest["vocab_size"], tokenizer.vocab_size)
+            model = build_model(NativeTransformerConfig(
+                vocab_size=tokenizer.vocab_size, d_model=32, n_layers=1,
+                n_heads=4, n_kv_heads=2, d_ff=64, max_seq_len=32,
+            ))
+            result = train_native_transformer(
+                model, train_loader,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=9),
+                validation_batches=validation_loader,
+            )
+            self.assertGreater(result["global_step"], 0)
+            self.assertGreater(result["history"][0]["validation"]["loss"], 0)
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_six_channel_context_is_loaded_batched_and_trained(self):
