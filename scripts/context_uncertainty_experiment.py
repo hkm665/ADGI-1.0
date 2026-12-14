@@ -99,15 +99,15 @@ def train(seed: int):
         # Uniformly expose all four evidence levels during training.
         modes = torch.randint(0, 4, (BATCH_SIZE,), generator=generator)
         input_tokens, input_types = tokens.clone(), types.clone()
-        support = torch.zeros(BATCH_SIZE, 64, dtype=torch.bool)
+        support = torch.zeros(BATCH_SIZE, MODEL_VOCAB_SIZE, dtype=torch.bool)
         for index, mode in enumerate(MASKS):
             selected = modes == index
             if not selected.any():
                 continue
             if mode in ("content_missing", "both_missing"):
-                input_tokens[selected] = NEUTRAL_TOKEN
+                input_tokens[selected] = MASK_CONTENT_TOKEN
             if mode in ("channel_missing", "both_missing"):
-                input_types[selected] = NEUTRAL_CHANNEL
+                input_types[selected] = MASK_CHANNEL_TYPE
             support[selected] = candidate_mask(content[selected], channel[selected], mode)
         model.train()
         output = model(x, context_input_ids=input_tokens, context_type_ids=input_types)
