@@ -1,6 +1,6 @@
 # ADGI native text pretraining
 
-This is the first end-to-end text-data path for the existing native decoder-only Transformer. It deliberately keeps the current ByteTokenizer and model architecture; it does not claim general language understanding or production-scale pretraining.
+This is the text-data path for the existing native decoder-only Transformer. New runs train a deterministic UTF-8 byte-level BPE tokenizer from the training partition only and store its merge table in the checkpoint. Legacy byte-token checkpoints remain loadable. This does not claim general language understanding or production-scale pretraining.
 
 ## Input corpus
 
@@ -26,11 +26,11 @@ Use `--resume ./artifacts/adgi-native.pt` to continue from an epoch-boundary che
 
 ## Data semantics
 
-Documents are split before tokenization using a deterministic seed. Each document receives BOS/EOS tokens. Token blocks overlap by one token so the next-token transition at a block boundary is not dropped. Variable-length final blocks are right-padded; padded positions are excluded from both attention keys and the loss. Training and validation use separate document sets.
+Documents are split before tokenizer training using a deterministic seed. The BPE vocabulary is learned only from training documents (and training context text when enabled); validation documents never contribute merges. The checkpoint stores the tokenizer identity, vocabulary size and ordered merge table. Each document receives BOS/EOS tokens. Token blocks overlap by one token so the next-token transition at a block boundary is not dropped. Variable-length final blocks are right-padded; padded positions are excluded from both attention keys and the loss. Training and validation use separate document sets.
 
 ## Current limitations
 
-- Byte-level UTF-8 tokenization is a correctness-first baseline, not an efficient Chinese vocabulary.
+- Byte-level UTF-8 remains the lossless base alphabet; BPE merges frequent byte sequences to reduce Chinese sequence length. Tokenizer training is sample-bounded and deterministic.
 - The small end-to-end test proves that data reaches the model and updates weights; it does not establish useful language capability.
 - There is no distributed training, mixed precision, packed cross-document sequence training, corpus deduplication, or exact RNG-state resume yet.
 - Evaluate on a held-out, human-authored language benchmark before making any claim about comprehension.
@@ -45,3 +45,8 @@ Enable this path with `--use-cognitive-context --max-context-tokens 256`. The co
 The corpus fingerprint includes context channel, text, source reference, and trust label. Resuming a checkpoint against changed text or context is rejected by the existing corpus identity check. The manifest records channel counts and corpus fingerprint, not source content.
 
 This is supervised conditioning on supplied context, not a proof of memory retrieval, factual verification, or independent reasoning. A `verified` label remains provenance metadata; ingestion does not verify its source.
+
+
+## Semantic instruction fine-tuning
+
+After text pretraining, use the grouped semantic-frame dataset and SFT trainer described in [NATIVE_SEMANTIC_SFT.md](NATIVE_SEMANTIC_SFT.md). The SFT command can load a pretrained checkpoint and its exact tokenizer with `--pretrained`. It masks prompt tokens and optimizes only semantic-frame completion tokens. Training and validation scenario groups are disjoint.
