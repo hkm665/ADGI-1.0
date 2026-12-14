@@ -1,10 +1,17 @@
+import contextlib
+import io
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+from adgi.native_language_provider import NativeTransformerLanguageProvider
 
 from adgi.native_sft_data import load_semantic_sft_jsonl, split_semantic_sft_examples
 from scripts.generate_native_semantic_sft_corpus import build_corpus, write_corpus
+from scripts.train_native_semantic_sft import main as train_semantic_sft_main
 
 
 class NativeSemanticSFTCorpusGeneratorTests(unittest.TestCase):
@@ -38,6 +45,40 @@ class NativeSemanticSFTCorpusGeneratorTests(unittest.TestCase):
         self.assertTrue(validation)
         self.assertFalse({x.group_id for x in train} & {x.group_id for x in validation})
         self.assertFalse({x.group_id for x in examples} & {x["group_id"] for x in test_holdout})
+
+    def test_generated_corpus_runs_through_sft_checkpoint_and_provider_loader(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            corpus_dir = root / "corpus"
+            manifest = write_corpus(corpus_dir, seed=53)
+            checkpoint = root / "semantic-sft.pt"
+            argv = [
+                "train_native_semantic_sft.py",
+                "--data", str(corpus_dir / "train_validation_pool.jsonl"),
+                "--output", str(checkpoint),
+                "--epochs", "1",
+                "--batch-size", "4",
+                "--max-steps", "1",
+                "--max-seq-len", "1024",
+                "--tokenizer-vocab-size", "320",
+                "--d-model", "32",
+                "--layers", "1",
+                "--heads", "4",
+                "--kv-heads", "2",
+                "--ffn-dim", "64",
+                "--seed", "53",
+            ]
+            output = io.StringIO()
+            with patch.object(sys, "argv", argv), contextlib.redirect_stdout(output):
+                train_semantic_sft_main()
+            report = json.loads(output.getvalue())
+            self.assertTrue(checkpoint.is_file())
+            self.assertEqual(report["initialization_mode"], "random_from_scratch")
+            self.assertEqual(report["example_count"], manifest["train_validation_pool_count"])
+            self.assertIsNone(report["pretrained_checkpoint_sha256"])
+            provider = NativeTransformerLanguageProvider.from_checkpoint(checkpoint)
+            self.assertEqual(provider.tokenizer.vocab_size, provider.model.config.vocab_size)
+            self.assertEqual(provider.model.config.d_model, 32)
 
     def test_writer_emits_hash_manifest_and_separate_holdout(self):
         with tempfile.TemporaryDirectory() as temp:
