@@ -8,7 +8,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [chatgpt/nlp-system-integrated-20261214]
+    branches: [chatgpt/nlp-system-integrated-20261214, chatgpt/harden-independent-review-20261214]
   workflow_dispatch:
 
 permissions:
