@@ -186,7 +186,8 @@ The first worker-runtime contract increment now exists in `adgi/expert_worker_ru
 
 - immutable, code-controlled, versioned expert descriptors with platform ceilings;
 - typed invocation request and response envelopes;
-- JSON-only context/dependency snapshots and request digests;
+- strict JSON-only context/dependency snapshots with recursive immutable freezing (including nested objects and arrays), and request digests that can be independently recomputed from the serialized request;
+- a read-only expert descriptor registry and recursively immutable provider response snapshots;
 - a deterministic fake provider for offline tests;
 - trusted attempt identity and execution-boundary metadata stamped by the runtime wrapper;
 - rejection of provider output that attempts to shadow reserved runtime metadata.
