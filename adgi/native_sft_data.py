@@ -105,7 +105,7 @@ def split_semantic_sft_examples(
         raise ValueError("at least two independent scenario groups are required")
     ranked = sorted(
         groups,
-        key=lambda group: hashlib.sha256(f"{seed}\\0{group}".encode("utf-8")).digest(),
+        key=lambda group: hashlib.sha256(f"{seed}\0{group}".encode("utf-8")).digest(),
     )
     count = max(1, min(len(ranked) - 1, round(len(ranked) * validation_fraction)))
     validation_groups = set(ranked[:count])
@@ -124,9 +124,9 @@ def _prompt(example: SemanticSFTExample) -> str:
     return (
         "Parse the user utterance into a semantic frame. Preserve entities, relations, "
         "negation scope, conditions, time, quantities, coreference and uncertainty. "
-        "Do not invent facts or select/execute tools. Return JSON only.\\n"
+        "Do not invent facts or select/execute tools. Return JSON only.\n"
         + json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-        + "\\nSemantic frame:"
+        + "\nSemantic frame:"
     )
 
 
