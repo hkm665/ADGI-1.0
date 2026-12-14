@@ -7,7 +7,7 @@ This is the first end-to-end text-data path for the existing native decoder-only
 - A UTF-8 `.txt` or `.md` file is one document.
 - A `.jsonl` file contains one JSON object per line, each with a non-empty string `text`; optional `id` values must be unique.
 - A directory is traversed recursively in stable path order and accepts these extensions.
-- At least two documents are required so the train/validation split is document-level and leakage-resistant.
+- At least two unique normalized-content groups are required. Exact duplicates and case/whitespace-only variants are assigned to the same partition. This prevents a direct duplicate crossing train/validation, but near-duplicate and source-lineage leakage still require corpus-level deduplication.
 - Only use text you have the right to process. The manifest stores a corpus fingerprint and counts, not raw source text.
 
 ## Run
