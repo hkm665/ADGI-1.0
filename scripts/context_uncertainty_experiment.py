@@ -50,7 +50,7 @@ def make_batch(size: int, generator: torch.Generator):
 
 
 def candidate_mask(content: torch.Tensor, channel: torch.Tensor, mode: str):
-    """Boolean [batch, vocab=64] support of all targets consistent with evidence."""
+    """Boolean [batch, vocab=MODEL_VOCAB_SIZE] support of all targets consistent with evidence."""
     rows = []
     for c, h in zip(content.tolist(), channel.tolist()):
         if mode == "complete":
