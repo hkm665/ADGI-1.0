@@ -227,7 +227,7 @@ of the existing plan and reconciliation modules:
 The execution report remains advisory: `executable=false`,
 `dispatch_authority=none`, `world_state_mutated=false`. The executor performs
 one attempt per work item and does not yet implement retry scheduling, provider
-rate limits, independent evidence verification, live model integration, or
+rate limits, independent evidence verification, production model credentials/operations, or
 external capability dispatch. These are explicit remaining gates, not implied
 features.
 
@@ -292,7 +292,7 @@ idempotency reservations in a local SQLite database:
 - The event table is append-only at the database layer: update and delete
   triggers reject mutation. The idempotency reservation table is also immutable
   after insertion. Events include request/result digests, status, attempt
-  identity and timestamps.
+  identity and UTC wall-clock timestamps (timeouts continue to use a monotonic clock).
 - Reservations are fail-closed. A process crash after reservation but before
   terminal event persistence leaves the key reserved; the system does not
   silently re-execute it. Recovery and operator-reviewed retry are not yet
@@ -308,3 +308,38 @@ idempotency reservations in a local SQLite database:
 SQLite durability protects ledger writes and duplicate reservations; it does
 not make provider execution transactional with external systems. No external
 capability dispatch is enabled, and human review remains required.
+
+
+## 16. Opt-in real model provider adapter
+
+`OpenAICompatibleExpertProvider` implements the existing
+`ExpertWorkerProvider` contract using the Chat Completions-compatible JSON
+response interface. It reuses the repository's existing `ADGI_LLM_*`
+configuration family:
+
+- `ADGI_LLM_API_BASE`: endpoint base (for example a local `/v1` endpoint).
+- `ADGI_LLM_MODEL`: model identifier.
+- `ADGI_LLM_API_KEY`: required for remote endpoints; never written into
+  request audit records or provider error messages.
+- `ADGI_LLM_PROVIDER`: optional provider label.
+- `ADGI_LLM_TIMEOUT_SECONDS`: request timeout, bounded to 1..180 seconds.
+- `ADGI_EXPERT_MAX_TOKENS`: output token limit, bounded to 1..8192.
+
+Remote endpoints must use HTTPS and an API key. Plain HTTP is permitted only
+for loopback deployments. The adapter requests JSON output and does not send
+tool/function definitions. It includes the plan-derived objective, constraints,
+expected output fields, context and dependency artifacts in the prompt. Model
+output remains untrusted: the worker runtime rejects reserved authority fields,
+and the execution adapter validates provenance, output schema, evidence
+references and reconciliation status.
+
+`build_configured_expert_providers()` binds the configured provider to the
+static expert registry. If endpoint/model configuration is absent it returns
+an empty mapping; it never silently substitutes the fake provider. The fake
+provider remains an explicit offline test choice.
+
+The adapter contract is tested with mocked HTTP responses only. No live model
+endpoint or API credential was available during CI, so actual model quality,
+provider compatibility, rate limits, cost, and production latency have not
+been validated. Configuring a provider enables real inference, but does not
+grant tools, capabilities, confirmation, or external execution authority.

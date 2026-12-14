@@ -228,6 +228,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_expert_orchestration.py' -v
       - name: ADGI typed expert worker contracts and deterministic fake provider
         run: python -m unittest discover -s tests -p 'test_expert_worker_runtime.py' -v
+      - name: ADGI opt-in OpenAI-compatible expert model provider
+        run: python -m unittest discover -s tests -p 'test_expert_model_provider.py' -v
       - name: ADGI plan-bound expert execution runtime
         run: python -m unittest discover -s tests -p 'test_expert_execution_runtime.py' -v
       - name: ADGI cognitive evidence reference resolver

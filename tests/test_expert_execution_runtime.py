@@ -326,6 +326,7 @@ class ExpertExecutionRuntimeTests(unittest.TestCase):
             )
             self.assertEqual(len(second_ledger.snapshot()), 3)
             self.assertEqual(len(second["idempotency_reservations"]), 2)
+            self.assertGreater(second_ledger.snapshot()[0].started_at, 1_600_000_000)
             with sqlite3.connect(database) as connection:
                 with self.assertRaises(sqlite3.IntegrityError):
                     connection.execute(

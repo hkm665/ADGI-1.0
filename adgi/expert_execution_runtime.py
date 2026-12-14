@@ -510,7 +510,7 @@ def execute_expert_plan(
                     "duplicate_submission_rejected"
                     if reservation == "duplicate" else "idempotency_conflict"
                 )
-                now = time.monotonic()
+                now = time.time()
                 attempts.append({
                     "work_item_id": item_id, "attempt_id": request.attempt_id,
                     "status": status, "request_digest": request.request_digest,
@@ -549,7 +549,7 @@ def execute_expert_plan(
             for item, request, provider, idempotency_key in batch:
                 future = pool.submit(invoke_expert_candidate, provider, request)
                 futures[future] = (item, request, idempotency_key)
-                started[future] = time.monotonic()
+                started[future] = time.time()
 
             deadline = time.monotonic() + float(timeout_seconds)
             pending = set(futures)
@@ -562,7 +562,7 @@ def execute_expert_plan(
                     break
                 for future in done:
                     item, request, idempotency_key = futures[future]
-                    finished = time.monotonic()
+                    finished = time.time()
                     worker_result = None
                     try:
                         worker_result = future.result()
@@ -624,7 +624,7 @@ def execute_expert_plan(
             for future in pending:
                 item, request, idempotency_key = futures[future]
                 future.cancel()
-                finished = time.monotonic()
+                finished = time.time()
                 attempts.append({
                     "work_item_id": item["work_item_id"],
                     "attempt_id": request.attempt_id,
