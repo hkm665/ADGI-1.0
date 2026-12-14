@@ -227,7 +227,8 @@ def main():
         "per_seed": rows, "aggregate": summary,
         "aggregate_context_to_baseline_loss_ratio": context_loss_ratio,
         "per_seed_clean_accuracy_pass_count": per_seed_passes,
-        "acceptance_gates": gates, "failed_acceptance_gates": failed_gates,\n        "uncertainty_across_seeds": uncertainty, "mechanism_acceptance": accepted,
+        "acceptance_gates": gates, "failed_acceptance_gates": failed_gates,
+        "uncertainty_across_seeds": uncertainty, "mechanism_acceptance": accepted,
         "interpretation": (
             "Synthetic causal-mechanism experiment only. It separately probes "
             "context token content, channel-type embeddings, their combination, "

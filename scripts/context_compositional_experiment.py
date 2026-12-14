@@ -181,7 +181,8 @@ def main():
         "training_steps_per_model": STEPS, "batch_size": BATCH_SIZE,
         "factor_mapping": "target_token = 20 + 2*content_bit + channel_bit",
         "per_seed": rows, "aggregate": aggregate,
-        "per_seed_pass_counts": per_seed, "failed_seed_ids": failed_seed_ids,\n        "failed_acceptance_gates": failed_gates, "uncertainty_across_seeds": uncertainty,
+        "per_seed_pass_counts": per_seed, "failed_seed_ids": failed_seed_ids,
+        "failed_acceptance_gates": failed_gates, "uncertainty_across_seeds": uncertainty,
         "acceptance_gates": gates, "mechanism_acceptance": accepted,
         "interpretation": (
             "Synthetic compositional mechanism test only. It tests whether the "
