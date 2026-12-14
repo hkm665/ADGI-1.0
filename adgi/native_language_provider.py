@@ -27,6 +27,7 @@ from .language_provider import (
 )
 from .native_training import CHECKPOINT_SCHEMA, load_native_checkpoint
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+from .native_tokenizer import ByteBPETokenizer
 
 
 class NativeLanguageProviderError(RuntimeError):
@@ -42,7 +43,7 @@ class NativeTransformerLanguageProvider:
         self,
         model: Any,
         *,
-        tokenizer: ByteTokenizer | None = None,
+        tokenizer: Any = None,
         device: str = "cpu",
         model_version: str = "unversioned",
         checkpoint_digest: str = "in-memory",
@@ -80,9 +81,17 @@ class NativeTransformerLanguageProvider:
             metadata = load_native_checkpoint(checkpoint, model, map_location=device)
             tokenizer_metadata = metadata.get("tokenizer_metadata") or {}
             tokenizer_name = tokenizer_metadata.get("tokenizer")
-            if tokenizer_name not in (None, "utf8-byte-v1"):
+            if tokenizer_name in (None, "utf8-byte-v1"):
+                tokenizer = ByteTokenizer()
+            elif tokenizer_name == ByteBPETokenizer.tokenizer_id:
+                tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
+            else:
                 raise NativeLanguageProviderError(
                     f"checkpoint tokenizer is incompatible: {tokenizer_name}"
+                )
+            if config.vocab_size != tokenizer.vocab_size:
+                raise NativeLanguageProviderError(
+                    "checkpoint model vocabulary does not match tokenizer metadata"
                 )
         except Exception as exc:
             raise NativeLanguageProviderError(
@@ -93,7 +102,7 @@ class NativeTransformerLanguageProvider:
         version = str(training_state.get("model_version") or digest[:16])
         return cls(
             model,
-            tokenizer=ByteTokenizer(),
+            tokenizer=tokenizer,
             device=device,
             model_version=version,
             checkpoint_digest=digest,
