@@ -133,9 +133,10 @@ class NativeTransformerLanguageProvider:
             + "\nJSON:"
         )
 
-    def _fit_prompt(self, request: LanguageRequest, max_new_tokens: int) -> str:
+    def _fit_prompt(self, request: LanguageRequest, max_new_tokens: int) -> tuple[str, bool]:
         context = json.loads(json.dumps(dict(request.context), ensure_ascii=False))
         prompt = self._prompt(request.text, context)
+        context_truncated = False
         budget = self.model.config.max_seq_len - max_new_tokens
         while len(self.tokenizer.encode(prompt, add_bos=True)) > budget:
             candidates = context.get("prior_interpretation_candidates")
@@ -149,14 +150,15 @@ class NativeTransformerLanguageProvider:
                     "current utterance and required prompt exceed native model context window"
                 )
             context["context_truncated"] = True
+            context_truncated = True
             prompt = self._prompt(request.text, context)
-        return prompt
+        return prompt, context_truncated
 
     def generate_intent_draft(self, request: LanguageRequest) -> ProviderResponse:
         if not isinstance(request, LanguageRequest):
             raise TypeError("request must be LanguageRequest")
         max_new_tokens = min(request.max_tokens, max(16, min(256, self.model.config.max_seq_len // 3)))
-        prompt = self._fit_prompt(request, max_new_tokens)
+        prompt, context_truncated = self._fit_prompt(request, max_new_tokens)
         input_ids = torch.tensor(
             [self.tokenizer.encode(prompt, add_bos=True)],
             dtype=torch.long,
@@ -194,5 +196,6 @@ class NativeTransformerLanguageProvider:
                 "checkpoint_sha256": self.checkpoint_digest,
                 "generated_token_count": len(new_tokens),
                 "output_validated": True,
+                "context_truncated": context_truncated,
             },
         )
