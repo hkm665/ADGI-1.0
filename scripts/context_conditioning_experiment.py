@@ -203,6 +203,9 @@ def main():
             for row in rows
         ) for mode in MODES if mode != "baseline"
     }
+    gates["all_seed_clean_accuracy_passes"] = all(
+        value == len(SEEDS) for value in per_seed_passes.values()
+    )
     uncertainty = {
         mode: {
             intervention: {
