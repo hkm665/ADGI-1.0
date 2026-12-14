@@ -44,15 +44,6 @@ def valid_frame():
     return {
         "operation_hint": "查询",
         "arguments": {"employee_id": "E-100"},
-        "user_goal": "查询部门",
-        "speech_act": "request",
-        "entities": [],
-        "relations": [],
-        "constraints": [],
-        "temporal_context": [],
-        "coreferences": [],
-        "ambiguities": [],
-        "clarification_questions": [],
     }
 
 
