@@ -25,11 +25,13 @@ class NativeTransformerConfig:
  dropout:float=0.0
  norm_eps:float=1e-5
  tie_embeddings:bool=True
+ context_types:int=6
  def validate(self):
   if self.vocab_size<4 or self.d_model<=0 or self.n_layers<=0 or self.n_heads<=0: raise ValueError("invalid model dimensions")
   if self.d_model%self.n_heads: raise ValueError("d_model must be divisible by n_heads")
   if self.n_kv_heads<=0 or self.n_heads%self.n_kv_heads: raise ValueError("n_heads must be divisible by n_kv_heads")
   if (self.d_model//self.n_heads)%2: raise ValueError("head_dim must be even for RoPE")
+  if self.context_types<6: raise ValueError("context_types must cover all ADGI context channels")
   if self.d_ff<=0 or self.max_seq_len<=0 or self.rope_theta<=0: raise ValueError("invalid sequence or FFN configuration")
   if not 0<=self.dropout<1: raise ValueError("dropout must be in [0,1)")
  def to_dict(self): return asdict(self)
@@ -107,6 +109,7 @@ if torch is not None:
   def __init__(self,config):
    super().__init__(); config.validate(); self.config=config
    self.token_embedding=nn.Embedding(config.vocab_size,config.d_model)
+   self.context_type_embedding=nn.Embedding(config.context_types,config.d_model)
    self.layers=nn.ModuleList([TransformerBlock(config) for _ in range(config.n_layers)])
    self.final_norm=RMSNorm(config.d_model,config.norm_eps); self.lm_head=nn.Linear(config.d_model,config.vocab_size,bias=False)
    if config.tie_embeddings: self.lm_head.weight=self.token_embedding.weight
@@ -114,16 +117,32 @@ if torch is not None:
   @staticmethod
   def _init_weights(m):
    if isinstance(m,(nn.Linear,nn.Embedding)): nn.init.normal_(m.weight,mean=0.0,std=0.02)
-  def forward(self,input_ids,*,attention_mask=None,labels=None):
+  def forward(self,input_ids,*,attention_mask=None,labels=None,context_input_ids=None,context_type_ids=None):
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
    if input_ids.shape[1]>self.config.max_seq_len: raise ValueError("input exceeds max_seq_len")
    if input_ids.numel() and (input_ids.min()<0 or input_ids.max()>=self.config.vocab_size): raise ValueError("token ID outside vocabulary")
    x=self.token_embedding(input_ids)
+   if context_input_ids is not None:
+    if context_input_ids.ndim!=2 or context_input_ids.shape[0]!=input_ids.shape[0]: raise ValueError("context_input_ids must be [batch, context_sequence]")
+    if context_type_ids is None or context_type_ids.shape!=context_input_ids.shape: raise ValueError("context_type_ids must match context_input_ids")
+    if context_input_ids.shape[1]+input_ids.shape[1]>self.config.max_seq_len: raise ValueError("combined context and input exceed max_seq_len")
+    if context_type_ids.numel() and (context_type_ids.min()<0 or context_type_ids.max()>=self.config.context_types): raise ValueError("context type ID outside configured channels")
+    context=self.token_embedding(context_input_ids)+self.context_type_embedding(context_type_ids)
+    x=torch.cat((context,x),dim=1)
+    if attention_mask is not None:
+     if attention_mask.shape!=input_ids.shape: raise ValueError("attention_mask must match input_ids")
+     context_mask=torch.ones(context_input_ids.shape,device=input_ids.device,dtype=attention_mask.dtype)
+     attention_mask=torch.cat((context_mask,attention_mask),dim=1)
+    if labels is not None:
+     if labels.shape!=input_ids.shape: raise ValueError("labels must match input_ids")
+     labels=torch.cat((torch.full(context_input_ids.shape,-100,device=labels.device,dtype=labels.dtype),labels),dim=1)
+   elif context_type_ids is not None: raise ValueError("context_type_ids requires context_input_ids")
    for layer in self.layers: x=layer(x,attention_mask=attention_mask)
    logits=self.lm_head(self.final_norm(x)); result={"logits":logits}
    if labels is not None:
-    if labels.shape!=input_ids.shape: raise ValueError("labels must match input_ids")
+    if labels.shape!=logits.shape[:2]: raise ValueError("labels must match combined context/input sequence")
     result["loss"]=F.cross_entropy(logits[:,:-1,:].contiguous().view(-1,logits.size(-1)),labels[:,1:].contiguous().view(-1),ignore_index=-100)
+   if context_input_ids is not None: result["input_token_offset"]=context_input_ids.shape[1]
    return result
   @torch.no_grad()
   def generate(self,input_ids,*,max_new_tokens,eos_token_id=None):
