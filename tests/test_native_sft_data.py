@@ -13,6 +13,7 @@ from adgi.native_sft_data import (
 )
 from adgi.native_training import NativeTrainingConfig, train_native_transformer
 from adgi.native_transformer import NativeTransformerConfig, build_model
+from adgi.native_tokenizer import ByteBPETokenizer
 
 
 def record(example_id, group_id, text):
@@ -89,6 +90,22 @@ class NativeSemanticSFTDataTests(unittest.TestCase):
             row["input_ids"][first_target:],
         ))
         self.assertEqual(int(row["input_ids"][-1]), 2)  # EOS is supervised.
+
+    def test_semantic_sft_accepts_checkpointed_bpe_tokenizer(self):
+        examples = load_semantic_sft_jsonl(self.write_jsonl([
+            record("a", "g1", "查询员工 E-100 的部门"),
+            record("b", "g2", "查询员工 E-200 的部门"),
+        ]))
+        tokenizer = ByteBPETokenizer.train(
+            [item.text for item in examples] * 4,
+            vocab_size=320,
+        )
+        dataset = SemanticSFTDataset(
+            examples, tokenizer=tokenizer, max_seq_len=1024
+        )
+        self.assertEqual(len(dataset), 2)
+        self.assertTrue(torch.all(dataset[0]["labels"][:10] == -100))
+        self.assertEqual(tokenizer.decode(dataset[0]["input_ids"].tolist())[-1], "}")
 
     def test_collator_masks_padding_and_preserves_target_masks(self):
         examples = load_semantic_sft_jsonl(self.write_jsonl([
