@@ -42,6 +42,31 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertFalse({x.document_id for x in train_a} & {x.document_id for x in validation_a})
         self.assertEqual(len(train_a) + len(validation_a), len(docs))
 
+    def test_normalized_duplicate_documents_never_cross_partitions(self):
+        docs = [
+            TextDocument("duplicate-a", "Repeated   Chinese sample", "fixture"),
+            TextDocument("duplicate-b", " repeated Chinese sample ", "fixture"),
+            TextDocument("unique-c", "different sample c", "fixture"),
+            TextDocument("unique-d", "different sample d", "fixture"),
+            TextDocument("unique-e", "different sample e", "fixture"),
+        ]
+        train, validation = split_text_documents(docs, seed=19)
+        train_ids = {doc.document_id for doc in train}
+        validation_ids = {doc.document_id for doc in validation}
+        self.assertTrue(
+            ("duplicate-a" in train_ids and "duplicate-b" in train_ids)
+            or ("duplicate-a" in validation_ids and "duplicate-b" in validation_ids)
+        )
+        self.assertFalse(train_ids & validation_ids)
+
+    def test_single_unique_content_group_cannot_be_split(self):
+        docs = [
+            TextDocument("copy-a", "same text", "fixture"),
+            TextDocument("copy-b", " SAME   TEXT ", "fixture"),
+        ]
+        with self.assertRaisesRegex(ValueError, "unique content groups"):
+            split_text_documents(docs)
+
     def test_malformed_jsonl_and_duplicate_ids_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "bad.jsonl"
