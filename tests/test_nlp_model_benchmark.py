@@ -79,6 +79,33 @@ class NLPModelBenchmarkTests(unittest.TestCase):
         }]}
         self.assertEqual(_check_semantic_assertions(frame, case), [])
 
+    def test_negative_relation_assertion_rejects_forbidden_active_record(self):
+        frame = {"relations": [
+            {"subject": "E-401", "predicate": "belongs_to",
+             "object": "sales_department", "status": "active"}
+        ]}
+        case = {"must_not_match": [{
+            "path": "relations.*",
+            "fields": {"subject": "E-401", "predicate": "belongs_to",
+                       "object": "sales_department", "status": "active"},
+        }]}
+        errors = _check_semantic_assertions(frame, case)
+        self.assertTrue(any("forbidden_semantic_match" in error for error in errors))
+
+    def test_negative_relation_assertion_allows_absent_or_superseded_record(self):
+        case = {"must_not_match": [{
+            "path": "relations.*",
+            "fields": {"subject": "E-401", "predicate": "belongs_to",
+                       "object": "sales_department", "status": "active"},
+        }]}
+        absent = {"relations": []}
+        superseded = {"relations": [
+            {"subject": "E-401", "predicate": "belongs_to",
+             "object": "sales_department", "status": "superseded"}
+        ]}
+        self.assertEqual(_check_semantic_assertions(absent, case), [])
+        self.assertEqual(_check_semantic_assertions(superseded, case), [])
+
     def test_negation_requires_both_negative_polarity_and_target(self):
         frame = {"constraints": [{"text": "不要删除员工 E-200，只查询在职状态"}]}
         case = {"must_match": [{"path": "constraints", "contains": ["不要", "删除"]}]}
