@@ -57,6 +57,12 @@ class NativeSemanticSFTDataTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid semantic target"):
             load_semantic_sft_jsonl(self.write_jsonl([bad, record("b", "g2", "查询员工")]))
 
+    def test_normalizes_semantic_frame_contract_errors(self):
+        bad = record("a", "g1", "查询员工")
+        bad["target"]["speech_act"] = "execute"
+        with self.assertRaisesRegex(ValueError, "invalid semantic target"):
+            load_semantic_sft_jsonl(self.write_jsonl([bad, record("b", "g2", "查询员工乙")]))
+
     def test_split_keeps_entire_scenario_groups_together(self):
         examples = [
             record("a1", "group-a", "查询员工甲"),
