@@ -212,6 +212,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_foundation_skill_runtime.py' -v
       - name: Language provider intent boundary
         run: python -m unittest discover -s tests -p 'test_language_provider.py' -v
+      - name: NLP benchmark semantic assertion contracts
+        run: python -m unittest discover -s tests -p 'test_nlp_model_benchmark.py' -v
       - name: Integrated NLP system conversation and provenance contracts
         run: python -m unittest discover -s tests -p 'test_nlp_system.py' -v
       - name: NLP candidate to cognitive memory bridge contracts

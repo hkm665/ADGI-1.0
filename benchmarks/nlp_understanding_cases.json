@@ -28,12 +28,18 @@
         "E-200",
         "查询"
       ],
-      "must_not_contain": [
-        "删除员工"
-      ],
       "must_have_keys": [
         "speech_act",
         "constraints"
+      ],
+      "must_match": [
+        {
+          "path": "constraints",
+          "contains": [
+            "不要",
+            "删除"
+          ]
+        }
       ]
     },
     {
@@ -114,7 +120,8 @@
       "must_have_keys": [
         "ambiguities",
         "clarification_questions"
-      ]
+      ],
+      "expected_status": "needs_clarification"
     },
     {
       "id": "multiple_intents",

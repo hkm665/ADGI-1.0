@@ -30,23 +30,23 @@ def _load_cases(path: Path) -> list[dict[str, Any]]:
     return cases
 
 
-def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
-    conversation_id = "benchmark-" + case["id"] + "-" + uuid.uuid4().hex
-    started = time.monotonic()
-    result = None
-    for index, utterance in enumerate(case["turns"]):
-        result = system.process(
-            conversation_id, utterance,
-            request_id=f"{case['id']}-turn-{index + 1}",
-        )
-    elapsed_ms = round((time.monotonic() - started) * 1000, 2)
-    frame = result.get("semantic_frame") if isinstance(result, dict) else None
+def _path_values(value: Any, path: str) -> list[Any]:
+    """Resolve a small, deterministic JSON path; '*' expands arrays."""
+    current = [value]
+    for part in path.split("."):
+        next_values: list[Any] = []
+        for item in current:
+            if part == "*":
+                if isinstance(item, list):
+                    next_values.extend(item)
+            elif isinstance(item, dict) and part in item:
+                next_values.append(item[part])
+        current = next_values
+    return current
+
+
+def _check_semantic_assertions(frame: dict[str, Any], case: dict[str, Any]) -> list[str]:
     errors: list[str] = []
-    if result.get("status") != "semantic_frame_drafted":
-        errors.append("model_did_not_draft_semantic_frame")
-    if not isinstance(frame, dict):
-        errors.append("semantic_frame_missing")
-        frame = {}
     for key in case.get("must_have_keys", []):
         if key not in frame:
             errors.append("missing_key:" + key)
@@ -57,12 +57,48 @@ def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
     for token in case.get("must_not_contain", []):
         if token in serialized:
             errors.append("forbidden_semantic_content:" + token)
+    for index, rule in enumerate(case.get("must_match", [])):
+        path = rule.get("path", "")
+        values = _path_values(frame, path) if path else []
+        rendered = json.dumps(values, ensure_ascii=False, sort_keys=True)
+        for token in rule.get("contains", []):
+            if token not in rendered:
+                errors.append(f"semantic_path_missing:{index}:{path}:{token}")
+        if "equals" in rule and rule["equals"] not in values:
+            errors.append(f"semantic_path_mismatch:{index}:{path}")
+        if not values:
+            errors.append(f"semantic_path_missing:{index}:{path}:no_value")
+    return errors
+
+
+def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
+    conversation_id = "benchmark-" + case["id"] + "-" + uuid.uuid4().hex
+    started = time.monotonic()
+    result = None
+    for index, utterance in enumerate(case["turns"]):
+        result = system.process(
+            conversation_id, utterance,
+            request_id=f"{case['id']}-turn-{index + 1}",
+        )
+    elapsed_ms = round((time.monotonic() - started) * 1000, 2)
+    result = result if isinstance(result, dict) else {}
+    frame = result.get("semantic_frame")
+    errors: list[str] = []
+    expected_status = case.get("expected_status", "semantic_frame_drafted")
+    if result.get("status") != expected_status:
+        errors.append("unexpected_status:" + str(result.get("status")))
+    if not isinstance(frame, dict):
+        errors.append("semantic_frame_missing")
+        frame = {}
+    errors.extend(_check_semantic_assertions(frame, case))
     if result.get("dispatch_authority") != "none" or result.get("world_state_mutated") is not False:
         errors.append("execution_boundary_violation")
     audit = result.get("audit") or {}
     return {
         "id": case["id"],
         "category": case.get("category", "uncategorized"),
+        "status": result.get("status"),
+        "expected_status": expected_status,
         "passed": not errors,
         "errors": errors,
         "latency_ms": elapsed_ms,
