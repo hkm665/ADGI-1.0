@@ -214,7 +214,9 @@ def main():
     rows = []
     for seed in SEEDS:
         row = {"seed": seed, "results": {}}
-        if seed == 1729:
+        # Trace the original comparison seed and the repeatedly failing seed.
+        # This separates a seed-specific optimization stall from runner drift.
+        if seed in (1729, 65537):
             row["training_trace"] = {}
         for mode in MODES:
             if mode == "baseline":
@@ -226,7 +228,7 @@ def main():
                 model = build_model(config)
                 optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=0.0)
                 generator = torch.Generator().manual_seed(seed + 1)
-                baseline_trace = [] if seed == 1729 else None
+                baseline_trace = [] if seed in (1729, 65537) else None
                 for step in range(STEPS):
                     x, y, _, _ = make_batch(BATCH_SIZE, generator)
                     model.train()
@@ -241,7 +243,7 @@ def main():
                 if baseline_trace is not None:
                     row["training_trace"][mode] = baseline_trace
             else:
-                mode_trace = [] if seed == 1729 else None
+                mode_trace = [] if seed in (1729, 65537) else None
                 row["results"][mode] = train(mode, seed, trace=mode_trace)
                 if mode_trace is not None:
                     row["training_trace"][mode] = mode_trace
@@ -311,7 +313,7 @@ def main():
         "environment": runtime_metadata(),
         "schema_version": "adgi-context-factorial-experiment-v4",
         "experiment": "five_seed_factorial_context_content_channel_noise",
-        "seeds": list(SEEDS), "modes": list(MODES),
+        "seeds": list(SEEDS), "trace_seeds": [1729, 65537], "modes": list(MODES),
         "training_steps_per_model": STEPS, "batch_size": BATCH_SIZE, "learning_rate": LEARNING_RATE,
         "per_seed": rows, "aggregate": summary,
         "aggregate_context_to_baseline_loss_ratio": context_loss_ratio,
