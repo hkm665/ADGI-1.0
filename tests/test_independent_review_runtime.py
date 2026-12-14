@@ -45,7 +45,7 @@ class FakeProvider:
 
 class IndependentReviewTests(unittest.TestCase):
     def setUp(self):
-        text = "请分析并优化门店经营数据"
+        text = "请优化门店排班计划并进行数据分析和报表"
         candidate = candidate_for(text)
         route = propose_expert_routes(candidate)
         self.plan = prepare_expert_orchestration(candidate, route, [{
