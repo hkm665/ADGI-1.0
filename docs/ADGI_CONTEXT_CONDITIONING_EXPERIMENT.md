@@ -1,28 +1,41 @@
-# ADGI context-conditioning experiment
+# ADGI cognitive-context factorial experiment v3
 
-## Question
-Can the current typed cognitive-context prefix carry information that helps the
-Transformer distinguish otherwise identical prompts with different correct targets?
+## Why v2 was not accepted
+The five-seed v2 experiment showed strong average loss reduction, but one seed
+failed to learn the task reliably. It also compared losses with different target
+counts: adding a prefix caused the context model to score one extra next-token
+target (the initial BOS). That made the loss comparison unfair. The v3 experiment
+masks that extra target so baseline and context models are scored on the same
+two user-sequence targets. Training batches are exactly balanced.
 
-## Controlled design
-- Two latent task classes share the exact same user-token sequence.
-- Task A requires target token 20; task B requires target token 30.
-- The no-context baseline receives only the shared prompt and therefore cannot
-  identify which target applies.
-- The treatment receives one typed task-context token (40 or 41).
-- Both models use the same architecture, initialization seed, training examples,
-  optimizer, batch size and number of updates.
-- The holdout generator uses a different deterministic random seed.
+## Factorial design
+Five paired random seeds; identical model size, optimizer, batch size and 600
+updates per condition:
+1. baseline: no context;
+2. content_only: context token distinguishes task A/B; channel is fixed;
+3. channel_only: context token is identical; task A/B is represented only by
+   the context type embedding (task vs evidence channel);
+4. combined: both token content and channel type carry task information;
+5. robust_combined: combined condition with independent 10% content and 10%
+   channel corruption during training.
 
-## Measurements and gate
-The script records initial/final holdout cross-entropy and target accuracy. The
-mechanism gate requires typed-context loss to be less than 65% of baseline loss
-and typed-context accuracy to reach at least 95%.
+## Causal interventions
+Each context model is evaluated with clean context, swapped content, swapped
+channel, both swapped, neutralized content, and neutralized channel. This
+distinguishes whether the model relies on token content, channel embeddings,
+or both. The channel-only condition is especially important: unlike earlier
+experiments, it tests whether channel-type embeddings themselves carry a
+learnable signal when context token content is held constant.
 
-## Interpretation boundary
-This is a deliberately small synthetic mechanism experiment. Passing shows that
-the context path can carry task-disambiguating information under a controlled
-training setup. It does NOT show natural-language understanding, factuality,
-memory quality, reasoning, or production readiness. A real direction decision
-requires repeated seeds, held-out Chinese tasks, a trained tokenizer/model, and
-human-reviewed semantic scoring.
+## Acceptance
+Predeclared gates check that the baseline remains ambiguous, content-only
+learning is reversed by content swapping, channel-only learning is reversed
+by channel swapping, combined learning is reversed when both factors are
+swapped, noisy training retains useful clean-context performance, and context
+reduces loss. Failed gates remain visible; thresholds are not relaxed to make
+CI green.
+
+## Limits
+This is a synthetic mechanism test, not a Chinese NLP benchmark. It cannot
+establish semantic understanding, factuality, retrieval quality, long-term
+memory, complex reasoning, or production readiness.
