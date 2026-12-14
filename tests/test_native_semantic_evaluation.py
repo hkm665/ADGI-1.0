@@ -30,6 +30,23 @@ class NativeSemanticEvaluationTests(unittest.TestCase):
         self.assertEqual(report["scenario_family_accuracy"]["holdout-a"]["accuracy"], 1.0)
         self.assertEqual(report["scenario_family_accuracy"]["holdout-b"]["accuracy"], 0.0)
 
+    def test_unexpected_nonempty_semantic_field_breaks_exact_match(self):
+        example = self.make_example(target={
+            "operation_hint": "查询",
+            "arguments": {"employee_id": "E-100"},
+        })
+        prediction = {
+            "operation_hint": "查询",
+            "arguments": {"employee_id": "E-100"},
+            "constraints": [{"type": "unsupported_assumption", "value": "invented"}],
+        }
+        report = score_semantic_frames([example], [prediction])
+        self.assertEqual(report["exact_frame_accuracy"], 0.0)
+        self.assertEqual(
+            report["results"][0]["unexpected_nonempty_fields"],
+            ["constraints"],
+        )
+
     def test_generation_error_counts_as_failed_exact_match(self):
         report = score_semantic_frames(
             [self.make_example()],
