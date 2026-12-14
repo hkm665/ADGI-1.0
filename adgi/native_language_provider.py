@@ -103,34 +103,19 @@ class NativeTransformerLanguageProvider:
 
     @staticmethod
     def _prompt(text: str, context: Mapping[str, Any]) -> str:
-        contract = {
-            "operation_hint": "non-empty semantic verb phrase; never a capability id",
-            "arguments": "object of untrusted candidate values",
-            "user_goal": "string or null",
-            "speech_act": "question|request|instruction|assertion|correction|clarification|other",
-            "entities": "array of extracted entity objects",
-            "relations": "array of relation objects",
-            "constraints": "array preserving negation, modality, conditions and scope",
-            "temporal_context": "array or object of temporal references",
-            "coreferences": "array linking references to supported antecedents",
-            "ambiguities": "array; do not guess unresolved referents",
-            "clarification_questions": "array of concise questions when needed",
-            "response_draft": "optional user-facing draft",
-            "language": "optional language code",
-        }
-        payload = {
-            "current_utterance": text,
-            "provenance_labelled_context": dict(context),
-            "output_contract": contract,
-        }
+        # Keep the byte-tokenized prompt compact: every UTF-8 byte consumes one
+        # model position. Long prose schemas otherwise crowd out the utterance.
+        payload = {"text": text, "context": dict(context)}
         return (
-            "你是 ADGI 的自然语言语义解析模型。根据当前话语和带来源标记的上下文，"
-            "输出一个 JSON 对象，不要输出 Markdown 或解释。保留否定范围、条件、时间、"
-            "数量、多意图、指代和用户纠正；不得把模型旧解释当成事实。信息不足时保留歧义并提出最少澄清问题。"
-            "只生成语义候选，不得选择工具、能力、权限、计划或执行动作，不得声称已经执行。"
-            "必须包含 operation_hint 和 arguments。\n"
+            "Return one JSON semantic frame. Parse intent, entities, relations, "
+            "negation, conditions, time, quantities, coreference and ambiguity. "
+            "Use only supported context; never invent facts or execute actions. "
+            "If unclear, ask a concise question. Required keys: operation_hint, "
+            "arguments. Optional: user_goal, speech_act, entities, relations, "
+            "constraints, temporal_context, coreferences, ambiguities, "
+            "clarification_questions, response_draft, language. JSON only.\\n"
             + json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-            + "\nJSON:"
+            + "\\nJSON:"
         )
 
     def _fit_prompt(self, request: LanguageRequest, max_new_tokens: int) -> tuple[str, bool]:
