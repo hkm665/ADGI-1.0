@@ -51,6 +51,17 @@ def _path_values(value: Any, path: str) -> list[Any]:
     return current
 
 
+def _contains_in_order(value: str, tokens: list[str]) -> bool:
+    """Return true only when every token occurs after the previous token."""
+    position = 0
+    for token in tokens:
+        found = value.find(token, position)
+        if found < 0:
+            return False
+        position = found + len(token)
+    return True
+
+
 def _check_semantic_assertions(frame: dict[str, Any], case: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     for key in case.get("must_have_keys", []):
@@ -71,14 +82,26 @@ def _check_semantic_assertions(frame: dict[str, Any], case: dict[str, Any]) -> l
             if token not in rendered:
                 errors.append(f"semantic_path_missing:{index}:{path}:{token}")
         same_item_tokens = rule.get("same_item_contains", [])
-        if same_item_tokens and not any(
-            all(token in json.dumps(item, ensure_ascii=False, sort_keys=True)
-                for token in same_item_tokens)
+        matching_items = [
+            json.dumps(item, ensure_ascii=False, sort_keys=True)
             for item in values
+        ]
+        if same_item_tokens and not any(
+            all(token in rendered_item for token in same_item_tokens)
+            for rendered_item in matching_items
         ):
             errors.append(
                 f"semantic_path_tokens_not_co_located:{index}:{path}:"
                 + ",".join(same_item_tokens)
+            )
+        ordered_tokens = rule.get("ordered_contains", [])
+        if ordered_tokens and not any(
+            _contains_in_order(rendered_item, ordered_tokens)
+            for rendered_item in matching_items
+        ):
+            errors.append(
+                f"semantic_path_tokens_out_of_order:{index}:{path}:"
+                + ",".join(ordered_tokens)
             )
         if "equals" in rule and rule["equals"] not in values:
             errors.append(f"semantic_path_mismatch:{index}:{path}")
