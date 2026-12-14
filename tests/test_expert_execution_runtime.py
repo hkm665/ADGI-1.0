@@ -5,8 +5,10 @@ import time
 import tempfile
 from pathlib import Path
 
+from adgi.cognition import CognitiveStateStore
+from adgi.expert_evidence_runtime import CognitiveEvidenceResolver
 from adgi.expert_routing import propose_expert_routes
-from adgi.expert_orchestration import prepare_expert_orchestration
+from adgi.expert_orchestration import prepare_expert_orchestration, reconcile_expert_results
 from adgi.expert_worker_runtime import (
     DeterministicFakeExpertProvider, ExpertInvocationResponse,
 )
@@ -324,7 +326,17 @@ class ExpertExecutionRuntimeTests(unittest.TestCase):
                 "not_found",
             )
             self.assertEqual(unresolved["claims"][0]["evidence_refs"], [])
-            reconciliation = reconcile_expert_results(plan, [unresolved])
+            second_request = create_plan_bound_request(
+                plan, "second", run_id="evidence-run", task_id="evidence-task",
+                attempt_id="second-attempt",
+            )
+            second_row = {
+                "work_item_id": "second", "expert_id": second_request.expert_id,
+                "expert_version": second_request.expert_version,
+                "task_candidate_digest": plan["task_candidate_digest"],
+                "claims": [],
+            }
+            reconciliation = reconcile_expert_results(plan, [unresolved, second_row])
             self.assertEqual(
                 reconciliation["status"], "complete_with_unsupported_claims",
             )
