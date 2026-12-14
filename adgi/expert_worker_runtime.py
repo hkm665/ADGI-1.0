@@ -1,9 +1,9 @@
-"""Bounded specialist invocation contracts and deterministic fake provider.
+"""Bounded specialist invocation contracts and opt-in model providers.
 
-This is the first worker-runtime increment: typed immutable descriptors,
-request/response envelopes, strict JSON boundaries, and a deterministic
-provider for offline contract tests. It does not call live models, execute
-tools, or grant capability/dispatch authority.
+The runtime supplies typed immutable descriptors, request/response envelopes,
+strict JSON boundaries, an offline deterministic provider, and an explicitly
+configured OpenAI-compatible provider. It never grants capability/dispatch
+authority or executes tools.
 """
 from __future__ import annotations
 
@@ -415,13 +415,13 @@ class OpenAICompatibleExpertProvider:
             finish_reason = choice.get("finish_reason")
             refusal = message.get("refusal")
             content = message.get("content")
-        except (UnicodeDecodeError, json.JSONDecodeError, KeyError, IndexError, TypeError):
+        except (UnicodeDecodeError, json.JSONDecodeError, KeyError, IndexError, TypeError, AttributeError):
             return ExpertInvocationResponse(
                 status="invalid_output", output={},
                 limitations=("provider returned a malformed chat completion envelope",),
                 provider_id=self.provider_id, model_id=self.model,
             )
-        if refusal:
+        if refusal or finish_reason in {"content_filter", "safety"}:
             return ExpertInvocationResponse(
                 status="refused", output={},
                 limitations=("provider refused the expert request",),
