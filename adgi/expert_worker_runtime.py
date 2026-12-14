@@ -226,6 +226,15 @@ def invoke_expert_candidate(
     if not isinstance(response, ExpertInvocationResponse):
         raise ExpertWorkerContractError("provider returned an invalid response envelope")
     output = _json_object(response.output, "provider output", descriptor.max_output_bytes)
+    reserved = {
+        "schema", "status", "run_id", "task_id", "work_item_id", "attempt_id",
+        "expert_id", "expert_version", "provider_id", "model_id", "capability_id",
+        "executable", "user_confirmed", "dispatch_authority", "world_state_mutated",
+    }
+    if reserved.intersection(output):
+        raise ExpertWorkerContractError(
+            "provider output contains reserved runtime metadata fields"
+        )
     return {
         "schema": "adgi-expert-worker-result-v1",
         "run_id": request.run_id,
