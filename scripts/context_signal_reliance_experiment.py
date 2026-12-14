@@ -172,7 +172,7 @@ def main():
     }
     output = Path("artifacts/context_signal_reliance_experiment.json")
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"summary": summary, "output": str(output)}, ensure_ascii=False, indent=2))
 
 
