@@ -121,8 +121,9 @@ class NativeTransformerLanguageProvider:
         # Keep prompts compact because tokenizer and checkpoint share a fixed window.
         payload = {"text": text, "context": dict(context)}
         return (
-            "Extract intent, entities, relations, negation, time, coreference and ambiguity. "
-            "JSON only: operation_hint,arguments. No invented facts/actions. Input="
+            "JSON frame fields: operation_hint,arguments,speech_act,entities,relations,"
+            "constraints,temporal_context,coreferences,ambiguities,clarification_questions. "
+            "No invented facts. Input="
             + json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         )
 
