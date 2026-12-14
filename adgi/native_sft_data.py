@@ -138,7 +138,7 @@ if torch is not None:
             self,
             examples: Sequence[SemanticSFTExample],
             *,
-            tokenizer: ByteTokenizer | None = None,
+            tokenizer: Any | None = None,
             max_seq_len: int = 1024,
         ) -> None:
             if max_seq_len < 16:
