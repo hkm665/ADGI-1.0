@@ -40,12 +40,37 @@ def initialize_model(init_seed: int):
     return build_model(config)
 
 
+def gradient_snapshot(model, step: int):
+    """Capture signal-path gradients before global clipping."""
+    def norm(tensor):
+        return float(torch.linalg.vector_norm(tensor.detach()).cpu().item())
+
+    embedding_grad = model.token_embedding.weight.grad
+    type_grad = model.context_type_embedding.weight.grad
+    block = model.layers[0]
+    return {
+        "step": step,
+        "content_embedding_rows_40_41": norm(embedding_grad[[40, 41]]),
+        "target_embedding_rows_20_30": norm(embedding_grad[[20, 30]]),
+        "context_type_row_0": norm(type_grad[0]),
+        "attention_q": norm(block.attention.q_proj.weight.grad),
+        "attention_k": norm(block.attention.k_proj.weight.grad),
+        "attention_v": norm(block.attention.v_proj.weight.grad),
+        "attention_o": norm(block.attention.o_proj.weight.grad),
+        "ffn_gate": norm(block.feed_forward.gate_proj.weight.grad),
+        "ffn_up": norm(block.feed_forward.up_proj.weight.grad),
+        "ffn_down": norm(block.feed_forward.down_proj.weight.grad),
+        "final_norm": norm(model.final_norm.weight.grad),
+    }
+
+
 def run_cell(init_seed: int, data_seed: int, *, steps: int = STEPS, capture_trace: bool = True):
     model = initialize_model(init_seed)
     initial_digest = parameter_digest(model)
     optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=0.0)
     generator = torch.Generator().manual_seed(data_seed + 1)
     trace = [] if capture_trace else None
+    signal_gradients = [] if capture_trace and init_seed in (1729, 65537) and data_seed == DATA_SEEDS[0] else None
     first_batch_targets = None
     last_loss = None
     last_grad_norm = None
@@ -64,6 +89,8 @@ def run_cell(init_seed: int, data_seed: int, *, steps: int = STEPS, capture_trac
         )
         optimizer.zero_grad(set_to_none=True)
         output["loss"].backward()
+        if signal_gradients is not None and step + 1 in TRACE_STEPS:
+            signal_gradients.append(gradient_snapshot(model, step + 1))
         grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
         last_loss = float(output["loss"].detach().cpu().item())
@@ -81,6 +108,7 @@ def run_cell(init_seed: int, data_seed: int, *, steps: int = STEPS, capture_trac
         "gradient_norm_last_batch": last_grad_norm,
         "evaluation": metrics,
         "training_trace": trace,
+        "signal_path_gradient_trace": signal_gradients,
     }
 
 
