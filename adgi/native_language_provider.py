@@ -28,6 +28,7 @@ from .language_provider import (
 from .native_training import CHECKPOINT_SCHEMA, load_native_checkpoint
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from .native_tokenizer import ByteBPETokenizer
+from .native_semantic_prompt import build_semantic_frame_prompt
 
 
 class NativeLanguageProviderError(RuntimeError):
@@ -118,14 +119,8 @@ class NativeTransformerLanguageProvider:
 
     @staticmethod
     def _prompt(text: str, context: Mapping[str, Any]) -> str:
-        # Keep prompts compact because tokenizer and checkpoint share a fixed window.
-        payload = {"text": text, "context": dict(context)}
-        return (
-            "JSON frame fields: operation_hint,arguments,speech_act,entities,relations,"
-            "constraints,temporal_context,coreferences,ambiguities,clarification_questions. "
-            "No invented facts. Input="
-            + json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-        )
+        # Shared with SFT so training and serving use the same prompt contract.
+        return build_semantic_frame_prompt(text, context)
 
     def _fit_prompt(self, request: LanguageRequest) -> tuple[str, bool, int]:
         context = json.loads(json.dumps(dict(request.context), ensure_ascii=False))
