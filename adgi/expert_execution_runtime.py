@@ -329,8 +329,20 @@ class SQLiteAttemptLedger:
                     result_digest TEXT,
                     started_at REAL NOT NULL,
                     finished_at REAL NOT NULL,
-                    error_code TEXT
+                    error_code TEXT,
+                    FOREIGN KEY (idempotency_key)
+                        REFERENCES idempotency_registry(idempotency_key)
                 )
+            """)
+            connection.execute("""
+                CREATE TRIGGER IF NOT EXISTS idempotency_registry_no_update
+                BEFORE UPDATE ON idempotency_registry
+                BEGIN SELECT RAISE(ABORT, 'idempotency reservations are immutable'); END
+            """)
+            connection.execute("""
+                CREATE TRIGGER IF NOT EXISTS idempotency_registry_no_delete
+                BEFORE DELETE ON idempotency_registry
+                BEGIN SELECT RAISE(ABORT, 'idempotency reservations are immutable'); END
             """)
             connection.execute("""
                 CREATE TRIGGER IF NOT EXISTS attempt_events_no_update
@@ -347,6 +359,7 @@ class SQLiteAttemptLedger:
         connection = sqlite3.connect(str(self.path), timeout=30)
         connection.execute("PRAGMA journal_mode=WAL")
         connection.execute("PRAGMA synchronous=FULL")
+        connection.execute("PRAGMA foreign_keys=ON")
         return connection
 
     def reserve(self, idempotency_key: str, logical_request_digest: str) -> str:
