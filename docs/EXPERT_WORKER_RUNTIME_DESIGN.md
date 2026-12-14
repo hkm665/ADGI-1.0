@@ -214,8 +214,9 @@ of the existing plan and reconciliation modules:
   the exact typed object shape; expected output fields are mandatory.
 - Executes one bounded batch per topological wave. A downstream item is not
   admitted until its declared dependencies produced structurally accepted
-  results. Dependency claims are explicitly labelled candidate-only; evidence
-  references are not resolved or certified.
+  results. Dependency claims are explicitly labelled candidate-only. Without a
+  resolver, evidence references remain unresolved; with one, only ledger-record
+  existence and revision consistency are checked, never factual truth.
 - Records append-only attempt events in an in-process ledger, including
   idempotency key, attempt identity, request/result digest and terminal status.
   This ledger is not durable and does not provide cross-process idempotency.
@@ -224,8 +225,8 @@ of the existing plan and reconciliation modules:
   timeout/process isolation remains necessary for hard cancellation.
 
 The execution report remains advisory: `executable=false`,
-`dispatch_authority=none`, `world_state_mutated=false`. The current evidence
-resolver is still absent. The executor performs one attempt per work item and
+`dispatch_authority=none`, `world_state_mutated=false`. The optional cognitive-ledger resolver checks record existence and revision
+integrity only; it does not verify factual truth. The executor performs one attempt per work item and
 does not yet implement durable persistence, retry scheduling, provider rate
 limits, independent evidence verification, live model integration, or external
 capability dispatch. These are explicit remaining gates, not implied features.
