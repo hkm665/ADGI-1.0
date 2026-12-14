@@ -88,7 +88,7 @@ def parameter_fingerprint(model):
     digest = hashlib.sha256()
     for name, parameter in sorted(model.named_parameters()):
         digest.update(name.encode("utf-8"))
-        digest.update(parameter.detach().cpu().contiguous().numpy().tobytes())
+        digest.update(bytes(parameter.detach().cpu().contiguous().view(torch.uint8).tolist()))
     return digest.hexdigest()
 
 
