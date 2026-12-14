@@ -48,6 +48,7 @@ def _cpu_runtime_details():
         "cpu_model": cpu_model,
         "cpu_flags": cpu_flags,
         "torch_cpu_capability": cpu_capability,
+        "aten_cpu_capability_override": os.environ.get("ATEN_CPU_CAPABILITY"),
         "torch_config": torch.__config__.show(),
         "float32_matmul_precision": torch.get_float32_matmul_precision(),
         "thread_environment": {
