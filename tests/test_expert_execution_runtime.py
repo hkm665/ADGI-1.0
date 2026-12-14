@@ -1,0 +1,167 @@
+import hashlib
+import json
+import unittest
+
+from adgi.expert_routing import propose_expert_routes
+from adgi.expert_orchestration import prepare_expert_orchestration
+from adgi.expert_worker_runtime import (
+    DeterministicFakeExpertProvider, ExpertInvocationResponse,
+)
+from adgi.expert_execution_runtime import (
+    ExpertExecutionError, InMemoryAttemptLedger,
+    adapt_worker_result_to_reconciliation, create_plan_bound_request,
+    execute_expert_plan, validate_orchestration_plan,
+)
+
+
+def make_candidate():
+    item = {
+        "schema": "adgi-task-model-candidate-v1",
+        "candidate_id": "execution-test",
+        "provenance": {
+            "conversation_id": "execution-conversation",
+            "turn_id": "turn-1",
+            "interpretation_id": "interpretation-1",
+            "source_text_digest": hashlib.sha256("run expert plan".encode()).hexdigest(),
+        },
+        "source_text": "run expert plan",
+        "intent": {"operation_hint": "analyze", "user_goal": "analyze"},
+        "entities": [], "candidate_arguments": {}, "constraints": [],
+        "temporal_context": [], "coreferences": [], "unresolved_slots": [],
+        "review_status": "awaiting_user_confirmation",
+        "executable": False, "capability_id": None,
+        "dispatch_authority": "none", "user_confirmed": False,
+        "world_state_mutated": False,
+    }
+    encoded = json.dumps(item, ensure_ascii=False, sort_keys=True,
+                         separators=(",", ":"), allow_nan=False).encode()
+    item["candidate_digest"] = hashlib.sha256(encoded).hexdigest()
+    return item
+
+
+def make_plan():
+    candidate = make_candidate()
+    route = propose_expert_routes(candidate)
+    expert = route["selected_expert_id"]
+    version = next(x["expert_version"] for x in route["proposals"]
+                   if x["expert_id"] == expert)
+    items = [
+        {"work_item_id": "first", "expert_id": expert, "expert_version": version,
+         "objective": "Produce the first analysis", "depends_on": [],
+         "required_evidence": ["source-record"], "expected_outputs": ["summary"]},
+        {"work_item_id": "second", "expert_id": expert, "expert_version": version,
+         "objective": "Review the first analysis", "depends_on": ["first"],
+         "required_evidence": ["source-record"], "expected_outputs": ["review"]},
+    ]
+    return prepare_expert_orchestration(candidate, route, items), expert, version
+
+
+class ExpertExecutionRuntimeTests(unittest.TestCase):
+    def test_plan_validator_rejects_recomputed_digest_with_missing_contract_fields(self):
+        plan, _, _ = make_plan()
+        forged = json.loads(json.dumps(plan))
+        del forged["work_items"][0]["expected_outputs"]
+        unsigned = {k: v for k, v in forged.items() if k != "plan_digest"}
+        forged["plan_digest"] = hashlib.sha256(json.dumps(
+            unsigned, ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"), allow_nan=False,
+        ).encode()).hexdigest()
+        with self.assertRaisesRegex(ExpertExecutionError, "expected_outputs"):
+            validate_orchestration_plan(forged)
+
+    def test_request_is_derived_from_plan_and_binds_provenance(self):
+        plan, expert, version = make_plan()
+        request = create_plan_bound_request(
+            plan, "first", run_id="run-1", task_id="task-1",
+            attempt_id="attempt-1", context={"question": "analyze"},
+        )
+        self.assertEqual(request.expert_id, expert)
+        self.assertEqual(request.expert_version, version)
+        provenance = request.context["_adgi_execution_provenance"]
+        self.assertEqual(provenance["plan_digest"], plan["plan_digest"])
+        self.assertEqual(provenance["task_candidate_digest"], plan["task_candidate_digest"])
+        self.assertEqual(provenance["expected_outputs"], ["summary"])
+        with self.assertRaisesRegex(ExpertExecutionError, "reserved"):
+            create_plan_bound_request(
+                plan, "first", run_id="r", task_id="t", attempt_id="a",
+                context={"_adgi_execution_provenance": {}},
+            )
+
+    def test_adapter_rejects_cross_plan_attempt_and_non_success_results(self):
+        plan, expert, version = make_plan()
+        request = create_plan_bound_request(
+            plan, "first", run_id="r", task_id="t", attempt_id="a",
+        )
+        base = {
+            "schema": "adgi-expert-worker-result-v1",
+            "run_id": "r", "task_id": "t", "work_item_id": "first",
+            "attempt_id": "a", "expert_id": expert, "expert_version": version,
+            "request_digest": request.request_digest, "status": "succeeded",
+            "output": {"summary": "ok", "claims": []},
+            "executable": False, "dispatch_authority": "none",
+            "world_state_mutated": False,
+            "plan_digest": plan["plan_digest"],
+            "task_candidate_digest": plan["task_candidate_digest"],
+        }
+        forged = dict(base, plan_digest="0" * 64)
+        with self.assertRaisesRegex(ExpertExecutionError, "provenance"):
+            adapt_worker_result_to_reconciliation(plan, request, forged)
+        forged = dict(base, attempt_id="another-attempt")
+        with self.assertRaisesRegex(ExpertExecutionError, "provenance"):
+            adapt_worker_result_to_reconciliation(plan, request, forged)
+        forged = dict(base, status="provider_failed")
+        with self.assertRaisesRegex(ExpertExecutionError, "non-success"):
+            adapt_worker_result_to_reconciliation(plan, request, forged)
+
+    def test_adapter_requires_exact_claim_schema_and_expected_outputs(self):
+        plan, expert, version = make_plan()
+        request = create_plan_bound_request(
+            plan, "first", run_id="r", task_id="t", attempt_id="a",
+        )
+        base = {
+            "schema": "adgi-expert-worker-result-v1",
+            "run_id": "r", "task_id": "t", "work_item_id": "first",
+            "attempt_id": "a", "expert_id": expert, "expert_version": version,
+            "request_digest": request.request_digest, "status": "succeeded",
+            "output": {"summary": "ok", "claims": [{"claim_id": "x", "value": 1,
+                                                       "evidence_refs": [], "trusted": True}]},
+            "executable": False, "dispatch_authority": "none",
+            "world_state_mutated": False,
+            "plan_digest": plan["plan_digest"],
+            "task_candidate_digest": plan["task_candidate_digest"],
+        }
+        with self.assertRaisesRegex(ExpertExecutionError, "exactly"):
+            adapt_worker_result_to_reconciliation(plan, request, base)
+        base["output"] = {"claims": []}
+        with self.assertRaisesRegex(ExpertExecutionError, "missing expected"):
+            adapt_worker_result_to_reconciliation(plan, request, base)
+
+    def test_executor_runs_waves_and_hands_off_only_structured_candidate_artifacts(self):
+        plan, expert, _ = make_plan()
+        provider = DeterministicFakeExpertProvider({
+            "first": {"summary": "first result", "claims": [
+                {"claim_id": "first-summary", "value": "first result",
+                 "evidence_refs": ["source:1"]}]},
+            "second": {"review": "reviewed", "claims": [
+                {"claim_id": "review-result", "value": "reviewed",
+                 "evidence_refs": ["source:2"]}]},
+        })
+        ledger = InMemoryAttemptLedger()
+        report = execute_expert_plan(
+            plan, {expert: provider}, run_id="run-1", task_id="task-1",
+            max_workers=2, timeout_seconds=5, ledger=ledger,
+        )
+        self.assertEqual(report["status"], "completed")
+        self.assertEqual(report["reconciliation"]["status"], "complete")
+        self.assertFalse(report["executable"])
+        self.assertEqual(report["dispatch_authority"], "none")
+        self.assertEqual(len(report["attempts"]), 2)
+        self.assertEqual(len(ledger.snapshot()), 2)
+        self.assertTrue(report["evidence_refs_are_unresolved"])
+        self.assertFalse(report["durable_ledger"])
+        second_request = next(x for x in provider.calls if x == "second")
+        self.assertEqual(second_request, "second")
+
+
+if __name__ == "__main__":
+    unittest.main()
