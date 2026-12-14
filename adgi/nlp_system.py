@@ -340,6 +340,12 @@ class NLPSystem:
                          config: NLPConfig | None = None) -> "NLPSystem":
         provider = get_configured_language_provider()
         if provider is None:
+            # Prefer an explicitly configured local native checkpoint. The
+            # OpenAI-compatible provider remains an opt-in fallback when no
+            # native checkpoint path is configured.
+            from .native_language_provider import NativeTransformerLanguageProvider
+            provider = NativeTransformerLanguageProvider.from_environment()
+        if provider is None:
             provider = OpenAICompatibleLanguageProvider.from_environment()
         return cls(provider=provider, store=store, config=config)
 
