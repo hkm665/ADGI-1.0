@@ -14,6 +14,7 @@ from adgi.native_sft_data import (
 from adgi.native_training import NativeTrainingConfig, train_native_transformer
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.native_tokenizer import ByteBPETokenizer
+from scripts.train_native_semantic_sft import seed_training_rng
 
 
 def record(example_id, group_id, text):
@@ -81,6 +82,19 @@ class NativeSemanticSFTDataTests(unittest.TestCase):
         self.assertTrue(validation)
         self.assertFalse(train_groups & validation_groups)
         self.assertEqual(len(train) + len(validation), len(loaded))
+
+    def test_sft_model_initialization_is_reproducible_from_seed(self):
+        config = NativeTransformerConfig(
+            d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
+            d_ff=64, max_seq_len=64,
+        )
+        seed_training_rng(1234)
+        first = build_model(config)
+        first_state = {key: value.detach().clone() for key, value in first.state_dict().items()}
+        seed_training_rng(1234)
+        second = build_model(config)
+        for key, value in second.state_dict().items():
+            self.assertTrue(torch.equal(first_state[key], value), key)
 
     def test_sft_loss_masks_prompt_and_learns_only_semantic_target(self):
         examples = load_semantic_sft_jsonl(self.write_jsonl([
