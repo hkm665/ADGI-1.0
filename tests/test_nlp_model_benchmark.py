@@ -61,7 +61,7 @@ class NLPModelBenchmarkTests(unittest.TestCase):
             "contains": ["E-501", "current_department"],
         }]}
         errors = _check_semantic_assertions(frame, case)
-        self.assertTrue(any("semantic_record_mismatch" in error for error in errors))
+        self.assertTrue(any("semantic_record_fields_mismatch" in error for error in errors))
 
     def test_relation_assertion_rejects_reversed_subject_object(self):
         frame = {"relations": [{"subject": "current_department", "predicate": "belongs_to",
