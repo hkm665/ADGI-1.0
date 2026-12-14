@@ -16,6 +16,12 @@
         "operation_hint",
         "entities",
         "arguments"
+      ],
+      "must_match": [
+        {"path": "relations.*.subject", "equals": "E-100"},
+        {"path": "relations.*.predicate", "equals": "belongs_to"},
+        {"path": "relations.*.object", "equals": "current_department"},
+        {"path": "relations.*.temporal", "equals": "current"}
       ]
     },
     {
