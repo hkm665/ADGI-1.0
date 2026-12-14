@@ -131,6 +131,9 @@ def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
         digest.update(b"\0")
         digest.update(doc.text.encode("utf-8"))
         digest.update(b"\0")
+        for item in doc.context:
+            digest.update(json.dumps({"channel": item.channel, "text": item.text, "source_ref": item.source_ref, "trust": item.trust}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+            digest.update(b"\\0")
     return digest.hexdigest()
 
 
@@ -314,7 +317,7 @@ if torch is not None:
             validation_dataset,
             batch_size=batch_size,
             shuffle=False,
-            collate_fn=collate_token_blocks,
+            collate_fn=collator,
             num_workers=0,
         )
         manifest = {

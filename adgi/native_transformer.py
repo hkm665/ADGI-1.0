@@ -141,7 +141,7 @@ if torch is not None:
     if labels is not None:
      if labels.shape!=input_ids.shape: raise ValueError("labels must match input_ids")
      labels=torch.cat((torch.full(context_input_ids.shape,-100,device=labels.device,dtype=labels.dtype),labels),dim=1)
-   elif context_type_ids is not None: raise ValueError("context_type_ids requires context_input_ids")
+   elif context_type_ids is not None or context_attention_mask is not None: raise ValueError("context_type_ids/context_attention_mask require context_input_ids")
    for layer in self.layers: x=layer(x,attention_mask=attention_mask)
    logits=self.lm_head(self.final_norm(x)); result={"logits":logits}
    if labels is not None:

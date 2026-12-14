@@ -142,5 +142,34 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertNotEqual(corpus_fingerprint(plain), corpus_fingerprint(contextual))
 
 
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_context_batch_uses_context_collator_for_validation_and_masks_padding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mixed-context.jsonl"
+            rows = [
+                {"id": f"doc-{i}", "text": ("语言模型学习上下文。" * 5) + str(i),
+                 "context": ([{"channel": "task", "text": "短任务", "source_ref": "task:1"}]
+                             if i % 2 else [
+                                 {"channel": "task", "text": "任务描述较长", "source_ref": "task:2"},
+                                 {"channel": "evidence", "text": "支持证据", "source_ref": "ev:2"}])}
+                for i in range(10)
+            ]
+            self.write_jsonl(path, rows)
+            train_loader, validation_loader, _ = build_text_dataloaders(
+                path, batch_size=2, max_seq_len=24, seed=3,
+                include_cognitive_context=True, max_context_tokens=128,
+            )
+            for loader in (train_loader, validation_loader):
+                batch = next(iter(loader))
+                self.assertIn("context_attention_mask", batch)
+                self.assertTrue(torch.any(batch["context_attention_mask"] == 0).item())
+                model = build_model(NativeTransformerConfig(
+                    vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                    n_kv_heads=2, d_ff=64, max_seq_len=152, dropout=0.0,
+                ))
+                result = model(**batch)
+                self.assertTrue(torch.isfinite(result["loss"]).item())
+
+
 if __name__ == "__main__":
     unittest.main()
