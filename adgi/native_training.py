@@ -219,6 +219,8 @@ def train_native_transformer(
         restored = load_native_checkpoint(
             resume_from, model, optimizer=optimizer, map_location=device
         )
+        if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
+            raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
         prior_state = restored["training_state"]
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))

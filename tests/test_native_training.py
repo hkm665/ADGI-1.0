@@ -96,6 +96,36 @@ class NativeTrainingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "empty"):
             evaluate_native_transformer(model, [])
 
+    def test_resume_restores_progress_and_rejects_changed_corpus_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "resume.pt"
+            model = build_model(self.config())
+            train_native_transformer(
+                model, self.batches(),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=3),
+                checkpoint_path=path,
+                tokenizer_metadata={"corpus_fingerprint": "same"},
+            )
+            resumed = build_model(self.config())
+            with self.assertRaisesRegex(ValueError, "corpus"):
+                train_native_transformer(
+                    resumed, self.batches(),
+                    config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=3),
+                    resume_from=path,
+                    tokenizer_metadata={"corpus_fingerprint": "changed"},
+                )
+            optimizer = torch.optim.AdamW(resumed.parameters(), lr=1e-3)
+            result = train_native_transformer(
+                resumed, self.batches(),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=3),
+                resume_from=path,
+                checkpoint_path=path,
+                optimizer=optimizer,
+                tokenizer_metadata={"corpus_fingerprint": "same"},
+            )
+            self.assertEqual(result["global_step"], 2)
+            self.assertEqual(result["history"][-1]["epoch"], 2)
+
     def test_non_finite_training_metadata_is_rejected(self):
         model = build_model(self.config())
         with tempfile.TemporaryDirectory() as directory:
