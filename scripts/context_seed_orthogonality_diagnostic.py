@@ -70,7 +70,8 @@ def run_cell(init_seed: int, data_seed: int, *, steps: int = STEPS, capture_trac
     optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=0.0)
     generator = torch.Generator().manual_seed(data_seed + 1)
     trace = [] if capture_trace else None
-    signal_gradients = [] if capture_trace and init_seed in (1729, 65537) and data_seed == DATA_SEEDS[0] else None
+    capture_signal_path = (init_seed == 1729 and data_seed == DATA_SEEDS[0]) or init_seed == 65537
+    signal_gradients = [] if capture_trace and capture_signal_path else None
     first_batch_targets = None
     last_loss = None
     last_grad_norm = None
