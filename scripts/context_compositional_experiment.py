@@ -79,6 +79,7 @@ def evaluate(model, mode, seed, intervention="clean"):
                     channel_bit = 1 - channel_bit
                 expected = 20 + 2 * content_bit + channel_bit
             labels = y.clone()
+            labels[:, 2] = expected
             kwargs = {}
             if tokens is not None:
                 labels[:, 0] = -100
