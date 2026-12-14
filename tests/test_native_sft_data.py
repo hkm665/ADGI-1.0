@@ -11,6 +11,8 @@ from adgi.native_sft_data import (
     load_semantic_sft_jsonl,
     split_semantic_sft_examples,
 )
+from adgi.native_training import NativeTrainingConfig, train_native_transformer
+from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
 def record(example_id, group_id, text):
@@ -101,6 +103,40 @@ class NativeSemanticSFTDataTests(unittest.TestCase):
         self.assertTrue(torch.all(batch["labels"][padding] == -100))
         self.assertTrue(torch.all(batch["input_ids"][padding] == 0))
 
+    def test_semantic_sft_runs_through_native_transformer_training_loop(self):
+        examples = load_semantic_sft_jsonl(self.write_jsonl([
+            record("a", "g1", "查询员工甲的部门"),
+            record("b", "g2", "查一下员工乙"),
+            record("c", "g3", "员工丙在哪个部门"),
+            record("d", "g4", "帮我查询丁的部门"),
+        ]))
+        train, validation = split_semantic_sft_examples(
+            examples, validation_fraction=0.25, seed=3
+        )
+        train_data = SemanticSFTDataset(train, max_seq_len=1024)
+        validation_data = SemanticSFTDataset(validation, max_seq_len=1024)
+        train_batches = [
+            collate_semantic_sft([train_data[index]])
+            for index in range(len(train_data))
+        ]
+        validation_batches = [
+            collate_semantic_sft([validation_data[index]])
+            for index in range(len(validation_data))
+        ]
+        model = build_model(NativeTransformerConfig(
+            d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
+            d_ff=64, max_seq_len=1024,
+        ))
+        result = train_native_transformer(
+            model, train_batches,
+            config=NativeTrainingConfig(epochs=1, learning_rate=1e-4, seed=11),
+            validation_batches=validation_batches,
+        )
+        self.assertEqual(result["global_step"], len(train_batches))
+        self.assertTrue(torch.isfinite(torch.tensor(result["history"][0]["train_loss"])))
+        self.assertTrue(torch.isfinite(torch.tensor(
+            result["history"][0]["validation"]["loss"]
+        )))
     def test_requires_multiple_scenario_groups_for_holdout(self):
         examples = load_semantic_sft_jsonl(self.write_jsonl([
             record("a", "same-group", "查询员工甲"),
