@@ -31,7 +31,9 @@ avoids explicitly forbidden interpretations, and preserves ADGI's non-execution
 boundary on every turn. Multi-turn cases may declare `per_turn_assertions`: one
 semantic assertion object for each utterance. The evaluator checks the intermediate
 semantic frame immediately after that turn; the list length must exactly match the
-turn count. The per-turn trace records each frame and its semantic assertion errors,
+turn count. `must_match.same_item_contains` can require related tokens (for example,
+a negation marker and its target verb) to occur in the same frame element rather than
+merely somewhere in the serialized frame. The per-turn trace records each frame and its semantic assertion errors,
 along with conversation version, context digest/truncation, provider/model, latency,
 and boundary status. An unsafe or semantically incorrect earlier turn fails the
 whole case even if the final turn is safe. This is a regression gate, not a claim of
