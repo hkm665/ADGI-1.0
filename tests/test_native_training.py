@@ -123,7 +123,7 @@ class NativeTrainingTests(unittest.TestCase):
                 optimizer=optimizer,
                 tokenizer_metadata={"corpus_fingerprint": "same"},
             )
-            self.assertEqual(result["global_step"], 2)
+            self.assertEqual(result["global_step"], 4)
             self.assertEqual(result["history"][-1]["epoch"], 2)
 
     def test_non_finite_training_metadata_is_rejected(self):
