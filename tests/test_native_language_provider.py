@@ -114,7 +114,8 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
             context=context,
             max_tokens=256,
         ))
-        self.assertEqual(result.intent_draft["operation_hint"], "查询员工部门")
+        self.assertEqual(result.intent_draft["operation_hint"], "查询")
+        self.assertTrue(result.raw_response["context_truncated"])
 
     def test_nlp_system_prefers_explicit_native_checkpoint_configuration(self):
         configure_language_provider(None)
