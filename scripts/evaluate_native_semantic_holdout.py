@@ -84,6 +84,8 @@ def main() -> int:
             manifest.get("label_provenance", "unspecified") if manifest else "unspecified"
         ),
         "split_provenance_verified": True,
+        "manifest_verified": manifest is not None,
+        "holdout_group_membership_verified": manifest is not None,
         "training_initialization_mode": (
             "pretrained" if metadata.get("pretrained_checkpoint_sha256") else "random_from_scratch_or_unspecified"
         ),
@@ -107,6 +109,7 @@ def main() -> int:
             "exact_frame_accuracy", "generation_or_parse_errors",
             "minimum_exact_match", "acceptance_passed",
             "dataset_label_provenance", "split_provenance_verified",
+            "manifest_verified", "holdout_group_membership_verified",
         )
     }, ensure_ascii=False, indent=2))
     print("Detailed report:", output_path)
