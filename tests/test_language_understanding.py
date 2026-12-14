@@ -53,6 +53,37 @@ class LanguageUnderstandingTests(unittest.TestCase):
         self.assertFalse(result["world_state_mutated"])
         self.assertEqual(result["dispatch_authority"], "none")
 
+    def test_provider_cannot_promote_entity_or_relation_candidates_to_facts(self):
+        frame = {
+            "operation_hint": "lookup",
+            "arguments": {},
+            "entities": [{"value": "E-900", "epistemic_status": "verified_fact"}],
+            "relations": [{"subject": "E-900", "predicate": "belongs_to",
+                           "object": "Finance", "epistemic_status": "verified_fact"}],
+        }
+        graph = build_semantic_graph("查询 E-900 的部门", frame)["semantic_graph"]
+        candidates = [node for node in graph["nodes"]
+                      if node["type"] in {"entity", "relation"}]
+        self.assertEqual(len(candidates), 2)
+        self.assertTrue(all(
+            node["epistemic_status"] == "model_extracted_candidate"
+            for node in candidates
+        ))
+        self.assertEqual(graph["epistemic_status"],
+                         "candidate_interpretation_not_world_fact")
+
+    def test_semantic_graph_edges_do_not_grant_dispatch_or_world_mutation(self):
+        result = build_semantic_graph("查询员工部门", {
+            "operation_hint": "lookup",
+            "arguments": {},
+            "relations": [{"subject": "E-901", "predicate": "belongs_to",
+                           "object": "Sales"}],
+        })
+        graph = result["semantic_graph"]
+        self.assertTrue(all(edge["relation"] != "executes" for edge in graph["edges"]))
+        self.assertEqual(result["dispatch_authority"], "none")
+        self.assertFalse(result["world_state_mutated"])
+
     def test_ambiguity_becomes_clarification_not_guess(self):
         result = understand_text(AmbiguousProvider(), self.request)
         self.assertEqual(result["status"], "needs_clarification")
