@@ -153,7 +153,7 @@ def main() -> int:
         parser.error("--minimum-pass-rate must be in (0, 1]")
     system = NLPSystem.from_environment(config=NLPConfig(temperature=0.0))
     if system.provider is None:
-        print("LIVE_MODEL_NOT_CONFIGURED: set ADGI_LLM_API_BASE and ADGI_LLM_MODEL.", file=sys.stderr)
+        print("LIVE_MODEL_NOT_CONFIGURED: set ADGI_NATIVE_CHECKPOINT or ADGI_LLM_API_BASE and ADGI_LLM_MODEL.", file=sys.stderr)
         return 2
     cases = _load_cases(Path(args.cases))
     results = [_evaluate_case(system, case) for case in cases]
