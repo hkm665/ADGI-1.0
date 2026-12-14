@@ -42,11 +42,11 @@ class FakeNativeModel:
 
 def valid_frame():
     return {
-        "operation_hint": "查询员工部门",
+        "operation_hint": "查询",
         "arguments": {"employee_id": "E-100"},
-        "user_goal": "查询员工 E-100 的当前部门",
+        "user_goal": "查询部门",
         "speech_act": "request",
-        "entities": [{"type": "employee", "value": "E-100"}],
+        "entities": [],
         "relations": [],
         "constraints": [],
         "temporal_context": [],
@@ -112,7 +112,7 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
             request_id="native-context",
             text="当前问题：查询员工 E-100",
             context=context,
-            max_tokens=128,
+            max_tokens=256,
         ))
         self.assertEqual(result.intent_draft["operation_hint"], "查询员工部门")
 
