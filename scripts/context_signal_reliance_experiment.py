@@ -197,6 +197,11 @@ def main():
         "development_seeds": list(DEV_SEEDS),
         "steps_per_fit": STEPS,
         "conditions": CONDITIONS,
+        "corruption_semantics": {
+            "erase": "missing evidence replaced with a neutral token; not a false signal",
+            "flip": "false evidence replaced with the opposite valid value",
+            "channel_flip": "false channel-type evidence replaced with the opposite channel",
+        },
         "rows": rows,
         "summary": summary,
         "interpretation": (
