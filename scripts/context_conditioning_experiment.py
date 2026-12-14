@@ -17,7 +17,7 @@ SEEDS = (1729, 2718, 31415, 42424, 65537)
 MODES = ("baseline", "content_only", "channel_only", "combined", "robust_combined")
 CHANNEL_A, CHANNEL_B, NEUTRAL_CHANNEL = 0, 3, 5
 TOKEN_A, TOKEN_B, NEUTRAL_TOKEN = 40, 41, 43
-STEPS, BATCH_SIZE, EVAL_BATCHES = 600, 32, 32
+STEPS, BATCH_SIZE, EVAL_BATCHES = 1200, 32, 32
 
 
 def runtime_metadata():
@@ -31,6 +31,7 @@ def runtime_metadata():
         "torch_num_threads": torch.get_num_threads(),
         "torch_num_interop_threads": torch.get_num_interop_threads(),
         "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
+        "mkldnn_enabled": torch.backends.mkldnn.enabled if hasattr(torch.backends, "mkldnn") else None,
         "github_sha": os.environ.get("GITHUB_SHA"),
         "github_run_id": os.environ.get("GITHUB_RUN_ID"),
         "github_run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
@@ -162,6 +163,7 @@ def main():
     torch.use_deterministic_algorithms(True)
     if hasattr(torch.backends, "mkldnn"):
         torch.backends.mkldnn.deterministic = True
+        torch.backends.mkldnn.enabled = False
     rows = []
     for seed in SEEDS:
         row = {"seed": seed, "results": {}}
@@ -250,7 +252,7 @@ def main():
     accepted = all(gates.values())
     result = {
         "environment": runtime_metadata(),
-        "schema_version": "adgi-context-factorial-experiment-v3",
+        "schema_version": "adgi-context-factorial-experiment-v4",
         "experiment": "five_seed_factorial_context_content_channel_noise",
         "seeds": list(SEEDS), "modes": list(MODES),
         "training_steps_per_model": STEPS, "batch_size": BATCH_SIZE,
@@ -271,6 +273,8 @@ def main():
     path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, ensure_ascii=False, indent=2))
     print("SCIENTIFIC_ACCEPTANCE=" + ("ACCEPTED" if accepted else "NOT_ACCEPTED"))
+    if not accepted:
+        raise SystemExit(2)
 
 if __name__ == "__main__":
     main()

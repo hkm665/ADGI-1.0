@@ -1,10 +1,10 @@
-# ADGI cognitive-context factorial experiment v3
+# ADGI cognitive-context factorial experiment v4
 
 ## Why v2 was not accepted
 The five-seed v2 experiment showed strong average loss reduction, but one seed
 failed to learn the task reliably. It also compared losses with different target
 counts: adding a prefix caused the context model to score one extra next-token
-target (the initial BOS). That made the loss comparison unfair. The v3 experiment
+target (the initial BOS). That made the loss comparison unfair. The v4 experiment
 masks that extra target so baseline and context models are scored on the same
 two user-sequence targets. Training batches are exactly balanced.
 

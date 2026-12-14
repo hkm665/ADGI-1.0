@@ -1,4 +1,4 @@
-# ADGI context composition experiment v1
+# ADGI context composition experiment v2
 
 This experiment addresses a limitation exposed by the factorial v3 study:
 when token content and channel type carried perfectly correlated copies of the
