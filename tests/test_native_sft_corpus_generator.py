@@ -12,6 +12,7 @@ from adgi.native_language_provider import NativeTransformerLanguageProvider
 from adgi.native_sft_data import load_semantic_sft_jsonl, split_semantic_sft_examples
 from scripts.generate_native_semantic_sft_corpus import build_corpus, write_corpus
 from scripts.train_native_semantic_sft import main as train_semantic_sft_main
+from scripts.evaluate_native_semantic_holdout import main as evaluate_semantic_holdout_main
 
 
 class NativeSemanticSFTCorpusGeneratorTests(unittest.TestCase):
@@ -79,6 +80,24 @@ class NativeSemanticSFTCorpusGeneratorTests(unittest.TestCase):
             provider = NativeTransformerLanguageProvider.from_checkpoint(checkpoint)
             self.assertEqual(provider.tokenizer.vocab_size, provider.model.config.vocab_size)
             self.assertEqual(provider.model.config.d_model, 32)
+
+            report_path = root / "holdout-report.json"
+            eval_argv = [
+                "evaluate_native_semantic_holdout.py",
+                "--checkpoint", str(checkpoint),
+                "--data", str(corpus_dir / "test_holdout.jsonl"),
+                "--output", str(report_path),
+                "--minimum-exact-match", "1.0",
+                "--max-tokens", "32",
+            ]
+            with patch.object(sys, "argv", eval_argv), contextlib.redirect_stdout(io.StringIO()):
+                exit_code = evaluate_semantic_holdout_main()
+            holdout_report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(exit_code, 1)
+            self.assertFalse(holdout_report["acceptance_passed"])
+            self.assertTrue(holdout_report["split_provenance_verified"])
+            self.assertEqual(holdout_report["example_count"], manifest["test_holdout_count"])
+            self.assertEqual(holdout_report["dataset_label_provenance"], "synthetic_templates_not_human_annotated")
 
     def test_writer_emits_hash_manifest_and_separate_holdout(self):
         with tempfile.TemporaryDirectory() as temp:
