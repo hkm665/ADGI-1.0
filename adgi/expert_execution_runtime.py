@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
+from contextlib import closing
 import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Mapping
 
 from .expert_evidence_runtime import CognitiveEvidenceResolver
@@ -267,10 +270,19 @@ class _Attempt:
 
 
 class InMemoryAttemptLedger:
-    """Append-only in-process attempt event ledger; not durable across restarts."""
+    """Append-only in-process ledger with process-local idempotency reservations."""
     def __init__(self) -> None:
         self._events: list[_Attempt] = []
+        self._reservations: dict[str, str] = {}
         self._lock = threading.Lock()
+
+    def reserve(self, idempotency_key: str, logical_request_digest: str) -> str:
+        with self._lock:
+            previous = self._reservations.get(idempotency_key)
+            if previous is None:
+                self._reservations[idempotency_key] = logical_request_digest
+                return "reserved"
+            return "duplicate" if previous == logical_request_digest else "conflict"
 
     def append(self, event: _Attempt) -> None:
         with self._lock:
@@ -280,20 +292,148 @@ class InMemoryAttemptLedger:
         with self._lock:
             return tuple(self._events)
 
+    def reservations_snapshot(self) -> tuple[dict[str, str], ...]:
+        with self._lock:
+            return tuple(
+                {"idempotency_key": key, "logical_request_digest": digest}
+                for key, digest in sorted(self._reservations.items())
+            )
+
+
+class SQLiteAttemptLedger:
+    """Durable append-only attempt ledger with a fail-closed idempotency registry.
+
+    A logical work item can be reserved only once per run/plan identity. Duplicate
+    submissions are rejected, including after process restart. Automatic retries
+    are deliberately not enabled; a new run identity is required for a new attempt.
+    """
+    def __init__(self, path: str | Path) -> None:
+        if str(path).strip() in {"", ":memory:"}:
+            raise ExpertExecutionError("SQLiteAttemptLedger requires a persistent file path")
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(self._connect()) as connection, connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS idempotency_registry (
+                    idempotency_key TEXT PRIMARY KEY,
+                    logical_request_digest TEXT NOT NULL,
+                    reserved_at REAL NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS attempt_events (
+                    event_id TEXT PRIMARY KEY,
+                    run_id TEXT NOT NULL,
+                    task_id TEXT NOT NULL,
+                    work_item_id TEXT NOT NULL,
+                    attempt_id TEXT NOT NULL UNIQUE,
+                    attempt_no INTEGER NOT NULL,
+                    idempotency_key TEXT NOT NULL,
+                    expert_id TEXT NOT NULL,
+                    expert_version TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    request_digest TEXT NOT NULL,
+                    result_digest TEXT,
+                    started_at REAL NOT NULL,
+                    finished_at REAL NOT NULL,
+                    error_code TEXT,
+                    FOREIGN KEY (idempotency_key)
+                        REFERENCES idempotency_registry(idempotency_key)
+                )
+            """)
+            connection.execute("""
+                CREATE TRIGGER IF NOT EXISTS idempotency_registry_no_update
+                BEFORE UPDATE ON idempotency_registry
+                BEGIN SELECT RAISE(ABORT, 'idempotency reservations are immutable'); END
+            """)
+            connection.execute("""
+                CREATE TRIGGER IF NOT EXISTS idempotency_registry_no_delete
+                BEFORE DELETE ON idempotency_registry
+                BEGIN SELECT RAISE(ABORT, 'idempotency reservations are immutable'); END
+            """)
+            connection.execute("""
+                CREATE TRIGGER IF NOT EXISTS attempt_events_no_update
+                BEFORE UPDATE ON attempt_events
+                BEGIN SELECT RAISE(ABORT, 'attempt ledger is append-only'); END
+            """)
+            connection.execute("""
+                CREATE TRIGGER IF NOT EXISTS attempt_events_no_delete
+                BEFORE DELETE ON attempt_events
+                BEGIN SELECT RAISE(ABORT, 'attempt ledger is append-only'); END
+            """)
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(str(self.path), timeout=30)
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA synchronous=FULL")
+        connection.execute("PRAGMA foreign_keys=ON")
+        return connection
+
+    def reserve(self, idempotency_key: str, logical_request_digest: str) -> str:
+        with closing(self._connect()) as connection, connection:
+            cursor = connection.execute(
+                "INSERT OR IGNORE INTO idempotency_registry "
+                "(idempotency_key, logical_request_digest, reserved_at) VALUES (?, ?, ?)",
+                (idempotency_key, logical_request_digest, time.time()),
+            )
+            if cursor.rowcount == 1:
+                return "reserved"
+            row = connection.execute(
+                "SELECT logical_request_digest FROM idempotency_registry WHERE idempotency_key = ?",
+                (idempotency_key,),
+            ).fetchone()
+            if row is None:
+                return "conflict"
+            return "duplicate" if row[0] == logical_request_digest else "conflict"
+
+    def append(self, event: _Attempt) -> None:
+        with closing(self._connect()) as connection, connection:
+            connection.execute("""
+                INSERT INTO attempt_events (
+                    event_id, run_id, task_id, work_item_id, attempt_id, attempt_no,
+                    idempotency_key, expert_id, expert_version, status, request_digest,
+                    result_digest, started_at, finished_at, error_code
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                event.event_id, event.run_id, event.task_id, event.work_item_id,
+                event.attempt_id, event.attempt_no, event.idempotency_key,
+                event.expert_id, event.expert_version, event.status,
+                event.request_digest, event.result_digest, event.started_at,
+                event.finished_at, event.error_code,
+            ))
+
+    def snapshot(self) -> tuple[_Attempt, ...]:
+        with closing(self._connect()) as connection:
+            rows = connection.execute("""
+                SELECT event_id, run_id, task_id, work_item_id, attempt_id,
+                       attempt_no, idempotency_key, expert_id, expert_version,
+                       status, request_digest, result_digest, started_at,
+                       finished_at, error_code
+                FROM attempt_events ORDER BY rowid
+            """).fetchall()
+        return tuple(_Attempt(*row) for row in rows)
+
+    def reservations_snapshot(self) -> tuple[dict[str, Any], ...]:
+        with closing(self._connect()) as connection:
+            rows = connection.execute("""
+                SELECT idempotency_key, logical_request_digest, reserved_at
+                FROM idempotency_registry ORDER BY reserved_at, idempotency_key
+            """).fetchall()
+        return tuple({
+            "idempotency_key": row[0],
+            "logical_request_digest": row[1],
+            "reserved_at": row[2],
+        } for row in rows)
+
 
 def execute_expert_plan(
     plan: Mapping[str, Any], providers: Mapping[str, Any], *,
     run_id: str, task_id: str, context: Mapping[str, Any] | None = None,
     max_workers: int = 4, timeout_seconds: float = 30.0,
-    ledger: InMemoryAttemptLedger | None = None,
+    ledger: InMemoryAttemptLedger | SQLiteAttemptLedger | None = None,
     evidence_resolver: CognitiveEvidenceResolver | None = None,
 ) -> dict[str, Any]:
-    """Execute strictly bounded DAG batches and reconcile accepted results.
-
-    At most max_workers futures are submitted at a time (including queued work).
-    A timed-out Python thread may continue in the background; its result is
-    rejected and never enters reconciliation.
-    """
+    """Execute bounded DAG batches with persistent-capable idempotency and reconciliation."""
     verified = validate_orchestration_plan(plan)
     if type(max_workers) is not int or not 1 <= max_workers <= MAX_EXECUTION_WORKERS:
         raise ExpertExecutionError("max_workers must be within platform bounds")
@@ -306,6 +446,9 @@ def execute_expert_plan(
     if evidence_resolver is not None and not isinstance(evidence_resolver, CognitiveEvidenceResolver):
         raise ExpertExecutionError("evidence_resolver must be a CognitiveEvidenceResolver")
     event_ledger = ledger if ledger is not None else InMemoryAttemptLedger()
+    if not isinstance(event_ledger, (InMemoryAttemptLedger, SQLiteAttemptLedger)):
+        raise ExpertExecutionError("ledger must be an InMemoryAttemptLedger or SQLiteAttemptLedger")
+
     item_map = {x["work_item_id"]: x for x in verified["work_items"]}
     raw_results: dict[str, dict[str, Any]] = {}
     adapted: dict[str, dict[str, Any]] = {}
@@ -314,25 +457,31 @@ def execute_expert_plan(
     dependency_claims: dict[str, dict[str, Any]] = {}
     evidence_resolutions: dict[str, dict[str, list[dict[str, Any]]]] = {}
 
-    def record_attempt(
-        item: Mapping[str, Any], request: ExpertInvocationRequest, status: str,
-        started_at: float, finished_at: float, error_code: str | None = None,
-        result: Mapping[str, Any] | None = None,
-    ) -> None:
-        # Stable across retries of the same logical work item. Enforcement
-        # requires a durable uniqueness constraint, which this in-memory ledger lacks.
-        idempotency_key = _digest({
+    def idempotency_key_for(request: ExpertInvocationRequest) -> str:
+        return _digest({
             "run_id": run_id, "task_id": task_id,
             "work_item_id": request.work_item_id,
             "plan_digest": verified["plan_digest"],
             "expert_id": request.expert_id,
             "expert_version": request.expert_version,
         })
+
+    def logical_request_digest(request: ExpertInvocationRequest) -> str:
+        body = request.to_dict()
+        body.pop("attempt_id", None)
+        body.pop("request_digest", None)
+        return _digest(body)
+
+    def record_attempt(
+        request: ExpertInvocationRequest, idempotency_key: str, status: str,
+        started_at: float, finished_at: float, error_code: str | None = None,
+        result: Mapping[str, Any] | None = None, attempt_no: int = 1,
+    ) -> None:
         result_digest = _digest(dict(result)) if result is not None else None
         event_ledger.append(_Attempt(
             event_id=str(uuid.uuid4()), run_id=run_id, task_id=task_id,
             work_item_id=request.work_item_id, attempt_id=request.attempt_id,
-            attempt_no=1, idempotency_key=idempotency_key,
+            attempt_no=attempt_no, idempotency_key=idempotency_key,
             expert_id=request.expert_id, expert_version=request.expert_version,
             status=status, request_digest=request.request_digest,
             result_digest=result_digest, started_at=started_at,
@@ -352,17 +501,43 @@ def execute_expert_plan(
                 attempt_id=str(uuid.uuid4()), context=context,
                 dependency_artifacts=dep_package,
             )
+            idempotency_key = idempotency_key_for(request)
+            reservation = event_ledger.reserve(
+                idempotency_key, logical_request_digest(request),
+            )
+            if reservation != "reserved":
+                status = (
+                    "duplicate_submission_rejected"
+                    if reservation == "duplicate" else "idempotency_conflict"
+                )
+                now = time.monotonic()
+                attempts.append({
+                    "work_item_id": item_id, "attempt_id": request.attempt_id,
+                    "status": status, "request_digest": request.request_digest,
+                    "idempotency_key": idempotency_key,
+                })
+                record_attempt(
+                    request, idempotency_key, status, now, now,
+                    status, attempt_no=0,
+                )
+                blocked.add(item_id)
+                continue
+
             provider = providers.get(item["expert_id"])
             if provider is None:
                 now = time.monotonic()
                 attempts.append({
                     "work_item_id": item_id, "attempt_id": request.attempt_id,
                     "status": "provider_unavailable", "request_digest": request.request_digest,
+                    "idempotency_key": idempotency_key,
                 })
-                record_attempt(item, request, "provider_unavailable", now, now, "provider_unavailable")
+                record_attempt(
+                    request, idempotency_key, "provider_unavailable",
+                    now, now, "provider_unavailable",
+                )
                 blocked.add(item_id)
                 continue
-            runnable.append((item, request, provider))
+            runnable.append((item, request, provider, idempotency_key))
 
         # Chunk the wave itself: ThreadPoolExecutor's internal queue is otherwise
         # unbounded even when max_workers limits active threads.
@@ -371,9 +546,9 @@ def execute_expert_plan(
             pool = ThreadPoolExecutor(max_workers=len(batch))
             futures = {}
             started = {}
-            for item, request, provider in batch:
+            for item, request, provider, idempotency_key in batch:
                 future = pool.submit(invoke_expert_candidate, provider, request)
-                futures[future] = (item, request)
+                futures[future] = (item, request, idempotency_key)
                 started[future] = time.monotonic()
 
             deadline = time.monotonic() + float(timeout_seconds)
@@ -386,7 +561,7 @@ def execute_expert_plan(
                 if not done:
                     break
                 for future in done:
-                    item, request = futures[future]
+                    item, request, idempotency_key = futures[future]
                     finished = time.monotonic()
                     worker_result = None
                     try:
@@ -398,10 +573,9 @@ def execute_expert_plan(
                                 "work_item_id": item["work_item_id"],
                                 "attempt_id": request.attempt_id,
                                 "status": status, "request_digest": request.request_digest,
+                                "idempotency_key": idempotency_key,
                             })
                         else:
-                            # These provenance fields are stamped by the trusted
-                            # execution adapter, never accepted from provider output.
                             worker_result.update({
                                 "plan_digest": verified["plan_digest"],
                                 "task_candidate_digest": verified["task_candidate_digest"],
@@ -418,6 +592,7 @@ def execute_expert_plan(
                                 "status": "succeeded",
                                 "request_digest": request.request_digest,
                                 "result_digest": _digest(worker_result),
+                                "idempotency_key": idempotency_key,
                             })
                             evidence_resolutions[item["work_item_id"]] = row["evidence_resolution"]
                             dep_claims = [
@@ -439,29 +614,43 @@ def execute_expert_plan(
                             "attempt_id": request.attempt_id,
                             "status": status, "error_code": error,
                             "request_digest": request.request_digest,
+                            "idempotency_key": idempotency_key,
                         })
                     record_attempt(
-                        item, request, status, started[future], finished,
+                        request, idempotency_key, status, started[future], finished,
                         error, worker_result if status == "succeeded" else None,
                     )
 
             for future in pending:
-                item, request = futures[future]
+                item, request, idempotency_key = futures[future]
                 future.cancel()
                 finished = time.monotonic()
                 attempts.append({
                     "work_item_id": item["work_item_id"],
                     "attempt_id": request.attempt_id,
                     "status": "timed_out", "request_digest": request.request_digest,
+                    "idempotency_key": idempotency_key,
                 })
                 record_attempt(
-                    item, request, "timed_out", started[future], finished, "timeout",
+                    request, idempotency_key, "timed_out",
+                    started[future], finished, "timeout",
                 )
             pool.shutdown(wait=False, cancel_futures=True)
 
     reconciler_rows = [adapted[key] for key in sorted(adapted)]
     reconciliation = reconcile_expert_results(verified, reconciler_rows)
     blocked.update(set(item_map) - set(adapted) - {x["work_item_id"] for x in attempts})
+    all_resolutions = [
+        resolution
+        for by_claim in evidence_resolutions.values()
+        for resolutions in by_claim.values()
+        for resolution in resolutions
+    ]
+    has_evidence_references = bool(all_resolutions)
+    evidence_complete = (
+        evidence_resolver is not None and has_evidence_references
+        and all(resolution.get("status") == "resolved" for resolution in all_resolutions)
+    )
     return {
         "schema": EXECUTION_SCHEMA,
         "plan_digest": verified["plan_digest"],
@@ -475,35 +664,10 @@ def execute_expert_plan(
             "cognitive_ledger_record_integrity_only"
             if evidence_resolver is not None else "not_configured"
         ),
-        "evidence_reference_resolution_complete": (
-            evidence_resolver is not None
-            and any(
-                resolutions
-                for by_claim in evidence_resolutions.values()
-                for resolutions in by_claim.values()
-            )
-            and all(
-                resolution.get("status") == "resolved"
-                for by_claim in evidence_resolutions.values()
-                for resolutions in by_claim.values()
-                for resolution in resolutions
-            )
-        ),
-        "evidence_refs_are_unresolved": (
-            evidence_resolver is None
-            or not any(
-                resolutions
-                for by_claim in evidence_resolutions.values()
-                for resolutions in by_claim.values()
-            )
-            or any(
-                resolution.get("status") != "resolved"
-                for by_claim in evidence_resolutions.values()
-                for resolutions in by_claim.values()
-                for resolution in resolutions
-            )
-        ),
+        "evidence_reference_resolution_complete": evidence_complete,
+        "evidence_refs_are_unresolved": not evidence_complete,
         "evidence_facts_verified": False,
+        "idempotency_reservations": list(event_ledger.reservations_snapshot()),
         "attempt_ledger": [
             {
                 "event_id": event.event_id, "run_id": event.run_id,
@@ -517,7 +681,9 @@ def execute_expert_plan(
             } for event in event_ledger.snapshot()
         ],
         "human_review_required": True,
-        "durable_ledger": False,
+        "durable_ledger": isinstance(event_ledger, SQLiteAttemptLedger),
+        "idempotency_enforced": True,
+        "ledger_type": "sqlite" if isinstance(event_ledger, SQLiteAttemptLedger) else "in_memory",
         "executable": False, "capability_id": None,
         "dispatch_authority": "none", "world_state_mutated": False,
     }
