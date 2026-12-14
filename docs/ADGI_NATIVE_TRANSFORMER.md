@@ -41,7 +41,7 @@ Install PyTorch, then run:
     python -m unittest tests.test_native_transformer -v
 
 Tests cover tensor shapes, causal non-leakage, finite loss, gradient flow, bounded
-generation and Chinese UTF-8 round-trip. They do not validate convergence or language
+plain and context-conditioned generation, combined context/text window limits, and Chinese UTF-8 round-trip. They do not validate convergence or language
 skill.
 
 ## Mandatory gates before calling this an LLM
