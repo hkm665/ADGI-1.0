@@ -343,3 +343,30 @@ endpoint or API credential was available during CI, so actual model quality,
 provider compatibility, rate limits, cost, and production latency have not
 been validated. Configuring a provider enables real inference, but does not
 grant tools, capabilities, confirmation, or external execution authority.
+
+
+Example invocation after the application has prepared and confirmed its plan:
+
+```python
+from adgi import (
+    SQLiteAttemptLedger,
+    build_configured_expert_providers,
+    execute_expert_plan,
+)
+
+providers = build_configured_expert_providers()
+if not providers:
+    raise RuntimeError("ADGI_LLM_API_BASE and ADGI_LLM_MODEL are not configured")
+
+report = execute_expert_plan(
+    plan,
+    providers,
+    run_id=run_id,
+    task_id=task_id,
+    ledger=SQLiteAttemptLedger("artifacts/expert-attempts.sqlite3"),
+)
+```
+
+The example intentionally does not embed credentials or silently select a fake
+provider. Applications may additionally pass a `CognitiveEvidenceResolver`
+when their expert outputs cite revision-pinned cognitive-ledger evidence.
