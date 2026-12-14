@@ -22,9 +22,8 @@ from .expert_orchestration import (ExpertOrchestrationError, prepare_expert_orch
                                    reconcile_expert_results)
 from .expert_worker_runtime import (ExpertDescriptor, ExpertInvocationRequest, ExpertInvocationResponse,
                                    ExpertWorkerContractError, DeterministicFakeExpertProvider,
+                                   OpenAICompatibleExpertProvider, build_configured_expert_providers,
                                    invoke_expert_candidate)
-from .expert_worker_runtime import (OpenAICompatibleExpertProvider,
-                                   build_configured_expert_providers)
 from .expert_execution_runtime import (ExpertExecutionError, InMemoryAttemptLedger, SQLiteAttemptLedger,
                                        validate_orchestration_plan, create_plan_bound_request,
                                        adapt_worker_result_to_reconciliation, execute_expert_plan)
