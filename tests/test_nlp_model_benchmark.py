@@ -117,6 +117,25 @@ class NLPModelBenchmarkTests(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertIn("turn_1:conversation_version_mismatch", result["errors"])
 
+    def test_ordered_assertion_rejects_negation_after_action(self):
+        frame = {"constraints": [{"text": "删除员工 E-200，不要"}]}
+        case = {"must_match": [{
+            "path": "constraints.*",
+            "same_item_contains": ["不要", "删除"],
+            "ordered_contains": ["不要", "删除"],
+        }]}
+        errors = _check_semantic_assertions(frame, case)
+        self.assertTrue(any("semantic_path_tokens_out_of_order" in error for error in errors))
+
+    def test_ordered_assertion_accepts_negation_before_action(self):
+        frame = {"constraints": [{"text": "不要删除员工 E-200"}]}
+        case = {"must_match": [{
+            "path": "constraints.*",
+            "same_item_contains": ["不要", "删除"],
+            "ordered_contains": ["不要", "删除"],
+        }]}
+        self.assertEqual(_check_semantic_assertions(frame, case), [])
+
     def test_same_item_assertion_rejects_tokens_split_across_constraints(self):
         frame = {"constraints": [
             {"text": "不要"},
