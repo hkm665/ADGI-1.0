@@ -284,10 +284,12 @@ class DeterministicFakeExpertProvider:
                     "provider_mode": "deterministic_fake",
                 },
                 limitations=("synthetic fixture; not a real expert inference",),
+                provider_id="deterministic_fake", model_id="fixture",
             )
         return ExpertInvocationResponse(
             status="succeeded", output=fixture,
             limitations=("synthetic fixture; not a real expert inference",),
+            provider_id="deterministic_fake", model_id="fixture",
         )
 
 
