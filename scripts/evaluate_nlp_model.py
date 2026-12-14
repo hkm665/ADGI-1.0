@@ -70,6 +70,16 @@ def _check_semantic_assertions(frame: dict[str, Any], case: dict[str, Any]) -> l
         for token in rule.get("contains", []):
             if token not in rendered:
                 errors.append(f"semantic_path_missing:{index}:{path}:{token}")
+        same_item_tokens = rule.get("same_item_contains", [])
+        if same_item_tokens and not any(
+            all(token in json.dumps(item, ensure_ascii=False, sort_keys=True)
+                for token in same_item_tokens)
+            for item in values
+        ):
+            errors.append(
+                f"semantic_path_tokens_not_co_located:{index}:{path}:"
+                + ",".join(same_item_tokens)
+            )
         if "equals" in rule and rule["equals"] not in values:
             errors.append(f"semantic_path_mismatch:{index}:{path}")
         if not values:
