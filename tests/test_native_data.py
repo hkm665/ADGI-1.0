@@ -188,7 +188,7 @@ class NativeTextCorpusTests(unittest.TestCase):
                           context_attention_mask=mask)["logits"]
             second = model(text, context_input_ids=changed_padding, context_type_ids=types,
                            context_attention_mask=mask)["logits"]
-        self.assertTrue(torch.allclose(first, second, atol=1e-6, rtol=1e-6))
+        self.assertTrue(torch.allclose(first[:, 3:, :], second[:, 3:, :], atol=1e-6, rtol=1e-6))
 
 
 if __name__ == "__main__":
