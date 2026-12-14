@@ -53,10 +53,10 @@ from .abstract_patterns import AbstractPatternError, induce_abstract_patterns, p
 from .independent_review_runtime import (
     IndependentReviewError, build_expert_provider_map,
     prepare_independent_review_round, execute_independent_review_round,
-    validate_review_rebuttals,
+    validate_review_rebuttals, SQLiteReviewLedger,
 )
 __all__.extend([
     "IndependentReviewError", "build_expert_provider_map",
     "prepare_independent_review_round", "execute_independent_review_round",
-    "validate_review_rebuttals",
+    "validate_review_rebuttals", "SQLiteReviewLedger",
 ])

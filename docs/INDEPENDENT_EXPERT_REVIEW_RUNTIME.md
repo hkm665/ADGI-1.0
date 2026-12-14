@@ -52,3 +52,12 @@ evidence inspection.
 missing reviewers, plan provenance, assignment digest tampering, claim-level
 review, evidence-reference fabrication, reviewer identity separation, and
 author-bound rebuttals. All outputs remain advisory and human-gated.
+
+
+## Durable review audit ledger
+
+Use `SQLiteReviewLedger("var/adgi/review-audit.sqlite3")` and pass `ledger=ledger` to `execute_independent_review_round(...)` and `validate_review_rebuttals(...)`. Each accepted review result or rebuttal set is appended as a new event.
+
+Each event is committed under `BEGIN IMMEDIATE` and linked to the preceding SHA-256 digest. The ledger can be reopened after process restart; `verify_chain()` checks sequence continuity, previous-digest links, canonical event content and event digests. SQLite triggers reject ordinary row updates and deletes.
+
+This is tamper-evident application storage, not absolute immutability. A database owner with sufficient filesystem/SQLite privileges can remove triggers, replace the database, or rebuild the chain. Production deployments should additionally ship signed checkpoints or chain heads to an independently controlled store and protect database files with OS-level access controls and backups. Hashes prove integrity of stored bytes, not the truth or semantic support of findings.

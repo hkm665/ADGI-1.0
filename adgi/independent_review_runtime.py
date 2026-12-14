@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import sqlite3
 from typing import Any, Mapping
 
 from .expert_execution_runtime import validate_orchestration_plan
@@ -170,7 +172,7 @@ def execute_independent_review_round(
     plan: Mapping[str, Any],
     review_round: Mapping[str, Any],
     providers: Mapping[str, Any],
-    *, run_id: str, task_id: str, attempt_prefix: str = "review",
+    *, run_id: str, task_id: str, attempt_prefix: str = "review", ledger: Any | None = None,
 ) -> dict[str, Any]:
     """Invoke only assigned distinct reviewers; return immutable-source critique records."""
     verified = validate_orchestration_plan(plan)
@@ -266,12 +268,18 @@ def execute_independent_review_round(
         "dispatch_authority": "none", "world_state_mutated": False,
     }
     result["result_digest"] = _digest(result)
+    if ledger is not None:
+        append = getattr(ledger, "append_review_result", None)
+        if not callable(append):
+            raise IndependentReviewError("ledger must expose append_review_result")
+        append(result)
     return result
 
 
 def validate_review_rebuttals(
     review_result: Mapping[str, Any],
     rebuttals: list[Mapping[str, Any]],
+    *, ledger: Any | None = None,
 ) -> dict[str, Any]:
     """Bind author rebuttals to immutable review records; never resolve conflicts automatically."""
     if not isinstance(review_result, Mapping) or not isinstance(rebuttals, list):
@@ -313,4 +321,119 @@ def validate_review_rebuttals(
         "world_state_mutated": False,
     }
     body["rebuttal_set_digest"] = _digest(body)
+    if ledger is not None:
+        append = getattr(ledger, "append_rebuttal_set", None)
+        if not callable(append):
+            raise IndependentReviewError("ledger must expose append_rebuttal_set")
+        append(body)
     return body
+
+
+
+class SQLiteReviewLedger:
+    """Durable SQLite append-only audit log with a verifiable SHA-256 chain.
+
+    Triggers block ordinary UPDATE/DELETE. This is tamper-evident, not WORM:
+    a privileged actor can replace the database or rebuild the chain.
+    """
+    _GENESIS = "0" * 64
+    _MAX_EVENT_BYTES = 1_048_576
+
+    def __init__(self, path: str | os.PathLike[str], *, timeout: float = 10.0):
+        self.path = os.fspath(path)
+        if not self.path or self.path == ":memory:":
+            raise IndependentReviewError("ledger requires a durable filesystem path")
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+            raise IndependentReviewError("timeout must be positive")
+        self.timeout = float(timeout)
+        self._initialize()
+
+    def _connect(self):
+        conn = sqlite3.connect(self.path, timeout=self.timeout, isolation_level=None)
+        conn.execute(f"PRAGMA busy_timeout={int(self.timeout * 1000)}")
+        return conn
+
+    def _initialize(self):
+        try:
+            with self._connect() as conn:
+                conn.execute("CREATE TABLE IF NOT EXISTS review_events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, previous_digest TEXT NOT NULL, event_json TEXT NOT NULL, event_digest TEXT NOT NULL UNIQUE)")
+                conn.execute("CREATE TRIGGER IF NOT EXISTS review_events_no_update BEFORE UPDATE ON review_events BEGIN SELECT RAISE(ABORT, 'append only'); END")
+                conn.execute("CREATE TRIGGER IF NOT EXISTS review_events_no_delete BEFORE DELETE ON review_events BEGIN SELECT RAISE(ABORT, 'append only'); END")
+        except sqlite3.Error as exc:
+            raise IndependentReviewError("could not initialize review ledger") from exc
+
+    @staticmethod
+    def _event_digest(previous_digest: str, event: Mapping[str, Any]) -> str:
+        return hashlib.sha256(_canonical({"previous_digest": previous_digest, "event": dict(event)})).hexdigest()
+
+    def append(self, event: Mapping[str, Any]) -> dict[str, Any]:
+        if not isinstance(event, Mapping):
+            raise IndependentReviewError("ledger event must be an object")
+        snapshot = json.loads(_canonical(dict(event)).decode("utf-8"))
+        encoded = _canonical(snapshot).decode("utf-8")
+        if len(encoded.encode("utf-8")) > self._MAX_EVENT_BYTES:
+            raise IndependentReviewError("ledger event exceeds size limit")
+        try:
+            with self._connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute("SELECT event_digest FROM review_events ORDER BY sequence DESC LIMIT 1").fetchone()
+                previous = row[0] if row else self._GENESIS
+                digest = self._event_digest(previous, snapshot)
+                cursor = conn.execute("INSERT INTO review_events(previous_digest,event_json,event_digest) VALUES(?,?,?)", (previous, encoded, digest))
+                sequence = cursor.lastrowid
+                conn.commit()
+                return {"sequence": sequence, "previous_digest": previous, "event": snapshot, "event_digest": digest}
+        except sqlite3.Error as exc:
+            raise IndependentReviewError("review ledger append failed") from exc
+
+    @staticmethod
+    def _verify_sealed(value: Mapping[str, Any], digest_field: str, schema: str):
+        if not isinstance(value, Mapping) or value.get("schema") != schema:
+            raise IndependentReviewError("invalid review artifact schema")
+        snapshot = json.loads(_canonical(dict(value)).decode("utf-8"))
+        supplied = snapshot.pop(digest_field, None)
+        if not isinstance(supplied, str) or supplied != _digest(snapshot):
+            raise IndependentReviewError("review artifact digest mismatch")
+        snapshot[digest_field] = supplied
+        return snapshot
+
+    def append_review_result(self, result: Mapping[str, Any]):
+        value = self._verify_sealed(result, "result_digest", REVIEW_SCHEMA)
+        return self.append({"event_type": "review_result", "payload": value})
+
+    def append_rebuttal_set(self, rebuttal_set: Mapping[str, Any]):
+        value = self._verify_sealed(rebuttal_set, "rebuttal_set_digest", "adgi-independent-review-rebuttal-set-v1")
+        return self.append({"event_type": "rebuttal_set", "payload": value})
+
+    def read_events(self) -> list[dict[str, Any]]:
+        try:
+            with self._connect() as conn:
+                rows = conn.execute("SELECT sequence,previous_digest,event_json,event_digest FROM review_events ORDER BY sequence").fetchall()
+            return [{"sequence": r[0], "previous_digest": r[1], "event": json.loads(r[2]), "event_digest": r[3]} for r in rows]
+        except (sqlite3.Error, json.JSONDecodeError) as exc:
+            raise IndependentReviewError("review ledger could not be read") from exc
+
+    def verify_chain(self) -> dict[str, Any]:
+        try:
+            with self._connect() as conn:
+                rows = conn.execute("SELECT sequence,previous_digest,event_json,event_digest FROM review_events ORDER BY sequence").fetchall()
+        except sqlite3.Error as exc:
+            raise IndependentReviewError("review ledger verification failed") from exc
+        previous = self._GENESIS
+        for expected, row in enumerate(rows, start=1):
+            sequence, stored_previous, event_json, stored_digest = row
+            if sequence != expected:
+                return {"valid": False, "reason": "sequence_gap", "event_count": len(rows), "failed_sequence": sequence}
+            if stored_previous != previous:
+                return {"valid": False, "reason": "previous_digest_mismatch", "event_count": len(rows), "failed_sequence": sequence}
+            try:
+                event = json.loads(event_json)
+                if not isinstance(event, dict):
+                    raise ValueError("event is not an object")
+                actual = self._event_digest(previous, event)
+            except (json.JSONDecodeError, ValueError, IndependentReviewError):
+                return {"valid": False, "reason": "invalid_event_json", "event_count": len(rows), "failed_sequence": sequence}
+            if actual != stored_digest:
+                return {"valid": False, "reason": "event_digest_mismatch", "event_count": len(rows), "failed_sequence": sequence}
+            previous = stored_digest
+        return {"valid": True, "reason": None, "event_count": len(rows), "head_digest": previous}
