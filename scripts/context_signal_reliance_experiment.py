@@ -40,6 +40,15 @@ CONDITIONS = {
         "content_rate": 0.10, "channel_rate": 0.30,
         "content_corruption": "erase", "tie_embeddings": True,
     },
+    # Test whether a large reliability gap causes the model to switch signals.
+    "strong_channel_advantage_tied": {
+        "content_rate": 0.70, "channel_rate": 0.10,
+        "content_corruption": "erase", "tie_embeddings": True,
+    },
+    "strong_content_advantage_tied": {
+        "content_rate": 0.10, "channel_rate": 0.70,
+        "content_corruption": "erase", "tie_embeddings": True,
+    },
     # Symmetric binary flips avoid the current erase-vs-flip asymmetry.
     "symmetric_flip_tied": {
         "content_rate": 0.10, "channel_rate": 0.10,
@@ -104,7 +113,10 @@ def train_condition(name, seed, spec):
         output["loss"].backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
-    interventions = (\n        "clean", "content_swap", "channel_swap", "both_swap",\n        "neutral_content", "neutral_channel",\n    )
+    interventions = (
+        "clean", "content_swap", "channel_swap", "both_swap",
+        "neutral_content", "neutral_channel",
+    )
     return {
         intervention: conditioning.evaluate(
             model, "robust_combined", seed + 99, intervention
