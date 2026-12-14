@@ -37,13 +37,15 @@ def main() -> int:
     rows = []
     for learning_rate in LEARNING_RATES:
         for seed in DEV_SEEDS:
-            content_model = conditioning.train(
+            # The conditioning experiment trainer returns an intervention-result
+            # mapping (not a model); preserve its native deterministic evaluation.
+            content_results = conditioning.train(
                 "content_only", seed, learning_rate=learning_rate, steps=args.steps)
-            content_clean = conditioning.evaluate(content_model, "content_only", seed + 99, "clean")
-            robust_model = conditioning.train(
+            content_clean = content_results["clean"]
+            robust_results = conditioning.train(
                 "robust_combined", seed, learning_rate=learning_rate, steps=args.steps)
             robust_checks = {
-                name: conditioning.evaluate(robust_model, "robust_combined", seed + 99, name)
+                name: robust_results[name]
                 for name in ("clean", "content_swap", "channel_swap", "both_swap")
             }
             composition_model = composition.train(
