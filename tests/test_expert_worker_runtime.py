@@ -96,6 +96,37 @@ class ExpertWorkerContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ExpertWorkerContractError, "exceeds"):
             self.make_request(context={"large": "x" * 70_000})
 
+    def test_provider_boundary_rejects_directly_constructed_tampered_request(self):
+        from adgi.expert_worker_runtime import ExpertInvocationRequest
+        valid = self.make_request(context={"nested": {"value": "original"}})
+        forged = ExpertInvocationRequest(
+            run_id=valid.run_id,
+            task_id=valid.task_id,
+            work_item_id=valid.work_item_id,
+            attempt_id=valid.attempt_id,
+            expert_id=valid.expert_id,
+            expert_version=valid.expert_version,
+            objective=valid.objective,
+            constraints=valid.constraints,
+            context={"nested": {"value": "tampered"}},
+            dependency_artifacts=valid.dependency_artifacts,
+            request_digest=valid.request_digest,
+        )
+        provider = DeterministicFakeExpertProvider()
+        with self.assertRaisesRegex(ExpertWorkerContractError, "digest mismatch"):
+            invoke_expert_candidate(provider, forged)
+        self.assertEqual(provider.calls, [])
+
+    def test_provider_receives_detached_immutable_request_snapshot(self):
+        class InspectingProvider:
+            def invoke_expert(self, request):
+                with self.assertRaises(TypeError):
+                    request.context["nested"]["value"] = "changed"
+                return ExpertInvocationResponse("succeeded", {"answer": "ok"})
+        request = self.make_request(context={"nested": {"value": "original"}})
+        result = invoke_expert_candidate(InspectingProvider(), request)
+        self.assertEqual(result["output"]["answer"], "ok")
+
     def test_deterministic_fake_provider_returns_advisory_non_executable_result(self):
         request = self.make_request()
         provider = DeterministicFakeExpertProvider()
