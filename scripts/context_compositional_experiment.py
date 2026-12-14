@@ -170,7 +170,7 @@ def evaluate(model, mode, seed, intervention="clean"):
             losses.append(float(output["loss"].item()))
             valid = (prediction >= 20) & (prediction <= 23)
             if bool(valid.any()):
-                encoded_pairs = expected[valid] * 4 + (prediction[valid] - 20)
+                encoded_pairs = (expected[valid] - 20) * 4 + (prediction[valid] - 20)
                 confusion += torch.bincount(encoded_pairs, minlength=16).reshape(4, 4)
             correct += int((prediction == expected).sum().item())
             total += expected.numel()
