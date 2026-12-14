@@ -45,6 +45,24 @@ class NLPModelBenchmarkTests(unittest.TestCase):
         ]}
         self.assertEqual(_check_semantic_assertions(frame, case), [])
 
+    def test_positive_relation_assertion_does_not_combine_separate_records(self):
+        frame = {"relations": [
+            {"subject": "E-501", "predicate": "belongs_to"},
+            {"object": "current_department", "temporal": "current"},
+        ]}
+        case = {"must_match": [{
+            "path": "relations.*",
+            "fields": {
+                "subject": "E-501",
+                "predicate": "belongs_to",
+                "object": "current_department",
+                "temporal": "current",
+            },
+            "contains": ["E-501", "current_department"],
+        }]}
+        errors = _check_semantic_assertions(frame, case)
+        self.assertTrue(any("semantic_record_mismatch" in error for error in errors))
+
     def test_relation_assertion_rejects_reversed_subject_object(self):
         frame = {"relations": [{"subject": "current_department", "predicate": "belongs_to",
                                "object": "E-100", "temporal": "current"}]}
