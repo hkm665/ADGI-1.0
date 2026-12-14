@@ -1,0 +1,142 @@
+"""Orthogonal initialization-vs-data-order diagnostic for the content-only seed failure.
+
+Diagnostic only: no acceptance threshold or production model behavior is changed.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+from pathlib import Path
+
+import torch
+
+from adgi.native_transformer import NativeTransformerConfig, build_model
+from scripts.context_conditioning_experiment import (
+    BATCH_SIZE, LEARNING_RATE, STEPS, evaluate, make_batch,
+)
+from scripts.experiment_trace import TRACE_STEPS, training_snapshot
+
+INIT_SEEDS = (1729, 2718, 31415, 42424, 65537)
+DATA_SEEDS = (1729, 42424, 65537)
+EVAL_SEED = 65636
+
+
+def parameter_digest(model) -> str:
+    digest = hashlib.sha256()
+    for parameter in model.parameters():
+        raw = parameter.detach().to(device="cpu").contiguous().reshape(-1).view(torch.uint8)
+        digest.update(bytes(raw.tolist()))
+    return digest.hexdigest()
+
+
+def initialize_model(init_seed: int):
+    torch.manual_seed(init_seed)
+    random.seed(init_seed)
+    config = NativeTransformerConfig(
+        vocab_size=64, d_model=32, n_layers=1, n_heads=4,
+        n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0,
+    )
+    return build_model(config)
+
+
+def run_cell(init_seed: int, data_seed: int, *, steps: int = STEPS, capture_trace: bool = True):
+    model = initialize_model(init_seed)
+    initial_digest = parameter_digest(model)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=0.0)
+    generator = torch.Generator().manual_seed(data_seed + 1)
+    trace = [] if capture_trace else None
+    first_batch_targets = None
+    last_loss = None
+    last_grad_norm = None
+
+    for step in range(steps):
+        x, y, tokens, types = make_batch(BATCH_SIZE, generator)
+        if first_batch_targets is None:
+            first_batch_targets = y[:, 2].tolist()
+        labels = y.clone()
+        labels[:, 0] = -100
+        model.train()
+        output = model(
+            x, labels=labels,
+            context_input_ids=tokens,
+            context_type_ids=torch.zeros_like(types),
+        )
+        optimizer.zero_grad(set_to_none=True)
+        output["loss"].backward()
+        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        optimizer.step()
+        last_loss = float(output["loss"].detach().cpu().item())
+        last_grad_norm = float(grad_norm.detach().cpu().item())
+        if trace is not None and step + 1 in TRACE_STEPS:
+            trace.append(training_snapshot(model, step + 1, output["loss"], grad_norm))
+
+    metrics = evaluate(model, "content_only", EVAL_SEED)
+    return {
+        "init_seed": init_seed,
+        "data_seed": data_seed,
+        "initial_parameter_sha256": initial_digest,
+        "first_batch_targets": first_batch_targets,
+        "training_loss_last_batch": last_loss,
+        "gradient_norm_last_batch": last_grad_norm,
+        "evaluation": metrics,
+        "training_trace": trace,
+    }
+
+
+def main():
+    torch.set_num_threads(1)
+    torch.set_num_interop_threads(1)
+    torch.use_deterministic_algorithms(True)
+    if hasattr(torch.backends, "mkldnn"):
+        torch.backends.mkldnn.deterministic = True
+        torch.backends.mkldnn.enabled = False
+
+    rows = [
+        run_cell(init_seed, data_seed)
+        for init_seed in INIT_SEEDS
+        for data_seed in DATA_SEEDS
+    ]
+    grouped = {}
+    for init_seed in INIT_SEEDS:
+        cells = [row for row in rows if row["init_seed"] == init_seed]
+        grouped[str(init_seed)] = {
+            "initialization_sha256": cells[0]["initial_parameter_sha256"],
+            "data_order_results": {
+                str(row["data_seed"]): {
+                    "clean_accuracy": row["evaluation"]["clean"]["accuracy"],
+                    "clean_loss": row["evaluation"]["clean"]["loss"],
+                    "last_training_loss": row["training_loss_last_batch"],
+                }
+                for row in cells
+            },
+        }
+
+    result = {
+        "schema_version": "adgi-context-seed-orthogonality-v1",
+        "experiment": "content_only_initialization_vs_data_order_factorial",
+        "purpose": (
+            "Separate model initialization seed from minibatch-order seed to "
+            "diagnose the previously failing content_only seed. Synthetic task only."
+        ),
+        "init_seeds": list(INIT_SEEDS),
+        "data_order_seeds": list(DATA_SEEDS),
+        "fixed_evaluation_seed": EVAL_SEED,
+        "training_steps": STEPS,
+        "learning_rate": LEARNING_RATE,
+        "per_cell": rows,
+        "by_initialization": grouped,
+        "interpretation_limits": [
+            "This is a synthetic optimization diagnostic, not an NLP capability benchmark.",
+            "No model architecture, optimizer, learning rate, training step count, or acceptance gate is changed.",
+            "The matrix distinguishes initialization and data-order sensitivity but does not prove a general cause beyond this task.",
+        ],
+    }
+    path = Path("artifacts/context_seed_orthogonality_diagnostic.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
