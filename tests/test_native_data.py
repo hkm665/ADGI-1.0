@@ -148,16 +148,15 @@ class NativeTextCorpusTests(unittest.TestCase):
             path = Path(directory) / "mixed-context.jsonl"
             rows = [
                 {"id": f"doc-{i}", "text": ("语言模型学习上下文。" * 5) + str(i),
-                 "context": ([{"channel": "task", "text": "短任务", "source_ref": "task:1"}]
-                             if i % 2 else [
-                                 {"channel": "task", "text": "任务描述较长", "source_ref": "task:2"},
-                                 {"channel": "evidence", "text": "支持证据", "source_ref": "ev:2"}])}
+                 "context": [{"channel": "task", "text": "任务" + ("扩展" * i),
+                              "source_ref": f"task:{i}"}]}
                 for i in range(10)
             ]
             self.write_jsonl(path, rows)
             train_loader, validation_loader, _ = build_text_dataloaders(
-                path, batch_size=2, max_seq_len=24, seed=3,
-                include_cognitive_context=True, max_context_tokens=128,
+                path, batch_size=10, max_seq_len=24, seed=3,
+                validation_fraction=0.3, include_cognitive_context=True,
+                max_context_tokens=128,
             )
             for loader in (train_loader, validation_loader):
                 batch = next(iter(loader))
