@@ -48,6 +48,11 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/context_optimizer_sweep.py --output artifacts/context_optimizer_sweep.json
+      - name: Signal-reliance corruption and embedding ablation
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_signal_reliance_experiment.py
       - name: Uncertainty-aware missing-evidence composition experiment
         if: always()
         env:
