@@ -245,3 +245,33 @@ across distinct attempt IDs. They are audit identifiers only: the current
 in-memory ledger does not enforce uniqueness or deduplicate concurrent/replayed
 submissions. The expanded tests cover failure propagation, timeout/late-result
 rejection, and stable idempotency-key derivation.
+
+
+## 14. Cognitive-ledger evidence reference resolution
+
+`adgi.expert_evidence_runtime` introduces a narrow, explicit reference scheme:
+`cognitive:evidence:<evidence_id>@<revision>`.
+
+- Only references in this scheme are resolved. Arbitrary URLs, file names and
+  provider-generated labels remain unresolved; the resolver performs no network
+  fetch and does not infer a source from free text.
+- The referenced evidence record must exist in the ADGI cognitive ledger, its
+  identity and required provenance fields must be valid, its revision history
+  must be sequential, and the current record must match the latest history row.
+- Revision pinning is mandatory. A reference to revision 1 becomes stale after
+  the ledger advances to revision 2; callers must explicitly cite the new
+  revision rather than silently following a moving record.
+- When a resolver is supplied to the execution adapter, a claim is admitted to
+  reconciliation with evidence references only if **all** its references
+  resolve. If any reference is missing, stale, malformed or unsupported, the
+  claim is passed with an empty evidence-reference list and the reconciler
+  marks it unsupported.
+- Resolution means only that a ledger record exists and its revision history is
+  internally consistent. It does not prove that the source is authentic, that
+  sources are truly independent, that the evidence entails the claim, or that
+  the claim is true. The report therefore keeps
+  `evidence_facts_verified=false` and human review remains mandatory.
+
+This is a provenance gate, not a truth engine. External source connectors,
+content-specific entailment checks, source authenticity, independence analysis,
+and human adjudication remain separate future capabilities.

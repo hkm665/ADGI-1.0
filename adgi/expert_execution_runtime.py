@@ -81,7 +81,11 @@ def validate_orchestration_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
         if descriptor is None or descriptor.version != version:
             raise ExpertExecutionError("plan contains unknown expert or stale version")
         objective = item.get("objective")
-        if not isinstance(objective, str) or not objective.strip() or len(objective.encode("utf-8")) > 8000:
+        try:
+            objective_size = len(objective.encode("utf-8")) if isinstance(objective, str) else 0
+        except UnicodeEncodeError as exc:
+            raise ExpertExecutionError(f"work_items[{index}].objective is invalid UTF-8") from exc
+        if not isinstance(objective, str) or not objective.strip() or objective_size > 8000:
             raise ExpertExecutionError(f"work_items[{index}].objective is invalid")
         for field in ("depends_on", "required_evidence", "expected_outputs"):
             values = item.get(field)
@@ -89,6 +93,10 @@ def validate_orchestration_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
                 raise ExpertExecutionError(f"work_items[{index}].{field} must be a string list")
             if len(values) != len(set(values)):
                 raise ExpertExecutionError(f"work_items[{index}].{field} contains duplicates")
+            maximum_count = 12 if field == "depends_on" else 64
+            maximum_bytes = 128 if field == "depends_on" else 512
+            if len(values) > maximum_count or any(len(value.encode("utf-8")) > maximum_bytes for value in values):
+                raise ExpertExecutionError(f"work_items[{index}].{field} exceeds count or item-size limits")
         ids.add(item_id)
         normalized.append(item)
     by_id = {item["work_item_id"]: item for item in normalized}
@@ -129,7 +137,8 @@ def create_plan_bound_request(
     item = next((x for x in verified["work_items"] if x["work_item_id"] == work_item_id), None)
     if item is None:
         raise ExpertExecutionError("work_item_id is not present in the validated plan")
-    if not isinstance(context, (dict, type(None))) or not isinstance(dependency_artifacts, (dict, type(None))):
+    if (context is not None and not isinstance(context, Mapping)) or (
+            dependency_artifacts is not None and not isinstance(dependency_artifacts, Mapping)):
         raise ExpertExecutionError("context and dependency_artifacts must be objects")
     caller_context = {} if context is None else dict(context)
     if "_adgi_execution_provenance" in caller_context:
@@ -162,12 +171,15 @@ def create_plan_bound_request(
 
 def adapt_worker_result_to_reconciliation(
     plan: Mapping[str, Any], request: ExpertInvocationRequest,
-    worker_result: Mapping[str, Any],
+    worker_result: Mapping[str, Any], *,
+    evidence_resolver: CognitiveEvidenceResolver | None = None,
 ) -> dict[str, Any]:
     """Convert only a matching successful worker envelope into a reconciler row."""
     verified = validate_orchestration_plan(plan)
     if not isinstance(worker_result, Mapping):
         raise ExpertExecutionError("worker result must be an object")
+    if evidence_resolver is not None and not isinstance(evidence_resolver, CognitiveEvidenceResolver):
+        raise ExpertExecutionError("evidence_resolver must be a CognitiveEvidenceResolver")
     if worker_result.get("schema") != "adgi-expert-worker-result-v1":
         raise ExpertExecutionError("unsupported worker result schema")
     provenance = request.context.get("_adgi_execution_provenance")
@@ -210,9 +222,17 @@ def adapt_worker_result_to_reconciliation(
         if not isinstance(refs, list) or any(not isinstance(ref, str) or not ref.strip() or len(ref) > 512 for ref in refs):
             raise ExpertExecutionError(f"claim {claim_id} has invalid evidence_refs")
         _canonical(claim["value"])
+        safe_refs = list(refs)
+        if evidence_resolver is not None:
+            resolutions = evidence_resolver.resolve_many(safe_refs)
+            evidence_resolution[claim_id] = [result.to_dict() for result in resolutions]
+            # Conservative all-or-nothing admission: one unresolved reference
+            # makes this claim unsupported by the canonical reconciler.
+            if not safe_refs or any(result.status != "resolved" for result in resolutions):
+                safe_refs = []
         normalized_claims.append({
             "claim_id": claim_id, "value": claim["value"],
-            "evidence_refs": list(refs),
+            "evidence_refs": safe_refs,
         })
     return {
         "work_item_id": request.work_item_id,
@@ -220,6 +240,7 @@ def adapt_worker_result_to_reconciliation(
         "expert_version": request.expert_version,
         "task_candidate_digest": verified["task_candidate_digest"],
         "claims": normalized_claims,
+        "evidence_resolution": evidence_resolution,
     }
 
 
@@ -380,6 +401,7 @@ def execute_expert_plan(
                             })
                             row = adapt_worker_result_to_reconciliation(
                                 verified, request, worker_result,
+                                evidence_resolver=evidence_resolver,
                             )
                             raw_results[item["work_item_id"]] = worker_result
                             adapted[item["work_item_id"]] = row
@@ -390,13 +412,17 @@ def execute_expert_plan(
                                 "request_digest": request.request_digest,
                                 "result_digest": _digest(worker_result),
                             })
+                            evidence_resolutions[item["work_item_id"]] = row["evidence_resolution"]
                             dep_claims = [
-                                claim for claim in worker_result["output"].get("claims", [])
-                                if isinstance(claim, Mapping) and claim.get("evidence_refs")
+                                claim for claim in row["claims"] if claim.get("evidence_refs")
                             ]
                             dependency_claims[item["work_item_id"]] = {
                                 "claims": dep_claims,
-                                "source_status": "candidate_only_unresolved_evidence",
+                                "source_status": (
+                                    "candidate_only_ledger_reference_resolved_not_fact_verified"
+                                    if evidence_resolver is not None
+                                    else "candidate_only_unresolved_evidence"
+                                ),
                             }
                             status, error = "succeeded", None
                     except Exception as exc:
@@ -437,6 +463,40 @@ def execute_expert_plan(
         "blocked_work_items": sorted(blocked),
         "worker_results": raw_results,
         "reconciliation": reconciliation,
+        "evidence_resolutions": evidence_resolutions,
+        "evidence_resolution_mode": (
+            "cognitive_ledger_record_integrity_only"
+            if evidence_resolver is not None else "not_configured"
+        ),
+        "evidence_reference_resolution_complete": (
+            evidence_resolver is not None
+            and any(
+                resolutions
+                for by_claim in evidence_resolutions.values()
+                for resolutions in by_claim.values()
+            )
+            and all(
+                resolution.get("status") == "resolved"
+                for by_claim in evidence_resolutions.values()
+                for resolutions in by_claim.values()
+                for resolution in resolutions
+            )
+        ),
+        "evidence_refs_are_unresolved": (
+            evidence_resolver is None
+            or not any(
+                resolutions
+                for by_claim in evidence_resolutions.values()
+                for resolutions in by_claim.values()
+            )
+            or any(
+                resolution.get("status") != "resolved"
+                for by_claim in evidence_resolutions.values()
+                for resolutions in by_claim.values()
+                for resolution in resolutions
+            )
+        ),
+        "evidence_facts_verified": False,
         "attempt_ledger": [
             {
                 "event_id": event.event_id, "run_id": event.run_id,
