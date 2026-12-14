@@ -159,6 +159,25 @@ def infer_transformer_architecture(
     )
 
 
+
+def estimate_native_transformer_parameters(*, vocab_size: int, d_model: int,
+        n_layers: int, n_heads: int, n_kv_heads: int, d_ff: int,
+        context_types: int = 6, tie_embeddings: bool = True) -> int:
+    """Exact trainable parameter count for the current ADGI native model layout."""
+    dims = (vocab_size, d_model, n_layers, n_heads, n_kv_heads, d_ff, context_types)
+    if any(type(x) is not int or x <= 0 for x in dims):
+        raise ValueError("all dimensions must be positive integers")
+    if d_model % n_heads or n_heads % n_kv_heads or (d_model // n_heads) % 2:
+        raise ValueError("incompatible attention dimensions")
+    head_dim = d_model // n_heads
+    embeddings = (vocab_size + context_types) * d_model
+    attention = 2 * d_model * d_model + 2 * n_kv_heads * head_dim * d_model
+    norms = 2 * d_model
+    swiglu = 3 * d_model * d_ff
+    output_head = 0 if tie_embeddings else vocab_size * d_model
+    return embeddings + n_layers * (attention + norms + swiglu) + d_model + output_head
+
+
 def propose_architecture_candidates(
     *,
     vocab_size: int,
@@ -187,11 +206,10 @@ def propose_architecture_candidates(
                         continue
                     head_dim = width // heads
                     ff = int((8 * width / 3 + 63) // 64 * 64)
-                    # Approximate tied-embedding decoder parameter count.
-                    params = vocab_size * width + depth * (
-                        2 * width * width + width * (heads + 2 * kv_heads) * head_dim
-                        + 3 * width * ff
-                    ) + width
+                    params = estimate_native_transformer_parameters(
+                        vocab_size=vocab_size, d_model=width, n_layers=depth,
+                        n_heads=heads, n_kv_heads=kv_heads, d_ff=ff,
+                    )
                     if params <= parameter_budget:
                         candidates.append({
                             "vocab_size": vocab_size, "d_model": width, "n_layers": depth,
