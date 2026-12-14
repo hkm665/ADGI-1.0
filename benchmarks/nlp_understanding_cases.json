@@ -76,6 +76,30 @@
             "E-300"
           ]
         }
+      ],
+      "per_turn_assertions": [
+        {
+          "must_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "E-300",
+                "销售部"
+              ]
+            }
+          ]
+        },
+        {
+          "must_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "E-300",
+                "市场部"
+              ]
+            }
+          ]
+        }
       ]
     },
     {
@@ -105,6 +129,30 @@
           "contains": [
             "更正",
             "不是"
+          ]
+        }
+      ],
+      "per_turn_assertions": [
+        {
+          "must_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "E-401",
+                "销售部"
+              ]
+            }
+          ]
+        },
+        {
+          "must_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "E-401",
+                "华东区市场部"
+              ]
+            }
           ]
         }
       ]
@@ -249,6 +297,34 @@
           "path": "constraints.*",
           "contains": [
             "四周"
+          ]
+        }
+      ],
+      "per_turn_assertions": [
+        {
+          "must_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "北京"
+              ]
+            }
+          ]
+        },
+        {
+          "must_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "华北"
+              ]
+            },
+            {
+              "path": "constraints.*",
+              "contains": [
+                "四周"
+              ]
+            }
           ]
         }
       ]
