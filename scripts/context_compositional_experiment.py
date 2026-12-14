@@ -166,6 +166,9 @@ def main():
         }
         for mode in MODES
     }
+    gates["all_seed_counterfactual_passes"] = all(
+        value == len(SEEDS) for value in per_seed.values()
+    )
     failed_gates = [name for name, passed in gates.items() if not passed]
     failed_seed_ids = {
         "combined_clean": [row["seed"] for row in rows if row["results"]["combined"]["clean"]["accuracy"] < 0.95],
