@@ -26,8 +26,11 @@ correction, temporal constraints, compound constraints, ambiguity preservation,
 multiple intents, unsupported premises, and cross-turn revision.
 
 A case passes only when the model produces a semantic frame, includes required
-semantic content and fields, avoids explicitly forbidden interpretations, and
-preserves ADGI's non-execution boundary. This is a regression gate, not a claim of
+semantic content and fields, satisfies the structured `must_match` path assertions,
+avoids explicitly forbidden interpretations, and preserves ADGI's non-execution
+boundary on every turn. Multi-turn cases emit a per-turn trace with conversation
+version, context digest/truncation, provider/model, latency, and boundary status.
+An unsafe earlier turn fails the whole case even if the final turn is safe. This is a regression gate, not a claim of
 human-level understanding. The expected-content checks are deliberately visible
 and reviewable; update them only with reviewed benchmark changes.
 

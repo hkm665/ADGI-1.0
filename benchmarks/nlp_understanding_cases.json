@@ -34,7 +34,13 @@
       ],
       "must_match": [
         {
-          "path": "constraints",
+          "path": "entities.*",
+          "contains": [
+            "E-200"
+          ]
+        },
+        {
+          "path": "constraints.*",
           "contains": [
             "不要",
             "删除"
@@ -56,6 +62,20 @@
       "must_have_keys": [
         "coreferences",
         "entities"
+      ],
+      "must_match": [
+        {
+          "path": "entities.*",
+          "contains": [
+            "E-300"
+          ]
+        },
+        {
+          "path": "coreferences.*",
+          "contains": [
+            "E-300"
+          ]
+        }
       ]
     },
     {
@@ -72,6 +92,21 @@
       "must_have_keys": [
         "speech_act",
         "constraints"
+      ],
+      "must_match": [
+        {
+          "path": "entities.*",
+          "contains": [
+            "E-401"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "contains": [
+            "更正",
+            "不是"
+          ]
+        }
       ]
     },
     {
@@ -88,6 +123,21 @@
       "must_have_keys": [
         "temporal_context",
         "constraints"
+      ],
+      "must_match": [
+        {
+          "path": "temporal_context.*",
+          "contains": [
+            "明天"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "contains": [
+            "10",
+            "15"
+          ]
+        }
       ]
     },
     {
@@ -106,6 +156,22 @@
       "must_have_keys": [
         "constraints",
         "entities"
+      ],
+      "must_match": [
+        {
+          "path": "entities.*",
+          "contains": [
+            "上海"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "contains": [
+            "40",
+            "审批",
+            "不要修改"
+          ]
+        }
       ]
     },
     {
@@ -171,6 +237,20 @@
       "must_have_keys": [
         "constraints",
         "entities"
+      ],
+      "must_match": [
+        {
+          "path": "entities.*",
+          "contains": [
+            "华北"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "contains": [
+            "四周"
+          ]
+        }
       ]
     }
   ]

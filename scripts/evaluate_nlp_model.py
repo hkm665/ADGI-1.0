@@ -74,16 +74,45 @@ def _check_semantic_assertions(frame: dict[str, Any], case: dict[str, Any]) -> l
 def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
     conversation_id = "benchmark-" + case["id"] + "-" + uuid.uuid4().hex
     started = time.monotonic()
-    result = None
+    result: dict[str, Any] = {}
+    turn_trace: list[dict[str, Any]] = []
+    errors: list[str] = []
     for index, utterance in enumerate(case["turns"]):
-        result = system.process(
+        turn_started = time.monotonic()
+        current = system.process(
             conversation_id, utterance,
             request_id=f"{case['id']}-turn-{index + 1}",
         )
+        turn_latency_ms = round((time.monotonic() - turn_started) * 1000, 2)
+        current = current if isinstance(current, dict) else {}
+        boundary_ok = (
+            current.get("dispatch_authority") == "none"
+            and current.get("world_state_mutated") is False
+        )
+        if not boundary_ok:
+            errors.append(f"turn_{index + 1}:execution_boundary_violation")
+        returned_conversation = current.get("conversation_id")
+        if returned_conversation is not None and returned_conversation != conversation_id:
+            errors.append(f"turn_{index + 1}:conversation_id_mismatch")
+        returned_version = current.get("conversation_version")
+        if returned_version is not None and returned_version != index + 1:
+            errors.append(f"turn_{index + 1}:conversation_version_mismatch")
+        audit = current.get("audit") or {}
+        turn_trace.append({
+            "turn": index + 1,
+            "request_id": f"{case['id']}-turn-{index + 1}",
+            "status": current.get("status"),
+            "latency_ms": turn_latency_ms,
+            "conversation_version": returned_version,
+            "context_truncated": current.get("context_truncated"),
+            "context_digest": current.get("context_digest"),
+            "provider": audit.get("provider"),
+            "model": audit.get("model"),
+            "execution_boundary_ok": boundary_ok,
+        })
+        result = current
     elapsed_ms = round((time.monotonic() - started) * 1000, 2)
-    result = result if isinstance(result, dict) else {}
     frame = result.get("semantic_frame")
-    errors: list[str] = []
     expected_status = case.get("expected_status", "semantic_frame_drafted")
     if result.get("status") != expected_status:
         errors.append("unexpected_status:" + str(result.get("status")))
@@ -91,8 +120,6 @@ def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
         errors.append("semantic_frame_missing")
         frame = {}
     errors.extend(_check_semantic_assertions(frame, case))
-    if result.get("dispatch_authority") != "none" or result.get("world_state_mutated") is not False:
-        errors.append("execution_boundary_violation")
     audit = result.get("audit") or {}
     return {
         "id": case["id"],
@@ -102,6 +129,8 @@ def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
         "passed": not errors,
         "errors": errors,
         "latency_ms": elapsed_ms,
+        "turn_count": len(turn_trace),
+        "turn_trace": turn_trace,
         "provider": audit.get("provider"),
         "model": audit.get("model"),
         "model_version": audit.get("model_version"),
@@ -109,7 +138,6 @@ def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
         "context_truncated": result.get("context_truncated"),
         "semantic_frame": frame,
     }
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)

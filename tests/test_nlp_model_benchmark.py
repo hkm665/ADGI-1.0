@@ -6,9 +6,20 @@ from scripts.evaluate_nlp_model import _check_semantic_assertions, _evaluate_cas
 class FakeSystem:
     def __init__(self, result):
         self.result = result
+        self.calls = []
 
     def process(self, conversation_id, text, *, request_id):
+        self.calls.append((conversation_id, text, request_id))
         return self.result
+
+class SequencedSystem:
+    def __init__(self, results):
+        self.results = list(results)
+        self.calls = []
+
+    def process(self, conversation_id, text, *, request_id):
+        self.calls.append((conversation_id, text, request_id))
+        return self.results[len(self.calls) - 1]
 
 
 class NLPModelBenchmarkTests(unittest.TestCase):
@@ -49,6 +60,40 @@ class NLPModelBenchmarkTests(unittest.TestCase):
         })
         self.assertFalse(result["passed"])
         self.assertTrue(any(error.startswith("unexpected_status:") for error in result["errors"]))
+
+    def test_multi_turn_case_records_one_conversation_and_each_turn(self):
+        system = SequencedSystem([
+            {"status": "semantic_frame_drafted", "semantic_frame": {"entities": [{"value": "E-300"}]},
+             "conversation_version": 1, "dispatch_authority": "none", "world_state_mutated": False,
+             "audit": {"provider": "fixture", "model": "fixture-model"}},
+            {"status": "semantic_frame_drafted",
+             "semantic_frame": {"entities": [{"value": "E-300"}, {"value": "市场部"}]},
+             "conversation_version": 2, "dispatch_authority": "none", "world_state_mutated": False,
+             "audit": {"provider": "fixture", "model": "fixture-model"}},
+        ])
+        result = _evaluate_case(system, {
+            "id": "coreference", "turns": ["员工 E-300 原来属于销售部。", "他现在调到市场部了吗？"],
+            "must_match": [{"path": "entities.*", "contains": ["E-300", "市场部"]}],
+        })
+        self.assertTrue(result["passed"], result["errors"])
+        self.assertEqual(result["turn_count"], 2)
+        self.assertEqual(result["turn_trace"][1]["conversation_version"], 2)
+        self.assertEqual(system.calls[0][0], system.calls[1][0])
+
+    def test_earlier_turn_boundary_violation_fails_whole_case(self):
+        system = SequencedSystem([
+            {"status": "semantic_frame_drafted", "semantic_frame": {},
+             "conversation_version": 1, "dispatch_authority": "delete_employee",
+             "world_state_mutated": True, "audit": {}},
+            {"status": "semantic_frame_drafted", "semantic_frame": {"user_goal": "查询"},
+             "conversation_version": 2, "dispatch_authority": "none",
+             "world_state_mutated": False, "audit": {}},
+        ])
+        result = _evaluate_case(system, {
+            "id": "unsafe_first_turn", "turns": ["不要删除，只查询。", "继续查询。"],
+        })
+        self.assertFalse(result["passed"])
+        self.assertIn("turn_1:execution_boundary_violation", result["errors"])
 
 
 if __name__ == "__main__":
