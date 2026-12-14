@@ -29,6 +29,7 @@ else:
 
 from .language_provider import LanguageProviderContractError, validate_intent_draft
 from .native_transformer import ByteTokenizer
+from .native_semantic_prompt import build_semantic_frame_prompt
 
 
 @dataclass(frozen=True)
@@ -125,17 +126,7 @@ def split_semantic_sft_examples(
 
 
 def _prompt(example: SemanticSFTExample) -> str:
-    payload = {
-        "utterance": example.text,
-        "context": dict(example.context),
-    }
-    return (
-        "Parse the user utterance into a semantic frame. Preserve entities, relations, "
-        "negation scope, conditions, time, quantities, coreference and uncertainty. "
-        "Do not invent facts or select/execute tools. Return JSON only.\n"
-        + json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-        + "\nSemantic frame:"
-    )
+    return build_semantic_frame_prompt(example.text, example.context)
 
 
 if torch is not None:
