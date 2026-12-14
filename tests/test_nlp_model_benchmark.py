@@ -95,6 +95,25 @@ class NLPModelBenchmarkTests(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertIn("turn_1:execution_boundary_violation", result["errors"])
 
+    def test_missing_conversation_version_fails_closed(self):
+        system = FakeSystem({
+            "status": "semantic_frame_drafted", "semantic_frame": {},
+            "conversation_id": "benchmark-version", "request_id": "version-turn-1",
+            "dispatch_authority": "none", "world_state_mutated": False, "audit": {},
+        })
+        result = _evaluate_case(system, {
+            "id": "version", "turns": ["查询。"],
+        })
+        self.assertFalse(result["passed"])
+        self.assertIn("turn_1:conversation_version_mismatch", result["errors"])
+
+    def test_live_dataset_declares_expected_status_with_supported_key(self):
+        import json
+        from pathlib import Path
+        dataset = json.loads(Path("benchmarks/nlp_understanding_cases.json").read_text(encoding="utf-8"))
+        ambiguity = next(case for case in dataset["cases"] if case["id"] == "ambiguity_preservation")
+        self.assertEqual(ambiguity["expected_status"], "needs_clarification")
+
 
 if __name__ == "__main__":
     unittest.main()

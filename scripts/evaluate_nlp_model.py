@@ -92,11 +92,15 @@ def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
         if not boundary_ok:
             errors.append(f"turn_{index + 1}:execution_boundary_violation")
         returned_conversation = current.get("conversation_id")
-        if returned_conversation is not None and returned_conversation != conversation_id:
+        if returned_conversation != conversation_id:
             errors.append(f"turn_{index + 1}:conversation_id_mismatch")
         returned_version = current.get("conversation_version")
-        if returned_version is not None and returned_version != index + 1:
+        if returned_version != index + 1:
             errors.append(f"turn_{index + 1}:conversation_version_mismatch")
+        returned_request_id = current.get("request_id")
+        expected_request_id = f"{case['id']}-turn-{index + 1}"
+        if returned_request_id != expected_request_id:
+            errors.append(f"turn_{index + 1}:request_id_mismatch")
         audit = current.get("audit") or {}
         turn_trace.append({
             "turn": index + 1,
