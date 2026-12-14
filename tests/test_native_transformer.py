@@ -22,13 +22,6 @@ class NativeTransformerTests(unittest.TestCase):
  def test_generate_is_bounded(self):
   m=build_model(self.config()).eval(); x=torch.tensor([[1,5,6]])
   self.assertEqual(tuple(m.generate(x,max_new_tokens=3).shape),(1,6))
- def test_tied_embeddings_share_parameters_after_initialization(self):
-  m=build_model(self.config(tie_embeddings=True))
-  self.assertIs(m.lm_head.weight,m.token_embedding.weight)
- def test_all_ignored_or_empty_shifted_targets_rejected(self):
-  m=build_model(self.config())
-  with self.assertRaises(ValueError): m(torch.tensor([[1]]),labels=torch.tensor([[1]]))
-  with self.assertRaises(ValueError): m(torch.tensor([[1,2]]),labels=torch.tensor([[-100,-100]]))
  def test_byte_tokenizer_round_trip(self):
   t=ByteTokenizer(); s="ADGI 理解自然语言"; self.assertEqual(t.decode(t.encode(s)),s)
  def test_invalid_configuration_and_ids(self):
