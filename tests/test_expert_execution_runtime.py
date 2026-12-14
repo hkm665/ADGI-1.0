@@ -139,14 +139,26 @@ class ExpertExecutionRuntimeTests(unittest.TestCase):
 
     def test_executor_runs_waves_and_hands_off_only_structured_candidate_artifacts(self):
         plan, expert, _ = make_plan()
-        provider = DeterministicFakeExpertProvider({
+        fixtures = {
             "first": {"summary": "first result", "claims": [
                 {"claim_id": "first-summary", "value": "first result",
                  "evidence_refs": ["source:1"]}]},
             "second": {"review": "reviewed", "claims": [
                 {"claim_id": "review-result", "value": "reviewed",
                  "evidence_refs": ["source:2"]}]},
-        })
+        }
+
+        class CapturingProvider:
+            def __init__(self):
+                self.requests = []
+
+            def invoke_expert(self, request):
+                self.requests.append(request)
+                return ExpertInvocationResponse(
+                    status="succeeded", output=fixtures[request.work_item_id],
+                )
+
+        provider = CapturingProvider()
         ledger = InMemoryAttemptLedger()
         report = execute_expert_plan(
             plan, {expert: provider}, run_id="run-1", task_id="task-1",
@@ -158,6 +170,10 @@ class ExpertExecutionRuntimeTests(unittest.TestCase):
         self.assertEqual(report["dispatch_authority"], "none")
         self.assertEqual(len(report["attempts"]), 2)
         self.assertEqual(len(ledger.snapshot()), 2)
+        second_request = next(req for req in provider.requests if req.work_item_id == "second")
+        dependency = second_request.dependency_artifacts["first"]
+        self.assertEqual(dependency["source_status"], "candidate_only_unresolved_evidence")
+        self.assertEqual(dependency["claims"][0]["claim_id"], "first-summary")
         self.assertTrue(report["evidence_refs_are_unresolved"])
         self.assertFalse(report["durable_ledger"])
         second_request = next(
