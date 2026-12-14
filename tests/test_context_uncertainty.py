@@ -29,9 +29,9 @@ class ContextUncertaintyTests(unittest.TestCase):
         channel = torch.tensor([0, 1])
         t, h = apply_evidence(tokens, types, content, channel, "content_missing")
         self.assertEqual(t[:, 0].tolist(), [MASK_CONTENT_TOKEN, MASK_CONTENT_TOKEN])
-        self.assertEqual(h, types)
+        self.assertTrue(torch.equal(h, types))
         t, h = apply_evidence(tokens, types, content, channel, "channel_missing")
-        self.assertEqual(t, tokens)
+        self.assertTrue(torch.equal(t, tokens))
         self.assertEqual(h[:, 0].tolist(), [MASK_CHANNEL_TYPE, MASK_CHANNEL_TYPE])
 
     def test_missing_markers_are_outside_real_token_and_channel_ranges(self):
@@ -41,7 +41,6 @@ class ContextUncertaintyTests(unittest.TestCase):
         self.assertNotIn(MASK_CONTENT_TOKEN, [1, 2, 10, 20, 21, 22, 23, 40, 41])
         self.assertGreaterEqual(MASK_CHANNEL_TYPE, 6)
         self.assertNotIn(MASK_CHANNEL_TYPE, range(6))
-
 
     def test_native_transformer_accepts_dedicated_missing_markers(self):
         config = NativeTransformerConfig(
