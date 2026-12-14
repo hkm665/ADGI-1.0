@@ -23,6 +23,9 @@ from .expert_orchestration import (ExpertOrchestrationError, prepare_expert_orch
 from .expert_worker_runtime import (ExpertDescriptor, ExpertInvocationRequest, ExpertInvocationResponse,
                                    ExpertWorkerContractError, DeterministicFakeExpertProvider,
                                    invoke_expert_candidate)
+from .expert_execution_runtime import (ExpertExecutionError, InMemoryAttemptLedger,
+                                       validate_orchestration_plan, create_plan_bound_request,
+                                       adapt_worker_result_to_reconciliation, execute_expert_plan)
 from .nlp_system import (NLPSystem, NLPConfig, InMemoryConversationStore,
                         SQLiteConversationStore, ConversationConflict)
 
