@@ -251,6 +251,22 @@ class NLPModelBenchmarkTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "fields"):
                 _load_cases(path)
 
+    def test_case_loader_rejects_unqualified_negative_assertion(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from scripts.evaluate_nlp_model import _load_cases
+        payload = {
+            "schema_version": "adgi-nlp-benchmark-v1",
+            "cases": [{"id": "bad", "turns": ["查询。"],
+                       "must_not_match": [{"path": "relations.*"}]}],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cases.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "matching condition"):
+                _load_cases(path)
+
     def test_case_loader_rejects_unknown_assertion_keys(self):
         import json
         import tempfile
