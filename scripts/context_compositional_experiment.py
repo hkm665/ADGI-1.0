@@ -1,8 +1,11 @@
 """Compositional generalization test: content and channel carry independent bits."""
 from __future__ import annotations
 import json
+import os
+import platform
 import random
 import statistics
+import sys
 from pathlib import Path
 import torch
 from adgi.native_transformer import NativeTransformerConfig, build_model
@@ -12,6 +15,25 @@ MODES = ("baseline", "content_only", "channel_only", "combined")
 STEPS, BATCH_SIZE, EVAL_BATCHES = 600, 32, 32
 TOKEN_A, TOKEN_B = 40, 41
 CHANNEL_A, CHANNEL_B = 0, 3
+
+
+def runtime_metadata():
+    return {
+        "python_version": sys.version,
+        "torch_version": str(torch.__version__),
+        "platform": platform.platform(),
+        "machine": platform.machine(),
+        "processor": platform.processor(),
+        "cpu_count": os.cpu_count(),
+        "torch_num_threads": torch.get_num_threads(),
+        "torch_num_interop_threads": torch.get_num_interop_threads(),
+        "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
+        "github_sha": os.environ.get("GITHUB_SHA"),
+        "github_run_id": os.environ.get("GITHUB_RUN_ID"),
+        "github_run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
+        "github_event_name": os.environ.get("GITHUB_EVENT_NAME"),
+        "github_ref": os.environ.get("GITHUB_REF"),
+    }
 
 def uncertainty_summary(values):
     """Across-seed descriptive statistics with a small-sample Student-t interval."""
@@ -117,6 +139,10 @@ def evaluate(model, mode, seed, intervention="clean"):
 
 def main():
     torch.set_num_threads(1)
+    torch.set_num_interop_threads(1)
+    torch.use_deterministic_algorithms(True)
+    if hasattr(torch.backends, "mkldnn"):
+        torch.backends.mkldnn.deterministic = True
     rows = []
     for seed in SEEDS:
         row = {"seed": seed, "results": {}}
@@ -178,6 +204,7 @@ def main():
     }
     accepted = all(gates.values()) and all(value == len(SEEDS) for value in per_seed.values())
     result = {
+        "environment": runtime_metadata(),
         "schema_version": "adgi-context-compositional-experiment-v1",
         "experiment": "five_seed_two_factor_compositional_context",
         "seeds": list(SEEDS), "modes": list(MODES),
