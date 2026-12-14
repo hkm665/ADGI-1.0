@@ -266,10 +266,36 @@ class DeterministicFakeExpertProvider:
         )
 
 
+def _validated_request_snapshot(
+    request: ExpertInvocationRequest,
+) -> ExpertInvocationRequest:
+    """Rebuild and verify a detached immutable request before crossing provider boundary."""
+    if not isinstance(request, ExpertInvocationRequest):
+        raise ExpertWorkerContractError("provider requires ExpertInvocationRequest")
+    payload = request.to_dict()
+    supplied_digest = payload.pop("request_digest")
+    validated = ExpertInvocationRequest.create(
+        run_id=payload["run_id"],
+        task_id=payload["task_id"],
+        work_item_id=payload["work_item_id"],
+        attempt_id=payload["attempt_id"],
+        expert_id=payload["expert_id"],
+        expert_version=payload["expert_version"],
+        objective=payload["objective"],
+        constraints=payload["constraints"],
+        context=payload["context"],
+        dependency_artifacts=payload["dependency_artifacts"],
+    )
+    if supplied_digest != validated.request_digest:
+        raise ExpertWorkerContractError("request digest mismatch")
+    return validated
+
+
 def invoke_expert_candidate(
     provider: ExpertWorkerProvider, request: ExpertInvocationRequest,
 ) -> dict[str, Any]:
     """Invoke an advisory provider and stamp trusted metadata outside its output."""
+    request = _validated_request_snapshot(request)
     descriptor = EXPERT_DESCRIPTORS.get(request.expert_id)
     if descriptor is None or descriptor.version != request.expert_version:
         raise ExpertWorkerContractError("expert descriptor is missing or stale")
