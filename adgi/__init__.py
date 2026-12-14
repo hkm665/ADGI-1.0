@@ -20,6 +20,9 @@ from .capability_binding import CapabilityBindingError, prepare_capability_bindi
 from .expert_routing import ExpertRoutingError, propose_expert_routes
 from .expert_orchestration import (ExpertOrchestrationError, prepare_expert_orchestration,
                                    reconcile_expert_results)
+from .expert_worker_runtime import (ExpertDescriptor, ExpertInvocationRequest, ExpertInvocationResponse,
+                                   ExpertWorkerContractError, DeterministicFakeExpertProvider,
+                                   invoke_expert_candidate)
 from .nlp_system import (NLPSystem, NLPConfig, InMemoryConversationStore,
                         SQLiteConversationStore, ConversationConflict)
 
