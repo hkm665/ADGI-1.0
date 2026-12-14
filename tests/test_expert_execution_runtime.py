@@ -2,6 +2,8 @@ import hashlib
 import json
 import unittest
 import time
+import tempfile
+from pathlib import Path
 
 from adgi.expert_routing import propose_expert_routes
 from adgi.expert_orchestration import prepare_expert_orchestration
@@ -260,6 +262,116 @@ class ExpertExecutionRuntimeTests(unittest.TestCase):
         second_keys = [event["idempotency_key"] for event in second["attempt_ledger"]]
         self.assertEqual(first_keys, second_keys)
         self.assertEqual(len(set(first_keys)), 2)
+
+
+    def test_evidence_resolver_gates_reconciliation_claim_support(self):
+        plan, expert, version = make_plan()
+        request = create_plan_bound_request(
+            plan, "first", run_id="evidence-run", task_id="evidence-task",
+            attempt_id="evidence-attempt",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            store = CognitiveStateStore(Path(directory) / "cognition.json")
+            store.add_evidence(
+                "official-record", "official source material",
+                "source:official", "independence:official",
+            )
+            resolver = CognitiveEvidenceResolver(store)
+            base = {
+                "schema": "adgi-expert-worker-result-v1",
+                "run_id": request.run_id, "task_id": request.task_id,
+                "work_item_id": request.work_item_id,
+                "attempt_id": request.attempt_id, "expert_id": expert,
+                "expert_version": version, "request_digest": request.request_digest,
+                "status": "succeeded",
+                "output": {
+                    "summary": "grounded candidate",
+                    "claims": [{
+                        "claim_id": "grounded-claim", "value": "candidate value",
+                        "evidence_refs": ["cognitive:evidence:official-record@1"],
+                    }],
+                },
+                "executable": False, "dispatch_authority": "none",
+                "world_state_mutated": False,
+                "plan_digest": plan["plan_digest"],
+                "task_candidate_digest": plan["task_candidate_digest"],
+            }
+            resolved = adapt_worker_result_to_reconciliation(
+                plan, request, base, evidence_resolver=resolver,
+            )
+            self.assertEqual(
+                resolved["evidence_resolution"]["grounded-claim"][0]["status"],
+                "resolved",
+            )
+            self.assertEqual(
+                resolved["claims"][0]["evidence_refs"],
+                ["cognitive:evidence:official-record@1"],
+            )
+
+            missing = dict(base)
+            missing["output"] = {
+                "summary": "unsupported candidate",
+                "claims": [{
+                    "claim_id": "missing-source-claim", "value": "candidate value",
+                    "evidence_refs": ["cognitive:evidence:missing@1"],
+                }],
+            }
+            unresolved = adapt_worker_result_to_reconciliation(
+                plan, request, missing, evidence_resolver=resolver,
+            )
+            self.assertEqual(
+                unresolved["evidence_resolution"]["missing-source-claim"][0]["status"],
+                "not_found",
+            )
+            self.assertEqual(unresolved["claims"][0]["evidence_refs"], [])
+            reconciliation = reconcile_expert_results(plan, [unresolved])
+            self.assertEqual(
+                reconciliation["status"], "complete_with_unsupported_claims",
+            )
+            self.assertEqual(
+                reconciliation["unsupported_claims"][0]["claim_id"],
+                "missing-source-claim",
+            )
+
+    def test_executor_reports_ledger_resolution_without_claiming_truth_validation(self):
+        plan, expert, _ = make_plan()
+        with tempfile.TemporaryDirectory() as directory:
+            store = CognitiveStateStore(Path(directory) / "cognition.json")
+            store.add_evidence(
+                "first-source", "first source content", "source:first",
+                "independence:first",
+            )
+            store.add_evidence(
+                "second-source", "second source content", "source:second",
+                "independence:second",
+            )
+            provider = DeterministicFakeExpertProvider({
+                "first": {"summary": "first result", "claims": [{
+                    "claim_id": "first-claim", "value": "first result",
+                    "evidence_refs": ["cognitive:evidence:first-source@1"],
+                }]},
+                "second": {"review": "reviewed", "claims": [{
+                    "claim_id": "second-claim", "value": "reviewed",
+                    "evidence_refs": ["cognitive:evidence:second-source@1"],
+                }]},
+            })
+            report = execute_expert_plan(
+                plan, {expert: provider}, run_id="evidence-run",
+                task_id="evidence-task", timeout_seconds=2,
+                evidence_resolver=CognitiveEvidenceResolver(store),
+            )
+            self.assertEqual(report["reconciliation"]["status"], "complete")
+            self.assertFalse(report["evidence_refs_are_unresolved"])
+            self.assertFalse(report["evidence_facts_verified"])
+            self.assertEqual(
+                report["evidence_resolution_mode"],
+                "cognitive_ledger_record_integrity_only",
+            )
+            self.assertEqual(
+                report["evidence_resolutions"]["first"]["first-claim"][0]["status"],
+                "resolved",
+            )
+
 
 
 if __name__ == "__main__":
