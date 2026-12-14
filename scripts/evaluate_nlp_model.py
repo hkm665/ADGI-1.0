@@ -68,7 +68,12 @@ def _load_cases(path: Path) -> list[dict[str, Any]]:
             or any(not isinstance(turn, str) or not turn for turn in case["turns"])
         ):
             raise ValueError(f"case {index} must have an id and non-empty string turns")
-        _validate_assertion_object(case, f"case[{index}]")
+        assertion_fields = {
+            key: case[key]
+            for key in ("must_have_keys", "must_contain", "must_not_contain", "must_match")
+            if key in case
+        }
+        _validate_assertion_object(assertion_fields, f"case[{index}]")
         per_turn = case.get("per_turn_assertions")
         if per_turn is not None:
             if (
