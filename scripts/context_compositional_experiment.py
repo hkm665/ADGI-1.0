@@ -1,5 +1,6 @@
 """Compositional generalization test: content and channel carry independent bits."""
 from __future__ import annotations
+import hashlib
 import json
 import os
 import platform
@@ -83,15 +84,27 @@ def encode(mode, tokens, types):
         return torch.full_like(tokens, 42), types
     return tokens, types
 
-def train(mode, seed, *, learning_rate=LEARNING_RATE, steps=STEPS):
+def parameter_fingerprint(model):
+    digest = hashlib.sha256()
+    for name, parameter in sorted(model.named_parameters()):
+        digest.update(name.encode("utf-8"))
+        digest.update(parameter.detach().cpu().contiguous().numpy().tobytes())
+    return digest.hexdigest()
+
+
+def train(mode, seed, *, learning_rate=LEARNING_RATE, steps=STEPS, return_diagnostics=False):
     torch.manual_seed(seed)
     random.seed(seed)
     config = NativeTransformerConfig(vocab_size=64, d_model=32, n_layers=1,
         n_heads=4, n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0)
     model = build_model(config)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=0.0)
+    initial_fingerprint = parameter_fingerprint(model)
     generator = torch.Generator().manual_seed(seed + 1)
-    for _ in range(steps):
+    first_loss = None
+    first_grad_norm = None
+    last_grad_norm = None
+    for step in range(steps):
         x, y, tokens, types, _, _ = make_batch(BATCH_SIZE, generator)
         tokens, types = encode(mode, tokens, types)
         labels = y.clone()
@@ -104,13 +117,33 @@ def train(mode, seed, *, learning_rate=LEARNING_RATE, steps=STEPS):
         output = model(x, labels=labels, **kwargs)
         optimizer.zero_grad(set_to_none=True)
         output["loss"].backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        if step == 0:
+            first_loss = float(output["loss"].item())
+            first_grad_norm = float(grad_norm.item())
+        if step == steps - 1:
+            last_grad_norm = float(grad_norm.item())
         optimizer.step()
-    return model
+    if not return_diagnostics:
+        return model
+    final_fingerprint = parameter_fingerprint(model)
+    diagnostics = {
+        "initial_parameter_sha256": initial_fingerprint,
+        "final_parameter_sha256": final_fingerprint,
+        "parameters_changed": initial_fingerprint != final_fingerprint,
+        "first_step_loss": first_loss,
+        "first_step_preclip_grad_norm": first_grad_norm,
+        "last_step_preclip_grad_norm": last_grad_norm,
+        "optimizer_steps": steps,
+        "seed": seed,
+        "learning_rate": learning_rate,
+    }
+    return model, diagnostics
 
 def evaluate(model, mode, seed, intervention="clean"):
     generator = torch.Generator().manual_seed(seed)
     losses, correct, total = [], 0, 0
+    confusion = torch.zeros((4, 4), dtype=torch.long)
     model.eval()
     with torch.no_grad():
         for _ in range(EVAL_BATCHES):
@@ -135,9 +168,30 @@ def evaluate(model, mode, seed, intervention="clean"):
             offset = 1 if tokens is not None else 0
             prediction = output["logits"][:, offset + 1, :].argmax(-1)
             losses.append(float(output["loss"].item()))
+            valid = (prediction >= 20) & (prediction <= 23)
+            if bool(valid.any()):
+                encoded_pairs = expected[valid] * 4 + (prediction[valid] - 20)
+                confusion += torch.bincount(encoded_pairs, minlength=16).reshape(4, 4)
             correct += int((prediction == expected).sum().item())
             total += expected.numel()
-    return {"loss": sum(losses) / len(losses), "accuracy": correct / total}
+    per_class = {}
+    for class_index in range(4):
+        support = int(confusion[class_index].sum().item())
+        per_class[str(20 + class_index)] = {
+            "support": support,
+            "correct": int(confusion[class_index, class_index].item()),
+            "accuracy": (float(confusion[class_index, class_index].item() / support)
+                         if support else None),
+            "predicted_count": int(confusion[:, class_index].sum().item()),
+        }
+    return {
+        "loss": sum(losses) / len(losses),
+        "accuracy": correct / total,
+        "class_labels": [20, 21, 22, 23],
+        "confusion_matrix_rows_gold_cols_predicted": confusion.tolist(),
+        "per_class": per_class,
+        "invalid_prediction_count": total - int(confusion.sum().item()),
+    }
 
 def main():
     torch.set_num_threads(1)
@@ -150,7 +204,11 @@ def main():
     for seed in SEEDS:
         row = {"seed": seed, "results": {}}
         for mode in MODES:
-            model = train(mode, seed)
+            if mode == "combined":
+                model, training_diagnostics = train(mode, seed, return_diagnostics=True)
+                row["training_diagnostics"] = {mode: training_diagnostics}
+            else:
+                model = train(mode, seed)
             checks = ("clean", "content_swap", "channel_swap", "both_swap") if mode == "combined" else ("clean",)
             row["results"][mode] = {
                 name: evaluate(model, mode, seed + 101, name) for name in checks
@@ -208,7 +266,7 @@ def main():
     accepted = all(gates.values()) and all(value == len(SEEDS) for value in per_seed.values())
     result = {
         "environment": runtime_metadata(),
-        "schema_version": "adgi-context-compositional-experiment-v2",
+        "schema_version": "adgi-context-compositional-experiment-v3",
         "experiment": "five_seed_two_factor_compositional_context",
         "seeds": list(SEEDS), "modes": list(MODES),
         "training_steps_per_model": STEPS, "batch_size": BATCH_SIZE, "learning_rate": LEARNING_RATE,
