@@ -111,6 +111,11 @@ def validate_orchestration_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
     if snapshot.get("max_parallel_items") != max(map(len, waves)):
         raise ExpertExecutionError("plan max_parallel_items is inconsistent")
     snapshot["plan_digest"] = supplied
+    # Reuse the authoritative reconciler's plan checks as a second structural gate.
+    try:
+        reconcile_expert_results(snapshot, [])
+    except ExpertOrchestrationError as exc:
+        raise ExpertExecutionError(f"orchestration plan failed canonical validation: {exc}") from exc
     return snapshot
 
 
