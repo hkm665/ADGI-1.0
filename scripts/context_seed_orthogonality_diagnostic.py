@@ -64,7 +64,7 @@ def gradient_snapshot(model, step: int):
     }
 
 
-def run_cell(init_seed: int, data_seed: int, *, steps: int = STEPS, capture_trace: bool = True):
+def run_cell(init_seed: int, data_seed: int, *, steps: int = STEPS, capture_trace: bool = True, canonicalize_batch: bool = False):
     model = initialize_model(init_seed)
     initial_digest = parameter_digest(model)
     optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=0.0)
@@ -78,6 +78,11 @@ def run_cell(init_seed: int, data_seed: int, *, steps: int = STEPS, capture_trac
 
     for step in range(steps):
         x, y, tokens, types = make_batch(BATCH_SIZE, generator)
+        if canonicalize_batch:
+            # Every synthetic batch has the same 16:16 class composition. Normalize
+            # row order to isolate floating-point reduction-order sensitivity.
+            order = torch.argsort(y[:, 2], stable=True)
+            x, y, tokens, types = (value.index_select(0, order) for value in (x, y, tokens, types))
         if first_batch_targets is None:
             first_batch_targets = y[:, 2].tolist()
         labels = y.clone()
@@ -103,6 +108,7 @@ def run_cell(init_seed: int, data_seed: int, *, steps: int = STEPS, capture_trac
     return {
         "init_seed": init_seed,
         "data_seed": data_seed,
+        "batch_order_normalized": canonicalize_batch,
         "initial_parameter_sha256": initial_digest,
         "first_batch_targets": first_batch_targets,
         "training_loss_last_batch": last_loss,
@@ -126,6 +132,14 @@ def main():
         for init_seed in INIT_SEEDS
         for data_seed in DATA_SEEDS
     ]
+    # Control: hold initialization fixed and normalize each balanced batch's row
+    # order. If these cells become identical, the original split is attributable
+    # to order-sensitive floating-point reductions in this synthetic setup.
+    canonicalized_rows = [
+        run_cell(65537, data_seed, capture_trace=False, canonicalize_batch=True)
+        for data_seed in DATA_SEEDS
+    ]
+
     grouped = {}
     for init_seed in INIT_SEEDS:
         cells = [row for row in rows if row["init_seed"] == init_seed]
@@ -154,6 +168,7 @@ def main():
         "training_steps": STEPS,
         "learning_rate": LEARNING_RATE,
         "per_cell": rows,
+        "canonicalized_per_cell": canonicalized_rows,
         "by_initialization": grouped,
         "interpretation_limits": [
             "This is a synthetic optimization diagnostic, not an NLP capability benchmark.",
