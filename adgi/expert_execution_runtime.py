@@ -292,6 +292,13 @@ class InMemoryAttemptLedger:
         with self._lock:
             return tuple(self._events)
 
+    def reservations_snapshot(self) -> tuple[dict[str, str], ...]:
+        with self._lock:
+            return tuple(
+                {"idempotency_key": key, "logical_request_digest": digest}
+                for key, digest in sorted(self._reservations.items())
+            )
+
 
 class SQLiteAttemptLedger:
     """Durable append-only attempt ledger with a fail-closed idempotency registry.
@@ -406,6 +413,18 @@ class SQLiteAttemptLedger:
             """).fetchall()
         return tuple(_Attempt(*row) for row in rows)
 
+    def reservations_snapshot(self) -> tuple[dict[str, Any], ...]:
+        with closing(self._connect()) as connection:
+            rows = connection.execute("""
+                SELECT idempotency_key, logical_request_digest, reserved_at
+                FROM idempotency_registry ORDER BY reserved_at, idempotency_key
+            """).fetchall()
+        return tuple({
+            "idempotency_key": row[0],
+            "logical_request_digest": row[1],
+            "reserved_at": row[2],
+        } for row in rows)
+
 
 def execute_expert_plan(
     plan: Mapping[str, Any], providers: Mapping[str, Any], *,
@@ -427,9 +446,8 @@ def execute_expert_plan(
     if evidence_resolver is not None and not isinstance(evidence_resolver, CognitiveEvidenceResolver):
         raise ExpertExecutionError("evidence_resolver must be a CognitiveEvidenceResolver")
     event_ledger = ledger if ledger is not None else InMemoryAttemptLedger()
-    if not all(callable(getattr(event_ledger, method, None))
-               for method in ("reserve", "append", "snapshot")):
-        raise ExpertExecutionError("ledger must implement reserve, append, and snapshot")
+    if not isinstance(event_ledger, (InMemoryAttemptLedger, SQLiteAttemptLedger)):
+        raise ExpertExecutionError("ledger must be an InMemoryAttemptLedger or SQLiteAttemptLedger")
 
     item_map = {x["work_item_id"]: x for x in verified["work_items"]}
     raw_results: dict[str, dict[str, Any]] = {}
@@ -649,6 +667,7 @@ def execute_expert_plan(
         "evidence_reference_resolution_complete": evidence_complete,
         "evidence_refs_are_unresolved": not evidence_complete,
         "evidence_facts_verified": False,
+        "idempotency_reservations": list(event_ledger.reservations_snapshot()),
         "attempt_ledger": [
             {
                 "event_id": event.event_id, "run_id": event.run_id,
