@@ -2,7 +2,7 @@
 
 ADGI's task, constraint, memory, evidence, expert-result and independent-review records must enter the model as typed, provenance-bearing context, not as an unstructured prompt dump. `cognitive_context.py` maps these six channels to stable learned channel IDs and preserves source references and trust labels (untrusted/candidate/verified). Encoding never upgrades trust.
 
-The Transformer prepends these records to the user sequence and adds a learned channel embedding. All decoder blocks can attend to them through causal attention. Context positions are excluded from the next-token loss. The model therefore has a concrete learned interface to ADGI's existing task and evidence structures.
+The Transformer prepends these records to the user sequence and adds a learned channel embedding. All decoder blocks can attend to them through causal attention. Context positions are excluded from the next-token loss. The same cognitive prefix is now accepted by both `forward()` and autoregressive `generate()`, so the learned conditioning path is available at inference as well as training.
 
 ## Authority boundary
 
