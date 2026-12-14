@@ -34,6 +34,26 @@ class SequencedSystem:
 
 
 class NLPModelBenchmarkTests(unittest.TestCase):
+    def test_relation_assertions_check_subject_predicate_and_object_separately(self):
+        frame = {"relations": [{"subject": "E-100", "predicate": "belongs_to",
+                               "object": "current_department", "temporal": "current"}]}
+        case = {"must_match": [
+            {"path": "relations.*.subject", "equals": "E-100"},
+            {"path": "relations.*.predicate", "equals": "belongs_to"},
+            {"path": "relations.*.object", "equals": "current_department"},
+            {"path": "relations.*.temporal", "equals": "current"},
+        ]}
+        self.assertEqual(_check_semantic_assertions(frame, case), [])
+
+    def test_relation_assertion_rejects_reversed_subject_object(self):
+        frame = {"relations": [{"subject": "current_department", "predicate": "belongs_to",
+                               "object": "E-100", "temporal": "current"}]}
+        case = {"must_match": [
+            {"path": "relations.*.subject", "equals": "E-100"},
+            {"path": "relations.*.object", "equals": "current_department"},
+        ]}
+        errors = _check_semantic_assertions(frame, case)
+        self.assertTrue(any("semantic_path_mismatch" in error for error in errors))
     def test_negation_requires_both_negative_polarity_and_target(self):
         frame = {"constraints": [{"text": "不要删除员工 E-200，只查询在职状态"}]}
         case = {"must_match": [{"path": "constraints", "contains": ["不要", "删除"]}]}
