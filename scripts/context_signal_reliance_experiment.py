@@ -30,24 +30,41 @@ CONDITIONS = {
         "content_rate": 0.10, "channel_rate": 0.10,
         "content_corruption": "erase", "tie_embeddings": True,
     },
-    # Make the channel statistically more reliable than token content.
-    "channel_advantage_tied": {
+    # Content is missing 30%; channel is wrong 10%. Missingness is not a false value.
+    "content_missing_30_channel_flip_10": {
         "content_rate": 0.30, "channel_rate": 0.10,
         "content_corruption": "erase", "tie_embeddings": True,
     },
-    # Make token content statistically more reliable than the channel.
-    "content_advantage_tied": {
+    # Content is missing 10%; channel is wrong 30%.
+    "content_missing_10_channel_flip_30": {
         "content_rate": 0.10, "channel_rate": 0.30,
         "content_corruption": "erase", "tie_embeddings": True,
     },
-    # Test whether a large reliability gap causes the model to switch signals.
-    "strong_channel_advantage_tied": {
+    # Large content missingness with a lower channel flip rate.
+    "content_missing_70_channel_flip_10": {
         "content_rate": 0.70, "channel_rate": 0.10,
         "content_corruption": "erase", "tie_embeddings": True,
     },
-    "strong_content_advantage_tied": {
+    "content_missing_10_channel_flip_70": {
         "content_rate": 0.10, "channel_rate": 0.70,
         "content_corruption": "erase", "tie_embeddings": True,
+    },
+    # Both signals can be wrong: directly compare their error rates.
+    "content_flip_30_channel_flip_10": {
+        "content_rate": 0.30, "channel_rate": 0.10,
+        "content_corruption": "flip", "tie_embeddings": True,
+    },
+    "content_flip_10_channel_flip_30": {
+        "content_rate": 0.10, "channel_rate": 0.30,
+        "content_corruption": "flip", "tie_embeddings": True,
+    },
+    "content_flip_70_channel_flip_10": {
+        "content_rate": 0.70, "channel_rate": 0.10,
+        "content_corruption": "flip", "tie_embeddings": True,
+    },
+    "content_flip_10_channel_flip_70": {
+        "content_rate": 0.10, "channel_rate": 0.70,
+        "content_corruption": "flip", "tie_embeddings": True,
     },
     # Symmetric binary flips avoid the current erase-vs-flip asymmetry.
     "symmetric_flip_tied": {
