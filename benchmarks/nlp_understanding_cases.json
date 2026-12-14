@@ -18,10 +18,15 @@
         "arguments"
       ],
       "must_match": [
-        {"path": "relations.*.subject", "equals": "E-100"},
-        {"path": "relations.*.predicate", "equals": "belongs_to"},
-        {"path": "relations.*.object", "equals": "current_department"},
-        {"path": "relations.*.temporal", "equals": "current"}
+        {
+          "path": "relations.*",
+          "fields": {
+            "subject": "E-100",
+            "predicate": "belongs_to",
+            "object": "current_department",
+            "temporal": "current"
+          }
+        }
       ]
     },
     {
