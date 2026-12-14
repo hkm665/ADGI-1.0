@@ -46,8 +46,9 @@ class ExpertWorkerContractTests(unittest.TestCase):
         context = {"facts": ["a"]}
         request = self.make_request(context=context)
         context["facts"].append("mutated")
-        self.assertEqual(request.context["facts"], ["a"])
+        self.assertEqual(request.context["facts"], ("a",))
         serialized = request.to_dict()
+        self.assertEqual(serialized["context"]["facts"], ["a"])
         self.assertEqual(serialized["schema"], "adgi-expert-invocation-request-v1")
         self.assertEqual(len(request.request_digest), 64)
         digest_body = {key: value for key, value in serialized.items()
