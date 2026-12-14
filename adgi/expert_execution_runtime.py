@@ -263,25 +263,53 @@ def execute_expert_plan(
     max_workers: int = 4, timeout_seconds: float = 30.0,
     ledger: InMemoryAttemptLedger | None = None,
 ) -> dict[str, Any]:
-    """Execute plan waves with bounded concurrency and reconciliation gates.
+    """Execute strictly bounded DAG batches and reconcile accepted results.
 
-    Thread timeouts reject late results but cannot forcibly terminate provider
-    threads. The ledger is in-memory and append-only only for this process.
+    At most max_workers futures are submitted at a time (including queued work).
+    A timed-out Python thread may continue in the background; its result is
+    rejected and never enters reconciliation.
     """
     verified = validate_orchestration_plan(plan)
     if type(max_workers) is not int or not 1 <= max_workers <= MAX_EXECUTION_WORKERS:
         raise ExpertExecutionError("max_workers must be within platform bounds")
-    if not isinstance(timeout_seconds, (int, float)) or not 0 < timeout_seconds <= 300:
+    if (isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, (int, float))
+            or not 0 < timeout_seconds <= 300):
         raise ExpertExecutionError("timeout_seconds must be in (0, 300]")
     if not isinstance(providers, Mapping):
         raise ExpertExecutionError("providers must map expert IDs to providers")
-    event_ledger = ledger or InMemoryAttemptLedger()
+    event_ledger = ledger if ledger is not None else InMemoryAttemptLedger()
     item_map = {x["work_item_id"]: x for x in verified["work_items"]}
     raw_results: dict[str, dict[str, Any]] = {}
     adapted: dict[str, dict[str, Any]] = {}
     attempts: list[dict[str, Any]] = []
     blocked: set[str] = set()
     dependency_claims: dict[str, dict[str, Any]] = {}
+
+    def record_attempt(
+        item: Mapping[str, Any], request: ExpertInvocationRequest, status: str,
+        started_at: float, finished_at: float, error_code: str | None = None,
+        result: Mapping[str, Any] | None = None,
+    ) -> None:
+        # Stable across retries of the same logical work item. Enforcement
+        # requires a durable uniqueness constraint, which this in-memory ledger lacks.
+        idempotency_key = _digest({
+            "run_id": run_id, "task_id": task_id,
+            "work_item_id": request.work_item_id,
+            "plan_digest": verified["plan_digest"],
+            "expert_id": request.expert_id,
+            "expert_version": request.expert_version,
+        })
+        result_digest = _digest(dict(result)) if result is not None else None
+        event_ledger.append(_Attempt(
+            event_id=str(uuid.uuid4()), run_id=run_id, task_id=task_id,
+            work_item_id=request.work_item_id, attempt_id=request.attempt_id,
+            attempt_no=1, idempotency_key=idempotency_key,
+            expert_id=request.expert_id, expert_version=request.expert_version,
+            status=status, request_digest=request.request_digest,
+            result_digest=result_digest, started_at=started_at,
+            finished_at=finished_at, error_code=error_code,
+        ))
 
     for wave in verified["execution_waves"]:
         runnable = []
@@ -291,93 +319,112 @@ def execute_expert_plan(
                 blocked.add(item_id)
                 continue
             dep_package = {dep: dependency_claims.get(dep, {}) for dep in item["depends_on"]}
-            attempt_id = str(uuid.uuid4())
             request = create_plan_bound_request(
                 verified, item_id, run_id=run_id, task_id=task_id,
-                attempt_id=attempt_id, context=context,
+                attempt_id=str(uuid.uuid4()), context=context,
                 dependency_artifacts=dep_package,
             )
             provider = providers.get(item["expert_id"])
             if provider is None:
+                now = time.monotonic()
+                attempts.append({
+                    "work_item_id": item_id, "attempt_id": request.attempt_id,
+                    "status": "provider_unavailable", "request_digest": request.request_digest,
+                })
+                record_attempt(item, request, "provider_unavailable", now, now, "provider_unavailable")
                 blocked.add(item_id)
-                attempts.append({"work_item_id": item_id, "attempt_id": attempt_id, "status": "provider_unavailable"})
                 continue
             runnable.append((item, request, provider))
 
-        if not runnable:
-            continue
-        pool = ThreadPoolExecutor(max_workers=min(max_workers, len(runnable)))
-        futures = {}
-        started = {}
-        for item, request, provider in runnable:
-            future = pool.submit(invoke_expert_candidate, provider, request)
-            futures[future] = (item, request)
-            started[future] = time.monotonic()
-        deadline = time.monotonic() + float(timeout_seconds)
-        pending = set(futures)
-        while pending:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            done, pending = wait(pending, timeout=remaining, return_when=FIRST_COMPLETED)
-            if not done:
-                break
-            for future in done:
+        # Chunk the wave itself: ThreadPoolExecutor's internal queue is otherwise
+        # unbounded even when max_workers limits active threads.
+        for offset in range(0, len(runnable), max_workers):
+            batch = runnable[offset:offset + max_workers]
+            pool = ThreadPoolExecutor(max_workers=len(batch))
+            futures = {}
+            started = {}
+            for item, request, provider in batch:
+                future = pool.submit(invoke_expert_candidate, provider, request)
+                futures[future] = (item, request)
+                started[future] = time.monotonic()
+
+            deadline = time.monotonic() + float(timeout_seconds)
+            pending = set(futures)
+            while pending:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                done, pending = wait(pending, timeout=remaining, return_when=FIRST_COMPLETED)
+                if not done:
+                    break
+                for future in done:
+                    item, request = futures[future]
+                    finished = time.monotonic()
+                    worker_result = None
+                    try:
+                        worker_result = future.result()
+                        if worker_result.get("status") != "succeeded":
+                            status = worker_result.get("status", "provider_failed")
+                            error = status
+                            attempts.append({
+                                "work_item_id": item["work_item_id"],
+                                "attempt_id": request.attempt_id,
+                                "status": status, "request_digest": request.request_digest,
+                            })
+                        else:
+                            # These provenance fields are stamped by the trusted
+                            # execution adapter, never accepted from provider output.
+                            worker_result.update({
+                                "plan_digest": verified["plan_digest"],
+                                "task_candidate_digest": verified["task_candidate_digest"],
+                            })
+                            row = adapt_worker_result_to_reconciliation(
+                                verified, request, worker_result,
+                            )
+                            raw_results[item["work_item_id"]] = worker_result
+                            adapted[item["work_item_id"]] = row
+                            attempts.append({
+                                "work_item_id": item["work_item_id"],
+                                "attempt_id": request.attempt_id,
+                                "status": "succeeded",
+                                "request_digest": request.request_digest,
+                                "result_digest": _digest(worker_result),
+                            })
+                            dep_claims = [
+                                claim for claim in worker_result["output"].get("claims", [])
+                                if isinstance(claim, Mapping) and claim.get("evidence_refs")
+                            ]
+                            dependency_claims[item["work_item_id"]] = {
+                                "claims": dep_claims,
+                                "source_status": "candidate_only_unresolved_evidence",
+                            }
+                            status, error = "succeeded", None
+                    except Exception as exc:
+                        status, error = "invalid_output", type(exc).__name__
+                        attempts.append({
+                            "work_item_id": item["work_item_id"],
+                            "attempt_id": request.attempt_id,
+                            "status": status, "error_code": error,
+                            "request_digest": request.request_digest,
+                        })
+                    record_attempt(
+                        item, request, status, started[future], finished,
+                        error, worker_result if status == "succeeded" else None,
+                    )
+
+            for future in pending:
                 item, request = futures[future]
+                future.cancel()
                 finished = time.monotonic()
-                try:
-                    worker = future.result()
-                    worker.update({
-                        "plan_digest": verified["plan_digest"],
-                        "task_candidate_digest": verified["task_candidate_digest"],
-                    })
-                    row = adapt_worker_result_to_reconciliation(verified, request, worker)
-                    raw_results[item["work_item_id"]] = worker
-                    adapted[item["work_item_id"]] = row
-                    attempts.append({"work_item_id": item["work_item_id"], "attempt_id": request.attempt_id,
-                                     "status": "succeeded", "request_digest": request.request_digest,
-                                     "result_digest": _digest(worker)})
-                    dep_claims = [c for c in worker["output"].get("claims", [])
-                                  if isinstance(c, Mapping) and c.get("evidence_refs")]
-                    dependency_claims[item["work_item_id"]] = {
-                        "claims": dep_claims,
-                        "source_status": "candidate_only_unresolved_evidence",
-                    }
-                    status, error = "succeeded", None
-                except Exception as exc:
-                    attempts.append({"work_item_id": item["work_item_id"], "attempt_id": request.attempt_id,
-                                     "status": "invalid_output", "error_code": type(exc).__name__})
-                    status, error = "invalid_output", type(exc).__name__
-                event_ledger.append(_Attempt(
-                    event_id=str(uuid.uuid4()), run_id=run_id, task_id=task_id,
-                    work_item_id=item["work_item_id"], attempt_id=request.attempt_id,
-                    attempt_no=1, idempotency_key=_digest({
-                        "run_id": run_id, "task_id": task_id, "work_item_id": item["work_item_id"],
-                        "attempt_no": 1, "request_digest": request.request_digest,
-                        "expert_version": request.expert_version,
-                    }), expert_id=request.expert_id, expert_version=request.expert_version,
-                    status=status, request_digest=request.request_digest,
-                    result_digest=_digest(worker) if status == "succeeded" else None,
-                    started_at=started[future], finished_at=finished, error_code=error,
-                ))
-        for future in pending:
-            item, request = futures[future]
-            future.cancel()
-            attempts.append({"work_item_id": item["work_item_id"], "attempt_id": request.attempt_id,
-                             "status": "timed_out", "request_digest": request.request_digest})
-            event_ledger.append(_Attempt(
-                event_id=str(uuid.uuid4()), run_id=run_id, task_id=task_id,
-                work_item_id=item["work_item_id"], attempt_id=request.attempt_id,
-                attempt_no=1, idempotency_key=_digest({
-                    "run_id": run_id, "task_id": task_id, "work_item_id": item["work_item_id"],
-                    "attempt_no": 1, "request_digest": request.request_digest,
-                    "expert_version": request.expert_version,
-                }), expert_id=request.expert_id, expert_version=request.expert_version,
-                status="timed_out", request_digest=request.request_digest,
-                result_digest=None, started_at=started[future],
-                finished_at=time.monotonic(), error_code="timeout",
-            ))
-        pool.shutdown(wait=False, cancel_futures=True)
+                attempts.append({
+                    "work_item_id": item["work_item_id"],
+                    "attempt_id": request.attempt_id,
+                    "status": "timed_out", "request_digest": request.request_digest,
+                })
+                record_attempt(
+                    item, request, "timed_out", started[future], finished, "timeout",
+                )
+            pool.shutdown(wait=False, cancel_futures=True)
 
     reconciler_rows = [adapted[key] for key in sorted(adapted)]
     reconciliation = reconcile_expert_results(verified, reconciler_rows)
@@ -392,14 +439,15 @@ def execute_expert_plan(
         "reconciliation": reconciliation,
         "attempt_ledger": [
             {
-                "event_id": e.event_id, "run_id": e.run_id, "task_id": e.task_id,
-                "work_item_id": e.work_item_id, "attempt_id": e.attempt_id,
-                "attempt_no": e.attempt_no, "idempotency_key": e.idempotency_key,
-                "expert_id": e.expert_id, "expert_version": e.expert_version,
-                "status": e.status, "request_digest": e.request_digest,
-                "result_digest": e.result_digest, "started_at": e.started_at,
-                "finished_at": e.finished_at, "error_code": e.error_code,
-            } for e in event_ledger.snapshot()
+                "event_id": event.event_id, "run_id": event.run_id,
+                "task_id": event.task_id, "work_item_id": event.work_item_id,
+                "attempt_id": event.attempt_id, "attempt_no": event.attempt_no,
+                "idempotency_key": event.idempotency_key,
+                "expert_id": event.expert_id, "expert_version": event.expert_version,
+                "status": event.status, "request_digest": event.request_digest,
+                "result_digest": event.result_digest, "started_at": event.started_at,
+                "finished_at": event.finished_at, "error_code": event.error_code,
+            } for event in event_ledger.snapshot()
         ],
         "human_review_required": True,
         "evidence_refs_are_unresolved": True,
