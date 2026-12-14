@@ -22,14 +22,17 @@ RESPONSE_SCHEMA = "adgi-expert-invocation-response-v1"
 MAX_CONTEXT_BYTES = 64_000
 MAX_OUTPUT_BYTES = 32_000
 MAX_OBJECTIVE_BYTES = 8_000
+MAX_JSON_DEPTH = 64
 
 
 class ExpertWorkerContractError(ValueError):
     """Raised when an expert invocation violates its static contract."""
 
 
-def _normalize_json(value: Any, path: str = "$") -> Any:
-    """Copy JSON data while rejecting coercions and non-string object keys."""
+def _normalize_json(value: Any, path: str = "$", depth: int = 0) -> Any:
+    """Copy bounded-depth JSON data while rejecting coercions and non-string keys."""
+    if depth > MAX_JSON_DEPTH:
+        raise ExpertWorkerContractError(f"{path} exceeds maximum JSON nesting depth")
     if value is None or isinstance(value, (str, bool, int)):
         return value
     if isinstance(value, float):
@@ -41,10 +44,10 @@ def _normalize_json(value: Any, path: str = "$") -> Any:
         for key, item in value.items():
             if not isinstance(key, str):
                 raise ExpertWorkerContractError(f"{path} contains a non-string object key")
-            normalized[key] = _normalize_json(item, f"{path}.{key}")
+            normalized[key] = _normalize_json(item, f"{path}.{key}", depth + 1)
         return normalized
     if isinstance(value, (list, tuple)):
-        return [_normalize_json(item, f"{path}[{index}]")
+        return [_normalize_json(item, f"{path}[{index}]", depth + 1)
                 for index, item in enumerate(value)]
     raise ExpertWorkerContractError(f"{path} contains a non-JSON value")
 
@@ -83,7 +86,11 @@ def _digest(value: Any) -> str:
 def _bounded_text(value: Any, field: str, limit: int) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ExpertWorkerContractError(f"{field} must be a non-empty string")
-    if len(value.encode("utf-8")) > limit:
+    try:
+        encoded_size = len(value.encode("utf-8"))
+    except UnicodeEncodeError as exc:
+        raise ExpertWorkerContractError(f"{field} is not valid UTF-8 text") from exc
+    if encoded_size > limit:
         raise ExpertWorkerContractError(f"{field} exceeds {limit} bytes")
     return value
 
@@ -114,7 +121,8 @@ class ExpertDescriptor:
         for name in ("expert_id", "version", "domain", "input_schema_version",
                      "output_schema_version"):
             _bounded_text(getattr(self, name), name, 256)
-        if self.execution_class not in {"read_only", "advisory", "simulation_only"}:
+        if (not isinstance(self.execution_class, str)
+                or self.execution_class not in {"read_only", "advisory", "simulation_only"}):
             raise ExpertWorkerContractError("unsupported expert execution_class")
         if type(self.max_context_bytes) is not int or not 1 <= self.max_context_bytes <= MAX_CONTEXT_BYTES:
             raise ExpertWorkerContractError("max_context_bytes is outside the platform ceiling")
@@ -177,9 +185,10 @@ class ExpertInvocationRequest:
         if not isinstance(constraints, (list, tuple)) or any(
                 not isinstance(item, str) or not item.strip() for item in constraints):
             raise ExpertWorkerContractError("constraints must be strings")
-        context_copy = _json_object(context or {}, "context", descriptor.max_context_bytes)
+        context_copy = _json_object({} if context is None else context, "context", descriptor.max_context_bytes)
         dependencies_copy = _json_object(
-            dependency_artifacts or {}, "dependency_artifacts", descriptor.max_context_bytes)
+            {} if dependency_artifacts is None else dependency_artifacts,
+            "dependency_artifacts", descriptor.max_context_bytes)
         body = {
             "schema": REQUEST_SCHEMA, **ids, "expert_id": expert_id,
             "expert_version": expert_version, "objective": objective,
@@ -220,7 +229,8 @@ class ExpertInvocationResponse:
     limitations: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        if self.status not in {"succeeded", "refused", "provider_failed", "invalid_output"}:
+        if (not isinstance(self.status, str)
+                or self.status not in {"succeeded", "refused", "provider_failed", "invalid_output"}):
             raise ExpertWorkerContractError("unsupported provider response status")
         copied = _json_object(self.output, "provider output", MAX_OUTPUT_BYTES)
         object.__setattr__(self, "output", _freeze_json(copied))
@@ -238,10 +248,16 @@ class DeterministicFakeExpertProvider:
     """Offline fake provider with deterministic, caller-supplied fixtures."""
 
     def __init__(self, fixtures: Mapping[str, Mapping[str, Any]] | None = None) -> None:
+        if fixtures is not None and not isinstance(fixtures, Mapping):
+            raise ExpertWorkerContractError("fixtures must be an object")
+        fixture_source = {} if fixtures is None else fixtures
         self._fixtures = {
             key: _json_object(value, f"fixture[{key}]", MAX_OUTPUT_BYTES)
-            for key, value in (fixtures or {}).items()
+            for key, value in fixture_source.items()
+            if isinstance(key, str)
         }
+        if len(self._fixtures) != len(fixture_source):
+            raise ExpertWorkerContractError("fixture keys must be strings")
         self.calls: list[str] = []
 
     def invoke_expert(self, request: ExpertInvocationRequest) -> ExpertInvocationResponse:
@@ -299,7 +315,16 @@ def invoke_expert_candidate(
     descriptor = EXPERT_DESCRIPTORS.get(request.expert_id)
     if descriptor is None or descriptor.version != request.expert_version:
         raise ExpertWorkerContractError("expert descriptor is missing or stale")
-    response = provider.invoke_expert(request)
+    invoke = getattr(provider, "invoke_expert", None)
+    if not callable(invoke):
+        raise ExpertWorkerContractError("provider must implement callable invoke_expert")
+    try:
+        response = invoke(request)
+    except Exception as exc:
+        response = ExpertInvocationResponse(
+            status="provider_failed", output={},
+            limitations=(f"provider raised {type(exc).__name__}",),
+        )
     if not isinstance(response, ExpertInvocationResponse):
         raise ExpertWorkerContractError("provider returned an invalid response envelope")
     output = _json_object(response.output, "provider output", descriptor.max_output_bytes)
