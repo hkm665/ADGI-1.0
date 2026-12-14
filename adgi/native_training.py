@@ -1,0 +1,306 @@
+"""Training and safe checkpoint lifecycle for the ADGI-native Transformer."""
+from __future__ import annotations
+
+import math
+import os
+import tempfile
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any, Iterable, Mapping, Optional
+
+try:
+    import torch
+except ImportError as exc:
+    torch = None
+    _TORCH_IMPORT_ERROR = exc
+else:
+    _TORCH_IMPORT_ERROR = None
+
+CHECKPOINT_SCHEMA = "adgi-native-transformer-checkpoint-v1"
+
+
+@dataclass(frozen=True)
+class NativeTrainingConfig:
+    epochs: int = 1
+    learning_rate: float = 3e-4
+    weight_decay: float = 0.01
+    grad_clip_norm: float = 1.0
+    gradient_accumulation_steps: int = 1
+    max_steps: Optional[int] = None
+    seed: int = 17
+
+    def validate(self) -> None:
+        if self.epochs <= 0:
+            raise ValueError("epochs must be positive")
+        if not math.isfinite(self.learning_rate) or self.learning_rate <= 0:
+            raise ValueError("learning_rate must be finite and positive")
+        if not math.isfinite(self.weight_decay) or self.weight_decay < 0:
+            raise ValueError("weight_decay must be finite and non-negative")
+        if not math.isfinite(self.grad_clip_norm) or self.grad_clip_norm <= 0:
+            raise ValueError("grad_clip_norm must be finite and positive")
+        if self.gradient_accumulation_steps <= 0:
+            raise ValueError("gradient_accumulation_steps must be positive")
+        if self.max_steps is not None and self.max_steps <= 0:
+            raise ValueError("max_steps must be positive when supplied")
+
+
+def _require_torch() -> None:
+    if torch is None:
+        raise RuntimeError("PyTorch is required for ADGI native training") from _TORCH_IMPORT_ERROR
+
+
+def _safe_metadata(value: Any, path: str = "metadata") -> None:
+    if value is None or isinstance(value, (str, bool, int)):
+        return
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(f"{path} contains a non-finite float")
+        return
+    if isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            _safe_metadata(item, f"{path}[{index}]")
+        return
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise TypeError(f"{path} keys must be strings")
+            _safe_metadata(item, f"{path}.{key}")
+        return
+    raise TypeError(f"{path} contains unsupported value type: {type(value).__name__}")
+
+
+def save_native_checkpoint(
+    path: str | os.PathLike[str],
+    model: Any,
+    *,
+    optimizer: Any = None,
+    training_state: Optional[Mapping[str, Any]] = None,
+    tokenizer_metadata: Optional[Mapping[str, Any]] = None,
+) -> Path:
+    """Atomically save model/optimizer state and safe, versioned metadata."""
+    _require_torch()
+    state = dict(training_state or {})
+    tokenizer = dict(tokenizer_metadata or {})
+    _safe_metadata(state, "training_state")
+    _safe_metadata(tokenizer, "tokenizer_metadata")
+    payload = {
+        "schema": CHECKPOINT_SCHEMA,
+        "model_config": model.config.to_dict(),
+        "model_state": model.state_dict(),
+        "optimizer_state": optimizer.state_dict() if optimizer is not None else None,
+        "training_state": state,
+        "tokenizer_metadata": tokenizer,
+    }
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=destination.name + ".", suffix=".tmp", dir=str(destination.parent)
+    )
+    os.close(fd)
+    try:
+        torch.save(payload, temporary_name)
+        os.replace(temporary_name, destination)
+    finally:
+        if os.path.exists(temporary_name):
+            os.unlink(temporary_name)
+    return destination
+
+
+def load_native_checkpoint(
+    path: str | os.PathLike[str],
+    model: Any,
+    *,
+    optimizer: Any = None,
+    map_location: Any = "cpu",
+) -> dict[str, Any]:
+    """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
+    _require_torch()
+    payload = torch.load(path, map_location=map_location, weights_only=True)
+    if not isinstance(payload, dict) or payload.get("schema") != CHECKPOINT_SCHEMA:
+        raise ValueError("unsupported or invalid ADGI checkpoint schema")
+    expected_config = model.config.to_dict()
+    if payload.get("model_config") != expected_config:
+        raise ValueError("checkpoint model configuration does not match target model")
+    model_state = payload.get("model_state")
+    if not isinstance(model_state, dict):
+        raise ValueError("checkpoint model_state must be a mapping")
+    model.load_state_dict(model_state, strict=True)
+    if optimizer is not None:
+        optimizer_state = payload.get("optimizer_state")
+        if not isinstance(optimizer_state, dict):
+            raise ValueError("checkpoint does not contain optimizer state")
+        optimizer.load_state_dict(optimizer_state)
+    return {
+        "training_state": payload.get("training_state", {}),
+        "tokenizer_metadata": payload.get("tokenizer_metadata", {}),
+        "schema": payload["schema"],
+    }
+
+
+def _prepare_batch(batch: Mapping[str, Any], device: Any) -> dict[str, Any]:
+    if not isinstance(batch, Mapping) or "input_ids" not in batch:
+        raise TypeError("each training batch must be a mapping containing input_ids")
+    prepared = {}
+    allowed = {
+        "input_ids", "attention_mask", "labels",
+        "context_input_ids", "context_type_ids",
+    }
+    unknown = set(batch) - allowed
+    if unknown:
+        raise ValueError(f"unsupported batch fields: {sorted(unknown)}")
+    for key, value in batch.items():
+        if not isinstance(value, torch.Tensor):
+            raise TypeError(f"batch field {key} must be a torch.Tensor")
+        prepared[key] = value.to(device)
+    if "labels" not in prepared:
+        prepared["labels"] = prepared["input_ids"]
+    return prepared
+
+
+def evaluate_native_transformer(
+    model: Any,
+    batches: Iterable[Mapping[str, Any]],
+    *,
+    device: Any = None,
+) -> dict[str, float | int]:
+    """Evaluate mean next-token loss without changing the caller's train/eval mode."""
+    _require_torch()
+    if device is None:
+        device = next(model.parameters()).device
+    was_training = model.training
+    model.eval()
+    total_loss = 0.0
+    count = 0
+    try:
+        with torch.no_grad():
+            for batch in batches:
+                output = model(**_prepare_batch(batch, device))
+                loss = output.get("loss")
+                if loss is None or not torch.isfinite(loss).item():
+                    raise FloatingPointError("evaluation produced a missing or non-finite loss")
+                total_loss += float(loss.item())
+                count += 1
+    finally:
+        model.train(was_training)
+    if count == 0:
+        raise ValueError("evaluation batches must not be empty")
+    return {"loss": total_loss / count, "batch_count": count}
+
+
+def train_native_transformer(
+    model: Any,
+    train_batches: Iterable[Mapping[str, Any]],
+    *,
+    config: NativeTrainingConfig = NativeTrainingConfig(),
+    validation_batches: Optional[Iterable[Mapping[str, Any]]] = None,
+    optimizer: Any = None,
+    checkpoint_path: Optional[str | os.PathLike[str]] = None,
+    resume_from: Optional[str | os.PathLike[str]] = None,
+    tokenizer_metadata: Optional[Mapping[str, Any]] = None,
+    device: Any = None,
+) -> dict[str, Any]:
+    """Train with AdamW, accumulation, clipping, validation and resumable checkpoints.
+
+    Batches must be re-iterable when epochs > 1. Checkpoints are written at epoch
+    boundaries, so resume starts at the next complete epoch.
+    """
+    _require_torch()
+    config.validate()
+    if device is None:
+        device = next(model.parameters()).device
+    model.to(device)
+    if optimizer is None:
+        optimizer = torch.optim.AdamW(
+            model.parameters(),
+            lr=config.learning_rate,
+            weight_decay=config.weight_decay,
+        )
+    if resume_from is not None:
+        restored = load_native_checkpoint(
+            resume_from, model, optimizer=optimizer, map_location=device
+        )
+        prior_state = restored["training_state"]
+        start_epoch = int(prior_state.get("completed_epochs", 0))
+        global_step = int(prior_state.get("global_step", 0))
+        history = list(prior_state.get("history", []))
+    else:
+        torch.manual_seed(config.seed)
+        start_epoch = 0
+        global_step = 0
+        history = []
+    if config.epochs + start_epoch <= start_epoch:
+        raise ValueError("no training epochs requested")
+    if config.epochs > 1 and iter(train_batches) is train_batches:
+        raise TypeError("train_batches must be re-iterable when epochs > 1")
+
+    model.train()
+    stop = False
+    for epoch_index in range(start_epoch, start_epoch + config.epochs):
+        optimizer.zero_grad(set_to_none=True)
+        pending = 0
+        epoch_loss = 0.0
+        batch_count = 0
+        for batch in train_batches:
+            prepared = _prepare_batch(batch, device)
+            output = model(**prepared)
+            loss = output.get("loss")
+            if loss is None or not torch.isfinite(loss).item():
+                raise FloatingPointError("training produced a missing or non-finite loss")
+            (loss / config.gradient_accumulation_steps).backward()
+            pending += 1
+            batch_count += 1
+            epoch_loss += float(loss.detach().item())
+            if pending == config.gradient_accumulation_steps:
+                torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
+                optimizer.step()
+                optimizer.zero_grad(set_to_none=True)
+                global_step += 1
+                pending = 0
+                if config.max_steps is not None and global_step >= config.max_steps:
+                    stop = True
+                    break
+        if pending:
+            correction = config.gradient_accumulation_steps / pending
+            for parameter in model.parameters():
+                if parameter.grad is not None:
+                    parameter.grad.mul_(correction)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
+            optimizer.step()
+            optimizer.zero_grad(set_to_none=True)
+            global_step += 1
+        if batch_count == 0:
+            raise ValueError("training batches must not be empty")
+        record: dict[str, Any] = {
+            "epoch": epoch_index + 1,
+            "train_loss": epoch_loss / batch_count,
+            "batch_count": batch_count,
+            "global_step": global_step,
+        }
+        if validation_batches is not None:
+            record["validation"] = evaluate_native_transformer(
+                model, validation_batches, device=device
+            )
+            model.train()
+        history.append(record)
+        if checkpoint_path is not None:
+            save_native_checkpoint(
+                checkpoint_path,
+                model,
+                optimizer=optimizer,
+                training_state={
+                    "completed_epochs": epoch_index + 1,
+                    "global_step": global_step,
+                    "history": history,
+                    "training_config": asdict(config),
+                },
+                tokenizer_metadata=tokenizer_metadata,
+            )
+        if stop:
+            break
+    return {
+        "global_step": global_step,
+        "completed_epochs": len(history),
+        "history": history,
+        "model": model,
+        "optimizer": optimizer,
+    }
