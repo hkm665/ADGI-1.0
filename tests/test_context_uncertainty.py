@@ -37,6 +37,7 @@ class ContextUncertaintyTests(unittest.TestCase):
         self.assertEqual(MODEL_VOCAB_SIZE, 66)
         self.assertEqual(MODEL_CONTEXT_TYPES, 7)
         self.assertGreaterEqual(MASK_CONTENT_TOKEN, 64)
+        self.assertNotIn(MASK_CONTENT_TOKEN, [1, 2, 10, 20, 21, 22, 23, 40, 41])
         self.assertGreaterEqual(MASK_CHANNEL_TYPE, 6)
         self.assertNotIn(MASK_CHANNEL_TYPE, range(6))
 
