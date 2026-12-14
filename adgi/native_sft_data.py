@@ -27,7 +27,7 @@ except ImportError as exc:
 else:
     _TORCH_IMPORT_ERROR = None
 
-from .language_provider import validate_intent_draft
+from .language_provider import LanguageProviderContractError, validate_intent_draft
 from .native_transformer import ByteTokenizer
 
 
@@ -62,7 +62,7 @@ def _validate_example(record: Any, source: str, line_number: int) -> SemanticSFT
         )
     try:
         target = validate_intent_draft(record["target"])
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, LanguageProviderContractError) as exc:
         raise ValueError(f"{where}: invalid semantic target: {exc}") from exc
     # Training labels contain only the declared semantic-frame fields.
     for key in ("requires_adgi_resolution", "requires_policy_validation",
