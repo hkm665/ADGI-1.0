@@ -6,7 +6,23 @@ This change introduces an executable, randomly initialized decoder-only Transfor
 architecture and numerical smoke tests. It is **not pretrained, not trained, and not
 evidence of useful Chinese understanding**. No checkpoint or language-quality claim
 is made. It gives ADGI an owned neural architecture instead of treating an external
-chat API as its language engine.
+chat API as its language engine. The native Transformer and the provider-backed NLP serving path are currently separate: NLPSystem calls the configured LanguageProvider (normally the OpenAI-compatible adapter), and does not load or invoke an ADGI-native Transformer checkpoint.
+
+## Integration status and required bridge
+
+The native Transformer is **not yet the serving model behind NLPSystem**. The current boundary is:
+
+- NLPSystem -> LanguageProvider -> configured OpenAI-compatible serving endpoint.
+- Native training -> ADGI checkpoint -> native Transformer generate() API.
+
+Do not describe the native Transformer as the model currently understanding user conversations. A future native provider adapter must not be enabled until all of these are implemented and tested:
+
+1. A checkpoint-backed loader that validates model and tokenizer schema/version and fails closed on incompatible artifacts.
+2. A deterministic prompt/response protocol for Chinese multi-turn input, including provenance-labelled context and an explicit semantic-frame output contract.
+3. Bounded generation, EOS handling, context-window accounting, timeout/cancellation and malformed-output handling.
+4. A parser/validator that treats generated JSON as untrusted candidate data; no capability selection, policy approval or side effects.
+5. The live ten-scenario benchmark and held-out Chinese evaluation against the same cases used for external providers, with per-case results and latency.
+6. A comparative acceptance gate showing when the native model is usable; until then the external provider remains the serving path and native model status remains research-only.
 
 ## Implemented
 
