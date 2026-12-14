@@ -139,6 +139,14 @@ class OpenAICompatibleExpertProviderTests(unittest.TestCase):
             invalid_json = provider.invoke_expert(request)
         self.assertEqual(invalid_json.status, "invalid_output")
 
+        non_finite = {"choices": [{
+            "finish_reason": "stop",
+            "message": {"content": '{"summary":"bad","claims":[],"score":NaN}'},
+        }]}
+        with patch("adgi.expert_worker_runtime.urlopen", return_value=FakeHTTPResponse(non_finite)):
+            invalid_number = provider.invoke_expert(request)
+        self.assertEqual(invalid_number.status, "invalid_output")
+
     def test_provider_failure_does_not_leak_transport_error_message(self):
         request = make_request()
         provider = OpenAICompatibleExpertProvider(
