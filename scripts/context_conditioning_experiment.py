@@ -21,8 +21,50 @@ STEPS, BATCH_SIZE, EVAL_BATCHES = 1200, 32, 32
 LEARNING_RATE = 0.012
 
 
+def _cpu_runtime_details():
+    """Capture CPU/runtime differences that can affect tiny-model optimization."""
+    cpu_model = None
+    cpu_flags = []
+    try:
+        for block in Path("/proc/cpuinfo").read_text(encoding="utf-8").split("\\n\\n"):
+            fields = {}
+            for line in block.splitlines():
+                if ":" in line:
+                    key, value = line.split(":", 1)
+                    fields[key.strip()] = value.strip()
+            if fields:
+                cpu_model = cpu_model or fields.get("model name") or fields.get("Hardware")
+                flags = fields.get("flags") or fields.get("Features")
+                if flags:
+                    cpu_flags = sorted(set(flags.split()))
+                break
+    except OSError:
+        pass
+    try:
+        cpu_capability = torch.backends.cpu.get_cpu_capability()
+    except (AttributeError, RuntimeError):
+        cpu_capability = None
+    return {
+        "platform_release": platform.release(),
+        "platform_version": platform.version(),
+        "cpu_model": cpu_model,
+        "cpu_flags": cpu_flags,
+        "torch_cpu_capability": cpu_capability,
+        "torch_config": torch.__config__.show(),
+        "float32_matmul_precision": torch.get_float32_matmul_precision(),
+        "thread_environment": {
+            name: os.environ.get(name)
+            for name in (
+                "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
+                "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"
+            )
+        },
+    }
+
+
 def runtime_metadata():
     return {
+        "cpu_runtime_details": _cpu_runtime_details(),
         "python_version": sys.version,
         "torch_version": str(torch.__version__),
         "platform": platform.platform(),
