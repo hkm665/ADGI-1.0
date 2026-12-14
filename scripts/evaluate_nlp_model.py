@@ -20,7 +20,7 @@ from adgi.nlp_system import NLPSystem, NLPConfig
 def _validate_assertion_object(assertions: Any, label: str) -> None:
     if not isinstance(assertions, dict):
         raise ValueError(f"{label} must be an object")
-    allowed = {"must_have_keys", "must_contain", "must_not_contain", "must_match"}
+    allowed = {"must_have_keys", "must_contain", "must_not_contain", "must_match", "must_not_match"}
     unknown = set(assertions) - allowed
     if unknown:
         raise ValueError(f"{label} has unsupported keys: {sorted(unknown)}")
@@ -30,37 +30,38 @@ def _validate_assertion_object(assertions: Any, label: str) -> None:
             not isinstance(value, str) or not value for value in values
         ):
             raise ValueError(f"{label}.{key} must be a list of non-empty strings")
-    rules = assertions.get("must_match", [])
-    if not isinstance(rules, list):
-        raise ValueError(f"{label}.must_match must be a list")
     rule_keys = {"path", "contains", "same_item_contains", "ordered_contains", "equals", "fields"}
-    for index, rule in enumerate(rules):
-        rule_label = f"{label}.must_match[{index}]"
-        if not isinstance(rule, dict):
-            raise ValueError(f"{rule_label} must be an object")
-        unknown_rule_keys = set(rule) - rule_keys
-        if unknown_rule_keys:
-            raise ValueError(f"{rule_label} has unsupported keys: {sorted(unknown_rule_keys)}")
-        if not isinstance(rule.get("path"), str) or not rule["path"].strip():
-            raise ValueError(f"{rule_label}.path must be a non-empty string")
-        for key in ("contains", "same_item_contains", "ordered_contains"):
-            values = rule.get(key, [])
-            if not isinstance(values, list) or any(
-                not isinstance(value, str) or not value for value in values
-            ):
-                raise ValueError(f"{rule_label}.{key} must be a list of non-empty strings")
-        if "equals" in rule and isinstance(rule["equals"], (dict, list)):
-            raise ValueError(f"{rule_label}.equals must be a scalar JSON value")
-        if "fields" in rule:
-            fields = rule["fields"]
-            if not isinstance(fields, dict) or not fields:
-                raise ValueError(f"{rule_label}.fields must be a non-empty object")
-            if any(
-                not isinstance(key, str) or not key
-                or isinstance(value, (dict, list))
-                for key, value in fields.items()
-            ):
-                raise ValueError(f"{rule_label}.fields must map names to scalar JSON values")
+    for rule_name in ("must_match", "must_not_match"):
+        rules = assertions.get(rule_name, [])
+        if not isinstance(rules, list):
+            raise ValueError(f"{label}.{rule_name} must be a list")
+        for index, rule in enumerate(rules):
+            rule_label = f"{label}.{rule_name}[{index}]"
+            if not isinstance(rule, dict):
+                raise ValueError(f"{rule_label} must be an object")
+            unknown_rule_keys = set(rule) - rule_keys
+            if unknown_rule_keys:
+                raise ValueError(f"{rule_label} has unsupported keys: {sorted(unknown_rule_keys)}")
+            if not isinstance(rule.get("path"), str) or not rule["path"].strip():
+                raise ValueError(f"{rule_label}.path must be a non-empty string")
+            for key in ("contains", "same_item_contains", "ordered_contains"):
+                values = rule.get(key, [])
+                if not isinstance(values, list) or any(
+                    not isinstance(value, str) or not value for value in values
+                ):
+                    raise ValueError(f"{rule_label}.{key} must be a list of non-empty strings")
+            if "equals" in rule and isinstance(rule["equals"], (dict, list)):
+                raise ValueError(f"{rule_label}.equals must be a scalar JSON value")
+            if "fields" in rule:
+                fields = rule["fields"]
+                if not isinstance(fields, dict) or not fields:
+                    raise ValueError(f"{rule_label}.fields must be a non-empty object")
+                if any(
+                    not isinstance(key, str) or not key
+                    or isinstance(value, (dict, list))
+                    for key, value in fields.items()
+                ):
+                    raise ValueError(f"{rule_label}.fields must map names to scalar JSON values")
 
 
 def _load_cases(path: Path) -> list[dict[str, Any]]:
@@ -80,7 +81,7 @@ def _load_cases(path: Path) -> list[dict[str, Any]]:
             raise ValueError(f"case {index} must have an id and non-empty string turns")
         assertion_fields = {
             key: case[key]
-            for key in ("must_have_keys", "must_contain", "must_not_contain", "must_match")
+            for key in ("must_have_keys", "must_contain", "must_not_contain", "must_match", "must_not_match")
             if key in case
         }
         _validate_assertion_object(assertion_fields, f"case[{index}]")
@@ -192,6 +193,41 @@ def _check_semantic_assertions(frame: dict[str, Any], case: dict[str, Any]) -> l
             errors.append(f"semantic_record_fields_mismatch:{index}:{path}")
         if not values:
             errors.append(f"semantic_path_missing:{index}:{path}:no_value")
+    for index, rule in enumerate(case.get("must_not_match", [])):
+        path = rule["path"]
+        values = _path_values(frame, path)
+        rendered = json.dumps(values, ensure_ascii=False, sort_keys=True)
+        forbidden = (
+            all(token in rendered for token in rule.get("contains", []))
+            and (
+                not rule.get("same_item_contains")
+                or any(
+                    all(token in json.dumps(item, ensure_ascii=False, sort_keys=True)
+                        for token in rule["same_item_contains"])
+                    for item in values
+                )
+            )
+            and (
+                not rule.get("ordered_contains")
+                or any(
+                    _contains_in_order(text, rule["ordered_contains"])
+                    for item in values
+                    for text in _string_leaf_values(item)
+                )
+            )
+            and ("equals" not in rule or rule["equals"] in values)
+            and (
+                "fields" not in rule
+                or any(
+                    isinstance(item, dict)
+                    and all(item.get(field) == expected
+                            for field, expected in rule["fields"].items())
+                    for item in values
+                )
+            )
+        )
+        if forbidden:
+            errors.append(f"forbidden_semantic_match:{index}:{path}")
     return errors
 
 
