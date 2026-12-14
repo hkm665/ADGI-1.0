@@ -4,6 +4,7 @@ import torch
 
 from scripts.context_uncertainty_experiment import (
     candidate_mask, soft_target_loss, apply_evidence, TARGETS,
+    MASK_CONTENT_TOKEN, MASK_CHANNEL_TYPE, MODEL_VOCAB_SIZE, MODEL_CONTEXT_TYPES,
 )
 
 
@@ -24,11 +25,18 @@ class ContextUncertaintyTests(unittest.TestCase):
         content = torch.tensor([0, 1])
         channel = torch.tensor([0, 1])
         t, h = apply_evidence(tokens, types, content, channel, "content_missing")
-        self.assertEqual(t[:, 0].tolist(), [43, 43])
+        self.assertEqual(t[:, 0].tolist(), [MASK_CONTENT_TOKEN, MASK_CONTENT_TOKEN])
         self.assertEqual(h, types)
         t, h = apply_evidence(tokens, types, content, channel, "channel_missing")
         self.assertEqual(t, tokens)
-        self.assertEqual(h[:, 0].tolist(), [5, 5])
+        self.assertEqual(h[:, 0].tolist(), [MASK_CHANNEL_TYPE, MASK_CHANNEL_TYPE])
+
+    def test_missing_markers_are_outside_real_token_and_channel_ranges(self):
+        self.assertEqual(MODEL_VOCAB_SIZE, 66)
+        self.assertEqual(MODEL_CONTEXT_TYPES, 7)
+        self.assertGreaterEqual(MASK_CONTENT_TOKEN, 64)
+        self.assertGreaterEqual(MASK_CHANNEL_TYPE, 6)
+        self.assertNotIn(MASK_CHANNEL_TYPE, range(6))
 
     def test_soft_target_loss_is_finite_and_differentiable(self):
         logits = torch.randn(4, 64, requires_grad=True)
