@@ -163,6 +163,7 @@ class NLPModelBenchmarkTests(unittest.TestCase):
         self.assertTrue(any(error.startswith("turn_1:per_turn:") for error in result["errors"]))
 
     def test_per_turn_assertion_count_must_match_turn_count(self):
+        import json
         import tempfile
         from pathlib import Path
         from scripts.evaluate_nlp_model import _load_cases
