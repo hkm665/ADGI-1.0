@@ -5,6 +5,7 @@ from unittest.mock import patch
 import torch
 
 from adgi.language_provider import LanguageRequest, configure_language_provider
+from adgi.native_sft_data import SemanticSFTExample, _prompt as sft_prompt
 from adgi.native_language_provider import (
     NativeLanguageProviderError,
     NativeTransformerLanguageProvider,
@@ -78,6 +79,19 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         ))
         self.assertEqual(result.intent_draft["operation_hint"], "查询")
         self.assertLessEqual(result.raw_response["generated_token_count"], 256)
+
+    def test_sft_and_inference_share_identical_prompt_bytes(self):
+        text = "查询员工 E-100 的当前部门"
+        context = {"recent_turns": [{"role": "user", "content": "上一轮"}]}
+        training_prompt = sft_prompt(SemanticSFTExample(
+            example_id="prompt-contract",
+            group_id="entity-lookup",
+            text=text,
+            target={"operation_hint": "查询", "arguments": {}},
+            context=context,
+        ))
+        inference_prompt = NativeTransformerLanguageProvider._prompt(text, context)
+        self.assertEqual(training_prompt, inference_prompt)
 
     def test_native_prompt_requests_the_same_complete_frame_as_sft(self):
         prompt = NativeTransformerLanguageProvider._prompt("查询员工 E-100", {})
