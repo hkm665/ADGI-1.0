@@ -106,21 +106,35 @@ def split_text_documents(
     validation_fraction: float = 0.1,
     seed: int = 17,
 ) -> tuple[list[TextDocument], list[TextDocument]]:
-    """Deterministic document-level split; no document can leak across partitions."""
+    """Deterministic content-group split; exact normalized duplicates stay together."""
     if len(documents) < 2:
         raise ValueError("at least two documents are required for a train/validation split")
     if not 0.0 < validation_fraction < 1.0:
         raise ValueError("validation_fraction must be strictly between zero and one")
     if len({doc.document_id for doc in documents}) != len(documents):
         raise ValueError("document IDs must be unique before splitting")
-    ranked = sorted(
-        documents,
-        key=lambda doc: hashlib.sha256(f"{seed}\0{doc.document_id}".encode("utf-8")).digest(),
+
+    def content_group(document: TextDocument) -> str:
+        # Exact duplicates and whitespace/case-only variants stay in one partition.
+        normalized = " ".join(document.text.split()).casefold()
+        return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+    groups: dict[str, list[TextDocument]] = {}
+    for document in documents:
+        groups.setdefault(content_group(document), []).append(document)
+    if len(groups) < 2:
+        raise ValueError("at least two unique content groups are required for a train/validation split")
+
+    ranked_group_ids = sorted(
+        groups,
+        key=lambda group_id: hashlib.sha256(f"{seed}\\0{group_id}".encode("utf-8")).digest(),
     )
-    validation_count = max(1, min(len(documents) - 1, round(len(documents) * validation_fraction)))
-    validation = ranked[:validation_count]
-    validation_ids = {doc.document_id for doc in validation}
-    train = [doc for doc in documents if doc.document_id not in validation_ids]
+    validation_group_count = max(
+        1, min(len(groups) - 1, round(len(groups) * validation_fraction))
+    )
+    validation_group_ids = set(ranked_group_ids[:validation_group_count])
+    train = [doc for doc in documents if content_group(doc) not in validation_group_ids]
+    validation = [doc for doc in documents if content_group(doc) in validation_group_ids]
     return train, validation
 
 
