@@ -191,6 +191,7 @@ The first worker-runtime contract increment now exists in `adgi/expert_worker_ru
 - a deterministic fake provider for offline tests;
 - trusted attempt identity and execution-boundary metadata stamped by the runtime wrapper;
 - rejection of provider output that attempts to shadow reserved runtime metadata.
+- bounded JSON nesting depth, strict `None`-only defaults for object inputs, UTF-8 validation, typed status/execution-class checks, and explicit provider method/exception handling; provider exceptions become non-sensitive `provider_failed` attempts while process-level interrupts are not swallowed.
 
 This is still a contract/fake-provider layer. It does **not** yet provide a bounded wave executor, concurrent specialist invocation, retries, timeout/cancellation, durable append-only attempt ledger, validated dependency artifact handoff, independent evidence resolver, cross-examination execution, live provider adapter, or a side-effect execution gate. Fake-provider tests prove only the local contract, not model quality or real provider behavior.
 
