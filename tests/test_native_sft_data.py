@@ -1,0 +1,114 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import torch
+
+from adgi.native_sft_data import (
+    SemanticSFTDataset,
+    collate_semantic_sft,
+    load_semantic_sft_jsonl,
+    split_semantic_sft_examples,
+)
+
+
+def record(example_id, group_id, text):
+    return {
+        "id": example_id,
+        "group_id": group_id,
+        "text": text,
+        "context": {"recent_turns": []},
+        "target": {
+            "operation_hint": "查询",
+            "arguments": {"employee_id": "E-100"},
+            "speech_act": "request",
+        },
+    }
+
+
+class NativeSemanticSFTDataTests(unittest.TestCase):
+    def write_jsonl(self, records):
+        temp = tempfile.TemporaryDirectory()
+        path = Path(temp.name) / "semantic.jsonl"
+        path.write_text(
+            "\n".join(json.dumps(item, ensure_ascii=False) for item in records),
+            encoding="utf-8",
+        )
+        self.addCleanup(temp.cleanup)
+        return path
+
+    def test_loads_validated_semantic_frames(self):
+        path = self.write_jsonl([
+            record("a", "department-query", "查询员工 E-100 的部门"),
+            record("b", "correction", "不对，他现在属于市场部"),
+        ])
+        examples = load_semantic_sft_jsonl(path)
+        self.assertEqual(len(examples), 2)
+        self.assertEqual(examples[0].target["arguments"]["employee_id"], "E-100")
+        self.assertNotIn("requires_adgi_resolution", examples[0].target)
+
+    def test_rejects_execution_authority_in_training_target(self):
+        bad = record("a", "g1", "删除员工")
+        bad["target"]["capability_id"] = "delete_employee"
+        with self.assertRaisesRegex(ValueError, "invalid semantic target"):
+            load_semantic_sft_jsonl(self.write_jsonl([bad, record("b", "g2", "查询员工")]))
+
+    def test_split_keeps_entire_scenario_groups_together(self):
+        examples = [
+            record("a1", "group-a", "查询员工甲"),
+            record("a2", "group-a", "帮我查甲的部门"),
+            record("b1", "group-b", "查询员工乙"),
+            record("c1", "group-c", "员工丙在哪个部门"),
+            record("d1", "group-d", "查一下丁"),
+        ]
+        loaded = load_semantic_sft_jsonl(self.write_jsonl(examples))
+        train, validation = split_semantic_sft_examples(
+            loaded, validation_fraction=0.25, seed=7
+        )
+        train_groups = {item.group_id for item in train}
+        validation_groups = {item.group_id for item in validation}
+        self.assertTrue(train)
+        self.assertTrue(validation)
+        self.assertFalse(train_groups & validation_groups)
+        self.assertEqual(len(train) + len(validation), len(loaded))
+
+    def test_sft_loss_masks_prompt_and_learns_only_semantic_target(self):
+        examples = load_semantic_sft_jsonl(self.write_jsonl([
+            record("a", "g1", "查询员工 E-100 的部门"),
+        ]))
+        dataset = SemanticSFTDataset(examples, max_seq_len=1024)
+        row = dataset[0]
+        first_target = int(torch.nonzero(row["labels"] != -100)[0].item())
+        self.assertGreater(first_target, 1)
+        self.assertTrue(torch.all(row["labels"][:first_target] == -100))
+        self.assertTrue(torch.equal(
+            row["labels"][first_target:],
+            row["input_ids"][first_target:],
+        ))
+        self.assertEqual(int(row["input_ids"][-1]), 2)  # EOS is supervised.
+
+    def test_collator_masks_padding_and_preserves_target_masks(self):
+        examples = load_semantic_sft_jsonl(self.write_jsonl([
+            record("a", "g1", "查甲"),
+            record("b", "g2", "查询员工 E-100 的当前部门"),
+        ]))
+        dataset = SemanticSFTDataset(examples, max_seq_len=1024)
+        batch = collate_semantic_sft([dataset[0], dataset[1]])
+        self.assertEqual(batch["input_ids"].shape, batch["labels"].shape)
+        self.assertEqual(batch["input_ids"].shape, batch["attention_mask"].shape)
+        padding = batch["attention_mask"] == 0
+        self.assertTrue(torch.all(batch["labels"][padding] == -100))
+        self.assertTrue(torch.all(batch["input_ids"][padding] == 0))
+
+    def test_requires_multiple_scenario_groups_for_holdout(self):
+        examples = load_semantic_sft_jsonl(self.write_jsonl([
+            record("a", "same-group", "查询员工甲"),
+            record("b", "same-group", "查一下甲的部门"),
+        ]))
+        with self.assertRaisesRegex(ValueError, "independent scenario groups"):
+            split_semantic_sft_examples(examples)
+
+
+if __name__ == "__main__":
+    unittest.main()
