@@ -91,11 +91,19 @@ class CognitiveEvidenceResolver:
             return EvidenceResolution(
                 reference, "unresolved", "unsupported_reference_scheme",
             )
-        evidence_id = reference[len(EVIDENCE_REF_PREFIX):]
-        if not evidence_id or evidence_id.strip() != evidence_id:
+        reference_target = reference[len(EVIDENCE_REF_PREFIX):]
+        if "@" not in reference_target:
+            return EvidenceResolution(
+                reference, "invalid", "evidence_reference_must_pin_revision",
+            )
+        evidence_id, revision_text = reference_target.rsplit("@", 1)
+        if (not evidence_id or evidence_id.strip() != evidence_id
+                or not revision_text.isascii() or not revision_text.isdigit()
+                or revision_text.startswith("0")):
             return EvidenceResolution(
                 reference, "invalid", "malformed_cognitive_evidence_reference",
             )
+        requested_revision = int(revision_text)
         snapshot = self._store.snapshot()
         evidence_map = snapshot.get("evidence")
         if not isinstance(evidence_map, dict):
@@ -126,6 +134,11 @@ class CognitiveEvidenceResolver:
                 reference, "invalid", "evidence_revision_invalid",
                 evidence_id=evidence_id,
             )
+        if revision != requested_revision:
+            return EvidenceResolution(
+                reference, "stale", "referenced_evidence_revision_is_not_current",
+                evidence_id=evidence_id, revision=revision,
+            )
         history = record.get("history")
         if not isinstance(history, list) or not history:
             return EvidenceResolution(
@@ -134,7 +147,9 @@ class CognitiveEvidenceResolver:
             )
         expected_revision = 1
         for item in history:
-            if not isinstance(item, dict) or item.get("revision") != expected_revision:
+            if (not isinstance(item, dict)
+                    or type(item.get("revision")) is not int
+                    or item.get("revision") != expected_revision):
                 return EvidenceResolution(
                     reference, "invalid", "evidence_history_revision_sequence_invalid",
                     evidence_id=evidence_id, revision=revision,
