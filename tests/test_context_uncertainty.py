@@ -7,6 +7,7 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 from scripts.context_uncertainty_experiment import (
     candidate_mask, soft_target_loss, apply_evidence, TARGETS,
     MASK_CONTENT_TOKEN, MASK_CHANNEL_TYPE, MODEL_VOCAB_SIZE, MODEL_CONTEXT_TYPES,
+    build_training_evidence,
 )
 
 
@@ -60,6 +61,20 @@ class ContextUncertaintyTests(unittest.TestCase):
             context_type_ids=torch.tensor([[MASK_CHANNEL_TYPE]]),
         )
         self.assertEqual(tuple(output["logits"].shape), (1, 4, MODEL_VOCAB_SIZE))
+
+    def test_training_batch_builds_all_missing_evidence_levels(self):
+        tokens = torch.tensor([[40], [41], [40], [41]])
+        types = torch.tensor([[0], [0], [3], [3]])
+        content = torch.tensor([0, 1, 0, 1])
+        channel = torch.tensor([0, 0, 1, 1])
+        modes = torch.tensor([0, 1, 2, 3])
+        input_tokens, input_types, support = build_training_evidence(
+            tokens, types, content, channel, modes
+        )
+        self.assertEqual(input_tokens[:, 0].tolist(), [40, MASK_CONTENT_TOKEN, 40, MASK_CONTENT_TOKEN])
+        self.assertEqual(input_types[:, 0].tolist(), [0, 0, MASK_CHANNEL_TYPE, MASK_CHANNEL_TYPE])
+        self.assertEqual(support.shape, (4, MODEL_VOCAB_SIZE))
+        self.assertEqual(support.sum(1).tolist(), [1, 2, 2, 4])
 
     def test_soft_target_loss_is_finite_and_differentiable(self):
         logits = torch.randn(4, MODEL_VOCAB_SIZE, requires_grad=True)
