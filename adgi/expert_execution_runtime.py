@@ -81,7 +81,11 @@ def validate_orchestration_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
         if descriptor is None or descriptor.version != version:
             raise ExpertExecutionError("plan contains unknown expert or stale version")
         objective = item.get("objective")
-        if not isinstance(objective, str) or not objective.strip() or len(objective.encode("utf-8")) > 8000:
+        try:
+            objective_size = len(objective.encode("utf-8")) if isinstance(objective, str) else 0
+        except UnicodeEncodeError as exc:
+            raise ExpertExecutionError(f"work_items[{index}].objective is invalid UTF-8") from exc
+        if not isinstance(objective, str) or not objective.strip() or objective_size > 8000:
             raise ExpertExecutionError(f"work_items[{index}].objective is invalid")
         for field in ("depends_on", "required_evidence", "expected_outputs"):
             values = item.get(field)
@@ -89,6 +93,10 @@ def validate_orchestration_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
                 raise ExpertExecutionError(f"work_items[{index}].{field} must be a string list")
             if len(values) != len(set(values)):
                 raise ExpertExecutionError(f"work_items[{index}].{field} contains duplicates")
+            maximum_count = 12 if field == "depends_on" else 64
+            maximum_bytes = 128 if field == "depends_on" else 512
+            if len(values) > maximum_count or any(len(value.encode("utf-8")) > maximum_bytes for value in values):
+                raise ExpertExecutionError(f"work_items[{index}].{field} exceeds count or item-size limits")
         ids.add(item_id)
         normalized.append(item)
     by_id = {item["work_item_id"]: item for item in normalized}
@@ -129,7 +137,8 @@ def create_plan_bound_request(
     item = next((x for x in verified["work_items"] if x["work_item_id"] == work_item_id), None)
     if item is None:
         raise ExpertExecutionError("work_item_id is not present in the validated plan")
-    if not isinstance(context, (dict, type(None))) or not isinstance(dependency_artifacts, (dict, type(None))):
+    if (context is not None and not isinstance(context, Mapping)) or (
+            dependency_artifacts is not None and not isinstance(dependency_artifacts, Mapping)):
         raise ExpertExecutionError("context and dependency_artifacts must be objects")
     caller_context = {} if context is None else dict(context)
     if "_adgi_execution_provenance" in caller_context:
@@ -169,6 +178,8 @@ def adapt_worker_result_to_reconciliation(
     verified = validate_orchestration_plan(plan)
     if not isinstance(worker_result, Mapping):
         raise ExpertExecutionError("worker result must be an object")
+    if evidence_resolver is not None and not isinstance(evidence_resolver, CognitiveEvidenceResolver):
+        raise ExpertExecutionError("evidence_resolver must be a CognitiveEvidenceResolver")
     if worker_result.get("schema") != "adgi-expert-worker-result-v1":
         raise ExpertExecutionError("unsupported worker result schema")
     provenance = request.context.get("_adgi_execution_provenance")
@@ -457,8 +468,27 @@ def execute_expert_plan(
             "cognitive_ledger_record_integrity_only"
             if evidence_resolver is not None else "not_configured"
         ),
+        "evidence_reference_resolution_complete": (
+            evidence_resolver is not None
+            and any(
+                resolutions
+                for by_claim in evidence_resolutions.values()
+                for resolutions in by_claim.values()
+            )
+            and all(
+                resolution.get("status") == "resolved"
+                for by_claim in evidence_resolutions.values()
+                for resolutions in by_claim.values()
+                for resolution in resolutions
+            )
+        ),
         "evidence_refs_are_unresolved": (
             evidence_resolver is None
+            or not any(
+                resolutions
+                for by_claim in evidence_resolutions.values()
+                for resolutions in by_claim.values()
+            )
             or any(
                 resolution.get("status") != "resolved"
                 for by_claim in evidence_resolutions.values()
