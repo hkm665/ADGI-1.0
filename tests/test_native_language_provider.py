@@ -14,10 +14,10 @@ from adgi.nlp_system import NLPSystem
 
 
 class FakeNativeModel:
-    def __init__(self, response):
+    def __init__(self, response, max_seq_len=1024):
         self.config = NativeTransformerConfig(
             vocab_size=260, d_model=32, n_layers=1, n_heads=4,
-            n_kv_heads=2, d_ff=64, max_seq_len=1024,
+            n_kv_heads=2, d_ff=64, max_seq_len=max_seq_len,
         )
         self.response = response
         self.tokenizer = ByteTokenizer()
@@ -66,6 +66,18 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertEqual(result.model_version, "test-checkpoint-v1")
         self.assertEqual(result.intent_draft["arguments"]["employee_id"], "E-100")
         self.assertTrue(result.raw_response["output_validated"])
+
+    def test_short_context_checkpoint_reserves_dynamic_output_budget(self):
+        model = FakeNativeModel(valid_frame(), max_seq_len=256)
+        provider = NativeTransformerLanguageProvider(model)
+        result = provider.generate_intent_draft(LanguageRequest(
+            request_id="native-short-window",
+            text="查员工",
+            context={},
+            max_tokens=256,
+        ))
+        self.assertEqual(result.intent_draft["operation_hint"], "查询")
+        self.assertLessEqual(result.raw_response["generated_token_count"], 256)
 
     def test_native_output_cannot_claim_execution_authority(self):
         unsafe = valid_frame()
