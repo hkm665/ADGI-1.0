@@ -63,7 +63,7 @@ def candidate_mask(content: torch.Tensor, channel: torch.Tensor, mode: str):
             candidates = list(TARGETS)
         else:
             raise ValueError(f"unknown evidence mode: {mode}")
-        row = torch.zeros(64, dtype=torch.bool)
+        row = torch.zeros(MODEL_VOCAB_SIZE, dtype=torch.bool)
         row[candidates] = True
         rows.append(row)
     return torch.stack(rows)
