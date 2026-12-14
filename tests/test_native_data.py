@@ -171,5 +171,26 @@ class NativeTextCorpusTests(unittest.TestCase):
                 self.assertTrue(torch.isfinite(result["loss"]).item())
 
 
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_masked_context_padding_cannot_change_text_logits(self):
+        torch.manual_seed(7)
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=2, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+        ))
+        model.eval()
+        text = torch.tensor([[1, 21, 22, 2]])
+        context = torch.tensor([[1, 31, 0]])
+        types = torch.tensor([[0, 3, 0]])
+        mask = torch.tensor([[1, 1, 0]])
+        changed_padding = torch.tensor([[1, 31, 177]])
+        with torch.no_grad():
+            first = model(text, context_input_ids=context, context_type_ids=types,
+                          context_attention_mask=mask)["logits"]
+            second = model(text, context_input_ids=changed_padding, context_type_ids=types,
+                           context_attention_mask=mask)["logits"]
+        self.assertTrue(torch.allclose(first, second, atol=1e-6, rtol=1e-6))
+
+
 if __name__ == "__main__":
     unittest.main()
