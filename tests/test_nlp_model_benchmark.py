@@ -54,6 +54,31 @@ class NLPModelBenchmarkTests(unittest.TestCase):
         ]}
         errors = _check_semantic_assertions(frame, case)
         self.assertTrue(any("semantic_path_mismatch" in error for error in errors))
+    def test_relation_fields_must_match_one_same_record(self):
+        frame = {"relations": [
+            {"subject": "E-100", "predicate": "belongs_to"},
+            {"object": "current_department", "temporal": "current"},
+        ]}
+        case = {"must_match": [{
+            "path": "relations.*",
+            "fields": {"subject": "E-100", "predicate": "belongs_to",
+                       "object": "current_department", "temporal": "current"},
+        }]}
+        errors = _check_semantic_assertions(frame, case)
+        self.assertTrue(any("semantic_record_fields_mismatch" in error for error in errors))
+
+    def test_relation_fields_accept_one_complete_matching_record(self):
+        frame = {"relations": [
+            {"subject": "E-100", "predicate": "belongs_to",
+             "object": "current_department", "temporal": "current"}
+        ]}
+        case = {"must_match": [{
+            "path": "relations.*",
+            "fields": {"subject": "E-100", "predicate": "belongs_to",
+                       "object": "current_department", "temporal": "current"},
+        }]}
+        self.assertEqual(_check_semantic_assertions(frame, case), [])
+
     def test_negation_requires_both_negative_polarity_and_target(self):
         frame = {"constraints": [{"text": "不要删除员工 E-200，只查询在职状态"}]}
         case = {"must_match": [{"path": "constraints", "contains": ["不要", "删除"]}]}
