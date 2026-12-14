@@ -159,35 +159,47 @@ def _check_semantic_assertions(frame: dict[str, Any], case: dict[str, Any]) -> l
     for index, rule in enumerate(case.get("must_match", [])):
         path = rule.get("path", "")
         values = _path_values(frame, path) if path else []
+        rendered = json.dumps(values, ensure_ascii=False, sort_keys=True)
         contains_tokens = rule.get("contains", [])
+        for token in contains_tokens:
+            if token not in rendered:
+                errors.append(f"semantic_path_missing:{index}:{path}:{token}")
         same_item_tokens = rule.get("same_item_contains", [])
-        ordered_tokens = rule.get("ordered_contains", [])
-        expected_fields = rule.get("fields")
-        matched = any(
-            all(token in json.dumps(item, ensure_ascii=False, sort_keys=True)
-                for token in contains_tokens)
-            and all(token in json.dumps(item, ensure_ascii=False, sort_keys=True)
-                    for token in same_item_tokens)
-            and (
-                not ordered_tokens
-                or any(_contains_in_order(text, ordered_tokens)
-                       for text in _string_leaf_values(item))
-            )
-            and ("equals" not in rule or item == rule["equals"])
-            and (
-                expected_fields is None
-                or (
-                    isinstance(item, dict)
-                    and all(item.get(field) == expected
-                            for field, expected in expected_fields.items())
-                )
-            )
+        matching_items = [
+            json.dumps(item, ensure_ascii=False, sort_keys=True)
             for item in values
-        )
+        ]
+        if same_item_tokens and not any(
+            all(token in item for token in same_item_tokens)
+            for item in matching_items
+        ):
+            errors.append(
+                f"semantic_path_tokens_not_co_located:{index}:{path}:"
+                + ",".join(same_item_tokens)
+            )
+        ordered_tokens = rule.get("ordered_contains", [])
+        if ordered_tokens and not any(
+            _contains_in_order(text, ordered_tokens)
+            for item in values
+            for text in _string_leaf_values(item)
+        ):
+            errors.append(
+                f"semantic_path_tokens_out_of_order:{index}:{path}:"
+                + ",".join(ordered_tokens)
+            )
+        if "equals" in rule and rule["equals"] not in values:
+            errors.append(f"semantic_path_mismatch:{index}:{path}")
+        expected_fields = rule.get("fields")
+        if expected_fields is not None and not any(
+            isinstance(item, dict)
+            and all(item.get(field) == expected for field, expected in expected_fields.items())
+            and all(token in json.dumps(item, ensure_ascii=False, sort_keys=True)
+                    for token in contains_tokens)
+            for item in values
+        ):
+            errors.append(f"semantic_record_fields_mismatch:{index}:{path}")
         if not values:
             errors.append(f"semantic_path_missing:{index}:{path}:no_value")
-        elif not matched:
-            errors.append(f"semantic_record_mismatch:{index}:{path}")
     for index, rule in enumerate(case.get("must_not_match", [])):
         path = rule["path"]
         values = _path_values(frame, path)
