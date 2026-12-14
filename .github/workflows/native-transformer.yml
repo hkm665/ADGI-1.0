@@ -20,3 +20,7 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_native_transformer.py' -v
       - name: ADGI cognitive context integration tests
         run: python -m unittest discover -s tests -p 'test_cognitive_context_integration.py' -v
+      - name: Five-seed context causal ablation
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_conditioning_experiment.py
