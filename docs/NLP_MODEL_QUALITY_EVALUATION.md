@@ -5,16 +5,18 @@ configured serving model through the same `NLPSystem` entry used by ADGI.
 
 ## Run
 
-Configure the model endpoint in the environment (never commit credentials):
+Configure either a native checkpoint or a model endpoint (never commit credentials). The evaluator runs the native checkpoint when ADGI_NATIVE_CHECKPOINT is set; otherwise it uses the configured external provider.
 
 ```bash
+export ADGI_NATIVE_CHECKPOINT="./artifacts/adgi-semantic-sft.pt"
+# Or use an external provider:
 export ADGI_LLM_API_BASE="https://your-provider.example/v1"
 export ADGI_LLM_MODEL="your-model-id"
 export ADGI_LLM_API_KEY="..."
 python scripts/evaluate_nlp_model.py
 ```
 
-For local Ollama/vLLM-compatible endpoints, loopback HTTP is supported. The default
+For local Ollama/vLLM-compatible endpoints, loopback HTTP is supported. Native and external providers are evaluated through the same NLPSystem entry and the same ten-case benchmark. The default
 acceptance threshold is 85% across ten Chinese scenarios. Override it with
 `--minimum-pass-rate`. The detailed report is written to
 `artifacts/nlp_live_model_evaluation.json`.
