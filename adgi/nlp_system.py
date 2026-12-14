@@ -485,7 +485,7 @@ class NLPSystem:
             "requires_clarification": interpreted.get("requires_clarification", True),
             "audit": interpreted.get("audit"),
             "context_digest": _digest(context),
-            "context_truncated": context["context_truncated"],
+            "context_truncated": bool(context["context_truncated"] or interpreted.get("context_truncated", False)),
             "epistemic_status": "candidate_not_verified_fact",
             "world_state_mutated": False,
             "memory_promoted": False,
