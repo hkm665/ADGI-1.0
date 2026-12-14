@@ -275,6 +275,29 @@ class ExpertExecutionRuntimeTests(unittest.TestCase):
         self.assertIn("second", second["blocked_work_items"])
         self.assertEqual(len(ledger.snapshot()), 3)
 
+    def test_changed_request_under_same_logical_key_is_rejected_as_conflict(self):
+        plan, expert, _ = make_plan()
+        fixtures = {
+            "first": {"summary": "ok", "claims": []},
+            "second": {"review": "ok", "claims": []},
+        }
+        ledger = InMemoryAttemptLedger()
+        execute_expert_plan(
+            plan, {expert: DeterministicFakeExpertProvider(fixtures)},
+            run_id="conflict-run", task_id="conflict-task",
+            context={"tenant": "original"}, timeout_seconds=2, ledger=ledger,
+        )
+        replay_provider = DeterministicFakeExpertProvider(fixtures)
+        conflict = execute_expert_plan(
+            plan, {expert: replay_provider},
+            run_id="conflict-run", task_id="conflict-task",
+            context={"tenant": "changed"}, timeout_seconds=2, ledger=ledger,
+        )
+        self.assertEqual(
+            conflict["attempts"][0]["status"], "idempotency_conflict",
+        )
+        self.assertEqual(replay_provider.calls, [])
+
     def test_sqlite_attempt_ledger_persists_and_enforces_append_only_idempotency(self):
         plan, expert, _ = make_plan()
         fixtures = {
@@ -309,6 +332,8 @@ class ExpertExecutionRuntimeTests(unittest.TestCase):
                     )
                 with self.assertRaises(sqlite3.IntegrityError):
                     connection.execute("DELETE FROM attempt_events")
+                with self.assertRaises(sqlite3.IntegrityError):
+                    connection.execute("DELETE FROM idempotency_registry")
 
 
     def test_evidence_resolver_gates_reconciliation_claim_support(self):
