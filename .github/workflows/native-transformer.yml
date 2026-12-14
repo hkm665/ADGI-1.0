@@ -18,6 +18,10 @@ jobs:
         run: python -m compileall -q adgi tests
       - name: Transformer architecture numerical tests
         run: python -m unittest discover -s tests -p 'test_native_transformer.py' -v
+      - name: KV-cache decode benchmark smoke
+        env:
+          PYTHONPATH: .
+        run: python scripts/native_decode_benchmark.py --quick --output artifacts/native_decode_benchmark_smoke.json
       - name: Native text corpus, leakage-safe split and training pipeline
         run: python -m unittest discover -s tests -p 'test_native_data.py' -v
       - name: Native pretraining CLI contract
@@ -44,5 +48,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: adgi-context-factorial-experiment
-          path: artifacts/context_*_experiment.json
+          path: artifacts/context_*_experiment.json\n            artifacts/native_decode_benchmark_smoke.json
           if-no-files-found: warn
