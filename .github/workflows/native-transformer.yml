@@ -24,10 +24,14 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/context_conditioning_experiment.py
+      - name: Two-factor context composition experiment
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_compositional_experiment.py
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: adgi-context-factorial-experiment
-          path: artifacts/context_conditioning_experiment.json
+          path: artifacts/context_*_experiment.json
           if-no-files-found: warn

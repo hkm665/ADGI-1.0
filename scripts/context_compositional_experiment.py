@@ -1,0 +1,156 @@
+"""Compositional generalization test: content and channel carry independent bits."""
+from __future__ import annotations
+import json
+import random
+import statistics
+from pathlib import Path
+import torch
+from adgi.native_transformer import NativeTransformerConfig, build_model
+
+SEEDS = (1729, 2718, 31415, 42424, 65537)
+MODES = ("baseline", "content_only", "channel_only", "combined")
+STEPS, BATCH_SIZE, EVAL_BATCHES = 600, 32, 32
+TOKEN_A, TOKEN_B = 40, 41
+CHANNEL_A, CHANNEL_B = 0, 3
+
+def make_batch(size, generator):
+    if size % 4:
+        raise ValueError("factorial batches must be divisible by four")
+    factors = torch.arange(4).repeat(size // 4)
+    factors = factors[torch.randperm(size, generator=generator)]
+    content_bit = factors // 2
+    channel_bit = factors % 2
+    x = torch.tensor([[1, 10, 2]]).repeat(size, 1)
+    y = x.clone()
+    y[:, 2] = 20 + 2 * content_bit + channel_bit
+    tokens = torch.where(content_bit == 0, TOKEN_A, TOKEN_B).unsqueeze(1)
+    types = torch.where(channel_bit == 0, CHANNEL_A, CHANNEL_B).unsqueeze(1)
+    return x, y, tokens, types, content_bit, channel_bit
+
+def encode(mode, tokens, types):
+    if mode == "baseline":
+        return None, None
+    if mode == "content_only":
+        return tokens, torch.zeros_like(types)
+    if mode == "channel_only":
+        return torch.full_like(tokens, 42), types
+    return tokens, types
+
+def train(mode, seed):
+    torch.manual_seed(seed)
+    random.seed(seed)
+    config = NativeTransformerConfig(vocab_size=64, d_model=32, n_layers=1,
+        n_heads=4, n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0)
+    model = build_model(config)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=0.012, weight_decay=0.0)
+    generator = torch.Generator().manual_seed(seed + 1)
+    for _ in range(STEPS):
+        x, y, tokens, types, _, _ = make_batch(BATCH_SIZE, generator)
+        tokens, types = encode(mode, tokens, types)
+        labels = y.clone()
+        kwargs = {}
+        if tokens is not None:
+            # Keep the scored next-token positions identical to the no-context baseline.
+            labels[:, 0] = -100
+            kwargs = {"context_input_ids": tokens, "context_type_ids": types}
+        model.train()
+        output = model(x, labels=labels, **kwargs)
+        optimizer.zero_grad(set_to_none=True)
+        output["loss"].backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        optimizer.step()
+    return model
+
+def evaluate(model, mode, seed, intervention="clean"):
+    generator = torch.Generator().manual_seed(seed)
+    losses, correct, total = [], 0, 0
+    model.eval()
+    with torch.no_grad():
+        for _ in range(EVAL_BATCHES):
+            x, y, tokens, types, content_bit, channel_bit = make_batch(BATCH_SIZE, generator)
+            tokens, types = encode(mode, tokens, types)
+            expected = y[:, 2].clone()
+            if mode == "combined" and intervention in ("content_swap", "channel_swap", "both_swap"):
+                if intervention in ("content_swap", "both_swap"):
+                    tokens = torch.where(tokens == TOKEN_A, TOKEN_B, TOKEN_A)
+                    content_bit = 1 - content_bit
+                if intervention in ("channel_swap", "both_swap"):
+                    types = torch.where(types == CHANNEL_A, CHANNEL_B, CHANNEL_A)
+                    channel_bit = 1 - channel_bit
+                expected = 20 + 2 * content_bit + channel_bit
+            labels = y.clone()
+            kwargs = {}
+            if tokens is not None:
+                labels[:, 0] = -100
+                kwargs = {"context_input_ids": tokens, "context_type_ids": types}
+            output = model(x, labels=labels, **kwargs)
+            offset = 1 if tokens is not None else 0
+            prediction = output["logits"][:, offset + 1, :].argmax(-1)
+            losses.append(float(output["loss"].item()))
+            correct += int((prediction == expected).sum().item())
+            total += expected.numel()
+    return {"loss": sum(losses) / len(losses), "accuracy": correct / total}
+
+def main():
+    torch.set_num_threads(1)
+    rows = []
+    for seed in SEEDS:
+        row = {"seed": seed, "results": {}}
+        for mode in MODES:
+            model = train(mode, seed)
+            checks = ("clean", "content_swap", "channel_swap", "both_swap") if mode == "combined" else ("clean",)
+            row["results"][mode] = {
+                name: evaluate(model, mode, seed + 101, name) for name in checks
+            }
+        rows.append(row)
+    aggregate = {}
+    for mode in MODES:
+        names = ("clean", "content_swap", "channel_swap", "both_swap") if mode == "combined" else ("clean",)
+        aggregate[mode] = {
+            name: {
+                metric: statistics.mean(row["results"][mode][name][metric] for row in rows)
+                for metric in ("loss", "accuracy")
+            } for name in names
+        }
+    gates = {
+        "no_context_four_way_ambiguity": aggregate["baseline"]["clean"]["accuracy"] <= 0.30,
+        "single_factor_controls_are_information_limited": (
+            0.35 <= aggregate["content_only"]["clean"]["accuracy"] <= 0.65
+            and 0.35 <= aggregate["channel_only"]["clean"]["accuracy"] <= 0.65
+        ),
+        "combined_composition_succeeds": aggregate["combined"]["clean"]["accuracy"] >= 0.95,
+        "content_counterfactual_recomposition": aggregate["combined"]["content_swap"]["accuracy"] >= 0.95,
+        "channel_counterfactual_recomposition": aggregate["combined"]["channel_swap"]["accuracy"] >= 0.95,
+        "joint_counterfactual_recomposition": aggregate["combined"]["both_swap"]["accuracy"] >= 0.95,
+    }
+    per_seed = {
+        "combined_clean_passes": sum(row["results"]["combined"]["clean"]["accuracy"] >= 0.95 for row in rows),
+        "content_swap_passes": sum(row["results"]["combined"]["content_swap"]["accuracy"] >= 0.95 for row in rows),
+        "channel_swap_passes": sum(row["results"]["combined"]["channel_swap"]["accuracy"] >= 0.95 for row in rows),
+        "both_swap_passes": sum(row["results"]["combined"]["both_swap"]["accuracy"] >= 0.95 for row in rows),
+    }
+    accepted = all(gates.values()) and all(value == len(SEEDS) for value in per_seed.values())
+    result = {
+        "schema_version": "adgi-context-compositional-experiment-v1",
+        "experiment": "five_seed_two_factor_compositional_context",
+        "seeds": list(SEEDS), "modes": list(MODES),
+        "training_steps_per_model": STEPS, "batch_size": BATCH_SIZE,
+        "factor_mapping": "target_token = 20 + 2*content_bit + channel_bit",
+        "per_seed": rows, "aggregate": aggregate,
+        "per_seed_pass_counts": per_seed,
+        "acceptance_gates": gates, "mechanism_acceptance": accepted,
+        "interpretation": (
+            "Synthetic compositional mechanism test only. It tests whether the "
+            "model can combine two independently informative context factors "
+            "and recompute outputs after counterfactual changes. It is not an NLP benchmark."
+        )
+    }
+    path = Path("artifacts/context_compositional_experiment.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    if not accepted:
+        raise SystemExit("CONTEXT_COMPOSITIONAL_EXPERIMENT_FAILED")
+
+if __name__ == "__main__":
+    main()
