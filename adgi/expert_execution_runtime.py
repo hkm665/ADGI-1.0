@@ -1,0 +1,409 @@
+"""Plan-bound, bounded, advisory expert execution.
+
+The executor uses the existing orchestration plan and reconciliation contract.
+It does not resolve evidence, invoke capabilities, or mutate external state.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from dataclasses import dataclass
+from typing import Any, Mapping
+
+from .expert_orchestration import (
+    ExpertOrchestrationError, reconcile_expert_results,
+)
+from .expert_worker_runtime import (
+    EXPERT_DESCRIPTORS, ExpertInvocationRequest, ExpertWorkerContractError,
+    invoke_expert_candidate,
+)
+
+EXECUTION_SCHEMA = "adgi-expert-execution-report-v1"
+MAX_EXECUTION_CONTEXT_BYTES = 48_000
+MAX_EXECUTION_WORKERS = 8
+MAX_ATTEMPTS_PER_WORK_ITEM = 1
+
+
+class ExpertExecutionError(ValueError):
+    """Raised when an execution request violates the plan-bound contract."""
+
+
+def _canonical(value: Any) -> bytes:
+    try:
+        return json.dumps(value, ensure_ascii=False, sort_keys=True,
+                          separators=(",", ":"), allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError, UnicodeEncodeError) as exc:
+        raise ExpertExecutionError("execution data must be finite UTF-8 JSON") from exc
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha256(_canonical(value)).hexdigest()
+
+
+def validate_orchestration_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
+    """Independently validate plan digest, item contract, and DAG before invocation."""
+    if not isinstance(plan, Mapping):
+        raise ExpertExecutionError("orchestration plan must be an object")
+    snapshot = json.loads(_canonical(dict(plan)).decode("utf-8"))
+    supplied = snapshot.pop("plan_digest", None)
+    if not isinstance(supplied, str) or _digest(snapshot) != supplied:
+        raise ExpertExecutionError("orchestration plan digest mismatch")
+    if snapshot.get("schema") != "adgi-expert-orchestration-plan-v1":
+        raise ExpertExecutionError("unsupported orchestration plan schema")
+    if snapshot.get("execution_mode") != "proposal_only_no_expert_invocation":
+        raise ExpertExecutionError("plan execution mode is not proposal-only")
+    if snapshot.get("executable") is not False or snapshot.get("dispatch_authority") != "none":
+        raise ExpertExecutionError("plan contains execution authority")
+    if snapshot.get("world_state_mutated") is not False or snapshot.get("human_review_required") is not True:
+        raise ExpertExecutionError("plan safety state is invalid")
+    for field in ("task_candidate_digest", "routing_proposal_digest"):
+        value = snapshot.get(field)
+        if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
+            raise ExpertExecutionError(f"{field} must be a SHA-256 digest")
+    items = snapshot.get("work_items")
+    if not isinstance(items, list) or not 1 <= len(items) <= 12:
+        raise ExpertExecutionError("plan work_items must contain 1..12 entries")
+    ids: set[str] = set()
+    normalized = []
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            raise ExpertExecutionError(f"work_items[{index}] must be an object")
+        item_id, expert_id, version = item.get("work_item_id"), item.get("expert_id"), item.get("expert_version")
+        if not all(isinstance(v, str) and v.strip() for v in (item_id, expert_id, version)):
+            raise ExpertExecutionError(f"work_items[{index}] has invalid identity")
+        if item_id in ids:
+            raise ExpertExecutionError("plan contains duplicate work_item_id")
+        descriptor = EXPERT_DESCRIPTORS.get(expert_id)
+        if descriptor is None or descriptor.version != version:
+            raise ExpertExecutionError("plan contains unknown expert or stale version")
+        objective = item.get("objective")
+        if not isinstance(objective, str) or not objective.strip() or len(objective.encode("utf-8")) > 8000:
+            raise ExpertExecutionError(f"work_items[{index}].objective is invalid")
+        for field in ("depends_on", "required_evidence", "expected_outputs"):
+            values = item.get(field)
+            if not isinstance(values, list) or any(not isinstance(v, str) or not v.strip() for v in values):
+                raise ExpertExecutionError(f"work_items[{index}].{field} must be a string list")
+            if len(values) != len(set(values)):
+                raise ExpertExecutionError(f"work_items[{index}].{field} contains duplicates")
+        ids.add(item_id)
+        normalized.append(item)
+    by_id = {item["work_item_id"]: item for item in normalized}
+    for item in normalized:
+        if set(item["depends_on"]) - ids or item["work_item_id"] in item["depends_on"]:
+            raise ExpertExecutionError("plan contains unknown or self dependencies")
+    completed: set[str] = set()
+    waves = []
+    remaining = set(ids)
+    while remaining:
+        wave = sorted(item_id for item_id in remaining
+                      if set(by_id[item_id]["depends_on"]) <= completed)
+        if not wave:
+            raise ExpertExecutionError("plan dependency graph contains a cycle")
+        waves.append(wave)
+        completed.update(wave)
+        remaining.difference_update(wave)
+    if snapshot.get("execution_waves") != waves:
+        raise ExpertExecutionError("plan execution_waves do not match dependency graph")
+    if snapshot.get("max_parallel_items") != max(map(len, waves)):
+        raise ExpertExecutionError("plan max_parallel_items is inconsistent")
+    snapshot["plan_digest"] = supplied
+    # Reuse the authoritative reconciler's plan checks as a second structural gate.
+    try:
+        reconcile_expert_results(snapshot, [])
+    except ExpertOrchestrationError as exc:
+        raise ExpertExecutionError(f"orchestration plan failed canonical validation: {exc}") from exc
+    return snapshot
+
+
+def create_plan_bound_request(
+    plan: Mapping[str, Any], work_item_id: str, *, run_id: str, task_id: str,
+    attempt_id: str, context: Mapping[str, Any] | None = None,
+    dependency_artifacts: Mapping[str, Any] | None = None,
+) -> ExpertInvocationRequest:
+    """Derive all expert/work-item fields from a freshly validated plan."""
+    verified = validate_orchestration_plan(plan)
+    item = next((x for x in verified["work_items"] if x["work_item_id"] == work_item_id), None)
+    if item is None:
+        raise ExpertExecutionError("work_item_id is not present in the validated plan")
+    if not isinstance(context, (dict, type(None))) or not isinstance(dependency_artifacts, (dict, type(None))):
+        raise ExpertExecutionError("context and dependency_artifacts must be objects")
+    caller_context = {} if context is None else dict(context)
+    if "_adgi_execution_provenance" in caller_context:
+        raise ExpertExecutionError("context uses a reserved provenance key")
+    provenance = {
+        "plan_digest": verified["plan_digest"],
+        "task_candidate_digest": verified["task_candidate_digest"],
+        "routing_proposal_digest": verified["routing_proposal_digest"],
+        "work_item_id": item["work_item_id"],
+        "required_evidence": list(item["required_evidence"]),
+        "expected_outputs": list(item["expected_outputs"]),
+        "depends_on": list(item["depends_on"]),
+    }
+    bound_context = {**caller_context, "_adgi_execution_provenance": provenance}
+    if len(_canonical(bound_context)) > MAX_EXECUTION_CONTEXT_BYTES:
+        raise ExpertExecutionError("bound context exceeds execution size limit")
+    constraints = [
+        "Advisory only. Do not execute tools, dispatch capabilities, or claim external actions.",
+        *[f"Required evidence: {x}" for x in item["required_evidence"]],
+        *[f"Expected output field: {x}" for x in item["expected_outputs"]],
+    ]
+    return ExpertInvocationRequest.create(
+        run_id=run_id, task_id=task_id, work_item_id=item["work_item_id"],
+        attempt_id=attempt_id, expert_id=item["expert_id"],
+        expert_version=item["expert_version"], objective=item["objective"],
+        constraints=constraints, context=bound_context,
+        dependency_artifacts={} if dependency_artifacts is None else dependency_artifacts,
+    )
+
+
+def adapt_worker_result_to_reconciliation(
+    plan: Mapping[str, Any], request: ExpertInvocationRequest,
+    worker_result: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Convert only a matching successful worker envelope into a reconciler row."""
+    verified = validate_orchestration_plan(plan)
+    if not isinstance(worker_result, Mapping):
+        raise ExpertExecutionError("worker result must be an object")
+    if worker_result.get("schema") != "adgi-expert-worker-result-v1":
+        raise ExpertExecutionError("unsupported worker result schema")
+    provenance = request.context.get("_adgi_execution_provenance")
+    if not isinstance(provenance, Mapping):
+        raise ExpertExecutionError("request has no plan-bound provenance")
+    if provenance.get("plan_digest") != verified["plan_digest"]:
+        raise ExpertExecutionError("request belongs to a different orchestration plan")
+    if (worker_result.get("plan_digest") != verified["plan_digest"]
+            or worker_result.get("task_candidate_digest") != verified["task_candidate_digest"]
+            or worker_result.get("request_digest") != request.request_digest
+            or worker_result.get("run_id") != request.run_id
+            or worker_result.get("task_id") != request.task_id
+            or worker_result.get("work_item_id") != request.work_item_id
+            or worker_result.get("attempt_id") != request.attempt_id
+            or worker_result.get("expert_id") != request.expert_id
+            or worker_result.get("expert_version") != request.expert_version):
+        raise ExpertExecutionError("worker result provenance does not match request and plan")
+    if worker_result.get("status") != "succeeded":
+        raise ExpertExecutionError("non-success worker attempts cannot become reconciliation results")
+    if worker_result.get("executable") is not False or worker_result.get("dispatch_authority") != "none" or worker_result.get("world_state_mutated") is not False:
+        raise ExpertExecutionError("worker result contains invalid execution authority state")
+    item = next(x for x in verified["work_items"] if x["work_item_id"] == request.work_item_id)
+    output = worker_result.get("output")
+    if not isinstance(output, Mapping):
+        raise ExpertExecutionError("worker output must be an object")
+    claims = output.get("claims")
+    if not isinstance(claims, list):
+        raise ExpertExecutionError("worker output claims must be a list")
+    expected = set(item["expected_outputs"])
+    missing = expected - set(output)
+    if missing:
+        raise ExpertExecutionError("worker output is missing expected fields: " + ", ".join(sorted(missing)))
+    normalized_claims = []
+    for index, claim in enumerate(claims):
+        if not isinstance(claim, Mapping) or set(claim) != {"claim_id", "value", "evidence_refs"}:
+            raise ExpertExecutionError(f"claim {index} must contain exactly claim_id, value, evidence_refs")
+        claim_id, refs = claim["claim_id"], claim["evidence_refs"]
+        if not isinstance(claim_id, str) or not claim_id.strip() or len(claim_id) > 128:
+            raise ExpertExecutionError(f"claim {index} has invalid claim_id")
+        if not isinstance(refs, list) or any(not isinstance(ref, str) or not ref.strip() or len(ref) > 512 for ref in refs):
+            raise ExpertExecutionError(f"claim {claim_id} has invalid evidence_refs")
+        _canonical(claim["value"])
+        normalized_claims.append({
+            "claim_id": claim_id, "value": claim["value"],
+            "evidence_refs": list(refs),
+        })
+    return {
+        "work_item_id": request.work_item_id,
+        "expert_id": request.expert_id,
+        "expert_version": request.expert_version,
+        "task_candidate_digest": verified["task_candidate_digest"],
+        "claims": normalized_claims,
+    }
+
+
+@dataclass(frozen=True)
+class _Attempt:
+    event_id: str
+    run_id: str
+    task_id: str
+    work_item_id: str
+    attempt_id: str
+    attempt_no: int
+    idempotency_key: str
+    expert_id: str
+    expert_version: str
+    status: str
+    request_digest: str
+    result_digest: str | None
+    started_at: float
+    finished_at: float
+    error_code: str | None
+
+
+class InMemoryAttemptLedger:
+    """Append-only in-process attempt event ledger; not durable across restarts."""
+    def __init__(self) -> None:
+        self._events: list[_Attempt] = []
+        self._lock = threading.Lock()
+
+    def append(self, event: _Attempt) -> None:
+        with self._lock:
+            self._events.append(event)
+
+    def snapshot(self) -> tuple[_Attempt, ...]:
+        with self._lock:
+            return tuple(self._events)
+
+
+def execute_expert_plan(
+    plan: Mapping[str, Any], providers: Mapping[str, Any], *,
+    run_id: str, task_id: str, context: Mapping[str, Any] | None = None,
+    max_workers: int = 4, timeout_seconds: float = 30.0,
+    ledger: InMemoryAttemptLedger | None = None,
+) -> dict[str, Any]:
+    """Execute plan waves with bounded concurrency and reconciliation gates.
+
+    Thread timeouts reject late results but cannot forcibly terminate provider
+    threads. The ledger is in-memory and append-only only for this process.
+    """
+    verified = validate_orchestration_plan(plan)
+    if type(max_workers) is not int or not 1 <= max_workers <= MAX_EXECUTION_WORKERS:
+        raise ExpertExecutionError("max_workers must be within platform bounds")
+    if not isinstance(timeout_seconds, (int, float)) or not 0 < timeout_seconds <= 300:
+        raise ExpertExecutionError("timeout_seconds must be in (0, 300]")
+    if not isinstance(providers, Mapping):
+        raise ExpertExecutionError("providers must map expert IDs to providers")
+    event_ledger = ledger or InMemoryAttemptLedger()
+    item_map = {x["work_item_id"]: x for x in verified["work_items"]}
+    raw_results: dict[str, dict[str, Any]] = {}
+    adapted: dict[str, dict[str, Any]] = {}
+    attempts: list[dict[str, Any]] = []
+    blocked: set[str] = set()
+    dependency_claims: dict[str, dict[str, Any]] = {}
+
+    for wave in verified["execution_waves"]:
+        runnable = []
+        for item_id in wave:
+            item = item_map[item_id]
+            if any(dep not in adapted for dep in item["depends_on"]):
+                blocked.add(item_id)
+                continue
+            dep_package = {dep: dependency_claims.get(dep, {}) for dep in item["depends_on"]}
+            attempt_id = str(uuid.uuid4())
+            request = create_plan_bound_request(
+                verified, item_id, run_id=run_id, task_id=task_id,
+                attempt_id=attempt_id, context=context,
+                dependency_artifacts=dep_package,
+            )
+            provider = providers.get(item["expert_id"])
+            if provider is None:
+                blocked.add(item_id)
+                attempts.append({"work_item_id": item_id, "attempt_id": attempt_id, "status": "provider_unavailable"})
+                continue
+            runnable.append((item, request, provider))
+
+        if not runnable:
+            continue
+        pool = ThreadPoolExecutor(max_workers=min(max_workers, len(runnable)))
+        futures = {}
+        started = {}
+        for item, request, provider in runnable:
+            future = pool.submit(invoke_expert_candidate, provider, request)
+            futures[future] = (item, request)
+            started[future] = time.monotonic()
+        deadline = time.monotonic() + float(timeout_seconds)
+        pending = set(futures)
+        while pending:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            done, pending = wait(pending, timeout=remaining, return_when=FIRST_COMPLETED)
+            if not done:
+                break
+            for future in done:
+                item, request = futures[future]
+                finished = time.monotonic()
+                try:
+                    worker = future.result()
+                    worker.update({
+                        "plan_digest": verified["plan_digest"],
+                        "task_candidate_digest": verified["task_candidate_digest"],
+                    })
+                    row = adapt_worker_result_to_reconciliation(verified, request, worker)
+                    raw_results[item["work_item_id"]] = worker
+                    adapted[item["work_item_id"]] = row
+                    attempts.append({"work_item_id": item["work_item_id"], "attempt_id": request.attempt_id,
+                                     "status": "succeeded", "request_digest": request.request_digest,
+                                     "result_digest": _digest(worker)})
+                    dep_claims = [c for c in worker["output"].get("claims", [])
+                                  if isinstance(c, Mapping) and c.get("evidence_refs")]
+                    dependency_claims[item["work_item_id"]] = {
+                        "claims": dep_claims,
+                        "source_status": "candidate_only_unresolved_evidence",
+                    }
+                    status, error = "succeeded", None
+                except Exception as exc:
+                    attempts.append({"work_item_id": item["work_item_id"], "attempt_id": request.attempt_id,
+                                     "status": "invalid_output", "error_code": type(exc).__name__})
+                    status, error = "invalid_output", type(exc).__name__
+                event_ledger.append(_Attempt(
+                    event_id=str(uuid.uuid4()), run_id=run_id, task_id=task_id,
+                    work_item_id=item["work_item_id"], attempt_id=request.attempt_id,
+                    attempt_no=1, idempotency_key=_digest({
+                        "run_id": run_id, "task_id": task_id, "work_item_id": item["work_item_id"],
+                        "attempt_no": 1, "request_digest": request.request_digest,
+                        "expert_version": request.expert_version,
+                    }), expert_id=request.expert_id, expert_version=request.expert_version,
+                    status=status, request_digest=request.request_digest,
+                    result_digest=_digest(worker) if status == "succeeded" else None,
+                    started_at=started[future], finished_at=finished, error_code=error,
+                ))
+        for future in pending:
+            item, request = futures[future]
+            future.cancel()
+            attempts.append({"work_item_id": item["work_item_id"], "attempt_id": request.attempt_id,
+                             "status": "timed_out", "request_digest": request.request_digest})
+            event_ledger.append(_Attempt(
+                event_id=str(uuid.uuid4()), run_id=run_id, task_id=task_id,
+                work_item_id=item["work_item_id"], attempt_id=request.attempt_id,
+                attempt_no=1, idempotency_key=_digest({
+                    "run_id": run_id, "task_id": task_id, "work_item_id": item["work_item_id"],
+                    "attempt_no": 1, "request_digest": request.request_digest,
+                    "expert_version": request.expert_version,
+                }), expert_id=request.expert_id, expert_version=request.expert_version,
+                status="timed_out", request_digest=request.request_digest,
+                result_digest=None, started_at=started[future],
+                finished_at=time.monotonic(), error_code="timeout",
+            ))
+        pool.shutdown(wait=False, cancel_futures=True)
+
+    reconciler_rows = [adapted[key] for key in sorted(adapted)]
+    reconciliation = reconcile_expert_results(verified, reconciler_rows)
+    blocked.update(set(item_map) - set(adapted) - {x["work_item_id"] for x in attempts})
+    return {
+        "schema": EXECUTION_SCHEMA,
+        "plan_digest": verified["plan_digest"],
+        "status": "completed" if reconciliation["status"] == "complete" else "partial_or_blocked",
+        "attempts": attempts,
+        "blocked_work_items": sorted(blocked),
+        "worker_results": raw_results,
+        "reconciliation": reconciliation,
+        "attempt_ledger": [
+            {
+                "event_id": e.event_id, "run_id": e.run_id, "task_id": e.task_id,
+                "work_item_id": e.work_item_id, "attempt_id": e.attempt_id,
+                "attempt_no": e.attempt_no, "idempotency_key": e.idempotency_key,
+                "expert_id": e.expert_id, "expert_version": e.expert_version,
+                "status": e.status, "request_digest": e.request_digest,
+                "result_digest": e.result_digest, "started_at": e.started_at,
+                "finished_at": e.finished_at, "error_code": e.error_code,
+            } for e in event_ledger.snapshot()
+        ],
+        "human_review_required": True,
+        "evidence_refs_are_unresolved": True,
+        "durable_ledger": False,
+        "executable": False, "capability_id": None,
+        "dispatch_authority": "none", "world_state_mutated": False,
+    }
