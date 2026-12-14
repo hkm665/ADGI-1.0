@@ -118,47 +118,50 @@ class NativeTransformerLanguageProvider:
 
     @staticmethod
     def _prompt(text: str, context: Mapping[str, Any]) -> str:
-        # Keep the byte-tokenized prompt compact: every UTF-8 byte consumes one
-        # model position. Long prose schemas otherwise crowd out the utterance.
+        # Keep prompts compact because tokenizer and checkpoint share a fixed window.
         payload = {"text": text, "context": dict(context)}
         return (
-            "Return one JSON semantic frame. Parse intent, entities, relations, "
-            "negation, conditions, time, quantities, coreference and ambiguity. "
-            "Use only supported context; never invent facts or execute actions. "
-            "If unclear, ask a concise question. Required keys: operation_hint, "
-            "arguments. Optional: user_goal, speech_act, entities, relations, "
-            "constraints, temporal_context, coreferences, ambiguities, "
-            "clarification_questions, response_draft, language. JSON only.\n"
+            "Extract intent, entities, relations, negation, time, coreference and ambiguity. "
+            "JSON only: operation_hint,arguments. No invented facts/actions. Input="
             + json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-            + "\nJSON:"
         )
 
-    def _fit_prompt(self, request: LanguageRequest, max_new_tokens: int) -> tuple[str, bool]:
+    def _fit_prompt(self, request: LanguageRequest) -> tuple[str, bool, int]:
         context = json.loads(json.dumps(dict(request.context), ensure_ascii=False))
-        prompt = self._prompt(request.text, context)
         context_truncated = False
-        budget = self.model.config.max_seq_len - max_new_tokens
-        while len(self.tokenizer.encode(prompt, add_bos=True)) > budget:
+        desired_output = min(
+            request.max_tokens,
+            256,
+            max(16, self.model.config.max_seq_len // 3),
+        )
+        while True:
+            prompt = self._prompt(request.text, context)
+            prompt_tokens = len(self.tokenizer.encode(prompt, add_bos=True))
+            available_output = self.model.config.max_seq_len - prompt_tokens
+            if available_output >= desired_output:
+                return prompt, context_truncated, desired_output
             candidates = context.get("prior_interpretation_candidates")
             turns = context.get("recent_turns")
             if isinstance(candidates, list) and candidates:
                 candidates.pop(0)
-            elif isinstance(turns, list) and turns:
+                context_truncated = True
+                continue
+            if isinstance(turns, list) and turns:
                 turns.pop(0)
-            else:
+                context_truncated = True
+                continue
+            if available_output < 16:
                 raise NativeLanguageProviderError(
-                    "current utterance and required prompt exceed native model context window"
+                    "current utterance exceeds native model context window"
                 )
-            context["context_truncated"] = True
-            context_truncated = True
-            prompt = self._prompt(request.text, context)
-        return prompt, context_truncated
+            # Preserve the current utterance and reserve all remaining positions
+            # for output rather than rejecting a valid short-window checkpoint.
+            return prompt, context_truncated, available_output
 
     def generate_intent_draft(self, request: LanguageRequest) -> ProviderResponse:
         if not isinstance(request, LanguageRequest):
             raise TypeError("request must be LanguageRequest")
-        max_new_tokens = min(request.max_tokens, max(16, min(256, self.model.config.max_seq_len // 3)))
-        prompt, context_truncated = self._fit_prompt(request, max_new_tokens)
+        prompt, context_truncated, max_new_tokens = self._fit_prompt(request)
         input_ids = torch.tensor(
             [self.tokenizer.encode(prompt, add_bos=True)],
             dtype=torch.long,
