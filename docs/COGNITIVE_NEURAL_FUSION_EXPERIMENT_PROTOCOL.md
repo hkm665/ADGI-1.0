@@ -28,7 +28,7 @@ Use one frozen base model family and tokenizer per comparison block.
 | E | Transformer + retrieval/memory router | Tests selective memory access |
 | F | Transformer + gated injection + memory router | Tests combined mechanism |
 
-Do not label C-F as implemented until model code, checkpoints, and training runs exist. The current ADGI system-level expert router is not a neural MoE router.
+Variant C already exists in `adgi/native_transformer.py`: `context_input_ids` are embedded, added to learned `context_type_embedding`, prepended to the text sequence, and exposed to decoder attention. `adgi/cognitive_context.py` maps six channels; `adgi/native_data.py` builds context-aware batches. Existing scripts `scripts/context_conditioning_experiment.py` and `scripts/context_compositional_experiment.py` implement synthetic multi-seed intervention experiments. These are narrow mechanism tests, not evidence of natural-language understanding. Variants D-G remain proposed until model code, checkpoints, and reproducible runs exist. The current ADGI system-level expert router is not a neural MoE router.
 
 ## 3. Typed cognitive representation
 
