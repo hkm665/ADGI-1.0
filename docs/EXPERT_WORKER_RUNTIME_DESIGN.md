@@ -182,4 +182,15 @@ Any side-effecting operation requires a separate execution gate that reloads aut
 
 ## 12. Current implementation truth
 
-As of the current PR head, ADGI has a proposal-only lexical router, explicit work-item DAG validation, deterministic topological waves, and bounded result reconciliation. It does **not** yet have a specialist model invocation runtime, worker isolation, actual parallel calls, durable attempt ledger, independent evidence resolver, cross-examination execution, or a side-effect execution gate. This document is the design contract for the next stage, not a claim that those components exist.
+The first worker-runtime contract increment now exists in `adgi/expert_worker_runtime.py`:
+
+- immutable, code-controlled, versioned expert descriptors with platform ceilings;
+- typed invocation request and response envelopes;
+- JSON-only context/dependency snapshots and request digests;
+- a deterministic fake provider for offline tests;
+- trusted attempt identity and execution-boundary metadata stamped by the runtime wrapper;
+- rejection of provider output that attempts to shadow reserved runtime metadata.
+
+This is still a contract/fake-provider layer. It does **not** yet provide a bounded wave executor, concurrent specialist invocation, retries, timeout/cancellation, durable append-only attempt ledger, validated dependency artifact handoff, independent evidence resolver, cross-examination execution, live provider adapter, or a side-effect execution gate. Fake-provider tests prove only the local contract, not model quality or real provider behavior.
+
+The next implementation increment is the bounded wave executor and attempt state machine, followed by persistence and evidence resolution. The proposal-only lexical router, explicit work-item DAG validation, deterministic topological waves, and bounded result reconciliation remain separate existing components.
