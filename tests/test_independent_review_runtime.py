@@ -116,6 +116,40 @@ class IndependentReviewTests(unittest.TestCase):
             execute_independent_review_round(
                 self.plan, tampered, self.providers, run_id="r", task_id="t")
 
+    def test_rejects_worker_identity_that_differs_from_configured_author(self):
+        forged = dict(self.worker, provider_id="provider-b", model_id="model-b")
+        with self.assertRaises(IndependentReviewError):
+            prepare_independent_review_round(self.plan, [forged], self.providers)
+
+    def test_rejects_claim_tampering_inside_recomputed_review_round(self):
+        round_ = prepare_independent_review_round(self.plan, [self.worker], self.providers)
+        tampered = json.loads(json.dumps(round_))
+        tampered["assignments"][0]["claim"]["value"] = "被替换的结论"
+        body = dict(tampered)
+        body.pop("round_digest", None)
+        tampered["round_digest"] = hashlib.sha256(
+            json.dumps(body, ensure_ascii=False, sort_keys=True,
+                       separators=(",", ":"), allow_nan=False).encode("utf-8")
+        ).hexdigest()
+        with self.assertRaises(IndependentReviewError):
+            execute_independent_review_round(
+                self.plan, tampered, self.providers, run_id="r", task_id="t")
+
+    def test_rejects_review_record_tampering_before_rebuttal(self):
+        round_ = prepare_independent_review_round(self.plan, [self.worker], self.providers)
+        result = execute_independent_review_round(
+            self.plan, round_, self.providers, run_id="r", task_id="t")
+        tampered = json.loads(json.dumps(result))
+        tampered["records"][0]["findings"][0]["rationale"] = "被篡改的审查意见"
+        body = dict(tampered)
+        body.pop("result_digest", None)
+        tampered["result_digest"] = hashlib.sha256(
+            json.dumps(body, ensure_ascii=False, sort_keys=True,
+                       separators=(",", ":"), allow_nan=False).encode("utf-8")
+        ).hexdigest()
+        with self.assertRaises(IndependentReviewError):
+            validate_review_rebuttals(tampered, [])
+
     def test_executes_distinct_reviewer_and_preserves_original_claim(self):
         round_ = prepare_independent_review_round(self.plan, [self.worker], self.providers)
         result = execute_independent_review_round(
