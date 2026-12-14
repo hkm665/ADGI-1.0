@@ -25,8 +25,9 @@ EVAL_BATCHES = 32
 LEARNING_RATE = 0.006
 TOKEN_A, TOKEN_B = 40, 41
 CHANNEL_A, CHANNEL_B = 0, 3
-# Dedicated out-of-band IDs: never reuse an ordinary byte token or a real
-# ADGI context channel to represent missing evidence.
+# Experiment-local reserved IDs, disjoint from every ordinary synthetic input
+# token and all six real ADGI context channels. This toy vocabulary is not the
+# full ByteTokenizer vocabulary.
 MASK_CONTENT_TOKEN = 64
 MASK_CHANNEL_TYPE = 6
 MODEL_VOCAB_SIZE = 66
