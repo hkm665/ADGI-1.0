@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from contextlib import closing
 import threading
 import time
 import uuid
@@ -304,7 +305,7 @@ class SQLiteAttemptLedger:
             raise ExpertExecutionError("SQLiteAttemptLedger requires a persistent file path")
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as connection:
+        with closing(self._connect()) as connection, connection:
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS idempotency_registry (
                     idempotency_key TEXT PRIMARY KEY,
@@ -349,7 +350,7 @@ class SQLiteAttemptLedger:
         return connection
 
     def reserve(self, idempotency_key: str, logical_request_digest: str) -> str:
-        with self._connect() as connection:
+        with closing(self._connect()) as connection, connection:
             cursor = connection.execute(
                 "INSERT OR IGNORE INTO idempotency_registry "
                 "(idempotency_key, logical_request_digest, reserved_at) VALUES (?, ?, ?)",
@@ -366,7 +367,7 @@ class SQLiteAttemptLedger:
             return "duplicate" if row[0] == logical_request_digest else "conflict"
 
     def append(self, event: _Attempt) -> None:
-        with self._connect() as connection:
+        with closing(self._connect()) as connection, connection:
             connection.execute("""
                 INSERT INTO attempt_events (
                     event_id, run_id, task_id, work_item_id, attempt_id, attempt_no,
@@ -382,7 +383,7 @@ class SQLiteAttemptLedger:
             ))
 
     def snapshot(self) -> tuple[_Attempt, ...]:
-        with self._connect() as connection:
+        with closing(self._connect()) as connection:
             rows = connection.execute("""
                 SELECT event_id, run_id, task_id, work_item_id, attempt_id,
                        attempt_no, idempotency_key, expert_id, expert_version,
