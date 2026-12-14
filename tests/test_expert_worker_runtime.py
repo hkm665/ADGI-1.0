@@ -196,7 +196,7 @@ class ExpertWorkerContractTests(unittest.TestCase):
 
     def test_invalid_utf8_surrogates_become_contract_errors(self):
         with self.assertRaisesRegex(ExpertWorkerContractError, "valid UTF-8"):
-            self.make_request(objective="bad-\\ud800")
+            self.make_request(objective="bad-\ud800")
 
     def test_unhashable_status_and_execution_class_are_contract_errors(self):
         with self.assertRaisesRegex(ExpertWorkerContractError, "execution_class"):
