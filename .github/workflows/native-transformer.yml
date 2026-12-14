@@ -48,6 +48,11 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/context_optimizer_sweep.py --output artifacts/context_optimizer_sweep.json
+      - name: Uncertainty-aware missing-evidence composition experiment
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_uncertainty_experiment.py
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -57,4 +62,5 @@ jobs:
             artifacts/context_*_experiment.json
             artifacts/native_decode_benchmark_smoke.json
             artifacts/context_optimizer_sweep.json
+            artifacts/context_uncertainty_experiment.json
           if-no-files-found: warn
