@@ -21,7 +21,7 @@ acceptance threshold is 85% across ten Chinese scenarios. Override it with
 
 ## Coverage
 
-The cases cover entity extraction, subject-predicate-object relation roles (with exact field-level equality checks), negation scope, multi-turn coreference, explicit
+The cases cover entity extraction, subject-predicate-object relation roles (with exact same-record field-level checks), negation scope, multi-turn coreference, explicit
 correction, temporal constraints, compound constraints, ambiguity preservation,
 multiple intents, unsupported premises, and cross-turn revision.
 
