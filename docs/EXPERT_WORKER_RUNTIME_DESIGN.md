@@ -196,3 +196,36 @@ The first worker-runtime contract increment now exists in `adgi/expert_worker_ru
 This is still a contract/fake-provider layer. It does **not** yet provide a bounded wave executor, concurrent specialist invocation, retries, timeout/cancellation, durable append-only attempt ledger, validated dependency artifact handoff, independent evidence resolver, cross-examination execution, live provider adapter, or a side-effect execution gate. Fake-provider tests prove only the local contract, not model quality or real provider behavior.
 
 The next implementation increment is the bounded wave executor and attempt state machine, followed by persistence and evidence resolution. The proposal-only lexical router, explicit work-item DAG validation, deterministic topological waves, and bounded result reconciliation remain separate existing components.
+
+
+## 13. Plan-bound execution increment
+
+`adgi.expert_execution_runtime` adds a deterministic execution boundary on top
+of the existing plan and reconciliation modules:
+
+- Revalidates the plan digest, safety flags, every work-item identity, expert
+  registration/version, objective, required-evidence/output lists, dependency
+  graph, topological waves and parallelism bound before invocation.
+- Derives expert identity, version, objective and work-item constraints from the
+  validated plan. A reserved context envelope binds plan, candidate, route,
+  work-item and dependency provenance into the request digest.
+- Adapts only successful results whose run/task/work-item/attempt/expert/version,
+  request digest, plan digest and candidate digest all match. Claims must use
+  the exact typed object shape; expected output fields are mandatory.
+- Executes one bounded batch per topological wave. A downstream item is not
+  admitted until its declared dependencies produced structurally accepted
+  results. Dependency claims are explicitly labelled candidate-only; evidence
+  references are not resolved or certified.
+- Records append-only attempt events in an in-process ledger, including
+  idempotency key, attempt identity, request/result digest and terminal status.
+  This ledger is not durable and does not provide cross-process idempotency.
+- Timeout rejects late results and cancels futures that have not started.
+  Python threads already running cannot be forcibly terminated; provider-side
+  timeout/process isolation remains necessary for hard cancellation.
+
+The execution report remains advisory: `executable=false`,
+`dispatch_authority=none`, `world_state_mutated=false`. The current evidence
+resolver is still absent. The executor performs one attempt per work item and
+does not yet implement durable persistence, retry scheduling, provider rate
+limits, independent evidence verification, live model integration, or external
+capability dispatch. These are explicit remaining gates, not implied features.
