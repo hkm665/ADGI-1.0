@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
 import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Mapping
 
 from .expert_evidence_runtime import CognitiveEvidenceResolver
@@ -267,10 +269,19 @@ class _Attempt:
 
 
 class InMemoryAttemptLedger:
-    """Append-only in-process attempt event ledger; not durable across restarts."""
+    """Append-only in-process ledger with process-local idempotency reservations."""
     def __init__(self) -> None:
         self._events: list[_Attempt] = []
+        self._reservations: dict[str, str] = {}
         self._lock = threading.Lock()
+
+    def reserve(self, idempotency_key: str, logical_request_digest: str) -> str:
+        with self._lock:
+            previous = self._reservations.get(idempotency_key)
+            if previous is None:
+                self._reservations[idempotency_key] = logical_request_digest
+                return "reserved"
+            return "duplicate" if previous == logical_request_digest else "conflict"
 
     def append(self, event: _Attempt) -> None:
         with self._lock:
@@ -279,6 +290,107 @@ class InMemoryAttemptLedger:
     def snapshot(self) -> tuple[_Attempt, ...]:
         with self._lock:
             return tuple(self._events)
+
+
+class SQLiteAttemptLedger:
+    """Durable append-only attempt ledger with a fail-closed idempotency registry.
+
+    A logical work item can be reserved only once per run/plan identity. Duplicate
+    submissions are rejected, including after process restart. Automatic retries
+    are deliberately not enabled; a new run identity is required for a new attempt.
+    """
+    def __init__(self, path: str | Path) -> None:
+        if str(path).strip() in {"", ":memory:"}:
+            raise ExpertExecutionError("SQLiteAttemptLedger requires a persistent file path")
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS idempotency_registry (
+                    idempotency_key TEXT PRIMARY KEY,
+                    logical_request_digest TEXT NOT NULL,
+                    reserved_at REAL NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS attempt_events (
+                    event_id TEXT PRIMARY KEY,
+                    run_id TEXT NOT NULL,
+                    task_id TEXT NOT NULL,
+                    work_item_id TEXT NOT NULL,
+                    attempt_id TEXT NOT NULL UNIQUE,
+                    attempt_no INTEGER NOT NULL,
+                    idempotency_key TEXT NOT NULL,
+                    expert_id TEXT NOT NULL,
+                    expert_version TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    request_digest TEXT NOT NULL,
+                    result_digest TEXT,
+                    started_at REAL NOT NULL,
+                    finished_at REAL NOT NULL,
+                    error_code TEXT
+                )
+            """)
+            connection.execute("""
+                CREATE TRIGGER IF NOT EXISTS attempt_events_no_update
+                BEFORE UPDATE ON attempt_events
+                BEGIN SELECT RAISE(ABORT, 'attempt ledger is append-only'); END
+            """)
+            connection.execute("""
+                CREATE TRIGGER IF NOT EXISTS attempt_events_no_delete
+                BEFORE DELETE ON attempt_events
+                BEGIN SELECT RAISE(ABORT, 'attempt ledger is append-only'); END
+            """)
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(str(self.path), timeout=30)
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA synchronous=FULL")
+        return connection
+
+    def reserve(self, idempotency_key: str, logical_request_digest: str) -> str:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "INSERT OR IGNORE INTO idempotency_registry "
+                "(idempotency_key, logical_request_digest, reserved_at) VALUES (?, ?, ?)",
+                (idempotency_key, logical_request_digest, time.time()),
+            )
+            if cursor.rowcount == 1:
+                return "reserved"
+            row = connection.execute(
+                "SELECT logical_request_digest FROM idempotency_registry WHERE idempotency_key = ?",
+                (idempotency_key,),
+            ).fetchone()
+            if row is None:
+                return "conflict"
+            return "duplicate" if row[0] == logical_request_digest else "conflict"
+
+    def append(self, event: _Attempt) -> None:
+        with self._connect() as connection:
+            connection.execute("""
+                INSERT INTO attempt_events (
+                    event_id, run_id, task_id, work_item_id, attempt_id, attempt_no,
+                    idempotency_key, expert_id, expert_version, status, request_digest,
+                    result_digest, started_at, finished_at, error_code
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                event.event_id, event.run_id, event.task_id, event.work_item_id,
+                event.attempt_id, event.attempt_no, event.idempotency_key,
+                event.expert_id, event.expert_version, event.status,
+                event.request_digest, event.result_digest, event.started_at,
+                event.finished_at, event.error_code,
+            ))
+
+    def snapshot(self) -> tuple[_Attempt, ...]:
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT event_id, run_id, task_id, work_item_id, attempt_id,
+                       attempt_no, idempotency_key, expert_id, expert_version,
+                       status, request_digest, result_digest, started_at,
+                       finished_at, error_code
+                FROM attempt_events ORDER BY rowid
+            """).fetchall()
+        return tuple(_Attempt(*row) for row in rows)
 
 
 def execute_expert_plan(
