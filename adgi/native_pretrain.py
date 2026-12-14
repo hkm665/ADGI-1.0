@@ -18,6 +18,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-seq-len", type=int, default=256)
+    parser.add_argument("--max-context-tokens", type=int, default=256)
+    parser.add_argument("--use-cognitive-context", action="store_true", help="train with JSONL context items in the six ADGI channels")
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
@@ -40,9 +42,11 @@ def main(argv=None) -> int:
     train_loader, validation_loader, manifest = build_text_dataloaders(
         args.data,
         batch_size=args.batch_size,
-        max_seq_len=args.max_seq_len,
+        max_seq_len=args.max_seq_len + (args.max_context_tokens if args.use_cognitive_context else 0),
         validation_fraction=args.validation_fraction,
         seed=args.seed,
+        include_cognitive_context=args.use_cognitive_context,
+        max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
     )
     model_config = NativeTransformerConfig(
         vocab_size=260,

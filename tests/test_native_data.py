@@ -93,5 +93,54 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertTrue(result["history"][0]["validation"]["loss"] > 0)
 
 
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_six_channel_context_is_loaded_batched_and_trained(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "context.jsonl"
+            rows = []
+            channels = ["task", "constraint", "memory", "evidence", "expert_result", "review"]
+            for i in range(8):
+                rows.append({
+                    "id": f"ctx-{i}",
+                    "text": ("ADGI 通过证据和约束完成任务。" * 3) + str(i),
+                    "context": [
+                        {"channel": channel, "text": f"{channel} 内容 {i}",
+                         "source_ref": f"source:{channel}:{i}",
+                         "trust": "verified" if channel == "evidence" else "candidate"}
+                        for channel in channels[:(i % 6) + 1]
+                    ],
+                })
+            self.write_jsonl(path, rows)
+            train_loader, validation_loader, manifest = build_text_dataloaders(
+                path, batch_size=2, max_seq_len=24, seed=13,
+                include_cognitive_context=True, max_context_tokens=96,
+            )
+            self.assertTrue(manifest["cognitive_context_enabled"])
+            self.assertEqual(set(manifest["context_channels"]), set(channels))
+            batch = next(iter(train_loader))
+            self.assertIn("context_attention_mask", batch)
+            self.assertTrue(torch.all(batch["context_attention_mask"].sum(dim=1) > 0).item())
+            model = build_model(NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=120, dropout=0.0,
+            ))
+            result = train_native_transformer(
+                model, train_loader,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=13),
+                validation_batches=validation_loader,
+            )
+            self.assertGreater(result["global_step"], 0)
+            self.assertGreater(result["history"][0]["validation"]["loss"], 0)
+
+    def test_context_changes_corpus_fingerprint(self):
+        plain = [TextDocument("doc", "same text", "fixture")]
+        contextual = [TextDocument("doc", "same text", "fixture", (
+            __import__("adgi.cognitive_context", fromlist=["CognitiveContextItem"]).CognitiveContextItem(
+                "memory", "prior fact", "memory:1", "candidate"
+            ),
+        ))]
+        self.assertNotEqual(corpus_fingerprint(plain), corpus_fingerprint(contextual))
+
+
 if __name__ == "__main__":
     unittest.main()

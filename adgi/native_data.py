@@ -18,6 +18,7 @@ else:
     _TORCH_IMPORT_ERROR = None
 
 from .native_transformer import ByteTokenizer
+from .cognitive_context import CognitiveContextItem, encode_cognitive_context
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,7 @@ class TextDocument:
     document_id: str
     text: str
     source: str
+    context: tuple[CognitiveContextItem, ...] = ()
 
 
 def _require_torch() -> None:
@@ -67,7 +69,25 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                 document_id = record.get("id", f"{relative}:{line_number}")
                 if not isinstance(document_id, str) or not document_id.strip():
                     raise ValueError(f"invalid document id at {relative}:{line_number}")
-                documents.append(TextDocument(document_id.strip(), text_value, relative))
+                raw_context = record.get("context", [])
+                if not isinstance(raw_context, list):
+                    raise ValueError(f"context at {relative}:{line_number} must be a list")
+                context_items = []
+                for item_index, item in enumerate(raw_context):
+                    if not isinstance(item, dict):
+                        raise ValueError(f"context item {item_index} at {relative}:{line_number} must be an object")
+                    try:
+                        context_item = CognitiveContextItem(
+                            channel=item.get("channel"),
+                            text=item.get("text"),
+                            source_ref=item.get("source_ref"),
+                            trust=item.get("trust", "untrusted"),
+                        )
+                        context_item.validate()
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError(f"invalid context item {item_index} at {relative}:{line_number}") from exc
+                    context_items.append(context_item)
+                documents.append(TextDocument(document_id.strip(), text_value, relative, tuple(context_items)))
         else:
             text_value = raw.strip()
             if text_value:
@@ -166,6 +186,84 @@ if torch is not None:
         return {"input_ids": input_ids, "labels": labels, "attention_mask": attention_mask}
 
 
+
+    class CognitiveTokenBlockDataset(Dataset):
+        """Text blocks paired with a bounded, provenance-labelled cognitive prefix."""
+
+        def __init__(self, documents, *, tokenizer, max_seq_len, max_context_tokens):
+            if max_seq_len < 2:
+                raise ValueError("max_seq_len must be at least two")
+            if max_context_tokens <= 0:
+                raise ValueError("max_context_tokens must be positive")
+            self.blocks = []
+            self.contexts = []
+            self.document_ids = []
+            for document in documents:
+                encoded_context = encode_cognitive_context(document.context, tokenizer)
+                context_ids = encoded_context["input_ids"][:max_context_tokens]
+                context_types = encoded_context["type_ids"][:max_context_tokens]
+                token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
+                start = 0
+                while start < len(token_ids) - 1:
+                    block = token_ids[start:start + max_seq_len]
+                    if len(block) >= 2:
+                        self.blocks.append(block)
+                        self.contexts.append((context_ids, context_types))
+                        self.document_ids.append(document.document_id)
+                    start += max_seq_len - 1
+            if not self.blocks:
+                raise ValueError("documents produced no next-token training blocks")
+
+        def __len__(self):
+            return len(self.blocks)
+
+        def __getitem__(self, index):
+            text_ids = torch.tensor(self.blocks[index], dtype=torch.long)
+            context_ids, context_types = self.contexts[index]
+            return {
+                "input_ids": text_ids,
+                "context_input_ids": torch.tensor(context_ids, dtype=torch.long),
+                "context_type_ids": torch.tensor(context_types, dtype=torch.long),
+            }
+
+
+    def collate_cognitive_token_blocks(samples, *, pad_token_id=ByteTokenizer.PAD):
+        """Pad text and cognitive prefixes independently; mask all padded context keys."""
+        if not samples:
+            raise ValueError("cannot collate an empty batch")
+        text_width = max(int(item["input_ids"].numel()) for item in samples)
+        context_width = max(1, max(int(item["context_input_ids"].numel()) for item in samples))
+        batch_size = len(samples)
+        input_ids = torch.full((batch_size, text_width), pad_token_id, dtype=torch.long)
+        labels = torch.full((batch_size, text_width), -100, dtype=torch.long)
+        attention_mask = torch.zeros((batch_size, text_width), dtype=torch.long)
+        context_ids = torch.full((batch_size, context_width), pad_token_id, dtype=torch.long)
+        context_types = torch.zeros((batch_size, context_width), dtype=torch.long)
+        context_mask = torch.zeros((batch_size, context_width), dtype=torch.long)
+        for row, sample in enumerate(samples):
+            text = sample["input_ids"]
+            text_length = int(text.numel())
+            input_ids[row, :text_length] = text
+            labels[row, :text_length] = text
+            attention_mask[row, :text_length] = 1
+            ctx = sample["context_input_ids"]
+            typ = sample["context_type_ids"]
+            ctx_length = int(ctx.numel())
+            if typ.shape != ctx.shape:
+                raise ValueError("context token and type arrays must have matching shapes")
+            if ctx_length:
+                context_ids[row, :ctx_length] = ctx
+                context_types[row, :ctx_length] = typ
+                context_mask[row, :ctx_length] = 1
+        return {
+            "input_ids": input_ids,
+            "labels": labels,
+            "attention_mask": attention_mask,
+            "context_input_ids": context_ids,
+            "context_type_ids": context_types,
+            "context_attention_mask": context_mask,
+        }
+
     def build_text_dataloaders(
         source: str | Path,
         *,
@@ -174,6 +272,8 @@ if torch is not None:
         validation_fraction: float = 0.1,
         seed: int = 17,
         tokenizer: ByteTokenizer | None = None,
+        include_cognitive_context: bool = False,
+        max_context_tokens: int = 0,
     ):
         """Create reproducible train/validation loaders and a non-content manifest."""
         _require_torch()
@@ -184,10 +284,22 @@ if torch is not None:
             documents, validation_fraction=validation_fraction, seed=seed
         )
         tokenizer = tokenizer or ByteTokenizer()
-        train_dataset = TokenBlockDataset(train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
-        validation_dataset = TokenBlockDataset(
-            validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len
-        )
+        if include_cognitive_context:
+            train_dataset = CognitiveTokenBlockDataset(
+                train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
+                max_context_tokens=max_context_tokens,
+            )
+            validation_dataset = CognitiveTokenBlockDataset(
+                validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
+                max_context_tokens=max_context_tokens,
+            )
+            collator = collate_cognitive_token_blocks
+        else:
+            train_dataset = TokenBlockDataset(train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
+            validation_dataset = TokenBlockDataset(
+                validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len
+            )
+            collator = collate_token_blocks
         generator = torch.Generator()
         generator.manual_seed(seed)
         train_loader = DataLoader(
@@ -195,7 +307,7 @@ if torch is not None:
             batch_size=batch_size,
             shuffle=True,
             generator=generator,
-            collate_fn=collate_token_blocks,
+            collate_fn=collator,
             num_workers=0,
         )
         validation_loader = DataLoader(
@@ -218,6 +330,11 @@ if torch is not None:
             "max_seq_len": max_seq_len,
             "seed": seed,
             "validation_fraction": validation_fraction,
+            "cognitive_context_enabled": include_cognitive_context,
+            "max_context_tokens": max_context_tokens if include_cognitive_context else 0,
+            "context_document_count": sum(bool(doc.context) for doc in documents),
+            "context_item_count": sum(len(doc.context) for doc in documents),
+            "context_channels": sorted({item.channel for doc in documents for item in doc.context}),
         }
         return train_loader, validation_loader, manifest
 else:
@@ -226,6 +343,13 @@ else:
             _require_torch()
 
     def collate_token_blocks(*args, **kwargs):
+        _require_torch()
+
+    class CognitiveTokenBlockDataset:
+        def __init__(self, *args, **kwargs):
+            _require_torch()
+
+    def collate_cognitive_token_blocks(*args, **kwargs):
         _require_torch()
 
     def build_text_dataloaders(*args, **kwargs):

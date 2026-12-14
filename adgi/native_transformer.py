@@ -117,7 +117,7 @@ if torch is not None:
   @staticmethod
   def _init_weights(m):
    if isinstance(m,(nn.Linear,nn.Embedding)): nn.init.normal_(m.weight,mean=0.0,std=0.02)
-  def forward(self,input_ids,*,attention_mask=None,labels=None,context_input_ids=None,context_type_ids=None):
+  def forward(self,input_ids,*,attention_mask=None,labels=None,context_input_ids=None,context_type_ids=None,context_attention_mask=None):
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
    if input_ids.shape[1]>self.config.max_seq_len: raise ValueError("input exceeds max_seq_len")
    if input_ids.numel() and (input_ids.min()<0 or input_ids.max()>=self.config.vocab_size): raise ValueError("token ID outside vocabulary")
@@ -128,12 +128,16 @@ if torch is not None:
     if context_input_ids.shape[1]+input_ids.shape[1]>self.config.max_seq_len: raise ValueError("combined context and input exceed max_seq_len")
     if context_input_ids.numel() and (context_input_ids.min()<0 or context_input_ids.max()>=self.config.vocab_size): raise ValueError("context token ID outside vocabulary")
     if context_type_ids.numel() and (context_type_ids.min()<0 or context_type_ids.max()>=self.config.context_types): raise ValueError("context type ID outside configured channels")
+    if context_attention_mask is not None and context_attention_mask.shape!=context_input_ids.shape: raise ValueError("context_attention_mask must match context_input_ids")
+    if context_attention_mask is not None and context_attention_mask.device!=input_ids.device: raise ValueError("context_attention_mask must be on the input device")
     context=self.token_embedding(context_input_ids)+self.context_type_embedding(context_type_ids)
     x=torch.cat((context,x),dim=1)
     if attention_mask is not None:
      if attention_mask.shape!=input_ids.shape: raise ValueError("attention_mask must match input_ids")
-     context_mask=torch.ones(context_input_ids.shape,device=input_ids.device,dtype=attention_mask.dtype)
-     attention_mask=torch.cat((context_mask,attention_mask),dim=1)
+     context_mask=context_attention_mask if context_attention_mask is not None else torch.ones(context_input_ids.shape,device=input_ids.device,dtype=attention_mask.dtype)
+     attention_mask=torch.cat((context_mask.to(attention_mask.dtype),attention_mask),dim=1)
+    elif context_attention_mask is not None:
+     attention_mask=torch.cat((context_attention_mask.to(torch.long),torch.ones(input_ids.shape,device=input_ids.device,dtype=torch.long)),dim=1)
     if labels is not None:
      if labels.shape!=input_ids.shape: raise ValueError("labels must match input_ids")
      labels=torch.cat((torch.full(context_input_ids.shape,-100,device=labels.device,dtype=labels.dtype),labels),dim=1)

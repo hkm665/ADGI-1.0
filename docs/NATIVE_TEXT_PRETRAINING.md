@@ -34,3 +34,14 @@ Documents are split before tokenization using a deterministic seed. Each documen
 - The small end-to-end test proves that data reaches the model and updates weights; it does not establish useful language capability.
 - There is no distributed training, mixed precision, packed cross-document sequence training, corpus deduplication, or exact RNG-state resume yet.
 - Evaluate on a held-out, human-authored language benchmark before making any claim about comprehension.
+
+
+## Cognitive-context training
+
+JSONL records may optionally contain a `context` array. Each item requires `channel`, `text`, and `source_ref`; `trust` defaults to `untrusted`. Allowed channels are `task`, `constraint`, `memory`, `evidence`, `expert_result`, and `review`. Trust is preserved as a label and is not upgraded by ingestion.
+
+Enable this path with `--use-cognitive-context --max-context-tokens 256`. The context prefix is encoded through the existing `encode_cognitive_context` function and the existing model context-type embeddings. Context tokens are not language-model targets. Variable-length context prefixes are padded separately, and `context_attention_mask` prevents padded prefix positions from being used as attention keys. The model's configured sequence limit includes both text tokens and the context budget.
+
+The corpus fingerprint includes context channel, text, source reference, and trust label. Resuming a checkpoint against changed text or context is rejected by the existing corpus identity check. The manifest records channel counts and corpus fingerprint, not source content.
+
+This is supervised conditioning on supplied context, not a proof of memory retrieval, factual verification, or independent reasoning. A `verified` label remains provenance metadata; ingestion does not verify its source.
