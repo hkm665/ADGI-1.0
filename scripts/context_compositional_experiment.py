@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 import torch
 from adgi.native_transformer import NativeTransformerConfig, build_model
+from scripts.experiment_trace import TRACE_STEPS, training_snapshot
 
 SEEDS = (1729, 2718, 31415, 42424, 65537)
 MODES = ("baseline", "content_only", "channel_only", "combined")
@@ -125,7 +126,7 @@ def encode(mode, tokens, types):
         return torch.full_like(tokens, 42), types
     return tokens, types
 
-def train(mode, seed, *, learning_rate=LEARNING_RATE, steps=STEPS):
+def train(mode, seed, *, learning_rate=LEARNING_RATE, steps=STEPS, trace=None):
     torch.manual_seed(seed)
     random.seed(seed)
     config = NativeTransformerConfig(vocab_size=64, d_model=32, n_layers=1,
@@ -133,7 +134,7 @@ def train(mode, seed, *, learning_rate=LEARNING_RATE, steps=STEPS):
     model = build_model(config)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=0.0)
     generator = torch.Generator().manual_seed(seed + 1)
-    for _ in range(steps):
+    for step in range(steps):
         x, y, tokens, types, _, _ = make_batch(BATCH_SIZE, generator)
         tokens, types = encode(mode, tokens, types)
         labels = y.clone()
@@ -146,8 +147,10 @@ def train(mode, seed, *, learning_rate=LEARNING_RATE, steps=STEPS):
         output = model(x, labels=labels, **kwargs)
         optimizer.zero_grad(set_to_none=True)
         output["loss"].backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
+        if trace is not None and step + 1 in TRACE_STEPS:
+            trace.append(training_snapshot(model, step + 1, output["loss"], grad_norm))
     return model
 
 def evaluate(model, mode, seed, intervention="clean"):
@@ -191,8 +194,13 @@ def main():
     rows = []
     for seed in SEEDS:
         row = {"seed": seed, "results": {}}
+        if seed == 1729:
+            row["training_trace"] = {}
         for mode in MODES:
-            model = train(mode, seed)
+            mode_trace = [] if seed == 1729 else None
+            model = train(mode, seed, trace=mode_trace)
+            if mode_trace is not None:
+                row["training_trace"][mode] = mode_trace
             checks = ("clean", "content_swap", "channel_swap", "both_swap") if mode == "combined" else ("clean",)
             row["results"][mode] = {
                 name: evaluate(model, mode, seed + 101, name) for name in checks
