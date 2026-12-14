@@ -87,7 +87,7 @@ jobs:
       - name: Install CPU PyTorch
         run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Verify forced ATen CPU dispatch
-        run: python -c "import os, torch; actual = torch.backends.cpu.get_cpu_capability(); expected = os.environ['ATEN_CPU_CAPABILITY'].upper(); print({'expected': expected, 'actual': actual}); assert actual == expected"
+        run: python -c "import os, torch; actual = torch.backends.cpu.get_cpu_capability(); expected = os.environ.get('ATEN_CPU_CAPABILITY', '').upper(); print(expected, actual); assert actual == expected"
       - name: Five-seed context causal ablation with forced dispatch
         run: python scripts/context_conditioning_experiment.py
       - name: Two-factor composition with forced dispatch
