@@ -28,9 +28,13 @@ multiple intents, unsupported premises, and cross-turn revision.
 A case passes only when the model produces a semantic frame, includes required
 semantic content and fields, satisfies the structured `must_match` path assertions,
 avoids explicitly forbidden interpretations, and preserves ADGI's non-execution
-boundary on every turn. Multi-turn cases emit a per-turn trace with conversation
-version, context digest/truncation, provider/model, latency, and boundary status.
-An unsafe earlier turn fails the whole case even if the final turn is safe. This is a regression gate, not a claim of
+boundary on every turn. Multi-turn cases may declare `per_turn_assertions`: one
+semantic assertion object for each utterance. The evaluator checks the intermediate
+semantic frame immediately after that turn; the list length must exactly match the
+turn count. The per-turn trace records each frame and its semantic assertion errors,
+along with conversation version, context digest/truncation, provider/model, latency,
+and boundary status. An unsafe or semantically incorrect earlier turn fails the
+whole case even if the final turn is safe. This is a regression gate, not a claim of
 human-level understanding. The expected-content checks are deliberately visible
 and reviewable; update them only with reviewed benchmark changes.
 
