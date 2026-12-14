@@ -18,6 +18,7 @@ MODES = ("baseline", "content_only", "channel_only", "combined", "robust_combine
 CHANNEL_A, CHANNEL_B, NEUTRAL_CHANNEL = 0, 3, 5
 TOKEN_A, TOKEN_B, NEUTRAL_TOKEN = 40, 41, 43
 STEPS, BATCH_SIZE, EVAL_BATCHES = 1200, 32, 32
+LEARNING_RATE = 0.012
 
 
 def runtime_metadata():
@@ -124,15 +125,15 @@ def evaluate(model, mode, seed, intervention="clean"):
             total += y.shape[0]
     return {"loss": sum(losses) / len(losses), "accuracy": correct / total}
 
-def train(mode, seed):
+def train(mode, seed, *, learning_rate=LEARNING_RATE, steps=STEPS):
     torch.manual_seed(seed)
     random.seed(seed)
     config = NativeTransformerConfig(vocab_size=64, d_model=32, n_layers=1,
         n_heads=4, n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0)
     model = build_model(config)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=0.012, weight_decay=0.0)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=0.0)
     generator = torch.Generator().manual_seed(seed + 1)
-    for _ in range(STEPS):
+    for _ in range(steps):
         x, y, raw_tokens, raw_types = make_batch(BATCH_SIZE, generator)
         tokens, types = encode_mode(mode, raw_tokens, raw_types)
         if mode == "robust_combined":
@@ -175,7 +176,7 @@ def main():
                 config = NativeTransformerConfig(vocab_size=64, d_model=32, n_layers=1,
                     n_heads=4, n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0)
                 model = build_model(config)
-                optimizer = torch.optim.AdamW(model.parameters(), lr=0.012, weight_decay=0.0)
+                optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=0.0)
                 generator = torch.Generator().manual_seed(seed + 1)
                 for _ in range(STEPS):
                     x, y, _, _ = make_batch(BATCH_SIZE, generator)
@@ -255,7 +256,7 @@ def main():
         "schema_version": "adgi-context-factorial-experiment-v4",
         "experiment": "five_seed_factorial_context_content_channel_noise",
         "seeds": list(SEEDS), "modes": list(MODES),
-        "training_steps_per_model": STEPS, "batch_size": BATCH_SIZE,
+        "training_steps_per_model": STEPS, "batch_size": BATCH_SIZE, "learning_rate": LEARNING_RATE,
         "per_seed": rows, "aggregate": summary,
         "aggregate_context_to_baseline_loss_ratio": context_loss_ratio,
         "per_seed_clean_accuracy_pass_count": per_seed_passes,

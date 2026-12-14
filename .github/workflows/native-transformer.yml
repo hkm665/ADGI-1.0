@@ -43,6 +43,11 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/context_compositional_experiment.py
+      - name: Development-seed optimizer sensitivity diagnostic
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_optimizer_sweep.py --output artifacts/context_optimizer_sweep.json
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -51,4 +56,5 @@ jobs:
           path: |
             artifacts/context_*_experiment.json
             artifacts/native_decode_benchmark_smoke.json
+            artifacts/context_optimizer_sweep.json
           if-no-files-found: warn

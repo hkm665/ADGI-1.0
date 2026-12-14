@@ -13,6 +13,7 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 SEEDS = (1729, 2718, 31415, 42424, 65537)
 MODES = ("baseline", "content_only", "channel_only", "combined")
 STEPS, BATCH_SIZE, EVAL_BATCHES = 1200, 32, 32
+LEARNING_RATE = 0.012
 TOKEN_A, TOKEN_B = 40, 41
 CHANNEL_A, CHANNEL_B = 0, 3
 
@@ -82,15 +83,15 @@ def encode(mode, tokens, types):
         return torch.full_like(tokens, 42), types
     return tokens, types
 
-def train(mode, seed):
+def train(mode, seed, *, learning_rate=LEARNING_RATE, steps=STEPS):
     torch.manual_seed(seed)
     random.seed(seed)
     config = NativeTransformerConfig(vocab_size=64, d_model=32, n_layers=1,
         n_heads=4, n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0)
     model = build_model(config)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=0.012, weight_decay=0.0)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=0.0)
     generator = torch.Generator().manual_seed(seed + 1)
-    for _ in range(STEPS):
+    for _ in range(steps):
         x, y, tokens, types, _, _ = make_batch(BATCH_SIZE, generator)
         tokens, types = encode(mode, tokens, types)
         labels = y.clone()
@@ -210,7 +211,7 @@ def main():
         "schema_version": "adgi-context-compositional-experiment-v2",
         "experiment": "five_seed_two_factor_compositional_context",
         "seeds": list(SEEDS), "modes": list(MODES),
-        "training_steps_per_model": STEPS, "batch_size": BATCH_SIZE,
+        "training_steps_per_model": STEPS, "batch_size": BATCH_SIZE, "learning_rate": LEARNING_RATE,
         "factor_mapping": "target_token = 20 + 2*content_bit + channel_bit",
         "per_seed": rows, "aggregate": aggregate,
         "per_seed_pass_counts": per_seed, "failed_seed_ids": failed_seed_ids,
