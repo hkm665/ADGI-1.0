@@ -12,7 +12,7 @@ the backend setting in each artifact. Failed acceptance gates exit non-zero so
 CI cannot report a green step for a scientifically rejected run.
 
 ## Factorial design
-Five paired random seeds; identical model size, optimizer, batch size and 600
+Five paired random seeds; identical model size, optimizer, batch size and 1,200
 updates per condition:
 1. baseline: no context;
 2. content_only: context token distinguishes task A/B; channel is fixed;
