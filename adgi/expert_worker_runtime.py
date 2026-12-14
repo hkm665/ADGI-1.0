@@ -447,6 +447,16 @@ class OpenAICompatibleExpertProvider:
                 limitations=("provider JSON output must be an object",),
                 provider_id=self.provider_id, model_id=self.model,
             )
+        try:
+            output = _json_object(
+                output, "provider output", descriptor.max_output_bytes,
+            )
+        except ExpertWorkerContractError as exc:
+            return ExpertInvocationResponse(
+                status="invalid_output", output={},
+                limitations=(f"provider output violated the JSON contract: {type(exc).__name__}",),
+                provider_id=self.provider_id, model_id=self.model,
+            )
         return ExpertInvocationResponse(
             status="succeeded", output=output,
             limitations=("model-generated output is an unverified candidate",),
