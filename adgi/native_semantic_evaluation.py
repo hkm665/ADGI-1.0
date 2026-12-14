@@ -84,7 +84,17 @@ def score_semantic_frames(
             field_total[field] += 1
             field_correct[field] += int(matched)
             field_matches[field] = matched
-        exact = prediction is not None and bool(scored_fields) and all(field_matches.values())
+        unexpected_nonempty_fields = [
+            field for field in SEMANTIC_FRAME_FIELDS
+            if field not in expected and field in actual
+            and actual[field] not in (None, [], {})
+        ]
+        exact = (
+            prediction is not None
+            and bool(scored_fields)
+            and all(field_matches.values())
+            and not unexpected_nonempty_fields
+        )
         exact_count += int(exact)
         error_count += int(error is not None)
         family = str(example.group_id)
@@ -95,6 +105,7 @@ def score_semantic_frames(
             "group_id": family,
             "exact_match": exact,
             "field_matches": field_matches,
+            "unexpected_nonempty_fields": unexpected_nonempty_fields,
             "error": error,
         })
 
