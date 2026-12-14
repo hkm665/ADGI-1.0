@@ -57,7 +57,7 @@ def _validate_example(record: Any, source: str, line_number: int) -> SemanticSFT
     present = sorted(forbidden.intersection(record["target"]))
     if present:
         raise ValueError(
-            f"{where}: semantic target contains forbidden authority fields: "
+            f"{where}: invalid semantic target: forbidden authority fields: "
             + ", ".join(present)
         )
     try:
