@@ -34,6 +34,10 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_architecture_reasoning.py' -v
       - name: ADGI cognitive context integration tests
         run: python -m unittest discover -s tests -p 'test_cognitive_context_integration.py' -v
+      - name: Seed orthogonality diagnostic unit tests
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests -p 'test_context_seed_orthogonality.py' -v
       - name: Five-seed context causal ablation
         env:
           PYTHONPATH: .
@@ -73,6 +77,7 @@ jobs:
             artifacts/native_decode_benchmark_smoke.json
             artifacts/context_optimizer_sweep.json
             artifacts/context_uncertainty_experiment.json
+            artifacts/context_seed_orthogonality_diagnostic.json
           if-no-files-found: warn
   cpu-dispatch-diagnostic:
     runs-on: ubuntu-latest
