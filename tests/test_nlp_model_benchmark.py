@@ -4,13 +4,20 @@ from scripts.evaluate_nlp_model import _check_semantic_assertions, _evaluate_cas
 
 
 class FakeSystem:
-    def __init__(self, result):
+    def __init__(self, result, *, omit_fields=()):
         self.result = result
+        self.omit_fields = set(omit_fields)
         self.calls = []
 
     def process(self, conversation_id, text, *, request_id):
         self.calls.append((conversation_id, text, request_id))
-        return self.result
+        result = dict(self.result)
+        result.setdefault("conversation_id", conversation_id)
+        result.setdefault("request_id", request_id)
+        result.setdefault("conversation_version", len(self.calls))
+        for field in self.omit_fields:
+            result.pop(field, None)
+        return result
 
 class SequencedSystem:
     def __init__(self, results):
@@ -19,7 +26,11 @@ class SequencedSystem:
 
     def process(self, conversation_id, text, *, request_id):
         self.calls.append((conversation_id, text, request_id))
-        return self.results[len(self.calls) - 1]
+        result = dict(self.results[len(self.calls) - 1])
+        result.setdefault("conversation_id", conversation_id)
+        result.setdefault("request_id", request_id)
+        result.setdefault("conversation_version", len(self.calls))
+        return result
 
 
 class NLPModelBenchmarkTests(unittest.TestCase):
@@ -98,9 +109,8 @@ class NLPModelBenchmarkTests(unittest.TestCase):
     def test_missing_conversation_version_fails_closed(self):
         system = FakeSystem({
             "status": "semantic_frame_drafted", "semantic_frame": {},
-            "conversation_id": "benchmark-version", "request_id": "version-turn-1",
             "dispatch_authority": "none", "world_state_mutated": False, "audit": {},
-        })
+        }, omit_fields=("conversation_version",))
         result = _evaluate_case(system, {
             "id": "version", "turns": ["查询。"],
         })
