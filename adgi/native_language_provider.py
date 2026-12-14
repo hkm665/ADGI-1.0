@@ -78,6 +78,12 @@ class NativeTransformerLanguageProvider:
             config.validate()
             model = build_model(config)
             metadata = load_native_checkpoint(checkpoint, model, map_location=device)
+            tokenizer_metadata = metadata.get("tokenizer_metadata") or {}
+            tokenizer_name = tokenizer_metadata.get("tokenizer")
+            if tokenizer_name not in (None, "utf8-byte-v1"):
+                raise NativeLanguageProviderError(
+                    f"checkpoint tokenizer is incompatible: {tokenizer_name}"
+                )
         except Exception as exc:
             raise NativeLanguageProviderError(
                 f"native checkpoint could not be loaded: {type(exc).__name__}"
