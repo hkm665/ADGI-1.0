@@ -342,7 +342,7 @@ if torch is not None:
             "validation_document_count": len(validation_docs),
             "train_block_count": len(train_dataset),
             "validation_block_count": len(validation_dataset),
-            "tokenizer": "byte-utf8-v1",
+            "tokenizer": getattr(tokenizer, "tokenizer_id", "byte-utf8-v1"),
             "vocab_size": tokenizer.vocab_size,
             "max_seq_len": max_seq_len,
             "seed": seed,
