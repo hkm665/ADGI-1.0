@@ -163,20 +163,6 @@ def main():
         max_steps=args.max_steps,
         seed=args.seed,
     )
-    metadata = {
-        **tokenizer.to_metadata(),
-        "objective": "semantic-frame-instruction-sft",
-        "dataset_sha256": raw_digest,
-        "example_count": len(examples),
-        "train_example_ids": [item.example_id for item in train_examples],
-        "validation_example_ids": [item.example_id for item in validation_examples],
-        "train_group_ids": sorted({item.group_id for item in train_examples}),
-        "validation_group_ids": sorted({item.group_id for item in validation_examples}),
-        "validation_fraction": args.validation_fraction,
-        "split_seed": args.seed,
-        "max_seq_len": args.max_seq_len,
-        "target_loss_scope": "semantic-frame-completion-only",
-    }
     result = train_native_transformer(
         model,
         train_loader,
