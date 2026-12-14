@@ -148,7 +148,7 @@ class OpenAICompatibleExpertProviderTests(unittest.TestCase):
             result = invoke_expert_candidate(provider, request)
         self.assertEqual(result["status"], "provider_failed")
         self.assertNotIn("secret-token-should-not-leak", str(result))
-        self.assertEqual(result["provider_id"], "local-openai-compatible" if False else "openai-compatible")
+        self.assertEqual(result["provider_id"], "openai-compatible")
 
     def test_model_cannot_return_runtime_authority_fields(self):
         request = make_request()
@@ -170,8 +170,8 @@ class OpenAICompatibleExpertProviderTests(unittest.TestCase):
         request = make_request()
         result = invoke_expert_candidate(DeterministicFakeExpertProvider(), request)
         self.assertEqual(result["status"], "succeeded")
-        self.assertEqual(result["provider_id"], "DeterministicFakeExpertProvider")
-        self.assertIsNone(result["model_id"])
+        self.assertEqual(result["provider_id"], "deterministic_fake")
+        self.assertEqual(result["model_id"], "fixture")
 
 
 if __name__ == "__main__":
