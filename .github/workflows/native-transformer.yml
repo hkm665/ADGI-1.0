@@ -18,6 +18,12 @@ jobs:
         run: python -m compileall -q adgi tests
       - name: Transformer architecture numerical tests
         run: python -m unittest discover -s tests -p 'test_native_transformer.py' -v
+      - name: Native text corpus, leakage-safe split and training pipeline
+        run: python -m unittest discover -s tests -p 'test_native_data.py' -v
+      - name: Native pretraining CLI contract
+        run: python -m adgi.native_pretrain --help
+      - name: Native training checkpoint lifecycle and resume
+        run: python -m unittest discover -s tests -p 'test_native_training.py' -v
       - name: Architecture reverse-inference tests
         env:
           PYTHONPATH: .
