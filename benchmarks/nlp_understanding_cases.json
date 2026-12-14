@@ -44,6 +44,10 @@
           "same_item_contains": [
             "不要",
             "删除"
+          ],
+          "ordered_contains": [
+            "不要",
+            "删除"
           ]
         }
       ]
