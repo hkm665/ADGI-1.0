@@ -177,5 +177,52 @@ class ExpertWorkerContractTests(unittest.TestCase):
             ExpertInvocationResponse("succeeded", {"value": object()})
 
 
+    def test_falsy_non_object_context_and_dependencies_are_rejected(self):
+        for invalid in ([], "", False, 0):
+            with self.subTest(value=invalid):
+                with self.assertRaisesRegex(ExpertWorkerContractError, "must be an object"):
+                    self.make_request(context=invalid)
+                with self.assertRaisesRegex(ExpertWorkerContractError, "must be an object"):
+                    self.make_request(dependency_artifacts=invalid)
+
+    def test_json_nesting_depth_is_bounded(self):
+        nested = {}
+        cursor = nested
+        for index in range(66):
+            cursor["next"] = {}
+            cursor = cursor["next"]
+        with self.assertRaisesRegex(ExpertWorkerContractError, "maximum JSON nesting depth"):
+            self.make_request(context=nested)
+
+    def test_invalid_utf8_surrogates_become_contract_errors(self):
+        with self.assertRaisesRegex(ExpertWorkerContractError, "valid UTF-8"):
+            self.make_request(objective="bad-\\ud800")
+
+    def test_unhashable_status_and_execution_class_are_contract_errors(self):
+        with self.assertRaisesRegex(ExpertWorkerContractError, "execution_class"):
+            ExpertDescriptor("x", "1", "x", "in", "out", [])
+        with self.assertRaisesRegex(ExpertWorkerContractError, "response status"):
+            ExpertInvocationResponse([], {})
+
+    def test_fake_provider_rejects_falsy_non_mapping_fixtures(self):
+        for invalid in ([], "", False, 0):
+            with self.subTest(value=invalid):
+                with self.assertRaisesRegex(ExpertWorkerContractError, "fixtures must be an object"):
+                    DeterministicFakeExpertProvider(invalid)
+
+    def test_missing_provider_method_is_a_contract_error(self):
+        with self.assertRaisesRegex(ExpertWorkerContractError, "callable invoke_expert"):
+            invoke_expert_candidate(object(), self.make_request())
+
+    def test_provider_exception_is_classified_without_leaking_message(self):
+        class RaisingProvider:
+            def invoke_expert(self, request):
+                raise RuntimeError("secret token must not escape")
+        result = invoke_expert_candidate(RaisingProvider(), self.make_request())
+        self.assertEqual(result["status"], "provider_failed")
+        self.assertEqual(result["limitations"], ["provider raised RuntimeError"])
+        self.assertNotIn("secret token", str(result))
+
+
 if __name__ == "__main__":
     unittest.main()
