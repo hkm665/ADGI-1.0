@@ -3,6 +3,7 @@ import json
 import unittest
 import time
 import tempfile
+import sqlite3
 from pathlib import Path
 
 from adgi.cognition import CognitiveStateStore
@@ -13,7 +14,7 @@ from adgi.expert_worker_runtime import (
     DeterministicFakeExpertProvider, ExpertInvocationResponse,
 )
 from adgi.expert_execution_runtime import (
-    ExpertExecutionError, InMemoryAttemptLedger,
+    ExpertExecutionError, InMemoryAttemptLedger, SQLiteAttemptLedger,
     adapt_worker_result_to_reconciliation, create_plan_bound_request,
     execute_expert_plan, validate_orchestration_plan,
 )
@@ -246,24 +247,68 @@ class ExpertExecutionRuntimeTests(unittest.TestCase):
         self.assertEqual([event.status for event in ledger.snapshot()], ["timed_out"])
         self.assertEqual(report["reconciliation"]["status"], "incomplete")
 
-    def test_idempotency_key_is_stable_across_attempt_ids_for_same_plan_item(self):
+    def test_idempotency_key_is_stable_and_duplicate_submission_is_rejected(self):
         plan, expert, _ = make_plan()
         fixtures = {
             "first": {"summary": "ok", "claims": []},
             "second": {"review": "ok", "claims": []},
         }
+        ledger = InMemoryAttemptLedger()
+        first_provider = DeterministicFakeExpertProvider(fixtures)
         first = execute_expert_plan(
-            plan, {expert: DeterministicFakeExpertProvider(fixtures)},
-            run_id="stable-run", task_id="stable-task", timeout_seconds=2,
+            plan, {expert: first_provider}, run_id="stable-run",
+            task_id="stable-task", timeout_seconds=2, ledger=ledger,
         )
+        replay_provider = DeterministicFakeExpertProvider(fixtures)
         second = execute_expert_plan(
-            plan, {expert: DeterministicFakeExpertProvider(fixtures)},
-            run_id="stable-run", task_id="stable-task", timeout_seconds=2,
+            plan, {expert: replay_provider}, run_id="stable-run",
+            task_id="stable-task", timeout_seconds=2, ledger=ledger,
         )
         first_keys = [event["idempotency_key"] for event in first["attempt_ledger"]]
-        second_keys = [event["idempotency_key"] for event in second["attempt_ledger"]]
-        self.assertEqual(first_keys, second_keys)
+        duplicate = next(
+            event for event in second["attempt_ledger"]
+            if event["status"] == "duplicate_submission_rejected"
+        )
+        self.assertIn(duplicate["idempotency_key"], first_keys)
         self.assertEqual(len(set(first_keys)), 2)
+        self.assertEqual(replay_provider.calls, [])
+        self.assertIn("second", second["blocked_work_items"])
+        self.assertEqual(len(ledger.snapshot()), 3)
+
+    def test_sqlite_attempt_ledger_persists_and_enforces_append_only_idempotency(self):
+        plan, expert, _ = make_plan()
+        fixtures = {
+            "first": {"summary": "ok", "claims": []},
+            "second": {"review": "ok", "claims": []},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "attempts.sqlite3"
+            first_ledger = SQLiteAttemptLedger(database)
+            first_provider = DeterministicFakeExpertProvider(fixtures)
+            first = execute_expert_plan(
+                plan, {expert: first_provider}, run_id="sqlite-run",
+                task_id="sqlite-task", timeout_seconds=2, ledger=first_ledger,
+            )
+            self.assertTrue(first["durable_ledger"])
+            self.assertEqual(first["ledger_type"], "sqlite")
+            second_ledger = SQLiteAttemptLedger(database)
+            replay_provider = DeterministicFakeExpertProvider(fixtures)
+            second = execute_expert_plan(
+                plan, {expert: replay_provider}, run_id="sqlite-run",
+                task_id="sqlite-task", timeout_seconds=2, ledger=second_ledger,
+            )
+            self.assertEqual(replay_provider.calls, [])
+            self.assertEqual(
+                second["attempts"][0]["status"], "duplicate_submission_rejected",
+            )
+            self.assertEqual(len(second_ledger.snapshot()), 3)
+            with sqlite3.connect(database) as connection:
+                with self.assertRaises(sqlite3.IntegrityError):
+                    connection.execute(
+                        "UPDATE attempt_events SET status='tampered' WHERE status='succeeded'"
+                    )
+                with self.assertRaises(sqlite3.IntegrityError):
+                    connection.execute("DELETE FROM attempt_events")
 
 
     def test_evidence_resolver_gates_reconciliation_claim_support(self):
