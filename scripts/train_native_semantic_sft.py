@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Train ADGI's native Transformer on grouped semantic-frame instruction data."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import random
+from pathlib import Path
+
+import torch
+from torch.utils.data import DataLoader
+
+from adgi.native_sft_data import (
+    SemanticSFTDataset,
+    collate_semantic_sft,
+    load_semantic_sft_jsonl,
+    split_semantic_sft_examples,
+)
+from adgi.native_training import NativeTrainingConfig, train_native_transformer
+from adgi.native_transformer import NativeTransformerConfig, build_model
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", required=True, help="Validated semantic-frame JSONL")
+    parser.add_argument("--output", required=True, help="Output checkpoint path")
+    parser.add_argument("--epochs", type=int, default=3)
+    parser.add_argument("--batch-size", type=int, default=4)
+    parser.add_argument("--learning-rate", type=float, default=1e-4)
+    parser.add_argument("--max-steps", type=int)
+    parser.add_argument("--max-seq-len", type=int, default=1024)
+    parser.add_argument("--validation-fraction", type=float, default=0.2)
+    parser.add_argument("--seed", type=int, default=17)
+    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--d-model", type=int, default=256)
+    parser.add_argument("--layers", type=int, default=6)
+    parser.add_argument("--heads", type=int, default=8)
+    parser.add_argument("--kv-heads", type=int, default=4)
+    parser.add_argument("--ffn-dim", type=int, default=704)
+    return parser.parse_args()
+
+
+def main():
+    args = parse_args()
+    if args.batch_size <= 0:
+        raise SystemExit("--batch-size must be positive")
+    if args.max_seq_len < 16:
+        raise SystemExit("--max-seq-len must be at least 16")
+    data_path = Path(args.data)
+    raw_digest = hashlib.sha256(data_path.read_bytes()).hexdigest()
+    examples = load_semantic_sft_jsonl(data_path)
+    train_examples, validation_examples = split_semantic_sft_examples(
+        examples,
+        validation_fraction=args.validation_fraction,
+        seed=args.seed,
+    )
+    train_dataset = SemanticSFTDataset(
+        train_examples, max_seq_len=args.max_seq_len
+    )
+    validation_dataset = SemanticSFTDataset(
+        validation_examples, max_seq_len=args.max_seq_len
+    )
+    generator = torch.Generator()
+    generator.manual_seed(args.seed)
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=args.batch_size,
+        shuffle=True,
+        generator=generator,
+        collate_fn=collate_semantic_sft,
+    )
+    validation_loader = DataLoader(
+        validation_dataset,
+        batch_size=args.batch_size,
+        shuffle=False,
+        collate_fn=collate_semantic_sft,
+    )
+    torch.manual_seed(args.seed)
+    random.seed(args.seed)
+    model_config = NativeTransformerConfig(
+        d_model=args.d_model,
+        n_layers=args.layers,
+        n_heads=args.heads,
+        n_kv_heads=args.kv_heads,
+        d_ff=args.ffn_dim,
+        max_seq_len=args.max_seq_len,
+    )
+    model = build_model(model_config)
+    training_config = NativeTrainingConfig(
+        epochs=args.epochs,
+        learning_rate=args.learning_rate,
+        max_steps=args.max_steps,
+        seed=args.seed,
+    )
+    metadata = {
+        "tokenizer": "utf8-byte-v1",
+        "objective": "semantic-frame-instruction-sft",
+        "dataset_sha256": raw_digest,
+        "example_count": len(examples),
+        "train_example_ids": [item.example_id for item in train_examples],
+        "validation_example_ids": [item.example_id for item in validation_examples],
+        "train_group_ids": sorted({item.group_id for item in train_examples}),
+        "validation_group_ids": sorted({item.group_id for item in validation_examples}),
+        "validation_fraction": args.validation_fraction,
+        "split_seed": args.seed,
+        "max_seq_len": args.max_seq_len,
+        "target_loss_scope": "semantic-frame-completion-only",
+    }
+    result = train_native_transformer(
+        model,
+        train_loader,
+        config=training_config,
+        validation_batches=validation_loader,
+        checkpoint_path=args.output,
+        tokenizer_metadata=metadata,
+        device=args.device,
+    )
+    report = {
+        "checkpoint": str(Path(args.output)),
+        "dataset_sha256": raw_digest,
+        "example_count": len(examples),
+        "train_count": len(train_examples),
+        "validation_count": len(validation_examples),
+        "training": [
+            {
+                "epoch": row["epoch"],
+                "train_loss": row["train_loss"],
+                "validation_loss": row["validation"]["loss"],
+                "global_step": row["global_step"],
+            }
+            for row in result["history"]
+        ],
+        "warning": (
+            "SFT loss reduction is not proof of semantic understanding. "
+            "Run the untouched Chinese holdout benchmark before serving this checkpoint."
+        ),
+    }
+    print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()
