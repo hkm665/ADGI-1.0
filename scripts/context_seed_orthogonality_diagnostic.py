@@ -64,6 +64,41 @@ def gradient_snapshot(model, step: int):
     }
 
 
+def canonical_batch_indices(targets: torch.Tensor, order_name: str) -> torch.Tensor:
+    class_a = torch.nonzero(targets == 20, as_tuple=False).flatten()
+    class_b = torch.nonzero(targets == 30, as_tuple=False).flatten()
+    if class_a.numel() != class_b.numel():
+        raise ValueError("canonical batch ordering requires balanced classes")
+    if order_name == "grouped":
+        return torch.cat((class_a, class_b))
+    if order_name in {"interleaved", "interleaved_reverse"}:
+        first, second = (class_a, class_b) if order_name == "interleaved" else (class_b, class_a)
+        return torch.stack((first, second), dim=1).flatten()
+    if order_name == "block_4":
+        pieces = []
+        for offset in range(0, class_a.numel(), 4):
+            pieces.extend((class_a[offset:offset + 4], class_b[offset:offset + 4]))
+        return torch.cat(pieces)
+    if order_name == "balanced_shuffle":
+        generator = torch.Generator().manual_seed(314159)
+        a_order = class_a[torch.randperm(class_a.numel(), generator=generator)]
+        b_order = class_b[torch.randperm(class_b.numel(), generator=generator)]
+        labels = torch.cat((torch.zeros_like(class_a), torch.ones_like(class_b)))
+        pattern = torch.randperm(labels.numel(), generator=generator)
+        positions = labels.index_select(0, pattern)
+        a_cursor = b_cursor = 0
+        ordered = []
+        for label in positions.tolist():
+            if label == 0:
+                ordered.append(a_order[a_cursor])
+                a_cursor += 1
+            else:
+                ordered.append(b_order[b_cursor])
+                b_cursor += 1
+        return torch.stack(ordered)
+    raise ValueError(f"unsupported canonical batch order: {order_name}")
+
+
 def run_cell(init_seed: int, data_seed: int, *, steps: int = STEPS, capture_trace: bool = True, canonicalize_batch: bool = False, canonical_batch_order: str = "grouped"):
     model = initialize_model(init_seed)
     initial_digest = parameter_digest(model)
@@ -81,14 +116,7 @@ def run_cell(init_seed: int, data_seed: int, *, steps: int = STEPS, capture_trac
         if canonicalize_batch:
             # Every synthetic batch has the same 16:16 class composition. Compare
             # different deterministic row orders without changing the sample multiset.
-            if canonical_batch_order == "grouped":
-                order = torch.argsort(y[:, 2], stable=True)
-            elif canonical_batch_order == "interleaved":
-                class_a = torch.nonzero(y[:, 2] == 20, as_tuple=False).flatten()
-                class_b = torch.nonzero(y[:, 2] == 30, as_tuple=False).flatten()
-                order = torch.stack((class_a, class_b), dim=1).flatten()
-            else:
-                raise ValueError(f"unsupported canonical batch order: {canonical_batch_order}")
+            order = canonical_batch_indices(y[:, 2], canonical_batch_order)
             x, y, tokens, types = (value.index_select(0, order) for value in (x, y, tokens, types))
         if first_batch_targets is None:
             first_batch_targets = y[:, 2].tolist()
@@ -143,16 +171,16 @@ def main():
     # Control: hold initialization fixed and normalize each balanced batch's row
     # order. If these cells become identical, the original split is attributable
     # to order-sensitive floating-point reductions in this synthetic setup.
-    canonicalized_rows = [
-        run_cell(65537, data_seed, capture_trace=False, canonicalize_batch=True,
-                 canonical_batch_order="grouped")
-        for data_seed in DATA_SEEDS
-    ]
-    interleaved_rows = [
-        run_cell(65537, data_seed, capture_trace=False, canonicalize_batch=True,
-                 canonical_batch_order="interleaved")
-        for data_seed in DATA_SEEDS
-    ]
+    canonical_order_rows = {
+        order_name: [
+            run_cell(65537, data_seed, capture_trace=False, canonicalize_batch=True,
+                     canonical_batch_order=order_name)
+            for data_seed in DATA_SEEDS
+        ]
+        for order_name in ("grouped", "interleaved", "interleaved_reverse", "block_4", "balanced_shuffle")
+    }
+    canonicalized_rows = canonical_order_rows["grouped"]
+    interleaved_rows = canonical_order_rows["interleaved"]
 
     grouped = {}
     for init_seed in INIT_SEEDS:
@@ -184,11 +212,13 @@ def main():
         "per_cell": rows,
         "canonicalized_per_cell": canonicalized_rows,
         "interleaved_per_cell": interleaved_rows,
+        "canonical_order_sweep": canonical_order_rows,
         "by_initialization": grouped,
         "interpretation_limits": [
             "This is a synthetic optimization diagnostic, not an NLP capability benchmark.",
             "No model architecture, optimizer, learning rate, training step count, or acceptance gate is changed.",
             "The matrix distinguishes initialization and data-order sensitivity but does not prove a general cause beyond this task.",
+            "Canonical batch-order comparisons keep the class multiset and initial parameters fixed; they do not isolate floating-point reduction order from every other row-order-sensitive effect.",
         ],
     }
     path = Path("artifacts/context_seed_orthogonality_diagnostic.json")
