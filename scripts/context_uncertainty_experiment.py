@@ -23,8 +23,14 @@ STEPS = 1600
 BATCH_SIZE = 32
 EVAL_BATCHES = 32
 LEARNING_RATE = 0.006
-TOKEN_A, TOKEN_B, NEUTRAL_TOKEN = 40, 41, 43
-CHANNEL_A, CHANNEL_B, NEUTRAL_CHANNEL = 0, 3, 5
+TOKEN_A, TOKEN_B = 40, 41
+CHANNEL_A, CHANNEL_B = 0, 3
+# Dedicated out-of-band IDs: never reuse an ordinary byte token or a real
+# ADGI context channel to represent missing evidence.
+MASK_CONTENT_TOKEN = 64
+MASK_CHANNEL_TYPE = 6
+MODEL_VOCAB_SIZE = 66
+MODEL_CONTEXT_TYPES = 7
 TARGETS = (20, 21, 22, 23)
 MASKS = ("complete", "content_missing", "channel_missing", "both_missing")
 
@@ -66,9 +72,9 @@ def candidate_mask(content: torch.Tensor, channel: torch.Tensor, mode: str):
 def apply_evidence(tokens, types, content, channel, mode):
     tokens, types = tokens.clone(), types.clone()
     if mode in ("content_missing", "both_missing"):
-        tokens.fill_(NEUTRAL_TOKEN)
+        tokens.fill_(MASK_CONTENT_TOKEN)
     if mode in ("channel_missing", "both_missing"):
-        types.fill_(NEUTRAL_CHANNEL)
+        types.fill_(MASK_CHANNEL_TYPE)
     return tokens, types
 
 
@@ -82,7 +88,7 @@ def train(seed: int):
     torch.manual_seed(seed)
     random.seed(seed)
     torch.set_num_threads(1)
-    config = NativeTransformerConfig(vocab_size=64, d_model=32, n_layers=1,
+    config = NativeTransformerConfig(vocab_size=MODEL_VOCAB_SIZE, context_types=MODEL_CONTEXT_TYPES, d_model=32, n_layers=1,
         n_heads=4, n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0)
     model = build_model(config)
     optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=0.0)
