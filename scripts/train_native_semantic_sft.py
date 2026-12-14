@@ -138,9 +138,14 @@ def main():
             "unk": tokenizer.UNK,
         }
     )
+    pretrained_digest = (
+        hashlib.sha256(Path(args.pretrained).read_bytes()).hexdigest()
+        if args.pretrained else None
+    )
     metadata = {
         **tokenizer_metadata,
         "objective": "semantic-frame-instruction-sft",
+        "pretrained_checkpoint_sha256": pretrained_digest,
         "dataset_sha256": raw_digest,
         "example_count": len(examples),
         "train_example_ids": [item.example_id for item in train_examples],
@@ -197,6 +202,7 @@ def main():
             for row in result["history"]
         ],
         "initialization_mode": initialization_mode,
+        "pretrained_checkpoint_sha256": pretrained_digest,
         "warning": (
             "Random initialization is only a pipeline smoke path; prefer --pretrained from a broad licensed Chinese corpus. "
             "SFT loss reduction is not proof of semantic understanding. Run untouched compositional holdouts before serving."
