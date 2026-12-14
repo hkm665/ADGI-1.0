@@ -22,6 +22,25 @@ class NativeTransformerTests(unittest.TestCase):
  def test_generate_is_bounded(self):
   m=build_model(self.config()).eval(); x=torch.tensor([[1,5,6]])
   self.assertEqual(tuple(m.generate(x,max_new_tokens=3).shape),(1,6))
+ def test_generate_accepts_cognitive_context_and_respects_combined_window(self):
+  m=build_model(self.config(max_seq_len=8)).eval()
+  x=torch.tensor([[1,5,6,7,8,9,10]])
+  context=torch.tensor([[20,21,22]])
+  types=torch.tensor([[0,0,3]])
+  mask=torch.tensor([[1,1,1]])
+  result=m.generate(
+   x,max_new_tokens=3,context_input_ids=context,
+   context_type_ids=types,context_attention_mask=mask,
+  )
+  self.assertEqual(tuple(result.shape),(1,10))
+  self.assertTrue(torch.equal(result[:,:7],x))
+ def test_generate_rejects_context_that_consumes_entire_sequence_budget(self):
+  m=build_model(self.config(max_seq_len=4))
+  x=torch.tensor([[1,5]])
+  context=torch.tensor([[20,21,22,23]])
+  types=torch.tensor([[0,0,3,3]])
+  with self.assertRaisesRegex(ValueError,"leave room"):
+   m.generate(x,max_new_tokens=1,context_input_ids=context,context_type_ids=types)
  def test_generate_restores_training_mode(self):
   m=build_model(self.config()).train(); x=torch.tensor([[1,5,6]])
   m.generate(x,max_new_tokens=1)
