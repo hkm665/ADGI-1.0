@@ -19,6 +19,7 @@ from adgi.native_sft_data import (
 )
 from adgi.native_training import NativeTrainingConfig, train_native_transformer
 from adgi.native_transformer import NativeTransformerConfig, build_model
+from adgi.native_tokenizer import ByteBPETokenizer
 
 
 def parse_args():
@@ -30,6 +31,7 @@ def parse_args():
     parser.add_argument("--learning-rate", type=float, default=1e-4)
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--max-seq-len", type=int, default=1024)
+    parser.add_argument("--tokenizer-vocab-size", type=int, default=2048)
     parser.add_argument("--validation-fraction", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--device", default="cpu")
@@ -55,11 +57,22 @@ def main():
         validation_fraction=args.validation_fraction,
         seed=args.seed,
     )
+    tokenizer_corpus = []
+    for item in train_examples:
+        tokenizer_corpus.extend([
+            item.text,
+            json.dumps(dict(item.target), ensure_ascii=False, sort_keys=True),
+            json.dumps(dict(item.context), ensure_ascii=False, sort_keys=True),
+        ])
+    tokenizer = ByteBPETokenizer.train(
+        tokenizer_corpus,
+        vocab_size=args.tokenizer_vocab_size,
+    )
     train_dataset = SemanticSFTDataset(
-        train_examples, max_seq_len=args.max_seq_len
+        train_examples, tokenizer=tokenizer, max_seq_len=args.max_seq_len
     )
     validation_dataset = SemanticSFTDataset(
-        validation_examples, max_seq_len=args.max_seq_len
+        validation_examples, tokenizer=tokenizer, max_seq_len=args.max_seq_len
     )
     generator = torch.Generator()
     generator.manual_seed(args.seed)
@@ -79,6 +92,7 @@ def main():
     torch.manual_seed(args.seed)
     random.seed(args.seed)
     model_config = NativeTransformerConfig(
+        vocab_size=tokenizer.vocab_size,
         d_model=args.d_model,
         n_layers=args.layers,
         n_heads=args.heads,
@@ -94,7 +108,7 @@ def main():
         seed=args.seed,
     )
     metadata = {
-        "tokenizer": "utf8-byte-v1",
+        **tokenizer.to_metadata(),
         "objective": "semantic-frame-instruction-sft",
         "dataset_sha256": raw_digest,
         "example_count": len(examples),
@@ -131,9 +145,11 @@ def main():
             }
             for row in result["history"]
         ],
+        "initialization_mode": "random_from_scratch",
         "warning": (
-            "SFT loss reduction is not proof of semantic understanding. "
-            "Run the untouched Chinese holdout benchmark before serving this checkpoint."
+            "This command starts from random weights; it is not fine-tuning a pretrained language model. "
+            "SFT loss reduction is not proof of semantic understanding. Pretrain on a broad, licensed "
+            "Chinese corpus and run untouched compositional holdouts before serving this checkpoint."
         ),
     }
     print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
