@@ -17,22 +17,66 @@ from typing import Any
 from adgi.nlp_system import NLPSystem, NLPConfig
 
 
+def _validate_assertion_object(assertions: Any, label: str) -> None:
+    if not isinstance(assertions, dict):
+        raise ValueError(f"{label} must be an object")
+    allowed = {"must_have_keys", "must_contain", "must_not_contain", "must_match"}
+    unknown = set(assertions) - allowed
+    if unknown:
+        raise ValueError(f"{label} has unsupported keys: {sorted(unknown)}")
+    for key in ("must_have_keys", "must_contain", "must_not_contain"):
+        values = assertions.get(key, [])
+        if not isinstance(values, list) or any(
+            not isinstance(value, str) or not value for value in values
+        ):
+            raise ValueError(f"{label}.{key} must be a list of non-empty strings")
+    rules = assertions.get("must_match", [])
+    if not isinstance(rules, list):
+        raise ValueError(f"{label}.must_match must be a list")
+    rule_keys = {"path", "contains", "same_item_contains", "ordered_contains", "equals"}
+    for index, rule in enumerate(rules):
+        rule_label = f"{label}.must_match[{index}]"
+        if not isinstance(rule, dict):
+            raise ValueError(f"{rule_label} must be an object")
+        unknown_rule_keys = set(rule) - rule_keys
+        if unknown_rule_keys:
+            raise ValueError(f"{rule_label} has unsupported keys: {sorted(unknown_rule_keys)}")
+        if not isinstance(rule.get("path"), str) or not rule["path"].strip():
+            raise ValueError(f"{rule_label}.path must be a non-empty string")
+        for key in ("contains", "same_item_contains", "ordered_contains"):
+            values = rule.get(key, [])
+            if not isinstance(values, list) or any(
+                not isinstance(value, str) or not value for value in values
+            ):
+                raise ValueError(f"{rule_label}.{key} must be a list of non-empty strings")
+        if "equals" in rule and isinstance(rule["equals"], (dict, list)):
+            raise ValueError(f"{rule_label}.equals must be a scalar JSON value")
+
+
 def _load_cases(path: Path) -> list[dict[str, Any]]:
     payload = json.loads(path.read_text(encoding="utf-8"))
-    if payload.get("schema_version") != "adgi-nlp-benchmark-v1":
+    if not isinstance(payload, dict) or payload.get("schema_version") != "adgi-nlp-benchmark-v1":
         raise ValueError("unsupported benchmark schema")
     cases = payload.get("cases")
     if not isinstance(cases, list) or not cases:
         raise ValueError("benchmark must contain cases")
-    for case in cases:
-        if not isinstance(case, dict) or not isinstance(case.get("turns"), list) or not case["turns"]:
-            raise ValueError("each case must contain a non-empty turns list")
-        per_turn = case.get("per_turn_assertions")
-        if per_turn is not None and (
-            not isinstance(per_turn, list) or len(per_turn) != len(case["turns"])
-            or any(not isinstance(item, dict) for item in per_turn)
+    for index, case in enumerate(cases):
+        if (
+            not isinstance(case, dict)
+            or not isinstance(case.get("id"), str) or not case["id"]
+            or not isinstance(case.get("turns"), list) or not case["turns"]
+            or any(not isinstance(turn, str) or not turn for turn in case["turns"])
         ):
-            raise ValueError("per_turn_assertions must contain one assertion object per turn")
+            raise ValueError(f"case {index} must have an id and non-empty string turns")
+        _validate_assertion_object(case, f"case[{index}]")
+        per_turn = case.get("per_turn_assertions")
+        if per_turn is not None:
+            if (
+                not isinstance(per_turn, list) or len(per_turn) != len(case["turns"])
+            ):
+                raise ValueError("per_turn_assertions must contain one assertion object per turn")
+            for turn_index, assertions in enumerate(per_turn):
+                _validate_assertion_object(assertions, f"case[{index}].per_turn_assertions[{turn_index}]")
     return cases
 
 
@@ -60,6 +104,24 @@ def _contains_in_order(value: str, tokens: list[str]) -> bool:
             return False
         position = found + len(token)
     return True
+
+def _string_leaf_values(value: Any) -> list[str]:
+    """Collect actual text leaves without joining unrelated JSON fields."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [
+            text
+            for nested in value.values()
+            for text in _string_leaf_values(nested)
+        ]
+    if isinstance(value, list):
+        return [
+            text
+            for nested in value
+            for text in _string_leaf_values(nested)
+        ]
+    return []
 
 
 def _check_semantic_assertions(frame: dict[str, Any], case: dict[str, Any]) -> list[str]:
@@ -96,8 +158,9 @@ def _check_semantic_assertions(frame: dict[str, Any], case: dict[str, Any]) -> l
             )
         ordered_tokens = rule.get("ordered_contains", [])
         if ordered_tokens and not any(
-            _contains_in_order(rendered_item, ordered_tokens)
-            for rendered_item in matching_items
+            _contains_in_order(text, ordered_tokens)
+            for item in values
+            for text in _string_leaf_values(item)
         ):
             errors.append(
                 f"semantic_path_tokens_out_of_order:{index}:{path}:"
