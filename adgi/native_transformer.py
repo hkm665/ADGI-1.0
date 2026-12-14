@@ -142,6 +142,8 @@ if torch is not None:
    logits=self.lm_head(self.final_norm(x)); result={"logits":logits}
    if labels is not None:
     if labels.shape!=logits.shape[:2]: raise ValueError("labels must match combined context/input sequence")
+    if attention_mask is not None:
+     labels=labels.masked_fill(~attention_mask.bool(),-100)
     shifted_labels=labels[:,1:].contiguous().view(-1)
     if shifted_labels.numel()==0 or not torch.any(shifted_labels!=-100): raise ValueError("labels must contain at least one next-token target")
     result["loss"]=F.cross_entropy(logits[:,:-1,:].contiguous().view(-1,logits.size(-1)),shifted_labels,ignore_index=-100)
@@ -150,12 +152,17 @@ if torch is not None:
   @torch.no_grad()
   def generate(self,input_ids,*,max_new_tokens,eos_token_id=None):
    if max_new_tokens<0: raise ValueError("max_new_tokens must be non-negative")
-   self.eval(); result=input_ids
-   for _ in range(max_new_tokens):
-    logits=self(result[:,-self.config.max_seq_len:])["logits"][:,-1,:]
-    nxt=torch.argmax(logits,dim=-1,keepdim=True); result=torch.cat((result,nxt),dim=1)
-    if eos_token_id is not None and torch.all(nxt==eos_token_id): break
-   return result
+   was_training=self.training
+   self.eval()
+   try:
+    result=input_ids
+    for _ in range(max_new_tokens):
+     logits=self(result[:,-self.config.max_seq_len:])["logits"][:,-1,:]
+     nxt=torch.argmax(logits,dim=-1,keepdim=True); result=torch.cat((result,nxt),dim=1)
+     if eos_token_id is not None and torch.all(nxt==eos_token_id): break
+    return result
+   finally:
+    self.train(was_training)
 else:
  class ADGINativeTransformer:
   def __init__(self,*args,**kwargs): raise RuntimeError("PyTorch is required for ADGI native Transformer") from _TORCH_IMPORT_ERROR

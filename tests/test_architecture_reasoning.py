@@ -1,6 +1,7 @@
 import unittest
 
-from adgi.architecture_reasoning import infer_transformer_architecture, propose_architecture_candidates
+from adgi.architecture_reasoning import (estimate_native_transformer_parameters,
+    infer_transformer_architecture, propose_architecture_candidates)
 
 
 class ArchitectureReasoningTests(unittest.TestCase):
@@ -39,6 +40,27 @@ class ArchitectureReasoningTests(unittest.TestCase):
         self.assertTrue(all(x["estimated_parameters"] <= 2_000_000 for x in rows))
         self.assertTrue(all(x["n_heads"] % x["n_kv_heads"] == 0 for x in rows))
         self.assertTrue(all((x["d_model"] // x["n_heads"]) % 2 == 0 for x in rows))
+
+    def test_parameter_estimator_matches_real_native_model(self):
+        try:
+            from adgi.native_transformer import NativeTransformerConfig, build_model, count_parameters
+        except ImportError:
+            self.skipTest("PyTorch is optional")
+        config = NativeTransformerConfig(vocab_size=260, d_model=32, n_layers=2,
+            n_heads=4, n_kv_heads=2, d_ff=64, context_types=6, tie_embeddings=True)
+        model = build_model(config)
+        estimated = estimate_native_transformer_parameters(
+            vocab_size=config.vocab_size, d_model=config.d_model,
+            n_layers=config.n_layers, n_heads=config.n_heads,
+            n_kv_heads=config.n_kv_heads, d_ff=config.d_ff,
+            context_types=config.context_types, tie_embeddings=config.tie_embeddings)
+        self.assertEqual(estimated, count_parameters(model))
+        untied = estimate_native_transformer_parameters(
+            vocab_size=config.vocab_size, d_model=config.d_model,
+            n_layers=config.n_layers, n_heads=config.n_heads,
+            n_kv_heads=config.n_kv_heads, d_ff=config.d_ff,
+            context_types=config.context_types, tie_embeddings=False)
+        self.assertEqual(untied - estimated, config.vocab_size * config.d_model)
 
     def test_rejects_invalid_budget(self):
         with self.assertRaises(ValueError):

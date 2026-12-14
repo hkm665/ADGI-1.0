@@ -22,6 +22,21 @@ class NativeTransformerTests(unittest.TestCase):
  def test_generate_is_bounded(self):
   m=build_model(self.config()).eval(); x=torch.tensor([[1,5,6]])
   self.assertEqual(tuple(m.generate(x,max_new_tokens=3).shape),(1,6))
+ def test_generate_restores_training_mode(self):
+  m=build_model(self.config()).train(); x=torch.tensor([[1,5,6]])
+  m.generate(x,max_new_tokens=1)
+  self.assertTrue(m.training)
+ def test_padding_labels_are_ignored(self):
+  torch.manual_seed(11); m=build_model(self.config()).eval()
+  x=torch.tensor([[1,5,6,0]])
+  mask=torch.tensor([[1,1,1,0]],dtype=torch.bool)
+  labels=x.clone()
+  labels[0,3]=37
+  with torch.no_grad():
+   a=m(x,labels=labels,attention_mask=mask)["loss"]
+   labels[0,3]=99
+   b=m(x,labels=labels,attention_mask=mask)["loss"]
+  self.assertTrue(torch.allclose(a,b,atol=1e-7,rtol=1e-7))
  def test_tied_embeddings_share_parameters_after_initialization(self):
   m=build_model(self.config(tie_embeddings=True))
   self.assertIs(m.lm_head.weight,m.token_embedding.weight)
