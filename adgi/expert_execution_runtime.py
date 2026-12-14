@@ -162,7 +162,8 @@ def create_plan_bound_request(
 
 def adapt_worker_result_to_reconciliation(
     plan: Mapping[str, Any], request: ExpertInvocationRequest,
-    worker_result: Mapping[str, Any],
+    worker_result: Mapping[str, Any], *,
+    evidence_resolver: CognitiveEvidenceResolver | None = None,
 ) -> dict[str, Any]:
     """Convert only a matching successful worker envelope into a reconciler row."""
     verified = validate_orchestration_plan(plan)
@@ -210,9 +211,17 @@ def adapt_worker_result_to_reconciliation(
         if not isinstance(refs, list) or any(not isinstance(ref, str) or not ref.strip() or len(ref) > 512 for ref in refs):
             raise ExpertExecutionError(f"claim {claim_id} has invalid evidence_refs")
         _canonical(claim["value"])
+        safe_refs = list(refs)
+        if evidence_resolver is not None:
+            resolutions = evidence_resolver.resolve_many(safe_refs)
+            evidence_resolution[claim_id] = [result.to_dict() for result in resolutions]
+            # Conservative all-or-nothing admission: one unresolved reference
+            # makes this claim unsupported by the canonical reconciler.
+            if not safe_refs or any(result.status != "resolved" for result in resolutions):
+                safe_refs = []
         normalized_claims.append({
             "claim_id": claim_id, "value": claim["value"],
-            "evidence_refs": list(refs),
+            "evidence_refs": safe_refs,
         })
     return {
         "work_item_id": request.work_item_id,
@@ -220,6 +229,7 @@ def adapt_worker_result_to_reconciliation(
         "expert_version": request.expert_version,
         "task_candidate_digest": verified["task_candidate_digest"],
         "claims": normalized_claims,
+        "evidence_resolution": evidence_resolution,
     }
 
 
@@ -380,6 +390,7 @@ def execute_expert_plan(
                             })
                             row = adapt_worker_result_to_reconciliation(
                                 verified, request, worker_result,
+                                evidence_resolver=evidence_resolver,
                             )
                             raw_results[item["work_item_id"]] = worker_result
                             adapted[item["work_item_id"]] = row
@@ -390,13 +401,17 @@ def execute_expert_plan(
                                 "request_digest": request.request_digest,
                                 "result_digest": _digest(worker_result),
                             })
+                            evidence_resolutions[item["work_item_id"]] = row["evidence_resolution"]
                             dep_claims = [
-                                claim for claim in worker_result["output"].get("claims", [])
-                                if isinstance(claim, Mapping) and claim.get("evidence_refs")
+                                claim for claim in row["claims"] if claim.get("evidence_refs")
                             ]
                             dependency_claims[item["work_item_id"]] = {
                                 "claims": dep_claims,
-                                "source_status": "candidate_only_unresolved_evidence",
+                                "source_status": (
+                                    "candidate_only_ledger_reference_resolved_not_fact_verified"
+                                    if evidence_resolver is not None
+                                    else "candidate_only_unresolved_evidence"
+                                ),
                             }
                             status, error = "succeeded", None
                     except Exception as exc:
@@ -437,6 +452,21 @@ def execute_expert_plan(
         "blocked_work_items": sorted(blocked),
         "worker_results": raw_results,
         "reconciliation": reconciliation,
+        "evidence_resolutions": evidence_resolutions,
+        "evidence_resolution_mode": (
+            "cognitive_ledger_record_integrity_only"
+            if evidence_resolver is not None else "not_configured"
+        ),
+        "evidence_refs_are_unresolved": (
+            evidence_resolver is None
+            or any(
+                resolution.get("status") != "resolved"
+                for by_claim in evidence_resolutions.values()
+                for resolutions in by_claim.values()
+                for resolution in resolutions
+            )
+        ),
+        "evidence_facts_verified": False,
         "attempt_ledger": [
             {
                 "event_id": event.event_id, "run_id": event.run_id,
