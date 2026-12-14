@@ -307,11 +307,12 @@ class OpenAICompatibleExpertProvider:
         provider_id: str = "openai-compatible", timeout_seconds: float = 30.0,
         max_tokens: int = 2048,
     ) -> None:
+        if not isinstance(api_base, str) or not api_base.strip():
+            raise ExpertWorkerContractError("api_base must be an absolute HTTP(S) URL")
         parsed = urlparse(api_base)
-        if (not isinstance(api_base, str) or parsed.scheme not in {"https", "http"}
-                or not parsed.netloc or parsed.username or parsed.password
-                or parsed.query or parsed.fragment):
-            raise ExpertWorkerContractError("api_base must be an absolute HTTP(S) URL without userinfo/query/fragment")
+        if (parsed.scheme not in {"https", "http"} or not parsed.netloc
+                or parsed.username or parsed.password or parsed.query or parsed.fragment):
+            raise ExpertWorkerContractError("api_base must not contain userinfo, query, or fragment")
         host = (parsed.hostname or "").lower()
         loopback = host in {"localhost", "127.0.0.1", "::1"}
         if parsed.scheme != "https" and not loopback:
