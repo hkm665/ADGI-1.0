@@ -42,7 +42,7 @@ class NativeTransformerTests(unittest.TestCase):
    prefill=m(tokens[:,:3],context_input_ids=context,context_type_ids=types,
              context_attention_mask=context_mask,use_cache=True)
    step=m(tokens[:,3:],past_key_values=prefill["past_key_values"],
-          attention_mask=torch.ones((1,6),dtype=torch.long),use_cache=True)
+          attention_mask=torch.ones((1,7),dtype=torch.long),use_cache=True)
   self.assertTrue(torch.allclose(full[:,-1,:],step["logits"][:,-1,:],atol=1e-5,rtol=1e-5))
 
  def test_kv_cache_rejects_context_reinjection(self):
