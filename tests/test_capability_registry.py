@@ -229,7 +229,18 @@ class CapabilityRegistryTests(unittest.TestCase):
         self.assertEqual(result["state_after"], state)
         self.assertFalse(result["state_mutated"])
 
-    def test_expert_worker_contract_is_part_of_public_package_surface(self):\n        from adgi import (ExpertDescriptor, ExpertInvocationRequest,\n                          ExpertInvocationResponse, ExpertWorkerContractError,\n                          DeterministicFakeExpertProvider, invoke_expert_candidate)\n        self.assertTrue(callable(ExpertDescriptor))\n        self.assertTrue(callable(ExpertInvocationRequest.create))\n        self.assertTrue(callable(ExpertInvocationResponse))\n        self.assertTrue(callable(ExpertWorkerContractError))\n        self.assertTrue(callable(DeterministicFakeExpertProvider))\n        self.assertTrue(callable(invoke_expert_candidate))\n\n    def test_architecture_audit_reports_import_graph_and_islands(self):
+    def test_expert_worker_contract_is_part_of_public_package_surface(self):
+        from adgi import (ExpertDescriptor, ExpertInvocationRequest,
+                          ExpertInvocationResponse, ExpertWorkerContractError,
+                          DeterministicFakeExpertProvider, invoke_expert_candidate)
+        self.assertTrue(callable(ExpertDescriptor))
+        self.assertTrue(callable(ExpertInvocationRequest.create))
+        self.assertTrue(callable(ExpertInvocationResponse))
+        self.assertTrue(callable(ExpertWorkerContractError))
+        self.assertTrue(callable(DeterministicFakeExpertProvider))
+        self.assertTrue(callable(invoke_expert_candidate))
+
+    def test_architecture_audit_reports_import_graph_and_islands(self):
         report = audit_architecture(ROOT)
         self.assertGreaterEqual(report['module_count'], 50)
         self.assertIn('adgi.runtime', report['runtime_reachable_modules'])
