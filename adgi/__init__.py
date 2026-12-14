@@ -49,3 +49,14 @@ from .annotation_audit import AnnotationAuditError, audit_annotation_dataset
 from .structural_grammar import StructuralGrammarError, induce_repair_grammar, parse_with_induced_grammar, evaluate_structural_generalization
 
 from .abstract_patterns import AbstractPatternError, induce_abstract_patterns, parse_with_abstract_patterns, evaluate_abstract_patterns
+
+from .independent_review_runtime import (
+    IndependentReviewError, build_expert_provider_map,
+    prepare_independent_review_round, execute_independent_review_round,
+    validate_review_rebuttals,
+)
+__all__.extend([
+    "IndependentReviewError", "build_expert_provider_map",
+    "prepare_independent_review_round", "execute_independent_review_round",
+    "validate_review_rebuttals",
+])
