@@ -33,7 +33,7 @@ def _validate_assertion_object(assertions: Any, label: str) -> None:
     rules = assertions.get("must_match", [])
     if not isinstance(rules, list):
         raise ValueError(f"{label}.must_match must be a list")
-    rule_keys = {"path", "contains", "same_item_contains", "ordered_contains", "equals"}
+    rule_keys = {"path", "contains", "same_item_contains", "ordered_contains", "equals", "fields"}
     for index, rule in enumerate(rules):
         rule_label = f"{label}.must_match[{index}]"
         if not isinstance(rule, dict):
@@ -51,6 +51,16 @@ def _validate_assertion_object(assertions: Any, label: str) -> None:
                 raise ValueError(f"{rule_label}.{key} must be a list of non-empty strings")
         if "equals" in rule and isinstance(rule["equals"], (dict, list)):
             raise ValueError(f"{rule_label}.equals must be a scalar JSON value")
+        if "fields" in rule:
+            fields = rule["fields"]
+            if not isinstance(fields, dict) or not fields:
+                raise ValueError(f"{rule_label}.fields must be a non-empty object")
+            if any(
+                not isinstance(key, str) or not key
+                or isinstance(value, (dict, list))
+                for key, value in fields.items()
+            ):
+                raise ValueError(f"{rule_label}.fields must map names to scalar JSON values")
 
 
 def _load_cases(path: Path) -> list[dict[str, Any]]:
@@ -173,6 +183,13 @@ def _check_semantic_assertions(frame: dict[str, Any], case: dict[str, Any]) -> l
             )
         if "equals" in rule and rule["equals"] not in values:
             errors.append(f"semantic_path_mismatch:{index}:{path}")
+        expected_fields = rule.get("fields")
+        if expected_fields is not None and not any(
+            isinstance(item, dict)
+            and all(item.get(field) == expected for field, expected in expected_fields.items())
+            for item in values
+        ):
+            errors.append(f"semantic_record_fields_mismatch:{index}:{path}")
         if not values:
             errors.append(f"semantic_path_missing:{index}:{path}:no_value")
     return errors
