@@ -80,9 +80,7 @@ def main():
         baseline = train(False, seed)
         treatment = train(True, seed)
         results.append({"seed": seed, "no_context": baseline, "typed_context": treatment})
-    base_loss = mean_metric(results, "no_context", "final") if False else statistics.mean(
-        row["no_context"]["final"]["loss"] for row in results
-    )
+    base_loss = statistics.mean(row["no_context"]["final"]["loss"] for row in results)
     context_loss = statistics.mean(row["typed_context"]["final"]["loss"] for row in results)
     base_accuracy = statistics.mean(row["no_context"]["final"]["accuracy"] for row in results)
     context_accuracy = statistics.mean(row["typed_context"]["final"]["accuracy"] for row in results)
