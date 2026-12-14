@@ -136,6 +136,48 @@ class NLPModelBenchmarkTests(unittest.TestCase):
         }]}
         self.assertEqual(_check_semantic_assertions(frame, case), [])
 
+    def test_ordered_assertion_requires_tokens_in_one_text_leaf(self):
+        frame = {"constraints": [{"prefix": "不要", "action": "删除员工 E-200"}]}
+        case = {"must_match": [{
+            "path": "constraints.*",
+            "same_item_contains": ["不要", "删除"],
+            "ordered_contains": ["不要", "删除"],
+        }]}
+        errors = _check_semantic_assertions(frame, case)
+        self.assertTrue(any("semantic_path_tokens_out_of_order" in error for error in errors))
+
+    def test_case_loader_rejects_malformed_assertion_types(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from scripts.evaluate_nlp_model import _load_cases
+        payload = {
+            "schema_version": "adgi-nlp-benchmark-v1",
+            "cases": [{"id": "bad", "turns": ["查询。"],
+                       "must_match": [{"path": "entities.*", "ordered_contains": "不要"}]}],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cases.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "ordered_contains"):
+                _load_cases(path)
+
+    def test_case_loader_rejects_unknown_assertion_keys(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from scripts.evaluate_nlp_model import _load_cases
+        payload = {
+            "schema_version": "adgi-nlp-benchmark-v1",
+            "cases": [{"id": "bad", "turns": ["查询。"],
+                       "must_match": [{"path": "entities.*", "ordred_contains": ["不要"]}]}],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cases.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unsupported keys"):
+                _load_cases(path)
+
     def test_same_item_assertion_rejects_tokens_split_across_constraints(self):
         frame = {"constraints": [
             {"text": "不要"},
