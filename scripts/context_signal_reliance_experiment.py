@@ -104,7 +104,7 @@ def train_condition(name, seed, spec):
         output["loss"].backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
-    interventions = ("clean", "content_swap", "channel_swap", "both_swap")
+    interventions = (\n        "clean", "content_swap", "channel_swap", "both_swap",\n        "neutral_content", "neutral_channel",\n    )
     return {
         intervention: conditioning.evaluate(
             model, "robust_combined", seed + 99, intervention
@@ -166,7 +166,7 @@ def main():
         "summary": summary,
         "interpretation": (
             "Synthetic diagnostic only. The conditions test corruption asymmetry, "
-            "relative signal reliability, and tied-vs-untied token embeddings. "
+            "relative signal reliability, neutral-signal fallback, and tied-vs-untied token embeddings. "
             "No acceptance gate or production/NLP claim is made."
         ),
     }
