@@ -200,35 +200,32 @@ def _check_semantic_assertions(frame: dict[str, Any], case: dict[str, Any]) -> l
     for index, rule in enumerate(case.get("must_not_match", [])):
         path = rule["path"]
         values = _path_values(frame, path)
-        rendered = json.dumps(values, ensure_ascii=False, sort_keys=True)
-        forbidden = (
-            all(token in rendered for token in rule.get("contains", []))
+        contains_tokens = rule.get("contains", [])
+        same_item_tokens = rule.get("same_item_contains", [])
+        ordered_tokens = rule.get("ordered_contains", [])
+        expected_fields = rule.get("fields")
+        # A negative structured assertion describes one forbidden record.
+        # Never assemble a match from tokens/fields spread across different records.
+        forbidden = any(
+            all(token in json.dumps(item, ensure_ascii=False, sort_keys=True)
+                for token in contains_tokens)
+            and all(token in json.dumps(item, ensure_ascii=False, sort_keys=True)
+                    for token in same_item_tokens)
             and (
-                not rule.get("same_item_contains")
-                or any(
-                    all(token in json.dumps(item, ensure_ascii=False, sort_keys=True)
-                        for token in rule["same_item_contains"])
-                    for item in values
-                )
+                not ordered_tokens
+                or any(_contains_in_order(text, ordered_tokens)
+                       for text in _string_leaf_values(item))
             )
+            and ("equals" not in rule or item == rule["equals"])
             and (
-                not rule.get("ordered_contains")
-                or any(
-                    _contains_in_order(text, rule["ordered_contains"])
-                    for item in values
-                    for text in _string_leaf_values(item)
-                )
-            )
-            and ("equals" not in rule or rule["equals"] in values)
-            and (
-                "fields" not in rule
-                or any(
+                expected_fields is None
+                or (
                     isinstance(item, dict)
                     and all(item.get(field) == expected
-                            for field, expected in rule["fields"].items())
-                    for item in values
+                            for field, expected in expected_fields.items())
                 )
             )
+            for item in values
         )
         if forbidden:
             errors.append(f"forbidden_semantic_match:{index}:{path}")
