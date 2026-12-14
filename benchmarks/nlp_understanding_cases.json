@@ -126,7 +126,7 @@
       ],
       "must_match": [
         {
-          "path": "temporal_context.*",
+          "path": "temporal_context",
           "contains": [
             "明天"
           ]
