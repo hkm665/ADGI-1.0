@@ -43,6 +43,11 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/context_compositional_experiment.py
+      - name: Initialization vs data-order seed factorial diagnostic
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_seed_orthogonality_diagnostic.py
       - name: Development-seed optimizer sensitivity diagnostic
         if: always()
         env:
