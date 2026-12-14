@@ -1,0 +1,147 @@
+"""ADGI-native decoder-only Transformer research implementation."""
+from __future__ import annotations
+from dataclasses import asdict, dataclass
+from typing import Optional
+try:
+ import torch
+ from torch import nn
+ from torch.nn import functional as F
+except ImportError as exc:
+ torch=nn=F=None
+ _TORCH_IMPORT_ERROR=exc
+else:
+ _TORCH_IMPORT_ERROR=None
+
+@dataclass(frozen=True)
+class NativeTransformerConfig:
+ vocab_size:int=260
+ d_model:int=256
+ n_layers:int=6
+ n_heads:int=8
+ n_kv_heads:int=4
+ d_ff:int=704
+ max_seq_len:int=1024
+ rope_theta:float=10000.0
+ dropout:float=0.0
+ norm_eps:float=1e-5
+ tie_embeddings:bool=True
+ def validate(self):
+  if self.vocab_size<4 or self.d_model<=0 or self.n_layers<=0 or self.n_heads<=0: raise ValueError("invalid model dimensions")
+  if self.d_model%self.n_heads: raise ValueError("d_model must be divisible by n_heads")
+  if self.n_kv_heads<=0 or self.n_heads%self.n_kv_heads: raise ValueError("n_heads must be divisible by n_kv_heads")
+  if (self.d_model//self.n_heads)%2: raise ValueError("head_dim must be even for RoPE")
+  if self.d_ff<=0 or self.max_seq_len<=0 or self.rope_theta<=0: raise ValueError("invalid sequence or FFN configuration")
+  if not 0<=self.dropout<1: raise ValueError("dropout must be in [0,1)")
+ def to_dict(self): return asdict(self)
+
+class ByteTokenizer:
+ PAD,BOS,EOS,UNK=0,1,2,3
+ vocab_size=260
+ def encode(self,text,*,add_bos=True,add_eos=False):
+  if not isinstance(text,str): raise TypeError("text must be str")
+  ids=[b+4 for b in text.encode("utf-8")]
+  return ([self.BOS] if add_bos else [])+ids+([self.EOS] if add_eos else [])
+ def decode(self,ids):
+  data=bytearray()
+  for token in ids:
+   value=int(token)
+   if value>=4: data.append(value-4)
+  return data.decode("utf-8",errors="replace")
+
+if torch is not None:
+ class RMSNorm(nn.Module):
+  def __init__(self,dim,eps=1e-5):
+   super().__init__(); self.weight=nn.Parameter(torch.ones(dim)); self.eps=eps
+  def forward(self,x):
+   scale=torch.rsqrt(x.float().pow(2).mean(-1,keepdim=True)+self.eps)
+   return x*scale.to(x.dtype)*self.weight
+ def _rotate_half(x):
+  a,b=x.chunk(2,dim=-1); return torch.cat((-b,a),dim=-1)
+ class RotaryEmbedding(nn.Module):
+  def __init__(self,head_dim,max_seq_len,theta):
+   super().__init__()
+   self.register_buffer("inv_freq",1.0/(theta**(torch.arange(0,head_dim,2).float()/head_dim)),persistent=False)
+   self.max_seq_len=max_seq_len
+  def forward(self,positions,dtype):
+   freqs=torch.outer(positions.float(),self.inv_freq); emb=torch.cat((freqs,freqs),dim=-1)
+   return emb.cos().to(dtype),emb.sin().to(dtype)
+ def _apply_rope(x,cos,sin):
+  return x*cos[None,None,:,:]+_rotate_half(x)*sin[None,None,:,:]
+ class GroupedQueryAttention(nn.Module):
+  def __init__(self,c):
+   super().__init__(); self.n_heads=c.n_heads; self.n_kv_heads=c.n_kv_heads
+   self.head_dim=c.d_model//c.n_heads; self.groups=self.n_heads//self.n_kv_heads
+   self.q_proj=nn.Linear(c.d_model,self.n_heads*self.head_dim,bias=False)
+   self.k_proj=nn.Linear(c.d_model,self.n_kv_heads*self.head_dim,bias=False)
+   self.v_proj=nn.Linear(c.d_model,self.n_kv_heads*self.head_dim,bias=False)
+   self.o_proj=nn.Linear(c.d_model,c.d_model,bias=False)
+   self.rope=RotaryEmbedding(self.head_dim,c.max_seq_len,c.rope_theta); self.dropout=c.dropout
+  def forward(self,x,*,position_offset=0,attention_mask=None):
+   b,t,d=x.shape
+   if position_offset+t>self.rope.max_seq_len: raise ValueError("sequence exceeds max_seq_len")
+   pos=torch.arange(position_offset,position_offset+t,device=x.device); cos,sin=self.rope(pos,x.dtype)
+   q=self.q_proj(x).view(b,t,self.n_heads,self.head_dim).transpose(1,2)
+   k=self.k_proj(x).view(b,t,self.n_kv_heads,self.head_dim).transpose(1,2)
+   v=self.v_proj(x).view(b,t,self.n_kv_heads,self.head_dim).transpose(1,2)
+   q,k=_apply_rope(q,cos,sin),_apply_rope(k,cos,sin)
+   k=k.repeat_interleave(self.groups,dim=1); v=v.repeat_interleave(self.groups,dim=1)
+   causal=torch.ones(t,t,device=x.device,dtype=torch.bool).triu(1)
+   if attention_mask is not None:
+    if attention_mask.shape!=(b,t): raise ValueError("attention_mask must be [batch, sequence]")
+    causal=causal[None,None,:,:]|(~attention_mask.bool())[:,None,None,:]
+   else: causal=causal[None,None,:,:]
+   out=F.scaled_dot_product_attention(q,k,v,attn_mask=~causal,dropout_p=self.dropout if self.training else 0.0)
+   return self.o_proj(out.transpose(1,2).contiguous().view(b,t,d))
+ class SwiGLU(nn.Module):
+  def __init__(self,c):
+   super().__init__(); self.gate_proj=nn.Linear(c.d_model,c.d_ff,bias=False); self.up_proj=nn.Linear(c.d_model,c.d_ff,bias=False); self.down_proj=nn.Linear(c.d_ff,c.d_model,bias=False)
+  def forward(self,x): return self.down_proj(F.silu(self.gate_proj(x))*self.up_proj(x))
+ class TransformerBlock(nn.Module):
+  def __init__(self,c):
+   super().__init__(); self.attn_norm=RMSNorm(c.d_model,c.norm_eps); self.attention=GroupedQueryAttention(c)
+   self.ffn_norm=RMSNorm(c.d_model,c.norm_eps); self.feed_forward=SwiGLU(c); self.dropout=nn.Dropout(c.dropout)
+  def forward(self,x,attention_mask=None):
+   x=x+self.dropout(self.attention(self.attn_norm(x),attention_mask=attention_mask))
+   return x+self.dropout(self.feed_forward(self.ffn_norm(x)))
+ class ADGINativeTransformer(nn.Module):
+  def __init__(self,config):
+   super().__init__(); config.validate(); self.config=config
+   self.token_embedding=nn.Embedding(config.vocab_size,config.d_model)
+   self.layers=nn.ModuleList([TransformerBlock(config) for _ in range(config.n_layers)])
+   self.final_norm=RMSNorm(config.d_model,config.norm_eps); self.lm_head=nn.Linear(config.d_model,config.vocab_size,bias=False)
+   if config.tie_embeddings: self.lm_head.weight=self.token_embedding.weight
+   self.apply(self._init_weights)
+  @staticmethod
+  def _init_weights(m):
+   if isinstance(m,(nn.Linear,nn.Embedding)): nn.init.normal_(m.weight,mean=0.0,std=0.02)
+  def forward(self,input_ids,*,attention_mask=None,labels=None):
+   if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
+   if input_ids.shape[1]>self.config.max_seq_len: raise ValueError("input exceeds max_seq_len")
+   if input_ids.numel() and (input_ids.min()<0 or input_ids.max()>=self.config.vocab_size): raise ValueError("token ID outside vocabulary")
+   x=self.token_embedding(input_ids)
+   for layer in self.layers: x=layer(x,attention_mask=attention_mask)
+   logits=self.lm_head(self.final_norm(x)); result={"logits":logits}
+   if labels is not None:
+    if labels.shape!=input_ids.shape: raise ValueError("labels must match input_ids")
+    result["loss"]=F.cross_entropy(logits[:,:-1,:].contiguous().view(-1,logits.size(-1)),labels[:,1:].contiguous().view(-1),ignore_index=-100)
+   return result
+  @torch.no_grad()
+  def generate(self,input_ids,*,max_new_tokens,eos_token_id=None):
+   if max_new_tokens<0: raise ValueError("max_new_tokens must be non-negative")
+   self.eval(); result=input_ids
+   for _ in range(max_new_tokens):
+    logits=self(result[:,-self.config.max_seq_len:])["logits"][:,-1,:]
+    nxt=torch.argmax(logits,dim=-1,keepdim=True); result=torch.cat((result,nxt),dim=1)
+    if eos_token_id is not None and torch.all(nxt==eos_token_id): break
+   return result
+else:
+ class ADGINativeTransformer:
+  def __init__(self,*args,**kwargs): raise RuntimeError("PyTorch is required for ADGI native Transformer") from _TORCH_IMPORT_ERROR
+
+def build_model(config):
+ config.validate()
+ if torch is None: raise RuntimeError("PyTorch is required for ADGI native Transformer") from _TORCH_IMPORT_ERROR
+ return ADGINativeTransformer(config)
+def count_parameters(model):
+ if torch is None: raise RuntimeError("PyTorch is required")
+ return sum(p.numel() for p in model.parameters() if p.requires_grad)
