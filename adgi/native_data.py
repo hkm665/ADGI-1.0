@@ -127,7 +127,7 @@ def split_text_documents(
 
     ranked_group_ids = sorted(
         groups,
-        key=lambda group_id: hashlib.sha256(f"{seed}\\0{group_id}".encode("utf-8")).digest(),
+        key=lambda group_id: hashlib.sha256(f"{seed}\0{group_id}".encode("utf-8")).digest(),
     )
     validation_group_count = max(
         1, min(len(groups) - 1, round(len(groups) * validation_fraction))
