@@ -61,7 +61,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
     known = set(module_paths)
     graph = {name: _imports(path, name, package, known) for name, path in module_paths.items()}
 
-    roots = [name for name in ("adgi", "adgi.__main__", "adgi.cli", "adgi.runtime") if name in known]
+    roots = [name for name in ("adgi", "adgi.__main__", "adgi.cli", "adgi.runtime", "adgi.native_pretrain") if name in known]
     reachable: set[str] = set()
     queue = deque(roots)
     while queue:
