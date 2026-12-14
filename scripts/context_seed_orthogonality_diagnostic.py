@@ -104,8 +104,8 @@ def main():
             "initialization_sha256": cells[0]["initial_parameter_sha256"],
             "data_order_results": {
                 str(row["data_seed"]): {
-                    "clean_accuracy": row["evaluation"]["clean"]["accuracy"],
-                    "clean_loss": row["evaluation"]["clean"]["loss"],
+                    "clean_accuracy": row["evaluation"]["accuracy"],
+                    "clean_loss": row["evaluation"]["loss"],
                     "last_training_loss": row["training_loss_last_batch"],
                 }
                 for row in cells
