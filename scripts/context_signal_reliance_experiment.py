@@ -1,8 +1,8 @@
 """Development-only ablation of redundant content/channel signal reliance.
 
 The original robust task exposes two perfectly correlated signals. This script
-changes one corruption factor at a time and optionally unties token/output
-embeddings to diagnose why training may ignore the channel embedding.
+changes corruption reliability, measures neutral-signal fallback, and optionally
+unties token/output embeddings to diagnose conflict resolution between signals.
 
 Synthetic mechanism diagnostic only; it is not an NLP benchmark and defines no
 acceptance gate.
@@ -159,6 +159,12 @@ def main():
             ),
             "both_swap_accuracy_mean": statistics.mean(
                 row["results"]["both_swap"]["accuracy"] for row in selected
+            ),
+            "neutral_content_accuracy_mean": statistics.mean(
+                row["results"]["neutral_content"]["accuracy"] for row in selected
+            ),
+            "neutral_channel_accuracy_mean": statistics.mean(
+                row["results"]["neutral_channel"]["accuracy"] for row in selected
             ),
             "content_swap_accuracy_min": min(
                 row["results"]["content_swap"]["accuracy"] for row in selected
