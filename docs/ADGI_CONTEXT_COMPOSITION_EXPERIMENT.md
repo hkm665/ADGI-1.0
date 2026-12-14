@@ -15,7 +15,7 @@ The target token is 20 + 2*content_bit + channel_bit, yielding four equally
 frequent outcomes. No single factor can identify the target; both are required.
 
 ## Controls and interventions
-Five paired seeds train four conditions: no context, content-only, channel-only,
+Five paired seeds train four conditions for 1,200 updates each: no context, content-only, channel-only,
 and combined. The single-factor controls should be limited to about 50% accuracy;
 the no-context baseline should be limited to about 25%. The combined model must
 solve the four-way task and preserve correctness after content-only, channel-only,
@@ -25,5 +25,7 @@ modified context.
 ## Fairness and limits
 All conditions score the same two next-token positions; the prefix condition
 masks the initial BOS target. Batches are exactly balanced across four factor
-combinations. This is a synthetic compositional mechanism test, not a Chinese
+combinations. MKLDNN is disabled in the experiment process to reduce CPU-backend
+variation, and the backend setting is recorded in the artifact. Failed
+acceptance gates exit non-zero so CI cannot silently accept a rejected run. This is a synthetic compositional mechanism test, not a Chinese
 language understanding or production-quality benchmark.

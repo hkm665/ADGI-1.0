@@ -6,7 +6,10 @@ failed to learn the task reliably. It also compared losses with different target
 counts: adding a prefix caused the context model to score one extra next-token
 target (the initial BOS). That made the loss comparison unfair. The v4 experiment
 masks that extra target so baseline and context models are scored on the same
-two user-sequence targets. Training batches are exactly balanced.
+two user-sequence targets. Training batches are exactly balanced. It disables
+MKLDNN in the experiment process to reduce CPU-backend variation and records
+the backend setting in each artifact. Failed acceptance gates exit non-zero so
+CI cannot report a green step for a scientifically rejected run.
 
 ## Factorial design
 Five paired random seeds; identical model size, optimizer, batch size and 600
