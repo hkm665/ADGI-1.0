@@ -18,6 +18,10 @@ jobs:
         run: python -m compileall -q adgi tests
       - name: Transformer architecture numerical tests
         run: python -m unittest discover -s tests -p 'test_native_transformer.py' -v
+      - name: Architecture reverse-inference tests
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests -p 'test_architecture_reasoning.py' -v
       - name: ADGI cognitive context integration tests
         run: python -m unittest discover -s tests -p 'test_cognitive_context_integration.py' -v
       - name: Five-seed context causal ablation
