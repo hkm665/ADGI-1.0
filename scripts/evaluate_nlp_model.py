@@ -27,6 +27,12 @@ def _load_cases(path: Path) -> list[dict[str, Any]]:
     for case in cases:
         if not isinstance(case, dict) or not isinstance(case.get("turns"), list) or not case["turns"]:
             raise ValueError("each case must contain a non-empty turns list")
+        per_turn = case.get("per_turn_assertions")
+        if per_turn is not None and (
+            not isinstance(per_turn, list) or len(per_turn) != len(case["turns"])
+            or any(not isinstance(item, dict) for item in per_turn)
+        ):
+            raise ValueError("per_turn_assertions must contain one assertion object per turn")
     return cases
 
 
@@ -101,6 +107,19 @@ def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
         expected_request_id = f"{case['id']}-turn-{index + 1}"
         if returned_request_id != expected_request_id:
             errors.append(f"turn_{index + 1}:request_id_mismatch")
+        current_frame = current.get("semantic_frame")
+        turn_assertion_errors: list[str] = []
+        per_turn_assertions = case.get("per_turn_assertions")
+        if per_turn_assertions is not None:
+            if not isinstance(current_frame, dict):
+                turn_assertion_errors.append("semantic_frame_missing")
+            else:
+                turn_assertion_errors.extend(
+                    _check_semantic_assertions(current_frame, per_turn_assertions[index])
+                )
+            errors.extend(
+                f"turn_{index + 1}:per_turn:{error}" for error in turn_assertion_errors
+            )
         audit = current.get("audit") or {}
         turn_trace.append({
             "turn": index + 1,
@@ -113,6 +132,8 @@ def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
             "provider": audit.get("provider"),
             "model": audit.get("model"),
             "execution_boundary_ok": boundary_ok,
+            "semantic_assertion_errors": turn_assertion_errors,
+            "semantic_frame": current_frame if isinstance(current_frame, dict) else None,
         })
         result = current
     elapsed_ms = round((time.monotonic() - started) * 1000, 2)
