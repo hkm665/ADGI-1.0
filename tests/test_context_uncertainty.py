@@ -39,7 +39,7 @@ class ContextUncertaintyTests(unittest.TestCase):
         self.assertNotIn(MASK_CHANNEL_TYPE, range(6))
 
     def test_soft_target_loss_is_finite_and_differentiable(self):
-        logits = torch.randn(4, 64, requires_grad=True)
+        logits = torch.randn(4, MODEL_VOCAB_SIZE, requires_grad=True)
         support = candidate_mask(torch.tensor([0, 0, 1, 1]),
                                  torch.tensor([0, 1, 0, 1]), "both_missing")
         loss = soft_target_loss(logits, support)
