@@ -52,6 +52,14 @@ def _validate_example(record: Any, source: str, line_number: int) -> SemanticSFT
     context = record.get("context", {})
     if not isinstance(context, dict):
         raise ValueError(f"{where}: context must be an object")
+    forbidden = {"capability", "capability_id", "handler", "execute",
+                 "execution_result", "confirmed_by_user", "side_effect"}
+    present = sorted(forbidden.intersection(record["target"]))
+    if present:
+        raise ValueError(
+            f"{where}: semantic target contains forbidden authority fields: "
+            + ", ".join(present)
+        )
     try:
         target = validate_intent_draft(record["target"])
     except (TypeError, ValueError) as exc:
