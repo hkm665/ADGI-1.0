@@ -25,6 +25,7 @@ jobs:
           PYTHONPATH: .
         run: python scripts/context_conditioning_experiment.py
       - name: Two-factor context composition experiment
+        if: always()
         env:
           PYTHONPATH: .
         run: python scripts/context_compositional_experiment.py
