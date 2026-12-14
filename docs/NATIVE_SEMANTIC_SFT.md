@@ -28,6 +28,23 @@ One JSONL row per example:
 - Training/validation are split by group_id, not by row, to prevent paraphrase leakage.
 - Loss is applied only to target semantic-frame tokens; prompt tokens and padding are masked.
 
+### Synthetic pipeline fixture (not production labels)
+
+A deterministic fixture generator is available for testing the data contract and group-level split:
+
+```bash
+python scripts/generate_native_semantic_sft_corpus.py \
+  --output-dir ./artifacts/semantic-sft-fixture \
+  --seed 17
+```
+
+It writes:
+- `train_validation_pool.jsonl`: eight scenario families; the SFT trainer then splits these families into train and validation groups.
+- `test_holdout.jsonl`: two entirely separate scenario families (ambiguity clarification and unsupported premises). Never pass this file to the trainer or tokenizer fitting.
+- `manifest.json`: seed, family split, synthetic-label provenance, file SHA-256 digests, and explicit benchmark-separation/limitation statements.
+
+The fixture labels are generated from templates and are **not human annotated**. Use it to test the pipeline, not to claim language understanding. Replace or supplement it with independently reviewed semantic annotations before any capability claim.
+
 ## 3. Train semantic SFT
 
 ```bash
