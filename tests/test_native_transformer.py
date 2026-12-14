@@ -19,6 +19,43 @@ class NativeTransformerTests(unittest.TestCase):
   a=torch.tensor([[1,10,11,12]]); b=torch.tensor([[1,10,99,88]])
   with torch.no_grad(): ya=m(a)["logits"]; yb=m(b)["logits"]
   self.assertTrue(torch.allclose(ya[:,:2],yb[:,:2],atol=1e-5,rtol=1e-5))
+ def test_kv_cache_matches_full_sequence_logits(self):
+  torch.manual_seed(23); m=build_model(self.config()).eval()
+  tokens=torch.tensor([[1,10,11,12,13]])
+  with torch.no_grad():
+   full=m(tokens)["logits"]
+   prefill=m(tokens[:,:4],use_cache=True)
+   self.assertEqual(len(prefill["past_key_values"]),len(m.layers))
+   self.assertEqual(prefill["past_key_values"][0][0].shape[2],4)
+   step=m(tokens[:,4:],past_key_values=prefill["past_key_values"],use_cache=True)
+  self.assertTrue(torch.allclose(full[:,-1,:],step["logits"][:,-1,:],atol=1e-5,rtol=1e-5))
+
+ def test_kv_cache_matches_full_sequence_with_cognitive_prefix(self):
+  torch.manual_seed(29); m=build_model(self.config()).eval()
+  context=torch.tensor([[31,32,33]])
+  types=torch.tensor([[0,2,4]])
+  tokens=torch.tensor([[1,10,11,12]])
+  context_mask=torch.tensor([[1,1,1]])
+  with torch.no_grad():
+   full=m(tokens,context_input_ids=context,context_type_ids=types,
+          context_attention_mask=context_mask)["logits"]
+   prefill=m(tokens[:,:3],context_input_ids=context,context_type_ids=types,
+             context_attention_mask=context_mask,use_cache=True)
+   step=m(tokens[:,3:],past_key_values=prefill["past_key_values"],
+          attention_mask=torch.ones((1,6),dtype=torch.long),use_cache=True)
+  self.assertTrue(torch.allclose(full[:,-1,:],step["logits"][:,-1,:],atol=1e-5,rtol=1e-5))
+
+ def test_kv_cache_rejects_context_reinjection(self):
+  m=build_model(self.config()).eval()
+  tokens=torch.tensor([[1,10,11]])
+  context=torch.tensor([[31,32]])
+  types=torch.tensor([[0,2]])
+  with torch.no_grad():
+   prefill=m(tokens[:,:2],context_input_ids=context,context_type_ids=types,use_cache=True)
+   with self.assertRaisesRegex(ValueError,"only be supplied during cache prefill"):
+    m(tokens[:,2:],context_input_ids=context,context_type_ids=types,
+      past_key_values=prefill["past_key_values"],use_cache=True)
+
  def test_generate_is_bounded(self):
   m=build_model(self.config()).eval(); x=torch.tensor([[1,5,6]])
   self.assertEqual(tuple(m.generate(x,max_new_tokens=3).shape),(1,6))
