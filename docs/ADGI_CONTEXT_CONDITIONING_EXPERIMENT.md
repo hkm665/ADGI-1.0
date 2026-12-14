@@ -1,4 +1,4 @@
-# ADGI cognitive-context factorial experiment v4
+# ADGI cognitive-context factorial experiment v5
 
 ## Why v2 was not accepted
 The five-seed v2 experiment showed strong average loss reduction, but one seed
@@ -42,3 +42,17 @@ CI green.
 This is a synthetic mechanism test, not a Chinese NLP benchmark. It cannot
 establish semantic understanding, factuality, retrieval quality, long-term
 memory, complex reasoning, or production readiness.
+
+
+## Failure diagnostics (v5)
+The factorial artifact now includes, for every seed, intervention, and condition:
+- a 2-class confusion matrix (gold rows, predicted columns);
+- per-class support, accuracy, and predicted count;
+- invalid prediction count, so out-of-task vocabulary predictions are not hidden by aggregate accuracy.
+
+The compositional artifact v3 additionally records the combined model's initial
+and final parameter SHA-256 fingerprints, whether parameters changed, first
+and final training-step loss/gradient norms, and 4-class confusion matrices for
+clean and counterfactual evaluations. These are diagnostic fields, not new
+acceptance gates. They make a failing seed inspectable without tuning against
+the acceptance set.
