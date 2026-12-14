@@ -104,6 +104,7 @@ def intervene(tokens, types, intervention):
 def evaluate(model, mode, seed, intervention="clean"):
     generator = torch.Generator().manual_seed(seed)
     losses, correct, total = [], 0, 0
+    confusion = torch.zeros((2, 2), dtype=torch.long)
     model.eval()
     with torch.no_grad():
         for _ in range(EVAL_BATCHES):
@@ -121,9 +122,32 @@ def evaluate(model, mode, seed, intervention="clean"):
             offset = 1 if tokens is not None else 0
             prediction = output["logits"][:, offset + 1, :].argmax(-1)
             losses.append(float(output["loss"].item()))
+            valid = (prediction == 20) | (prediction == 30)
+            if bool(valid.any()):
+                gold_index = torch.where(y[valid, 2] == 20, 0, 1)
+                pred_index = torch.where(prediction[valid] == 20, 0, 1)
+                encoded_pairs = gold_index * 2 + pred_index
+                confusion += torch.bincount(encoded_pairs, minlength=4).reshape(2, 2)
             correct += int((prediction == y[:, 2]).sum().item())
             total += y.shape[0]
-    return {"loss": sum(losses) / len(losses), "accuracy": correct / total}
+    per_class = {}
+    for class_index, class_label in enumerate((20, 30)):
+        support = int(confusion[class_index].sum().item())
+        per_class[str(class_label)] = {
+            "support": support,
+            "correct": int(confusion[class_index, class_index].item()),
+            "accuracy": (float(confusion[class_index, class_index].item() / support)
+                         if support else None),
+            "predicted_count": int(confusion[:, class_index].sum().item()),
+        }
+    return {
+        "loss": sum(losses) / len(losses),
+        "accuracy": correct / total,
+        "class_labels": [20, 30],
+        "confusion_matrix_rows_gold_cols_predicted": confusion.tolist(),
+        "per_class": per_class,
+        "invalid_prediction_count": total - int(confusion.sum().item()),
+    }
 
 def train(mode, seed, *, learning_rate=LEARNING_RATE, steps=STEPS):
     torch.manual_seed(seed)
@@ -253,7 +277,7 @@ def main():
     accepted = all(gates.values())
     result = {
         "environment": runtime_metadata(),
-        "schema_version": "adgi-context-factorial-experiment-v4",
+        "schema_version": "adgi-context-factorial-experiment-v5",
         "experiment": "five_seed_factorial_context_content_channel_noise",
         "seeds": list(SEEDS), "modes": list(MODES),
         "training_steps_per_model": STEPS, "batch_size": BATCH_SIZE, "learning_rate": LEARNING_RATE,
