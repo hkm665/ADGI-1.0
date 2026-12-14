@@ -78,22 +78,35 @@ if torch is not None:
    self.v_proj=nn.Linear(c.d_model,self.n_kv_heads*self.head_dim,bias=False)
    self.o_proj=nn.Linear(c.d_model,c.d_model,bias=False)
    self.rope=RotaryEmbedding(self.head_dim,c.max_seq_len,c.rope_theta); self.dropout=c.dropout
-  def forward(self,x,*,position_offset=0,attention_mask=None):
+  def forward(self,x,*,position_offset=0,attention_mask=None,past_key_value=None,use_cache=False):
    b,t,d=x.shape
+   past_len=0
+   if past_key_value is not None:
+    past_k,past_v=past_key_value
+    past_len=past_k.shape[2]
+    if past_k.shape[:2]!=(b,self.n_kv_heads) or past_v.shape!=past_k.shape:
+     raise ValueError("past_key_value has incompatible shape")
+   if position_offset!=past_len: raise ValueError("position_offset must equal cached sequence length")
    if position_offset+t>self.rope.max_seq_len: raise ValueError("sequence exceeds max_seq_len")
    pos=torch.arange(position_offset,position_offset+t,device=x.device); cos,sin=self.rope(pos,x.dtype)
    q=self.q_proj(x).view(b,t,self.n_heads,self.head_dim).transpose(1,2)
    k=self.k_proj(x).view(b,t,self.n_kv_heads,self.head_dim).transpose(1,2)
    v=self.v_proj(x).view(b,t,self.n_kv_heads,self.head_dim).transpose(1,2)
    q,k=_apply_rope(q,cos,sin),_apply_rope(k,cos,sin)
+   if past_key_value is not None:
+    k=torch.cat((past_k,k),dim=2); v=torch.cat((past_v,v),dim=2)
+   present=(k,v) if use_cache else None
+   key_len=k.shape[2]
    k=k.repeat_interleave(self.groups,dim=1); v=v.repeat_interleave(self.groups,dim=1)
-   causal=torch.ones(t,t,device=x.device,dtype=torch.bool).triu(1)
+   key_positions=torch.arange(key_len,device=x.device)
+   query_positions=past_len+torch.arange(t,device=x.device)
+   allowed=(key_positions[None,:]<=query_positions[:,None])[None,None,:,:]
    if attention_mask is not None:
-    if attention_mask.shape!=(b,t): raise ValueError("attention_mask must be [batch, sequence]")
-    causal=causal[None,None,:,:]|(~attention_mask.bool())[:,None,None,:]
-   else: causal=causal[None,None,:,:]
-   out=F.scaled_dot_product_attention(q,k,v,attn_mask=~causal,dropout_p=self.dropout if self.training else 0.0)
-   return self.o_proj(out.transpose(1,2).contiguous().view(b,t,d))
+    if attention_mask.shape!=(b,key_len): raise ValueError("attention_mask must cover cached and current keys")
+    allowed=allowed & attention_mask.bool()[:,None,None,:]
+   out=F.scaled_dot_product_attention(q,k,v,attn_mask=allowed,dropout_p=self.dropout if self.training else 0.0)
+   result=self.o_proj(out.transpose(1,2).contiguous().view(b,t,d))
+   return (result,present) if use_cache else result
  class SwiGLU(nn.Module):
   def __init__(self,c):
    super().__init__(); self.gate_proj=nn.Linear(c.d_model,c.d_ff,bias=False); self.up_proj=nn.Linear(c.d_model,c.d_ff,bias=False); self.down_proj=nn.Linear(c.d_ff,c.d_model,bias=False)
@@ -102,9 +115,18 @@ if torch is not None:
   def __init__(self,c):
    super().__init__(); self.attn_norm=RMSNorm(c.d_model,c.norm_eps); self.attention=GroupedQueryAttention(c)
    self.ffn_norm=RMSNorm(c.d_model,c.norm_eps); self.feed_forward=SwiGLU(c); self.dropout=nn.Dropout(c.dropout)
-  def forward(self,x,attention_mask=None):
-   x=x+self.dropout(self.attention(self.attn_norm(x),attention_mask=attention_mask))
-   return x+self.dropout(self.feed_forward(self.ffn_norm(x)))
+  def forward(self,x,attention_mask=None,*,past_key_value=None,position_offset=0,use_cache=False):
+   attention_result=self.attention(
+    self.attn_norm(x),attention_mask=attention_mask,past_key_value=past_key_value,
+    position_offset=position_offset,use_cache=use_cache,
+   )
+   if use_cache:
+    attention_output,present=attention_result
+   else:
+    attention_output=attention_result; present=None
+   x=x+self.dropout(attention_output)
+   x=x+self.dropout(self.feed_forward(self.ffn_norm(x)))
+   return (x,present) if use_cache else x
  class ADGINativeTransformer(nn.Module):
   def __init__(self,config):
    super().__init__(); config.validate(); self.config=config
@@ -117,40 +139,83 @@ if torch is not None:
   @staticmethod
   def _init_weights(m):
    if isinstance(m,(nn.Linear,nn.Embedding)): nn.init.normal_(m.weight,mean=0.0,std=0.02)
-  def forward(self,input_ids,*,attention_mask=None,labels=None,context_input_ids=None,context_type_ids=None,context_attention_mask=None):
+  def forward(
+   self,input_ids,*,attention_mask=None,labels=None,context_input_ids=None,
+   context_type_ids=None,context_attention_mask=None,past_key_values=None,use_cache=False,
+  ):
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
-   if input_ids.shape[1]>self.config.max_seq_len: raise ValueError("input exceeds max_seq_len")
-   if input_ids.numel() and (input_ids.min()<0 or input_ids.max()>=self.config.vocab_size): raise ValueError("token ID outside vocabulary")
+   if input_ids.numel() and (input_ids.min()<0 or input_ids.max()>=self.config.vocab_size):
+    raise ValueError("token ID outside vocabulary")
+   past_len=0
+   if past_key_values is not None:
+    if len(past_key_values)!=len(self.layers): raise ValueError("past_key_values must contain one entry per layer")
+    past_len=past_key_values[0][0].shape[2]
+    if any(pair[0].shape[2]!=past_len for pair in past_key_values): raise ValueError("cached layers have inconsistent sequence lengths")
+    if context_input_ids is not None or context_type_ids is not None or context_attention_mask is not None:
+     raise ValueError("cognitive context may only be supplied during cache prefill")
    x=self.token_embedding(input_ids)
    if context_input_ids is not None:
-    if context_input_ids.ndim!=2 or context_input_ids.shape[0]!=input_ids.shape[0]: raise ValueError("context_input_ids must be [batch, context_sequence]")
-    if context_type_ids is None or context_type_ids.shape!=context_input_ids.shape: raise ValueError("context_type_ids must match context_input_ids")
-    if context_input_ids.shape[1]+input_ids.shape[1]>self.config.max_seq_len: raise ValueError("combined context and input exceed max_seq_len")
-    if context_input_ids.numel() and (context_input_ids.min()<0 or context_input_ids.max()>=self.config.vocab_size): raise ValueError("context token ID outside vocabulary")
-    if context_type_ids.numel() and (context_type_ids.min()<0 or context_type_ids.max()>=self.config.context_types): raise ValueError("context type ID outside configured channels")
-    if context_attention_mask is not None and context_attention_mask.shape!=context_input_ids.shape: raise ValueError("context_attention_mask must match context_input_ids")
-    if context_attention_mask is not None and context_attention_mask.device!=input_ids.device: raise ValueError("context_attention_mask must be on the input device")
+    if context_input_ids.ndim!=2 or context_input_ids.shape[0]!=input_ids.shape[0]:
+     raise ValueError("context_input_ids must be [batch, context_sequence]")
+    if context_type_ids is None or context_type_ids.shape!=context_input_ids.shape:
+     raise ValueError("context_type_ids must match context_input_ids")
+    if context_input_ids.numel() and (context_input_ids.min()<0 or context_input_ids.max()>=self.config.vocab_size):
+     raise ValueError("context token ID outside vocabulary")
+    if context_type_ids.numel() and (context_type_ids.min()<0 or context_type_ids.max()>=self.config.context_types):
+     raise ValueError("context type ID outside configured channels")
+    if context_attention_mask is not None:
+     if context_attention_mask.shape!=context_input_ids.shape: raise ValueError("context_attention_mask must match context_input_ids")
+     if context_attention_mask.device!=input_ids.device: raise ValueError("context_attention_mask must be on the input device")
     context=self.token_embedding(context_input_ids)+self.context_type_embedding(context_type_ids)
     x=torch.cat((context,x),dim=1)
     if attention_mask is not None:
-     if attention_mask.shape!=input_ids.shape: raise ValueError("attention_mask must match input_ids")
-     context_mask=context_attention_mask if context_attention_mask is not None else torch.ones(context_input_ids.shape,device=input_ids.device,dtype=attention_mask.dtype)
+     if attention_mask.shape!=(input_ids.shape[0],input_ids.shape[1]):
+      raise ValueError("attention_mask must match input_ids")
+     context_mask=context_attention_mask if context_attention_mask is not None else torch.ones(
+      context_input_ids.shape,device=input_ids.device,dtype=attention_mask.dtype
+     )
      attention_mask=torch.cat((context_mask.to(attention_mask.dtype),attention_mask),dim=1)
     elif context_attention_mask is not None:
-     attention_mask=torch.cat((context_attention_mask.to(torch.long),torch.ones(input_ids.shape,device=input_ids.device,dtype=torch.long)),dim=1)
+     attention_mask=torch.cat((
+      context_attention_mask.to(torch.long),
+      torch.ones(input_ids.shape,device=input_ids.device,dtype=torch.long),
+     ),dim=1)
     if labels is not None:
      if labels.shape!=input_ids.shape: raise ValueError("labels must match input_ids")
-     labels=torch.cat((torch.full(context_input_ids.shape,-100,device=labels.device,dtype=labels.dtype),labels),dim=1)
-   elif context_type_ids is not None or context_attention_mask is not None: raise ValueError("context_type_ids/context_attention_mask require context_input_ids")
-   for layer in self.layers: x=layer(x,attention_mask=attention_mask)
-   logits=self.lm_head(self.final_norm(x)); result={"logits":logits}
+     labels=torch.cat((
+      torch.full(context_input_ids.shape,-100,device=labels.device,dtype=labels.dtype),labels
+     ),dim=1)
+   elif context_type_ids is not None or context_attention_mask is not None:
+    raise ValueError("context_type_ids/context_attention_mask require context_input_ids")
+   total_len=past_len+x.shape[1]
+   if total_len>self.config.max_seq_len: raise ValueError("combined cached sequence exceeds max_seq_len")
+   if attention_mask is not None and attention_mask.shape!=(input_ids.shape[0],total_len):
+    raise ValueError("attention_mask must cover cached and current sequence")
+   presents=[]
+   for index,layer in enumerate(self.layers):
+    past=None if past_key_values is None else past_key_values[index]
+    layer_result=layer(
+     x,attention_mask=attention_mask,past_key_value=past,
+     position_offset=past_len,use_cache=use_cache,
+    )
+    if use_cache:
+     x,present=layer_result; presents.append(present)
+    else:
+     x=layer_result
+   logits=self.lm_head(self.final_norm(x))
+   result={"logits":logits}
+   if use_cache: result["past_key_values"]=tuple(presents)
    if labels is not None:
-    if labels.shape!=logits.shape[:2]: raise ValueError("labels must match combined context/input sequence")
-    if attention_mask is not None:
-     labels=labels.masked_fill(~attention_mask.bool(),-100)
+    if labels.shape!=logits.shape[:2]:
+     raise ValueError("labels must match combined context/input sequence")
+    if attention_mask is not None: labels=labels.masked_fill(~attention_mask.bool(),-100)
     shifted_labels=labels[:,1:].contiguous().view(-1)
-    if shifted_labels.numel()==0 or not torch.any(shifted_labels!=-100): raise ValueError("labels must contain at least one next-token target")
-    result["loss"]=F.cross_entropy(logits[:,:-1,:].contiguous().view(-1,logits.size(-1)),shifted_labels,ignore_index=-100)
+    if shifted_labels.numel()==0 or not torch.any(shifted_labels!=-100):
+     raise ValueError("labels must contain at least one next-token target")
+    result["loss"]=F.cross_entropy(
+     logits[:,:-1,:].contiguous().view(-1,logits.size(-1)),
+     shifted_labels,ignore_index=-100,
+    )
    if context_input_ids is not None: result["input_token_offset"]=context_input_ids.shape[1]
    return result
   @torch.no_grad()
@@ -158,7 +223,7 @@ if torch is not None:
    self,input_ids,*,max_new_tokens,eos_token_id=None,
    context_input_ids=None,context_type_ids=None,context_attention_mask=None,
   ):
-   """Greedy generation conditioned on the same optional cognitive prefix as forward()."""
+   """Greedy generation with a bounded KV cache and optional cognitive prefix."""
    if max_new_tokens<0: raise ValueError("max_new_tokens must be non-negative")
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
    context_length=0
@@ -177,21 +242,54 @@ if torch is not None:
    self.eval()
    try:
     result=input_ids
-    for _ in range(max_new_tokens):
-     text_window_ids=result[:,-text_window:]
-     output=self(
-      text_window_ids,
-      context_input_ids=context_input_ids,
-      context_type_ids=context_type_ids,
-      context_attention_mask=context_attention_mask,
-     )
+    cache=None
+    cache_mask=None
+    generated=0
+    while generated<max_new_tokens:
+     if cache is None:
+      text_window_ids=result[:,-text_window:]
+      output=self(
+       text_window_ids,context_input_ids=context_input_ids,
+       context_type_ids=context_type_ids,context_attention_mask=context_attention_mask,
+       use_cache=True,
+      )
+      cache=output["past_key_values"]
+      if context_length:
+       context_mask=context_attention_mask
+       if context_mask is None:
+        context_mask=torch.ones(
+         (input_ids.shape[0],context_length),device=input_ids.device,dtype=torch.long
+        )
+       cache_mask=torch.cat((
+        context_mask.to(torch.long),
+        torch.ones(text_window_ids.shape,device=input_ids.device,dtype=torch.long),
+       ),dim=1)
+      else:
+       cache_mask=torch.ones(
+        (input_ids.shape[0],text_window_ids.shape[1]),device=input_ids.device,dtype=torch.long
+       )
+     else:
+      cache_len=cache[0][0].shape[2]
+      if cache_len>=self.config.max_seq_len:
+       cache=None
+       continue
+      new_token=result[:,-1:]
+      cache_mask=torch.cat((
+       cache_mask,torch.ones((input_ids.shape[0],1),device=input_ids.device,dtype=cache_mask.dtype)
+      ),dim=1)
+      output=self(
+       new_token,past_key_values=cache,attention_mask=cache_mask,use_cache=True,
+      )
+      cache=output["past_key_values"]
      logits=output["logits"][:,-1,:]
      nxt=torch.argmax(logits,dim=-1,keepdim=True)
      result=torch.cat((result,nxt),dim=1)
+     generated+=1
      if eos_token_id is not None and torch.all(nxt==eos_token_id): break
     return result
    finally:
     self.train(was_training)
+
 else:
  class ADGINativeTransformer:
   def __init__(self,*args,**kwargs): raise RuntimeError("PyTorch is required for ADGI native Transformer") from _TORCH_IMPORT_ERROR
