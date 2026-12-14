@@ -96,6 +96,8 @@ class NativeSemanticSFTCorpusGeneratorTests(unittest.TestCase):
             self.assertEqual(exit_code, 1)
             self.assertFalse(holdout_report["acceptance_passed"])
             self.assertTrue(holdout_report["split_provenance_verified"])
+            self.assertTrue(holdout_report["manifest_verified"])
+            self.assertTrue(holdout_report["holdout_group_membership_verified"])
             self.assertEqual(holdout_report["example_count"], manifest["test_holdout_count"])
             self.assertEqual(holdout_report["dataset_label_provenance"], "synthetic_templates_not_human_annotated")
 
