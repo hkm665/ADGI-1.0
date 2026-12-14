@@ -120,7 +120,7 @@ class ExpertWorkerContractTests(unittest.TestCase):
     def test_provider_receives_detached_immutable_request_snapshot(self):
         class InspectingProvider:
             def invoke_expert(self, request):
-                with self.assertRaises(TypeError):
+                with unittest.TestCase().assertRaises(TypeError):
                     request.context["nested"]["value"] = "changed"
                 return ExpertInvocationResponse("succeeded", {"answer": "ok"})
         request = self.make_request(context={"nested": {"value": "original"}})
