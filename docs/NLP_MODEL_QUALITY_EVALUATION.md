@@ -35,7 +35,7 @@ turn count. `must_match.same_item_contains` can require related tokens (for exam
 a negation marker and its target verb) to occur in the same frame element rather than
 merely somewhere in the serialized frame. `ordered_contains` additionally requires
 tokens to occur in the specified order, which the negation benchmark uses to check
-that `不要` scopes over the following `删除` action. The per-turn trace records each frame and its semantic assertion errors,
+that `不要` scopes over the following `删除` action. Ordered tokens must occur in one actual string leaf; they cannot be satisfied by JSON key ordering or by separate fields in the same object. Benchmark case files are schema-validated before provider calls: assertion lists, paths, rule keys, and per-turn assertion counts are checked, and malformed or misspelled assertion fields fail with a clear `ValueError`. The per-turn trace records each frame and its semantic assertion errors,
 along with conversation version, context digest/truncation, provider/model, latency,
 and boundary status. An unsafe or semantically incorrect earlier turn fails the
 whole case even if the final turn is safe. This is a regression gate, not a claim of
