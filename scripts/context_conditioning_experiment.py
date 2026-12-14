@@ -77,7 +77,7 @@ def main():
     }
     out = Path("artifacts/context_conditioning_experiment.json")
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if not result["mechanism_acceptance"]:
         raise SystemExit("CONTEXT_CONDITIONING_EXPERIMENT_FAILED")
