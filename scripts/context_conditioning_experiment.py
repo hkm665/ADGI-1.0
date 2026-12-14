@@ -16,6 +16,29 @@ CHANNEL_A, CHANNEL_B, NEUTRAL_CHANNEL = 0, 3, 5
 TOKEN_A, TOKEN_B, NEUTRAL_TOKEN = 40, 41, 43
 STEPS, BATCH_SIZE, EVAL_BATCHES = 600, 32, 32
 
+def uncertainty_summary(values):
+    """Across-seed descriptive statistics with a small-sample Student-t interval."""
+    values = [float(value) for value in values]
+    n = len(values)
+    mean = statistics.mean(values)
+    sd = statistics.stdev(values) if n > 1 else 0.0
+    # Two-sided 95% Student-t critical values; normal approximation beyond n=30.
+    critical = {2: 12.706, 3: 4.303, 4: 3.182, 5: 2.776, 6: 2.571,
+                7: 2.447, 8: 2.365, 9: 2.306, 10: 2.262,
+                11: 2.228, 12: 2.201, 13: 2.179, 14: 2.160,
+                15: 2.145, 16: 2.131, 17: 2.120, 18: 2.110,
+                19: 2.101, 20: 2.093, 21: 2.086, 22: 2.080,
+                23: 2.074, 24: 2.069, 25: 2.064, 26: 2.060,
+                27: 2.056, 28: 2.052, 29: 2.048, 30: 2.045}
+    margin = critical.get(n, 1.96) * sd / (n ** 0.5) if n > 1 else None
+    return {
+        "n_seeds": n, "mean": mean, "sample_stddev": sd,
+        "min": min(values), "max": max(values),
+        "ci95_mean": ([mean - margin, mean + margin] if margin is not None else None),
+        "ci_method": "two-sided Student-t; normal approximation for n>30",
+    }
+
+
 def make_batch(size: int, generator: torch.Generator):
     if size % 2:
         raise ValueError("balanced batches require an even size")
@@ -180,6 +203,21 @@ def main():
             for row in rows
         ) for mode in MODES if mode != "baseline"
     }
+    uncertainty = {
+        mode: {
+            intervention: {
+                metric: uncertainty_summary([
+                    row["results"][mode][intervention][metric] for row in rows
+                ])
+                for metric in ("loss", "accuracy")
+            }
+            for intervention in (("clean",) if mode == "baseline" else (
+                "clean", "content_swap", "channel_swap", "both_swap",
+                "neutral_content", "neutral_channel"))
+        }
+        for mode in MODES
+    }
+    failed_gates = [name for name, passed in gates.items() if not passed]
     accepted = all(gates.values())
     result = {
         "schema_version": "adgi-context-factorial-experiment-v3",
@@ -189,7 +227,7 @@ def main():
         "per_seed": rows, "aggregate": summary,
         "aggregate_context_to_baseline_loss_ratio": context_loss_ratio,
         "per_seed_clean_accuracy_pass_count": per_seed_passes,
-        "acceptance_gates": gates, "mechanism_acceptance": accepted,
+        "acceptance_gates": gates, "failed_acceptance_gates": failed_gates,\n        "uncertainty_across_seeds": uncertainty, "mechanism_acceptance": accepted,
         "interpretation": (
             "Synthetic causal-mechanism experiment only. It separately probes "
             "context token content, channel-type embeddings, their combination, "
