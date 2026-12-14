@@ -23,7 +23,7 @@ def _cpu_runtime_details():
     cpu_model = None
     cpu_flags = []
     try:
-        for block in Path("/proc/cpuinfo").read_text(encoding="utf-8").split("\\n\\n"):
+        for block in Path("/proc/cpuinfo").read_text(encoding="utf-8").split("\n\n"):
             fields = {}
             for line in block.splitlines():
                 if ":" in line:
