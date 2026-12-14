@@ -128,9 +128,9 @@ class NativeTransformerLanguageProvider:
             "If unclear, ask a concise question. Required keys: operation_hint, "
             "arguments. Optional: user_goal, speech_act, entities, relations, "
             "constraints, temporal_context, coreferences, ambiguities, "
-            "clarification_questions, response_draft, language. JSON only.\\n"
+            "clarification_questions, response_draft, language. JSON only.\n"
             + json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-            + "\\nJSON:"
+            + "\nJSON:"
         )
 
     def _fit_prompt(self, request: LanguageRequest, max_new_tokens: int) -> tuple[str, bool]:
