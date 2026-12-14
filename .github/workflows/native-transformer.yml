@@ -21,4 +21,6 @@ jobs:
       - name: ADGI cognitive context integration tests
         run: python -m unittest discover -s tests -p 'test_cognitive_context_integration.py' -v
       - name: Controlled task-context learning experiment
+        env:
+          PYTHONPATH: .
         run: python scripts/context_conditioning_experiment.py
