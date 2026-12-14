@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Mapping, Protocol
@@ -32,7 +33,7 @@ def _normalize_json(value: Any, path: str = "$") -> Any:
     if value is None or isinstance(value, (str, bool, int)):
         return value
     if isinstance(value, float):
-        if not __import__("math").isfinite(value):
+        if not math.isfinite(value):
             raise ExpertWorkerContractError(f"{path} contains a non-finite number")
         return value
     if isinstance(value, Mapping):
@@ -194,8 +195,14 @@ class ExpertInvocationRequest:
                    request_digest=_digest(body))
 
     def to_dict(self) -> dict[str, Any]:
+        descriptor = EXPERT_DESCRIPTORS.get(self.expert_id)
+        if descriptor is None or descriptor.version != self.expert_version:
+            raise ExpertWorkerContractError("expert descriptor is missing or stale")
         return {
-            "schema": REQUEST_SCHEMA, "run_id": self.run_id,
+            "schema": REQUEST_SCHEMA,
+            "input_schema_version": descriptor.input_schema_version,
+            "output_schema_version": descriptor.output_schema_version,
+            "run_id": self.run_id,
             "task_id": self.task_id, "work_item_id": self.work_item_id,
             "attempt_id": self.attempt_id, "expert_id": self.expert_id,
             "expert_version": self.expert_version, "objective": self.objective,
