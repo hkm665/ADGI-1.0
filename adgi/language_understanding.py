@@ -106,6 +106,14 @@ def understand_text(provider: LanguageProvider | None,
             "status": result["status"], "semantic_frame": None, "semantic_graph": None,
             "requires_clarification": True, "world_state_mutated": False,
             "dispatch_authority": "none", "audit": result["audit"],
+            "context_truncated": False,
         }
     graph = build_semantic_graph(request.text, result["intent_draft"])
-    return {**graph, "audit": result["audit"], "provider_status": result["status"]}
+    response_body = (result.get("audit") or {}).get("response_body") or {}
+    raw_response = response_body.get("raw_response") or {}
+    return {
+        **graph,
+        "audit": result["audit"],
+        "provider_status": result["status"],
+        "context_truncated": bool(raw_response.get("context_truncated", False)),
+    }
