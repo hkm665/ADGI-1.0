@@ -52,6 +52,10 @@ def _validate_assertion_object(assertions: Any, label: str) -> None:
                     raise ValueError(f"{rule_label}.{key} must be a list of non-empty strings")
             if "equals" in rule and isinstance(rule["equals"], (dict, list)):
                 raise ValueError(f"{rule_label}.equals must be a scalar JSON value")
+            if rule_name == "must_not_match" and not any(
+                rule.get(key) for key in ("contains", "same_item_contains", "ordered_contains", "fields")
+            ) and "equals" not in rule:
+                raise ValueError(f"{rule_label} must include at least one non-empty matching condition")
             if "fields" in rule:
                 fields = rule["fields"]
                 if not isinstance(fields, dict) or not fields:
