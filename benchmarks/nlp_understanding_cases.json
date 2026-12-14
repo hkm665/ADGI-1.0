@@ -41,7 +41,7 @@
         },
         {
           "path": "constraints.*",
-          "contains": [
+          "same_item_contains": [
             "不要",
             "删除"
           ]
@@ -126,7 +126,7 @@
         },
         {
           "path": "constraints.*",
-          "contains": [
+          "same_item_contains": [
             "更正",
             "不是"
           ]
