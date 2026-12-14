@@ -44,8 +44,15 @@ def parse_args():
     return parser.parse_args()
 
 
+def seed_training_rng(seed: int) -> None:
+    """Seed model initialization and Python-side training randomness."""
+    torch.manual_seed(seed)
+    random.seed(seed)
+
+
 def main():
     args = parse_args()
+    seed_training_rng(args.seed)
     if args.batch_size <= 0:
         raise SystemExit("--batch-size must be positive")
     if args.max_seq_len < 16:
@@ -124,8 +131,6 @@ def main():
         shuffle=False,
         collate_fn=collate_semantic_sft,
     )
-    torch.manual_seed(args.seed)
-    random.seed(args.seed)
     tokenizer_metadata = (
         tokenizer.to_metadata()
         if hasattr(tokenizer, "to_metadata")
