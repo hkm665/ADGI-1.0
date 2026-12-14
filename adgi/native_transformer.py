@@ -154,15 +154,40 @@ if torch is not None:
    if context_input_ids is not None: result["input_token_offset"]=context_input_ids.shape[1]
    return result
   @torch.no_grad()
-  def generate(self,input_ids,*,max_new_tokens,eos_token_id=None):
+  def generate(
+   self,input_ids,*,max_new_tokens,eos_token_id=None,
+   context_input_ids=None,context_type_ids=None,context_attention_mask=None,
+  ):
+   """Greedy generation conditioned on the same optional cognitive prefix as forward()."""
    if max_new_tokens<0: raise ValueError("max_new_tokens must be non-negative")
+   if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
+   context_length=0
+   if context_input_ids is not None:
+    if context_input_ids.ndim!=2 or context_input_ids.shape[0]!=input_ids.shape[0]:
+     raise ValueError("context_input_ids must be [batch, context_sequence]")
+    if context_type_ids is None or context_type_ids.shape!=context_input_ids.shape:
+     raise ValueError("context_type_ids must match context_input_ids")
+    context_length=context_input_ids.shape[1]
+    if context_length>=self.config.max_seq_len:
+     raise ValueError("cognitive context must leave room for at least one text token")
+   elif context_type_ids is not None or context_attention_mask is not None:
+    raise ValueError("context_type_ids/context_attention_mask require context_input_ids")
+   text_window=self.config.max_seq_len-context_length
    was_training=self.training
    self.eval()
    try:
     result=input_ids
     for _ in range(max_new_tokens):
-     logits=self(result[:,-self.config.max_seq_len:])["logits"][:,-1,:]
-     nxt=torch.argmax(logits,dim=-1,keepdim=True); result=torch.cat((result,nxt),dim=1)
+     text_window_ids=result[:,-text_window:]
+     output=self(
+      text_window_ids,
+      context_input_ids=context_input_ids,
+      context_type_ids=context_type_ids,
+      context_attention_mask=context_attention_mask,
+     )
+     logits=output["logits"][:,-1,:]
+     nxt=torch.argmax(logits,dim=-1,keepdim=True)
+     result=torch.cat((result,nxt),dim=1)
      if eos_token_id is not None and torch.all(nxt==eos_token_id): break
     return result
    finally:
