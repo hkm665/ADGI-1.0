@@ -1,6 +1,7 @@
 import hashlib
 import json
 import unittest
+import time
 
 from adgi.expert_routing import propose_expert_routes
 from adgi.expert_orchestration import prepare_expert_orchestration
@@ -80,7 +81,7 @@ class ExpertExecutionRuntimeTests(unittest.TestCase):
         provenance = request.context["_adgi_execution_provenance"]
         self.assertEqual(provenance["plan_digest"], plan["plan_digest"])
         self.assertEqual(provenance["task_candidate_digest"], plan["task_candidate_digest"])
-        self.assertEqual(provenance["expected_outputs"], ["summary"])
+        self.assertEqual(provenance["expected_outputs"], ("summary",))
         with self.assertRaisesRegex(ExpertExecutionError, "reserved"):
             create_plan_bound_request(
                 plan, "first", run_id="r", task_id="t", attempt_id="a",
@@ -159,8 +160,90 @@ class ExpertExecutionRuntimeTests(unittest.TestCase):
         self.assertEqual(len(ledger.snapshot()), 2)
         self.assertTrue(report["evidence_refs_are_unresolved"])
         self.assertFalse(report["durable_ledger"])
-        second_request = next(x for x in provider.calls if x == "second")
-        self.assertEqual(second_request, "second")
+        second_request = next(
+            result for result in report["worker_results"].values()
+            if result["work_item_id"] == "second"
+        )
+        self.assertEqual(second_request["status"], "succeeded")
+
+
+    def test_provider_failure_is_preserved_and_blocks_downstream_work(self):
+        plan, expert, _ = make_plan()
+
+        class FailingFirstProvider:
+            def __init__(self):
+                self.calls = []
+
+            def invoke_expert(self, request):
+                self.calls.append(request.work_item_id)
+                if request.work_item_id == "first":
+                    return ExpertInvocationResponse(
+                        status="provider_failed", output={},
+                        limitations=("fixture failure",),
+                    )
+                return ExpertInvocationResponse(
+                    status="succeeded",
+                    output={"review": "should not run", "claims": []},
+                )
+
+        provider = FailingFirstProvider()
+        ledger = InMemoryAttemptLedger()
+        report = execute_expert_plan(
+            plan, {expert: provider}, run_id="run-failure", task_id="task-failure",
+            timeout_seconds=2, ledger=ledger,
+        )
+        self.assertEqual(provider.calls, ["first"])
+        self.assertEqual(report["attempts"][0]["status"], "provider_failed")
+        self.assertIn("second", report["blocked_work_items"])
+        self.assertEqual([event.status for event in ledger.snapshot()], ["provider_failed"])
+        self.assertEqual(report["reconciliation"]["status"], "incomplete")
+
+    def test_timeout_is_recorded_and_late_dependency_is_not_admitted(self):
+        plan, expert, _ = make_plan()
+
+        class SlowProvider:
+            def __init__(self):
+                self.calls = []
+
+            def invoke_expert(self, request):
+                self.calls.append(request.work_item_id)
+                time.sleep(0.08)
+                output_key = "summary" if request.work_item_id == "first" else "review"
+                return ExpertInvocationResponse(
+                    status="succeeded",
+                    output={output_key: "late", "claims": []},
+                )
+
+        provider = SlowProvider()
+        ledger = InMemoryAttemptLedger()
+        report = execute_expert_plan(
+            plan, {expert: provider}, run_id="run-timeout", task_id="task-timeout",
+            timeout_seconds=0.01, ledger=ledger,
+        )
+        self.assertEqual(report["attempts"][0]["status"], "timed_out")
+        self.assertEqual(provider.calls, ["first"])
+        self.assertIn("second", report["blocked_work_items"])
+        self.assertEqual([event.status for event in ledger.snapshot()], ["timed_out"])
+        self.assertEqual(report["reconciliation"]["status"], "incomplete")
+
+    def test_idempotency_key_is_stable_across_attempt_ids_for_same_plan_item(self):
+        plan, expert, _ = make_plan()
+        fixtures = {
+            "first": {"summary": "ok", "claims": []},
+            "second": {"review": "ok", "claims": []},
+        }
+        first = execute_expert_plan(
+            plan, {expert: DeterministicFakeExpertProvider(fixtures)},
+            run_id="stable-run", task_id="stable-task", timeout_seconds=2,
+        )
+        second = execute_expert_plan(
+            plan, {expert: DeterministicFakeExpertProvider(fixtures)},
+            run_id="stable-run", task_id="stable-task", timeout_seconds=2,
+        )
+        first_keys = [event["idempotency_key"] for event in first["attempt_ledger"]]
+        second_keys = [event["idempotency_key"] for event in second["attempt_ledger"]]
+        self.assertEqual(first_keys, second_keys)
+        self.assertEqual(len(set(first_keys)), 2)
 
 
 if __name__ == "__main__":
