@@ -85,6 +85,22 @@ def soft_target_loss(logits: torch.Tensor, support: torch.Tensor):
     return -(distribution * F.log_softmax(logits, dim=-1)).sum(dim=-1).mean()
 
 
+def build_training_evidence(tokens, types, content, channel, modes):
+    """Apply a batch of evidence masks and build correctly sized soft targets."""
+    input_tokens, input_types = tokens.clone(), types.clone()
+    support = torch.zeros(tokens.shape[0], MODEL_VOCAB_SIZE, dtype=torch.bool)
+    for index, mode in enumerate(MASKS):
+        selected = modes == index
+        if not selected.any():
+            continue
+        if mode in ("content_missing", "both_missing"):
+            input_tokens[selected] = MASK_CONTENT_TOKEN
+        if mode in ("channel_missing", "both_missing"):
+            input_types[selected] = MASK_CHANNEL_TYPE
+        support[selected] = candidate_mask(content[selected], channel[selected], mode)
+    return input_tokens, input_types, support
+
+
 def train(seed: int):
     torch.manual_seed(seed)
     random.seed(seed)
@@ -98,17 +114,9 @@ def train(seed: int):
         x, tokens, types, content, channel, _ = make_batch(BATCH_SIZE, generator)
         # Uniformly expose all four evidence levels during training.
         modes = torch.randint(0, 4, (BATCH_SIZE,), generator=generator)
-        input_tokens, input_types = tokens.clone(), types.clone()
-        support = torch.zeros(BATCH_SIZE, MODEL_VOCAB_SIZE, dtype=torch.bool)
-        for index, mode in enumerate(MASKS):
-            selected = modes == index
-            if not selected.any():
-                continue
-            if mode in ("content_missing", "both_missing"):
-                input_tokens[selected] = MASK_CONTENT_TOKEN
-            if mode in ("channel_missing", "both_missing"):
-                input_types[selected] = MASK_CHANNEL_TYPE
-            support[selected] = candidate_mask(content[selected], channel[selected], mode)
+        input_tokens, input_types, support = build_training_evidence(
+            tokens, types, content, channel, modes
+        )
         model.train()
         output = model(x, context_input_ids=input_tokens, context_type_ids=input_types)
         logits = output["logits"][:, 2, :]
