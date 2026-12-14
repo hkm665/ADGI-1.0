@@ -2,6 +2,8 @@ import unittest
 
 import torch
 
+from adgi.native_transformer import NativeTransformerConfig, build_model
+
 from scripts.context_uncertainty_experiment import (
     candidate_mask, soft_target_loss, apply_evidence, TARGETS,
     MASK_CONTENT_TOKEN, MASK_CHANNEL_TYPE, MODEL_VOCAB_SIZE, MODEL_CONTEXT_TYPES,
@@ -37,6 +39,26 @@ class ContextUncertaintyTests(unittest.TestCase):
         self.assertGreaterEqual(MASK_CONTENT_TOKEN, 64)
         self.assertGreaterEqual(MASK_CHANNEL_TYPE, 6)
         self.assertNotIn(MASK_CHANNEL_TYPE, range(6))
+
+
+    def test_native_transformer_accepts_dedicated_missing_markers(self):
+        config = NativeTransformerConfig(
+            vocab_size=MODEL_VOCAB_SIZE,
+            context_types=MODEL_CONTEXT_TYPES,
+            d_model=32,
+            n_layers=1,
+            n_heads=4,
+            n_kv_heads=2,
+            d_ff=64,
+            max_seq_len=8,
+        )
+        model = build_model(config)
+        output = model(
+            torch.tensor([[1, 10, 2]]),
+            context_input_ids=torch.tensor([[MASK_CONTENT_TOKEN]]),
+            context_type_ids=torch.tensor([[MASK_CHANNEL_TYPE]]),
+        )
+        self.assertEqual(tuple(output["logits"].shape), (1, 4, MODEL_VOCAB_SIZE))
 
     def test_soft_target_loss_is_finite_and_differentiable(self):
         logits = torch.randn(4, MODEL_VOCAB_SIZE, requires_grad=True)
