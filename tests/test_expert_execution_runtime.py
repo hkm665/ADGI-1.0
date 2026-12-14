@@ -325,6 +325,7 @@ class ExpertExecutionRuntimeTests(unittest.TestCase):
                 second["attempts"][0]["status"], "duplicate_submission_rejected",
             )
             self.assertEqual(len(second_ledger.snapshot()), 3)
+            self.assertEqual(len(second["idempotency_reservations"]), 2)
             with sqlite3.connect(database) as connection:
                 with self.assertRaises(sqlite3.IntegrityError):
                     connection.execute(
@@ -334,6 +335,10 @@ class ExpertExecutionRuntimeTests(unittest.TestCase):
                     connection.execute("DELETE FROM attempt_events")
                 with self.assertRaises(sqlite3.IntegrityError):
                     connection.execute("DELETE FROM idempotency_registry")
+                with self.assertRaises(sqlite3.IntegrityError):
+                    connection.execute(
+                        "UPDATE idempotency_registry SET logical_request_digest='tampered'"
+                    )
 
 
     def test_evidence_resolver_gates_reconciliation_claim_support(self):
