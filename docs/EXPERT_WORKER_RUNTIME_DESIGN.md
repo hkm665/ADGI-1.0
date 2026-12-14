@@ -216,19 +216,20 @@ of the existing plan and reconciliation modules:
   admitted until its declared dependencies produced structurally accepted
   results. Dependency claims are explicitly labelled candidate-only; evidence
   references are not resolved or certified.
-- Records append-only attempt events in an in-process ledger, including
-  idempotency key, attempt identity, request/result digest and terminal status.
-  This ledger is not durable and does not provide cross-process idempotency.
+- Records append-only attempt events with idempotency key, attempt identity,
+  request/result digest and terminal status. The default in-memory ledger is
+  process-local; an optional SQLite ledger provides durable storage and
+  cross-process duplicate-submission rejection.
 - Timeout rejects late results and cancels futures that have not started.
   Python threads already running cannot be forcibly terminated; provider-side
   timeout/process isolation remains necessary for hard cancellation.
 
 The execution report remains advisory: `executable=false`,
-`dispatch_authority=none`, `world_state_mutated=false`. The current evidence
-resolver is still absent. The executor performs one attempt per work item and
-does not yet implement durable persistence, retry scheduling, provider rate
-limits, independent evidence verification, live model integration, or external
-capability dispatch. These are explicit remaining gates, not implied features.
+`dispatch_authority=none`, `world_state_mutated=false`. The executor performs
+one attempt per work item and does not yet implement retry scheduling, provider
+rate limits, independent evidence verification, live model integration, or
+external capability dispatch. These are explicit remaining gates, not implied
+features.
 
 
 ### Execution hardening follow-up
@@ -241,10 +242,10 @@ dependencies block downstream work. Provider-unavailable attempts are recorded
 in the attempt ledger as well.
 
 Idempotency keys are stable for the same run/task/plan/work-item/expert version
-across distinct attempt IDs. They are audit identifiers only: the current
-in-memory ledger does not enforce uniqueness or deduplicate concurrent/replayed
-submissions. The expanded tests cover failure propagation, timeout/late-result
-rejection, and stable idempotency-key derivation.
+across distinct attempt IDs. Both ledger implementations reserve a key before
+provider submission and reject duplicate or conflicting submissions. The
+in-memory reservation is process-local; SQLite reservations survive restart.
+The SQLite event table has database triggers that reject event updates/deletes.
 
 
 ## 14. Cognitive-ledger evidence reference resolution
@@ -275,3 +276,34 @@ rejection, and stable idempotency-key derivation.
 This is a provenance gate, not a truth engine. External source connectors,
 content-specific entailment checks, source authenticity, independence analysis,
 and human adjudication remain separate future capabilities.
+
+
+## 15. Durable attempt ledger and idempotency enforcement
+
+`SQLiteAttemptLedger` persists attempt events and logical-work-item
+idempotency reservations in a local SQLite database:
+
+- A reservation is created before a provider is submitted. The logical request
+  digest excludes the per-attempt UUID but includes the plan-derived request
+  content, so replaying the same work item is rejected while a changed request
+  under the same logical key is reported as an idempotency conflict.
+- The reservation key is stable across attempt IDs and scoped by run, task,
+  plan, work item, expert ID and expert version.
+- The event table is append-only at the database layer: update and delete
+  triggers reject mutation. Events include request/result digests, status,
+  attempt identity and timestamps.
+- Reservations are fail-closed. A process crash after reservation but before
+  terminal event persistence leaves the key reserved; the system does not
+  silently re-execute it. Recovery and operator-reviewed retry are not yet
+  implemented.
+- The current executor makes one provider attempt per work item. Replays with
+  the same run/task/plan identity are rejected; an explicitly new run identity
+  is required to create a new logical execution. Automatic retry/backoff is
+  not implemented.
+- `InMemoryAttemptLedger` remains the default and only enforces idempotency
+  within the supplied process object. Pass `SQLiteAttemptLedger(path)` to
+  `execute_expert_plan` when persistence across restarts is required.
+
+SQLite durability protects ledger writes and duplicate reservations; it does
+not make provider execution transactional with external systems. No external
+capability dispatch is enabled, and human review remains required.
