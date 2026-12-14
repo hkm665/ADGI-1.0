@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, Mapping, Protocol
 
 
@@ -26,9 +27,49 @@ class ExpertWorkerContractError(ValueError):
     """Raised when an expert invocation violates its static contract."""
 
 
+def _normalize_json(value: Any, path: str = "$") -> Any:
+    """Copy JSON data while rejecting coercions and non-string object keys."""
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        if not __import__("math").isfinite(value):
+            raise ExpertWorkerContractError(f"{path} contains a non-finite number")
+        return value
+    if isinstance(value, Mapping):
+        normalized = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise ExpertWorkerContractError(f"{path} contains a non-string object key")
+            normalized[key] = _normalize_json(item, f"{path}.{key}")
+        return normalized
+    if isinstance(value, (list, tuple)):
+        return [_normalize_json(item, f"{path}[{index}]")
+                for index, item in enumerate(value)]
+    raise ExpertWorkerContractError(f"{path} contains a non-JSON value")
+
+
+def _freeze_json(value: Any) -> Any:
+    """Recursively freeze a normalized JSON snapshot."""
+    if isinstance(value, dict):
+        return MappingProxyType({key: _freeze_json(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze_json(item) for item in value)
+    return value
+
+
+def _thaw_json(value: Any) -> Any:
+    """Return a detached, ordinary JSON-compatible copy."""
+    if isinstance(value, Mapping):
+        return {key: _thaw_json(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_thaw_json(item) for item in value]
+    return value
+
+
 def _canonical_json(value: Any) -> str:
     try:
-        return json.dumps(value, ensure_ascii=False, sort_keys=True,
+        normalized = _normalize_json(value)
+        return json.dumps(normalized, ensure_ascii=False, sort_keys=True,
                           separators=(",", ":"), allow_nan=False)
     except (TypeError, ValueError) as exc:
         raise ExpertWorkerContractError("value must be finite JSON data") from exc
@@ -49,7 +90,9 @@ def _bounded_text(value: Any, field: str, limit: int) -> str:
 def _json_object(value: Any, field: str, limit: int) -> dict[str, Any]:
     if not isinstance(value, Mapping):
         raise ExpertWorkerContractError(f"{field} must be an object")
-    copied = json.loads(_canonical_json(dict(value)))
+    copied = _normalize_json(value, field)
+    if not isinstance(copied, dict):
+        raise ExpertWorkerContractError(f"{field} must be an object")
     if len(_canonical_json(copied).encode("utf-8")) > limit:
         raise ExpertWorkerContractError(f"{field} exceeds {limit} bytes")
     return copied
@@ -79,7 +122,7 @@ class ExpertDescriptor:
 
 
 # Code-controlled registry. Callers cannot register or override descriptors.
-EXPERT_DESCRIPTORS: dict[str, ExpertDescriptor] = {
+EXPERT_DESCRIPTORS: Mapping[str, ExpertDescriptor] = MappingProxyType({
     "hr_policy_expert": ExpertDescriptor(
         "hr_policy_expert", "1.0.0", "hr_policy", "adgi-expert-input-v1",
         "adgi-expert-output-v1", "advisory"),
@@ -95,7 +138,7 @@ EXPERT_DESCRIPTORS: dict[str, ExpertDescriptor] = {
     "research_expert": ExpertDescriptor(
         "research_expert", "1.0.0", "research", "adgi-expert-input-v1",
         "adgi-expert-output-v1", "advisory"),
-}
+})
 
 
 @dataclass(frozen=True)
@@ -146,7 +189,8 @@ class ExpertInvocationRequest:
         }
         return cls(**ids, expert_id=expert_id, expert_version=expert_version,
                    objective=objective, constraints=tuple(constraints),
-                   context=context_copy, dependency_artifacts=dependencies_copy,
+                   context=_freeze_json(context_copy),
+                   dependency_artifacts=_freeze_json(dependencies_copy),
                    request_digest=_digest(body))
 
     def to_dict(self) -> dict[str, Any]:
@@ -156,8 +200,8 @@ class ExpertInvocationRequest:
             "attempt_id": self.attempt_id, "expert_id": self.expert_id,
             "expert_version": self.expert_version, "objective": self.objective,
             "constraints": list(self.constraints),
-            "context": json.loads(_canonical_json(dict(self.context))),
-            "dependency_artifacts": json.loads(_canonical_json(dict(self.dependency_artifacts))),
+            "context": _thaw_json(self.context),
+            "dependency_artifacts": _thaw_json(self.dependency_artifacts),
             "request_digest": self.request_digest,
         }
 
@@ -172,7 +216,7 @@ class ExpertInvocationResponse:
         if self.status not in {"succeeded", "refused", "provider_failed", "invalid_output"}:
             raise ExpertWorkerContractError("unsupported provider response status")
         copied = _json_object(self.output, "provider output", MAX_OUTPUT_BYTES)
-        object.__setattr__(self, "output", copied)
+        object.__setattr__(self, "output", _freeze_json(copied))
         if not isinstance(self.limitations, tuple) or any(
                 not isinstance(item, str) for item in self.limitations):
             raise ExpertWorkerContractError("limitations must be a tuple of strings")
@@ -245,7 +289,7 @@ def invoke_expert_candidate(
         "expert_version": descriptor.version,
         "request_digest": request.request_digest,
         "status": response.status,
-        "output": output,
+        "output": _thaw_json(output),
         "limitations": list(response.limitations),
         "executable": False,
         "capability_id": None,
