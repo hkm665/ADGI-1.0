@@ -292,7 +292,7 @@ idempotency reservations in a local SQLite database:
 - The event table is append-only at the database layer: update and delete
   triggers reject mutation. The idempotency reservation table is also immutable
   after insertion. Events include request/result digests, status, attempt
-  identity and timestamps.
+  identity and UTC wall-clock timestamps (timeouts continue to use a monotonic clock).
 - Reservations are fail-closed. A process crash after reservation but before
   terminal event persistence leaves the key reserved; the system does not
   silently re-execute it. Recovery and operator-reviewed retry are not yet
