@@ -106,6 +106,19 @@ class NLPModelBenchmarkTests(unittest.TestCase):
         self.assertEqual(_check_semantic_assertions(absent, case), [])
         self.assertEqual(_check_semantic_assertions(superseded, case), [])
 
+    def test_negative_relation_assertion_does_not_combine_separate_records(self):
+        frame = {"relations": [
+            {"subject": "E-401", "status": "superseded"},
+            {"object": "sales_department", "status": "active"},
+        ]}
+        case = {"must_not_match": [{
+            "path": "relations.*",
+            "contains": ["E-401", "sales_department"],
+            "fields": {"status": "active"},
+        }]}
+        # No single relation record contains both the employee and department.
+        self.assertEqual(_check_semantic_assertions(frame, case), [])
+
     def test_negation_requires_both_negative_polarity_and_target(self):
         frame = {"constraints": [{"text": "不要删除员工 E-200，只查询在职状态"}]}
         case = {"must_match": [{"path": "constraints", "contains": ["不要", "删除"]}]}
