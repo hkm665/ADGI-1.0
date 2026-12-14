@@ -74,10 +74,19 @@ def canonical_batch_indices(targets: torch.Tensor, order_name: str) -> torch.Ten
     if order_name in {"interleaved", "interleaved_reverse"}:
         first, second = (class_a, class_b) if order_name == "interleaved" else (class_b, class_a)
         return torch.stack((first, second), dim=1).flatten()
-    if order_name == "block_4":
+    if order_name.startswith("block_"):
+        parts = order_name.split("_")
+        block_size = int(parts[1])
+        reverse = len(parts) == 3 and parts[2] == "reverse"
+        if len(parts) not in (2, 3) or block_size < 1 or block_size > class_a.numel():
+            raise ValueError(f"unsupported canonical batch order: {order_name}")
+        first, second = (class_a, class_b) if not reverse else (class_b, class_a)
         pieces = []
-        for offset in range(0, class_a.numel(), 4):
-            pieces.extend((class_a[offset:offset + 4], class_b[offset:offset + 4]))
+        for offset in range(0, class_a.numel(), block_size):
+            pieces.extend((
+                first[offset:offset + block_size],
+                second[offset:offset + block_size],
+            ))
         return torch.cat(pieces)
     if order_name == "balanced_shuffle":
         generator = torch.Generator().manual_seed(314159)
@@ -173,11 +182,15 @@ def main():
     # to order-sensitive floating-point reductions in this synthetic setup.
     canonical_order_rows = {
         order_name: [
-            run_cell(65537, data_seed, capture_trace=False, canonicalize_batch=True,
-                     canonical_batch_order=order_name)
+            run_cell(65537, data_seed, capture_trace=(data_seed == DATA_SEEDS[0]),
+                     canonicalize_batch=True, canonical_batch_order=order_name)
             for data_seed in DATA_SEEDS
         ]
-        for order_name in ("grouped", "interleaved", "interleaved_reverse", "block_4", "balanced_shuffle")
+        for order_name in (
+            "grouped", "interleaved", "interleaved_reverse",
+            "block_2", "block_2_reverse", "block_4", "block_4_reverse",
+            "block_8", "block_8_reverse", "balanced_shuffle",
+        )
     }
     canonicalized_rows = canonical_order_rows["grouped"]
     interleaved_rows = canonical_order_rows["interleaved"]
