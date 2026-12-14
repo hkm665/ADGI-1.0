@@ -50,6 +50,36 @@ class ExpertWorkerContractTests(unittest.TestCase):
         self.assertEqual(request.to_dict()["schema"], "adgi-expert-invocation-request-v1")
         self.assertEqual(len(request.request_digest), 64)
 
+    def test_nested_request_snapshot_is_deeply_immutable_and_detached(self):
+        context = {"nested": {"items": ["original"]}}
+        request = self.make_request(context=context)
+        context["nested"]["items"].append("mutated")
+        self.assertEqual(request.context["nested"]["items"], ("original",))
+        with self.assertRaises(TypeError):
+            request.context["nested"]["new"] = "blocked"
+        with self.assertRaises(AttributeError):
+            request.context["nested"]["items"].append("blocked")
+        exported = request.to_dict()
+        exported["context"]["nested"]["items"].append("export mutation")
+        self.assertEqual(request.context["nested"]["items"], ("original",))
+
+    def test_expert_registry_is_read_only(self):
+        with self.assertRaises(TypeError):
+            EXPERT_DESCRIPTORS["untrusted"] = EXPERT_DESCRIPTORS["research_expert"]
+
+    def test_response_output_is_deeply_immutable(self):
+        response = ExpertInvocationResponse(
+            "succeeded", {"claims": [{"text": "claim"}]}
+        )
+        with self.assertRaises(TypeError):
+            response.output["claims"][0]["text"] = "tampered"
+        with self.assertRaises(AttributeError):
+            response.output["claims"].append({"text": "extra"})
+
+    def test_non_string_json_keys_are_rejected_without_coercion(self):
+        with self.assertRaisesRegex(ExpertWorkerContractError, "non-string object key"):
+            self.make_request(context={1: "integer key"})
+
     def test_non_json_and_oversized_context_are_rejected(self):
         with self.assertRaises(ExpertWorkerContractError):
             self.make_request(context={"bad": object()})
