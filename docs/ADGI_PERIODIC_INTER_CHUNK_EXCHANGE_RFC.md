@@ -1,0 +1,127 @@
+# ADGI Periodic Inter-Chunk Exchange (PICE) — Research and Implementation Contract
+
+**Status:** proposed experiment; not implemented by the current post-encoding fusion baseline.  
+**Target:** PR #71, 80-layer shared Transformer, lossless 600 KiB+ request intake.  
+**Purpose:** allow distant chunks to exchange learned global information during depth, without dense token-to-token attention across the complete request.
+
+## 1. Why this is needed
+
+The current `FullContextComputer` sends every valid chunk through the complete shared Transformer stack, pools each chunk, and only then performs global latent fusion. This proves full-token/full-depth processing, but chunks cannot condition their intermediate representations on other chunks while traversing the stack.
+
+PICE tests whether periodic latent exchange improves long-range reasoning while keeping communication bounded. It must not replace the current implementation until paired quality and resource results justify promotion.
+
+## 2. Proposed computation
+
+Let:
+- (B): request batch size;
+- (N): valid tokens per request (variable by row);
+- (C): local chunk window;
+- (M=lceil N/Cceil): chunk count;
+- (D): hidden width;
+- (K): global latent count;
+- (L): Transformer layers;
+- (S): exchange interval (candidate 4 or 8 layers).
+
+Maintain request-local global memory (G^{(s)}inmathbb{R}^{B	imes K	imes D}). It is never shared across requests or tenants.
+
+1. Tokenize the complete source once, then partition the resulting token stream into contiguous windows. Preserve the source manifest and token/byte alignment separately.
+2. Initialize (G^{(0)}) from learned latent queries plus a learned initialization transform.
+3. For each interval of (S) layers, run every chunk through the same corresponding layer range. At each layer, each chunk's hidden states may read the current (G^{(s)}) through a small cross-attention adapter. Do not mix request rows.
+4. At the interval boundary, each chunk emits a masked, position-aware summary (U_m). A request-local reducer attends over all valid (U_m) and updates (G^{(s+1)}) using a gated residual update.
+5. Continue until all (L) layers have executed for every valid token.
+6. Return final global memory to the ordinary LCSI-conditioned reasoning/generation path. Keep exact source spans available for evidence verification.
+
+The update must be permutation-sensitive to chunk order and position-aware. All-padding chunk rows are excluded from both summary reduction and memory updates. A request row with no valid source tokens is rejected before entering the model.
+
+## 3. Two execution strategies; measure both
+
+### A. Retain hidden states between exchange boundaries
+
+Keep each chunk's current hidden tensor resident while the model advances through intervals. This avoids repeating completed layers, but activation memory scales with the total number of chunk tokens and retained layers/graph state.
+
+Use activation checkpointing at interval boundaries. Measure allocated and reserved memory, not only parameter memory. This option is likely to be the faster training path when memory permits.
+
+### B. Recompute chunk hidden states from checkpoints
+
+Retain only bounded checkpoint inputs and the compact global memory; recompute local hidden states when needed for subsequent intervals. This can reduce activation residency but increases FLOPs and may repeat local layer work.
+
+Do not describe this as free memory savings: record recompute MACs and wall time. Compare it with strategy A at identical model weights, source, masks, and random seeds.
+
+The first prototype should implement strategy A only. Strategy B remains a measured follow-up, not a hidden fallback.
+
+## 4. Communication cost and limits
+
+A latent read/update has approximate interaction cost proportional to (Bcdot Mcdot Kcdot D) per exchange boundary, with adapter projections adding terms proportional to (Bcdot Mcdot (K+ C)cdot D^2) depending on the exact implementation.
+
+The reducer over chunk summaries costs approximately (O(Bcdot Kcdot Mcdot D)) per boundary. With (L/S) boundaries, total communication must be reported separately from local Transformer attention and FFN MACs.
+
+The design must not create (N	imes N) global token attention. It must not concatenate every chunk's token states into one global sequence. Communication remains through (K) bounded latents per request.
+
+## 5. Correctness invariants
+
+- Every valid token is processed by all (L) shared Transformer layers; report exact per-row token coverage.
+- Every chunk participates in every layer interval; no query-based pruning or early exit in the mandatory baseline.
+- A chunk can receive information from other chunks only through the request-local global memory; no cross-request or cross-tenant mixing.
+- Masks are applied before summary pooling and at latent reads; all-padding rows cannot produce NaNs or update global memory.
+- Chunk order and source offsets are preserved; changing chunk order must change position-aware global state where the input differs.
+- Gradients must reach token embeddings in every chunk, all shared Transformer layers, latent initialization, exchange adapters, reducer, and final LCSI reader.
+- MoE auxiliary loss and router statistics must be aggregated with explicit valid-token weighting, not averaged equally across differently sized microbatches.
+- Checkpointed and non-checkpointed variants must have matching outputs and gradients within declared dtype tolerances.
+- The current post-encoding fusion path remains available as a control and safe fallback.
+
+## 6. Required experiment arms
+
+Run the same held-out examples and model initialization across:
+
+1. **A0 — no global exchange:** local full-depth chunks, final fusion only (current baseline).
+2. **A1 — exchange every 8 layers.**
+3. **A2 — exchange every 4 layers.**
+4. **A3 — exchange every 2 layers** (optional cost/quality frontier).
+5. **A4 — dense short-context control:** ordinary full-sequence attention on examples small enough to fit, used only to estimate the quality gap caused by chunking.
+
+Evaluate:
+- dependencies deliberately placed across chunk boundaries at multiple distances;
+- facts in early chunks required to interpret late chunks and vice versa;
+- contradictions split across chunks;
+- distractor-heavy long contexts and repeated near-duplicate statements;
+- chunk-order swaps and padding-layout invariance;
+- exact evidence span selection and answer faithfulness;
+- ordinary short prompts to ensure no regression.
+
+Report paired accuracy/quality with confidence intervals, not only synthetic unit-test pass rates.
+
+## 7. Resource benchmark protocol
+
+For every arm and each target device, record:
+- exact commit, config, seed, tokenizer and source digest;
+- GPU model, compute capability, driver, CUDA, PyTorch, dtype and selected attention backend where observable;
+- valid tokens/s, end-to-end p50/p95 latency, per-stage latency;
+- peak allocated and reserved VRAM, host RAM, and OOM frontier;
+- local attention MACs, FFN MACs, exchange MACs, bytes communicated, and recomputation MACs;
+- training step time and optimizer memory separately from inference;
+- number of executed token-layer evaluations (must equal valid tokens × L per request row).
+
+Warm up separately, synchronize before and after timed CUDA regions, and use at least five measured repetitions for smoke profiling; use a larger sample for stable p95. Report failed and OOM configurations instead of omitting them.
+
+## 8. Promotion gates
+
+PICE is promoted only if:
+1. all correctness invariants pass;
+2. full-token/full-layer coverage is exact;
+3. no request isolation, padding, mask, or gradient defects remain;
+4. paired held-out long-context quality improves over A0, or quality is statistically non-inferior with a material resource improvement;
+5. the gain reproduces on at least two representative hardware configurations or the deployment target;
+6. end-to-end latency and memory are better or the quality gain justifies the cost.
+
+GPU utilization percentage alone is not an objective. Maximize useful, correct work per unit time and energy, not occupancy for its own sake.
+
+## 9. Implementation sequencing
+
+- Phase 0: add layer-range execution support to the Native Transformer without changing the existing `forward` contract; test cache, masks, MoE loss and router stats.
+- Phase 1: add a small exchange adapter and reducer with request-batch isolation tests.
+- Phase 2: add PICE strategy A to `FullContextComputer`, behind an explicit `exchange_interval` option; default remains disabled.
+- Phase 3: add parity/gradient/checkpoint tests and benchmark arms A0/A1/A2.
+- Phase 4: run long-context held-out evaluation and target-hardware profiling.
+- Phase 5: only then decide whether PICE becomes the default.
+
+**Non-negotiable boundary:** PICE is an information-flow enhancement, not a shortcut around full-context computation. Every valid source token must still traverse every layer of the shared 80-layer backbone.
