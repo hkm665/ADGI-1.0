@@ -117,7 +117,8 @@ if torch is not None:
    self.ffn_norm=RMSNorm(c.d_model,c.norm_eps); self.feed_forward=SwiGLU(c); self.dropout=nn.Dropout(c.dropout)
    # Optional read-only ADGI cognitive pathway. Zero gate preserves exact baseline behavior.
    self.cognitive_state_proj=nn.Linear(c.d_model,c.d_model,bias=False)
-   nn.init.zeros_(self.cognitive_state_proj.weight)
+   # Keep a trainable read projection; zero only the gate so baseline logits remain exact.
+   # Zeroing both would make the gate and projection gradients simultaneously zero.
    self.cognitive_state_gate=nn.Parameter(torch.zeros(()))
   def forward(self,x,attention_mask=None,*,past_key_value=None,position_offset=0,use_cache=False,
               cognitive_state_vectors=None,cognitive_state_mask=None):
@@ -160,6 +161,8 @@ if torch is not None:
    self.layers=nn.ModuleList([TransformerBlock(config) for _ in range(config.n_layers)])
    self.final_norm=RMSNorm(config.d_model,config.norm_eps); self.lm_head=nn.Linear(config.d_model,config.vocab_size,bias=False)
    self.apply(self._init_weights)
+   # The generic Linear initializer also visits the LCSI projection. Preserve its
+   # normal trainable initialization while the zero gate guarantees identity.
    if config.tie_embeddings: self.lm_head.weight=self.token_embedding.weight
   @staticmethod
   def _init_weights(m):
@@ -234,6 +237,8 @@ if torch is not None:
     layer_result=layer(
      x,attention_mask=attention_mask,past_key_value=past,
      position_offset=past_len,use_cache=use_cache,
+     cognitive_state_vectors=cognitive_state_vectors,
+     cognitive_state_mask=cognitive_state_mask,
     )
     if use_cache:
      x,present=layer_result; presents.append(present)
