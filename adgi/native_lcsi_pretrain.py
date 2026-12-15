@@ -1,6 +1,6 @@
 """Dedicated CLI for typed-record LCSI pretraining (not generic context-prefix training)."""
 from __future__ import annotations
-import argparse, json, random
+import argparse, hashlib, json, random
 from pathlib import Path
 import torch
 from .native_lcsi_data import build_lcsi_dataloaders, load_lcsi_documents, split_lcsi_documents
@@ -142,6 +142,9 @@ def main(argv=None):
     samples,tokenizer_training_document_ids=_build_tokenizer_samples(
         train_docs,max_bytes=args.tokenizer_sample_bytes,seed=args.seed
     )
+    tokenizer_sample_sha256=hashlib.sha256(
+        "\\n".join(samples).encode("utf-8")
+    ).hexdigest()
     tokenizer=ByteBPETokenizer.train(samples,vocab_size=args.tokenizer_vocab_size)
     train_loader,val_loader,manifest=build_lcsi_dataloaders(
         args.data,tokenizer=tokenizer,batch_size=args.batch_size,max_seq_len=args.max_seq_len,
@@ -163,6 +166,9 @@ def main(argv=None):
             "corpus":manifest,
             "tokenizer_training_split":"train_only",
             "tokenizer_training_document_ids":tokenizer_training_document_ids,
+            "tokenizer_sample_bytes":args.tokenizer_sample_bytes,
+            "tokenizer_sampling_seed":args.seed,
+            "tokenizer_sample_sha256":tokenizer_sample_sha256,
         },device=args.device)
     report={"status":"training_completed","checkpoint":args.output,
         "global_step":result["global_step"],"history":result["history"],
@@ -170,6 +176,9 @@ def main(argv=None):
         "tokenizer":tokenizer.to_metadata(),
         "tokenizer_training_split":"train_only",
         "tokenizer_training_document_ids":tokenizer_training_document_ids,
+        "tokenizer_sample_bytes":args.tokenizer_sample_bytes,
+        "tokenizer_sampling_seed":args.seed,
+        "tokenizer_sample_sha256":tokenizer_sample_sha256,
         "warning":"Training completion and loss do not establish LCSI task utility; use controlled ablations and held-out tasks."}
     print(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False))
     return 0
