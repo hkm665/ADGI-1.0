@@ -35,11 +35,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--max-steps", type=int)
-    parser.add_argument("--d-model", type=int, default=128)
-    parser.add_argument("--layers", type=int, default=4)
-    parser.add_argument("--heads", type=int, default=4)
-    parser.add_argument("--kv-heads", type=int, default=2)
-    parser.add_argument("--d-ff", type=int, default=352)
+    parser.add_argument("--d-model", type=int, default=None)
+    parser.add_argument("--layers", type=int, default=None)
+    parser.add_argument("--heads", type=int, default=None)
+    parser.add_argument("--kv-heads", type=int, default=None)
+    parser.add_argument("--d-ff", type=int, default=None)
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
 
@@ -71,6 +71,11 @@ def _build_model_config(args, tokenizer, resume_payload=None):
         if any(value is not None for value in moe_options) and model_config.ffn_type != "moe":
             raise ValueError("MoE-specific options require a checkpoint with ffn_type='moe'")
         explicit = (
+            ("d_model", "d_model"),
+            ("layers", "n_layers"),
+            ("heads", "n_heads"),
+            ("kv_heads", "n_kv_heads"),
+            ("d_ff", "d_ff"),
             ("ffn_type", "ffn_type"),
             ("moe_num_experts", "moe_num_experts"),
             ("moe_top_k", "moe_top_k"),
@@ -93,11 +98,11 @@ def _build_model_config(args, tokenizer, resume_payload=None):
         raise ValueError("MoE-specific options require --ffn-type moe")
     model_config = NativeTransformerConfig(
         vocab_size=tokenizer.vocab_size,
-        d_model=args.d_model,
-        n_layers=args.layers,
-        n_heads=args.heads,
-        n_kv_heads=args.kv_heads,
-        d_ff=args.d_ff,
+        d_model=(128 if args.d_model is None else args.d_model),
+        n_layers=(4 if args.layers is None else args.layers),
+        n_heads=(4 if args.heads is None else args.heads),
+        n_kv_heads=(2 if args.kv_heads is None else args.kv_heads),
+        d_ff=(352 if args.d_ff is None else args.d_ff),
         max_seq_len=args.max_seq_len + (
             args.max_context_tokens if args.use_cognitive_context else 0
         ),
