@@ -185,6 +185,9 @@ class NativeTrainingTests(unittest.TestCase):
             ewc_state=state, ewc_strength=0.1,
         )
         self.assertEqual(result["global_step"], 2)
+        self.assertIn("language_model_loss", result["history"][-1])
+        self.assertIn("ewc_penalty", result["history"][-1])
+        self.assertGreaterEqual(result["history"][-1]["ewc_penalty"], 0.0)
 
     def test_ewc_state_is_persisted_and_restored_on_resume(self):
         from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
@@ -220,6 +223,26 @@ class NativeTrainingTests(unittest.TestCase):
             target = build_model(self.config())
             before = {name: value.detach().clone() for name, value in target.state_dict().items()}
             with self.assertRaisesRegex(ValueError, "invalid EWC checkpoint tensors"):
+                load_native_checkpoint(path, target)
+            self.assertTrue(all(torch.equal(value, target.state_dict()[name])
+                                for name, value in before.items()))
+
+
+    def test_ewc_checkpoint_parameter_shape_is_checked_before_model_mutation(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        model = build_model(self.config())
+        state = build_ewc_state(model, estimate_diagonal_fisher(model, self.batches(), max_batches=1))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wrong-ewc-shape.pt"
+            save_native_checkpoint(path, model, continual_learning_state=state)
+            payload = torch.load(path, weights_only=True)
+            key = next(iter(payload["continual_learning_state"]["fisher"]))
+            payload["continual_learning_state"]["fisher"][key] = torch.zeros(1)
+            payload["continual_learning_state"]["anchor"][key] = torch.zeros(1)
+            torch.save(payload, path)
+            target = build_model(self.config())
+            before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+            with self.assertRaisesRegex(ValueError, "shape does not match target model"):
                 load_native_checkpoint(path, target)
             self.assertTrue(all(torch.equal(value, target.state_dict()[name])
                                 for name, value in before.items()))
