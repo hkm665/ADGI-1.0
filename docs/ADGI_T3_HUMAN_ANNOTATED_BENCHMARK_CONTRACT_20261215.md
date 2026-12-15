@@ -92,7 +92,7 @@ The A0-A9 comparator requires this digest to match across all reports, in additi
 ## Canonical protocol record verification
 
 A0-A9 comparison requires the unhashed canonical records to be embedded in every score report's `run_metadata`, alongside their digest fields:
-- `training_protocol` with optimizer, scheduler, total training tokens/steps, effective batch, accumulation, sampler, sampling-order seed, and replay schedule;
+- `training_protocol` with optimizer, scheduler, total training tokens/steps, effective batch, accumulation, sampler, sampling-order seed derivation policy (the concrete seed remains in `run_metadata.seed`), and replay schedule;
 - `execution_environment` with accelerator, runtime/backend, precision/autocast, deterministic-kernel policy, and distributed settings;
 - `inference_protocol` with prompt contract, context-fitting, decoding and sampling controls, token limit, stop/EOS rules, and provider defaults.
 
