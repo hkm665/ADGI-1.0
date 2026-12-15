@@ -6,6 +6,7 @@ from pathlib import Path
 from adgi.language_provider import ProviderResponse
 from adgi.nlp_system import (
     ConversationConflict, InMemoryConversationStore, SQLiteConversationStore,
+    ConversationTurn, CandidateInterpretation, ConversationState,
     NLPConfig, NLPSystem,
 )
 
@@ -112,6 +113,54 @@ class NLPSystemTests(unittest.TestCase):
         self.assertEqual(event["update"]["new_value"], "市场部")
         self.assertFalse(event["applied"])
         self.assertEqual(event["epistemic_status"], "candidate_not_verified_fact")
+
+    def test_discourse_ledger_marks_unknown_target_turn_as_untrusted(self):
+        state = ConversationState(
+            conversation_id="c-invalid-target",
+            turns=(ConversationTurn(
+                turn_id="turn-known", role="user", content="员工属于销售部",
+                source="user_input", created_at="2026-01-01T00:00:00Z"),),
+            interpretations=(CandidateInterpretation(
+                interpretation_id="interp-correction", turn_id="turn-known",
+                status="semantic_frame_drafted",
+                semantic_frame={"discourse_updates": [{
+                    "update_type": "correct", "target_turn_id": "hallucinated-turn",
+                    "target_field": "department", "new_value": "市场部",
+                }]},
+                semantic_graph=None, audit_digest=None,
+                created_at="2026-01-01T00:00:01Z"),),
+        )
+        context = self.nlp._context(state)
+        event = context["discourse_update_ledger"][0]
+        self.assertEqual(event["target_validation"]["status"], "unknown_target_turn")
+        self.assertFalse(event["applied"])
+        self.assertEqual(
+            event["epistemic_status"], "candidate_not_verified_fact")
+        self.assertTrue(any(
+            "unknown or non-user targets must not supersede" in rule
+            for rule in context["context_rules"]))
+
+    def test_discourse_ledger_marks_assistant_target_as_non_user(self):
+        state = ConversationState(
+            conversation_id="c-assistant-target",
+            turns=(ConversationTurn(
+                turn_id="assistant-turn", role="assistant", content="建议查询销售部",
+                source="model_candidate", created_at="2026-01-01T00:00:00Z"),),
+            interpretations=(CandidateInterpretation(
+                interpretation_id="interp-correction", turn_id="assistant-turn",
+                status="semantic_frame_drafted",
+                semantic_frame={"discourse_updates": [{
+                    "update_type": "correct", "target_turn_id": "assistant-turn",
+                    "target_field": "department", "new_value": "市场部",
+                }]},
+                semantic_graph=None, audit_digest=None,
+                created_at="2026-01-01T00:00:01Z"),),
+        )
+        event = self.nlp._context(state)["discourse_update_ledger"][0]
+        self.assertEqual(
+            event["target_validation"]["status"], "target_is_not_user_input")
+        self.assertEqual(event["target_validation"]["target_role"], "assistant")
+        self.assertFalse(event["applied"])
 
     def test_prior_model_interpretations_are_labelled_candidates(self):
         self.nlp.process("c-2", "查询员工 E-100")
