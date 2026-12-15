@@ -10,11 +10,11 @@ Repository: `hkm665/ADGI-1.0`
 
 | Workstream | Cloud location | Contents verified | State at audit |
 |---|---|---|---|
-| Conversation-aware NLP / Native Transformer integration | PR #4, branch `chatgpt/nlp-system-integrated-20261214` | 97 changed files: NLP system, semantic frames, dialogue state, native Transformer/tokenizer/training/SFT, benchmark/evaluator, TaskCandidate compiler, runtime handlers, tests, workflows and design docs | Open, not merged; latest observed head `b451db03962c317c7343cca8ea22f162dd19715a`; latest observed ADGI focused/full-suite and Native Transformer runs failed. |
+| Conversation-aware NLP / Native Transformer integration | PR #4, branch `chatgpt/nlp-system-integrated-20261214` | 97 changed files: NLP system, semantic frames, dialogue state, native Transformer/tokenizer/training/SFT, benchmark/evaluator, TaskCandidate compiler, runtime handlers, tests, workflows and design docs | Open, not merged; subsequent Issue #1 records show continued CSP runtime fixes and v2 trusted-variable-domain contract work after the earlier `b451db0` snapshot. Re-fetch the live PR head and exact-head CI before making a final status claim. |
 | Numerical training divergence investigation | PR #8, branch `chatgpt/trace-training-divergence-20261214` | 29 changed files covering experiment tracing and numerical diagnostics | Open, not merged. |
 | Unified cognitive fabric research package | PR #10 | Five documents: `ADGI_COGNITIVE_FABRIC_ENGINEERING_SPEC.md`, `ADGI_CONVERSATION_BENCHMARK_PROTOCOL.md`, `ADGI_SEMANTIC_FIELD_INTEGRATION_AUDIT.md`, `ADGI_TRAINING_CORPUS_GOVERNANCE.md`, `research/UNIFIED_COGNITIVE_FABRIC_DESIGN.md` | Open, not merged. |
 | Expert review integrity | PR #11 | Five changed files; author identity and review artifact integrity hardening | Open, not merged. |
-| Native NLP / SFT CI regression repair | PR #12, branch `chatgpt/ci-regression-repair-20261215` | Nine changed files across workflow, NLP/provider/prompt, evaluator/training scripts and tests | Open, not merged; latest observed ADGI test suite pending and Native Transformer run in progress. |
+| Native NLP / SFT CI regression repair | PR #12, branch `chatgpt/ci-regression-repair-20261215` | Nine changed files across workflow, NLP/provider/prompt, evaluator/training scripts and tests | Open, not merged; current audited head `80a9f1e271f6e8008e619ed5d2325a208e9a8391`. Latest push run `49532285600`: focused job passed, full-suite job still running at audit time; Native Transformer run `49532285639` still running. This head includes three fixes for context-loss audit previews, prompt contract wording and V2 evaluator fixture defaults. |
 | Dialogue cognition recovery | PR #13, branch `chatgpt/dialogue-cognition-recovery-20261215` | Six files: `dialogue_understanding.py`, `coreference_resolution.py`, `dialogue_cognition_runtime.py`, `induced_language_grounding.py`, focused tests and workflow | Open, not merged; exact PR-head workflow run 49529037683 completed successfully. |
 
 ## 2. Dialogue cognition recovery evidence
@@ -32,13 +32,14 @@ The Issue #1 collaboration record contains the following reported experiment out
 - Missing-evidence uncertainty calibration: accepted for the synthetic information-boundary experiment (5/5 per-seed gates).
 - These synthetic mechanism results do not establish open-domain natural-language understanding or general Transformer training stability.
 - PR #4 also records the 30-case Chinese semantic acceptance set and its manifest, but explicitly states that it is author-written, not an independently annotated gold set, and not a live-provider benchmark.
+- PR #8 contains substantive experiment recovery and numerical-divergence records (`docs/EXPERIMENT_RECOVERY_20261215.md`, `docs/CONTEXT_TRAINING_NUMERICAL_DIVERGENCE_20261215.md`, `docs/CONTEXT_SEED_STALL_FOLLOWUP_20261215.md`, `docs/ADGI_CONTEXT_CONDITIONING_EXPERIMENT.md`) plus `docs/EXPERIMENT_ARTIFACT_MANIFEST_20261215.json`. Therefore the earlier broad statement that experiment records were not uploaded is corrected: the research records are present, although they are not the original standalone `EXPERIMENT_NOTES.md`.
 
 ## 4. Explicit synchronization gaps / caveats
 
-1. The original standalone `EXPERIMENT_NOTES.md` was not located. Its original bytes and any uncommitted raw notes cannot be claimed recovered. This ledger only consolidates verifiable facts from cloud records.
+1. The original standalone `EXPERIMENT_NOTES.md` was not located. Its original bytes and any uncommitted raw notes cannot be claimed recovered. However, PR #8's experiment recovery, divergence, follow-up, and artifact-manifest documents are present; do not conflate those recovered research records with the missing original standalone note.
 2. PRs #4, #8, #10, #11, #12 and #13 were open and unmerged at the time of this audit. Their contents are on cloud branches/PRs, not yet integrated into `main`.
 3. PR #4's latest observed validation was not green. Do not infer success from earlier commits or focused subsets.
-4. PR #12 validation was still running/pending at the time of this audit.
+4. PR #12 exact-head validation for `80a9f1e` was still running at the time of this audit; its focused job passed, but full-suite and Native Transformer conclusions remain pending.
 5. PR #13's successful focused workflow is not a substitute for full-suite validation across the repository.
 6. No claim is made here that every transient local file, raw checkpoint, training corpus shard, or untracked experiment output has been uploaded. Those require an actual artifact inventory and checksums; filenames mentioned in conversation alone are not proof of file persistence.
 
@@ -49,3 +50,8 @@ The Issue #1 collaboration record contains the following reported experiment out
 - Preserve failed gates and failed CI runs; do not overwrite them with later summaries.
 - Verify artifact presence and SHA-256 for any raw datasets, checkpoints, corpora, reports or logs claimed as uploaded.
 - Keep PR merge state separate from cloud synchronization state.
+
+
+## 6. Artifact retention verification (2026-12-15)
+
+The GitHub Actions artifact API was queried for the PR #8 experiment runs. The ADGI source snapshot artifact `16869119098` was present and unexpired at verification time (2,070,236 bytes; expires 2026-12-22). Native experiment artifacts were also present and unexpired: `16872400157` (`adgi-context-factorial-experiment`, 76,828 bytes), `16871620861` (`adgi-cpu-dispatch-trace-comparison`, 29,947 bytes), `16870713730` (`adgi-cpu-dispatch-avx2`, 24,733 bytes), and `16870013855` (`adgi-cpu-dispatch-default`, 24,713 bytes), each with an observed expiry of 2027-03-15. These are Actions artifacts, not Git-tracked files; they remain subject to retention and should be downloaded and archived with checksums before expiry.
