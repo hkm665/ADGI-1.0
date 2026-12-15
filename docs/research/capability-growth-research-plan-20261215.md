@@ -140,3 +140,91 @@ Every research increment must state:
 - whether the change is safe to merge, still experimental, or blocked.
 
 The goal is not to maximize the number of modules. The goal is to demonstrate reproducible, durable, transferable capability gains while preserving provenance, security, and rollback.
+
+
+## 8. Priority integration: Conversation Competence Loop (CCL)
+
+CCL is not a competing architecture or a new parallel business framework. It is the highest-priority integration path for proving that the existing NLPSystem, Native Transformer, cognitive state and business capabilities work together across real multi-turn dialogue.
+
+### 8.1 Existing architecture boundary
+
+Preserve the current flow and ownership:
+
+- Native Transformer / language provider proposes interpretations, semantic frames, discourse updates and natural-language responses.
+- NLPSystem and existing semantic/discourse contracts remain the integration surface.
+- Cognitive state owns persisted conversation state and provenance.
+- Validators and policy layers decide whether proposed state changes are admissible.
+- Business capability handlers and tools retain execution authority; model-generated text or frames never grant permission.
+- Retrieval and memory provide supporting context, not a replacement for dialogue understanding.
+
+CCL must reuse existing components where possible. Do not introduce a second state store, competing semantic-frame schema, duplicate intent parser, or parallel business orchestration layer.
+
+### 8.2 End-to-end dialogue loop
+
+For each user turn:
+
+1. Read the prior conversation/cognitive state with its provenance and scope.
+2. Interpret the new utterance: request, question, correction, addition, withdrawal, negation, hypothetical, quoted speech, refusal, or follow-up.
+3. Resolve references and ellipsis against the relevant prior turns and state.
+4. Produce candidate semantic frame and narrowly scoped discourse updates.
+5. Validate entity references, update scope, source, time, branch conditions, conflicts, and trust level.
+6. Apply only admissible updates; preserve unresolved candidates as unresolved rather than guessing.
+7. Generate a natural-language answer, or ask one necessary clarification when the ambiguity materially affects correctness.
+8. Record answer, accepted state changes, rejected changes, and provenance separately for the next turn.
+
+A user assertion is not automatically a verified fact. A correction changes only the explicitly targeted field or scope. Unmentioned constraints, conditions and temporal boundaries remain intact.
+
+### 8.3 CCL benchmark cases
+
+Create a frozen benchmark with conversation-family-level train/dev/sealed partitions. Group paraphrases and renamings by underlying scenario so they cannot cross partitions.
+
+Required cases:
+
+- references and ellipsis: “那第二个呢”, “按刚才那个方案”, “它的成本是多少”;
+- local correction: change one field without deleting unrelated constraints;
+- withdrawal and replacement: withdrawn values must no longer act as active constraints;
+- conditional branches: preserve “if/otherwise” alternatives without collapsing them into unconditional facts;
+- pragmatics: distinguish rhetorical questions, quoted instructions, hypothetical proposals, negated requests and actual commands;
+- long-range goal retention: keep the original task objective across intervening turns;
+- clarification: ask when necessary, do not ask when context is sufficient;
+- user-facing response: produce a relevant natural-language answer, not only a JSON frame;
+- trust and conflict: retain user claims as claims and surface incompatible sources.
+
+### 8.4 Metrics
+
+Report structural and user-facing performance separately:
+
+- semantic-frame and discourse-update field accuracy;
+- accepted-state-change precision and recall;
+- over-broad mutation rate and wrong-reference rate;
+- constraint retention and erroneous deletion rates;
+- unresolved-reference handling;
+- clarification precision/recall and unnecessary-question rate;
+- final answer task-completion and intent-match rate;
+- evidence support and unsupported assertion rate;
+- cross-turn error propagation rate.
+
+Every case report should preserve a trace: input turn, model proposal, validator decision, before/after state diff, final answer, and evaluator labels. Gold state and labels must never enter model-facing context.
+
+### 8.5 Baselines and acceptance
+
+Compare on the same checkpoint, tokenizer, prompts/contracts, context budget and decoding configuration:
+
+1. current provider/runtime baseline;
+2. Native semantic-frame provider without persistent state updates;
+3. Native provider with validated CCL state updates and next-turn state reads.
+
+A change is accepted only when it improves pre-registered multi-turn outcomes without regressing trust boundaries, constraint retention, natural-language answer quality, or existing business workflows. Include adversarial and counterfactual cases, multiple seeds where stochastic, and sealed scenario families.
+
+### 8.6 Execution order and compatibility rule
+
+CCL takes priority over speculative dynamic-agent orchestration because it directly advances the existing product goal: normal, context-aware, multi-turn communication. First audit the current discourse_updates write/read path and the actual user-facing answer path. Reuse existing APIs; add only missing validators, state transitions and tests. Do not rewrite the architecture based on static speculation.
+
+The other research tracks remain supporting experiments:
+- knowledge assimilation improves reusable knowledge while CCL verifies it is applied in dialogue;
+- metacognition informs retrieve/clarify/abstain decisions;
+- error-driven learning turns adjudicated dialogue failures into regression cases;
+- continual learning must preserve prior dialogue and business capabilities;
+- dynamic collaboration is deferred until CCL benchmarks demonstrate a need that cannot be met by the current pipeline.
+
+This ordering keeps research subordinate to ADGI's existing architecture and business purpose.
