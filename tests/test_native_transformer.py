@@ -87,6 +87,63 @@ class NativeTransformerTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,"labels require compute_logits=True"):
    m(tokens,labels=tokens,compute_logits=False)
 
+ def test_layer_ranges_reproduce_full_forward_and_final_norm(self):
+  torch.manual_seed(211)
+  m=build_model(self.config()).eval()
+  tokens=torch.tensor([[1,10,11,12,13],[1,20,21,22,23]])
+  mask=torch.tensor([[1,1,1,1,1],[1,1,1,0,0]],dtype=torch.bool)
+  with torch.no_grad():
+   full=m(tokens,attention_mask=mask,return_hidden_states=True)["hidden_states"]
+   embedded=m.token_embedding(tokens)
+   first=m.forward_layer_range(embedded,layer_start=0,layer_end=1,attention_mask=mask)
+   self.assertFalse(first["is_final_range"])
+   self.assertEqual(first["executed_layers"],1)
+   second=m.forward_layer_range(first["hidden_states"],layer_start=1,layer_end=2,attention_mask=mask)
+  self.assertTrue(second["is_final_range"])
+  self.assertTrue(torch.allclose(full,second["hidden_states"],atol=1e-6,rtol=1e-6))
+
+ def test_layer_range_rejects_invalid_bounds_and_hidden_contract(self):
+  m=build_model(self.config()).eval()
+  hidden=m.token_embedding(torch.tensor([[1,10,11]]))
+  for start,end in ((-1,1),(0,0),(1,3),(True,1)):
+   with self.assertRaises(ValueError):
+    m.forward_layer_range(hidden,layer_start=start,layer_end=end)
+  with self.assertRaisesRegex(ValueError,"width"):
+   m.forward_layer_range(torch.zeros(1,3,16),layer_start=0,layer_end=1)
+
+ def test_layer_ranges_preserve_gradient_across_exchange_boundaries(self):
+  torch.manual_seed(223)
+  m=build_model(self.config(enable_lcsi=True)).train()
+  tokens=torch.tensor([[1,10,11,12,13,14]])
+  hidden=m.token_embedding(tokens)
+  first=m.forward_layer_range(hidden,layer_start=0,layer_end=1)["hidden_states"]
+  # A differentiable request-local state read is injected at the stage boundary.
+  state=torch.randn(1,3,self.config().d_model,requires_grad=True)
+  second=m.forward_layer_range(
+   first,layer_start=1,layer_end=2,
+   cognitive_state_vectors=state,cognitive_state_mode="cross_attention",
+  )["hidden_states"]
+  second.square().mean().backward()
+  self.assertIsNotNone(m.token_embedding.weight.grad)
+  self.assertGreater(m.token_embedding.weight.grad.abs().sum().item(),0.0)
+  self.assertIsNotNone(state.grad)
+  self.assertGreater(state.grad.abs().sum().item(),0.0)
+  self.assertIsNotNone(m.layers[0].attention.q_proj.weight.grad)
+  self.assertIsNotNone(m.layers[1].cognitive_state_cross_q.weight.grad)
+
+ def test_layer_range_preserves_moe_auxiliary_loss_and_router_stats(self):
+  m=build_model(self.config(ffn_type="moe",moe_num_experts=3,moe_top_k=1)).train()
+  hidden=m.token_embedding(torch.tensor([[1,10,11,12]]))
+  first=m.forward_layer_range(hidden,layer_start=0,layer_end=1)
+  second=m.forward_layer_range(first["hidden_states"],layer_start=1,layer_end=2)
+  self.assertTrue(torch.isfinite(first["moe_aux_loss"]).item())
+  self.assertTrue(torch.isfinite(second["moe_aux_loss"]).item())
+  self.assertEqual(len(first["moe_router_stats"]),1)
+  self.assertEqual(len(second["moe_router_stats"]),1)
+  (first["moe_aux_loss"]+second["moe_aux_loss"]).backward()
+  for layer in m.layers:
+   self.assertIsNotNone(layer.feed_forward.router.weight.grad)
+
  def test_forward_and_parameter_count(self):
   m=build_model(self.config()); x=torch.tensor([[1,10,11,12],[1,20,21,22]])
   self.assertEqual(tuple(m(x)["logits"].shape),(2,4,260)); self.assertGreater(count_parameters(m),0)
