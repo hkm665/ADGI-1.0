@@ -223,6 +223,16 @@ def estimate_full_context_compute(
     ffn_macs = (
         batch_size * layers * token_count * 3 * width * config.d_ff * ffn_multiplier
     )
+    # Q/O projections use d_model outputs; K/V use the grouped-query KV width.
+    kv_width = config.n_kv_heads * head_dim
+    attention_projection_macs = (
+        batch_size * layers * token_count
+        * (2 * width * width + 2 * width * kv_width)
+    )
+    # One QK^T score product and one probability-weighted V product per pair.
+    attention_score_value_macs = (
+        2 * batch_size * layers * sum(length * length for length in lengths) * width
+    )
     router_macs = (
         batch_size * layers * token_count * width * config.moe_num_experts
         if config.ffn_type == "moe" else 0
@@ -247,13 +257,19 @@ def estimate_full_context_compute(
         ),
         "global_latent_fusion_score_positions": global_fusion_pairs,
         "reasoning_cross_attention_score_positions": reasoning_cross_pairs,
+        "estimated_attention_score_value_macs": attention_score_value_macs,
+        "estimated_attention_projection_macs": attention_projection_macs,
         "estimated_swiglu_ffn_macs": ffn_macs,
         "estimated_moe_router_macs": router_macs,
+        "estimated_core_transformer_macs": (
+            attention_score_value_macs + attention_projection_macs + ffn_macs + router_macs
+        ),
         "ffn_active_expert_factor": ffn_multiplier,
         "mac_estimate_scope": (
-            "SwiGLU gate/up/down linear maps and attention score/value interactions only; "
-            "excludes QKV/output projections, norms, embeddings, optimizer, communication, "
-            "kernel overhead and memory traffic. Not a latency or throughput estimate."
+            "Includes Q/K/V/O linear projections, attention QK^T and probability-value products, "
+            "and SwiGLU or top-k expert gate/up/down maps plus MoE router linear maps. "
+            "Excludes embeddings, norms, residual/activation elementwise ops, LM head, "
+            "optimizer, communication, kernel overhead and memory traffic. Not a latency estimate."
         ),
         "important_boundary": (
             "Chunking reduces quadratic self-attention interactions; it does not remove "
