@@ -190,7 +190,7 @@ class NLPSystemTests(unittest.TestCase):
         self.assertEqual(
             event["epistemic_status"], "candidate_not_verified_fact")
         self.assertTrue(any(
-            "unknown or non-user targets must not supersede" in rule
+            "unknown, non-user, or non-prior targets must not supersede" in rule
             for rule in context["context_rules"]))
 
     def test_discourse_ledger_rejects_future_user_target(self):
