@@ -197,7 +197,8 @@ def split_evidence_sft_examples(
     validation_keys = {
         key for item in validation for key in (
             [("group", item.group_id), ("question", _normalized_question(item.question))]
-            + [(f"record", e.record_id) for e in item.evidence]
+            + [("record", e.record_id) for e in item.evidence]
+            + [("source", e.source_ref) for e in item.evidence]
             + [("content", hashlib.sha256(e.content.casefold().encode("utf-8")).hexdigest()) for e in item.evidence]
         )
     }
