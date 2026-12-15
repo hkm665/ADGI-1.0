@@ -1,5 +1,11 @@
 name: ADGI T3 Benchmark Quality Gate
 
+# Pull-request events cover feature branches; avoid duplicate push runs and
+# cancel stale queued T3 jobs when a newer commit arrives for the same PR.
+concurrency:
+  group: t3-benchmark-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   pull_request:
     paths:
@@ -12,7 +18,7 @@ on:
       - "docs/ADGI_T3_HUMAN_ANNOTATED_BENCHMARK_CONTRACT_20261215.md"
       - ".github/workflows/t3-benchmark.yml"
   push:
-    branches: [main, "chatgpt/**"]
+    branches: [main]
     paths:
       - "scripts/validate_t3_dataset.py"
       - "scripts/score_t3_predictions.py"
