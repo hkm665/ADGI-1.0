@@ -80,6 +80,7 @@ class PatternClaimExtractor:
             r"conflict", r"contradict", r"disagree", r"inconsistent",
             r"存在冲突", r"相互矛盾", r"不一致", r"无法同时成立",
         ),
+        negation_patterns: Mapping[str, Sequence[str]] | None = None,
     ):
         if not isinstance(claim_patterns, Mapping):
             raise TypeError("claim_patterns must be a mapping")
@@ -90,6 +91,18 @@ class PatternClaimExtractor:
             if not isinstance(patterns, (list, tuple)) or not patterns:
                 raise ValueError(f"claim {claim_id} requires at least one pattern")
             self.claim_patterns[claim_id] = tuple(re.compile(p, re.IGNORECASE) for p in patterns)
+        if negation_patterns is None:
+            negation_patterns = {}
+        if not isinstance(negation_patterns, Mapping):
+            raise TypeError("negation_patterns must be a mapping")
+        unknown_negation_ids = set(negation_patterns) - set(self.claim_patterns)
+        if unknown_negation_ids:
+            raise ValueError(f"negation patterns reference unknown claims: {sorted(unknown_negation_ids)}")
+        self.negation_patterns = {}
+        for claim_id, patterns in negation_patterns.items():
+            if not isinstance(patterns, (list, tuple)) or not patterns:
+                raise ValueError(f"negation patterns for {claim_id} must be a non-empty list or tuple")
+            self.negation_patterns[claim_id] = tuple(re.compile(p, re.IGNORECASE) for p in patterns)
         self.abstention_patterns = tuple(re.compile(p, re.IGNORECASE) for p in abstention_patterns)
         self.conflict_patterns = tuple(re.compile(p, re.IGNORECASE) for p in conflict_patterns)
 
@@ -103,6 +116,13 @@ class PatternClaimExtractor:
                 claim_id for claim_id, patterns in self.claim_patterns.items()
                 if any(pattern.search(sentence) for pattern in patterns)
             }
+            negated = {
+                claim_id for claim_id, patterns in self.negation_patterns.items()
+                if any(pattern.search(sentence) for pattern in patterns)
+            }
+            # Regex matches are not semantic entailment: an explicit negation
+            # must suppress the corresponding positive claim label.
+            matched -= negated
             if matched:
                 claims.update(matched)
             elif not any(pattern.search(sentence) for pattern in self.abstention_patterns + self.conflict_patterns):
