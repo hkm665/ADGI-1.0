@@ -66,6 +66,18 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
         self.assertTrue(validation)
         self.assertEqual(len(train) + len(validation), len(docs))
 
+    def test_tokenizer_sampler_keeps_complete_short_document_pool(self):
+        docs = [{
+            "id":"short",
+            "text":"target",
+            "records":[{"type_id":0,"text":"state"}],
+        }]
+        samples, sampled_ids = _build_tokenizer_samples(
+            docs, max_bytes=64, seed=5
+        )
+        self.assertEqual(samples, ["target\\nstate"])
+        self.assertEqual(sampled_ids, ["short"])
+
     def test_tokenizer_sample_is_a_contiguous_utf8_window(self):
         documents = [{"id":"one","text":"abcdefghij","records":[]}]
         samples, ids = _build_tokenizer_samples(documents,max_bytes=4,seed=3)
