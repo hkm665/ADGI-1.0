@@ -9,16 +9,43 @@ from .native_training import NativeTrainingConfig, train_native_transformer
 from .native_transformer import NativeTransformerConfig, build_model
 
 
-def _build_tokenizer_samples(training_documents):
-    """Fit tokenizer only on the training partition, never validation records."""
-    samples = [document["text"] for document in training_documents]
-    samples.extend(
+def _build_tokenizer_samples(
+    training_documents, *, max_bytes=200000, seed=17
+):
+    """Build a bounded deterministic BPE sample from training docs only."""
+    if max_bytes <= 0:
+        raise ValueError("tokenizer-sample-bytes must be positive")
+    candidates = [document["text"] for document in training_documents]
+    candidates.extend(
         record["text"]
         for document in training_documents
         for record in document["records"]
     )
-    if not samples:
+    candidates = [value for value in candidates if isinstance(value, str) and value]
+    if not candidates:
         raise ValueError("training partition contains no tokenizer training text")
+    rng = random.Random(seed)
+    rng.shuffle(candidates)
+    sample_count = min(len(candidates), max(1, max_bytes // 8))
+    selected = candidates[:sample_count]
+    base_quota, remainder = divmod(max_bytes, sample_count)
+    samples = []
+    for index, candidate in enumerate(selected):
+        quota = base_quota + (1 if index < remainder else 0)
+        characters = list(candidate)
+        start = rng.randrange(len(characters))
+        window = []
+        used = 0
+        for character in characters[start:]:
+            width = len(character.encode("utf-8"))
+            if used + width > quota:
+                break
+            window.append(character)
+            used += width
+        if window:
+            samples.append("".join(window))
+    if not samples:
+        raise ValueError("tokenizer byte budget is too small for the training text")
     return samples
 
 
@@ -34,6 +61,7 @@ def build_parser():
     p.add_argument("--learning-rate",type=float,default=3e-4)
     p.add_argument("--cognitive-state-mode",choices=("pooled","cross_attention"),default="cross_attention")
     p.add_argument("--tokenizer-vocab-size",type=int,default=512)
+    p.add_argument("--tokenizer-sample-bytes",type=int,default=200000)
     p.add_argument("--d-model",type=int,default=128); p.add_argument("--layers",type=int,default=4)
     p.add_argument("--heads",type=int,default=4); p.add_argument("--kv-heads",type=int,default=2)
     p.add_argument("--d-ff",type=int,default=352); p.add_argument("--device",default="cpu")
@@ -49,7 +77,9 @@ def main(argv=None):
     train_docs,val_docs=split_lcsi_documents(
         docs,validation_fraction=args.validation_fraction,seed=args.seed
     )
-    samples=_build_tokenizer_samples(train_docs)
+    samples=_build_tokenizer_samples(
+        train_docs,max_bytes=args.tokenizer_sample_bytes,seed=args.seed
+    )
     tokenizer=ByteBPETokenizer.train(samples,vocab_size=args.tokenizer_vocab_size)
     train_loader,val_loader,manifest=build_lcsi_dataloaders(
         args.data,tokenizer=tokenizer,batch_size=args.batch_size,max_seq_len=args.max_seq_len,
