@@ -35,10 +35,12 @@ class NativeSemanticPromptTests(unittest.TestCase):
         prompt = build_semantic_frame_prompt(
             text, context, version=SEMANTIC_FRAME_PROMPT_V2
         )
-        self.assertIn("negation scope", prompt)
+        self.assertIn("Treat user statements as claims, not verified facts", prompt)
+        self.assertIn("negation, modality", prompt)
         self.assertIn("A correction replaces only its stated scope", prompt)
         self.assertIn("Mark unresolved references or ambiguity", prompt)
         self.assertIn("never authorization", prompt)
+        self.assertIn("every listed field", prompt)
         payload = json.loads(prompt.split("Input=", 1)[1])
         self.assertEqual(payload, {"text": text, "context": context})
 
