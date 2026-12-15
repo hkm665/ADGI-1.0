@@ -30,6 +30,8 @@ A trainable module maps contiguous groups of token embeddings into fewer super-e
 
 The 2026 sequence-compression training construction is an important reference because it trains full and partial blocks so autoregressive generation does not encounter unseen partial-block states. Reproduce its mathematical coverage first; do not copy its custom FlashAttention kernel modification into ADGI until a standard-PyTorch reference implementation passes.
 
+**Causality warning:** a fixed-block compressor that combines all tokens in a block is bidirectional inside that block. Its slot may condition only targets strictly after the source block. It must not predict a token from a slot that already contains that token or later tokens from the same block. HCCP-1 therefore needs boundary-aligned continuation targets or phase-specific partial-block states, with an explicit proof that every next-token target is counted once and no future token enters its conditioning representation. The HCCP-0 module exposes source block ranges and this contract, but does not itself implement the autoregressive training construction.
+
 ### Plane B — Contextual latent compression (LCSI/PICE)
 
 Compress contextual hidden states into per-chunk local latent slots, then into request-local global latent memory. PICE can refresh the global memory at layer boundaries. Each local latent retains chunk index, token span, valid-token count and source-manifest identity.
