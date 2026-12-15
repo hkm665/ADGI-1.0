@@ -11,6 +11,7 @@ from adgi.native_semantic_retrieval import (
     contrastive_retrieval_loss,
     retrieval_recall_at_k,
     train_semantic_retrieval_epoch,
+    build_semantic_retrieval_dataloaders,
 )
 
 
@@ -78,6 +79,65 @@ class NativeSemanticRetrievalHeadTests(unittest.TestCase):
         self.assertEqual(report["steps"], 1)
         self.assertTrue(torch.isfinite(torch.tensor(report["mean_loss"])).item())
         self.assertFalse(torch.equal(before, head.projection.weight.detach()))
+
+
+    def semantic_examples(self, with_hard_negatives=False):
+        rows = []
+        for i in range(10):
+            item = {
+                "query": f"How does Python concept {i} work?",
+                "positive_document": f"Python concept {i} is explained with a distinct mechanism.",
+                "positive_document_id": f"doc-{i}",
+                "split_family_id": f"family-{i}",
+                "source_ref": f"reviewed-source-{i}",
+                "license_status": "cc0",
+                "license_ref": "https://example.org/license",
+                "review_status": "approved",
+                "verification_status": "passed",
+                "training_approved": True,
+            }
+            if with_hard_negatives:
+                item["hard_negatives"] = [{
+                    "document_id": f"negative-{i}",
+                    "text": f"Unrelated hard negative document {i}.",
+                }]
+            rows.append(item)
+        return rows
+
+    def test_reviewed_pair_loader_masks_padding_and_isolates_families(self):
+        train, validation, sealed, manifest = build_semantic_retrieval_dataloaders(
+            self.semantic_examples(), tokenizer=self.tokenizer, batch_size=2,
+            max_seq_len=128, validation_fraction=0.2, test_fraction=0.2,
+            seed=31, authorize_training=True,
+        )
+        self.assertGreater(manifest["train_count"], 1)
+        self.assertGreater(manifest["sealed_test_count"], 0)
+        self.assertFalse(set(manifest["train_family_hashes"]) & set(manifest["validation_family_hashes"]))
+        self.assertFalse(set(manifest["train_family_hashes"]) & set(manifest["sealed_test_family_hashes"]))
+        self.assertFalse(set(manifest["validation_family_hashes"]) & set(manifest["sealed_test_family_hashes"]))
+        batch = next(iter(train))
+        self.assertEqual(batch["query_input_ids"].shape, batch["query_attention_mask"].shape)
+        self.assertEqual(batch["positive_input_ids"].shape, batch["positive_attention_mask"].shape)
+        self.assertTrue(torch.all(batch["query_input_ids"][~batch["query_attention_mask"]] == 0))
+        self.assertGreater(len(validation), 0)
+        self.assertGreater(len(sealed), 0)
+
+    def test_reviewed_pair_loader_emits_hard_negatives_and_requires_approval(self):
+        train, _, _, _ = build_semantic_retrieval_dataloaders(
+            self.semantic_examples(with_hard_negatives=True), tokenizer=self.tokenizer,
+            batch_size=2, max_seq_len=128, validation_fraction=0.2,
+            test_fraction=0.2, seed=31, authorize_training=True,
+        )
+        batch = next(iter(train))
+        self.assertEqual(batch["hard_negative_input_ids"].ndim, 3)
+        self.assertEqual(batch["hard_negative_input_ids"].shape[:2], (2, 1))
+        invalid = self.semantic_examples()
+        invalid[0]["training_approved"] = False
+        with self.assertRaises(PermissionError):
+            build_semantic_retrieval_dataloaders(
+                invalid, tokenizer=self.tokenizer, batch_size=2, max_seq_len=128,
+                authorize_training=True,
+            )
 
     def test_optional_hard_negatives_and_recall_metric(self):
         q = torch.tensor([[1.0, 0.0], [0.0, 1.0]])
