@@ -200,6 +200,47 @@ class NativeTrainingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "parameters do not match"):
                 load_native_checkpoint(path, build_model(self.config(enable_lcsi=True)))
 
+    def test_legacy_dense_checkpoint_without_moe_fields_loads_as_swiglu(self):
+        model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-dense-no-moe-fields.pt"
+            save_native_checkpoint(path, model)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            for key in ("enable_lcsi", "ffn_type", "moe_num_experts", "moe_top_k",
+                        "moe_aux_loss_coefficient", "moe_max_routed_tokens"):
+                payload["model_config"].pop(key, None)
+            torch.save(payload, path)
+            restored = build_model(self.config())
+            load_native_checkpoint(path, restored)
+            self.assertEqual(restored.config.ffn_type, "swiglu")
+            self.assertTrue(all(torch.equal(value, restored.state_dict()[key])
+                                for key, value in model.state_dict().items()))
+
+    def test_dense_checkpoint_cannot_load_into_moe_architecture(self):
+        dense = build_model(self.config())
+        moe = build_model(self.config(ffn_type="moe", moe_num_experts=3, moe_top_k=1))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dense.pt"
+            save_native_checkpoint(path, dense)
+            with self.assertRaisesRegex(ValueError, "configuration"):
+                load_native_checkpoint(path, moe)
+
+    def test_native_moe_training_reports_language_and_router_losses(self):
+        model = build_model(self.config(ffn_type="moe", moe_num_experts=3, moe_top_k=1))
+        with tempfile.TemporaryDirectory() as directory:
+            result = train_native_transformer(
+                model, self.batches(),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=29),
+                checkpoint_path=Path(directory) / "moe-trained.pt",
+            )
+            record = result["history"][-1]
+            self.assertIn("language_model_loss", record)
+            self.assertIn("moe_aux_loss", record)
+            self.assertGreaterEqual(record["moe_aux_loss"], 0.0)
+            self.assertGreater(record["train_loss"], 0.0)
+            restored = build_model(self.config(ffn_type="moe", moe_num_experts=3, moe_top_k=1))
+            load_native_checkpoint(Path(directory) / "moe-trained.pt", restored)
+
     def test_checkpoint_rejects_configuration_mismatch(self):
         model = build_model(self.config())
         with tempfile.TemporaryDirectory() as directory:
