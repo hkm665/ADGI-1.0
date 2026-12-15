@@ -11,6 +11,7 @@ from typing import Any
 
 import torch
 from torch import nn
+from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 
 from adgi.context_intake import verify_context_manifest
@@ -35,12 +36,15 @@ class FullContextComputer(nn.Module):
         model: nn.Module,
         *,
         chunk_size: int = 2048,
+        chunk_batch_size: int = 4,
         latent_count: int = 32,
         gradient_checkpointing: bool = True,
     ) -> None:
         super().__init__()
         if isinstance(chunk_size, bool) or not isinstance(chunk_size, int) or chunk_size <= 0:
             raise ValueError("chunk_size must be a positive integer")
+        if isinstance(chunk_batch_size, bool) or not isinstance(chunk_batch_size, int) or chunk_batch_size <= 0:
+            raise ValueError("chunk_batch_size must be a positive integer")
         if isinstance(latent_count, bool) or not isinstance(latent_count, int) or latent_count <= 0:
             raise ValueError("latent_count must be a positive integer")
         config = getattr(model, "config", None)
@@ -50,6 +54,7 @@ class FullContextComputer(nn.Module):
             raise ValueError("chunk_size cannot exceed model max_seq_len")
         self.model = model
         self.chunk_size = chunk_size
+        self.chunk_batch_size = chunk_batch_size
         self.gradient_checkpointing = bool(gradient_checkpointing)
         device = model.token_embedding.weight.device
         dtype = model.token_embedding.weight.dtype
@@ -103,27 +108,55 @@ class FullContextComputer(nn.Module):
         if not valid_tokens.any(dim=1).all().item():
             raise ValueError("every request in the batch must contain at least one valid context token")
 
-        summaries: list[torch.Tensor] = []
-        chunk_validity: list[torch.Tensor] = []
-        chunk_lengths: list[torch.Tensor] = []
-        for chunk_index, start in enumerate(range(0, input_ids.shape[1], self.chunk_size)):
-            end = min(start + self.chunk_size, input_ids.shape[1])
-            ids = input_ids[:, start:end]
-            mask = valid_tokens[:, start:end]
-            if self.gradient_checkpointing and self.training and torch.is_grad_enabled():
-                hidden = checkpoint(self._encode_chunk, ids, mask, use_reentrant=False)
-            else:
-                hidden = self._encode_chunk(ids, mask)
-            weights = mask.to(hidden.dtype).unsqueeze(-1)
-            counts = weights.sum(dim=1)
-            summary = (hidden * weights).sum(dim=1) / counts.clamp_min(1.0)
-            summary = summary + self._chunk_position_encoding(
-                chunk_index, hidden.shape[-1], device=hidden.device, dtype=hidden.dtype
-            )
-            summaries.append(summary)
-            chunk_validity.append(mask.any(dim=1))
-            chunk_lengths.append(mask.sum(dim=1))
+        batch_size, sequence_length = input_ids.shape
+        chunk_starts = list(range(0, sequence_length, self.chunk_size))
+        summaries: list[torch.Tensor | None] = [None] * len(chunk_starts)
+        chunk_validity: list[torch.Tensor | None] = [None] * len(chunk_starts)
+        chunk_lengths: list[torch.Tensor | None] = [None] * len(chunk_starts)
 
+        # Micro-batch independent windows to reduce per-chunk kernel launches
+        # and improve device occupancy while keeping activation memory bounded.
+        for group_start in range(0, len(chunk_starts), self.chunk_batch_size):
+            group_indices = range(group_start, min(group_start + self.chunk_batch_size, len(chunk_starts)))
+            ids_group: list[torch.Tensor] = []
+            masks_group: list[torch.Tensor] = []
+            for chunk_index in group_indices:
+                start = chunk_starts[chunk_index]
+                end = min(start + self.chunk_size, sequence_length)
+                ids = input_ids[:, start:end]
+                mask = valid_tokens[:, start:end]
+                padding = self.chunk_size - ids.shape[1]
+                if padding:
+                    ids = F.pad(ids, (0, padding), value=0)
+                    mask = F.pad(mask, (0, padding), value=False)
+                ids_group.append(ids)
+                masks_group.append(mask)
+
+            # Flatten in [chunk, batch] order and restore after model execution.
+            flat_ids = torch.cat(ids_group, dim=0)
+            flat_mask = torch.cat(masks_group, dim=0)
+            if self.gradient_checkpointing and self.training and torch.is_grad_enabled():
+                hidden = checkpoint(self._encode_chunk, flat_ids, flat_mask, use_reentrant=False)
+            else:
+                hidden = self._encode_chunk(flat_ids, flat_mask)
+            hidden = hidden.reshape(len(ids_group), batch_size, self.chunk_size, -1)
+            masks = torch.stack(masks_group, dim=0)
+            weights = masks.to(hidden.dtype).unsqueeze(-1)
+            counts = weights.sum(dim=2)
+            pooled = (hidden * weights).sum(dim=2) / counts.clamp_min(1.0)
+
+            for local_index, chunk_index in enumerate(group_indices):
+                summary = pooled[local_index]
+                summary = summary + self._chunk_position_encoding(
+                    chunk_index, hidden.shape[-1], device=hidden.device, dtype=hidden.dtype
+                )
+                summaries[chunk_index] = summary
+                chunk_validity[chunk_index] = masks[local_index].any(dim=1)
+                chunk_lengths[chunk_index] = masks[local_index].sum(dim=1)
+
+        summaries = [value for value in summaries if value is not None]
+        chunk_validity = [value for value in chunk_validity if value is not None]
+        chunk_lengths = [value for value in chunk_lengths if value is not None]
         chunk_states = torch.stack(summaries, dim=1)
         chunk_mask = torch.stack(chunk_validity, dim=1)
         queries = self.latent_queries.expand(input_ids.shape[0], -1, -1)
@@ -144,6 +177,7 @@ class FullContextComputer(nn.Module):
             "processed_tokens": valid_tokens.sum(dim=1),
             "processed_chunks": chunk_mask.sum(dim=1),
             "chunk_token_counts": torch.stack(chunk_lengths, dim=1),
+            "chunk_batch_size": self.chunk_batch_size,
         }
 
 
