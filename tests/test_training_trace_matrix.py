@@ -10,6 +10,7 @@ def _document(runtime, losses, hashes):
             "torch_version": "2.15.0+cpu",
             "cpu_runtime_details": {"torch_cpu_capability": runtime},
         },
+        "experiment": "five_seed_context_test",
         "per_seed": [{
             "seed": 65537,
             "training_trace": {
@@ -46,6 +47,20 @@ class TrainingTraceMatrixTests(unittest.TestCase):
         self.assertEqual(cell["first_loss_difference_step"], 5)
         self.assertAlmostEqual(cell["max_loss_spread"], 0.34659, places=5)
         self.assertIn("descriptive only", report["interpretation"])
+
+    def test_rejects_artifacts_from_different_commits(self):
+        left = _document("AVX512", [4.0, 3.0, 0.3], ["a", "b", "c"])
+        right = _document("DEFAULT", [4.0, 3.0, 0.3], ["x", "y", "z"])
+        right["environment"]["github_sha"] = "different"
+        with self.assertRaisesRegex(ValueError, "same commit SHA"):
+            compare_documents({"left": left, "right": right})
+
+    def test_rejects_artifacts_without_shared_trace_cells(self):
+        left = _document("AVX512", [4.0, 3.0, 0.3], ["a", "b", "c"])
+        right = _document("DEFAULT", [4.0, 3.0, 0.3], ["x", "y", "z"])
+        right["per_seed"][0]["seed"] = 1729
+        with self.assertRaisesRegex(ValueError, "no shared"):
+            compare_documents({"left": left, "right": right})
 
     def test_requires_two_artifacts(self):
         with self.assertRaises(ValueError):
