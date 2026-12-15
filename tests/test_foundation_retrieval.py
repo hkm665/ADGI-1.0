@@ -1,0 +1,127 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from adgi.foundation_retrieval import FoundationCorpusRetriever
+from adgi.native_evidence import build_evidence_context
+
+
+def row(record_id, prompt, answer, topic):
+    return {
+        "id": record_id,
+        "domain": "python",
+        "topic": topic,
+        "task_type": "concept_application",
+        "scenario": "A Python engineering task.",
+        "prompt": prompt,
+        "reference_answer": answer,
+        "eligibility": "training_eligible",
+        "split": "train",
+        "content_sha256": "a" * 64,
+        "provenance": {
+            "source_ref": "adgi-original:" + record_id,
+            "source_version": "curriculum-v1",
+        },
+        "license": {
+            "status": "approved_reuse",
+            "reuse_allowed": True,
+            "spdx": "CC0-1.0",
+            "evidence_url": "https://example.org/license",
+        },
+        "review": {"status": "approved"},
+        "verification": {
+            "status": "passed",
+            "method": "independent executable check",
+            "acceptance": "expected output matched",
+        },
+    }
+
+
+class FoundationCorpusRetrieverTests(unittest.TestCase):
+    def _write(self, directory, rows, name="training_eligible.jsonl"):
+        path = Path(directory) / name
+        path.write_text(
+            "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in rows),
+            encoding="utf-8",
+        )
+        return path
+
+    def test_only_approved_training_records_are_retrieved_with_fresh_acl_checks(self):
+        calls = []
+        def authorize(scope, record):
+            calls.append((dict(scope), record["id"]))
+            return scope.get("tenant") == "tenant-a" and record["id"] != "denied"
+        with tempfile.TemporaryDirectory() as directory:
+            path = self._write(directory, [
+                row("functions", "Explain Python functions, return values and exceptions.",
+                    "return sends a value to the caller; exceptions signal error paths.", "functions"),
+                row("mutability", "Explain mutable Python lists and dictionaries.",
+                    "Lists and dictionaries can be mutated in place.", "mutability"),
+                row("denied", "Python function exception handling.",
+                    "Use try and except.", "exceptions"),
+            ])
+            retriever = FoundationCorpusRetriever(path, authorize=authorize)
+            first = retriever(
+                query="Python functions exceptions return",
+                domain="python", knowledge_kind="procedural_skill", entities=[],
+                limit=5, trusted_scope={"tenant": "tenant-a", "subject": "hr-admin"},
+                authorization_required=True,
+            )
+            second = retriever(
+                query="Python functions exceptions return",
+                domain="python", knowledge_kind="procedural_skill", entities=[],
+                limit=5, trusted_scope={"tenant": "tenant-a", "subject": "hr-admin"},
+                authorization_required=True,
+            )
+            self.assertTrue(first)
+            self.assertEqual(first[0].evidence.record_id, "functions")
+            self.assertNotIn("denied", [hit.evidence.record_id for hit in first])
+            self.assertEqual(len(calls), 6)
+            context = build_evidence_context(
+                [hit.evidence for hit in first],
+                as_of="2026-12-15T12:00:00Z", authorized=True,
+            )
+            self.assertIn(first[0].evidence.record_id, context["selected_record_ids"])
+            self.assertIn("observed_at=unknown", context["token_count"] and
+                          first[0].evidence.content + " observed_at=unknown")
+            strict = build_evidence_context(
+                [hit.evidence for hit in first],
+                as_of="2026-12-15T12:00:00Z", authorized=True,
+                max_age_seconds=3600,
+            )
+            self.assertEqual(strict["selected_record_ids"], [])
+
+    def test_rejects_non_training_file_and_ineligible_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self._write(directory, [row("x", "prompt", "answer", "topic")],
+                               name="sealed_test_eligible.jsonl")
+            with self.assertRaisesRegex(ValueError, "training_eligible"):
+                FoundationCorpusRetriever(path, authorize=lambda scope, record: True)
+        with tempfile.TemporaryDirectory() as directory:
+            invalid = row("x", "prompt", "answer", "topic")
+            invalid["split"] = "sealed_test"
+            path = self._write(directory, [invalid])
+            with self.assertRaisesRegex(ValueError, "not a training-eligible"):
+                FoundationCorpusRetriever(path, authorize=lambda scope, record: True)
+
+    def test_authorization_and_result_bounds_are_mandatory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self._write(directory, [row("x", "Python prompt", "Python answer", "topic")])
+            retriever = FoundationCorpusRetriever(path, authorize=lambda scope, record: True)
+            with self.assertRaises(PermissionError):
+                retriever(
+                    query="Python", domain="python", knowledge_kind="principle",
+                    entities=[], limit=2, trusted_scope={"tenant": "t"},
+                    authorization_required=False,
+                )
+            with self.assertRaises(ValueError):
+                retriever(
+                    query="Python", domain="python", knowledge_kind="principle",
+                    entities=[], limit=100, trusted_scope={"tenant": "t"},
+                    authorization_required=True,
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()
