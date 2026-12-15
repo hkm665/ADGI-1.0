@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from adgi.native_semantic_prompt import SEMANTIC_FRAME_FIELDS, SEMANTIC_FRAME_FIELDS_V2
 from scripts.evaluate_native_multiturn_dialogue import (
-    DATASET_SCHEMA, DATASET_SCHEMA_V1, DATASET_SCHEMA_V3, evaluate_dataset, validate_dataset,
+    DATASET_SCHEMA_V1, DATASET_SCHEMA_V2, DATASET_SCHEMA_V3, evaluate_dataset, validate_dataset,
 )
 
 
@@ -30,7 +30,7 @@ def valid_dataset():
         for field in SEMANTIC_FRAME_FIELDS
     }
     return {
-        "schema": DATASET_SCHEMA,
+        "schema": DATASET_SCHEMA_V2,
         "metadata": {
             "annotation_status": "human_adjudicated",
             "annotator_count": 2,
