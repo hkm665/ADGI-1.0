@@ -81,7 +81,10 @@ class NativeTopKMoETests(unittest.TestCase):
         for top_k in (1, 2):
             torch.manual_seed(101 + top_k)
             layer = NativeTopKMoE(16, 32, num_experts=4, top_k=top_k)
-            hidden = torch.randn(2, 4, 16, requires_grad=True)
+            hidden = torch.ones(2, 4, 16, requires_grad=True)
+            with torch.no_grad():
+                layer.router.weight.zero_()
+                layer.router.weight[0].fill_(0.1)
             result = layer(hidden)
             task_loss = result["hidden_states"].square().mean()
             task_loss.backward(retain_graph=True)
