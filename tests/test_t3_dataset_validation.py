@@ -140,12 +140,27 @@ class T3DatasetValidationTests(unittest.TestCase):
             }
             rows["train"][0]["adjudication"] = {
                 "adjudicator_id": "ann-c", "status": "resolved",
-                "labels": {"intent": "clarify", "expected_action": "clarify"},
+                "labels": dict(rows["train"][0]["annotation_a"]["labels"]),
             }
             self._rewrite_split(root, path, rows, manifest, "train")
             report = validate_dataset(path)
             self.assertEqual(report["annotation_disagreement_count"], 1)
             self.assertEqual(report["adjudicated_disagreement_count"], 1)
+
+    def test_rejects_adjudication_without_full_semantic_labels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, rows, manifest = self._fixture(root)
+            rows["train"][0]["annotation_b"]["labels"] = {
+                **rows["train"][0]["annotation_a"]["labels"], "expected_action": "answer"
+            }
+            rows["train"][0]["adjudication"] = {
+                "adjudicator_id": "ann-c", "status": "resolved",
+                "labels": {"intent": "clarify", "expected_action": "clarify"},
+            }
+            self._rewrite_split(root, path, rows, manifest, "train")
+            with self.assertRaisesRegex(DatasetValidationError, "missing fields"):
+                validate_dataset(path)
 
     def test_requires_auditable_permission_and_privacy_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
