@@ -23,10 +23,17 @@ def build_dialogue_state_proposal(
         validation = event.get("target_validation")
         validation = validation if isinstance(validation, Mapping) else {}
         target, field = update.get("target_turn_id"), update.get("target_field")
+        scope_value = update.get("scope")
+        scope_is_declared = (
+            isinstance(scope_value, str) and bool(scope_value.strip())
+        ) or (isinstance(scope_value, Mapping) and bool(scope_value))
         try:
-            scope_key = json.dumps(
-                update.get("scope"), ensure_ascii=False, sort_keys=True,
-                separators=(",", ":"), allow_nan=False,
+            scope_key = (
+                json.dumps(
+                    scope_value, ensure_ascii=False, sort_keys=True,
+                    separators=(",", ":"), allow_nan=False,
+                )
+                if scope_is_declared else None
             )
         except (TypeError, ValueError):
             scope_key = None
