@@ -62,16 +62,16 @@ class RetrievalEvaluationTests(unittest.TestCase):
 
     def test_rejects_duplicate_hits(self):
         with self.assertRaisesRegex(ValueError, "duplicate record_id"):
-            evaluate_retrievers({"bad": FakeRetriever(["doc-good", "doc-good"])}, self.cases)
+            evaluate_retrievers(self.cases, {"bad": FakeRetriever(["doc-good", "doc-good"])})
 
     def test_rejects_missing_gold_labels(self):
         bad = [dict(self.cases[0], relevant_record_ids=[])]
         with self.assertRaisesRegex(ValueError, "relevant_record_ids"):
-            evaluate_retrievers({"ok": FakeRetriever(["doc-good"])}, bad)
+            evaluate_retrievers(bad, {"ok": FakeRetriever(["doc-good"])})
 
     def test_rejects_invalid_k(self):
         with self.assertRaisesRegex(ValueError, "positive integers"):
-            evaluate_retrievers({"ok": FakeRetriever(["doc-good"])}, self.cases, k_values=(0,))
+            evaluate_retrievers(self.cases, {"ok": FakeRetriever(["doc-good"])}, k_values=(0,))
 
 
 if __name__ == "__main__":
