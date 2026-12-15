@@ -62,6 +62,9 @@ def _clone_example(example):
             raise ValueError(f"example field {key} contains non-finite values")
         result[key] = value.detach().to("cpu").clone()
     length = result["input_ids"].numel()
+    for key in ("attention_mask", "labels"):
+        if key in result and result[key].numel() != length:
+            raise ValueError(f"example field {key} must match input_ids length")
     input_mask = result.get("attention_mask", torch.ones_like(result["input_ids"]))
     if int(input_mask.bool().sum().item()) <= 0:
         raise ValueError("replay example must contain at least one unmasked input token")
@@ -69,9 +72,6 @@ def _clone_example(example):
         valid_targets = result["labels"] != -100
         if not (valid_targets & input_mask.bool()).any().item():
             raise ValueError("replay example must contain at least one unmasked training target")
-    for key in ("attention_mask", "labels"):
-        if key in result and result[key].numel() != length:
-            raise ValueError(f"example field {key} must match input_ids length")
     integer_fields = (
         "input_ids", "labels", "context_input_ids", "context_type_ids",
         "cognitive_state_input_ids", "cognitive_state_type_ids",
@@ -358,23 +358,48 @@ class ApprovedReplayBuffer:
 
     def load_state_dict(self, state):
         _require_torch()
-        if not isinstance(state, Mapping) or state.get("schema") != _SCHEMA:
+        expected_keys = {"schema", "max_examples", "max_tokens", "items"}
+        if not isinstance(state, Mapping) or set(state) != expected_keys or state.get("schema") != _SCHEMA:
             raise ValueError("unsupported replay buffer state schema")
-        if state.get("max_examples") != self.max_examples or state.get("max_tokens") != self.max_tokens:
+        if (
+            isinstance(state.get("max_examples"), bool)
+            or not isinstance(state.get("max_examples"), int)
+            or isinstance(state.get("max_tokens"), bool)
+            or not isinstance(state.get("max_tokens"), int)
+            or state.get("max_examples") != self.max_examples
+            or state.get("max_tokens") != self.max_tokens
+        ):
             raise ValueError("replay buffer capacity does not match saved state")
         items = state.get("items")
         if not isinstance(items, list):
             raise ValueError("replay buffer items must be a list")
         if len(items) > self.max_examples:
             raise ValueError("saved replay state exceeds example capacity")
-        restored = ApprovedReplayBuffer(max_examples=self.max_examples, max_tokens=self.max_tokens)
+        prepared = []
+        fingerprints = set()
+        total_tokens = 0
         for item in items:
             if not isinstance(item, Mapping) or set(item) != {"example", "provenance"}:
                 raise ValueError("invalid replay buffer record")
-            if not restored.add(item["example"], provenance=item["provenance"])["accepted"]:
-                raise ValueError("saved replay state contains duplicate or over-budget records")
-        # Commit only after every record has passed validation; failed restores
-        # leave the caller's existing buffer untouched.
-        self._items = restored._items
-        self._fingerprints = restored._fingerprints
-        self._token_count = restored._token_count
+            clean = _clone_example(item["example"])
+            approved = _provenance(item["provenance"])
+            token_count = _example_token_count(clean)
+            if token_count <= 0 or token_count > self.max_tokens:
+                raise ValueError("saved replay record exceeds token budget")
+            fingerprint = _fingerprint(clean, approved)
+            if fingerprint in fingerprints:
+                raise ValueError("saved replay state contains duplicate records")
+            fingerprints.add(fingerprint)
+            total_tokens += token_count
+            prepared.append({
+                "example": clean,
+                "provenance": approved,
+                "fingerprint": fingerprint,
+                "token_count": token_count,
+            })
+        if total_tokens > self.max_tokens:
+            raise ValueError("saved replay state exceeds total token capacity")
+        # Commit only after every record and aggregate capacity has passed.
+        self._items = deque(prepared)
+        self._fingerprints = fingerprints
+        self._token_count = total_tokens
