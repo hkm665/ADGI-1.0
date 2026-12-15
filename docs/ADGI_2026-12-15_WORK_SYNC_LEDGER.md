@@ -137,3 +137,15 @@ The v2 contract's digest covers normalized contract metadata and domains, but ca
 ### Latest PR #12 CI poll
 
 At commit `7a5fce2cbe842b0afb197d519baa41384eab655c`, focused CI completed successfully (18 foundation-corpus tests). Full-suite and Native Transformer CPU jobs remained in progress at the latest poll; focused success does not include the multi-turn evaluator test unless that test is explicitly in the focused selection. No full-suite or Native Transformer conclusion is claimed.
+
+
+## 13. PR #12 Native Transformer exact-head acceptance update
+
+For commit `7a5fce2cbe842b0afb197d519baa41384eab655c`:
+- Native Transformer workflow run `49533692861` completed with conclusion `success`.
+- Its CPU job `152504326493` log explicitly reports `SCIENTIFIC_ACCEPTANCE=ACCEPTED`.
+- The context-factorial experiment reports all five seeds passing for complete, content-missing, channel-missing, and both-missing conditions; all four acceptance gates are true and `failed_acceptance_gates=[]`.
+- The log explicitly limits interpretation to a synthetic information-boundary and uncertainty-calibration experiment; it does not establish natural-language understanding, factuality, or production quality.
+- Artifact `16876786834` (`adgi-context-factorial-experiment`, 17,314 bytes) was uploaded successfully. Its ZIP SHA-256 from the workflow log is `2f2bdbfe377cc5609bac75c02c5698a5d68afbd45a0feeeee1a820e2654a2ea6`.
+
+The ADGI test-suite workflow `49533692910` remains in progress: focused job `152504408990` passed, but full-suite job `152504409287` had not completed at the latest poll. No full-suite conclusion or evaluator fix is claimed yet.
