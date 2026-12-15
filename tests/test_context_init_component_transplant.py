@@ -2,10 +2,18 @@ import unittest
 
 import torch
 
-from scripts.context_init_component_transplant import build, transplant
+from scripts.context_init_component_transplant import (
+    BAD_INIT, DATA_SEED, EVAL_SEED, REFERENCE_INIT, build, transplant,
+)
 
 
 class ContextInitComponentTransplantTests(unittest.TestCase):
+    def test_transplant_diagnostic_reproduces_the_failing_factorial_cell(self):
+        self.assertEqual(BAD_INIT, 65537)
+        self.assertEqual(REFERENCE_INIT, 1729)
+        self.assertEqual(DATA_SEED, BAD_INIT)
+        self.assertEqual(EVAL_SEED, BAD_INIT + 99)
+
     def test_content_row_transplant_is_scoped_and_preserves_tied_embeddings(self):
         bad = build(65537)
         reference = build(1729)
