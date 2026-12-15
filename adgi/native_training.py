@@ -168,6 +168,11 @@ def _prepare_batch(batch: Mapping[str, Any], device: Any) -> dict[str, Any]:
     if unknown:
         raise ValueError(f"unsupported batch fields: {sorted(unknown)}")
     for key, value in batch.items():
+        if key == "cognitive_state_mode":
+            if value not in ("pooled", "cross_attention"):
+                raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
+            prepared[key] = value
+            continue
         if not isinstance(value, torch.Tensor):
             raise TypeError(f"batch field {key} must be a torch.Tensor")
         prepared[key] = value.to(device)
