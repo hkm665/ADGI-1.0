@@ -46,14 +46,24 @@ def build_dialogue_state_proposal(
     reconciled, conflicts, superseded, retracted = [], 0, 0, 0
     for records in grouped.values():
         current = None
+        conflict_latched = False
         for item in records:
             kind = item["update_type"]
+            # Once two candidate values conflict, later model proposals cannot
+            # silently choose a winner. Only an external adjudication workflow
+            # may clear this group; the reducer itself remains proposal-only.
+            if conflict_latched:
+                item["status"] = "conflicted"
+                item["blocked_by_prior_conflict"] = True
+                reconciled.append(item)
+                continue
             if kind == "contradict":
                 item["status"] = "conflicted"
                 if current is not None:
                     current["status"] = "conflicted"
                 conflicts += 1
                 current = None
+                conflict_latched = True
             elif kind == "retract":
                 if current is None or item["previous_value"] != current["new_value"]:
                     item["status"] = "needs_clarification"
@@ -75,6 +85,7 @@ def build_dialogue_state_proposal(
                 current["status"] = item["status"] = "conflicted"
                 conflicts += 1
                 current = None
+                conflict_latched = True
             reconciled.append(item)
 
     items = reconciled + unresolved
