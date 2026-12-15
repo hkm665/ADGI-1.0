@@ -76,6 +76,22 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         self.assertEqual(item["input_ids"].numel(), 4)
         self.assertEqual(item["context_input_ids"].numel(), 3)
 
+
+    def test_failed_restore_is_atomic_and_oversized_state_rejected(self):
+        buffer = ApprovedReplayBuffer(max_examples=2, max_tokens=16)
+        buffer.add(self.example(4), provenance=self.provenance(source="kept"))
+        state = buffer.state_dict()
+        bad = buffer.state_dict()
+        bad["items"].append(bad["items"][0])
+        with self.assertRaisesRegex(ValueError, "example capacity"):
+            buffer.load_state_dict(bad)
+        self.assertEqual(len(buffer), 1)
+        self.assertEqual(buffer.sample(1)[0]["provenance"]["source_id"], "kept")
+        bad_mask = self.example()
+        bad_mask["attention_mask"] = torch.tensor([1, 2, 1, 1])
+        with self.assertRaisesRegex(ValueError, "zero/one"):
+            buffer.add(bad_mask, provenance=self.provenance(source="bad-mask"))
+
     def test_add_batch_requires_per_example_provenance(self):
         buffer = ApprovedReplayBuffer()
         batch = {key: torch.stack([value, value]) for key, value in self.example().items()}
