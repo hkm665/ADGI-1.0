@@ -48,6 +48,7 @@ class NativeLCSIEvaluationTests(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertEqual(report["schema"], "adgi-lcsi-matched-ablation-v1")
         self.assertEqual(report["evaluation_type"], "teacher_forced_next_token")
+        self.assertEqual(report["cognitive_state_mode"], "cross_attention")
         self.assertTrue(report["weights_identical"])
         self.assertEqual(report["examples"], 1)
         self.assertEqual(report["target_tokens"], 2)
@@ -133,6 +134,12 @@ class NativeLCSIEvaluationTests(unittest.TestCase):
                   "records": [{"type_id": 0, "text": "fact"}]}],
                 tokenizer=ByteTokenizer(), max_new_tokens=2, device="cpu",
             )
+
+    def test_rejects_mixed_cognitive_state_modes_in_one_ablation(self):
+        second = _batch()
+        second["cognitive_state_mode"] = "pooled"
+        with self.assertRaisesRegex(ValueError,"same cognitive_state_mode"):
+            evaluate_lcsi_ablation(_StateSensitiveToyModel(),[_batch(),second],device="cpu")
 
     def test_rejects_batch_without_typed_state_records(self):
         model = _StateSensitiveToyModel()
