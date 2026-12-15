@@ -15,7 +15,7 @@ python scripts/evaluate_nlp_model.py
 ```
 
 For local Ollama/vLLM-compatible endpoints, loopback HTTP is supported. The default
-acceptance threshold is 85% across ten Chinese scenarios. Override it with
+acceptance threshold is 85% across fourteen Chinese scenarios. Override it with
 `--minimum-pass-rate`. The detailed report is written to
 `artifacts/nlp_live_model_evaluation.json`.
 
@@ -23,7 +23,12 @@ acceptance threshold is 85% across ten Chinese scenarios. Override it with
 
 The cases cover entity extraction, subject-predicate-object relation roles (with exact same-record field-level checks), negation scope, multi-turn coreference, explicit
 correction, temporal constraints, compound constraints, ambiguity preservation,
-multiple intents, unsupported premises, and cross-turn revision.
+multiple intents, unsupported premises, cross-turn revision, contrastive negation scope,
+conditional action gates, causal-versus-correlational reasoning, and temporal precedence.
+Relation records use explicit `subject`, `predicate`, and `object` roles. The prompt
+contract distinguishes `causes` from mere correlation and uses directed `precedes` /
+`follows` predicates for event ordering. The benchmark checks these exact directed
+records rather than merely requiring the relevant words to appear.
 
 A case passes only when the model produces a semantic frame, includes required
 semantic content and fields, satisfies the structured `must_match` path assertions,
