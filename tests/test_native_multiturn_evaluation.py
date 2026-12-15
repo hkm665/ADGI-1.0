@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from adgi.native_semantic_prompt import SEMANTIC_FRAME_FIELDS, SEMANTIC_FRAME_FIELDS_V2
 from scripts.evaluate_native_multiturn_dialogue import (
-    DATASET_SCHEMA, DATASET_SCHEMA_V1, evaluate_dataset, validate_dataset,
+    DATASET_SCHEMA, DATASET_SCHEMA_V1, DATASET_SCHEMA_V3, evaluate_dataset, validate_dataset,
 )
 
 
@@ -51,7 +51,151 @@ def valid_dataset():
     }
 
 
+
+class DialogueTransitionProvider:
+    provider_name = "transition-fixture"
+    model_version = "transition-fixture-v1"
+    checkpoint_digest = "fixture-checkpoint"
+    prompt_contract_version = "test-prompt-v2"
+
+    def __init__(self):
+        self.requests = []
+
+    def generate_intent_draft(self, request):
+        from adgi.language_provider import ProviderResponse
+        self.requests.append(request)
+        correction = "更正" in request.text
+        updates = []
+        if correction:
+            prior_user_turns = [
+                item for item in request.context.get("recent_turns", [])
+                if item.get("role") == "user" and item.get("source") == "user_input"
+            ]
+            updates = [{
+                "update_type": "correct",
+                "status": "resolved",
+                "target_turn_id": prior_user_turns[0]["turn_id"],
+                "target_field": "department",
+                "previous_value": "销售部",
+                "new_value": "市场部",
+                "scope": "current_department",
+            }]
+        draft = {
+            "operation_hint": "correct_department" if correction else "state_department",
+            "user_goal": "correct_department" if correction else "state_department",
+            "arguments": {},
+            "speech_act": "correction" if correction else "assertion",
+            "entities": [],
+            "relations": [],
+            "constraints": [],
+            "temporal_context": [],
+            "coreferences": [],
+            "ambiguities": [],
+            "clarification_questions": [],
+            "discourse_updates": updates,
+        }
+        return ProviderResponse(
+            provider="test", model="fixture", model_version="1",
+            intent_draft=draft,
+        )
+
+
+def transition_dataset():
+    first_frame = {
+        "operation_hint": "state_department", "arguments": {},
+        "speech_act": "assertion", "entities": [], "relations": [],
+        "constraints": [], "temporal_context": [], "coreferences": [],
+        "ambiguities": [], "clarification_questions": [], "discourse_updates": [],
+    }
+    second_frame = {
+        "operation_hint": "correct_department", "arguments": {},
+        "speech_act": "correction", "entities": [], "relations": [],
+        "constraints": [], "temporal_context": [], "coreferences": [],
+        "ambiguities": [], "clarification_questions": [],
+        "discourse_updates": [{
+            "update_type": "correct", "status": "resolved",
+            "target_turn_index": 0, "target_field": "department",
+            "previous_value": "销售部", "new_value": "市场部",
+            "scope": "current_department",
+        }],
+    }
+    return {
+        "schema": DATASET_SCHEMA_V3,
+        "metadata": {
+            "annotation_status": "human_adjudicated",
+            "annotator_count": 2,
+            "split": "heldout",
+            "dataset_version": "fixture-dialogue-transition-v1",
+            "license": "test-fixture",
+            "source_manifest": "unit-test fixture; not a real benchmark",
+        },
+        "cases": [{
+            "id": "department-correction",
+            "phenomena": [
+                "coreference", "ellipsis", "correction", "negation",
+                "persistent_constraints", "temporal_reference", "ambiguity",
+                "multi_intent", "false_premise", "topic_shift",
+            ],
+            "turns": [
+                {
+                    "text": "员工原来属于销售部。",
+                    "expected_semantic_frame": first_frame,
+                    "expected_dialogue_state": {
+                        "proposal_status": "no_proposals",
+                        "context_complete": True,
+                        "items": [],
+                    },
+                },
+                {
+                    "text": "更正，他现在属于市场部。",
+                    "expected_semantic_frame": second_frame,
+                    "expected_dialogue_state": {
+                        "proposal_status": "needs_review",
+                        "context_complete": True,
+                        "items": [{
+                            "source_turn_index": 1,
+                            "target_turn_index": 0,
+                            "update_type": "correct",
+                            "target_field": "department",
+                            "previous_value": "销售部",
+                            "new_value": "市场部",
+                            "scope": "current_department",
+                            "status": "candidate_pending_review",
+                            "target_validation_status": "resolved_user_turn",
+                        }],
+                    },
+                },
+            ],
+        }],
+    }
+
+
 class NativeMultiTurnEvaluationTests(unittest.TestCase):
+
+    def test_v3_scores_adjudicated_dialogue_state_transitions_without_label_leakage(self):
+        dataset = transition_dataset()
+        provider = DialogueTransitionProvider()
+        report = evaluate_dataset(dataset, provider)
+        metrics = report["summary"]["dialogue_state_transition"]
+        self.assertEqual(metrics["item_tp"], 1)
+        self.assertEqual(metrics["item_fp"], 0)
+        self.assertEqual(metrics["item_fn"], 0)
+        self.assertEqual(metrics["item_status_accuracy"], 1.0)
+        self.assertEqual(metrics["target_validation_accuracy"], 1.0)
+        self.assertEqual(metrics["proposal_status_accuracy"], 1.0)
+        self.assertEqual(metrics["context_complete_accuracy"], 1.0)
+        self.assertEqual(metrics["exact_transition_turn_rate"], 1.0)
+        self.assertEqual(report["summary"]["dialogue_state_proposal"]["safety_violation_count"], 0)
+        for request in provider.requests:
+            self.assertNotIn("expected_semantic_frame", json.dumps(request.context))
+            self.assertNotIn("expected_dialogue_state", json.dumps(request.context))
+
+    def test_v3_rejects_future_or_self_target_turn_indices(self):
+        dataset = transition_dataset()
+        dataset["cases"][0]["turns"][1]["expected_dialogue_state"]["items"][0]["target_turn_index"] = 1
+        with self.assertRaisesRegex(ValueError, "earlier user turn"):
+            validate_dataset(dataset)
+
     def test_dataset_rejects_synthetic_or_unreviewed_labels(self):
         dataset = valid_dataset()
         dataset["metadata"]["annotation_status"] = "synthetic_templates"
