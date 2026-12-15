@@ -160,15 +160,22 @@ class NativeTransformerLanguageProvider:
                     "update_event_ids": dropped_update_event_ids,
                 }, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest(),
             }
-            if not compact_manifest:
-                def preview(values: list[str]) -> list[str]:
-                    return values if len(values) <= 8 else values[:4] + values[-4:]
-                summary["dropped_turn_ids_preview"] = preview(dropped_turn_ids)
-                summary["dropped_interpretation_ids_preview"] = preview(dropped_interpretation_ids)
-                summary["dropped_update_event_ids_preview"] = preview(dropped_update_event_ids)
+            # Keep previews in the out-of-band audit manifest even when the
+            # prompt context has been compacted. Compactness applies only to
+            # model input; it must not erase audit detail from the response.
+            def preview(values: list[str]) -> list[str]:
+                return values if len(values) <= 8 else values[:4] + values[-4:]
+            summary["dropped_turn_ids_preview"] = preview(dropped_turn_ids)
+            summary["dropped_interpretation_ids_preview"] = preview(dropped_interpretation_ids)
+            summary["dropped_update_event_ids_preview"] = preview(dropped_update_event_ids)
             if dropped_turn_ids or dropped_interpretation_ids or dropped_update_event_ids:
                 manifest["native_token_budget"] = summary
-                context["context_loss_manifest"] = manifest
+                # The full audit manifest is returned out-of-band. Injecting it
+                # back into a tiny model context defeats the trimming operation.
+                if compact_manifest:
+                    context.pop("context_loss_manifest", None)
+                else:
+                    context["context_loss_manifest"] = manifest
 
         context_truncated = bool(context.get("context_truncated", False))
         if context_truncated:
@@ -211,10 +218,14 @@ class NativeTransformerLanguageProvider:
             else:
                 if context_truncated and not compact_manifest:
                     compact_manifest = True
-                    context["context_rules"] = [
-                        "Context incomplete; ask when omitted context affects references or constraints.",
-                        "Candidate only; no facts or actions.",
-                    ]
+                    # Keep only the minimal continuity signal in model input.
+                    # Detailed loss counts and digests remain in the returned
+                    # manifest, not in the token-constrained prompt.
+                    context = {
+                        "context_truncated": True,
+                        "context_continuity_status": "incomplete_requires_clarification",
+                        "context_rules": ["History omitted; ask, don't guess."],
+                    }
                     continue
                 if available_output < 16:
                     raise NativeLanguageProviderError(

@@ -18,7 +18,8 @@ class DeterministicProvider:
         from adgi.language_provider import ProviderResponse
         return ProviderResponse(
             provider="test", model="fixture", model_version="1",
-            intent_draft={field: None for field in SEMANTIC_FRAME_FIELDS_V2}
+            intent_draft={field: ([] if field == "discourse_updates" else None)
+                          for field in SEMANTIC_FRAME_FIELDS_V2}
             | {"operation_hint": "fixture", "arguments": {}},
         )
 
@@ -95,7 +96,12 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
         dataset = valid_dataset()
         report = evaluate_dataset(dataset, DeterministicProvider())
         self.assertEqual(report["summary"]["case_count"], 1)
-        self.assertEqual(report["summary"]["turn_exact_match_rate"], 1.0)
+        self.assertEqual(
+            report["summary"]["turn_exact_match_rate"], 1.0,
+            msg="turn mismatch diagnostics: " + json.dumps(
+                report["cases"][0]["turns"][0]["mismatches"], ensure_ascii=False, sort_keys=True
+            ),
+        )
         self.assertEqual(report["summary"]["field_accuracy"]["entities"]["accuracy"], 1.0)
         self.assertEqual(report["provider"]["model_version"], "fixture-v1")
         self.assertEqual(len(report["phenomena_coverage"]), 10)

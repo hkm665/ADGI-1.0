@@ -108,6 +108,12 @@ def prepare_independent_review_round(
                 "task_candidate_digest") != verified["task_candidate_digest"]:
             raise IndependentReviewError("worker result does not belong to this plan")
         author = _identity(result.get("provider_id"), result.get("model_id"), "author")
+        configured_author = provider_map.get(item["expert_id"])
+        if configured_author is None or _provider_identity(
+                configured_author, item["expert_id"]) != author:
+            raise IndependentReviewError(
+                "worker result author identity does not match configured provider"
+            )
         output = result.get("output")
         claims = output.get("claims") if isinstance(output, Mapping) else None
         if not isinstance(claims, list):
@@ -187,13 +193,49 @@ def execute_independent_review_round(
     snapshot["round_digest"] = supplied
     if snapshot.get("schema") != REVIEW_SCHEMA or snapshot.get("plan_digest") != verified["plan_digest"]:
         raise IndependentReviewError("review round belongs to another plan")
+    assignments = snapshot.get("assignments")
+    unavailable = snapshot.get("unavailable")
+    if not isinstance(assignments, list) or not isinstance(unavailable, list):
+        raise IndependentReviewError("review round assignments and unavailable records must be lists")
+    work = {item["work_item_id"]: item for item in verified["work_items"]}
     records = []
-    for index, assignment in enumerate(snapshot["assignments"]):
-        reviewer_id = assignment["reviewer_expert_id"]
+    for index, assignment in enumerate(assignments):
+        if not isinstance(assignment, Mapping):
+            raise IndependentReviewError("review assignment must be an object")
+        assignment_body = dict(assignment)
+        supplied_assignment_digest = assignment_body.pop("assignment_digest", None)
+        if supplied_assignment_digest != _digest(assignment_body):
+            raise IndependentReviewError("review assignment digest mismatch")
+        claim = assignment.get("claim")
+        if not isinstance(claim, Mapping) or assignment.get("claim_digest") != _digest(claim):
+            raise IndependentReviewError("review assignment claim digest mismatch")
+        if set(claim) != {"claim_id", "value", "evidence_refs"}:
+            raise IndependentReviewError("review assignment claim schema is invalid")
+        claim_id, refs = claim.get("claim_id"), claim.get("evidence_refs")
+        if (not isinstance(claim_id, str) or not claim_id.strip()
+                or len(claim_id) > 128 or not isinstance(refs, list)
+                or len(refs) > 32 or any(not isinstance(ref, str) or not ref.strip()
+                                         or len(ref) > 512 for ref in refs)):
+            raise IndependentReviewError("review assignment claim identity is invalid")
+        if (assignment.get("plan_digest") != verified["plan_digest"]
+                or assignment.get("task_candidate_digest") != verified["task_candidate_digest"]):
+            raise IndependentReviewError("review assignment provenance does not match plan")
+        item = work.get(assignment.get("work_item_id"))
+        author_id = assignment.get("author_expert_id")
+        if item is None or author_id != item["expert_id"]:
+            raise IndependentReviewError("review assignment author does not match planned work item")
+        author_provider = provider_map.get(author_id)
+        if author_provider is None:
+            raise IndependentReviewError("configured author provider is unavailable")
+        author_identity = _provider_identity(author_provider, author_id)
+        if assignment.get("author_identity") != author_identity:
+            raise IndependentReviewError("review assignment author identity changed")
+        reviewer_id = assignment.get("reviewer_expert_id")
+        if not isinstance(reviewer_id, str) or reviewer_id == author_id:
+            raise IndependentReviewError("reviewer must be a different configured expert")
         provider = provider_map.get(reviewer_id)
-        if provider is None or _provider_identity(provider, reviewer_id) != assignment["reviewer_identity"]:
+        if provider is None or _provider_identity(provider, reviewer_id) != assignment.get("reviewer_identity"):
             raise IndependentReviewError("reviewer provider identity changed after assignment")
-        author_identity = assignment["author_identity"]
         if _provider_identity(provider, reviewer_id) == author_identity:
             raise IndependentReviewError("reviewer is not independent from author identity")
         descriptor = EXPERT_DESCRIPTORS[reviewer_id]
@@ -290,7 +332,20 @@ def validate_review_rebuttals(
     if supplied != _digest(source):
         raise IndependentReviewError("review result digest mismatch")
     source["result_digest"] = supplied
-    by_digest = {r["record_digest"]: r for r in source["records"]}
+    records = source.get("records")
+    if not isinstance(records, list):
+        raise IndependentReviewError("review result records must be a list")
+    by_digest = {}
+    for record in records:
+        if not isinstance(record, Mapping):
+            raise IndependentReviewError("review record must be an object")
+        record_body = dict(record)
+        supplied_record_digest = record_body.pop("record_digest", None)
+        if supplied_record_digest != _digest(record_body):
+            raise IndependentReviewError("review record digest mismatch")
+        if supplied_record_digest in by_digest:
+            raise IndependentReviewError("duplicate review record digest")
+        by_digest[supplied_record_digest] = record
     seen = set()
     accepted = []
     for rebuttal in rebuttals:

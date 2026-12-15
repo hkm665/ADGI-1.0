@@ -497,6 +497,10 @@ class NLPSystem:
             ),
             "context_loss_manifest": {"character_budget": loss_summary()},
         }
+        payload["dialogue_state_proposal"] = build_dialogue_state_proposal(
+            update_ledger,
+            context_complete=not bool(payload.get("context_truncated", False)),
+        )
         while len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
             if payload["discourse_update_ledger"]:
                 item = payload["discourse_update_ledger"].pop(0)
@@ -510,12 +514,26 @@ class NLPSystem:
             else:
                 payload["context_truncated"] = True
                 payload["context_continuity_status"] = "incomplete_requires_clarification"
+                payload.pop("interpretation_history_saturated", None)
                 payload["context_rules"] = [
-                    "Context incomplete; ask when omitted context affects references or constraints.",
-                    "Candidate only; no facts or actions.",
+                    "Incomplete; ask.",
                 ]
+                compact_loss = loss_summary(compact=True)
                 payload["context_loss_manifest"] = {
-                    "character_budget": loss_summary(compact=True),
+                    "character_budget": {
+                        "dropped_turn_count": compact_loss["dropped_turn_count"],
+                        "dropped_ids_sha256": compact_loss["dropped_ids_sha256"],
+                    },
+                }
+                payload["dialogue_state_proposal"] = {
+                    "schema_version": "adgi-dialogue-state-proposal-v1",
+                    "status": "incomplete_requires_clarification",
+                    "items": [],
+                    "context_complete": False,
+                    "reconciliation_suppressed": True,
+                    "applied": False,
+                    "world_state_mutated": False,
+                    "dispatch_authority": "none",
                 }
                 if len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
                     raise NLPSystemError(
@@ -525,16 +543,15 @@ class NLPSystem:
             payload["context_truncated"] = True
             payload["context_continuity_status"] = "incomplete_requires_clarification"
             payload["context_loss_manifest"]["character_budget"] = loss_summary()
+            payload["dialogue_state_proposal"] = build_dialogue_state_proposal(
+                update_ledger, context_complete=False,
+            )
             warning = (
                 "Some earlier conversation context was omitted; do not resolve references "
                 "or constraints that depend on omitted context; ask for clarification."
             )
             if warning not in payload["context_rules"]:
                 payload["context_rules"].append(warning)
-        payload["dialogue_state_proposal"] = build_dialogue_state_proposal(
-            update_ledger,
-            context_complete=not bool(payload.get("context_truncated", False)),
-        )
         return _json_copy(payload)
 
     def process(self, conversation_id: str, text: str, *,
