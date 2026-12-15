@@ -31,6 +31,27 @@ class NativeSemanticSFTCorpusGeneratorTests(unittest.TestCase):
         self.assertFalse(manifest_a["benchmark_separation"]["production_benchmark_read"])
         self.assertEqual(manifest_a["label_provenance"], "synthetic_templates_not_human_annotated")
 
+    def test_correction_examples_supervise_provenance_bound_discourse_updates(self):
+        train_pool, _, _ = build_corpus(seed=37)
+        corrections = [row for row in train_pool if row["group_id"] == "explicit_correction"]
+        self.assertEqual(len(corrections), 3)
+        for row in corrections:
+            self.assertEqual(len(row["target"]["discourse_updates"]), 1)
+            update = row["target"]["discourse_updates"][0]
+            self.assertEqual(update["update_type"], "correct")
+            self.assertEqual(update["status"], "resolved")
+            self.assertEqual(update["target_turn_id"], "t-user-1")
+            self.assertEqual(update["target_field"], "department")
+            self.assertEqual(update["previous_value"], "销售部")
+            self.assertEqual(update["new_value"], "华南区市场部")
+            prior_user_turns = [
+                turn for turn in row["context"]["recent_turns"]
+                if turn.get("turn_id") == update["target_turn_id"]
+            ]
+            self.assertEqual(len(prior_user_turns), 1)
+            self.assertEqual(prior_user_turns[0]["role"], "user")
+            self.assertEqual(prior_user_turns[0]["source"], "user_input")
+
     def test_generated_train_pool_loads_and_can_be_split_by_scenario(self):
         train_pool, test_holdout, _ = build_corpus(seed=31)
         with tempfile.TemporaryDirectory() as temp:
