@@ -124,6 +124,27 @@ class T3ScoringTests(unittest.TestCase):
         with self.assertRaisesRegex(DatasetValidationError, "unsupported top-level fields"):
             score_predictions(self.manifest, self.predictions)
 
+    def test_rejects_unknown_prediction_artifact_fields(self):
+        prediction = json.loads(self.predictions.read_text(encoding="utf-8"))
+        prediction["raw_text_dump"] = "not-allowed"
+        self.predictions.write_text(json.dumps(prediction), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "unsupported fields"):
+            score_predictions(self.manifest, self.predictions)
+
+    def test_rejects_unknown_run_metadata_fields(self):
+        prediction = json.loads(self.predictions.read_text(encoding="utf-8"))
+        prediction["run_metadata"]["prompt_dump"] = "not-allowed"
+        self.predictions.write_text(json.dumps(prediction), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "run_metadata contains unsupported fields"):
+            score_predictions(self.manifest, self.predictions)
+
+    def test_rejects_unknown_per_prediction_metadata_fields(self):
+        prediction = json.loads(self.predictions.read_text(encoding="utf-8"))
+        prediction["predictions"][0]["metadata"] = {"raw_response": "not-allowed"}
+        self.predictions.write_text(json.dumps(prediction), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "prediction metadata contains unsupported fields"):
+            score_predictions(self.manifest, self.predictions)
+
     def test_refuses_split_replacement_between_validation_and_scoring(self):
         from scripts.score_t3_predictions import validate_dataset as real_validate
         def validate_then_replace(path):
