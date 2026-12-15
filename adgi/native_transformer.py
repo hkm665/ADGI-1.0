@@ -115,7 +115,8 @@ if torch is not None:
   def __init__(self,c):
    super().__init__(); self.attn_norm=RMSNorm(c.d_model,c.norm_eps); self.attention=GroupedQueryAttention(c)
    self.ffn_norm=RMSNorm(c.d_model,c.norm_eps); self.feed_forward=SwiGLU(c); self.dropout=nn.Dropout(c.dropout)
-  def forward(self,x,attention_mask=None,*,past_key_value=None,position_offset=0,use_cache=False):
+  def forward(self,x,attention_mask=None,*,past_key_value=None,position_offset=0,use_cache=False,
+              lcsi_reader=None,cognitive_state_vectors=None,cognitive_state_mask=None):
    attention_result=self.attention(
     self.attn_norm(x),attention_mask=attention_mask,past_key_value=past_key_value,
     position_offset=position_offset,use_cache=use_cache,
@@ -126,6 +127,8 @@ if torch is not None:
     attention_output=attention_result; present=None
    x=x+self.dropout(attention_output)
    x=x+self.dropout(self.feed_forward(self.ffn_norm(x)))
+   if lcsi_reader is not None and cognitive_state_vectors is not None:
+    x=lcsi_reader(x,cognitive_state_vectors,cognitive_state_mask)
    return (x,present) if use_cache else x
  class ADGINativeTransformer(nn.Module):
   def __init__(self,config):
@@ -142,9 +145,27 @@ if torch is not None:
   def forward(
    self,input_ids,*,attention_mask=None,labels=None,context_input_ids=None,
    context_type_ids=None,context_attention_mask=None,past_key_values=None,use_cache=False,
+   cognitive_state_input_ids=None,cognitive_state_token_mask=None,
+   cognitive_state_type_ids=None,cognitive_state_mask=None,
    return_hidden_states=False,
   ):
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
+   state_args=(cognitive_state_input_ids,cognitive_state_token_mask,
+               cognitive_state_type_ids,cognitive_state_mask)
+   has_state_args=any(value is not None for value in state_args)
+   state_vectors=None
+   lcsi_adapter=getattr(self,"lcsi",None)
+   if has_state_args:
+    if any(value is None for value in state_args):
+     raise ValueError("all four cognitive state tensors are required together")
+    if lcsi_adapter is None:
+     raise ValueError("LCSI state supplied but no LCSI adapter is installed")
+    if cognitive_state_input_ids.device!=input_ids.device:
+     raise ValueError("LCSI state tensors must be on the input device")
+    state_vectors=lcsi_adapter.encode(
+     self.token_embedding,cognitive_state_input_ids,cognitive_state_token_mask,
+     cognitive_state_type_ids,cognitive_state_mask,
+    )
    if input_ids.numel() and (input_ids.min()<0 or input_ids.max()>=self.config.vocab_size):
     raise ValueError("token ID outside vocabulary")
    past_len=0
@@ -198,6 +219,9 @@ if torch is not None:
     layer_result=layer(
      x,attention_mask=attention_mask,past_key_value=past,
      position_offset=past_len,use_cache=use_cache,
+     lcsi_reader=lcsi_adapter.reader(index) if lcsi_adapter is not None else None,
+     cognitive_state_vectors=state_vectors,
+     cognitive_state_mask=cognitive_state_mask,
     )
     if use_cache:
      x,present=layer_result; presents.append(present)
@@ -224,8 +248,10 @@ if torch is not None:
   def generate(
    self,input_ids,*,max_new_tokens,eos_token_id=None,
    context_input_ids=None,context_type_ids=None,context_attention_mask=None,
+   cognitive_state_input_ids=None,cognitive_state_token_mask=None,
+   cognitive_state_type_ids=None,cognitive_state_mask=None,
   ):
-   """Greedy generation with a bounded KV cache and optional cognitive prefix."""
+   """Greedy generation with KV cache, optional prefix, and optional LCSI state."""
    if max_new_tokens<0: raise ValueError("max_new_tokens must be non-negative")
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
    context_length=0
@@ -253,6 +279,10 @@ if torch is not None:
       output=self(
        text_window_ids,context_input_ids=context_input_ids,
        context_type_ids=context_type_ids,context_attention_mask=context_attention_mask,
+       cognitive_state_input_ids=cognitive_state_input_ids,
+       cognitive_state_token_mask=cognitive_state_token_mask,
+       cognitive_state_type_ids=cognitive_state_type_ids,
+       cognitive_state_mask=cognitive_state_mask,
        use_cache=True,
       )
       cache=output["past_key_values"]
@@ -280,7 +310,12 @@ if torch is not None:
        cache_mask,torch.ones((input_ids.shape[0],1),device=input_ids.device,dtype=cache_mask.dtype)
       ),dim=1)
       output=self(
-       new_token,past_key_values=cache,attention_mask=cache_mask,use_cache=True,
+       new_token,past_key_values=cache,attention_mask=cache_mask,
+       cognitive_state_input_ids=cognitive_state_input_ids,
+       cognitive_state_token_mask=cognitive_state_token_mask,
+       cognitive_state_type_ids=cognitive_state_type_ids,
+       cognitive_state_mask=cognitive_state_mask,
+       use_cache=True,
       )
       cache=output["past_key_values"]
      logits=output["logits"][:,-1,:]
