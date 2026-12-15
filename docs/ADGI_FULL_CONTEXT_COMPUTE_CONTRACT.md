@@ -89,3 +89,15 @@ full ingress-to-compute contract and exact token coverage; it is not a
 throughput benchmark or proof of 80-layer quality. The production 80-layer
 profile remains separately configured and must be benchmarked on target
 accelerator hardware.
+
+
+## Normal generation handoff
+
+`generate_with_manifest_context()` is the request-level inference adapter. It
+verifies and tokenizes the full manifest, computes all context tokens, and
+passes the resulting cognitive-state vectors and mask to the existing
+`model.generate(..., cognitive_state_mode="cross_attention")` path. It returns
+the generated token IDs together with source digest, byte/token counts and
+processed chunk counts. This closes the API path from a verified request
+manifest to ordinary autoregressive generation; it does not claim that the
+untrained model has learned to use the context accurately.
