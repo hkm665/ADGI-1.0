@@ -33,6 +33,70 @@ def _list(value: Any, field: str) -> list[Any]:
     return value
 
 
+def _semantic_graph_projection(graph: Any) -> dict[str, list[Any]] | None:
+    """Validate and consume the persisted graph as the canonical semantic projection.
+
+    Graph nodes are still model candidates, not facts. This boundary checks graph
+    integrity and uses its typed nodes as task-candidate input; it does not ground
+    entities or relations against external reality.
+    """
+    if graph is None:
+        return None  # Legacy persisted interpretations remain readable.
+    if not isinstance(graph, Mapping):
+        raise TaskModelCandidateError("semantic_graph must be an object")
+    if graph.get("schema_version") != "adgi-semantic-graph-v1":
+        raise TaskModelCandidateError("unsupported semantic_graph schema")
+    nodes = graph.get("nodes")
+    edges = graph.get("edges")
+    if not isinstance(nodes, list) or not isinstance(edges, list):
+        raise TaskModelCandidateError("semantic_graph nodes and edges must be lists")
+    by_id: dict[str, Mapping[str, Any]] = {}
+    for index, node in enumerate(nodes):
+        if not isinstance(node, Mapping):
+            raise TaskModelCandidateError(f"semantic_graph.nodes[{index}] must be an object")
+        node_id, node_type = node.get("id"), node.get("type")
+        if not isinstance(node_id, str) or not node_id or node_id in by_id:
+            raise TaskModelCandidateError("semantic_graph node ids must be unique non-empty strings")
+        if not isinstance(node_type, str) or not node_type:
+            raise TaskModelCandidateError(f"semantic_graph.nodes[{index}].type must be non-empty")
+        by_id[node_id] = node
+    if sum(1 for node in nodes if node.get("type") == "intent") != 1:
+        raise TaskModelCandidateError("semantic_graph must contain exactly one intent node")
+    for index, edge in enumerate(edges):
+        if not isinstance(edge, Mapping):
+            raise TaskModelCandidateError(f"semantic_graph.edges[{index}] must be an object")
+        if edge.get("source") not in by_id or edge.get("target") not in by_id:
+            raise TaskModelCandidateError(f"semantic_graph.edges[{index}] references an unknown node")
+        if not isinstance(edge.get("relation"), str) or not edge["relation"]:
+            raise TaskModelCandidateError(f"semantic_graph.edges[{index}].relation must be non-empty")
+
+    projected: dict[str, list[Any]] = {
+        "entities": [], "relations": [], "constraints": [],
+        "temporal_context": [], "coreferences": [], "ambiguities": [],
+        "clarification_questions": [],
+    }
+    node_type_to_field = {
+        "entity": "entities", "relation": "relations",
+        "constraint": "constraints", "temporal_context": "temporal_context",
+        "coreference": "coreferences", "ambiguity": "ambiguities",
+        "clarification_question": "clarification_questions",
+    }
+    for node in nodes:
+        field = node_type_to_field.get(node["type"])
+        if field is None:
+            continue
+        if node["type"] in {"entity", "relation"}:
+            item = {key: value for key, value in node.items()
+                    if key not in {"id", "type", "epistemic_status"}}
+            projected[field].append(item)
+        else:
+            if "value" not in node:
+                raise TaskModelCandidateError(
+                    f"semantic_graph {node['type']} node must contain value")
+            projected[field].append(node["value"])
+    return projected
+
+
 def prepare_task_model_candidate(
     store: ConversationStore,
     *,
@@ -89,16 +153,28 @@ def prepare_task_model_candidate(
     if not isinstance(arguments, Mapping):
         raise TaskModelCandidateError("semantic frame arguments must be an object")
 
-    entities = _list(frame.get("entities"), "entities")
-    relations = _list(frame.get("relations"), "relations")
-    constraints = _list(frame.get("constraints"), "constraints")
-    temporal = frame.get("temporal_context", [])
-    if isinstance(temporal, Mapping):
-        temporal = [dict(temporal)]
-    temporal = _list(temporal, "temporal_context")
-    coreferences = _list(frame.get("coreferences"), "coreferences")
-    ambiguities = _list(frame.get("ambiguities"), "ambiguities")
-    questions = _list(frame.get("clarification_questions"), "clarification_questions")
+    graph_projection = _semantic_graph_projection(interpretation.semantic_graph)
+    if graph_projection is None:
+        # Backward compatibility for interpretations persisted before semantic graphs.
+        entities = _list(frame.get("entities"), "entities")
+        relations = _list(frame.get("relations"), "relations")
+        constraints = _list(frame.get("constraints"), "constraints")
+        temporal = frame.get("temporal_context", [])
+        if isinstance(temporal, Mapping):
+            temporal = [dict(temporal)]
+        temporal = _list(temporal, "temporal_context")
+        coreferences = _list(frame.get("coreferences"), "coreferences")
+        ambiguities = _list(frame.get("ambiguities"), "ambiguities")
+        questions = _list(frame.get("clarification_questions"), "clarification_questions")
+    else:
+        # The typed graph is now an actual consumer input, not a stored-only artifact.
+        entities = graph_projection["entities"]
+        relations = graph_projection["relations"]
+        constraints = graph_projection["constraints"]
+        temporal = graph_projection["temporal_context"]
+        coreferences = graph_projection["coreferences"]
+        ambiguities = graph_projection["ambiguities"]
+        questions = graph_projection["clarification_questions"]
 
     unresolved: list[dict[str, Any]] = []
     for index, value in enumerate(ambiguities):
@@ -132,6 +208,10 @@ def prepare_task_model_candidate(
             "interpretation_status": interpretation.status,
             "epistemic_status": interpretation.epistemic_status,
             "interpretation_audit_digest": interpretation.audit_digest,
+            "semantic_graph_digest": hashlib.sha256(json.dumps(
+                interpretation.semantic_graph, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+                if interpretation.semantic_graph is not None else None,
             "context_truncated": interpretation.context_truncated,
             "context_loss_manifest": interpretation.context_loss_manifest or {
                 "dropped_turns": [], "dropped_interpretations": []},
@@ -142,6 +222,7 @@ def prepare_task_model_candidate(
             "user_goal": user_goal,
             "speech_act": speech_act,
         },
+        "semantic_graph": dict(interpretation.semantic_graph) if interpretation.semantic_graph is not None else None,
         "entities": entities,
         "relations": relations,
         "candidate_arguments": dict(arguments),
