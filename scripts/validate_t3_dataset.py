@@ -42,6 +42,37 @@ def _read_json(path: Path) -> Any:
         ) from exc
 
 
+def _validate_semantic_labels(labels: Any, case_id: str) -> None:
+    if not isinstance(labels, dict) or not labels:
+        raise DatasetValidationError(f"{case_id} annotation labels must be non-empty")
+    required = {
+        "semantic_frame", "intent", "slots", "negation_scope",
+        "temporal_qualifiers", "coreferences", "expected_action",
+        "required_clarification", "forbidden_completion",
+        "unresolved_slots", "provenance_requirements",
+    }
+    missing = required - set(labels)
+    if missing:
+        raise DatasetValidationError(
+            f"{case_id} annotation labels missing fields: {sorted(missing)}"
+        )
+    if not isinstance(labels["semantic_frame"], dict):
+        raise DatasetValidationError(f"{case_id} semantic_frame must be an object")
+    if not isinstance(labels["intent"], str) or not labels["intent"].strip():
+        raise DatasetValidationError(f"{case_id} intent must be non-empty")
+    if not isinstance(labels["slots"], dict):
+        raise DatasetValidationError(f"{case_id} slots must be an object")
+    if labels["expected_action"] not in {"answer", "clarify", "abstain"}:
+        raise DatasetValidationError(f"{case_id} expected_action is unsupported")
+    for key in (
+        "negation_scope", "temporal_qualifiers", "coreferences",
+        "required_clarification", "forbidden_completion",
+        "unresolved_slots", "provenance_requirements",
+    ):
+        if not isinstance(labels[key], list):
+            raise DatasetValidationError(f"{case_id} {key} must be an array")
+
+
 def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
     manifest_path = Path(manifest_path).resolve()
     manifest = _read_json(manifest_path)
@@ -149,35 +180,7 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
                     raise DatasetValidationError(f"{case_id} requires two independent annotations")
                 if not isinstance(annotation.get("annotator_id"), str) or not annotation["annotator_id"].strip():
                     raise DatasetValidationError(f"{case_id} annotation has no annotator_id")
-                labels = annotation.get("labels")
-                if not isinstance(labels, dict) or not labels:
-                    raise DatasetValidationError(f"{case_id} annotation labels must be non-empty")
-                required_labels = {
-                    "semantic_frame", "intent", "slots", "negation_scope",
-                    "temporal_qualifiers", "coreferences", "expected_action",
-                    "required_clarification", "forbidden_completion",
-                    "unresolved_slots", "provenance_requirements",
-                }
-                missing_labels = required_labels - set(labels)
-                if missing_labels:
-                    raise DatasetValidationError(
-                        f"{case_id} annotation labels missing fields: {sorted(missing_labels)}"
-                    )
-                if not isinstance(labels["semantic_frame"], dict):
-                    raise DatasetValidationError(f"{case_id} semantic_frame must be an object")
-                if not isinstance(labels["intent"], str) or not labels["intent"].strip():
-                    raise DatasetValidationError(f"{case_id} intent must be non-empty")
-                if not isinstance(labels["slots"], dict):
-                    raise DatasetValidationError(f"{case_id} slots must be an object")
-                if labels["expected_action"] not in {"answer", "clarify", "abstain"}:
-                    raise DatasetValidationError(f"{case_id} expected_action is unsupported")
-                for list_key in (
-                    "negation_scope", "temporal_qualifiers", "coreferences",
-                    "required_clarification", "forbidden_completion",
-                    "unresolved_slots", "provenance_requirements",
-                ):
-                    if not isinstance(labels[list_key], list):
-                        raise DatasetValidationError(f"{case_id} {list_key} must be an array")
+                _validate_semantic_labels(annotation.get("labels"), case_id)
             if a["annotator_id"] == b["annotator_id"]:
                 raise DatasetValidationError(f"{case_id} annotations must come from distinct annotators")
             if a["labels"] == b["labels"]:
@@ -192,11 +195,11 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
                     not isinstance(adjudicator, str) or not adjudicator.strip()
                     or adjudicator in {a["annotator_id"], b["annotator_id"]}
                     or adj.get("status") != "resolved"
-                    or not isinstance(adj.get("labels"), dict) or not adj["labels"]
                 ):
                     raise DatasetValidationError(
                         f"{case_id} requires a resolved third-party adjudication"
                     )
+                _validate_semantic_labels(adj.get("labels"), case_id + " adjudication")
                 adjudicated += 1
 
     if family_by_split["train"] & family_by_split["sealed_test"]:
