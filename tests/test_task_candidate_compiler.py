@@ -23,7 +23,7 @@ def make_candidate(constraints=None, **overrides):
         },
         "constraints": constraints if constraints is not None else [
             {"kind": "comparison", "variable": "hours", "operator": "ge", "value": 8},
-            {"kind": "comparison", "variable": "hours", "operator": "le", "value": 10},
+            {"kind": "comparison", "variable": "hours", "operator": "le", "value": 8},
         ],
         "unresolved_slots": [],
         "review_status": "awaiting_user_confirmation",
@@ -55,7 +55,7 @@ class TaskCandidateCompilerTests(unittest.TestCase):
         self.assertEqual(proposal["status"], "ready_for_review")
         self.assertEqual(proposal["problem_spec"]["constraints"], [
             {"ge": [{"var": "hours"}, 8]},
-            {"le": [{"var": "hours"}, 10]},
+            {"le": [{"var": "hours"}, 8]},
         ])
         self.assertEqual(len(proposal["field_map"]), 2)
         self.assertEqual(proposal["field_map"][0]["source_turn_id"], "turn-2")
