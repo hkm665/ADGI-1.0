@@ -65,7 +65,7 @@ class NativeLCSITests(unittest.TestCase):
         first["cognitive_state_token_mask"][:, 1, :] = False
         first["cognitive_state_mask"][:, 1] = False
         second = {key: value.clone() for key, value in first.items()}
-        second["cognitive_state_input_ids"][:, 1, :] = torch.tensor([[[99, 98, 97]]])
+        second["cognitive_state_input_ids"][:, 1, :] = torch.tensor([[99, 98, 97]])
         inputs = torch.tensor([[1, 20, 21]], dtype=torch.long)
         with torch.no_grad():
             left = model(input_ids=inputs, **first)["logits"]
