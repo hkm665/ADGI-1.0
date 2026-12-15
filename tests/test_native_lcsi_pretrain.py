@@ -103,6 +103,16 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
         self.assertLessEqual(sum(len(value.encode("utf-8")) for value in samples), 24)
         self.assertTrue(all(value for sample in samples for value in sample))
 
+    def test_tokenizer_sample_windows_remain_contiguous(self):
+        pool = "abcdefghij" * 20 + "\\n" + "klmnopqrst" * 20
+        docs = [{"id":"one","text":"abcdefghij"*20,
+                 "records":[{"type_id":0,"text":"klmnopqrst"*20}]}]
+        samples, sampled_ids = _build_tokenizer_samples(docs,max_bytes=16,seed=13)
+        self.assertEqual(sampled_ids, ["one"])
+        self.assertEqual(len(samples), 1)
+        self.assertIn(samples[0], pool)
+        self.assertLessEqual(len(samples[0].encode("utf-8")),16)
+
     def test_tokenizer_samples_use_training_partition_only(self):
         docs = [
             {"id":"a","text":"train target alpha","records":[{"type_id":0,"text":"train state alpha"}]},
