@@ -163,7 +163,15 @@ class ApprovedReplayBuffer:
             for key in ("context_type_ids", "context_attention_mask"):
                 if key in batch and batch[key].shape[1] != context_length:
                     raise ValueError(f"batch field {key} must match context_input_ids sequence length")
-        return [self.add({key: value[i] for key, value in batch.items()}, provenance=provenance[i]) for i in range(size)]
+        # Validate every row before mutating live state: a bad later row must
+        # not leave a valid prefix of the batch partially admitted.
+        rows = []
+        for index in range(size):
+            example = {key: value[index] for key, value in batch.items()}
+            clean = _clone_example(example)
+            approved = _provenance(provenance[index])
+            rows.append((clean, approved))
+        return [self.add(example, provenance=approved) for example, approved in rows]
 
     def sample(self, count, *, seed=0):
         _require_torch()
