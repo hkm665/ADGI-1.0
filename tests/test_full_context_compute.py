@@ -257,6 +257,30 @@ class FullContextComputeTests(unittest.TestCase):
             self.assertIsNotNone(grad)
             self.assertGreater(float(grad.abs().sum()), 0.0)
 
+    def test_periodic_exchange_aux_loss_weights_partial_final_layer_range(self):
+        model = build_model(NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=3, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=8, enable_lcsi=True,
+        ))
+        def fake_range(hidden, *, layer_start, layer_end, attention_mask=None,
+                       cognitive_state_vectors=None, cognitive_state_mask=None,
+                       cognitive_state_mode="cross_attention"):
+            return {
+                "hidden_states": hidden,
+                "moe_aux_loss": hidden.new_tensor(1.0 if layer_end - layer_start == 2 else 3.0),
+                "moe_router_stats": [],
+            }
+        model.forward_layer_range = fake_range
+        computer = FullContextComputer(
+            model, chunk_size=8, chunk_batch_size=2,
+            latent_count=4, exchange_interval=2,
+            gradient_checkpointing=False,
+        )
+        result = computer(torch.tensor([[4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]]))
+        self.assertEqual(result["exchange_count"], 2)
+        self.assertTrue(torch.allclose(result["moe_aux_loss"], torch.tensor(5.0 / 3.0)))
+        self.assertIn("layer-weighted", result["moe_aux_loss_scope"])
+
     def test_periodic_exchange_interval_must_be_valid(self):
         model = self._model()
         with self.assertRaisesRegex(ValueError, "non-negative"):
