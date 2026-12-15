@@ -233,6 +233,11 @@ def load_lora_adapter(
                 or not torch.isfinite(torch.tensor(float(alpha))).item()
                 or float(alpha) != module.alpha):
             raise ValueError(f"LoRA adapter alpha mismatch for {name}")
+        dropout = row.get("dropout")
+        if (isinstance(dropout, bool) or not isinstance(dropout, (int, float))
+                or not torch.isfinite(torch.tensor(float(dropout))).item()
+                or float(dropout) != module.dropout.p):
+            raise ValueError(f"LoRA adapter dropout mismatch for {name}")
         a, b = row.get("A"), row.get("B")
         if not isinstance(a, torch.Tensor) or not isinstance(b, torch.Tensor):
             raise TypeError("LoRA adapter weights must be tensors")
