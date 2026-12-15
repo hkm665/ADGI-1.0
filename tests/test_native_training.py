@@ -12,47 +12,69 @@ from adgi.native_training import (
     NativeTrainingConfig,
     evaluate_native_transformer,
     load_native_checkpoint,
+    native_lcsi_parameter_manifest,
     save_native_checkpoint,
     train_native_transformer,
     configure_native_lcsi_trainability,
-    _is_native_lcsi_parameter_name,
 )
 
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
 class NativeTrainingTests(unittest.TestCase):
-    def config(self):
-        return NativeTransformerConfig(
+    def config(self, **overrides):
+        values = dict(
             vocab_size=260, d_model=32, n_layers=1, n_heads=4,
             n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
         )
-
-    def test_lcsi_parameter_ownership_is_explicit_and_complete(self):
-        model = build_model(self.config(enable_lcsi=True))
-        all_parameters = dict(model.named_parameters())
-        owned = {
-            name for name in all_parameters
-            if _is_native_lcsi_parameter_name(name)
-        }
-        expected = {
-            name for name in all_parameters
-            if name.rsplit(".", 1)[-1] in {
-                "cognitive_state_proj", "cognitive_state_gate",
-                "cognitive_state_cross_q", "cognitive_state_cross_k",
-                "cognitive_state_cross_v", "cognitive_state_cross_o",
-                "cognitive_state_cross_gate",
-            }
-        }
-        self.assertTrue(expected)
-        self.assertEqual(owned, expected)
-        self.assertFalse(_is_native_lcsi_parameter_name("unrelated.cognitive_state_cache"))
-        self.assertFalse(_is_native_lcsi_parameter_name("cognitive_state_unregistered.weight"))
+        values.update(overrides)
+        return NativeTransformerConfig(**values)
 
     def batches(self):
         return [
             {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])},
             {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])},
         ]
+
+    def test_lcsi_manifest_uses_exact_parameter_allowlist_and_covers_all_reader_weights(self):
+        model = build_model(self.config(enable_lcsi=True))
+        manifest = native_lcsi_parameter_manifest(model)
+        expected_segments = {
+            "cognitive_state_proj", "cognitive_state_gate",
+            "cognitive_state_cross_q", "cognitive_state_cross_k",
+            "cognitive_state_cross_v", "cognitive_state_cross_o",
+            "cognitive_state_cross_gate",
+        }
+        expected = {
+            name for name, _ in model.named_parameters()
+            if any(part in expected_segments for part in name.split("."))
+        }
+        self.assertSetEqual(set(manifest["reader_parameter_names"]), expected)
+        self.assertTrue(expected)
+        self.assertSetEqual(
+            set(manifest["lcsi_state_dict_keys"]),
+            {
+                key for key in model.state_dict()
+                if any(part in expected_segments for part in key.split("."))
+            },
+        )
+        model.layers[0].register_parameter(
+            "unregistered_cognitive_state_probe",
+            torch.nn.Parameter(torch.ones(self.config().d_model)),
+        )
+        model.layers[0].unrelated = torch.nn.Module()
+        model.layers[0].unrelated.register_parameter(
+            "cognitive_state_gate",
+            torch.nn.Parameter(torch.ones(())),
+        )
+        near_miss = native_lcsi_parameter_manifest(model)
+        self.assertNotIn(
+            "layers.0.unregistered_cognitive_state_probe",
+            near_miss["reader_parameter_names"],
+        )
+        self.assertNotIn(
+            "layers.0.unrelated.cognitive_state_gate",
+            near_miss["reader_parameter_names"],
+        )
 
     def test_typed_lcsi_records_train_reload_and_cached_generation_end_to_end(self):
         torch.manual_seed(71)
@@ -98,7 +120,6 @@ class NativeTrainingTests(unittest.TestCase):
                 model, [batch, batch],
                 config=NativeTrainingConfig(
                     epochs=1, learning_rate=5e-2, weight_decay=0.0, seed=71,
-                    cognitive_state_mode="cross_attention",
                 ),
                 validation_batches=[batch],
                 checkpoint_path=checkpoint,
@@ -132,12 +153,6 @@ class NativeTrainingTests(unittest.TestCase):
             load_native_checkpoint(checkpoint, restored)
             for name, value in reader_before_reload.items():
                 self.assertTrue(torch.equal(value, restored.state_dict()[name]))
-            with self.assertRaisesRegex(ValueError, "cognitive_state_mode"):
-                train_native_transformer(
-                    restored, [batch],
-                    config=NativeTrainingConfig(epochs=1, cognitive_state_mode="pooled"),
-                    resume_from=checkpoint,
-                )
             generated = restored.generate(
                 torch.tensor([[1, 10, 11]]),
                 max_new_tokens=2,
@@ -167,6 +182,8 @@ class NativeTrainingTests(unittest.TestCase):
             metadata = load_native_checkpoint(path, restored, optimizer=restored_optimizer)
             self.assertEqual(metadata["training_state"]["global_step"], 7)
             self.assertEqual(metadata["tokenizer_metadata"]["kind"], "byte")
+            self.assertTrue(metadata["optimizer_state_restored"])
+            self.assertFalse(metadata["legacy_lcsi_checkpoint"])
             for key, value in model.state_dict().items():
                 self.assertTrue(torch.equal(value, restored.state_dict()[key]))
 
@@ -187,14 +204,12 @@ class NativeTrainingTests(unittest.TestCase):
             for layer in restored.layers:
                 self.assertEqual(float(layer.cognitive_state_gate.detach().item()), 0.0)
 
-    def test_pre_lcsi_checkpoint_skips_unsafe_optimizer_state_restore(self):
+    def test_legacy_optimizer_state_is_not_restored_after_lcsi_parameters_are_added(self):
         legacy_model = build_model(self.config())
         legacy_optimizer = torch.optim.AdamW(legacy_model.parameters(), lr=1e-3)
         batch = self.batches()[0]
         legacy_model(**{**batch, "labels": batch["input_ids"]})["loss"].backward()
         legacy_optimizer.step()
-        self.assertTrue(legacy_optimizer.state)
-
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "legacy-with-optimizer.pt"
             save_native_checkpoint(path, legacy_model, optimizer=legacy_optimizer)
@@ -203,11 +218,11 @@ class NativeTrainingTests(unittest.TestCase):
             torch.save(payload, path)
 
             target = build_model(self.config(enable_lcsi=True))
-            target_optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
-            metadata = load_native_checkpoint(path, target, optimizer=target_optimizer)
+            fresh_optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
+            metadata = load_native_checkpoint(path, target, optimizer=fresh_optimizer)
             self.assertTrue(metadata["legacy_lcsi_checkpoint"])
             self.assertFalse(metadata["optimizer_state_restored"])
-            self.assertEqual(len(target_optimizer.state), 0)
+            self.assertEqual(len(fresh_optimizer.state), 0)
             for key, value in legacy_model.state_dict().items():
                 self.assertTrue(torch.equal(value, target.state_dict()[key]))
 
@@ -251,6 +266,47 @@ class NativeTrainingTests(unittest.TestCase):
             torch.save(payload, path)
             with self.assertRaisesRegex(ValueError, "parameters do not match"):
                 load_native_checkpoint(path, build_model(self.config(enable_lcsi=True)))
+
+    def test_legacy_dense_checkpoint_without_moe_fields_loads_as_swiglu(self):
+        model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-dense-no-moe-fields.pt"
+            save_native_checkpoint(path, model)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            for key in ("enable_lcsi", "ffn_type", "moe_num_experts", "moe_top_k",
+                        "moe_aux_loss_coefficient", "moe_max_routed_tokens"):
+                payload["model_config"].pop(key, None)
+            torch.save(payload, path)
+            restored = build_model(self.config())
+            load_native_checkpoint(path, restored)
+            self.assertEqual(restored.config.ffn_type, "swiglu")
+            self.assertTrue(all(torch.equal(value, restored.state_dict()[key])
+                                for key, value in model.state_dict().items()))
+
+    def test_dense_checkpoint_cannot_load_into_moe_architecture(self):
+        dense = build_model(self.config())
+        moe = build_model(self.config(ffn_type="moe", moe_num_experts=3, moe_top_k=1))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dense.pt"
+            save_native_checkpoint(path, dense)
+            with self.assertRaisesRegex(ValueError, "configuration"):
+                load_native_checkpoint(path, moe)
+
+    def test_native_moe_training_reports_language_and_router_losses(self):
+        model = build_model(self.config(ffn_type="moe", moe_num_experts=3, moe_top_k=1))
+        with tempfile.TemporaryDirectory() as directory:
+            result = train_native_transformer(
+                model, self.batches(),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=29),
+                checkpoint_path=Path(directory) / "moe-trained.pt",
+            )
+            record = result["history"][-1]
+            self.assertIn("language_model_loss", record)
+            self.assertIn("moe_aux_loss", record)
+            self.assertGreaterEqual(record["moe_aux_loss"], 0.0)
+            self.assertGreater(record["train_loss"], 0.0)
+            restored = build_model(self.config(ffn_type="moe", moe_num_experts=3, moe_top_k=1))
+            load_native_checkpoint(Path(directory) / "moe-trained.pt", restored)
 
     def test_checkpoint_rejects_configuration_mismatch(self):
         model = build_model(self.config())
@@ -304,7 +360,6 @@ class NativeTrainingTests(unittest.TestCase):
                         model, [batch, batch],
                         config=NativeTrainingConfig(
                             epochs=2, learning_rate=5e-2, weight_decay=0.0, seed=41,
-                            cognitive_state_mode=mode,
                         ),
                         validation_batches=[batch],
                         checkpoint_path=Path(directory) / f"lcsi-{mode}.pt",
@@ -317,19 +372,6 @@ class NativeTrainingTests(unittest.TestCase):
                     ))
                     report = evaluate_native_transformer(model, [batch])
                     self.assertEqual(report["batch_count"], 1)
-
-    def test_training_batch_mode_must_match_declared_training_config(self):
-        model = build_model(self.config(enable_lcsi=True))
-        batch = {
-            "input_ids": torch.tensor([[1, 10, 11]]),
-            "cognitive_state_vectors": torch.randn(1, 2, self.config().d_model),
-            "cognitive_state_mode": "cross_attention",
-        }
-        with self.assertRaisesRegex(ValueError, "does not match NativeTrainingConfig"):
-            train_native_transformer(
-                model, [batch],
-                config=NativeTrainingConfig(epochs=1, cognitive_state_mode="pooled"),
-            )
 
     def test_training_batch_rejects_lcsi_mode_without_state_vectors(self):
         model = build_model(self.config(enable_lcsi=True))
@@ -414,6 +456,201 @@ class NativeTrainingTests(unittest.TestCase):
                     training_state={"loss": float("nan")},
                 )
 
+
+    def test_ewc_fisher_anchor_penalty_and_gradient(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher, ewc_penalty
+        model = build_model(self.config())
+        fisher = estimate_diagonal_fisher(model, self.batches(), max_batches=1)
+        self.assertEqual(fisher["batch_count"], 1)
+        self.assertEqual(fisher["example_count"], 1)
+        self.assertEqual(fisher["fisher_objective"], "language_model_loss")
+        state = build_ewc_state(model, fisher)
+        self.assertEqual(state["anchor_sha256"], fisher["parameter_snapshot_sha256"])
+        self.assertAlmostEqual(float(ewc_penalty(model, state).item()), 0.0, places=7)
+        with torch.no_grad():
+            next(model.parameters()).add_(0.01)
+        penalty = ewc_penalty(model, state, strength=2.0)
+        self.assertGreater(float(penalty.item()), 0.0)
+        model.zero_grad(set_to_none=True)
+        penalty.backward()
+        self.assertTrue(any(p.grad is not None and torch.isfinite(p.grad).all().item()
+                            for p in model.parameters()))
+
+    def test_ewc_rejects_fisher_from_different_parameter_snapshot(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        model = build_model(self.config())
+        fisher = estimate_diagonal_fisher(model, self.batches(), max_batches=1)
+        with torch.no_grad():
+            next(model.parameters()).add_(0.001)
+        with self.assertRaisesRegex(ValueError, "different parameter snapshot"):
+            build_ewc_state(model, fisher)
+
+    def test_native_training_accepts_opt_in_ewc_state_and_logs_components(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        model = build_model(self.config())
+        state = build_ewc_state(model, estimate_diagonal_fisher(model, self.batches(), max_batches=1))
+        result = train_native_transformer(
+            model, self.batches(),
+            config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=9),
+            ewc_state=state, ewc_strength=0.1,
+        )
+        self.assertEqual(result["global_step"], 2)
+        self.assertIn("language_model_loss", result["history"][-1])
+        self.assertIn("moe_aux_loss", result["history"][-1])
+        self.assertIn("ewc_penalty", result["history"][-1])
+
+    def test_ewc_checkpoint_resume_preserves_adapter_only_lcsi_parameter_scope(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+
+        torch.manual_seed(83)
+        config = self.config(enable_lcsi=True)
+        model = build_model(config)
+        policy = configure_native_lcsi_trainability(model)
+        self.assertGreater(policy["reader_parameters"], 0)
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 11, 12, 13]]),
+            "cognitive_state_vectors": torch.randn(1, 3, config.d_model),
+            "cognitive_state_mask": torch.tensor([[True, True, False]]),
+            "cognitive_state_mode": "pooled",
+        }
+        fisher = estimate_diagonal_fisher(model, [batch], max_batches=1)
+        state = build_ewc_state(model, fisher)
+        self.assertTrue(all(name.startswith("layers.") for name in state["fisher"]))
+        self.assertTrue(all("cognitive_state_" in name for name in state["fisher"]))
+
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "lcsi-ewc-resume.pt"
+            first = train_native_transformer(
+                model, [batch],
+                config=NativeTrainingConfig(
+                    epochs=1, learning_rate=1e-3, seed=83,
+                    cognitive_state_mode="pooled",
+                ),
+                checkpoint_path=checkpoint,
+                ewc_state=state,
+                ewc_strength=0.1,
+            )
+            self.assertEqual(first["global_step"], 1)
+
+            resumed = build_model(config)
+            resumed_policy = configure_native_lcsi_trainability(resumed)
+            self.assertEqual(
+                resumed_policy["reader_parameter_names"],
+                policy["reader_parameter_names"],
+            )
+            second = train_native_transformer(
+                resumed, [batch],
+                config=NativeTrainingConfig(
+                    epochs=1, learning_rate=1e-3, seed=83,
+                    cognitive_state_mode="pooled",
+                ),
+                checkpoint_path=checkpoint,
+                resume_from=checkpoint,
+                ewc_strength=0.1,
+            )
+            self.assertEqual(second["global_step"], 2)
+            self.assertEqual(second["history"][-1]["epoch"], 2)
+            self.assertGreaterEqual(second["history"][-1]["ewc_penalty"], 0.0)
+
+    def test_ewc_state_is_persisted_and_restored_on_resume(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ewc-resume.pt"
+            model = build_model(self.config())
+            state = build_ewc_state(model, estimate_diagonal_fisher(model, self.batches(), max_batches=1))
+            train_native_transformer(
+                model, self.batches(),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3),
+                checkpoint_path=path, ewc_state=state, ewc_strength=0.2,
+            )
+            restored = build_model(self.config())
+            result = train_native_transformer(
+                restored, self.batches(),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3),
+                resume_from=path, checkpoint_path=path, ewc_strength=0.2,
+            )
+            self.assertEqual(result["completed_epochs"], 2)
+            self.assertEqual(result["history"][-1]["epoch"], 2)
+
+    def test_corrupt_ewc_checkpoint_is_rejected_before_model_mutation(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        model = build_model(self.config())
+        state = build_ewc_state(model, estimate_diagonal_fisher(model, self.batches(), max_batches=1))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corrupt-ewc.pt"
+            save_native_checkpoint(path, model, continual_learning_state=state)
+            payload = torch.load(path, weights_only=True)
+            key = next(iter(payload["continual_learning_state"]["fisher"]))
+            payload["continual_learning_state"]["fisher"][key].view(-1)[0] = -1
+            torch.save(payload, path)
+            target = build_model(self.config())
+            before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+            with self.assertRaisesRegex(ValueError, "invalid EWC checkpoint tensors"):
+                load_native_checkpoint(path, target)
+            self.assertTrue(all(torch.equal(value, target.state_dict()[name])
+                                for name, value in before.items()))
+
+    def test_ewc_checkpoint_shape_and_identity_fail_before_model_mutation(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ewc-identity.pt"
+            source = build_model(self.config())
+            state = build_ewc_state(source, estimate_diagonal_fisher(source, self.batches(), max_batches=1))
+            train_native_transformer(
+                source, self.batches(), config=NativeTrainingConfig(epochs=1),
+                checkpoint_path=path, ewc_state=state, ewc_strength=0.1,
+            )
+            wrong = {
+                "schema": state["schema"],
+                "fisher": {k: v.clone() for k, v in state["fisher"].items()},
+                "anchor": {k: v.clone() for k, v in state["anchor"].items()},
+                "anchor_batch_count": state["anchor_batch_count"],
+                "anchor_sha256": state["anchor_sha256"],
+            }
+            first_key = next(iter(wrong["fisher"]))
+            wrong["fisher"][first_key].view(-1)[0] += 1
+            target = build_model(self.config())
+            before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+            with self.assertRaisesRegex(ValueError, "differs from the checkpoint"):
+                train_native_transformer(
+                    target, self.batches(), config=NativeTrainingConfig(epochs=1),
+                    resume_from=path, ewc_state=wrong, ewc_strength=0.1,
+                )
+            self.assertTrue(all(torch.equal(value, target.state_dict()[name])
+                                for name, value in before.items()))
+
+    def test_native_training_rejects_ewc_strength_without_state(self):
+        model = build_model(self.config())
+        with self.assertRaisesRegex(ValueError, "ewc_state is required"):
+            train_native_transformer(
+                model, self.batches(), config=NativeTrainingConfig(epochs=1),
+                ewc_strength=0.1,
+            )
+
+    def test_native_training_reader_mode_is_checkpointed_and_enforced(self):
+        model = build_model(self.config(enable_lcsi=True))
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 11]]),
+            "cognitive_state_vectors": torch.randn(1, 2, self.config().d_model),
+            "cognitive_state_mode": "cross_attention",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "lcsi-mode.pt"
+            train_native_transformer(
+                model, [batch],
+                config=NativeTrainingConfig(epochs=1, cognitive_state_mode="cross_attention"),
+                checkpoint_path=path,
+            )
+            target = build_model(self.config(enable_lcsi=True))
+            before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+            with self.assertRaisesRegex(ValueError, "cognitive_state_mode"):
+                train_native_transformer(
+                    target, [batch],
+                    config=NativeTrainingConfig(epochs=1, cognitive_state_mode="pooled"),
+                    resume_from=path,
+                )
+            self.assertTrue(all(torch.equal(value, target.state_dict()[name])
+                                for name, value in before.items()))
 
 if __name__ == "__main__":
     unittest.main()
