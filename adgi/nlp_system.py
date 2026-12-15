@@ -628,8 +628,12 @@ class NLPSystem:
             interpretations=(state.interpretations + (interpretation,))[-self.config.max_interpretations:],
             created_at=state.created_at,
             updated_at=_utcnow())
+        # Expose the conservative current-turn proposal for upstream review/evaluation.
+        # This is diagnostic only: no update is applied and no business authority is granted.
+        dialogue_state_proposal = self._context(next_state)["dialogue_state_proposal"]
         response = {
             "status": interpreted["status"],
+            "dialogue_state_proposal": dialogue_state_proposal,
             "conversation_id": conversation_id,
             "conversation_version": state.version + 1,
             "request_id": effective_request_id,
