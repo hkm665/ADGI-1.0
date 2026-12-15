@@ -457,6 +457,27 @@ class NativeTrainingTests(unittest.TestCase):
                 )
 
 
+    def test_ewc_fisher_handles_typed_lcsi_batch_mode_metadata(self):
+        from adgi.native_continual_learning import estimate_diagonal_fisher
+
+        model = build_model(self.config(enable_lcsi=True))
+        configure_native_lcsi_trainability(model)
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 11, 12], [1, 20, 21, 22]]),
+            "cognitive_state_input_ids": torch.tensor([[[1, 40, 41]], [[1, 50, 51]]]),
+            "cognitive_state_type_ids": torch.zeros((2, 1, 3), dtype=torch.long),
+            "cognitive_state_attention_mask": torch.ones((2, 1, 3), dtype=torch.long),
+            "cognitive_state_mode": "cross_attention",
+        }
+        result = estimate_diagonal_fisher(model, [batch], max_batches=1)
+        expected = {
+            name for name, parameter in model.named_parameters()
+            if parameter.requires_grad
+        }
+        self.assertEqual(result["example_count"], 2)
+        self.assertEqual(set(result["fisher"]), expected)
+        self.assertTrue(all(torch.isfinite(value).all() for value in result["fisher"].values()))
+
     def test_ewc_fisher_anchor_penalty_and_gradient(self):
         from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher, ewc_penalty
         model = build_model(self.config())
