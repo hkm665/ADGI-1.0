@@ -1,0 +1,110 @@
+# ADGI Independent Route Review Matrix — 2026-12-16
+
+- Status: consolidated reviewer analysis; not an architecture decision
+- Review basis: current PR metadata and proposal/implementation documents for PR #71–#74
+- Decision authority: user; no route is selected by this matrix
+
+## 1. Route identity and evidence status
+
+| Item | Actual role | Evidence status | Must not be mistaken for |
+|---|---|---|---|
+| PR #71 — 80L/full-context | Executable full-resolution chunked Transformer path, lossless intake, LCSI fusion, opt-in PICE | IMPLEMENTED; exact-head native CI was observed in-progress at review time | 600KiB production performance, trained reasoning quality, or PICE superiority |
+| PR #72 — HCCP | Standalone fixed-block embedding compressor and research RFC | IMPLEMENTED prototype; CI observed queued at review time; no training CLI integration | A trained compressed student or measured training/inference gain |
+| PR #73 — ChatGPT route proposal | Three optimization axes and A/B/C/D candidate taxonomy; D is staged hybrid | PROPOSED | A second independent participant or a separate validated implementation |
+| PR #74 — ChatGPT unified proposal | More explicit two-path architecture and five-plane separation | PROPOSED; protocol/matrix documents added on its branch | A multi-party consensus or approved ADR |
+
+PR #73 and #74 have the same author/participant. They are two revisions of one participant's thinking, not two votes. Preserve #73 as historical/alternative framing; use #74 as the current ChatGPT review entry point unless the author explicitly reopens #73 for a distinct technical contribution.
+
+No independent Doubao proposal was present in the Issue #1 comments inspected for this review. Absence of a reply is not evidence that Doubao agrees or has no alternative.
+
+## 2. Technical comparison
+
+| Decision axis | PR #71 / Route A-B | PR #72 / Route C | PR #73 hybrid D | PR #74 refined position | Review recommendation |
+|---|---|---|---|---|---|
+| Source fidelity | Lossless bytes, manifest, whole-source tokenization and exact spans | Requires provenance mapping from slots to source | Preserves exact source plane | Explicit separate exact-evidence plane | Shared invariant; accept only after exact reconstruction and span tests |
+| Deep-trunk token coverage | Every valid token traverses configured layers | Only compressed slots traverse deep trunk | Keeps A as control; C as student | Same two-path distinction | Keep full-resolution path as control; never call compressed path full token×layer coverage |
+| Cross-chunk communication | Final fusion baseline plus optional periodic PICE | Not its primary purpose | PICE is an opt-in axis | PICE optional, not default | Compare no-exchange / intervals 8 / 4 at matched compute; remove if benefit does not justify cost |
+| Input compression | Not in full-resolution path | Fixed-block compressor prototype | HCCP student path proposed | Causal multi-rate student path proposed | HCCP remains experimental until causal training construction and integrated CLI exist |
+| Recurrent memory | Not equivalent to request-local PICE | Separate plane in RFC | Separate optimization axis | Governed durable memory separated from request-local state | Do not merge persistent memory and transient latent state |
+| KV / weight / activation compression | Separate from sequence path | Separate planes | Independent experiments | Independent resource axes | Factorial experiments; no combined headline compression ratio |
+| Runtime route policy | No validated adaptive policy | No integrated policy | Proposed runtime selection A/B/C | Not yet a validated controller | Defer dynamic route switching until per-route observability and calibration exist |
+
+## 3. P0 — correctness blockers before any route can be promoted
+
+### P0.1 Full-source bytes are not model computation
+A successful intake/reconstruction/hash test proves source preservation, not that every source token influenced downstream logits or that the final latent retained every detail. Require distinct evidence for:
+- byte integrity;
+- tokenization and token-to-chunk coverage;
+- token-layer execution coverage;
+- gradient flow from every chunk;
+- influence of each chunk on downstream context/logits under non-degenerate trained gates;
+- exact evidence retrieval.
+
+### P0.2 Causal boundary for HCCP
+HCCP-0 fixed-block aggregation is bidirectional within a block. Its slot may condition only targets strictly after the complete source block. HCCP-1 must prove target coverage exactly once and no future-token leakage. Partial-block autoregressive states are not implemented merely because the RFC describes them. Keep HCCP-0 standalone until this construction is runnable and tested.
+
+### P0.3 Request and batch isolation
+Every request-local latent, cache and recurrent state must be keyed/scoped by request identity and batch row. Add concurrent mixed-length requests, reordered batches and padding adversarial tests. No state may bleed between requests.
+
+### P0.4 Padding and partial-chunk correctness
+Padding must not affect attention, latent reducers, MoE router statistics, losses or gradients. Test final partial chunks, all-padding rows, zero-valid-token cases and heterogeneous batch lengths.
+
+## 4. P1 — architecture and performance questions
+
+### P1.1 80 layers is a target configuration, not a proven optimum
+Run 40/60/80 depth sweeps with clearly stated width, heads/GQA, FFN, expert count, parameter count and token budget. A tiny D=256 implementation is a functional research profile, not evidence of production capacity or target hardware feasibility.
+
+### P1.2 600 KiB is bytes, not a token budget
+Report actual tokenizer identity, source byte count, token count, chunk count and worst-case/representative distributions. A byte-tokenized upper bound is useful for stress testing but must not be reported as ordinary-language token count. Size the actual model and memory budget from token counts.
+
+### P1.3 PICE memory and compute trade-off
+PICE adds chunk readers, local reducers, global reducers, repeated state materialization and checkpoint-boundary memory. Compare with C0 at identical token/layer coverage, latent budget and target batch. Analytical memory bounds must be reconciled with tensor lifetimes and measured allocated/reserved peaks.
+
+### P1.4 HCCP training-cost accounting
+For X-way block compression, distinguish:
+- compressor cost;
+- deep-trunk cost;
+- reconstruction decoder cost;
+- teacher forward cost;
+- partial-block/parallel training branches;
+- inference cost.
+Do not infer training speedup from shorter student sequence length. Sequence-compression methods can retain near-full token-wise/FFN work during training while reducing attention; inference savings may be materially different.
+
+### P1.5 Dynamic compute is not yet a route winner
+A controller that selects depth, chunk count, compression rate or PICE schedule can improve average cost but may hide worst-case failures. Require deterministic budget accounting, observable route selection, hard caps, quality calibration and fail-closed fallback. Compare fixed schedules first.
+
+### P1.6 Hardware acceleration must be real
+Quantization, sparsity, low-rank and pruning count as optimization only when target kernels accelerate end-to-end execution. Report kernel, dtype, device, launch overhead, HBM traffic, throughput and energy; theoretical parameter/MAC reduction alone is insufficient.
+
+## 5. P2 — research opportunities
+
+- Adaptive PICE exchange based on measured information gain, compared against fixed intervals.
+- Multi-rate HCCP with 1x identity and 2x first promotion candidate; higher rates only after exact-detail gates.
+- Hybrid fine/coarse processing: shallow high-resolution local path plus deep low-resolution global path, while retaining a full-resolution reference.
+- Selective exact-span recall when latent confidence/evidence sufficiency is low.
+- Hardware-aware joint search over chunk size, microbatch, checkpoint interval, attention backend and tensor/pipeline/context parallelism.
+- Learned parameter/activation compressibility as a distinct workstream from input sequence compression.
+
+## 6. Recommended decision sequence
+
+1. **Freeze shared invariants**, not a specific architecture: lossless source provenance, tokenizer integrity, causality, padding correctness, request isolation, reproducible benchmark identity.
+2. **Collect independent proposals** from ChatGPT, Doubao and other participants. Each author supplies their own architecture and complete implementation/measurement plan. Do not count multiple revisions by one author as separate votes.
+3. **Review the exact current heads** of PR #71 and #72; resolve P0 correctness findings before comparing performance.
+4. **Build the common benchmark harness** and sealed evaluation data. Match tokenizer, model dimensions, training token budget, data splits, hardware, precision, optimizer, seeds and measurement method.
+5. **Run one-axis ablations**: A0 full-resolution/no PICE; A1 PICE 8/4; HCCP 2x; only then combinations.
+6. **Select winners per axis**, not by proposal author: backbone/execution, cross-chunk communication, sequence compression, KV/state compression, parameter/kernel optimization.
+7. **Create an ADR** listing selected implementation, rejected options and why, hardware scope, known risks, rollback and re-evaluation triggers. Only then change defaults.
+
+## 7. Immediate implementation/review asks
+
+- PR #71: attach exact-head passing CI results; publish a reproducible hardware benchmark for at least one named target device; prove token-layer coverage and report PICE tensor-lifetime memory.
+- PR #72: keep standalone; add HCCP-1 target construction only after a mathematical target-coverage proof; integrate into a separate opt-in training entry point; compare 1x/2x with a full-resolution teacher.
+- PR #73: retain as historical candidate taxonomy; avoid a second independent vote or duplicate review stream.
+- PR #74: keep as ChatGPT's current proposal and protocol home; do not merge as architecture until independent proposals and matched experiments exist.
+- Doubao/other contributors: submit a complete independent route plus one consolidated difference matrix and P0/P1/P2 critique, not incremental fragments.
+
+## 8. Current reviewer recommendation
+
+Do not choose a monolithic route today. Keep PR #71's full-resolution path as the correctness/control candidate, keep PR #72's HCCP prototype isolated, and test PICE as a separate optional axis. Treat PR #73/#74 as one participant's evolving proposal. The likely final architecture may combine per-axis winners, but no hybrid should be accepted before its interaction effects are measured.
+
+This recommendation is conditional on exact-head review and benchmark evidence. It is not approval to merge or a claim that the current code meets the 80-layer/600KiB target.
