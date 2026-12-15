@@ -204,10 +204,7 @@ def load_native_checkpoint(
     unexpected_keys = saved_keys - expected_keys
     # A pre-LCSI checkpoint may load into an explicitly LCSI-enabled model only
     # when the entire LCSI parameter set is absent; partial payloads are invalid.
-    lcsi_keys = {
-        key for key in expected_keys
-        if ".cognitive_state_" in key
-    }
+    lcsi_keys = set(native_lcsi_parameter_manifest(model)["lcsi_state_dict_keys"])
     legacy_lcsi_checkpoint = bool(lcsi_keys) and missing_keys == lcsi_keys
     if unexpected_keys or (missing_keys and not legacy_lcsi_checkpoint):
         raise ValueError(
@@ -296,21 +293,38 @@ def configure_native_lcsi_trainability(
         raise TypeError("trainability flags must be booleans")
     if not getattr(getattr(model, "config", None), "enable_lcsi", False):
         raise ValueError("Native LCSI must be enabled in the model config")
+    manifest = native_lcsi_parameter_manifest(model)
+    reader_names = set(manifest["reader_parameter_names"])
+    encoder_names = set(manifest["private_encoder_parameter_names"])
+    shared_names = set(manifest["shared_embedding_parameter_names"])
     reader_parameters = []
+    encoder_parameters = []
     shared_embedding_parameters = []
     for name, parameter in model.named_parameters():
-        is_reader = ".cognitive_state_" in name
-        is_shared_embedding = name.startswith("token_embedding.") or name.startswith("context_type_embedding.")
-        parameter.requires_grad_(train_base or is_reader or (train_shared_state_embeddings and is_shared_embedding))
+        is_reader = name in reader_names
+        is_encoder = name in encoder_names
+        is_shared_embedding = name in shared_names
+        parameter.requires_grad_(
+            train_base or is_reader or is_encoder
+            or (train_shared_state_embeddings and is_shared_embedding)
+        )
         if is_reader:
             reader_parameters.append(parameter)
+        elif is_encoder:
+            encoder_parameters.append(parameter)
         elif is_shared_embedding:
             shared_embedding_parameters.append(parameter)
-    if not reader_parameters:
-        raise ValueError("enabled Native LCSI model has no recognized reader parameters")
+    if not reader_parameters and not encoder_parameters:
+        raise ValueError("enabled Native LCSI model has no recognized reader or encoder parameters")
     return {
         "reader_parameters": sum(parameter.numel() for parameter in reader_parameters),
+        "private_encoder_parameters": sum(parameter.numel() for parameter in encoder_parameters),
         "shared_embedding_parameters": sum(parameter.numel() for parameter in shared_embedding_parameters),
+        "reader_parameter_names": manifest["reader_parameter_names"],
+        "private_encoder_parameter_names": manifest["private_encoder_parameter_names"],
+        "shared_embedding_parameter_names": manifest["shared_embedding_parameter_names"],
+        "base_parameter_names": manifest["base_parameter_names"],
+        "lcsi_state_dict_keys": manifest["lcsi_state_dict_keys"],
         "trainable_parameters": sum(parameter.numel() for parameter in model.parameters() if parameter.requires_grad),
         "frozen_parameters": sum(parameter.numel() for parameter in model.parameters() if not parameter.requires_grad),
         "base_trainable": int(train_base),
