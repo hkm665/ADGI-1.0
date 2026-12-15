@@ -12,21 +12,19 @@ from .native_transformer import NativeTransformerConfig, build_model
 def _build_tokenizer_samples(
     training_documents, *, max_bytes=200000, seed=17
 ):
-    """Build a bounded deterministic BPE sample with equal document-level quotas.
+    """Build bounded deterministic BPE samples from training docs only.
 
-    Each document contributes one combined pool (target plus its typed records),
-    so documents with many state records cannot dominate sampling by candidate
-    count. UTF-8 code points are kept intact and the total budget is a hard cap.
+    Each document contributes one combined target/state pool. Sampling uses
+    contiguous UTF-8 code-point windows, avoiding both record-count imbalance
+    and synthetic wraparound n-gram boundaries.
     """
     if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0:
         raise ValueError("tokenizer-sample-bytes must be a positive integer")
     document_pools = []
     for document in training_documents:
         segments = [document.get("text", "")]
-        segments.extend(
-            record.get("text", "") for record in document.get("records", [])
-        )
-        pool = "\n".join(value for value in segments if isinstance(value, str) and value)
+        segments.extend(record.get("text", "") for record in document.get("records", []))
+        pool = "\\n".join(value for value in segments if isinstance(value, str) and value)
         if pool:
             document_pools.append((document["id"], pool))
     if not document_pools:
@@ -42,37 +40,35 @@ def _build_tokenizer_samples(
     for index, (document_id, pool) in enumerate(selected):
         quota = base_quota + (1 if index < remainder else 0)
         characters = list(pool)
-        if not characters:
-            continue
         widths = [len(character.encode("utf-8")) for character in characters]
         total_bytes = sum(widths)
-        if total_bytes <= quota:
-            window = characters
-        else:
-            # Select a contiguous UTF-8-safe window. Never wrap the end of a
-            # document back to its beginning or skip over over-budget code
-            # points, both of which would invent token adjacency.
-            remaining = total_bytes
-            valid_starts = []
-            for position, width in enumerate(widths):
-                if width <= quota and remaining >= quota:
-                    valid_starts.append(position)
-                remaining -= width
-            if not valid_starts:
-                continue
-            start = rng.choice(valid_starts)
-            window = []
-            used = 0
-            for character, width in zip(characters[start:], widths[start:]):
-                if used + width > quota:
-                    break
-                window.append(character)
-                used += width
+        if not total_bytes:
+            continue
+        required = min(quota, total_bytes)
+        suffix_bytes = [0] * len(widths)
+        remaining = 0
+        for position in range(len(widths) - 1, -1, -1):
+            remaining += widths[position]
+            suffix_bytes[position] = remaining
+        starts = [
+            position for position, width in enumerate(widths)
+            if width <= quota and suffix_bytes[position] >= required
+        ]
+        if not starts:
+            continue
+        start = rng.choice(starts)
+        window = []
+        used = 0
+        for character, width in zip(characters[start:], widths[start:]):
+            if used + width > quota:
+                break
+            window.append(character)
+            used += width
         if window:
             samples.append("".join(window))
             sampled_document_ids.add(document_id)
     if not samples:
-        raise ValueError("tokenizer byte budget is too small for the training text")
+        raise ValueError("tokenizer byte budget is too small for available UTF-8 training text")
     if sum(len(item.encode("utf-8")) for item in samples) > max_bytes:
         raise RuntimeError("tokenizer sampler exceeded its UTF-8 byte budget")
     return samples, sorted(sampled_document_ids)
