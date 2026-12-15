@@ -499,6 +499,32 @@ class NativeTrainingTests(unittest.TestCase):
         self.assertIn("moe_aux_loss", result["history"][-1])
         self.assertIn("ewc_penalty", result["history"][-1])
 
+    def test_moe_and_ewc_training_loss_components_are_additive_and_separately_logged(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+
+        torch.manual_seed(97)
+        config = self.config(ffn_type="moe", moe_num_experts=3, moe_top_k=2)
+        model = build_model(config)
+        batch = {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])}
+        fisher = estimate_diagonal_fisher(model, [batch], max_batches=1)
+        self.assertEqual(fisher["fisher_objective"], "language_model_loss")
+        state = build_ewc_state(model, fisher)
+
+        result = train_native_transformer(
+            model, [batch],
+            config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=97),
+            ewc_state=state,
+            ewc_strength=0.2,
+        )
+        record = result["history"][-1]
+        self.assertGreaterEqual(record["moe_aux_loss"], 0.0)
+        self.assertGreaterEqual(record["ewc_penalty"], 0.0)
+        self.assertAlmostEqual(
+            record["train_loss"],
+            record["language_model_loss"] + record["moe_aux_loss"] + record["ewc_penalty"],
+            places=5,
+        )
+
     def test_ewc_checkpoint_resume_preserves_adapter_only_lcsi_parameter_scope(self):
         from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
 
