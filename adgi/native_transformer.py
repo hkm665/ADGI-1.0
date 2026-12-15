@@ -276,6 +276,23 @@ if torch is not None:
     raise ValueError("cognitive state attention mask must contain only zero/one values")
    valid=attention_mask.bool()
    embedded=self.token_embedding(input_ids)+self.context_type_embedding(type_ids)
+   # Preserve token order in each record before pooling. Without positional
+   # information, masked mean pooling is permutation-invariant (e.g. "A B"
+   # and "B A" collapse to the same vector).
+   positions=torch.arange(input_ids.shape[2],device=input_ids.device,dtype=torch.float32)
+   half=(self.config.d_model+1)//2
+   frequencies=torch.exp(
+    torch.arange(half,device=input_ids.device,dtype=torch.float32)
+    *(-torch.log(torch.tensor(10000.0,device=input_ids.device))/max(half-1,1))
+   )
+   angles=positions[:,None]*frequencies[None,:]
+   positional=torch.zeros(
+    (input_ids.shape[2],self.config.d_model),device=input_ids.device,dtype=torch.float32
+   )
+   positional[:,0::2]=torch.sin(angles[:,:positional[:,0::2].shape[1]])
+   if self.config.d_model>1:
+    positional[:,1::2]=torch.cos(angles[:,:positional[:,1::2].shape[1]])
+   embedded=embedded+positional.to(dtype=embedded.dtype)[None,None,:,:]
    weights=valid.to(embedded.dtype).unsqueeze(-1)
    denominator=weights.sum(dim=2).clamp_min(1.0)
    vectors=(embedded*weights).sum(dim=2)/denominator
