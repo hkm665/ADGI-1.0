@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -14,20 +15,22 @@ from adgi.native_transformer import ByteTokenizer
 
 
 def row(record_id, prompt, answer, topic):
-    return {
+    value = {
         "id": record_id,
         "domain": "python",
         "topic": topic,
         "task_type": "concept_application",
+        "difficulty": "foundation",
         "scenario": "A Python engineering task.",
         "prompt": prompt,
         "reference_answer": answer,
-        "eligibility": "training_eligible",
         "split": "train",
-        "content_sha256": "a" * 64,
+        "split_family": "family-" + record_id,
         "provenance": {
-            "source_ref": "adgi-original:" + record_id,
+            "source_id": "adgi-original-" + record_id,
+            "source_url": "https://example.org/source/" + record_id,
             "source_version": "curriculum-v1",
+            "content_hash": "source-content-hash-" + record_id,
         },
         "license": {
             "status": "approved_reuse",
@@ -40,8 +43,21 @@ def row(record_id, prompt, answer, topic):
             "status": "passed",
             "method": "independent executable check",
             "acceptance": "expected output matched",
+            "negative_case": {
+                "input": {},
+                "expected_failure_kind": "invalid_input",
+                "status": "passed",
+                "evidence": "negative control produced expected rejection",
+            },
         },
     }
+    value["record_schema"] = "adgi.foundation.record.v1"
+    value["content_sha256"] = hashlib.sha256(
+        json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    value["quarantine_reasons"] = []
+    value["eligibility"] = "training_eligible"
+    return value
 
 
 class FoundationCorpusRetrieverTests(unittest.TestCase):
