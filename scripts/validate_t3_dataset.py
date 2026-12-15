@@ -84,8 +84,8 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
     manifest = _read_json(manifest_path)
     if not isinstance(manifest, dict) or manifest.get("schema_version") != "adgi-t3-dataset-v1":
         raise DatasetValidationError("unsupported T3 manifest schema")
-    if not isinstance(manifest.get("dataset_id"), str) or not manifest["dataset_id"].strip():
-        raise DatasetValidationError("dataset_id must be non-empty")
+    if not isinstance(manifest.get("dataset_id"), str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", manifest["dataset_id"]):
+        raise DatasetValidationError("dataset_id must be a safe lowercase identifier (1-64 characters)")
     if not isinstance(manifest.get("annotation_guide_version"), str) or not manifest["annotation_guide_version"].strip():
         raise DatasetValidationError("annotation_guide_version must be non-empty")
     if manifest.get("sealed_test_access") != "evaluation_only":
@@ -173,6 +173,10 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
             if not all(isinstance(v, str) and v.strip() for v in
                        (case_id, text, source_id, family, source_item_id)):
                 raise DatasetValidationError(f"{split} record lacks required provenance/text fields")
+            if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", family):
+                raise DatasetValidationError(
+                    f"{split} template_family must be a safe lowercase identifier (1-64 characters)"
+                )
             if case_id in seen_case_ids:
                 raise DatasetValidationError("case_id is duplicated across splits")
             seen_case_ids.add(case_id)
