@@ -183,9 +183,46 @@ class ApprovedReplayBuffer:
             if token_count <= 0:
                 raise ValueError("example must contain at least one unmasked input or context token")
             rows.append((clean, approved))
-        # Apply the complete batch to an isolated candidate state. Even a
-        # late duplicate, over-budget row, or unexpected fingerprint failure
-        # must not leave a partially committed prefix in the live buffer.
+        # The complete incoming batch must fit as a unit. FIFO eviction may
+        # remove older buffer entries, but must never evict an earlier row from
+        # the same batch while still reporting that row as admitted.
+        if len(rows) > self.max_examples:
+            return [
+                {"accepted": False, "reason": "batch_rejected",
+                 "detail": "batch_exceeds_example_capacity"}
+                for _ in rows
+            ]
+        fingerprints = [_fingerprint(example, approved) for example, approved in rows]
+        if len(set(fingerprints)) != len(fingerprints):
+            return [
+                {"accepted": False, "reason": "batch_rejected",
+                 "detail": "duplicate_within_batch"}
+                for _ in rows
+            ]
+        if set(fingerprints).intersection(self._fingerprints):
+            return [
+                {"accepted": False, "reason": "batch_rejected",
+                 "detail": "duplicate"}
+                for _ in rows
+            ]
+        batch_token_count = sum(
+            int(example.get("attention_mask", torch.ones_like(example["input_ids"])).bool().sum().item())
+            + (
+                int(example.get(
+                    "context_attention_mask", torch.ones_like(example["context_input_ids"])
+                ).bool().sum().item())
+                if "context_input_ids" in example else 0
+            )
+            for example, _ in rows
+        )
+        if batch_token_count > self.max_tokens:
+            return [
+                {"accepted": False, "reason": "batch_rejected",
+                 "detail": "batch_exceeds_token_capacity"}
+                for _ in rows
+            ]
+        # Apply the complete batch to an isolated candidate state. FIFO
+        # eviction is limited to pre-existing entries, then committed once.
         candidate = ApprovedReplayBuffer(
             max_examples=self.max_examples,
             max_tokens=self.max_tokens,
