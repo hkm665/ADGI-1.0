@@ -30,6 +30,10 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_retrieval_evaluation.py' -v
       - name: Native answer evidence-use evaluation arms
         run: python -m unittest discover -s tests -p 'test_evidence_use_evaluation.py' -v
+      - name: Native evidence-conditioned answer SFT data and optimizer path
+        run: python -m unittest discover -s tests -p 'test_native_evidence_sft_data.py' -v
+      - name: Native evidence-conditioned answer SFT checkpoint lifecycle
+        run: python -m unittest discover -s tests -p 'test_native_evidence_sft_cli.py' -v
       - name: Native retrieval planning and supervised learning
         run: python -m unittest discover -s tests -p 'test_native_retrieval.py' -v
       - name: Native semantic retrieval projection and contrastive objective
