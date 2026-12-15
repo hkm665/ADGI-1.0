@@ -47,6 +47,7 @@ class NativeSemanticRetrievalHeadTests(unittest.TestCase):
         backbone_before = {name: value.detach().clone() for name, value in self.backbone.named_parameters()}
         head = NativeSemanticRetrievalHead(self.backbone, projection_dim=16, freeze_backbone=True)
         optimizer = torch.optim.AdamW([p for p in head.parameters() if p.requires_grad], lr=0.01)
+        projection_before = head.projection.weight.detach().clone()
         optimizer.zero_grad()
         q = head.encode(queries, attention_mask=qmask)
         d = head.encode(docs, attention_mask=dmask)
@@ -55,7 +56,7 @@ class NativeSemanticRetrievalHeadTests(unittest.TestCase):
         loss.backward()
         self.assertIsNotNone(head.projection.weight.grad)
         optimizer.step()
-        self.assertFalse(torch.allclose(head.projection.weight.detach(), torch.zeros_like(head.projection.weight)))
+        self.assertFalse(torch.equal(head.projection.weight.detach(), projection_before))
         for name, value in self.backbone.named_parameters():
             self.assertTrue(torch.equal(value.detach(), backbone_before[name]))
         self.assertTrue(torch.allclose(head.encode(queries, attention_mask=qmask).norm(dim=-1), torch.ones(3), atol=1e-5))
