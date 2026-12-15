@@ -1,9 +1,0 @@
-{
-  "variables": ["x", "y"],
-  "observations": [
-    {"id": "o1", "state": {"x": 0, "y": 1}, "value": 1, "source": "synthetic-example"},
-    {"id": "o2", "state": {"x": 1, "y": 1}, "value": 2, "source": "synthetic-example"},
-    {"id": "o3", "state": {"x": 2, "y": 1}, "value": 5, "source": "synthetic-example"},
-    {"id": "o4", "state": {"x": 3, "y": 1}, "value": 10, "source": "synthetic-example"}
-  ]
-}

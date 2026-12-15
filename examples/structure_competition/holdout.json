@@ -1,4 +1,0 @@
-[
-  {"id": "ho_1", "state": {"x": "4"}, "value": "8", "source": "synthetic_holdout"},
-  {"id": "ho_2", "state": {"x": "5"}, "value": "10", "source": "synthetic_holdout"}
-]

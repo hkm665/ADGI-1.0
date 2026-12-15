@@ -1,6 +1,0 @@
-{
-  "variables": ["x", "z"],
-  "models": [
-    {"id": "linear_baseline", "coefficients": {"x": "0", "z": "0"}, "constant": "0"}
-  ]
-}

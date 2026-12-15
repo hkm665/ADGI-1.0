@@ -122,7 +122,7 @@ class NativeTransformerLanguageProvider:
         # Shared with SFT so training and serving use the same prompt contract.
         return build_semantic_frame_prompt(text, context)
 
-    def _fit_prompt(self, request: LanguageRequest) -> tuple[str, bool, int]:
+    def _fit_prompt(self, request: LanguageRequest) -> tuple[str, bool, int, dict[str, Any]]:
         context = json.loads(json.dumps(dict(request.context), ensure_ascii=False))
         manifest = context.setdefault(
             "context_loss_manifest",
@@ -146,8 +146,8 @@ class NativeTransformerLanguageProvider:
             prompt_tokens = len(self.tokenizer.encode(prompt, add_bos=True))
             available_output = self.model.config.max_seq_len - prompt_tokens
             if available_output >= desired_output:
-                self._last_context_loss_manifest = json.loads(json.dumps(manifest, ensure_ascii=False))
-                return prompt, context_truncated, desired_output
+                return prompt, context_truncated, desired_output, json.loads(
+                    json.dumps(manifest, ensure_ascii=False))
             candidates = context.get("prior_interpretation_candidates")
             turns = context.get("recent_turns")
             if isinstance(candidates, list) and candidates:
@@ -170,8 +170,8 @@ class NativeTransformerLanguageProvider:
                     raise NativeLanguageProviderError(
                         "current utterance exceeds native model context window"
                     )
-                self._last_context_loss_manifest = json.loads(json.dumps(manifest, ensure_ascii=False))
-                return prompt, context_truncated, available_output
+                return prompt, context_truncated, available_output, json.loads(
+                    json.dumps(manifest, ensure_ascii=False))
             context_truncated = True
             context["context_truncated"] = True
             context["context_continuity_status"] = "incomplete_requires_clarification"
@@ -186,10 +186,7 @@ class NativeTransformerLanguageProvider:
     def generate_intent_draft(self, request: LanguageRequest) -> ProviderResponse:
         if not isinstance(request, LanguageRequest):
             raise TypeError("request must be LanguageRequest")
-        prompt, context_truncated, max_new_tokens = self._fit_prompt(request)
-        fitted_context = json.loads(json.dumps(dict(request.context), ensure_ascii=False))
-        # _fit_prompt is pure with respect to the request; reconstruct the exact
-        # truncation manifest from the prompt metadata returned by the helper below.
+        prompt, context_truncated, max_new_tokens, context_loss_manifest = self._fit_prompt(request)
         input_ids = torch.tensor(
             [self.tokenizer.encode(prompt, add_bos=True)],
             dtype=torch.long,
@@ -231,7 +228,6 @@ class NativeTransformerLanguageProvider:
                 "context_continuity_status": (
                     "incomplete_requires_clarification" if context_truncated else "complete"
                 ),
-                "context_loss_manifest": json.loads(json.dumps(
-                    getattr(self, "_last_context_loss_manifest", None) or {}, ensure_ascii=False)),
+                "context_loss_manifest": context_loss_manifest,
             },
         )

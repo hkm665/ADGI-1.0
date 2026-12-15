@@ -1,7 +1,0 @@
-{
-  "variables": ["x"],
-  "models": [
-    {"id": "seed_linear_1", "coefficients": {"x": "1"}, "constant": "0"},
-    {"id": "seed_linear_2", "coefficients": {"x": "2"}, "constant": "0"}
-  ]
-}
