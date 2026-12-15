@@ -3,7 +3,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 import torch
 from adgi.native_lcsi_data import load_lcsi_documents, build_lcsi_dataloaders, split_lcsi_documents
-from adgi.native_lcsi_pretrain import main, _build_tokenizer_samples
+from adgi.native_lcsi_pretrain import main, _build_tokenizer_samples, build_parser, _resolve_moe_options
 from adgi.native_tokenizer import ByteBPETokenizer
 
 
@@ -164,6 +164,22 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
             path.write_text("".join(json.dumps(x)+"\n" for x in rows),encoding="utf-8")
             with self.assertRaisesRegex(ValueError,"non-empty cognitive_state"):
                 load_lcsi_documents(path,context_types=8)
+
+    def test_moe_settings_are_not_silently_ignored_by_dense_mode(self):
+        args = build_parser().parse_args([
+            "--data","unused.jsonl","--output","unused.pt","--moe-num-experts","6"
+        ])
+        with self.assertRaisesRegex(ValueError,"require --ffn-type moe"):
+            _resolve_moe_options(args)
+
+    def test_moe_cli_defaults_are_resolved_only_when_moe_is_enabled(self):
+        args = build_parser().parse_args([
+            "--data","unused.jsonl","--output","unused.pt","--ffn-type","moe"
+        ])
+        self.assertEqual(_resolve_moe_options(args), {
+            "moe_num_experts":4,"moe_top_k":2,
+            "moe_aux_loss_coefficient":0.01,"moe_max_routed_tokens":16384,
+        })
 
     def test_cli_runs_one_real_lcsi_optimizer_step_and_saves_typed_model(self):
         with tempfile.TemporaryDirectory() as tmp:
