@@ -149,6 +149,62 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertGreater(result["global_step"], 0)
             self.assertGreater(result["history"][0]["validation"]["loss"], 0)
 
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_reviewed_knowledge_atoms_feed_native_training_with_sealed_split(self):
+        from adgi.knowledge_assimilation import KnowledgeAtom
+        from adgi.native_training import evaluate_native_transformer
+        atoms = []
+        for i in range(10):
+            atoms.append(KnowledgeAtom(
+                atom_id=f"knowledge-{i}",
+                content=f"Reusable semantic principle {i}: language concepts compose into structured meaning.",
+                knowledge_kind="semantic_foundation",
+                source_ref=f"reviewed-source:{i}",
+                confidence=0.99,
+                verification_status="verified",
+                domain="language",
+                generalizability=0.95,
+                update_frequency="low",
+                privacy_class="public",
+                human_reviewed=True,
+                split_family_id="family-shared" if i in (0, 1) else f"family-{i}",
+                license_status="cc_by",
+                license_ref=f"license-record:{i}",
+            ))
+        with self.assertRaises(PermissionError):
+            build_knowledge_candidate_dataloaders(
+                atoms, batch_size=2, max_seq_len=48
+            )
+        train, validation, sealed_test, manifest = build_knowledge_candidate_dataloaders(
+            atoms, batch_size=2, max_seq_len=48, authorize_training=True, seed=41
+        )
+        self.assertEqual(manifest["atom_count"], 10)
+        self.assertFalse(set(manifest["train_atom_ids"]) & set(manifest["validation_atom_ids"]))
+        self.assertFalse(set(manifest["train_atom_ids"]) & set(manifest["sealed_test_atom_ids"]))
+        self.assertFalse(set(manifest["validation_atom_ids"]) & set(manifest["sealed_test_atom_ids"]))
+        locations = {
+            name: set(manifest[f"{name}_atom_ids"])
+            for name in ("train", "validation", "sealed_test")
+        }
+        family_locations = [name for name, ids in locations.items()
+                            if {"knowledge-0", "knowledge-1"} <= ids]
+        self.assertEqual(len(family_locations), 1)
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=48, dropout=0.0,
+        ))
+        result = train_native_transformer(
+            model, train,
+            config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=41),
+            validation_batches=validation,
+        )
+        sealed = evaluate_native_transformer(model, sealed_test)
+        self.assertGreater(result["global_step"], 0)
+        self.assertGreater(result["history"][0]["validation"]["loss"], 0)
+        self.assertGreater(sealed["loss"], 0)
+        self.assertFalse(manifest["weights_updated"])
+
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_six_channel_context_is_loaded_batched_and_trained(self):
         with tempfile.TemporaryDirectory() as directory:
