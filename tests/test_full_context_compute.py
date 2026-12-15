@@ -36,6 +36,9 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(first["processed_tokens"].tolist(), [16])
         self.assertEqual(first["processed_chunks"].tolist(), [2])
         self.assertEqual(first["chunk_states"].shape, (1, 2, 32))
+        self.assertEqual(first["chunk_latents"].shape, (1, 8, 32))
+        self.assertEqual(first["chunk_latent_mask"].shape, (1, 8))
+        self.assertEqual(first["chunk_latent_count"], 4)
         self.assertEqual(first["cognitive_state_vectors"].shape, (1, 4, 32))
         self.assertFalse(torch.allclose(first["cognitive_state_vectors"], second["cognitive_state_vectors"]))
 
@@ -150,6 +153,11 @@ class FullContextComputeTests(unittest.TestCase):
         with torch.no_grad():
             result = computer(ids, attention_mask=mask)
         self.assertEqual(result["chunk_mask"].tolist(), [[True, False], [False, True]])
+        self.assertEqual(
+            result["chunk_latent_mask"].tolist(),
+            [[True, True, True, True, False, False, False, False],
+             [False, False, False, False, True, True, True, True]],
+        )
         self.assertTrue(torch.isfinite(result["cognitive_state_vectors"]).all().item())
         self.assertEqual(result["processed_tokens"].tolist(), [8, 8])
 
@@ -315,6 +323,7 @@ class FullContextComputeTests(unittest.TestCase):
             estimate["estimated_attention_score_value_macs"],
             2 * 80 * 300 * 2048 * 2048 * 256,
         )
+        self.assertGreater(estimate["estimated_local_chunk_fusion_macs"], 0)
         self.assertGreater(estimate["estimated_global_latent_fusion_macs"], 0)
         with_target = estimate_full_context_compute(
             config, token_count=614400, chunk_size=2048,
@@ -324,6 +333,7 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(
             with_target["estimated_total_included_macs"],
             with_target["estimated_context_encoder_macs"]
+            + with_target["estimated_local_chunk_fusion_macs"]
             + with_target["estimated_global_latent_fusion_macs"]
             + with_target["estimated_reasoning_lcsi_macs"],
         )
@@ -492,6 +502,10 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(
             [module.training for module in computer.modules()], module_modes_before,
         )
+
+    def test_chunk_latent_count_must_be_positive(self):
+        with self.assertRaisesRegex(ValueError, "chunk_latent_count"):
+            FullContextComputer(self._model(), chunk_latent_count=0)
 
     def test_rejects_model_without_lcsi_and_empty_rows(self):
         base = build_model(NativeTransformerConfig(
