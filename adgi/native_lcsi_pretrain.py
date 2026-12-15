@@ -1,0 +1,61 @@
+"""Dedicated CLI for typed-record LCSI pretraining (not generic context-prefix training)."""
+from __future__ import annotations
+import argparse, json, random
+from pathlib import Path
+import torch
+from .native_lcsi_data import build_lcsi_dataloaders, load_lcsi_documents
+from .native_tokenizer import ByteBPETokenizer
+from .native_training import NativeTrainingConfig, train_native_transformer
+from .native_transformer import NativeTransformerConfig, build_model
+
+
+def build_parser():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--data",required=True,help="JSONL with text and typed cognitive_state records")
+    p.add_argument("--output",required=True)
+    p.add_argument("--epochs",type=int,default=1); p.add_argument("--max-steps",type=int)
+    p.add_argument("--batch-size",type=int,default=4); p.add_argument("--max-seq-len",type=int,default=256)
+    p.add_argument("--max-state-records",type=int,default=8); p.add_argument("--max-state-tokens",type=int,default=128)
+    p.add_argument("--context-types",type=int,default=8)
+    p.add_argument("--validation-fraction",type=float,default=0.1); p.add_argument("--seed",type=int,default=17)
+    p.add_argument("--learning-rate",type=float,default=3e-4)
+    p.add_argument("--cognitive-state-mode",choices=("pooled","cross_attention"),default="cross_attention")
+    p.add_argument("--tokenizer-vocab-size",type=int,default=512)
+    p.add_argument("--d-model",type=int,default=128); p.add_argument("--layers",type=int,default=4)
+    p.add_argument("--heads",type=int,default=4); p.add_argument("--kv-heads",type=int,default=2)
+    p.add_argument("--d-ff",type=int,default=352); p.add_argument("--device",default="cpu")
+    return p
+
+
+def main(argv=None):
+    args=build_parser().parse_args(argv)
+    if args.max_seq_len<2 or args.max_state_records<=0 or args.max_state_tokens<=0:
+        raise ValueError("sequence and typed-state limits must be positive")
+    random.seed(args.seed); torch.manual_seed(args.seed)
+    docs,_=load_lcsi_documents(args.data,context_types=args.context_types)
+    samples=[d["text"] for d in docs]+[r["text"] for d in docs for r in d["records"]]
+    tokenizer=ByteBPETokenizer.train(samples,vocab_size=args.tokenizer_vocab_size)
+    train_loader,val_loader,manifest=build_lcsi_dataloaders(
+        args.data,tokenizer=tokenizer,batch_size=args.batch_size,max_seq_len=args.max_seq_len,
+        max_state_records=args.max_state_records,max_state_tokens=args.max_state_tokens,
+        context_types=args.context_types,validation_fraction=args.validation_fraction,
+        seed=args.seed,cognitive_state_mode=args.cognitive_state_mode)
+    config=NativeTransformerConfig(vocab_size=tokenizer.vocab_size,d_model=args.d_model,
+        n_layers=args.layers,n_heads=args.heads,n_kv_heads=args.kv_heads,d_ff=args.d_ff,
+        max_seq_len=args.max_seq_len,context_types=args.context_types,enable_lcsi=True)
+    config.validate(); model=build_model(config)
+    result=train_native_transformer(model,train_loader,config=NativeTrainingConfig(
+        epochs=args.epochs,learning_rate=args.learning_rate,max_steps=args.max_steps,
+        seed=args.seed,cognitive_state_mode=args.cognitive_state_mode),
+        validation_batches=val_loader,checkpoint_path=args.output,
+        tokenizer_metadata={**tokenizer.to_metadata(),"corpus":manifest},device=args.device)
+    report={"status":"training_completed","checkpoint":args.output,
+        "global_step":result["global_step"],"history":result["history"],
+        "corpus":manifest,"model_config":config.to_dict(),
+        "tokenizer":tokenizer.to_metadata(),
+        "warning":"Training completion and loss do not establish LCSI task utility; use controlled ablations and held-out tasks."}
+    print(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False))
+    return 0
+
+if __name__=="__main__":
+    raise SystemExit(main())
