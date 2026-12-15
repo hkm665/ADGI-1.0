@@ -11,6 +11,7 @@ import json
 from typing import Any, Mapping
 
 from .nlp_system import ConversationStore, NLPSystemError
+from .language_understanding import build_semantic_graph
 
 
 class TaskModelCandidateError(ValueError):
@@ -155,6 +156,17 @@ def prepare_task_model_candidate(
 
     frame = dict(interpretation.semantic_frame)
     graph_projection = _semantic_graph_projection(interpretation.semantic_graph)
+    if graph_projection is not None:
+        expected_graph = build_semantic_graph(turn.content, frame)["semantic_graph"]
+        expected_digest = hashlib.sha256(json.dumps(
+            expected_graph, ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+        actual_digest = hashlib.sha256(json.dumps(
+            interpretation.semantic_graph, ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+        if actual_digest != expected_digest:
+            raise TaskModelCandidateError(
+                "semantic_graph does not match the persisted semantic frame and source turn")
     intent_source = graph_projection["intent"] if graph_projection is not None else frame
     operation_hint = _text(intent_source.get("operation_hint"), "operation_hint") or "unknown"
     user_goal = _text(intent_source.get("user_goal"), "user_goal")
