@@ -44,6 +44,12 @@ jobs:
         run: python -m unittest tests.test_retrieval_evaluation -v
       - name: Native answer evidence-use evaluation arms
         run: python -m unittest tests.test_evidence_use_evaluation -v
+      - name: Native evidence-conditioned answer SFT data and context loss masking
+        run: python -m unittest tests.test_native_evidence_sft_data -v
+      - name: Native evidence-conditioned answer SFT CLI contract
+        run: python scripts/train_native_evidence_sft.py --help
+      - name: Native evidence-conditioned answer SFT checkpoint training smoke
+        run: python -m unittest tests.test_native_evidence_sft_cli -v
       - name: Native retrieval planning and supervised learning
         run: python -m unittest tests.test_native_retrieval -v
       - name: Native semantic retrieval projection and contrastive objective
