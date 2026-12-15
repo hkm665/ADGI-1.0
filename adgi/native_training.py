@@ -172,6 +172,7 @@ def _prepare_batch(batch: Mapping[str, Any], device: Any) -> dict[str, Any]:
         "input_ids", "attention_mask", "labels",
         "context_input_ids", "context_type_ids", "context_attention_mask",
         "cognitive_state_vectors", "cognitive_state_mask",
+        "cognitive_state_input_ids", "cognitive_state_type_ids", "cognitive_state_attention_mask",
     }
     unknown = set(batch) - allowed
     if unknown:
