@@ -22,6 +22,7 @@ from .language_provider import (
     get_configured_language_provider,
 )
 from .language_understanding import understand_text
+from .dialogue_state import build_dialogue_state_proposal
 
 
 class NLPSystemError(ValueError):
@@ -471,6 +472,7 @@ class NLPSystem:
             "recent_turns": turns,
             "prior_interpretation_candidates": candidates,
             "discourse_update_ledger": update_ledger,
+            "dialogue_state_proposal": build_dialogue_state_proposal(update_ledger),
             "interpretation_history_saturated": interpretation_history_saturated,
             "context_rules": [
                 "Resolve references only when supported by the conversation evidence.",
