@@ -232,6 +232,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_nlp_task_pipeline.py' -v
       - name: Provenance-bound task model candidate and clarification gates
         run: python -m unittest discover -s tests -p 'test_task_model.py' -v
+      - name: TaskCandidate finite-domain compiler and semantic consumption
+        run: python -m unittest discover -s tests -p 'test_task_candidate_compiler.py' -v
       - name: Explicit capability binding candidate and fail-closed contract checks
         run: python -m unittest discover -s tests -p 'test_capability_binding.py' -v
       - name: ADGI system expert routing proposal and no-dispatch contracts
