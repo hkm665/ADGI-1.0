@@ -162,46 +162,64 @@ def _build_model_config(args, tokenizer, resume_payload=None):
 def _build_tokenizer_corpus(
     documents, *, include_context: bool, max_bytes: int, seed: int = 17
 ):
-    """Build a deterministic, document-stratified BPE sample.
-
-    Sampling windows are drawn across the whole training partition instead of
-    consuming the first files/documents until the byte budget is exhausted.
-    """
+    """Build a deterministic document-stratified BPE sample within a UTF-8 byte budget."""
     if max_bytes <= 0:
         raise ValueError("tokenizer-sample-bytes must be positive")
-    candidates = []
+
+    groups = []
     for document in documents:
-        candidates.append(document.text)
+        pieces = [document.text]
         if include_context:
-            candidates.extend(item.text for item in document.context)
-    candidates = [value for value in candidates if isinstance(value, str) and value]
-    if not candidates:
+            pieces.extend(item.text for item in document.context)
+        text = "\\n".join(value for value in pieces if isinstance(value, str) and value)
+        if text:
+            groups.append(text)
+    if not groups:
         raise ValueError("training partition contains no tokenizer training text")
 
     rng = random.Random(seed)
-    rng.shuffle(candidates)
-    # Reserve at least a small window per sampled document so large corpora do
-    # not collapse back to a prefix sample from only a handful of documents.
-    sample_count = min(len(candidates), max(1, max_bytes // 8))
-    selected = candidates[:sample_count]
+    rng.shuffle(groups)
+    # A four-byte floor permits at least one Unicode code point per selected
+    # document in the worst case; tiny budgets still sample one ASCII document.
+    sample_count = min(len(groups), max(1, max_bytes // 4))
+    selected = groups[:sample_count]
     base_quota, remainder = divmod(max_bytes, sample_count)
     samples = []
     for index, candidate in enumerate(selected):
         quota = base_quota + (1 if index < remainder else 0)
         characters = list(candidate)
-        start = rng.randrange(len(characters))
+        widths = [len(character.encode("utf-8")) for character in characters]
+        total_bytes = sum(widths)
+        if not total_bytes:
+            continue
+
+        # Pick only a start position with enough remaining UTF-8 bytes to fill
+        # the quota when the source is longer than the quota. This avoids
+        # wasting most of the budget on a short random suffix.
+        required = min(quota, total_bytes)
+        starts = []
+        remaining = total_bytes
+        for position, width in enumerate(widths):
+            if width <= quota and remaining >= required:
+                starts.append(position)
+            remaining -= width
+        if not starts:
+            # A quota smaller than every code point (e.g. one byte for a
+            # Chinese-only document) cannot yield a valid UTF-8 sample.
+            continue
+        start = rng.choice(starts)
         window = []
         used = 0
-        for character in characters[start:]:
-            width = len(character.encode("utf-8"))
+        for character, width in zip(characters[start:], widths[start:]):
             if used + width > quota:
                 break
             window.append(character)
             used += width
         if window:
             samples.append("".join(window))
+
     if not samples:
-        raise ValueError("training partition contains no tokenizer training text")
+        raise ValueError("tokenizer byte budget is too small for available UTF-8 training text")
     return samples
 
 
