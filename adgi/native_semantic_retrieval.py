@@ -369,7 +369,8 @@ if torch is not None:
     ):
         """Load a projection only when its base checkpoint and tokenizer match exactly."""
         _require_torch()
-        digest = hashlib.sha256(open(base_checkpoint_path, "rb").read()).hexdigest()
+        with open(base_checkpoint_path, "rb") as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()
         payload = torch.load(path, map_location=map_location, weights_only=True)
         if not isinstance(payload, dict) or payload.get("schema") != "adgi-native-semantic-retrieval-checkpoint-v1":
             raise ValueError("unsupported semantic retrieval checkpoint schema")
