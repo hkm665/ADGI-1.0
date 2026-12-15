@@ -32,3 +32,29 @@ A supported candidate comparison is no longer merely copied into a review object
 - User confirmation, authorization, capability selection, external tool dispatch, or real-world execution.
 
 Unsupported constraints remain a hard error pending clarification or a future domain-specific compiler. Do not broaden this contract by guessing.
+
+## Versioned caller-trusted domain contract (Runtime v2)
+
+The Runtime exposes `nlp_task_candidate_csp_proposal_v2` alongside the original v1 capability. The v2 input replaces the bare `trusted_domains` map with an explicit caller-authored contract:
+
+```json
+{
+  "schema": "adgi-trusted-domain-contract-v1",
+  "contract_id": "retail-store-hours",
+  "version": "2026-12",
+  "variables": {
+    "hours": {
+      "meaning": "营业时长",
+      "unit": "hours_per_day",
+      "source": "approved-store-policy:rev-3",
+      "domain": [6, 8, 10, 12]
+    }
+  }
+}
+```
+
+The Runtime rejects missing/extra contract fields, unknown schema versions, empty meaning/unit/source, unspecified units, and empty domains. The normalized contract metadata and SHA-256 digest are attached to the review proposal. The digest detects accidental or unauthorized mutation of the supplied contract bytes; it does not authenticate the caller or source.
+
+The proposal labels this metadata `caller_asserted_not_independently_verified`. A populated meaning, unit, source reference, version, or digest is **not** proof that the assertion is true. The current capability schema validates the outer request shape; the handler performs strict nested contract validation and the compiler continues to validate primitive homogeneous finite domains and comparison compatibility.
+
+The original v1 capability remains available for compatibility, but new integrations should use v2 when a business variable has a unit or domain meaning that must be auditable.
