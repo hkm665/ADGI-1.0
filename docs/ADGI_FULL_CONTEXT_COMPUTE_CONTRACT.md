@@ -153,3 +153,8 @@ the target-token language-model loss (whose own forward pass may also return a
 MoE auxiliary term). This is not a globally recomputed router-balance loss over
 all 600 KiB at once; the declared microbatch scope is explicit. Tests verify
 non-zero context-side auxiliary loss and gradient flow to every layer's router.
+
+
+## Padding-aware execution accounting
+
+The cost estimator mirrors the current micro-batched execution shape: the final partial window is padded to `chunk_size` before the shared Transformer call. Attention score/value products and Q/K/V/O projections therefore process `chunk_count * chunk_size` slots per request. Dense SwiGLU also processes padded slots; MoE dispatch masks invalid tokens and its expert/router work is estimated over valid tokens. The estimator exposes `executed_token_slots_per_layer` and `padding_token_slots_per_layer` separately. This matters for small requests and non-divisible token counts; for long requests the final-window waste is bounded by less than one chunk. Compare a separate short-final-window pass only through device benchmarks because an extra launch can cost more than the saved arithmetic.
