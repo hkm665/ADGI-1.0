@@ -98,7 +98,7 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
                 {"target_turn_id": "u1", "target_validation": {"status": "resolved_user_turn"},
                  "epistemic_status": "candidate_not_verified_fact", "applied": False,
                  "update": {"update_type": "supplement", "new_value": "北京"}},
-                {"target_turn_id": "missing", "target_validation": {"status": "unknown_target_turn"},
+                {"target_turn_id": "missing", "target_validation": {"status": "resolved_user_turn"},
                  "epistemic_status": "candidate_not_verified_fact", "applied": False,
                  "update": {"update_type": "correct", "new_value": "上海"}},
             ],
