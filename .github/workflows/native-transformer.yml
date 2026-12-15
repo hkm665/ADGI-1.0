@@ -121,3 +121,38 @@ jobs:
           name: adgi-cpu-dispatch-${{ matrix.cpu_capability }}
           path: artifacts/context_*_experiment.json
           if-no-files-found: warn
+
+  cpu-dispatch-comparison:
+    if: always()
+    needs: [cpu-dispatch-diagnostic]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download default and AVX2 experiment artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: adgi-cpu-dispatch-*
+          path: artifacts/dispatch
+          merge-multiple: false
+      - name: Compare five-seed context training trajectories
+        run: |
+          python scripts/analyze_training_trace_matrix.py \
+            --input default=artifacts/dispatch/adgi-cpu-dispatch-default/context_conditioning_experiment.json \
+            --input avx2=artifacts/dispatch/adgi-cpu-dispatch-avx2/context_conditioning_experiment.json \
+            --output artifacts/cpu_dispatch_conditioning_trace_comparison.json
+      - name: Compare two-factor composition training trajectories
+        run: |
+          python scripts/analyze_training_trace_matrix.py \
+            --input default=artifacts/dispatch/adgi-cpu-dispatch-default/context_compositional_experiment.json \
+            --input avx2=artifacts/dispatch/adgi-cpu-dispatch-avx2/context_compositional_experiment.json \
+            --output artifacts/cpu_dispatch_composition_trace_comparison.json
+      - name: Upload cross-runtime trace comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-cpu-dispatch-trace-comparison
+          path: artifacts/cpu_dispatch_*_trace_comparison.json
+          if-no-files-found: warn
