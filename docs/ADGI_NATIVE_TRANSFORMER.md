@@ -5,24 +5,20 @@
 This change introduces an executable, randomly initialized decoder-only Transformer
 architecture and numerical smoke tests. It is **not pretrained, not trained, and not
 evidence of useful Chinese understanding**. No checkpoint or language-quality claim
-is made. It gives ADGI an owned neural architecture instead of treating an external
-chat API as its language engine. The native Transformer and the provider-backed NLP serving path are currently separate: NLPSystem calls the configured LanguageProvider (normally the OpenAI-compatible adapter), and does not load or invoke an ADGI-native Transformer checkpoint.
+is made. It gives ADGI an owned neural architecture rather than requiring an external chat API to be the only language engine. A native provider adapter is already connected to the existing NLP provider boundary, but this architecture file is not evidence that the checkpoint has learned useful language capability.
 
-## Integration status and required bridge
+## Integration status and deployment boundary
 
-The native Transformer is **not yet the serving model behind NLPSystem**. The current boundary is:
+The provider bridge is implemented and explicitly selectable:
 
-- NLPSystem -> LanguageProvider -> configured OpenAI-compatible serving endpoint.
-- Native training -> ADGI checkpoint -> native Transformer generate() API.
+- `NLPSystem.from_environment()` first uses an in-process configured provider, if present.
+- Otherwise, when `ADGI_NATIVE_CHECKPOINT` is set, it loads `NativeTransformerLanguageProvider` from that checkpoint (using `ADGI_NATIVE_DEVICE`, defaulting to CPU).
+- If no native checkpoint path is configured, it falls back to the configured OpenAI-compatible provider.
+- The native adapter loads and validates the checkpoint/tokenizer contract, builds the versioned semantic-frame prompt, fits the prompt to the model context window, invokes bounded generation, parses the returned JSON, and validates it as a candidate-only intent draft. It does not choose or execute capabilities, satisfy policy gates, or perform side effects.
 
-Do not describe the native Transformer as the model currently understanding user conversations. A future native provider adapter must not be enabled until all of these are implemented and tested:
+The selection path is covered by `test_nlp_system_prefers_explicit_native_checkpoint_configuration` in `tests/test_native_language_provider.py`.
 
-1. A checkpoint-backed loader that validates model and tokenizer schema/version and fails closed on incompatible artifacts.
-2. A deterministic prompt/response protocol for Chinese multi-turn input, including provenance-labelled context and an explicit semantic-frame output contract.
-3. Bounded generation, EOS handling, context-window accounting, timeout/cancellation and malformed-output handling.
-4. A parser/validator that treats generated JSON as untrusted candidate data; no capability selection, policy approval or side effects.
-5. The live ten-scenario benchmark and held-out Chinese evaluation against the same cases used for external providers, with per-case results and latency.
-6. A comparative acceptance gate showing when the native model is usable; until then the external provider remains the serving path and native model status remains research-only.
+**Provider integration is not capability validation.** The current baseline described in this document is randomly initialized and is not evidence of Chinese instruction following. Do not select an untrained or unvalidated checkpoint for production merely because the adapter can load it. Before production use, require a named trained checkpoint, tokenizer/config/code/data provenance, held-out natural Chinese evaluation, multi-turn continuity and abstention tests, latency/resource measurements, and an owner-approved deployment gate. Until those gates pass, the native path is experimental; the OpenAI-compatible path remains the fallback when no native checkpoint is explicitly configured.
 
 ## Implemented
 
