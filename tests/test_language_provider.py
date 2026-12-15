@@ -84,6 +84,46 @@ class LanguageProviderTests(unittest.TestCase):
                 with self.assertRaises(LanguageProviderContractError):
                     validate_intent_draft({"operation_hint": "delete", forbidden: "danger"})
 
+    def test_discourse_update_contract_accepts_targeted_correction(self):
+        result = validate_intent_draft({
+            "operation_hint": "update_employee",
+            "arguments": {},
+            "speech_act": "correction",
+            "discourse_updates": [{
+                "update_type": "correct", "status": "resolved",
+                "target_turn_id": "turn-previous",
+                "target_field": "department",
+                "previous_value": "finance", "new_value": "sales",
+                "scope": "current_department",
+            }],
+        })
+        self.assertEqual(result["discourse_updates"][0]["new_value"], "sales")
+
+    def test_discourse_update_contract_rejects_unanchored_resolved_correction(self):
+        with self.assertRaisesRegex(LanguageProviderContractError, "requires a target"):
+            validate_intent_draft({
+                "operation_hint": "update_employee", "arguments": {},
+                "discourse_updates": [{
+                    "update_type": "correct", "status": "resolved",
+                    "new_value": "sales",
+                }],
+            })
+
+    def test_discourse_update_contract_rejects_unknown_fields_and_invalid_status(self):
+        bad_updates = [
+            [{"update_type": "correct", "status": "maybe", "target_field": "department"}],
+            [{"update_type": "correct", "status": "resolved", "target_field": "department",
+              "untrusted_execute": True}],
+            {"update_type": "correct", "status": "resolved"},
+        ]
+        for updates in bad_updates:
+            with self.subTest(updates=updates):
+                with self.assertRaises(LanguageProviderContractError):
+                    validate_intent_draft({
+                        "operation_hint": "update_employee", "arguments": {},
+                        "discourse_updates": updates,
+                    })
+
     def test_provider_failure_is_audited_not_fabricated(self):
         result = invoke_language_provider(BrokenProvider(), self.request)
         self.assertEqual(result["status"], "failed")
