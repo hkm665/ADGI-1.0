@@ -170,7 +170,8 @@ def collate_typed_lcsi(samples, *, pad_token_id=ByteTokenizer.PAD, cognitive_sta
             state_types[row,j,:m]=typ; state_mask[row,j,:m]=1
     return {"input_ids":ids,"labels":labels,"attention_mask":text_mask,
         "cognitive_state_input_ids":state_ids,"cognitive_state_type_ids":state_types,
-        "cognitive_state_attention_mask":state_mask,"cognitive_state_mode":cognitive_state_mode}
+        "cognitive_state_attention_mask":state_mask,"cognitive_state_mode":cognitive_state_mode,
+        "document_ids":[sample["document_id"] for sample in samples]}
 
 
 def build_lcsi_dataloaders(source, *, tokenizer, batch_size, max_seq_len,
