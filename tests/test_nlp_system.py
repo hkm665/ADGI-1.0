@@ -16,12 +16,23 @@ class ContextAwareMock:
 
     def generate_intent_draft(self, request):
         self.requests.append(request)
+        correction = "不是" in request.text or "不对" in request.text
+        prior_turns = request.context.get("recent_turns", [])
+        updates = []
+        if correction and prior_turns:
+            updates = [{
+                "update_type": "correct", "status": "resolved",
+                "target_turn_id": prior_turns[-1]["turn_id"],
+                "target_field": "department",
+                "previous_value": "销售部", "new_value": "市场部",
+                "scope": "current_department",
+            }]
         return ProviderResponse(
             provider="mock", model="nlp-test", model_version="1",
             intent_draft={
                 "operation_hint": "clarify",
                 "arguments": {},
-                "speech_act": "correction" if "不是" in request.text else "request",
+                "speech_act": "correction" if correction else "request",
                 "user_goal": "测试多轮上下文",
                 "entities": [],
                 "relations": [],
@@ -30,6 +41,7 @@ class ContextAwareMock:
                 "coreferences": [],
                 "ambiguities": [],
                 "clarification_questions": [],
+                "discourse_updates": updates,
                 "confidence": 0.7,
             })
 
@@ -55,7 +67,25 @@ class NLPSystemTests(unittest.TestCase):
         self.assertEqual(context["recent_turns"][0]["source"], "user_input")
         self.assertEqual(context["recent_turns"][0]["content"], "员工 E-100 属于销售部")
         self.assertEqual(second["epistemic_status"], "candidate_not_verified_fact")
+        self.assertEqual(second["semantic_frame"]["discourse_updates"][0]["update_type"], "correct")
+        self.assertEqual(
+            second["semantic_frame"]["discourse_updates"][0]["target_turn_id"],
+            first["turn_id"])
         self.assertFalse(second["world_state_mutated"])
+
+    def test_prior_correction_events_remain_visible_as_unapplied_candidates(self):
+        first = self.nlp.process("c-correction", "员工 E-100 属于销售部")
+        second = self.nlp.process("c-correction", "不对，他现在属于市场部")
+        third = self.nlp.process("c-correction", "那他现在属于哪里？")
+        context = self.provider.requests[2].context
+        prior = context["prior_interpretation_candidates"]
+        correction = next(item for item in prior
+                          if item["turn_id"] == second["turn_id"])
+        self.assertEqual(correction["semantic_frame"]["discourse_updates"][0]["new_value"],
+                         "市场部")
+        self.assertEqual(correction["epistemic_status"], "candidate_not_verified_fact")
+        self.assertEqual(third["conversation_version"], 3)
+        self.assertFalse(third["world_state_mutated"])
 
     def test_prior_model_interpretations_are_labelled_candidates(self):
         self.nlp.process("c-2", "查询员工 E-100")
