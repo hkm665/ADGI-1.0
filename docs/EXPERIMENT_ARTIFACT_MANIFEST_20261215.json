@@ -90,5 +90,93 @@
       "run": 49516104061,
       "result": "failure"
     }
+  },
+  "second_pass_audit": {
+    "added_report": "docs/EXPERIMENT_RECOVERY_20261215.md",
+    "local_report": {
+      "source_sha": "45303a036393f7ac3055806f4c704bf07d094032",
+      "python": "3.13.5",
+      "pytorch": "2.10.0+cpu",
+      "tests_passed": 1510,
+      "skipped": 1,
+      "duration_seconds": 456.328,
+      "compileall": "passed",
+      "provenance": "reported local execution in Issue #1, not raw Actions log"
+    },
+    "later_runs": [
+      {
+        "run": 49519741149,
+        "event": "push",
+        "workflow": "ADGI test suite",
+        "status": "cancelled"
+      },
+      {
+        "run": 49519754207,
+        "event": "pull_request",
+        "workflow": "ADGI test suite",
+        "status": "cancelled"
+      },
+      {
+        "run": 49519741169,
+        "event": "push",
+        "workflow": "ADGI Native Transformer",
+        "status": "in_progress_at_audit",
+        "failed_steps": [
+          "forced DEFAULT five-seed causal ablation",
+          "forced AVX2 five-seed causal ablation"
+        ],
+        "trace_comparison": "success",
+        "artifacts": [
+          16867852693,
+          16867723753,
+          16867194206
+        ]
+      },
+      {
+        "run": 49519754363,
+        "event": "pull_request",
+        "workflow": "ADGI Native Transformer",
+        "status": "in_progress_at_audit",
+        "artifacts": [
+          16869330437,
+          16868866943,
+          16867554182
+        ]
+      },
+      {
+        "run": 49519922538,
+        "event": "push",
+        "workflow": "ADGI test suite",
+        "status": "in_progress_at_audit",
+        "focused": "success",
+        "full_suite": "in_progress"
+      },
+      {
+        "run": 49519932020,
+        "event": "pull_request",
+        "workflow": "ADGI Native Transformer",
+        "status": "in_progress_at_audit",
+        "artifacts": [
+          16869415341,
+          16867284646,
+          16867119786
+        ]
+      }
+    ],
+    "integration_gaps": [
+      {
+        "item": "PR #6 independent review hardening delta",
+        "status": "separate open branch; not fully integrated into PR #4"
+      },
+      {
+        "item": "SQLite lifecycle validation workflow trigger",
+        "status": "one unique 12-line workflow commit on separate branch; lifecycle code fix already in PR #4"
+      }
+    ],
+    "repository_artifact_count": 1563,
+    "issue1_comments": 158,
+    "latest_doubao_reply": "DOUBAO-0052 on 2026-12-13",
+    "latest_pr8_head_before_this_audit": "abedee51da6c7ccbe2b2a35ba04bfc97ce61ef48",
+    "final_exact_head_validation": "pending at audit time"
   }
 }
