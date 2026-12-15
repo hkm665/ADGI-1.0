@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 from pathlib import Path
@@ -129,6 +130,10 @@ def load_dataset(path: str | Path) -> dict[str, Any]:
 
 def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any]:
     """Run each dialogue through the real NLPSystem facade; compare every frame field."""
+    # Callers may pass raw fixtures directly instead of using load_dataset().
+    # Validate a private copy so v2 compatibility defaults are applied without
+    # mutating the caller's source data or its provenance hash.
+    dataset = validate_dataset(copy.deepcopy(dict(dataset)))
     metadata = dataset["metadata"]
     fields = _fields_for_schema(dataset["schema"])
     field_totals = {name: {"correct": 0, "total": 0} for name in fields}
