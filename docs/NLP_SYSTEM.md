@@ -73,8 +73,8 @@ the proposed update, the original epistemic status, and `applied=false`.
 
 The ledger is a replayable view of proposals, not an applied dialogue-state mutation.
 Each proposed `target_turn_id` is checked against persisted turn provenance and receives
-one of four validation statuses: `resolved_user_turn`, `unknown_target_turn`,
-`target_is_not_user_input`, or `target_not_specified`. Only an existing turn whose
+one of five validation statuses: `resolved_user_turn`, `unknown_target_turn`,
+`target_is_not_user_input`, `target_not_specified`, or `target_not_prior_user_turn`. Only an existing turn whose
 role is `user`, source is `user_input`, and position precedes the interpretation's
 source turn is labelled as a resolved user target. A later user turn is marked
 `target_not_prior_user_turn`; existence alone is not sufficient. This check validates provenance and
