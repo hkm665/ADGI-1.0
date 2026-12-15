@@ -94,6 +94,21 @@ class NativeEvidenceSFTDataTests(unittest.TestCase):
         self.assertFalse(keys(train) & keys(validation))
 
 
+    def test_split_prevents_unicode_compatibility_question_leakage(self):
+        examples = [
+            row("a", "family-a", "ＡＤＧＩ evidence retrieval"),
+            row("b", "family-b", "ADGI evidence retrieval"),
+            row("c", "family-c", "A different scenario"),
+        ]
+        loaded = load_evidence_sft_jsonl(self.write_jsonl(examples))
+        train, validation = split_evidence_sft_examples(
+            loaded, validation_fraction=0.5, seed=3
+        )
+        train_ids = {item.example_id for item in train}
+        validation_ids = {item.example_id for item in validation}
+        self.assertFalse(("a" in train_ids and "b" in validation_ids)
+                         or ("b" in train_ids and "a" in validation_ids))
+
     def test_split_prevents_same_source_reference_leakage(self):
         first = evidence("doc-a", "第一份摘录")
         second = evidence("doc-b", "另一份摘录")
