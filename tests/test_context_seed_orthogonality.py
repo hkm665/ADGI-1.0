@@ -16,12 +16,12 @@ class ContextSeedOrthogonalityTests(unittest.TestCase):
         ]
         canonical = {
             "grouped": [
-                {"data_seed": 1729, "evaluation": {"accuracy": 0.5}},
-                {"data_seed": 42424, "evaluation": {"accuracy": 0.5}},
+                {"init_seed": 65537, "data_seed": 1729, "evaluation": {"accuracy": 0.5}},
+                {"init_seed": 65537, "data_seed": 42424, "evaluation": {"accuracy": 0.5}},
             ],
             "interleaved": [
-                {"data_seed": 1729, "evaluation": {"accuracy": 0.5}},
-                {"data_seed": 42424, "evaluation": {"accuracy": 0.5}},
+                {"init_seed": 65537, "data_seed": 1729, "evaluation": {"accuracy": 0.5}},
+                {"init_seed": 65537, "data_seed": 42424, "evaluation": {"accuracy": 0.5}},
             ],
         }
         summary = summarize_factorial_outcomes(rows, canonical)
