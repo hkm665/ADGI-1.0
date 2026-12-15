@@ -84,6 +84,55 @@ class LanguageProviderTests(unittest.TestCase):
                 with self.assertRaises(LanguageProviderContractError):
                     validate_intent_draft({"operation_hint": "delete", forbidden: "danger"})
 
+
+    def test_coreference_contract_requires_provenance_for_resolved_reference(self):
+        valid = {
+            "operation_hint": "clarify", "arguments": {},
+            "coreferences": [{
+                "mention": "他", "resolution_status": "resolved",
+                "referent_id": "E-100", "source_turn_id": "turn-1",
+                "evidence_text": "员工 E-100",
+            }],
+        }
+        self.assertEqual(
+            validate_intent_draft(valid)["coreferences"][0]["referent_id"], "E-100"
+        )
+        invalid = {
+            "operation_hint": "clarify", "arguments": {},
+            "coreferences": [{
+                "mention": "他", "resolution_status": "resolved",
+                "referent_id": "E-100", "evidence_text": "员工 E-100",
+            }],
+        }
+        with self.assertRaisesRegex(LanguageProviderContractError, "source_turn_id"):
+            validate_intent_draft(invalid)
+
+    def test_ambiguous_coreference_requires_multiple_candidates_and_no_winner(self):
+        base = {
+            "operation_hint": "clarify", "arguments:": {},
+            "coreferences": [{
+                "mention": "他", "resolution_status": "ambiguous",
+                "candidate_referent_ids": ["E-301", "E-302"],
+                "evidence_text": "他现在调到市场部了吗？",
+            }],
+        }
+        base["arguments"] = {}
+        base.pop("arguments:", None)
+        self.assertEqual(
+            validate_intent_draft(base)["coreferences"][0]["resolution_status"],
+            "ambiguous",
+        )
+        invalid = {
+            "operation_hint": "clarify", "arguments": {},
+            "coreferences": [{
+                "mention": "他", "resolution_status": "ambiguous",
+                "candidate_referent_ids": ["E-301"],
+                "evidence_text": "他现在调到市场部了吗？",
+            }],
+        }
+        with self.assertRaisesRegex(LanguageProviderContractError, "at least two"):
+            validate_intent_draft(invalid)
+
     def test_provider_failure_is_audited_not_fabricated(self):
         result = invoke_language_provider(BrokenProvider(), self.request)
         self.assertEqual(result["status"], "failed")
