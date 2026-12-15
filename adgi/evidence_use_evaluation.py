@@ -68,10 +68,10 @@ def _ratio(numerator: int, denominator: int) -> float:
 class PatternClaimExtractor:
     """Independent, manually-authored pattern parser for free-form answer claims.
 
-    Patterns are benchmark annotation rules, never sent to the model. Any
-    non-empty answer sentence that matches no known claim or abstention/conflict
-    pattern is emitted as an unmapped claim so unsupported assertions are not
-    silently discarded.
+    Patterns are benchmark annotation rules, never sent to the model. Explicit
+    negations are emitted as refuted claims; other non-empty answer sentences
+    that match no known claim or abstention/conflict pattern are emitted as
+    unmapped claims so unsupported assertions are not silently discarded.
     """
 
     def __init__(
@@ -255,7 +255,7 @@ def evaluate_evidence_use(
         }
     return {
         "schema": "adgi-evidence-use-evaluation-v1",
-        "metrics_scope": "structured_claim_support_abstention_conflict",
+        "metrics_scope": "structured_supported_refuted_unmapped_claims_abstention_conflict",
         "arm_summaries": summaries,
         "cases": results,
     }
