@@ -1,0 +1,72 @@
+import unittest
+try:
+    import torch
+except ImportError:
+    torch = None
+from adgi.native_replay import ApprovedReplayBuffer
+
+@unittest.skipIf(torch is None, "PyTorch is required")
+class ApprovedReplayBufferTests(unittest.TestCase):
+    def provenance(self, task="dialogue", source="case-1", **overrides):
+        value = {"approval_id": "review-001", "source_id": source, "source_dataset_sha256": "a" * 64,
+                 "task_family": task, "source_split": "train", "training_eligible": True}
+        value.update(overrides)
+        return value
+
+    def example(self, start=4, length=4):
+        ids = torch.arange(start, start + length, dtype=torch.long)
+        return {"input_ids": ids, "attention_mask": torch.ones(length, dtype=torch.long), "labels": ids.clone()}
+
+    def test_requires_explicit_approval_and_train_split(self):
+        buffer = ApprovedReplayBuffer()
+        with self.assertRaisesRegex(ValueError, "training-eligible"):
+            buffer.add(self.example(), provenance=self.provenance(training_eligible=False))
+        with self.assertRaisesRegex(ValueError, "training-split"):
+            buffer.add(self.example(), provenance=self.provenance(source_split="sealed_test"))
+        self.assertEqual(len(buffer), 0)
+
+    def test_rejects_raw_text_and_malformed_provenance(self):
+        buffer = ApprovedReplayBuffer()
+        with self.assertRaisesRegex(ValueError, "unsupported replay fields"):
+            buffer.add({**self.example(), "raw_text": "private dialogue"}, provenance=self.provenance())
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            buffer.add(self.example(), provenance=self.provenance(source_dataset_sha256="bad"))
+
+    def test_deduplicates_and_fifo_evicts_to_token_budget(self):
+        buffer = ApprovedReplayBuffer(max_examples=2, max_tokens=8)
+        first = self.example(4, 4)
+        self.assertTrue(buffer.add(first, provenance=self.provenance(source="1"))["accepted"])
+        self.assertEqual(buffer.add(first, provenance=self.provenance(source="1"))["reason"], "duplicate")
+        buffer.add(self.example(8, 4), provenance=self.provenance(source="2"))
+        buffer.add(self.example(12, 4), provenance=self.provenance(source="3"))
+        self.assertEqual(len(buffer), 2)
+        self.assertEqual(buffer.token_count, 8)
+        self.assertEqual([x["provenance"]["source_id"] for x in buffer.sample(2)], ["2", "3"])
+
+    def test_task_balanced_sampling_is_deterministic(self):
+        buffer = ApprovedReplayBuffer()
+        buffer.add(self.example(4), provenance=self.provenance(task="dialogue", source="d1"))
+        buffer.add(self.example(8), provenance=self.provenance(task="dialogue", source="d2"))
+        buffer.add(self.example(12), provenance=self.provenance(task="code", source="c1"))
+        one, two = buffer.sample(3, seed=13), buffer.sample(3, seed=13)
+        self.assertEqual([x["provenance"] for x in one], [x["provenance"] for x in two])
+        self.assertEqual(one[0]["provenance"]["task_family"], "code")
+        self.assertEqual(one[1]["provenance"]["task_family"], "dialogue")
+
+    def test_state_round_trip_and_capacity_binding(self):
+        buffer = ApprovedReplayBuffer(max_examples=4, max_tokens=32)
+        buffer.add(self.example(), provenance=self.provenance())
+        restored = ApprovedReplayBuffer(max_examples=4, max_tokens=32)
+        restored.load_state_dict(buffer.state_dict())
+        self.assertEqual((len(restored), restored.token_count), (1, 4))
+        with self.assertRaisesRegex(ValueError, "capacity"):
+            ApprovedReplayBuffer(max_examples=5, max_tokens=32).load_state_dict(buffer.state_dict())
+
+    def test_add_batch_requires_per_example_provenance(self):
+        buffer = ApprovedReplayBuffer()
+        batch = {key: torch.stack([value, value]) for key, value in self.example().items()}
+        results = buffer.add_batch(batch, provenance=[self.provenance(source="b1"), self.provenance(source="b2")])
+        self.assertEqual([x["accepted"] for x in results], [True, True])
+
+if __name__ == "__main__":
+    unittest.main()
