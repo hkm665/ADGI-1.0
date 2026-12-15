@@ -491,6 +491,14 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
                 if transition_totals["total_turns"] else 0.0
             ),
         }
+    interpretation = (
+        "V3 scores semantic frames and dialogue-state proposal transitions against human-adjudicated labels. "
+        "It measures proposal correctness, target validation, reducer status and conflict-latch behavior; "
+        "it does not establish that a proposed state is true or should be applied."
+        if v3 else
+        "Exact-match and proposal-boundary diagnostics only. Proposal availability/count and safety checks "
+        "do not establish semantic update correctness."
+    ) + " This report does not establish general language understanding, causal reasoning, truth grounding, safety, or deployment readiness."
     return {
         "schema": "adgi-native-multiturn-eval-report-v1",
         "dataset": {
@@ -513,12 +521,7 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
         }),
         "summary": summary,
         "cases": case_reports,
-        "interpretation": (
-            "Exact-match and proposal-boundary diagnostics only. Proposal availability/count "
-            "and safety checks do not establish semantic update correctness. This report does "
-            "not establish general language understanding, causal reasoning, truth grounding, "
-            "or deployment readiness."
-        ),
+        "interpretation": interpretation,
     }
 
 
