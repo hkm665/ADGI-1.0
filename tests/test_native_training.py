@@ -457,5 +457,147 @@ class NativeTrainingTests(unittest.TestCase):
                 )
 
 
+    def test_ewc_fisher_anchor_penalty_and_gradient(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher, ewc_penalty
+        model = build_model(self.config())
+        fisher = estimate_diagonal_fisher(model, self.batches(), max_batches=1)
+        self.assertEqual(fisher["batch_count"], 1)
+        self.assertEqual(fisher["example_count"], 1)
+        self.assertEqual(fisher["fisher_objective"], "language_model_loss")
+        state = build_ewc_state(model, fisher)
+        self.assertEqual(state["anchor_sha256"], fisher["parameter_snapshot_sha256"])
+        self.assertAlmostEqual(float(ewc_penalty(model, state).item()), 0.0, places=7)
+        with torch.no_grad():
+            next(model.parameters()).add_(0.01)
+        penalty = ewc_penalty(model, state, strength=2.0)
+        self.assertGreater(float(penalty.item()), 0.0)
+        model.zero_grad(set_to_none=True)
+        penalty.backward()
+        self.assertTrue(any(p.grad is not None and torch.isfinite(p.grad).all().item()
+                            for p in model.parameters()))
+
+    def test_ewc_rejects_fisher_from_different_parameter_snapshot(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        model = build_model(self.config())
+        fisher = estimate_diagonal_fisher(model, self.batches(), max_batches=1)
+        with torch.no_grad():
+            next(model.parameters()).add_(0.001)
+        with self.assertRaisesRegex(ValueError, "different parameter snapshot"):
+            build_ewc_state(model, fisher)
+
+    def test_native_training_accepts_opt_in_ewc_state_and_logs_components(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        model = build_model(self.config())
+        state = build_ewc_state(model, estimate_diagonal_fisher(model, self.batches(), max_batches=1))
+        result = train_native_transformer(
+            model, self.batches(),
+            config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=9),
+            ewc_state=state, ewc_strength=0.1,
+        )
+        self.assertEqual(result["global_step"], 2)
+        self.assertIn("language_model_loss", result["history"][-1])
+        self.assertIn("moe_aux_loss", result["history"][-1])
+        self.assertIn("ewc_penalty", result["history"][-1])
+
+    def test_ewc_state_is_persisted_and_restored_on_resume(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ewc-resume.pt"
+            model = build_model(self.config())
+            state = build_ewc_state(model, estimate_diagonal_fisher(model, self.batches(), max_batches=1))
+            train_native_transformer(
+                model, self.batches(),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3),
+                checkpoint_path=path, ewc_state=state, ewc_strength=0.2,
+            )
+            restored = build_model(self.config())
+            result = train_native_transformer(
+                restored, self.batches(),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3),
+                resume_from=path, checkpoint_path=path, ewc_strength=0.2,
+            )
+            self.assertEqual(result["completed_epochs"], 2)
+            self.assertEqual(result["history"][-1]["epoch"], 2)
+
+    def test_corrupt_ewc_checkpoint_is_rejected_before_model_mutation(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        model = build_model(self.config())
+        state = build_ewc_state(model, estimate_diagonal_fisher(model, self.batches(), max_batches=1))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corrupt-ewc.pt"
+            save_native_checkpoint(path, model, continual_learning_state=state)
+            payload = torch.load(path, weights_only=True)
+            key = next(iter(payload["continual_learning_state"]["fisher"]))
+            payload["continual_learning_state"]["fisher"][key].view(-1)[0] = -1
+            torch.save(payload, path)
+            target = build_model(self.config())
+            before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+            with self.assertRaisesRegex(ValueError, "invalid EWC checkpoint tensors"):
+                load_native_checkpoint(path, target)
+            self.assertTrue(all(torch.equal(value, target.state_dict()[name])
+                                for name, value in before.items()))
+
+    def test_ewc_checkpoint_shape_and_identity_fail_before_model_mutation(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ewc-identity.pt"
+            source = build_model(self.config())
+            state = build_ewc_state(source, estimate_diagonal_fisher(source, self.batches(), max_batches=1))
+            train_native_transformer(
+                source, self.batches(), config=NativeTrainingConfig(epochs=1),
+                checkpoint_path=path, ewc_state=state, ewc_strength=0.1,
+            )
+            wrong = {
+                "schema": state["schema"],
+                "fisher": {k: v.clone() for k, v in state["fisher"].items()},
+                "anchor": {k: v.clone() for k, v in state["anchor"].items()},
+                "anchor_batch_count": state["anchor_batch_count"],
+                "anchor_sha256": state["anchor_sha256"],
+            }
+            first_key = next(iter(wrong["fisher"]))
+            wrong["fisher"][first_key].view(-1)[0] += 1
+            target = build_model(self.config())
+            before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+            with self.assertRaisesRegex(ValueError, "differs from the checkpoint"):
+                train_native_transformer(
+                    target, self.batches(), config=NativeTrainingConfig(epochs=1),
+                    resume_from=path, ewc_state=wrong, ewc_strength=0.1,
+                )
+            self.assertTrue(all(torch.equal(value, target.state_dict()[name])
+                                for name, value in before.items()))
+
+    def test_native_training_rejects_ewc_strength_without_state(self):
+        model = build_model(self.config())
+        with self.assertRaisesRegex(ValueError, "ewc_state is required"):
+            train_native_transformer(
+                model, self.batches(), config=NativeTrainingConfig(epochs=1),
+                ewc_strength=0.1,
+            )
+
+    def test_native_training_reader_mode_is_checkpointed_and_enforced(self):
+        model = build_model(self.config(enable_lcsi=True))
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 11]]),
+            "cognitive_state_vectors": torch.randn(1, 2, self.config().d_model),
+            "cognitive_state_mode": "cross_attention",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "lcsi-mode.pt"
+            train_native_transformer(
+                model, [batch],
+                config=NativeTrainingConfig(epochs=1, cognitive_state_mode="cross_attention"),
+                checkpoint_path=path,
+            )
+            target = build_model(self.config(enable_lcsi=True))
+            before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+            with self.assertRaisesRegex(ValueError, "cognitive_state_mode"):
+                train_native_transformer(
+                    target, [batch],
+                    config=NativeTrainingConfig(epochs=1, cognitive_state_mode="pooled"),
+                    resume_from=path,
+                )
+            self.assertTrue(all(torch.equal(value, target.state_dict()[name])
+                                for name, value in before.items()))
+
 if __name__ == "__main__":
     unittest.main()
