@@ -363,6 +363,9 @@ class NLPSystemTests(unittest.TestCase):
         self.assertFalse(provider.requests[-1].context["context_truncated"])
         self.assertTrue(result["context_truncated"])
         self.assertTrue(result["requires_clarification"])
+        self.assertTrue(result["context_digest"])
+        self.assertTrue(result["next_context_digest"])
+        self.assertNotEqual(result["context_digest"], result["next_context_digest"])
         self.assertEqual(
             result["context_continuity_status"], "incomplete_requires_clarification"
         )
