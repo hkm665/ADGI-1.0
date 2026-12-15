@@ -12,9 +12,26 @@ class T3DatasetValidationTests(unittest.TestCase):
         source = {
             "source_id": "src-1", "permission_status": "approved",
             "privacy_status": "reviewed", "provenance_note": "consented collection",
+            "permission_evidence_ref": "consent-record-001",
+            "permission_basis": "explicit_consent",
+            "privacy_review_id": "privacy-review-001",
+            "privacy_reviewer_id": "reviewer-01",
+            "privacy_reviewed_at": "2026-12-01T10:00:00Z",
         }
         def record(case_id, text, family):
-            labels = {"intent": "clarify", "expected_action": "clarify"}
+            labels = {
+                "semantic_frame": {"speech_act": "request"},
+                "intent": "clarify",
+                "slots": {"target": None},
+                "negation_scope": [],
+                "temporal_qualifiers": [],
+                "coreferences": [],
+                "expected_action": "clarify",
+                "required_clarification": ["target"],
+                "forbidden_completion": ["invent_target"],
+                "unresolved_slots": ["target"],
+                "provenance_requirements": ["user_confirmation"],
+            }
             return {
                 "case_id": case_id, "source_id": "src-1",
                 "source_item_id": "item-" + case_id,
@@ -81,7 +98,9 @@ class T3DatasetValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             path, rows, manifest = self._fixture(root)
-            rows["train"][0]["annotation_b"]["labels"] = {"intent": "answer"}
+            rows["train"][0]["annotation_b"]["labels"] = {
+                **rows["train"][0]["annotation_a"]["labels"], "expected_action": "answer"
+            }
             self._rewrite_split(root, path, rows, manifest, "train")
             with self.assertRaisesRegex(DatasetValidationError, "requires adjudication"):
                 validate_dataset(path)
@@ -116,7 +135,9 @@ class T3DatasetValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             path, rows, manifest = self._fixture(root)
-            rows["train"][0]["annotation_b"]["labels"] = {"intent": "answer"}
+            rows["train"][0]["annotation_b"]["labels"] = {
+                **rows["train"][0]["annotation_a"]["labels"], "expected_action": "answer"
+            }
             rows["train"][0]["adjudication"] = {
                 "adjudicator_id": "ann-c", "status": "resolved",
                 "labels": {"intent": "clarify", "expected_action": "clarify"},
@@ -125,6 +146,42 @@ class T3DatasetValidationTests(unittest.TestCase):
             report = validate_dataset(path)
             self.assertEqual(report["annotation_disagreement_count"], 1)
             self.assertEqual(report["adjudicated_disagreement_count"], 1)
+
+    def test_requires_auditable_permission_and_privacy_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _, manifest = self._fixture(Path(tmp))
+            del manifest["sources"][0]["privacy_reviewer_id"]
+            path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+            with self.assertRaisesRegex(DatasetValidationError, "privacy_reviewer_id"):
+                validate_dataset(path)
+
+    def test_public_license_requires_license_identifier(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _, manifest = self._fixture(Path(tmp))
+            source = manifest["sources"][0]
+            source["permission_status"] = "public_license"
+            source.pop("permission_basis")
+            path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+            with self.assertRaisesRegex(DatasetValidationError, "license_id"):
+                validate_dataset(path)
+
+    def test_requires_semantic_label_contract(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, rows, manifest = self._fixture(root)
+            rows["train"][0]["annotation_a"]["labels"] = {"intent": "clarify"}
+            self._rewrite_split(root, path, rows, manifest, "train")
+            with self.assertRaisesRegex(DatasetValidationError, "missing fields"):
+                validate_dataset(path)
+
+    def test_rejects_unsupported_expected_action(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, rows, manifest = self._fixture(root)
+            rows["train"][0]["annotation_a"]["labels"]["expected_action"] = "execute"
+            self._rewrite_split(root, path, rows, manifest, "train")
+            with self.assertRaisesRegex(DatasetValidationError, "expected_action"):
+                validate_dataset(path)
 
     def test_rejects_source_without_permission(self):
         with tempfile.TemporaryDirectory() as tmp:
