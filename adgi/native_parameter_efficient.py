@@ -140,6 +140,30 @@ def _validate_metadata(value: Any, path: str) -> None:
     raise TypeError(f"{path} contains unsupported metadata type {type(value).__name__}")
 
 
+def _validate_training_provenance(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise TypeError("training_provenance must be a dictionary")
+    _validate_metadata(value, "training_provenance")
+    required = {"seed", "optimizer", "dataset_sha256", "code_revision", "training_steps"}
+    if not required.issubset(value):
+        raise ValueError(f"training_provenance must include: {sorted(required)}")
+    if isinstance(value["seed"], bool) or not isinstance(value["seed"], int):
+        raise ValueError("training_provenance.seed must be an integer")
+    if not isinstance(value["optimizer"], str) or not value["optimizer"].strip():
+        raise ValueError("training_provenance.optimizer must be a non-empty string")
+    if not isinstance(value["dataset_sha256"], str) or re.fullmatch(r"[0-9a-fA-F]{64}", value["dataset_sha256"]) is None:
+        raise ValueError("training_provenance.dataset_sha256 must be a 64-character SHA-256 digest")
+    if not isinstance(value["code_revision"], str) or not value["code_revision"].strip():
+        raise ValueError("training_provenance.code_revision must be a non-empty string")
+    if (
+        isinstance(value["training_steps"], bool)
+        or not isinstance(value["training_steps"], int)
+        or value["training_steps"] <= 0
+    ):
+        raise ValueError("training_provenance.training_steps must be a positive integer")
+    return dict(value)
+
+
 def _base_checkpoint_sha256(path: str | os.PathLike[str], model: Any) -> str:
     """Hash and verify the exact immutable base checkpoint loaded by this host model."""
     _require_torch()
@@ -195,24 +219,7 @@ def save_lora_adapter(
         raise TypeError("model_config, tokenizer_metadata and training_provenance must be dictionaries")
     _validate_metadata(model_config, "model_config")
     _validate_metadata(tokenizer_metadata, "tokenizer_metadata")
-    _validate_metadata(training_provenance, "training_provenance")
-    required_provenance = {"seed", "optimizer", "dataset_sha256", "code_revision", "training_steps"}
-    if not required_provenance.issubset(training_provenance):
-        raise ValueError(f"training_provenance must include: {sorted(required_provenance)}")
-    if isinstance(training_provenance["seed"], bool) or not isinstance(training_provenance["seed"], int):
-        raise ValueError("training_provenance.seed must be an integer")
-    if not isinstance(training_provenance["optimizer"], str) or not training_provenance["optimizer"].strip():
-        raise ValueError("training_provenance.optimizer must be a non-empty string")
-    if not isinstance(training_provenance["dataset_sha256"], str) or re.fullmatch(r"[0-9a-fA-F]{64}", training_provenance["dataset_sha256"]) is None:
-        raise ValueError("training_provenance.dataset_sha256 must be a 64-character SHA-256 digest")
-    if not isinstance(training_provenance["code_revision"], str) or not training_provenance["code_revision"].strip():
-        raise ValueError("training_provenance.code_revision must be a non-empty string")
-    if (
-        isinstance(training_provenance["training_steps"], bool)
-        or not isinstance(training_provenance["training_steps"], int)
-        or training_provenance["training_steps"] <= 0
-    ):
-        raise ValueError("training_provenance.training_steps must be a positive integer")
+    training_provenance = _validate_training_provenance(training_provenance)
     actual_config = getattr(getattr(model, "config", None), "to_dict", None)
     if not callable(actual_config) or actual_config() != model_config:
         raise ValueError("model_config must match the adapter host model configuration")
@@ -267,9 +274,9 @@ def load_lora_adapter(
     if not isinstance(payload, dict) or payload.get("schema") != "adgi-native-lora-adapter-v3":
         raise ValueError("unsupported LoRA adapter schema")
     training_provenance = payload.get("training_provenance")
-    if not isinstance(training_provenance, dict):
+    if training_provenance is None:
         raise ValueError("LoRA adapter is missing training provenance")
-    _validate_metadata(training_provenance, "training_provenance")
+    training_provenance = _validate_training_provenance(training_provenance)
     if expected_training_provenance is not None and training_provenance != expected_training_provenance:
         raise ValueError("LoRA adapter training provenance mismatch")
     actual_base_sha256 = _base_checkpoint_sha256(base_checkpoint_path, model)
