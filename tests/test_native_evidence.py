@@ -61,6 +61,8 @@ class NativeEvidenceContextTests(unittest.TestCase):
     def test_current_authorization_is_mandatory(self):
         with self.assertRaises(PermissionError):
             build_evidence_context([record()], as_of="2026-12-15T12:00:00Z", authorized=False)
+        with self.assertRaises(PermissionError):
+            build_evidence_context([record()], as_of="2026-12-15T12:00:00Z", authorized=1)
 
     def test_contradicted_evidence_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "contradicted"):
