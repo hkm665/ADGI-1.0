@@ -5,12 +5,15 @@ explicitly trainable dense retriever; it does not claim pretrained semantic qual
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Optional
 
 try:
     import torch
     from torch import nn
     from torch.nn import functional as F
+    from torch.utils.data import Dataset, DataLoader
 except ImportError:
     torch = nn = F = None
 
@@ -21,6 +24,184 @@ def _require_torch():
 
 
 if torch is not None:
+
+    class SemanticPairDataset(Dataset):
+        def __init__(self, rows, *, tokenizer, max_seq_len):
+            self.rows = []
+            for query, positive, negatives in rows:
+                q = tokenizer.encode(query)[:max_seq_len]
+                p = tokenizer.encode(positive)[:max_seq_len]
+                if not q or not p:
+                    raise ValueError("query and positive document must encode to non-empty sequences")
+                neg = [tokenizer.encode(item)[:max_seq_len] for item in negatives]
+                self.rows.append((q, p, neg))
+            if not self.rows:
+                raise ValueError("semantic retrieval dataset must not be empty")
+
+        def __len__(self):
+            return len(self.rows)
+
+        def __getitem__(self, index):
+            return self.rows[index]
+
+
+    def _collate_semantic_pairs(rows):
+        def pad(sequences):
+            width = max(len(item) for item in sequences)
+            ids = torch.zeros((len(sequences), width), dtype=torch.long)
+            mask = torch.zeros((len(sequences), width), dtype=torch.bool)
+            for i, item in enumerate(sequences):
+                ids[i, :len(item)] = torch.tensor(item, dtype=torch.long)
+                mask[i, :len(item)] = True
+            return ids, mask
+
+        query_ids, query_mask = pad([row[0] for row in rows])
+        positive_ids, positive_mask = pad([row[1] for row in rows])
+        result = {
+            "query_input_ids": query_ids,
+            "query_attention_mask": query_mask,
+            "positive_input_ids": positive_ids,
+            "positive_attention_mask": positive_mask,
+        }
+        max_negatives = max((len(row[2]) for row in rows), default=0)
+        if max_negatives:
+            flat = [neg for row in rows for neg in row[2]]
+            negative_ids, negative_mask = pad(flat)
+            batch_size = len(rows)
+            length = negative_ids.shape[1]
+            shaped_ids = torch.zeros((batch_size, max_negatives, length), dtype=torch.long)
+            shaped_mask = torch.zeros((batch_size, max_negatives, length), dtype=torch.bool)
+            offset = 0
+            for i, row in enumerate(rows):
+                count = len(row[2])
+                if count:
+                    shaped_ids[i, :count] = negative_ids[offset:offset+count]
+                    shaped_mask[i, :count] = negative_mask[offset:offset+count]
+                    offset += count
+            result["hard_negative_input_ids"] = shaped_ids
+            result["hard_negative_attention_mask"] = shaped_mask
+        return result
+
+
+    def build_semantic_retrieval_dataloaders(
+        examples, *, tokenizer, batch_size: int, max_seq_len: int,
+        validation_fraction: float = 0.1, test_fraction: float = 0.1,
+        seed: int = 17, authorize_training: bool = False,
+    ):
+        """Build reviewed query-positive pairs with family/document leakage-safe splits."""
+        if authorize_training is not True:
+            raise PermissionError("explicit authorize_training=True is required")
+        if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 2:
+            raise ValueError("batch_size must be an integer >= 2 for in-batch negatives")
+        if isinstance(max_seq_len, bool) or not isinstance(max_seq_len, int) or max_seq_len < 2:
+            raise ValueError("max_seq_len must be an integer >= 2")
+        if not 0 < validation_fraction < 1 or not 0 < test_fraction < 1 or validation_fraction + test_fraction >= 1:
+            raise ValueError("validation/test fractions must be positive and sum to less than one")
+        rows = []
+        for index, item in enumerate(examples):
+            if not isinstance(item, dict):
+                raise TypeError(f"example {index} must be an object")
+            if item.get("training_approved") is not True:
+                raise PermissionError(f"example {index} lacks explicit training approval")
+            for key in ("source_ref", "license_ref", "split_family_id", "query", "positive_document", "positive_document_id"):
+                if not isinstance(item.get(key), str) or not item[key].strip():
+                    raise ValueError(f"example {index} requires non-empty {key}")
+            if item.get("license_status") not in {"public_domain", "cc0", "cc_by", "permissive", "proprietary_authorized"}:
+                raise PermissionError(f"example {index} has no approved license status")
+            if item.get("review_status") != "approved" or item.get("verification_status") != "passed":
+                raise PermissionError(f"example {index} is not reviewed and independently verified")
+            negatives = item.get("hard_negatives", [])
+            if not isinstance(negatives, list):
+                raise ValueError(f"example {index} hard_negatives must be a list")
+            clean_negatives = []
+            for negative in negatives:
+                if not isinstance(negative, dict) or not isinstance(negative.get("document_id"), str) or not negative["document_id"].strip() or not isinstance(negative.get("text"), str) or not negative["text"].strip():
+                    raise ValueError(f"example {index} contains an invalid hard negative")
+                if negative["document_id"] == item["positive_document_id"]:
+                    raise ValueError(f"example {index} repeats its positive as a hard negative")
+                clean_negatives.append(negative["text"])
+            rows.append((
+                item["query"].strip(), item["positive_document"].strip(),
+                item["split_family_id"].strip(), item["positive_document_id"].strip(),
+                clean_negatives, item["source_ref"], item["license_ref"],
+            ))
+        if len(rows) < 3:
+            raise ValueError("at least three reviewed semantic retrieval pairs are required")
+        # Union examples sharing a family, normalized query, or positive document.
+        parent = list(range(len(rows)))
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+        def union(a, b):
+            a, b = find(a), find(b)
+            if a != b:
+                parent[b] = a
+        owners = {}
+        for i, row in enumerate(rows):
+            keys = (
+                "family:" + row[2],
+                "query:" + hashlib.sha256(" ".join(row[0].split()).casefold().encode()).hexdigest(),
+                "document:" + row[3],
+            )
+            for key in keys:
+                if key in owners:
+                    union(i, owners[key])
+                else:
+                    owners[key] = i
+        groups = {}
+        for i in range(len(rows)):
+            groups.setdefault(find(i), []).append(i)
+        if len(groups) < 3:
+            raise ValueError("at least three independent semantic retrieval groups are required")
+        ranked = sorted(groups.values(), key=lambda group: hashlib.sha256(
+            f"{seed}\\0{min(rows[i][0] for i in group)}".encode()).digest())
+        n_test = max(1, round(len(ranked) * test_fraction))
+        n_val = max(1, round(len(ranked) * validation_fraction))
+        while n_test + n_val >= len(ranked):
+            if n_test > n_val and n_test > 1:
+                n_test -= 1
+            elif n_val > 1:
+                n_val -= 1
+            else:
+                raise ValueError("not enough groups for train/validation/sealed-test")
+        partitions = {
+            "train": [rows[i] for group in ranked[n_test+n_val:] for i in group],
+            "validation": [rows[i] for group in ranked[n_test:n_test+n_val] for i in group],
+            "test": [rows[i] for group in ranked[:n_test] for i in group],
+        }
+        loaders = {}
+        generator = torch.Generator().manual_seed(seed)
+        for name, partition in partitions.items():
+            ds = SemanticPairDataset(
+                [(row[0], row[1], row[4]) for row in partition],
+                tokenizer=tokenizer, max_seq_len=max_seq_len,
+            )
+            loaders[name] = DataLoader(
+                ds, batch_size=batch_size, shuffle=(name == "train"),
+                drop_last=(name == "train" and len(ds) >= batch_size),
+                generator=generator if name == "train" else None,
+                collate_fn=_collate_semantic_pairs, num_workers=0,
+            )
+        manifest = {
+            "schema": "adgi-native-semantic-retrieval-data-v1",
+            "seed": seed,
+            "example_count": len(rows),
+            "train_count": len(partitions["train"]),
+            "validation_count": len(partitions["validation"]),
+            "sealed_test_count": len(partitions["test"]),
+            "train_family_hashes": sorted(hashlib.sha256(row[2].encode()).hexdigest() for row in partitions["train"]),
+            "validation_family_hashes": sorted(hashlib.sha256(row[2].encode()).hexdigest() for row in partitions["validation"]),
+            "sealed_test_family_hashes": sorted(hashlib.sha256(row[2].encode()).hexdigest() for row in partitions["test"]),
+            "corpus_fingerprint": hashlib.sha256(json.dumps([
+                [row[0], row[1], row[2], row[3], row[5], row[6]] for row in rows
+            ], ensure_ascii=False, separators=(",", ":")).encode()).hexdigest(),
+            "training_authorized_by_caller": True,
+        }
+        return loaders["train"], loaders["validation"], loaders["test"], manifest
+
+
     class NativeSemanticRetrievalHead(nn.Module):
         """Mean-pool final Native Transformer states into normalized retrieval vectors."""
 
@@ -173,4 +354,7 @@ else:
         _require_torch()
 
     def train_semantic_retrieval_epoch(*args, **kwargs):
+        _require_torch()
+
+    def build_semantic_retrieval_dataloaders(*args, **kwargs):
         _require_torch()
