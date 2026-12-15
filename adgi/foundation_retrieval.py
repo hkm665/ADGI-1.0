@@ -1,0 +1,199 @@
+"""Authorization-aware lexical baseline over validated ADGI foundation corpus.
+
+Only the validator's training_eligible.jsonl is accepted. Validation and sealed
+holdout partitions are intentionally not retrievable, preventing evaluation leakage.
+The ranking is lexical BM25, not semantic/vector retrieval.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable, Mapping, Optional
+
+from .native_evidence import EvidenceRecord
+
+
+@dataclass(frozen=True)
+class FoundationRetrievalHit:
+    evidence: EvidenceRecord
+    score: float
+    topic: str
+    task_type: str
+
+
+def _tokens(text: str) -> list[str]:
+    value = text.casefold()
+    terms = re.findall(r"[a-z0-9_+#.-]+|[\u4e00-\u9fff]", value)
+    cjk = [term for term in terms if len(term) == 1 and "\u4e00" <= term <= "\u9fff"]
+    bigrams = [cjk[i] + cjk[i + 1] for i in range(len(cjk) - 1)]
+    return terms + bigrams
+
+
+def _timestamp(*values: Any) -> Optional[str]:
+    for value in values:
+        if not isinstance(value, str) or not value.strip():
+            continue
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if parsed.tzinfo is not None:
+            return value
+    return None
+
+
+class FoundationCorpusRetriever:
+    """Callable retrieval provider with mandatory per-record authorization."""
+
+    def __init__(
+        self,
+        training_jsonl: str | Path,
+        *,
+        authorize: Callable[[Mapping[str, str], Mapping[str, Any]], bool],
+    ) -> None:
+        self.path = Path(training_jsonl)
+        if self.path.name != "training_eligible.jsonl" or not self.path.is_file():
+            raise ValueError("retriever accepts only an existing training_eligible.jsonl file")
+        if not callable(authorize):
+            raise TypeError("authorize callback is required for per-record ACL checks")
+        self.authorize = authorize
+        self.records = []
+        seen = set()
+        for line_number, line in enumerate(self.path.read_text(encoding="utf-8").splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"invalid corpus JSONL at line {line_number}") from exc
+            self._validate_row(row, line_number)
+            if row["id"] in seen:
+                raise ValueError(f"duplicate corpus record id: {row['id']}")
+            seen.add(row["id"])
+            document = " ".join(str(row.get(field, "")) for field in (
+                "domain", "topic", "task_type", "scenario", "prompt", "reference_answer"
+            ))
+            tokens = _tokens(document)
+            self.records.append((row, tokens, Counter(tokens)))
+        if not self.records:
+            raise ValueError("training corpus contains no eligible records")
+        self.avgdl = sum(len(tokens) for _, tokens, _ in self.records) / len(self.records)
+        self.document_frequency = Counter()
+        for _, tokens, _ in self.records:
+            self.document_frequency.update(set(tokens))
+        self.document_count = len(self.records)
+
+    @staticmethod
+    def _validate_row(row: Any, line_number: int) -> None:
+        if not isinstance(row, dict):
+            raise ValueError(f"corpus line {line_number} must be an object")
+        for field in ("id", "domain", "topic", "task_type", "scenario", "prompt", "reference_answer"):
+            if not isinstance(row.get(field), str) or not row[field].strip():
+                raise ValueError(f"corpus line {line_number} missing valid {field}")
+        if row.get("eligibility") != "training_eligible" or row.get("split") != "train":
+            raise ValueError(f"corpus line {line_number} is not a training-eligible record")
+        license_info = row.get("license")
+        if (not isinstance(license_info, dict)
+                or license_info.get("status") != "approved_reuse"
+                or license_info.get("reuse_allowed") is not True
+                or not isinstance(license_info.get("spdx"), str)
+                or not license_info["spdx"].strip()
+                or not isinstance(license_info.get("evidence_url"), str)
+                or not license_info["evidence_url"].startswith("https://")):
+            raise ValueError(f"corpus line {line_number} lacks approved license evidence")
+        review = row.get("review")
+        verification = row.get("verification")
+        if not isinstance(review, dict) or review.get("status") != "approved":
+            raise ValueError(f"corpus line {line_number} lacks expert approval")
+        if not isinstance(verification, dict) or verification.get("status") != "passed":
+            raise ValueError(f"corpus line {line_number} lacks independent verification")
+
+    def _score(self, query_terms: list[str], frequencies: Counter, document_length: int) -> float:
+        score = 0.0
+        k1, b = 1.2, 0.75
+        for term in query_terms:
+            tf = frequencies.get(term, 0)
+            if not tf:
+                continue
+            df = self.document_frequency.get(term, 0)
+            idf = math.log(1.0 + (self.document_count - df + 0.5) / (df + 0.5))
+            denominator = tf + k1 * (1.0 - b + b * document_length / max(self.avgdl, 1.0))
+            score += idf * tf * (k1 + 1.0) / denominator
+        return score
+
+    def __call__(
+        self,
+        *,
+        query: str,
+        domain: str,
+        knowledge_kind: str,
+        entities: list[str],
+        limit: int,
+        trusted_scope: Mapping[str, str],
+        authorization_required: bool,
+    ) -> list[FoundationRetrievalHit]:
+        if authorization_required is not True:
+            raise PermissionError("retrieval calls must require authorization")
+        if not isinstance(trusted_scope, Mapping) or not trusted_scope:
+            raise PermissionError("trusted caller scope is required")
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("query must be non-empty")
+        if not isinstance(domain, str) or not domain.strip():
+            raise ValueError("domain must be non-empty")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
+            raise ValueError("limit must be an integer from 1 to 20")
+        query_terms = _tokens(" ".join([query, domain, knowledge_kind, *entities]))
+        if not query_terms:
+            return []
+        scored = []
+        for row, tokens, frequencies in self.records:
+            # Authorization is recomputed for every record on every retrieval.
+            if not self.authorize(dict(trusted_scope), row):
+                continue
+            if row["domain"].casefold() != domain.casefold():
+                continue
+            score = self._score(query_terms, frequencies, len(tokens))
+            if score <= 0:
+                continue
+            provenance = row.get("provenance") or {}
+            source_ref = None
+            if isinstance(provenance, dict):
+                source_ref = provenance.get("source_ref") or provenance.get("source_url")
+                refs = provenance.get("source_refs")
+                if not source_ref and isinstance(refs, list) and refs:
+                    source_ref = refs[0]
+            if not isinstance(source_ref, str) or not source_ref.strip():
+                source_ref = f"adgi-foundation:{row['id']}:{row.get('content_sha256', 'unhashed')}"
+            verification = row["verification"]
+            content = (
+                f"Domain: {row['domain']}\nTopic: {row['topic']}\nTask type: {row['task_type']}\n"
+                f"Scenario: {row['scenario']}\nQuestion: {row['prompt']}\n"
+                f"Reference answer: {row['reference_answer']}\n"
+                f"Verification method: {verification.get('method', 'unspecified')}\n"
+                f"Acceptance: {verification.get('acceptance', 'unspecified')}"
+            )
+            evidence = EvidenceRecord(
+                record_id=row["id"],
+                content=content,
+                source_ref=source_ref,
+                domain=row["domain"],
+                verification_status="verified",
+                observed_at=_timestamp(
+                    verification.get("verified_at"),
+                    row.get("review", {}).get("reviewed_at") if isinstance(row.get("review"), dict) else None,
+                    provenance.get("observed_at") if isinstance(provenance, dict) else None,
+                ),
+                version=(provenance.get("source_version") if isinstance(provenance, dict) else None),
+                valid_from=row.get("valid_from"),
+                valid_until=row.get("valid_until"),
+                spatial_scope=row.get("spatial_scope"),
+                subject_scope=row.get("subject_scope"),
+            )
+            scored.append(FoundationRetrievalHit(evidence, score, row["topic"], row["task_type"]))
+        scored.sort(key=lambda hit: (-hit.score, hit.evidence.record_id))
+        return scored[:limit]
