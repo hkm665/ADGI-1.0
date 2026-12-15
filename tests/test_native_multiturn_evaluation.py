@@ -133,6 +133,7 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
 
     def test_mismatch_creates_review_only_packet_without_gold_labels(self):
         dataset = valid_dataset()
+        dataset["cases"][0]["turns"][0]["expected_semantic_frame"]["operation_hint"] = "gold-secret-value"
         dataset["cases"][0]["turns"].append({
             "text": "他呢？",
             "expected_semantic_frame": dict(dataset["cases"][0]["turns"][0]["expected_semantic_frame"]),
@@ -156,7 +157,7 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
         self.assertEqual(item["review_status"], "pending_independent_adjudication")
         self.assertNotIn("expected_semantic_frame", item)
         self.assertNotIn("expected", json.dumps(item, ensure_ascii=False))
-        self.assertNotIn("fixture", json.dumps(item, ensure_ascii=False))
+        self.assertNotIn("gold-secret-value", json.dumps(item, ensure_ascii=False))
         json.dumps(report, allow_nan=False)
 
 
