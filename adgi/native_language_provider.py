@@ -168,7 +168,12 @@ class NativeTransformerLanguageProvider:
                 summary["dropped_update_event_ids_preview"] = preview(dropped_update_event_ids)
             if dropped_turn_ids or dropped_interpretation_ids or dropped_update_event_ids:
                 manifest["native_token_budget"] = summary
-                context["context_loss_manifest"] = manifest
+                # The full audit manifest is returned out-of-band. Injecting it
+                # back into a tiny model context defeats the trimming operation.
+                if compact_manifest:
+                    context.pop("context_loss_manifest", None)
+                else:
+                    context["context_loss_manifest"] = manifest
 
         context_truncated = bool(context.get("context_truncated", False))
         if context_truncated:
@@ -211,10 +216,14 @@ class NativeTransformerLanguageProvider:
             else:
                 if context_truncated and not compact_manifest:
                     compact_manifest = True
-                    context["context_rules"] = [
-                        "Context incomplete; ask when omitted context affects references or constraints.",
-                        "Candidate only; no facts or actions.",
-                    ]
+                    # Keep only the minimal continuity signal in model input.
+                    # Detailed loss counts and digests remain in the returned
+                    # manifest, not in the token-constrained prompt.
+                    context = {
+                        "context_truncated": True,
+                        "context_continuity_status": "incomplete_requires_clarification",
+                        "context_rules": ["History omitted; ask, don't guess."],
+                    }
                     continue
                 if available_output < 16:
                     raise NativeLanguageProviderError(
