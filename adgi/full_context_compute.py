@@ -13,6 +13,8 @@ import torch
 from torch import nn
 from torch.utils.checkpoint import checkpoint
 
+from adgi.context_intake import verify_context_manifest
+
 
 class FullContextComputer(nn.Module):
     """Encode every token in a long request with bounded per-pass attention.
@@ -143,3 +145,54 @@ class FullContextComputer(nn.Module):
             "processed_chunks": chunk_mask.sum(dim=1),
             "chunk_token_counts": torch.stack(chunk_lengths, dim=1),
         }
+
+
+def compute_manifest_context(
+    manifest: dict[str, Any],
+    *,
+    tokenizer: Any,
+    computer: FullContextComputer,
+    device: torch.device | str | None = None,
+) -> dict[str, Any]:
+    """Verify, tokenize and compute every token from a lossless request manifest.
+
+    Tokenization is performed over the reconstructed complete request, not
+    independently per chunk, so subword merges cannot change at chunk edges.
+    The resulting token stream is then partitioned only by FullContextComputer.
+    """
+    raw = verify_context_manifest(manifest)
+    text = raw.decode("utf-8", errors="strict")
+    model = computer.model
+    model_vocab_size = getattr(getattr(model, "config", None), "vocab_size", None)
+    tokenizer_vocab_size = getattr(tokenizer, "vocab_size", None)
+    if (
+        isinstance(model_vocab_size, bool) or not isinstance(model_vocab_size, int)
+        or isinstance(tokenizer_vocab_size, bool) or not isinstance(tokenizer_vocab_size, int)
+        or tokenizer_vocab_size != model_vocab_size
+    ):
+        raise ValueError("tokenizer vocabulary does not match model vocabulary")
+    encode = getattr(tokenizer, "encode", None)
+    if not callable(encode):
+        raise TypeError("tokenizer must provide encode(text, add_bos=False, add_eos=False)")
+    encoded = encode(text, add_bos=False, add_eos=False)
+    token_ids = torch.as_tensor(encoded, dtype=torch.long)
+    if token_ids.ndim != 1 or token_ids.numel() <= 0:
+        raise ValueError("tokenizer must produce a non-empty one-dimensional token sequence")
+    if token_ids.min().item() < 0 or token_ids.max().item() >= model_vocab_size:
+        raise ValueError("tokenizer produced token IDs outside the model vocabulary")
+    if device is None:
+        device = model.token_embedding.weight.device
+    token_ids = token_ids.unsqueeze(0).to(device)
+    attention_mask = torch.ones_like(token_ids, dtype=torch.bool)
+    result = computer(token_ids, attention_mask=attention_mask)
+    processed = int(result["processed_tokens"][0].item())
+    if processed != token_ids.shape[1]:
+        raise RuntimeError("full-context computation did not process every token")
+    result.update({
+        "context_compute_schema": "adgi-full-context-request-v1",
+        "source_byte_length": len(raw),
+        "source_sha256": manifest["source_sha256"],
+        "token_count": int(token_ids.shape[1]),
+        "all_tokens_processed": True,
+    })
+    return result
