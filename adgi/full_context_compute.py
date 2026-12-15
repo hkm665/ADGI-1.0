@@ -83,7 +83,7 @@ class FullContextComputer(nn.Module):
 
     def _encode_chunk(
         self, token_ids: torch.Tensor, mask: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor, list[dict[str, Any]]]:
         output = self.model(
             token_ids,
             attention_mask=mask,
@@ -96,7 +96,16 @@ class FullContextComputer(nn.Module):
         aux_loss = output.get("moe_aux_loss")
         if aux_loss is None:
             aux_loss = hidden.sum() * 0.0
-        return hidden, aux_loss
+        # Keep router telemetry detached and attributable to its microbatch;
+        # the differentiable objective is carried separately in aux_loss.
+        router_stats = [
+            {
+                key: value.detach() if isinstance(value, torch.Tensor) else value
+                for key, value in row.items()
+            }
+            for row in output.get("moe_router_stats", [])
+        ]
+        return hidden, aux_loss, router_stats
 
     def forward(
         self,
@@ -125,6 +134,7 @@ class FullContextComputer(nn.Module):
         chunk_lengths: list[torch.Tensor | None] = [None] * len(chunk_starts)
         weighted_aux_loss: torch.Tensor | None = None
         total_valid_tokens = 0
+        router_stats_by_microbatch: list[list[dict[str, Any]]] = []
 
         # Micro-batch independent windows to reduce per-chunk kernel launches
         # and improve device occupancy while keeping activation memory bounded.
@@ -157,11 +167,12 @@ class FullContextComputer(nn.Module):
                     "chunk_size, chunk_batch_size, or request batch size"
                 )
             if self.gradient_checkpointing and self.training and torch.is_grad_enabled():
-                hidden, aux_loss = checkpoint(
+                hidden, aux_loss, router_stats = checkpoint(
                     self._encode_chunk, flat_ids, flat_mask, use_reentrant=False
                 )
             else:
-                hidden, aux_loss = self._encode_chunk(flat_ids, flat_mask)
+                hidden, aux_loss, router_stats = self._encode_chunk(flat_ids, flat_mask)
+            router_stats_by_microbatch.append(router_stats)
             group_valid_tokens = int(flat_mask.sum().item())
             if group_valid_tokens:
                 weighted_aux = aux_loss * group_valid_tokens
@@ -207,6 +218,7 @@ class FullContextComputer(nn.Module):
         return {
             "moe_aux_loss": context_moe_aux_loss,
             "moe_aux_loss_scope": "token-weighted mean of per-chunk-microbatch router balance losses",
+            "moe_router_stats_by_microbatch": router_stats_by_microbatch,
             "cognitive_state_vectors": latents,
             "cognitive_state_mask": latent_mask,
             "chunk_states": chunk_states,
@@ -425,6 +437,7 @@ def forward_with_manifest_context(
         cognitive_state_mode="cross_attention",
     )
     output["context_moe_aux_loss"] = context["moe_aux_loss"]
+    output["context_moe_router_stats_by_microbatch"] = context["moe_router_stats_by_microbatch"]
     if "loss" in output:
         output["target_loss"] = output["loss"]
         output["loss"] = output["loss"] + context["moe_aux_loss"]
