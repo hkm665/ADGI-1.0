@@ -85,6 +85,27 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
         self.assertLessEqual(sum(len(value.encode("utf-8")) for value in samples), 24)
         self.assertTrue(all(value for sample in samples for value in sample))
 
+    def test_tokenizer_budget_is_document_stratified_with_many_state_records(self):
+        docs = [
+            {"id":"many-state","text":"A"*100,
+             "records":[{"type_id":0,"text":"A"*100} for _ in range(20)]},
+            {"id":"document-b","text":"B"*100,"records":[{"type_id":1,"text":"b"*100}]},
+            {"id":"document-c","text":"C"*100,"records":[{"type_id":2,"text":"c"*100}]},
+        ]
+        samples, sampled_ids = _build_tokenizer_samples(docs,max_bytes=96,seed=31)
+        self.assertEqual(set(sampled_ids), {"many-state","document-b","document-c"})
+        self.assertLessEqual(sum(len(item.encode("utf-8")) for item in samples),96)
+
+    def test_tokenizer_budget_respects_multibyte_utf8(self):
+        docs = [
+            {"id":"zh-a","text":"中文语言模型"*20,"records":[{"type_id":0,"text":"知识记录"*20}]},
+            {"id":"zh-b","text":"数据库训练样本"*20,"records":[{"type_id":1,"text":"结构数据"*20}]},
+            {"id":"zh-c","text":"编程代码语料"*20,"records":[{"type_id":2,"text":"函数定义"*20}]},
+        ]
+        samples, sampled_ids = _build_tokenizer_samples(docs,max_bytes=96,seed=7)
+        self.assertEqual(set(sampled_ids), {"zh-a","zh-b","zh-c"})
+        self.assertLessEqual(sum(len(item.encode("utf-8")) for item in samples),96)
+
     def test_tokenizer_samples_use_training_partition_only(self):
         docs = [
             {"id":"a","text":"train target alpha","records":[{"type_id":0,"text":"train state alpha"}]},
