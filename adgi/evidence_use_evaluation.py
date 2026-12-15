@@ -97,7 +97,7 @@ class PatternClaimExtractor:
         if not isinstance(answer_text, str):
             raise TypeError("answer_text must be a string")
         claims = set()
-        sentences = [part.strip() for part in re.split(r"(?<=[。！？.!?])\\s*|\\n+", answer_text) if part.strip()]
+        sentences = [part.strip() for part in re.split(r"(?<=[。！？.!?])\s*|\n+", answer_text) if part.strip()]
         for sentence in sentences:
             matched = {
                 claim_id for claim_id, patterns in self.claim_patterns.items()
