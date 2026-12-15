@@ -397,6 +397,33 @@ class NLPModelBenchmarkTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _load_cases(path)
 
+    def test_live_dataset_covers_negation_condition_causality_and_temporal_direction(self):
+        import json
+        from pathlib import Path
+        dataset = json.loads(Path("benchmarks/nlp_understanding_cases.json").read_text(encoding="utf-8"))
+        cases = {case["id"]: case for case in dataset["cases"]}
+        required = {
+            "negation_scope_contrast",
+            "conditional_action_gate",
+            "causal_vs_correlation",
+            "temporal_precedence",
+        }
+        self.assertTrue(required.issubset(cases))
+        causal = cases["causal_vs_correlation"]["must_match"]
+        self.assertIn({
+            "path": "relations.*",
+            "fields": {"subject": "客流下降", "predicate": "causes", "object": "销售额下降"},
+        }, causal)
+        temporal = cases["temporal_precedence"]["must_match"]
+        self.assertIn({
+            "path": "relations.*",
+            "fields": {"subject": "合同签署", "predicate": "precedes", "object": "薪资生效"},
+        }, temporal)
+        self.assertIn({
+            "path": "relations.*",
+            "fields": {"subject": "薪资生效", "predicate": "precedes", "object": "员工正式到岗"},
+        }, temporal)
+
     def test_live_dataset_declares_expected_status_with_supported_key(self):
         import json
         from pathlib import Path
