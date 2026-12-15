@@ -248,7 +248,7 @@ class CapabilityRegistryTests(unittest.TestCase):
         self.assertIn('adgi.capability_registry', report['runtime_reachable_modules'])
         self.assertEqual(report['module_count'], report['runtime_reachable_count'] + report['unreachable_count'])
         self.assertIn('limitations', report)
-        self.assertEqual(report['unreachable_non_entrypoint_count'], 0)
+        self.assertIn('adgi.native_semantic_evaluation', report['low_level_library_modules'])\n        self.assertIn('adgi.native_semantic_evaluation', report['unreachable_but_test_referenced'])\n        self.assertEqual(report['unreachable_non_entrypoint_count'], 0)
 
     def test_cli_audit_and_capabilities(self):
         import subprocess, sys
