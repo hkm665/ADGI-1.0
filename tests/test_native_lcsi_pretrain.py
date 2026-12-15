@@ -50,6 +50,21 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
         self.assertEqual("target-owner" in train_ids, "state-owner" in train_ids)
         self.assertEqual("target-owner" in validation_ids, "state-owner" in validation_ids)
 
+    def test_nfkc_equivalent_text_is_grouped_across_target_and_state_roles(self):
+        docs = [
+            {"id":"fullwidth-target","text":"ＡＤＧＩ shared rule","records":[{"type_id":0,"text":"fact one"}]},
+            {"id":"ascii-state","text":"different target","records":[{"type_id":2,"text":"ADGI shared rule"}]},
+            {"id":"independent-a","text":"independent alpha","records":[{"type_id":1,"text":"alpha fact"}]},
+            {"id":"independent-b","text":"independent beta","records":[{"type_id":1,"text":"beta fact"}]},
+        ]
+        train, validation = split_lcsi_documents(
+            docs, validation_fraction=0.5, seed=29
+        )
+        train_ids = {item["id"] for item in train}
+        validation_ids = {item["id"] for item in validation}
+        self.assertEqual("fullwidth-target" in train_ids, "ascii-state" in train_ids)
+        self.assertEqual("fullwidth-target" in validation_ids, "ascii-state" in validation_ids)
+
     def test_tokenizer_samples_use_training_partition_only(self):
         docs = [
             {"id":"a","text":"train target alpha","records":[{"type_id":0,"text":"train state alpha"}]},
