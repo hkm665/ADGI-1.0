@@ -16,7 +16,11 @@ adgi.native_moe.NativeTopKMoE is a standalone, opt-in feed-forward module:
 - Experts use conventional SwiGLU feed-forward networks.
 - Padding is excluded from routing, expert execution, load statistics and auxiliary loss; padded output vectors are zero.
 - A differentiable probability/load-balancing auxiliary loss is returned separately from task loss.
-- Router entropy, expert assignment counts, load fractions and importance are exposed for collapse diagnostics.
+- Router entropy, expert importance and load fractions are exposed for collapse diagnostics.
+- `expert_assignment_counts` explicitly counts token-to-expert assignments (each token contributes `top_k` assignments); the legacy `expert_token_counts` key is retained as an alias. `routed_token_count` is the number of unique valid tokens.
+- `active_expert_count`, max/min load fraction and `load_concentration = num_experts * sum(load_fraction^2)` expose hard assignment collapse, including deterministic ties where router probabilities are uniform.
+- Expert outputs are accumulated in the input tensor dtype so CPU/CUDA autocast output dtypes do not collide with the routing buffer.
+- Inputs are checked for finite floating-point values and must reside on the same device as the MoE parameters.
 - A configurable valid-token ceiling bounds dispatch work.
 
 The module never silently adds auxiliary loss to the language-model loss. A future integration must add it explicitly and record its coefficient in training/checkpoint metadata. The default Native Transformer remains dense and checkpoint-compatible.
