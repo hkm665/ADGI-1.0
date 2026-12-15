@@ -100,6 +100,7 @@ class ExpertRoutingTests(unittest.TestCase):
             "task_candidate": _candidate("请优化门店排班计划")
         })
         self.assertEqual(result["selected_expert_id"], "planning_optimization_expert")
+        self.assertEqual(result["conversation_store_scope"], "process_lifetime_in_memory")
         self.assertFalse(result["executable"])
 
     def test_integrated_runtime_builds_candidate_then_routes(self):
