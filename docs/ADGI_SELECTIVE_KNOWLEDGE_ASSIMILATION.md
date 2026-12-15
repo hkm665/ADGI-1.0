@@ -2,6 +2,20 @@
 
 Status: implementation baseline and staged integration contract. This document extends the existing Native Transformer direction; it does not replace Native5, the Native Transformer, the current tokenizer/data pipeline, or the OGM memory design.
 
+
+## 1A. Current implementation status (2026-12-15)
+
+K0 routing baseline is extended with the first executable K1/K2 bridge:
+
+- `KnowledgeKind.SEMANTIC_FOUNDATION` is an explicit parameter-learning candidate class; it is still subject to the same verification, generalizability, review, privacy and low-volatility gates.
+- Any explicit `valid_from` or `valid_until` interval routes a fact to the versioned store rather than directly into weights.
+- Atoms carry `license_status` and `license_ref`. The candidate manifest records these fields but remains `training_authorized=false`.
+- `build_knowledge_candidate_dataloaders` in `adgi/native_data.py` is the guarded bridge into the existing Native Transformer data pipeline. It requires explicit caller opt-in, eligible atoms and explicit license evidence. It groups shared `split_family_id` and normalized duplicate content before deterministic train/validation/sealed-test splitting, then returns ordinary loaders accepted by `train_native_transformer`.
+- `adgi/native_evidence.py` converts already-authorized retrieval records into the existing `evidence` cognitive-context channel. It carries source/version/scope/validity/observation metadata, excludes expired/future/out-of-scope records, supports caller-defined freshness windows, refuses contradicted evidence and refuses to truncate provenance silently.
+- The evidence context is directly consumable by `ADGINativeTransformer.forward(context_input_ids, context_type_ids, context_attention_mask)`; the test suite includes a forward-pass integration test.
+
+These additions prove data-path and context-path compatibility, not that the model has learned retrieval planning or can answer correctly from evidence. The retrieval provider, semantic query planner, ACL enforcement implementation, domain-specific freshness policies and natural-language evidence-use training/evaluation remain future work. The loader's `authorize_training=True` is an explicit caller gate, not a legal determination or an approval to train on arbitrary data. No production corpus or checkpoint was modified in this change.
+
 ## 1. Objective
 
 ADGI is being built as its own evolving language model. The model's parameters should absorb reusable knowledge and cognitive skills, not become a dump of every fact ever encountered. Information whose truth depends on software version, organization, time, place, market state, or a particular task must remain externally updateable and must not be blindly fossilized in weights.
