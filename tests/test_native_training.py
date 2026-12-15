@@ -157,7 +157,7 @@ class NativeTrainingTests(unittest.TestCase):
         )
         batch = self.batches()[0]
         optimizer.zero_grad(set_to_none=True)
-        model(**batch)["loss"].backward()
+        model(**{**batch, "labels": batch["input_ids"]})["loss"].backward()
         optimizer.step()
         self.assertTrue(all(torch.equal(base_parameters[n], p) for n, p in model.named_parameters() if n in base_parameters))
         with tempfile.TemporaryDirectory() as directory:
