@@ -124,15 +124,29 @@ class NativeTransformerLanguageProvider:
 
     def _fit_prompt(self, request: LanguageRequest) -> tuple[str, bool, int, dict[str, Any]]:
         context = json.loads(json.dumps(dict(request.context), ensure_ascii=False))
-        manifest = context.setdefault(
-            "context_loss_manifest",
-            {"dropped_turns": [], "dropped_interpretations": []},
-        )
+        manifest = context.setdefault("context_loss_manifest", {})
         if not isinstance(manifest, dict):
-            manifest = {"dropped_turns": [], "dropped_interpretations": []}
+            manifest = {}
             context["context_loss_manifest"] = manifest
-        manifest.setdefault("dropped_turns", [])
-        manifest.setdefault("dropped_interpretations", [])
+        dropped_turn_ids: list[str] = []
+        dropped_interpretation_ids: list[str] = []
+
+        def update_manifest() -> None:
+            def preview(values: list[str]) -> list[str]:
+                return values if len(values) <= 8 else values[:4] + values[-4:]
+            manifest["native_token_budget"] = {
+                "dropped_turn_count": len(dropped_turn_ids),
+                "dropped_interpretation_count": len(dropped_interpretation_ids),
+                "dropped_turn_ids_sha256": hashlib.sha256(
+                    json.dumps(dropped_turn_ids, ensure_ascii=False).encode("utf-8")
+                ).hexdigest(),
+                "dropped_interpretation_ids_sha256": hashlib.sha256(
+                    json.dumps(dropped_interpretation_ids, ensure_ascii=False).encode("utf-8")
+                ).hexdigest(),
+                "dropped_turn_ids_preview": preview(dropped_turn_ids),
+                "dropped_interpretation_ids_preview": preview(dropped_interpretation_ids),
+            }
+
         context_truncated = bool(context.get("context_truncated", False))
         if context_truncated:
             context["context_continuity_status"] = "incomplete_requires_clarification"
@@ -149,6 +163,7 @@ class NativeTransformerLanguageProvider:
             max(16, self.model.config.max_seq_len // 3),
         )
         while True:
+            update_manifest()
             prompt = self._prompt(request.text, context)
             prompt_tokens = len(self.tokenizer.encode(prompt, add_bos=True))
             available_output = self.model.config.max_seq_len - prompt_tokens
@@ -161,19 +176,10 @@ class NativeTransformerLanguageProvider:
             turns = context.get("recent_turns")
             if isinstance(candidates, list) and candidates:
                 item = candidates.pop(0)
-                manifest["dropped_interpretations"].append({
-                    "interpretation_id": item.get("interpretation_id"),
-                    "turn_id": item.get("turn_id"),
-                    "status": item.get("status"),
-                })
+                dropped_interpretation_ids.append(str(item.get("interpretation_id", "")))
             elif isinstance(turns, list) and turns:
                 item = turns.pop(0)
-                manifest["dropped_turns"].append({
-                    "turn_id": item.get("turn_id"),
-                    "role": item.get("role"),
-                    "source": item.get("source"),
-                    "evidence_ref": item.get("evidence_ref"),
-                })
+                dropped_turn_ids.append(str(item.get("turn_id", "")))
             else:
                 if available_output < 16:
                     raise NativeLanguageProviderError(

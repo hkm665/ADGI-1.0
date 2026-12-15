@@ -49,27 +49,15 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def _merge_context_loss_manifests(*manifests: Any) -> dict[str, list[dict[str, Any]]]:
-    merged: dict[str, list[dict[str, Any]]] = {
-        "dropped_turns": [], "dropped_interpretations": [],
-    }
-    seen: dict[str, set[str]] = {key: set() for key in merged}
+def _merge_context_loss_manifests(*manifests: Any) -> dict[str, Any]:
+    """Merge independent budget-layer summaries without double-counting."""
+    merged: dict[str, Any] = {}
     for manifest in manifests:
         if not isinstance(manifest, Mapping):
             continue
-        for key in merged:
-            values = manifest.get(key, [])
-            if not isinstance(values, list):
-                continue
-            for value in values:
-                if not isinstance(value, Mapping):
-                    continue
-                copied = _json_copy(dict(value))
-                fingerprint = json.dumps(
-                    copied, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-                if fingerprint not in seen[key]:
-                    seen[key].add(fingerprint)
-                    merged[key].append(copied)
+        for layer, summary in manifest.items():
+            if isinstance(layer, str) and isinstance(summary, Mapping):
+                merged[layer] = _json_copy(dict(summary))
     return merged
 
 
@@ -383,15 +371,9 @@ class NLPSystem:
         all_interpretations = list(state.interpretations)
         recent = all_turns[-self.config.context_turn_limit:]
         selected_interpretations = all_interpretations[-8:]
-        dropped_turns = [
-            {"turn_id": item.turn_id, "role": item.role, "source": item.source,
-             "evidence_ref": item.evidence_ref}
-            for item in all_turns[:-self.config.context_turn_limit]
-        ]
-        dropped_interpretations = [
-            {"interpretation_id": item.interpretation_id, "turn_id": item.turn_id,
-             "status": item.status}
-            for item in all_interpretations[:-8]
+        dropped_turn_ids = [item.turn_id for item in all_turns[:-self.config.context_turn_limit]]
+        dropped_interpretation_ids = [
+            item.interpretation_id for item in all_interpretations[:-8]
         ]
         turns = [{"turn_id": t.turn_id, "role": t.role, "content": t.content,
                   "source": t.source, "created_at": t.created_at,
@@ -403,6 +385,19 @@ class NLPSystem:
             "semantic_frame": x.semantic_frame,
             "epistemic_status": x.epistemic_status,
         } for x in selected_interpretations]
+
+        def loss_summary() -> dict[str, Any]:
+            def preview(values: list[str]) -> list[str]:
+                return values if len(values) <= 8 else values[:4] + values[-4:]
+            return {
+                "dropped_turn_count": len(dropped_turn_ids),
+                "dropped_interpretation_count": len(dropped_interpretation_ids),
+                "dropped_turn_ids_sha256": _digest(dropped_turn_ids),
+                "dropped_interpretation_ids_sha256": _digest(dropped_interpretation_ids),
+                "dropped_turn_ids_preview": preview(dropped_turn_ids),
+                "dropped_interpretation_ids_preview": preview(dropped_interpretation_ids),
+            }
+
         payload = {
             "conversation_id": state.conversation_id,
             "conversation_version": state.version,
@@ -416,36 +411,27 @@ class NLPSystem:
                 "Never treat prior model output as verified world truth.",
                 "Return a semantic draft only; do not select or execute tools or capabilities.",
             ],
-            "context_truncated": bool(dropped_turns or dropped_interpretations),
+            "context_truncated": bool(dropped_turn_ids or dropped_interpretation_ids),
             "context_continuity_status": (
                 "incomplete_requires_clarification"
-                if dropped_turns or dropped_interpretations else "complete"
+                if dropped_turn_ids or dropped_interpretation_ids else "complete"
             ),
-            "context_loss_manifest": {
-                "dropped_turns": dropped_turns,
-                "dropped_interpretations": dropped_interpretations,
-            },
+            "context_loss_manifest": {"character_budget": loss_summary()},
         }
         while len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
             if payload["prior_interpretation_candidates"]:
                 item = payload["prior_interpretation_candidates"].pop(0)
-                payload["context_loss_manifest"]["dropped_interpretations"].append({
-                    "interpretation_id": item["interpretation_id"],
-                    "turn_id": item["turn_id"],
-                    "status": item["status"],
-                })
+                dropped_interpretation_ids.append(item["interpretation_id"])
             elif payload["recent_turns"]:
                 item = payload["recent_turns"].pop(0)
-                payload["context_loss_manifest"]["dropped_turns"].append({
-                    "turn_id": item["turn_id"], "role": item["role"],
-                    "source": item["source"], "evidence_ref": item["evidence_ref"],
-                })
+                dropped_turn_ids.append(item["turn_id"])
             else:
                 raise NLPSystemError(
-                    "context_char_limit cannot preserve the context-loss manifest; refusing lossy context"
+                    "context_char_limit cannot preserve the bounded context-loss summary; refusing lossy context"
                 )
             payload["context_truncated"] = True
             payload["context_continuity_status"] = "incomplete_requires_clarification"
+            payload["context_loss_manifest"]["character_budget"] = loss_summary()
             warning = (
                 "Some earlier conversation context was omitted; do not resolve references "
                 "or constraints that depend on omitted context; ask for clarification."

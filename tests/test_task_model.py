@@ -90,7 +90,10 @@ class TaskModelCandidateTests(unittest.TestCase):
         self.assertTrue(result["requires_clarification"])
         self.assertEqual(candidate["review_status"], "needs_clarification")
         self.assertIn("context_incomplete", {x["kind"] for x in candidate["unresolved_slots"]})
-        self.assertTrue(candidate["provenance"]["context_loss_manifest"]["dropped_turns"])
+        self.assertGreater(
+            candidate["provenance"]["context_loss_manifest"]["character_budget"]["dropped_turn_count"],
+            0,
+        )
 
     def test_unknown_conversation_turn_is_rejected(self):
         store, result = self._make()

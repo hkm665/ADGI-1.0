@@ -109,8 +109,7 @@ def understand_text(provider: LanguageProvider | None,
             "context_truncated": bool(request.context.get("context_truncated", False)),
             "context_continuity_status": request.context.get(
                 "context_continuity_status", "complete"),
-            "context_loss_manifest": request.context.get("context_loss_manifest", {
-                "dropped_turns": [], "dropped_interpretations": []}),
+            "context_loss_manifest": request.context.get("context_loss_manifest", {}),
         }
     graph = build_semantic_graph(request.text, result["intent_draft"])
     response_body = (result.get("audit") or {}).get("response_body") or {}
@@ -128,6 +127,5 @@ def understand_text(provider: LanguageProvider | None,
             request.context.get("context_continuity_status", "complete")),
         "context_loss_manifest": raw_response.get(
             "context_loss_manifest",
-            request.context.get("context_loss_manifest", {
-                "dropped_turns": [], "dropped_interpretations": []})),
+            request.context.get("context_loss_manifest", {})),
     }
