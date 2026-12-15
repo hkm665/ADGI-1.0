@@ -251,8 +251,14 @@ Prior interpretations remain provenance-labelled candidates in later model conte
 A correction is not silently applied to stored user statements or world state:
 ambiguous/unresolved updates block confirmation, and even a resolved event is only
 an append-only proposal (`dialogue_update_policy=append_only_proposal_not_applied`).
-A future dialogue-state reducer must independently validate target existence, scope,
-ordering, and supersession before it can expose a revised active candidate view.
+The current `adgi.dialogue_state.build_dialogue_state_proposal` adds a conservative,
+non-mutating review projection over these events. It only reconciles explicitly
+`resolved` proposals with a provenance-validated prior user target and a named field.
+Sequential revisions supersede earlier *candidates* only when the declared
+`previous_value` matches the prior candidate value; divergent proposals become
+`conflicted`, retractions remain `retracted_candidate`, and incomplete or untrusted
+updates require clarification. This projection is not a canonical fact store: it does
+not alter the append-only ledger, promote facts, mutate world state, or authorize dispatch.
 
 This stage does not bind operation hints to Runtime capability IDs and does not
 compile a Problem DSL. A separate trusted domain adapter and an explicit
