@@ -84,6 +84,20 @@ class NativeContinualLearningTests(unittest.TestCase):
             self.assertIs(parameter.grad, original[name])
             self.assertTrue(torch.equal(parameter.grad, torch.full_like(parameter, 0.125)))
 
+    def test_fisher_failure_restores_preexisting_gradients_and_training_mode(self):
+        model = self.make_model()
+        model.train()
+        original = {}
+        for name, parameter in model.named_parameters():
+            parameter.grad = torch.full_like(parameter, 0.25)
+            original[name] = parameter.grad
+        with self.assertRaisesRegex(TypeError, "mapping containing input_ids"):
+            estimate_diagonal_fisher(model, [{"not_input_ids": torch.ones(1)}])
+        self.assertTrue(model.training)
+        for name, parameter in model.named_parameters():
+            self.assertIs(parameter.grad, original[name])
+            self.assertTrue(torch.equal(parameter.grad, torch.full_like(parameter, 0.25)))
+
     def test_fisher_setup_failure_does_not_change_model_mode(self):
         model = self.make_model()
         for parameter in model.parameters():
