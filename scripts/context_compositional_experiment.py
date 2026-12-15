@@ -240,6 +240,50 @@ def main():
         "channel_swap_passes": sum(row["results"]["combined"]["channel_swap"]["accuracy"] >= 0.95 for row in rows),
         "both_swap_passes": sum(row["results"]["combined"]["both_swap"]["accuracy"] >= 0.95 for row in rows),
     }
+    # Report each single-factor control independently. Aggregate means can hide
+    # a seed-specific optimization failure; keep this diagnostic separate from
+    # the existing acceptance gates until its stability criterion is justified.
+    single_factor_control_diagnostics = []
+    for row in rows:
+        content_accuracy = row["results"]["content_only"]["clean"]["accuracy"]
+        channel_accuracy = row["results"]["channel_only"]["clean"]["accuracy"]
+        single_factor_control_diagnostics.append({
+            "seed": row["seed"],
+            "content_only_accuracy": content_accuracy,
+            "channel_only_accuracy": channel_accuracy,
+            "content_only_within_expected_band": 0.35 <= content_accuracy <= 0.65,
+            "channel_only_within_expected_band": 0.35 <= channel_accuracy <= 0.65,
+            "both_controls_within_expected_band": (
+                0.35 <= content_accuracy <= 0.65
+                and 0.35 <= channel_accuracy <= 0.65
+            ),
+            "content_only_per_class": row["results"]["content_only"]["clean"]["per_class"],
+            "channel_only_per_class": row["results"]["channel_only"]["clean"]["per_class"],
+        })
+    single_factor_control_summary = {
+        "content_only_seed_passes": sum(
+            item["content_only_within_expected_band"]
+            for item in single_factor_control_diagnostics
+        ),
+        "channel_only_seed_passes": sum(
+            item["channel_only_within_expected_band"]
+            for item in single_factor_control_diagnostics
+        ),
+        "both_controls_seed_passes": sum(
+            item["both_controls_within_expected_band"]
+            for item in single_factor_control_diagnostics
+        ),
+        "failed_content_only_seeds": [
+            item["seed"] for item in single_factor_control_diagnostics
+            if not item["content_only_within_expected_band"]
+        ],
+        "failed_channel_only_seeds": [
+            item["seed"] for item in single_factor_control_diagnostics
+            if not item["channel_only_within_expected_band"]
+        ],
+        "diagnostic_band": [0.35, 0.65],
+        "note": "Per-seed diagnostics only; not an additional acceptance gate in this experiment version.",
+    }
     uncertainty = {
         mode: {
             intervention: {
@@ -273,6 +317,8 @@ def main():
         "factor_mapping": "target_token = 20 + 2*content_bit + channel_bit",
         "per_seed": rows, "aggregate": aggregate,
         "per_seed_pass_counts": per_seed, "failed_seed_ids": failed_seed_ids,
+        "single_factor_control_diagnostics": single_factor_control_diagnostics,
+        "single_factor_control_summary": single_factor_control_summary,
         "failed_acceptance_gates": failed_gates, "uncertainty_across_seeds": uncertainty,
         "acceptance_gates": gates, "mechanism_acceptance": accepted,
         "interpretation": (
