@@ -29,7 +29,7 @@ if torch is not None:
             super().__init__()
             if isinstance(width, bool) or not isinstance(width, int) or width <= 0:
                 raise ValueError("width must be a positive integer")
-            if not math.isfinite(eps) or eps <= 0:
+            if isinstance(eps, bool) or not isinstance(eps, (int, float)) or not math.isfinite(eps) or eps <= 0:
                 raise ValueError("eps must be finite and positive")
             self.weight = nn.Parameter(torch.ones(width))
             self.eps = eps
@@ -89,6 +89,7 @@ if torch is not None:
             *,
             attention_mask: torch.Tensor | None = None,
             token_byte_offsets: torch.Tensor | None = None,
+            source_byte_length: int | None = None,
         ) -> dict[str, Any]:
             _require_torch()
             if token_embeddings.ndim != 3:
@@ -116,6 +117,16 @@ if torch is not None:
                     raise ValueError("attention_mask must contain only zero/one values")
                 valid = attention_mask.bool()
 
+            if source_byte_length is not None:
+                if (
+                    isinstance(source_byte_length, bool)
+                    or not isinstance(source_byte_length, int)
+                    or source_byte_length < 0
+                ):
+                    raise ValueError("source_byte_length must be a non-negative integer")
+                if token_byte_offsets is None:
+                    raise ValueError("source_byte_length requires token_byte_offsets")
+
             if token_byte_offsets is not None:
                 if token_byte_offsets.shape != (batch, sequence, 2):
                     raise ValueError("token_byte_offsets must have shape [batch, sequence, 2]")
@@ -128,6 +139,19 @@ if torch is not None:
                 starts, ends = token_byte_offsets[..., 0], token_byte_offsets[..., 1]
                 if torch.any(valid & ((starts < 0) | (ends <= starts))).item():
                     raise ValueError("valid token byte offsets must be non-empty non-negative spans")
+                if source_byte_length is not None and torch.any(
+                    valid & (ends > source_byte_length)
+                ).item():
+                    raise ValueError("valid token byte offsets exceed source_byte_length")
+                for batch_index in range(batch):
+                    row_starts = starts[batch_index][valid[batch_index]]
+                    row_ends = ends[batch_index][valid[batch_index]]
+                    if row_starts.numel() > 1 and torch.any(
+                        row_starts[1:] < row_ends[:-1]
+                    ).item():
+                        raise ValueError(
+                            "valid token byte offsets must be monotonic and non-overlapping"
+                        )
 
             factor = self.compression_factor
             slots = (sequence + factor - 1) // factor
@@ -141,7 +165,7 @@ if torch is not None:
                 padded_valid = valid
 
             if factor == 1:
-                compressed = token_embeddings
+                compressed = token_embeddings * valid.unsqueeze(-1).to(token_embeddings.dtype)
                 slot_mask = valid
             else:
                 normalized = self.pre_norm(padded_embeddings)
@@ -200,6 +224,8 @@ if torch is not None:
                             batch_index, absolute, 1
                         ].max()
                 result["slot_byte_spans"] = spans
+                if source_byte_length is not None:
+                    result["source_byte_length"] = source_byte_length
             return result
 else:  # pragma: no cover
     class FixedBlockSequenceCompressor:
