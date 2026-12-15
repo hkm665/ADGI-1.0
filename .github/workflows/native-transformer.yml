@@ -41,7 +41,7 @@ jobs:
       - name: Native retrieval SFT checkpoint training smoke
         run: python -m unittest discover -s tests -p 'test_native_retrieval_cli.py' -v
       - name: Native semantic SFT provenance and authorization gates
-        run: python -m unittest discover -s tests -p 'test_native_sft_authorization.py' -v
+        run: python -m unittest discover -s tests -p 'test_native_sft_data.py' -v
       - name: Native semantic SFT training and untouched holdout smoke
         run: python -m unittest discover -s tests -p 'test_native_sft_corpus_generator.py' -v
       - name: Native semantic SFT provenance and authorization gates
