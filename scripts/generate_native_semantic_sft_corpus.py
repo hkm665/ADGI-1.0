@@ -194,7 +194,7 @@ def build_corpus(seed: int = 17):
     train_pool = [row for row in records if row["group_id"] in TRAIN_POOL_FAMILIES]
     test_holdout = [row for row in records if row["group_id"] in TEST_HOLDOUT_FAMILIES]
     manifest = {
-        "schema_version": "adgi-native-semantic-sft-corpus-v1",
+        "schema_version": "adgi-native-semantic-sft-corpus-v2",
         "generator": GENERATOR_VERSION,
         "seed": seed,
         "label_provenance": "synthetic_templates_not_human_annotated",
