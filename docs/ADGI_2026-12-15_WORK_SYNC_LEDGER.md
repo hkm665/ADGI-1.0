@@ -124,3 +124,16 @@ Issue #1 contains later implementation records beyond the older PR metadata head
 - `fb36f66`: follow-up test corrections and stricter outer v2 schema contract. Its exact-head push Native Transformer passed, while ADGI test suite was cancelled. This is not full-suite acceptance.
 
 The PR metadata endpoint still reports older head `b451db0`, while Issue #1 records the later branch commits above. Therefore do not infer the PR's live head from stale PR metadata alone; branch commit identity must be reconciled before merging. The latest known PR #4 work is not fully accepted: native scientific gate failures remain on later heads and full-suite status is incomplete/cancelled.
+
+
+## 12. PR #4 NLP-to-CSP semantic consumption audit
+
+Added `docs/ADGI_CSP_RUNTIME_CONSUMPTION_AUDIT_20261215.md` on the PR #4 branch (commit `5c83543c4584d75a09956f16230398b0c727d296`). The audit confirms the bounded path from provider intent draft → persisted turn/interpretation → semantic-graph projection → TaskCandidate → actual Runtime registry handler → v2 trusted-domain contract → CSP compiler.
+
+Important precision: entities, relations, temporal context and coreferences are projected into TaskCandidate, but the CSP compiler currently consumes only supported comparison constraints. Ambiguity/clarification slots act as a compile blocker, not as a resolver. The full semantic graph is not yet a solver reasoning substrate. The report lists the missing entity ontology, temporal semantics, coreference provenance, and end-to-end causal tests required before claiming full semantic integration.
+
+The v2 contract's digest covers normalized contract metadata and domains, but cannot prove caller authority or real-world correctness. The schema validates the outer envelope; nested variable specs are strictly checked in the handler/compiler path. Review-only/no-dispatch remains mandatory.
+
+### Latest PR #12 CI poll
+
+At commit `7a5fce2cbe842b0afb197d519baa41384eab655c`, focused CI completed successfully (18 foundation-corpus tests). Full-suite and Native Transformer CPU jobs remained in progress at the latest poll; focused success does not include the multi-turn evaluator test unless that test is explicitly in the focused selection. No full-suite or Native Transformer conclusion is claimed.
