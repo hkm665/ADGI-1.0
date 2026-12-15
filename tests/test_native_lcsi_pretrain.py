@@ -240,6 +240,11 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
             self.assertTrue(any("feed_forward.router.weight" in key for key in payload["model_state"]))
             self.assertEqual(payload["training_state"]["training_config"]["cognitive_state_mode"],"cross_attention")
             self.assertEqual(payload["tokenizer_metadata"]["tokenizer_training_split"],"train_only")
+            self.assertEqual(
+                payload["tokenizer_metadata"]["tokenizer_sample_sha256"],
+                json.loads(output.getvalue())["tokenizer_sample_sha256"],
+            )
+            self.assertEqual(len(payload["tokenizer_metadata"]["tokenizer_sample_sha256"]),64)
             report=json.loads(output.getvalue())
             self.assertTrue(report["corpus"]["typed_state_records"])
             self.assertEqual(report["tokenizer_training_split"],"train_only")
