@@ -14,6 +14,11 @@ from adgi.nlp_system import InMemoryConversationStore, NLPSystem
 
 
 DATASET_SCHEMA = "adgi-native-multiturn-eval-v1"
+REQUIRED_PHENOMENA = frozenset({
+    "coreference", "ellipsis", "correction", "negation",
+    "persistent_constraints", "temporal_reference", "ambiguity",
+    "multi_intent", "false_premise", "topic_shift",
+})
 
 
 def _canonical(value: Any) -> str:
@@ -42,6 +47,7 @@ def validate_dataset(dataset: Any) -> dict[str, Any]:
     if not isinstance(cases, list) or not cases:
         raise ValueError("dataset must contain non-empty cases")
     seen = set()
+    covered_phenomena: set[str] = set()
     for case_index, case in enumerate(cases):
         where = f"cases[{case_index}]"
         if not isinstance(case, dict):
@@ -50,6 +56,13 @@ def validate_dataset(dataset: Any) -> dict[str, Any]:
         if not isinstance(case_id, str) or not case_id.strip() or case_id in seen:
             raise ValueError(f"{where}.id must be a unique non-empty string")
         seen.add(case_id)
+        phenomena = case.get("phenomena")
+        if not isinstance(phenomena, list) or not phenomena or any(
+            not isinstance(item, str) or item not in REQUIRED_PHENOMENA
+            for item in phenomena
+        ):
+            raise ValueError(f"{where}.phenomena must list supported benchmark categories")
+        covered_phenomena.update(phenomena)
         turns = case.get("turns")
         if not isinstance(turns, list) or not turns:
             raise ValueError(f"{where}.turns must be a non-empty list")
@@ -67,6 +80,9 @@ def validate_dataset(dataset: Any) -> dict[str, Any]:
                     f"{label} semantic-frame fields mismatch; missing={missing}, extra={extra}"
                 )
             _canonical(expected)
+    missing_phenomena = sorted(REQUIRED_PHENOMENA - covered_phenomena)
+    if missing_phenomena:
+        raise ValueError(f"heldout dataset lacks required phenomena: {missing_phenomena}")
     return dataset
 
 
@@ -157,6 +173,9 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
             "checkpoint_sha256": getattr(provider, "checkpoint_digest", None),
             "prompt_contract_version": getattr(provider, "prompt_contract_version", None),
         },
+        "phenomena_coverage": sorted({
+            phenomenon for case in dataset["cases"] for phenomenon in case["phenomena"]
+        }),
         "summary": {
             "case_count": len(case_reports),
             "exact_cases": exact_cases,
