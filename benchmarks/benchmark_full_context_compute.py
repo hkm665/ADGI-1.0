@@ -72,9 +72,12 @@ def main() -> None:
 
     token_ids = torch.randint(4, 260, (1, args.tokens), device=device)
     results = []
-    for layers, chunk_size, chunk_batch_size, chunk_latent_count in itertools.product(
-        args.layers, args.chunk_sizes, args.chunk_batch_sizes, args.chunk_latent_counts
+    for layers, chunk_size, chunk_batch_size, chunk_latent_count, exchange_interval in itertools.product(
+        args.layers, args.chunk_sizes, args.chunk_batch_sizes,
+        args.chunk_latent_counts, args.exchange_intervals,
     ):
+        if exchange_interval > layers:
+            parser.error("exchange interval cannot exceed the selected layer count")
         if chunk_size > 4096:
             parser.error("chunk size cannot exceed this benchmark profile's 4096-token active window")
         config = NativeTransformerConfig.adgi_80l_profile(
@@ -143,6 +146,8 @@ def main() -> None:
                 "chunk_size": chunk_size,
                 "chunk_batch_size": chunk_batch_size,
                 "chunk_latent_count": chunk_latent_count,
+                "exchange_interval": exchange_interval,
+                "exchange_count": int(last.get("exchange_count", 0)),
                 "chunks": int(last["processed_chunks"][0].item()),
                 "parameters": count_parameters(model),
                 "mean_seconds": mean_seconds,
@@ -171,7 +176,8 @@ def main() -> None:
                 "layers": layers, "d_model": args.d_model, "dtype": str(dtype),
                 "tokens": args.tokens, "chunk_size": chunk_size,
                 "chunk_batch_size": chunk_batch_size,
-                "chunk_latent_count": chunk_latent_count, "device": str(device),
+                "chunk_latent_count": chunk_latent_count,
+                "exchange_interval": exchange_interval, "device": str(device),
                 "oom": True,
             }
         results.append(row)
