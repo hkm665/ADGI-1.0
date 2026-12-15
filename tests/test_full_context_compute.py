@@ -49,20 +49,33 @@ class FullContextComputeTests(unittest.TestCase):
         for token_id in ids[0].tolist():
             self.assertGreater(float(grad[token_id].abs().sum()), 0.0)
 
-    def test_latents_condition_normal_model_forward_through_lcsi(self):
+    def test_full_context_changes_logits_when_lcsi_gates_are_open(self):
         torch.manual_seed(13)
         model = self._model()
+        with torch.no_grad():
+            for layer in model.layers:
+                layer.cognitive_state_cross_gate.fill_(0.25)
         computer = FullContextComputer(model, chunk_size=8, latent_count=4)
-        context = torch.tensor([[4, 5, 6, 7, 8, 9, 10, 11, 12, 13]])
+        context_a = torch.tensor([[4, 5, 6, 7, 8, 9, 10, 11, 12, 13]])
+        context_b = context_a.clone()
+        context_b[0, -1] = 31
         target = torch.tensor([[20, 21, 22]])
-        encoded = computer(context)
-        output = model(
+        encoded_a = computer(context_a)
+        encoded_b = computer(context_b)
+        output_a = model(
             target,
-            cognitive_state_vectors=encoded["cognitive_state_vectors"],
-            cognitive_state_mask=encoded["cognitive_state_mask"],
+            cognitive_state_vectors=encoded_a["cognitive_state_vectors"],
+            cognitive_state_mask=encoded_a["cognitive_state_mask"],
             cognitive_state_mode="cross_attention",
         )
-        self.assertEqual(output["logits"].shape, (1, 3, 64))
+        output_b = model(
+            target,
+            cognitive_state_vectors=encoded_b["cognitive_state_vectors"],
+            cognitive_state_mask=encoded_b["cognitive_state_mask"],
+            cognitive_state_mode="cross_attention",
+        )
+        self.assertEqual(output_a["logits"].shape, (1, 3, 64))
+        self.assertFalse(torch.allclose(output_a["logits"], output_b["logits"]))
 
     def test_rejects_model_without_lcsi_and_empty_rows(self):
         base = build_model(NativeTransformerConfig(
