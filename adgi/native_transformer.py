@@ -403,6 +403,7 @@ if torch is not None:
       output=self(
        new_token,past_key_values=cache,attention_mask=cache_mask,use_cache=True,
        cognitive_state_vectors=cognitive_state_vectors,cognitive_state_mask=cognitive_state_mask,
+       cognitive_state_mode=cognitive_state_mode,
       )
       cache=output["past_key_values"]
      logits=output["logits"][:,-1,:]
