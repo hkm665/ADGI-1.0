@@ -164,6 +164,34 @@ class NativeEvidenceSFTDataTests(unittest.TestCase):
         self.assertEqual(result["global_step"], 1)
         self.assertTrue(any(not torch.equal(before[k], v) for k, v in model.state_dict().items()))
 
+    def test_evidence_context_changes_native_answer_token_logits(self):
+        examples = load_evidence_sft_jsonl(self.write_jsonl([
+            row("a", "g1", "问题甲", evidence=[evidence("doc-a", "甲事实")]),
+        ]))
+        dataset = EvidenceSFTDataset(examples, tokenizer=ByteTokenizer(), max_seq_len=1024)
+        batch = collate_evidence_sft([dataset[0]])
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=1024, dropout=0.0,
+        ))
+        model.eval()
+        with torch.no_grad():
+            conditioned = model(
+                input_ids=batch["input_ids"],
+                attention_mask=batch["attention_mask"],
+                context_input_ids=batch["context_input_ids"],
+                context_type_ids=batch["context_type_ids"],
+                context_attention_mask=batch["context_attention_mask"],
+            )["logits"]
+            unconditioned = model(
+                input_ids=batch["input_ids"],
+                attention_mask=batch["attention_mask"],
+            )["logits"]
+        offset = batch["context_input_ids"].shape[1]
+        conditioned_text_logits = conditioned[:, offset:, :]
+        self.assertEqual(conditioned_text_logits.shape, unconditioned.shape)
+        self.assertFalse(torch.allclose(conditioned_text_logits, unconditioned))
+
     def test_model_forward_accepts_empty_evidence_prefix(self):
         examples = load_evidence_sft_jsonl(self.write_jsonl([
             row("a", "g1", "问题甲"),
