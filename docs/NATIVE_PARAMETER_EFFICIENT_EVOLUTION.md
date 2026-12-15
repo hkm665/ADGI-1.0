@@ -10,8 +10,9 @@ Can ADGI evolve through small, independently versioned parameter deltas while ke
 - `inject_lora_adapters`: freezes the full base model and injects adapters only into explicitly selected Linear paths (default: attention Q and V projections).
 - Adapter-only serialization: stores A/B tensors and rank/alpha metadata, not a second copy of the base model.
 - Strict loading contract: adapter must match base checkpoint SHA-256, model config, tokenizer metadata, exact target module names, rank and tensor shapes.
+- Load order is intentional: load the untouched base checkpoint first, inject the same LoRA target paths/rank/alpha, then load the adapter artifact. Injection wraps each selected Linear under a `.base` child, so an ordinary base checkpoint must not be loaded into an already-injected model.
 - Weights-only load and finite-value checks.
-- Smoke test verifies optimizer updates adapters while frozen base parameters remain byte-identical, and verifies round-trip plus wrong-base rejection.
+- Smoke test verifies zero-initialized adapters preserve the original model logits, optimizer updates at least one adapter tensor while frozen base parameters remain byte-identical, and verifies round-trip plus wrong-base rejection.
 
 ## Why this may matter for an evolvable model
 
