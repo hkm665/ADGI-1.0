@@ -124,6 +124,44 @@ class NativeTransformerTests(unittest.TestCase):
   types=torch.tensor([[0,0,3,3]])
   with self.assertRaisesRegex(ValueError,"leave room"):
    m.generate(x,max_new_tokens=1,context_input_ids=context,context_type_ids=types)
+ def test_generate_rejects_invalid_eos_token_id(self):
+  m=build_model(self.config()).eval()
+  x=torch.tensor([[1,10]])
+  for value in (-1, m.config.vocab_size, True, 1.5):
+   with self.subTest(eos_token_id=value):
+    with self.assertRaisesRegex(ValueError,"eos_token_id"):
+     m.generate(x,max_new_tokens=1,eos_token_id=value)
+
+ def test_generate_keeps_finished_batch_rows_at_eos(self):
+  m=build_model(self.config()).eval()
+  x=torch.tensor([[1,10],[1,11]])
+  scripted_next_tokens=[
+   torch.tensor([[ByteTokenizer.EOS],[12]]),
+   torch.tensor([[13],[ByteTokenizer.EOS]]),
+  ]
+  with patch("torch.argmax",side_effect=scripted_next_tokens):
+   result=m.generate(x,max_new_tokens=2,eos_token_id=ByteTokenizer.EOS)
+  self.assertEqual(result[:,2:].tolist(),[
+   [ByteTokenizer.EOS,ByteTokenizer.EOS],
+   [12,ByteTokenizer.EOS],
+  ])
+ def test_generate_preserves_mixed_modes_while_batch_rows_finish_independently(self):
+  m=build_model(self.config()).train(); x=torch.tensor([[1,10],[1,11]])
+  m.layers[0].attention.eval()
+  m.layers[1].ffn_norm.eval()
+  before=[(module,module.training) for module in m.modules()]
+  scripted_next_tokens=[
+   torch.tensor([[ByteTokenizer.EOS],[12]]),
+   torch.tensor([[13],[ByteTokenizer.EOS]]),
+  ]
+  with patch("torch.argmax",side_effect=scripted_next_tokens):
+   result=m.generate(x,max_new_tokens=2,eos_token_id=ByteTokenizer.EOS)
+  self.assertEqual(result[:,2:].tolist(),[
+   [ByteTokenizer.EOS,ByteTokenizer.EOS],
+   [12,ByteTokenizer.EOS],
+  ])
+  self.assertTrue(all(module.training==was_training for module,was_training in before))
+
  def test_generate_restores_training_mode(self):
   m=build_model(self.config()).train(); x=torch.tensor([[1,5,6]])
   m.generate(x,max_new_tokens=1)
