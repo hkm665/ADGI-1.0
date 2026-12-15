@@ -1,0 +1,143 @@
+# ADGI Full-Context Computation Contract
+
+**Status:** Executable research baseline; production performance and quality gates remain open.  
+**Implementation:** `adgi/full_context_compute.py`
+
+## 1. Purpose and non-negotiable invariant
+
+A request of 600 KiB or more must not be reduced to stored text, an index, a summary or query-selected fragments before entering model computation. Every valid token produced by tokenizing the complete request must be processed by the shared Transformer encoder and have a differentiable path to the context representation consumed by the reasoning model.
+
+This does not mean every token remains simultaneously present in every attention operation. The baseline uses bounded local windows to control attention cost, then communicates globally through learned context latents.
+
+## 2. Request-to-generation path
+
+1. Verify the lossless request manifest.
+2. Reconstruct the complete original UTF-8 source.
+3. Tokenize the complete source in one tokenizer call, preserving tokenizer behavior across intake chunk boundaries.
+4. Validate tokenizer/model vocabulary compatibility.
+5. Split the token sequence into contiguous bounded windows without dropping valid tokens.
+6. Encode every window through the same complete Native Transformer stack.
+7. Pool each encoded window into a chunk state, retaining chunk order.
+8. Fuse all valid chunk states into the global context latent bank.
+9. Supply the latent vectors and mask to the existing LCSI cross-attention path during ordinary autoregressive generation.
+
+Relevant adapters:
+- `compute_manifest_context()`: verified manifest through full-context computation.
+- `generate_with_manifest_context()`: verified manifest through context computation and the normal `model.generate(..., cognitive_state_mode="cross_attention")` path.
+
+These adapters close the software path; they do not prove that an untrained model uses context accurately.
+
+## 3. FullContextComputer baseline
+
+The baseline performs:
+- deterministic contiguous token chunking;
+- shared Transformer encoding for every valid chunk;
+- masked pooling to form one state per chunk;
+- a chunk-order positional signal;
+- learned latent-bank attention over all valid chunk states;
+- return of context vectors, masks and auditable processed-token/chunk counts.
+
+No query-conditioned chunk dropping is permitted in this path. Evidence retrieval may run alongside it, but cannot decide which chunks are omitted from full-context encoding.
+
+Training uses activation checkpointing by default to reduce stored activations. Checkpointing trades recomputation for lower activation memory; gradient correctness and runtime overhead must be measured.
+
+## 4. Complexity and resource accounting
+
+Let (N) be token count, (W) local chunk window, (D) hidden width, (D_{ff}) feed-forward width, (L) layer count, (K) latent count and (C=lceil N/Wceil) chunk count.
+
+Approximate dominant terms:
+- dense global attention: (O(LN^2D));
+- chunk-local attention: (O(LNWD));
+- feed-forward stack: (O(LNDD_{ff}));
+- latent fusion: implementation-dependent, approximately (O(KCD)) for a simple latent-to-chunk interaction.
+
+For (N=614{,}400), (W=2{,}048) and (L=80):
+- 300 chunks are required;
+- dense attention has approximately 377.5 billion token-pair positions per layer;
+- local attention has approximately 1.26 billion token-pair positions per layer;
+- across 80 layers, local attention still has approximately 100.7 billion token-pair positions.
+
+The 300x figure applies to attention pair-count comparison only. It is not a 300x reduction in total FLOPs or measured latency. Feed-forward work still processes every token at every layer. Projections, activations, memory traffic, padding and kernel efficiency also contribute.
+
+For the default 80-layer profile with (D=256) and (D_{ff}=704), the three dense SwiGLU linear maps (gate, up and down) have a theoretical per-layer MAC count of:
+
+[
+3 	imes N 	imes D 	imes D_{ff}
+]
+
+At (N=614{,}400), this is approximately **332.2 billion MACs per layer**, or approximately **26.6 trillion MACs across 80 layers**, before attention projections, latent fusion, memory operations and other overhead. This is a formula-based estimate, not a measured runtime result. Actual MoE cost depends on expert width, routing and top-k; MoE is not automatically cheaper than dense SwiGLU.
+
+## 5. Information bottleneck and source-of-truth rules
+
+Chunk pooling and a finite latent bank are lossy. They may not preserve every exact name, number, source-code token, table cell or rare constraint.
+
+Therefore:
+- the original verified byte manifest is the source of truth for exact source content;
+- context latents are global conditioning/navigation signals, not authoritative quotations;
+- exact-span retrieval must preserve source chunk IDs and byte offsets;
+- when exact details or provenance matter, retrieve and inspect the original span;
+- do not describe the latent bank as lossless memory.
+
+## 6. LCSI gate behavior
+
+The existing LCSI cross-attention gates are initialized to zero to preserve original model behavior. The full-context encoder may process the complete request from the first step, while its downstream effect on reasoning logits remains suppressed until the gates learn to open.
+
+Acceptance tests should distinguish:
+1. successful context computation and token coverage;
+2. gradient flow through the context encoder;
+3. context influence on logits with gates deliberately opened;
+4. learned context use after training.
+
+Passing item 3 is an integration test, not proof of item 4.
+
+## 7. Acceptance tests
+
+### Coverage and integrity
+- 600 KiB+ and 1 MiB requests retain their source digest.
+- The complete source is tokenized once.
+- Every valid token is assigned to exactly one chunk.
+- Processed-token count equals tokenized input length.
+- No chunk is dropped based on a query.
+
+### Model and gradient path
+- Every valid chunk is encoded by the shared Transformer stack.
+- Changes in each chunk can affect the fused context representation.
+- Gradients reach token embeddings in every chunk.
+- With LCSI gates opened, changing a context token can change target logits.
+- Padding-only chunks are excluded from latent fusion.
+- Checkpointed and non-checkpointed paths are checked for gradient/numerical consistency.
+
+### Generation integration
+- `generate_with_manifest_context()` passes context vectors and masks through ordinary generation.
+- Returned metadata includes source digest, source bytes, token count and processed chunk counts.
+- No silent truncation or token-coverage mismatch is allowed.
+
+### Performance and quality
+- Benchmark 40/60/80 layers and multiple chunk sizes on named target hardware.
+- Report peak memory, throughput, end-to-end latency and checkpoint overhead.
+- Evaluate long-range dependencies and exact-detail tasks against matched-compute baselines.
+- Do not infer production readiness from lightweight counting-model integration tests.
+
+## 8. Known limitations and next experiments
+
+The current baseline exchanges information globally after each chunk has completed its local Transformer pass. It does not yet provide periodic inter-chunk communication between intermediate layers.
+
+Compare:
+- post-encoding-only latent fusion;
+- periodic global exchange every 4 layers;
+- periodic global exchange every 8 layers.
+
+Keep chunk order, masking, gradients and exact source provenance invariant across variants. Compare quality and resource use at matched compute budgets. This extension remains proposed until implemented and independently tested.
+
+
+## 9. Compute cost accounting beyond attention pair counts
+
+`estimate_full_context_compute()` separately estimates attention score/value MACs, Q/K/V/O projection MACs, SwiGLU or top-k expert MACs, and MoE router MACs. This avoids treating attention pair reduction as total-compute reduction.
+
+For the default 80-layer profile (`d_model=256`, `d_ff=704`, 8 query heads, 4 KV heads), at 614,400 tokens and 2,048-token chunks, the current partial core estimate is approximately:
+- attention score/value products: 51.54 trillion MACs;
+- Q/K/V/O projections: 9.66 trillion MACs;
+- dense SwiGLU: 26.58 trillion MACs;
+- combined: 87.78 trillion MACs (about 175.56 TFLOPs if one MAC is counted as two floating-point operations).
+
+These are mathematical operation-count estimates, not measured FLOPs/s or latency. They exclude embeddings, norms, residual/activation elementwise operations, LM head, optimizer, communication, kernel overhead and memory traffic. The attention count reflects the current explicit attention-mask implementation's mathematical score/value products; actual backend kernels and hardware may execute differently. Never treat this partial core estimate as a complete end-to-end operation count.
