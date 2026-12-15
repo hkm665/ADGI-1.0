@@ -182,6 +182,90 @@ class FullContextComputer(nn.Module):
         }
 
 
+def estimate_full_context_compute(
+    config: Any,
+    *,
+    token_count: int,
+    chunk_size: int,
+    batch_size: int = 1,
+    latent_count: int = 32,
+    target_tokens: int = 0,
+) -> dict[str, Any]:
+    """Return transparent operation-count estimates, never a latency prediction.
+
+    Attention interaction counts include query heads but exclude projection
+    matrices. FFN MACs count the three SwiGLU linear maps; MoE multiplies this
+    by top-k because each selected expert has the same configured width.
+    """
+    values = {
+        "token_count": token_count, "chunk_size": chunk_size,
+        "batch_size": batch_size, "latent_count": latent_count,
+        "target_tokens": target_tokens,
+    }
+    for name, value in values.items():
+        minimum = 0 if name == "target_tokens" else 1
+        if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+            raise ValueError(f"{name} must be an integer >= {minimum}")
+    if chunk_size > config.max_seq_len:
+        raise ValueError("chunk_size cannot exceed model max_seq_len")
+    lengths = [
+        min(chunk_size, token_count - start)
+        for start in range(0, token_count, chunk_size)
+    ]
+    chunks = len(lengths)
+    layers = config.n_layers
+    width = config.d_model
+    heads = config.n_heads
+    head_dim = width // heads
+    local_pair_positions = batch_size * heads * sum(length * length for length in lengths)
+    dense_pair_positions = batch_size * heads * token_count * token_count
+    ffn_multiplier = 1 if config.ffn_type == "swiglu" else config.moe_top_k
+    ffn_macs = (
+        batch_size * layers * token_count * 3 * width * config.d_ff * ffn_multiplier
+    )
+    router_macs = (
+        batch_size * layers * token_count * width * config.moe_num_experts
+        if config.ffn_type == "moe" else 0
+    )
+    global_fusion_pairs = batch_size * heads * latent_count * chunks
+    reasoning_cross_pairs = batch_size * layers * heads * target_tokens * latent_count
+    return {
+        "schema": "adgi-full-context-cost-estimate-v1",
+        "batch_size": batch_size,
+        "token_count": token_count,
+        "chunk_size": chunk_size,
+        "chunk_count": chunks,
+        "layer_count": layers,
+        "token_layer_evaluations": batch_size * token_count * layers,
+        "local_attention_score_positions_per_layer": local_pair_positions,
+        "dense_attention_score_positions_per_layer": dense_pair_positions,
+        "local_to_dense_attention_ratio": (
+            local_pair_positions / dense_pair_positions if dense_pair_positions else 0.0
+        ),
+        "attention_pair_reduction_factor": (
+            dense_pair_positions / local_pair_positions if local_pair_positions else None
+        ),
+        "global_latent_fusion_score_positions": global_fusion_pairs,
+        "reasoning_cross_attention_score_positions": reasoning_cross_pairs,
+        "estimated_swiglu_ffn_macs": ffn_macs,
+        "estimated_moe_router_macs": router_macs,
+        "ffn_active_expert_factor": ffn_multiplier,
+        "mac_estimate_scope": (
+            "SwiGLU gate/up/down linear maps and attention score/value interactions only; "
+            "excludes QKV/output projections, norms, embeddings, optimizer, communication, "
+            "kernel overhead and memory traffic. Not a latency or throughput estimate."
+        ),
+        "important_boundary": (
+            "Chunking reduces quadratic self-attention interactions; it does not remove "
+            "the O(batch * layers * tokens * d_model * d_ff) feed-forward work."
+        ),
+    }
+
+
+def context_latent_count(computer: FullContextComputer) -> int:
+    return int(computer.latent_queries.shape[1])
+
+
 def compute_manifest_context(
     manifest: dict[str, Any],
     *,
@@ -224,6 +308,11 @@ def compute_manifest_context(
     if processed != token_ids.shape[1]:
         raise RuntimeError("full-context computation did not process every token")
     result.update({
+        "compute_estimate": estimate_full_context_compute(
+            model.config, token_count=int(token_ids.shape[1]),
+            chunk_size=computer.chunk_size, batch_size=int(token_ids.shape[0]),
+            latent_count=int(context_latent_count(computer)),
+        ),
         "context_compute_schema": "adgi-full-context-request-v1",
         "source_byte_length": len(raw),
         "source_sha256": manifest["source_sha256"],
