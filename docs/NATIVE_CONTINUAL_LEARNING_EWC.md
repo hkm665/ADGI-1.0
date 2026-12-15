@@ -8,7 +8,7 @@ This increment adds an opt-in Elastic Weight Consolidation (EWC) baseline. It is
 
 ## Implemented
 
-- `estimate_diagonal_fisher`: estimates diagonal empirical Fisher importance on an explicitly selected anchor dataset.
+- `estimate_diagonal_fisher`: estimates diagonal empirical Fisher importance from per-example loss gradients on an explicitly selected anchor dataset, avoiding cancellation between examples in a batch.
 - `capture_parameter_anchor` / `build_ewc_state`: bind the importance tensors to a detached FP32 snapshot of the exact current trainable parameters.
 - `ewc_penalty`: computes the weighted quadratic distance from that anchor and validates parameter names, shapes, finiteness and non-negative importance.
 - `train_native_transformer(..., ewc_state=..., ewc_strength=...)`: adds the EWC term to the normal causal loss only when explicitly requested. Default strength is zero.
