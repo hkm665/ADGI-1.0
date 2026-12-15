@@ -130,6 +130,15 @@ class NativeSemanticRetrievalHeadTests(unittest.TestCase):
         self.assertGreater(len(validation), 0)
         self.assertGreater(len(sealed), 0)
 
+    def test_pair_loader_rejects_duplicate_positive_documents_to_avoid_false_negatives(self):
+        rows = self.semantic_examples()
+        rows[1]["positive_document_id"] = rows[0]["positive_document_id"]
+        with self.assertRaisesRegex(ValueError, "duplicates a positive document"):
+            build_semantic_retrieval_dataloaders(
+                rows, tokenizer=self.tokenizer, batch_size=2, max_seq_len=128,
+                authorize_training=True,
+            )
+
     def test_reviewed_pair_loader_emits_hard_negatives_and_requires_approval(self):
         train, _, _, _ = build_semantic_retrieval_dataloaders(
             self.semantic_examples(with_hard_negatives=True), tokenizer=self.tokenizer,
