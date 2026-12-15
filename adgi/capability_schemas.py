@@ -46,6 +46,21 @@ CAPABILITY_INPUT_SCHEMAS = {
             "max_assignments": {"type": "integer", "minimum": 1, "maximum": 10000000},
         },
     },
+    "nlp_task_candidate_csp_proposal_v2": {
+        "schema_version": CAPABILITY_SCHEMA_VERSION,
+        "type": "object",
+        "required": ["conversation_id", "turn_id", "interpretation_id", "problem_id", "trusted_domain_contract"],
+        "additionalProperties": False,
+        "properties": {
+            "conversation_id": {"type": "string", "minLength": 1},
+            "turn_id": {"type": "string", "minLength": 1},
+            "interpretation_id": {"type": "string", "minLength": 1},
+            "problem_id": {"type": "string", "minLength": 1},
+            "trusted_domain_contract": {"type": "object", "additionalProperties": True},
+            "conversation_db_path": {"type": "string", "minLength": 1},
+            "max_assignments": {"type": "integer", "minimum": 1, "maximum": 10000000},
+        },
+    },
     "nlp_task_expert_route_proposal": {
         "schema_version": CAPABILITY_SCHEMA_VERSION,
         "type": "object",
