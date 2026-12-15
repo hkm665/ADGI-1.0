@@ -239,8 +239,6 @@ def train_native_transformer(
     config.validate()
     if not math.isfinite(ewc_strength) or ewc_strength < 0:
         raise ValueError("ewc_strength must be finite and non-negative")
-    if ewc_strength > 0 and ewc_state is None:
-        raise ValueError("ewc_state is required when ewc_strength is positive")
     if device is None:
         device = next(model.parameters()).device
     model.to(device)
@@ -278,6 +276,8 @@ def train_native_transformer(
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
     else:
+        if ewc_strength > 0 and ewc_state is None:
+            raise ValueError("ewc_state is required when ewc_strength is positive")
         torch.manual_seed(config.seed)
         start_epoch = 0
         global_step = 0
