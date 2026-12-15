@@ -497,7 +497,6 @@ class NLPSystem:
             ),
             "context_loss_manifest": {"character_budget": loss_summary()},
         }
-        while len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
         payload["dialogue_state_proposal"] = build_dialogue_state_proposal(
             update_ledger,
             context_complete=not bool(payload.get("context_truncated", False)),
