@@ -232,10 +232,16 @@ def build_semantic_transfer_matrix(
         ],
         "gold_labels_in_manifest": False,
     }
+    # Keep the model-facing view physically separate from evaluator-side gold.
+    target_eval_inputs = [
+        {key: value for key, value in row.items() if key != "target"}
+        for row in target_eval
+    ]
     return {
         "manifest": manifest,
         "source_train": source_train,
         "source_anchor_eval": source_anchor,
+        "target_eval_inputs": target_eval_inputs,
         "target_eval": target_eval,
     }
 
