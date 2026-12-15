@@ -38,7 +38,7 @@ class RetrievalEvaluationTests(unittest.TestCase):
 
     def test_metrics_and_gold_label_is_not_sent_to_provider(self):
         provider = FakeRetriever(["doc-noise", "doc-good", "doc-also-good"])
-        result = evaluate_retrievers({"bm25": provider}, self.cases, k_values=(1, 3))
+        result = evaluate_retrievers(self.cases, {"bm25": provider}, k_values=(1, 3))
         self.assertAlmostEqual(result["retrievers"]["bm25"]["summary"]["1"]["recall"], 0.0)
         self.assertAlmostEqual(result["retrievers"]["bm25"]["summary"]["3"]["recall"], 1.0)
         self.assertAlmostEqual(result["retrievers"]["bm25"]["summary"]["3"]["precision"], 2 / 3)
