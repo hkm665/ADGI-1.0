@@ -61,9 +61,12 @@ class DialogueUnderstanding:
                 # Explicit "not A but B" corrections keep B as the replacement.
                 m = re.search(r"不是(.{1,80})而是(.+)", replacement)
                 if m:
-                    old, replacement = m.group(1).strip("，, "), m.group(2).strip("。 ")
+                    replacement = m.group(2).strip("。 ")
+                    # The correction explicitly replaces the active claim set in this
+                    # conservative baseline; the full old/new proposition alignment is
+                    # intentionally left unresolved rather than guessed.
                     for claim in self.claims:
-                        if claim.status == "ACTIVE" and (claim.text == old or old in claim.text):
+                        if claim.status == "ACTIVE":
                             claim.status = "SUPERSEDED"
                 else:
                     for claim in self.claims:
