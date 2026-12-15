@@ -287,6 +287,17 @@ class NativeTrainingTests(unittest.TestCase):
                     path, restored, expected_base_checkpoint_sha256="0"*64,
                     expected_model_config=config, expected_tokenizer_metadata=tokenizer,
                 )
+            mismatched_dropout = build_model(self.config())
+            inject_lora_adapters(
+                mismatched_dropout, rank=2, alpha=4.0, dropout=0.1,
+                target_suffixes=("attention.q_proj",),
+            )
+            with self.assertRaisesRegex(ValueError, "dropout mismatch"):
+                load_lora_adapter(
+                    path, mismatched_dropout,
+                    expected_base_checkpoint_sha256=base_sha,
+                    expected_model_config=config, expected_tokenizer_metadata=tokenizer,
+                )
 
 if __name__ == "__main__":
     unittest.main()
