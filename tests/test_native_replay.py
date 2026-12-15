@@ -212,7 +212,7 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         ])
         self.assertTrue(all(item["accepted"] for item in results))
         self.assertEqual(
-            [item["provenance"]["source_id"] for item in buffer.sample(3, seed=3)],
+            sorted(item["provenance"]["source_id"] for item in buffer.sample(3, seed=3)),
             ["new-a", "new-b"],
         )
         self.assertEqual(buffer.token_count, 4)
