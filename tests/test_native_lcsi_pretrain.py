@@ -2,8 +2,8 @@ import io, json, tempfile, unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 import torch
-from adgi.native_lcsi_data import load_lcsi_documents, build_lcsi_dataloaders
-from adgi.native_lcsi_pretrain import main
+from adgi.native_lcsi_data import load_lcsi_documents, build_lcsi_dataloaders, split_lcsi_documents
+from adgi.native_lcsi_pretrain import main, _build_tokenizer_samples
 from adgi.native_tokenizer import ByteBPETokenizer
 
 
@@ -18,6 +18,42 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
                     {"type_id":2,"text":f"Constraint record {i} must be retained."}]})
         path.write_text("".join(json.dumps(x)+"\n" for x in rows),encoding="utf-8")
         return path
+
+    def test_shared_typed_state_records_never_cross_train_validation(self):
+        docs = [
+            {"id":"a","text":"target alpha","records":[{"type_id":0,"text":"shared state fact"}]},
+            {"id":"b","text":"target beta","records":[{"type_id":2,"text":"shared state fact"}]},
+            {"id":"c","text":"target gamma","records":[{"type_id":0,"text":"unique gamma"}]},
+            {"id":"d","text":"target delta","records":[{"type_id":1,"text":"unique delta"}]},
+        ]
+        train, validation = split_lcsi_documents(
+            docs, validation_fraction=0.34, seed=17
+        )
+        train_ids = {item["id"] for item in train}
+        validation_ids = {item["id"] for item in validation}
+        self.assertEqual(len(train_ids & validation_ids), 0)
+        self.assertEqual("a" in train_ids, "b" in train_ids)
+        self.assertEqual("a" in validation_ids, "b" in validation_ids)
+
+    def test_tokenizer_samples_use_training_partition_only(self):
+        docs = [
+            {"id":"a","text":"train target alpha","records":[{"type_id":0,"text":"train state alpha"}]},
+            {"id":"b","text":"train target beta","records":[{"type_id":0,"text":"train state beta"}]},
+            {"id":"c","text":"validation target gamma","records":[{"type_id":0,"text":"validation-only state"}]},
+            {"id":"d","text":"validation target delta","records":[{"type_id":0,"text":"validation-only other"}]},
+        ]
+        train, validation = split_lcsi_documents(
+            docs, validation_fraction=0.5, seed=11
+        )
+        samples = _build_tokenizer_samples(train)
+        self.assertTrue(train)
+        self.assertTrue(validation)
+        for document in validation:
+            self.assertNotIn(document["text"], samples)
+            for record in document["records"]:
+                self.assertNotIn(record["text"], samples)
+        for document in train:
+            self.assertIn(document["text"], samples)
 
     def test_loader_emits_typed_record_tensors_not_context_prefix(self):
         with tempfile.TemporaryDirectory() as tmp:
