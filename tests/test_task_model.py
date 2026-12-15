@@ -214,7 +214,12 @@ class TaskModelCandidateTests(unittest.TestCase):
             }],
             "ambiguities": [], "clarification_questions": [],
         }
-        store, result = self._make(frame)
+        store, prior = self._make(
+            {"operation_hint": "query", "user_goal": "查询员工部门", "arguments": {}},
+            text="员工 E-100 属于财务部")
+        frame["discourse_updates"][0]["target_turn_id"] = prior["turn_id"]
+        result = NLPSystem(provider=_Provider(frame), store=store).process(
+            "conv-1", "不是财务部，是销售部")
         candidate = prepare_task_model_candidate(
             store, conversation_id="conv-1", turn_id=result["turn_id"],
             interpretation_id=result["interpretation_id"])
@@ -248,6 +253,28 @@ class TaskModelCandidateTests(unittest.TestCase):
         self.assertIn("unresolved_discourse_update",
                       {item["kind"] for item in candidate["unresolved_slots"]})
         self.assertFalse(candidate["executable"])
+
+    def test_resolved_correction_with_missing_target_turn_is_blocked(self):
+        frame = {
+            "operation_hint": "update", "user_goal": "更新员工部门",
+            "arguments": {}, "entities": [], "relations": [],
+            "constraints": [], "temporal_context": [], "coreferences": [],
+            "ambiguities": [], "clarification_questions": [],
+            "discourse_updates": [{
+                "update_type": "correct", "status": "resolved",
+                "target_turn_id": "not-in-this-conversation",
+                "target_field": "department", "new_value": "sales",
+                "scope": "current_department",
+            }],
+        }
+        store, result = self._make(frame, text="不是财务部，是销售部")
+        candidate = prepare_task_model_candidate(
+            store, conversation_id="conv-1", turn_id=result["turn_id"],
+            interpretation_id=result["interpretation_id"])
+        self.assertEqual(candidate["review_status"], "needs_clarification")
+        unresolved = next(item for item in candidate["unresolved_slots"]
+                          if item["kind"] == "unresolved_discourse_update")
+        self.assertEqual(unresolved["reason"], "target_turn_not_found")
 
     def test_malformed_semantic_graph_edges_fail_closed(self):
         from dataclasses import replace
