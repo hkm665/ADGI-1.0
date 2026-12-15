@@ -1,4 +1,7 @@
+import hashlib
+import tempfile
 import unittest
+from pathlib import Path
 
 from adgi.evidence_use_evaluation import PatternClaimExtractor, evaluate_evidence_use
 from adgi.native_evidence_answerer import NativeTransformerEvidenceAnswerer
@@ -188,6 +191,33 @@ class EvidenceUseEvaluationTests(unittest.TestCase):
         self.assertIn("Feature X is supported.", context_text)
         self.assertEqual(result["evidence_record_ids"], ["feature-x"])
         self.assertIsInstance(result["answer_text"], str)
+
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_native_answerer_loads_exact_checkpoint_and_records_identity(self):
+        from adgi.native_training import save_native_checkpoint
+        from adgi.native_transformer import NativeTransformerConfig, build_model
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "native.pt"
+            model = build_model(NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=1024, dropout=0.0,
+            ))
+            save_native_checkpoint(
+                checkpoint, model,
+                tokenizer_metadata={"tokenizer": "utf8-byte-v1"},
+                training_state={"model_version": "evidence-smoke-v1"},
+            )
+            answerer = NativeTransformerEvidenceAnswerer.from_checkpoint(
+                str(checkpoint), max_new_tokens=2,
+                as_of="2026-12-15T00:00:00+00:00",
+            )
+            result = answerer(question="What is ADGI?", evidence=[])
+            digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+            self.assertEqual(result["checkpoint_sha256"], digest)
+            self.assertEqual(result["model_version"], "evidence-smoke-v1")
+            self.assertEqual(result["evidence_record_ids"], [])
+            self.assertEqual(result["context_token_count"], 0)
 
 if __name__ == "__main__":
     unittest.main()
