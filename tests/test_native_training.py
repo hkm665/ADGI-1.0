@@ -15,7 +15,6 @@ from adgi.native_training import (
     save_native_checkpoint,
     train_native_transformer,
     configure_native_lcsi_trainability,
-    configure_native_lcsi_trainability,
 )
 
 
@@ -77,6 +76,7 @@ class NativeTrainingTests(unittest.TestCase):
                 model, [batch, batch],
                 config=NativeTrainingConfig(
                     epochs=1, learning_rate=5e-2, weight_decay=0.0, seed=71,
+                    cognitive_state_mode="cross_attention",
                 ),
                 validation_batches=[batch],
                 checkpoint_path=checkpoint,
@@ -110,6 +110,12 @@ class NativeTrainingTests(unittest.TestCase):
             load_native_checkpoint(checkpoint, restored)
             for name, value in reader_before_reload.items():
                 self.assertTrue(torch.equal(value, restored.state_dict()[name]))
+            with self.assertRaisesRegex(ValueError, "cognitive_state_mode"):
+                train_native_transformer(
+                    restored, [batch],
+                    config=NativeTrainingConfig(epochs=1, cognitive_state_mode="pooled"),
+                    resume_from=checkpoint,
+                )
             generated = restored.generate(
                 torch.tensor([[1, 10, 11]]),
                 max_new_tokens=2,
@@ -252,6 +258,7 @@ class NativeTrainingTests(unittest.TestCase):
                         model, [batch, batch],
                         config=NativeTrainingConfig(
                             epochs=2, learning_rate=5e-2, weight_decay=0.0, seed=41,
+                            cognitive_state_mode=mode,
                         ),
                         validation_batches=[batch],
                         checkpoint_path=Path(directory) / f"lcsi-{mode}.pt",
@@ -264,6 +271,19 @@ class NativeTrainingTests(unittest.TestCase):
                     ))
                     report = evaluate_native_transformer(model, [batch])
                     self.assertEqual(report["batch_count"], 1)
+
+    def test_training_batch_mode_must_match_declared_training_config(self):
+        model = build_model(self.config(enable_lcsi=True))
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 11]]),
+            "cognitive_state_vectors": torch.randn(1, 2, self.config().d_model),
+            "cognitive_state_mode": "cross_attention",
+        }
+        with self.assertRaisesRegex(ValueError, "does not match NativeTrainingConfig"):
+            train_native_transformer(
+                model, [batch],
+                config=NativeTrainingConfig(epochs=1, cognitive_state_mode="pooled"),
+            )
 
     def test_training_batch_rejects_lcsi_mode_without_state_vectors(self):
         model = build_model(self.config(enable_lcsi=True))
