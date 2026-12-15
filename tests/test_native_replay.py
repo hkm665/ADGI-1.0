@@ -107,6 +107,18 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "zero/one"):
             buffer.add(bad_mask, provenance=self.provenance(source="bad-mask"))
 
+    def test_add_batch_preflights_all_rows_before_mutation(self):
+        buffer = ApprovedReplayBuffer()
+        batch = {key: torch.stack([value, value]) for key, value in self.example().items()}
+        invalid = [
+            self.provenance(source="batch-good"),
+            self.provenance(source="batch-bad", source_split="sealed_test"),
+        ]
+        with self.assertRaisesRegex(ValueError, "training-split"):
+            buffer.add_batch(batch, provenance=invalid)
+        self.assertEqual(len(buffer), 0)
+        self.assertEqual(buffer.token_count, 0)
+
     def test_add_batch_requires_per_example_provenance(self):
         buffer = ApprovedReplayBuffer()
         batch = {key: torch.stack([value, value]) for key, value in self.example().items()}
