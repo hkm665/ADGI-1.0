@@ -143,7 +143,7 @@ def build_corpus(seed: int = 17):
             "status": "resolved",
             "target_turn_id": "t-user-1",
             "target_field": "department",
-            "scope": {"employee_id": e},
+            "scope": f"employee_id:{e}",
             "previous_value": "销售部",
             "new_value": "华南区市场部",
             "rationale": "用户明确撤回原部门并给出替代部门",
