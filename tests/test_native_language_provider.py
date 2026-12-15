@@ -119,6 +119,29 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertIn("cognitive_state_vectors", model.generation_state)
         self.assertTrue(torch.equal(mask.bool().any(dim=2), torch.ones((1, 4), dtype=torch.bool)))
 
+    def test_lcsi_does_not_reintroduce_history_dropped_by_prompt_budget(self):
+        model = FakeLCSINativeModel(valid_frame(), max_seq_len=256)
+        provider = NativeTransformerLanguageProvider(model)
+        context = {
+            "recent_turns": [
+                {"turn_id": f"old-{index}", "role": "user", "source": "user_input",
+                 "content": "旧上下文" * 400}
+                for index in range(8)
+            ],
+            "prior_interpretation_candidates": [],
+            "discourse_update_ledger": [],
+        }
+        result = provider.generate_intent_draft(LanguageRequest(
+            request_id="native-lcsi-budget",
+            text="当前问题：查员工",
+            context=context,
+            max_tokens=64,
+        ))
+        self.assertTrue(result.raw_response["context_truncated"])
+        self.assertEqual(result.raw_response["cognitive_state"]["record_count"], 0)
+        self.assertIsNone(model.encoded_state)
+        self.assertNotIn("cognitive_state_vectors", model.generation_state)
+
     def test_native_model_emits_validated_semantic_candidate(self):
         provider = self.make_provider()
         result = provider.generate_intent_draft(LanguageRequest(
