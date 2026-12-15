@@ -116,6 +116,7 @@ class PatternClaimExtractor:
         if not isinstance(answer_text, str):
             raise TypeError("answer_text must be a string")
         claims = set()
+        refuted_claims = set()
         sentences = [part.strip() for part in re.split(r"(?<=[。！？.!?])\s*|\n+", answer_text) if part.strip()]
         for sentence in sentences:
             matched = {
@@ -129,14 +130,15 @@ class PatternClaimExtractor:
             # Regex matches are not semantic entailment: an explicit negation
             # must suppress the corresponding positive claim label.
             matched -= negated
+            claims.update(matched)
+            refuted_claims.update(negated)
             if matched:
-                claims.update(matched)
             elif not any(pattern.search(sentence) for pattern in self.abstention_patterns + self.conflict_patterns):
                 digest = hashlib.sha256(sentence.casefold().encode("utf-8")).hexdigest()[:16]
                 claims.add("__unmapped__" + digest)
         return {
             "claim_ids": sorted(claims),
-            "refuted_claim_ids": sorted(negated),
+            "refuted_claim_ids": sorted(refuted_claims),
             "abstained": any(pattern.search(answer_text) for pattern in self.abstention_patterns),
             "conflict_detected": any(pattern.search(answer_text) for pattern in self.conflict_patterns),
         }
@@ -159,6 +161,7 @@ def evaluate_evidence_use(
         raise TypeError("answerer must be callable")
     totals = defaultdict(lambda: {
         "claim_tp": 0, "claim_fp": 0, "claim_fn": 0,
+        "refuted_tp": 0, "refuted_fp": 0, "refuted_fn": 0,
         "abstain_tp": 0, "abstain_fp": 0, "abstain_fn": 0,
         "conflict_tp": 0, "conflict_fp": 0, "conflict_fn": 0,
         "cases": 0,
