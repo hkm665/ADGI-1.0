@@ -412,7 +412,8 @@ def configure_native_lcsi_trainability(
     *,
     train_base: bool = False,
     train_shared_state_embeddings: bool = False,
-) -> dict[str, int]:
+    train_lora_adapters: bool = False,
+) -> dict[str, Any]:
     """Freeze the Native backbone and expose the canonical in-block LCSI readers.
 
     The typed record encoder has no private parameters: it uses the shared token
@@ -420,7 +421,11 @@ def configure_native_lcsi_trainability(
     mode unless train_shared_state_embeddings=True is explicitly requested.
     """
     _require_torch()
-    if not isinstance(train_base, bool) or not isinstance(train_shared_state_embeddings, bool):
+    if (
+        not isinstance(train_base, bool)
+        or not isinstance(train_shared_state_embeddings, bool)
+        or not isinstance(train_lora_adapters, bool)
+    ):
         raise TypeError("trainability flags must be booleans")
     if not getattr(getattr(model, "config", None), "enable_lcsi", False):
         raise ValueError("Native LCSI must be enabled in the model config")
@@ -431,13 +436,16 @@ def configure_native_lcsi_trainability(
     reader_parameters = []
     encoder_parameters = []
     shared_embedding_parameters = []
+    lora_parameters = []
     for name, parameter in model.named_parameters():
         is_reader = name in reader_names
         is_encoder = name in encoder_names
         is_shared_embedding = name in shared_names
+        is_lora = name.endswith(".lora_A") or name.endswith(".lora_B")
         parameter.requires_grad_(
             train_base or is_reader or is_encoder
             or (train_shared_state_embeddings and is_shared_embedding)
+            or (train_lora_adapters and is_lora)
         )
         if is_reader:
             reader_parameters.append(parameter)
@@ -445,15 +453,22 @@ def configure_native_lcsi_trainability(
             encoder_parameters.append(parameter)
         elif is_shared_embedding:
             shared_embedding_parameters.append(parameter)
+        elif is_lora:
+            lora_parameters.append(parameter)
     if not reader_parameters and not encoder_parameters:
         raise ValueError("enabled Native LCSI model has no recognized reader or encoder parameters")
     return {
         "reader_parameters": sum(parameter.numel() for parameter in reader_parameters),
         "private_encoder_parameters": sum(parameter.numel() for parameter in encoder_parameters),
         "shared_embedding_parameters": sum(parameter.numel() for parameter in shared_embedding_parameters),
+        "lora_adapter_parameters": sum(parameter.numel() for parameter in lora_parameters),
         "reader_parameter_names": manifest["reader_parameter_names"],
         "private_encoder_parameter_names": manifest["private_encoder_parameter_names"],
         "shared_embedding_parameter_names": manifest["shared_embedding_parameter_names"],
+        "lora_adapter_parameter_names": sorted(
+            name for name, _ in model.named_parameters()
+            if name.endswith(".lora_A") or name.endswith(".lora_B")
+        ),
         "base_parameter_names": manifest["base_parameter_names"],
         "lcsi_state_dict_keys": manifest["lcsi_state_dict_keys"],
         "trainable_parameters": sum(parameter.numel() for parameter in model.parameters() if parameter.requires_grad),
