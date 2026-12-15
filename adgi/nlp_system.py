@@ -498,6 +498,11 @@ class NLPSystem:
             "context_loss_manifest": {"character_budget": loss_summary()},
         }
         while len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
+        payload["dialogue_state_proposal"] = build_dialogue_state_proposal(
+            update_ledger,
+            context_complete=not bool(payload.get("context_truncated", False)),
+        )
+        while len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
             if payload["discourse_update_ledger"]:
                 item = payload["discourse_update_ledger"].pop(0)
                 dropped_update_ids.append(item["event_id"])
@@ -517,6 +522,9 @@ class NLPSystem:
                 payload["context_loss_manifest"] = {
                     "character_budget": loss_summary(compact=True),
                 }
+                payload["dialogue_state_proposal"] = build_dialogue_state_proposal(
+                    update_ledger, context_complete=False,
+                )
                 if len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
                     raise NLPSystemError(
                         "context_char_limit cannot preserve the minimum safe context-loss summary"
@@ -525,16 +533,15 @@ class NLPSystem:
             payload["context_truncated"] = True
             payload["context_continuity_status"] = "incomplete_requires_clarification"
             payload["context_loss_manifest"]["character_budget"] = loss_summary()
+            payload["dialogue_state_proposal"] = build_dialogue_state_proposal(
+                update_ledger, context_complete=False,
+            )
             warning = (
                 "Some earlier conversation context was omitted; do not resolve references "
                 "or constraints that depend on omitted context; ask for clarification."
             )
             if warning not in payload["context_rules"]:
                 payload["context_rules"].append(warning)
-        payload["dialogue_state_proposal"] = build_dialogue_state_proposal(
-            update_ledger,
-            context_complete=not bool(payload.get("context_truncated", False)),
-        )
         return _json_copy(payload)
 
     def process(self, conversation_id: str, text: str, *,
