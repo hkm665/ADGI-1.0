@@ -30,7 +30,10 @@ The planner creates:
 
 1. **source_train** — source task-family examples available for learning;
 2. **source_anchor_eval** — a deterministic held-out slice of source families, for checking source-task acquisition/retention;
-3. **target_eval** — examples from task families excluded entirely from source training.
+3. **target_eval_inputs** — target task-family inputs for the model, with the gold `target` field physically removed;
+4. **target_eval** — evaluator-side target examples, including gold labels, for scoring only.
+
+Never pass `target_eval` to the model. Generate predictions from `target_eval_inputs` and score them against `target_eval`.
 
 The leakage-component builder joins examples that share any of:
 
