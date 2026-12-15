@@ -158,3 +158,17 @@ non-zero context-side auxiliary loss and gradient flow to every layer's router.
 ## Padding-aware execution accounting
 
 The cost estimator mirrors the current micro-batched execution shape: the final partial window is padded to `chunk_size` before the shared Transformer call. Attention score/value products and Q/K/V/O projections therefore process `chunk_count * chunk_size` slots per request. Dense SwiGLU also processes padded slots; MoE dispatch masks invalid tokens and its expert/router work is estimated over valid tokens. The estimator exposes `executed_token_slots_per_layer` and `padding_token_slots_per_layer` separately. This matters for small requests and non-divisible token counts; for long requests the final-window waste is bounded by less than one chunk. Compare a separate short-final-window pass only through device benchmarks because an extra launch can cost more than the saved arithmetic.
+
+
+## Estimator scope refinement
+
+The operation estimator now reports local chunk self-attention Q/K/V/O
+projections and score/value products separately from global latent-fusion
+projections/products and target-side LCSI cross-attention projections/products.
+`estimated_context_encoder_macs` covers the per-chunk Transformer stack;
+`estimated_total_included_macs` adds global fusion and the requested target
+sequence's LCSI handoff. The estimate still excludes embeddings, norms,
+elementwise operations, LM head, optimizer, communication, kernel overhead and
+memory traffic. For generation, requested `max_new_tokens` is an upper-bound
+assumption; early EOS can reduce actual target-side work. This remains a
+formula-based estimate, not a hardware runtime prediction.
