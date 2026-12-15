@@ -1,8 +1,15 @@
 name: ADGI Native Transformer
+
+# PR updates already cover feature branches. Avoid a second identical run from
+# the push event, and keep only the newest run for each PR/ref in the queue.
+concurrency:
+  group: native-transformer-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   pull_request:
   push:
-    branches: [main, "chatgpt/**"]
+    branches: [main]
 jobs:
   native-transformer-cpu:
     runs-on: ubuntu-latest
