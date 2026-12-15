@@ -73,7 +73,7 @@ class KnowledgeAtom:
         if not isinstance(self.human_reviewed, bool) or not isinstance(self.internal_training_approved, bool):
             raise ValueError("review and internal-training approval flags must be booleans")
         for name in ("version", "valid_from", "valid_until", "spatial_scope",
-                     "subject_scope", "split_family_id"):
+                     "subject_scope", "split_family_id", "license_ref"):
             value = getattr(self, name)
             if value is not None and (not isinstance(value, str) or not value.strip()):
                 raise ValueError(f"{name} must be null or a non-empty string")
