@@ -140,7 +140,7 @@ def validate_intent_draft(draft: Mapping[str, Any]) -> dict[str, Any]:
     allowed = {"operation_hint", "arguments", "user_goal", "speech_act",
                "entities", "relations", "constraints", "temporal_context",
                "coreferences", "ambiguities", "clarification_questions",
-               "response_draft", "language", "confidence"}
+               "discourse_updates", "response_draft", "language", "confidence"}
     unknown = sorted(set(draft) - allowed)
     if unknown:
         raise LanguageProviderContractError("unsupported intent_draft fields: " + ", ".join(unknown))
@@ -155,6 +155,37 @@ def validate_intent_draft(draft: Mapping[str, Any]) -> dict[str, Any]:
         "question", "request", "instruction", "assertion", "correction", "clarification", "other"
     }:
         raise LanguageProviderContractError("intent_draft.speech_act is unsupported")
+    updates = clean.get("discourse_updates", [])
+    if not isinstance(updates, list):
+        raise LanguageProviderContractError("intent_draft.discourse_updates must be a list")
+    update_types = {"supplement", "correct", "retract", "clarify", "contradict", "unknown"}
+    update_statuses = {"resolved", "ambiguous", "unresolved"}
+    update_fields = {"update_type", "status", "target_turn_id", "target_entity_id",
+                     "target_field", "previous_value", "new_value", "scope", "rationale"}
+    for index, update in enumerate(updates):
+        if not isinstance(update, Mapping):
+            raise LanguageProviderContractError(
+                f"intent_draft.discourse_updates[{index}] must be an object")
+        extra = sorted(set(update) - update_fields)
+        if extra:
+            raise LanguageProviderContractError(
+                f"intent_draft.discourse_updates[{index}] has unsupported fields: "
+                + ", ".join(extra))
+        if update.get("update_type") not in update_types:
+            raise LanguageProviderContractError(
+                f"intent_draft.discourse_updates[{index}].update_type is unsupported")
+        if update.get("status") not in update_statuses:
+            raise LanguageProviderContractError(
+                f"intent_draft.discourse_updates[{index}].status is unsupported")
+        for field in ("target_turn_id", "target_entity_id", "target_field", "scope", "rationale"):
+            if field in update and (not isinstance(update[field], str) or not update[field].strip()):
+                raise LanguageProviderContractError(
+                    f"intent_draft.discourse_updates[{index}].{field} must be a non-empty string")
+        if update["status"] == "resolved" and update["update_type"] in {
+            "correct", "retract", "clarify", "contradict"
+        } and not any(update.get(key) for key in ("target_turn_id", "target_entity_id", "target_field")):
+            raise LanguageProviderContractError(
+                f"intent_draft.discourse_updates[{index}] resolved update requires a target")
     if "confidence" in clean:
         confidence = clean["confidence"]
         if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not math.isfinite(float(confidence)) or not 0 <= confidence <= 1:
@@ -287,7 +318,12 @@ class OpenAICompatibleLanguageProvider:
             "calibrated estimate only if the serving model supports it; otherwise omit it. "
             "Return only fields from this schema: operation_hint, arguments, user_goal, speech_act, "
             "entities, relations, constraints, temporal_context, coreferences, ambiguities, "
-            "clarification_questions, response_draft, language, confidence."
+            "clarification_questions, discourse_updates, response_draft, language, confidence. "
+            "For each discourse_update use update_type in supplement/correct/retract/clarify/contradict/unknown, "
+            "status in resolved/ambiguous/unresolved, and cite target_turn_id, target_entity_id or "
+            "target_field for a resolved correction/retraction/clarification/contradiction. "
+            "Do not silently apply a correction; represent it as a candidate update and preserve "
+            "ambiguous targets as ambiguous."
         )
         user_payload = {"text": request.text, "context": dict(request.context)}
         body = {
