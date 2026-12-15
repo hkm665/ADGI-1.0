@@ -182,14 +182,37 @@ def save_lora_adapter(
     base_checkpoint_path: str | os.PathLike[str],
     model_config: dict[str, Any],
     tokenizer_metadata: dict[str, Any],
+    training_provenance: dict[str, Any],
 ) -> Path:
     """Save only LoRA tensors plus strict base-model identity metadata."""
     _require_torch()
     base_checkpoint_sha256 = _base_checkpoint_sha256(base_checkpoint_path, model)
-    if not isinstance(model_config, dict) or not isinstance(tokenizer_metadata, dict):
-        raise TypeError("model_config and tokenizer_metadata must be dictionaries")
+    if (
+        not isinstance(model_config, dict)
+        or not isinstance(tokenizer_metadata, dict)
+        or not isinstance(training_provenance, dict)
+    ):
+        raise TypeError("model_config, tokenizer_metadata and training_provenance must be dictionaries")
     _validate_metadata(model_config, "model_config")
     _validate_metadata(tokenizer_metadata, "tokenizer_metadata")
+    _validate_metadata(training_provenance, "training_provenance")
+    required_provenance = {"seed", "optimizer", "dataset_sha256", "code_revision", "training_steps"}
+    if not required_provenance.issubset(training_provenance):
+        raise ValueError(f"training_provenance must include: {sorted(required_provenance)}")
+    if isinstance(training_provenance["seed"], bool) or not isinstance(training_provenance["seed"], int):
+        raise ValueError("training_provenance.seed must be an integer")
+    if not isinstance(training_provenance["optimizer"], str) or not training_provenance["optimizer"].strip():
+        raise ValueError("training_provenance.optimizer must be a non-empty string")
+    if not isinstance(training_provenance["dataset_sha256"], str) or re.fullmatch(r"[0-9a-fA-F]{64}", training_provenance["dataset_sha256"]) is None:
+        raise ValueError("training_provenance.dataset_sha256 must be a 64-character SHA-256 digest")
+    if not isinstance(training_provenance["code_revision"], str) or not training_provenance["code_revision"].strip():
+        raise ValueError("training_provenance.code_revision must be a non-empty string")
+    if (
+        isinstance(training_provenance["training_steps"], bool)
+        or not isinstance(training_provenance["training_steps"], int)
+        or training_provenance["training_steps"] <= 0
+    ):
+        raise ValueError("training_provenance.training_steps must be a positive integer")
     actual_config = getattr(getattr(model, "config", None), "to_dict", None)
     if not callable(actual_config) or actual_config() != model_config:
         raise ValueError("model_config must match the adapter host model configuration")
@@ -209,10 +232,11 @@ def save_lora_adapter(
         if not torch.isfinite(row["A"]).all().item() or not torch.isfinite(row["B"]).all().item():
             raise ValueError(f"LoRA adapter contains non-finite values for {name}")
     payload = {
-        "schema": "adgi-native-lora-adapter-v2",
+        "schema": "adgi-native-lora-adapter-v3",
         "base_checkpoint_sha256": base_checkpoint_sha256,
         "model_config": model_config,
         "tokenizer_metadata": tokenizer_metadata,
+        "training_provenance": training_provenance,
         "adapters": adapters,
     }
     destination = Path(path)
@@ -235,12 +259,19 @@ def load_lora_adapter(
     base_checkpoint_path: str | os.PathLike[str],
     expected_model_config: dict[str, Any],
     expected_tokenizer_metadata: dict[str, Any],
+    expected_training_provenance: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     """Load an adapter only onto its exact base checkpoint/config/tokenizer."""
     _require_torch()
     payload = torch.load(path, map_location="cpu", weights_only=True)
-    if not isinstance(payload, dict) or payload.get("schema") != "adgi-native-lora-adapter-v2":
+    if not isinstance(payload, dict) or payload.get("schema") != "adgi-native-lora-adapter-v3":
         raise ValueError("unsupported LoRA adapter schema")
+    training_provenance = payload.get("training_provenance")
+    if not isinstance(training_provenance, dict):
+        raise ValueError("LoRA adapter is missing training provenance")
+    _validate_metadata(training_provenance, "training_provenance")
+    if expected_training_provenance is not None and training_provenance != expected_training_provenance:
+        raise ValueError("LoRA adapter training provenance mismatch")
     actual_base_sha256 = _base_checkpoint_sha256(base_checkpoint_path, model)
     if payload.get("base_checkpoint_sha256") != actual_base_sha256:
         raise ValueError("LoRA adapter base checkpoint SHA-256 mismatch")
@@ -287,4 +318,9 @@ def load_lora_adapter(
         for module, a, b in prepared.values():
             module.lora_A.copy_(a)
             module.lora_B.copy_(b)
-    return {"schema": payload["schema"], "target_modules": sorted(modules)}
+    return {
+        "schema": payload["schema"],
+        "target_modules": sorted(modules),
+        "training_provenance": training_provenance,
+        "base_checkpoint_sha256": actual_base_sha256,
+    }
