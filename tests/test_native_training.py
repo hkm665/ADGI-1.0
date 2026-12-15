@@ -415,5 +415,84 @@ class NativeTrainingTests(unittest.TestCase):
                 )
 
 
+
+    def test_ewc_fisher_anchor_penalty_and_gradient(self):
+        from adgi.native_continual_learning import (
+            build_ewc_state, estimate_diagonal_fisher, ewc_penalty,
+        )
+        model = build_model(self.config())
+        batches = self.batches()
+        was_training = model.training
+        fisher = estimate_diagonal_fisher(model, batches, max_batches=1)
+        self.assertEqual(fisher["batch_count"], 1)
+        self.assertEqual(fisher["example_count"], 1)
+        self.assertEqual(model.training, was_training)
+        state = build_ewc_state(model, fisher)
+        zero = ewc_penalty(model, state)
+        self.assertAlmostEqual(float(zero.item()), 0.0, places=7)
+        with torch.no_grad():
+            parameter = next(model.parameters())
+            parameter.add_(0.01)
+        penalty = ewc_penalty(model, state, strength=2.0)
+        self.assertGreater(float(penalty.item()), 0.0)
+        model.zero_grad(set_to_none=True)
+        penalty.backward()
+        self.assertTrue(any(p.grad is not None and torch.isfinite(p.grad).all().item()
+                            for p in model.parameters()))
+
+    def test_ewc_rejects_mismatched_model_parameters(self):
+        from adgi.native_continual_learning import (
+            build_ewc_state, estimate_diagonal_fisher, ewc_penalty,
+        )
+        model = build_model(self.config())
+        state = build_ewc_state(model, estimate_diagonal_fisher(model, self.batches()))
+        other = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=64, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=128, max_seq_len=16, dropout=0.0,
+        ))
+        with self.assertRaisesRegex(ValueError, "shape mismatch"):
+            ewc_penalty(other, state)
+
+
+    def test_native_training_accepts_opt_in_ewc_state(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        model = build_model(self.config())
+        state = build_ewc_state(model, estimate_diagonal_fisher(model, self.batches(), max_batches=1))
+        result = train_native_transformer(
+            model, self.batches(),
+            config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=9),
+            ewc_state=state, ewc_strength=0.1,
+        )
+        self.assertEqual(result["global_step"], 2)
+
+    def test_ewc_state_is_persisted_and_restored_on_resume(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ewc-resume.pt"
+            model = build_model(self.config())
+            ewc_state = build_ewc_state(model, estimate_diagonal_fisher(model, self.batches(), max_batches=1))
+            train_native_transformer(
+                model, self.batches(),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=13),
+                checkpoint_path=path, ewc_state=ewc_state, ewc_strength=0.2,
+            )
+            restored_model = build_model(self.config())
+            result = train_native_transformer(
+                restored_model, self.batches(),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=13),
+                resume_from=path, checkpoint_path=path, ewc_strength=0.2,
+            )
+            self.assertEqual(result["completed_epochs"], 2)
+            self.assertEqual(result["history"][-1]["epoch"], 2)
+
+    def test_native_training_rejects_ewc_strength_without_state(self):
+        model = build_model(self.config())
+        with self.assertRaisesRegex(ValueError, "ewc_state is required"):
+            train_native_transformer(
+                model, self.batches(),
+                config=NativeTrainingConfig(epochs=1),
+                ewc_strength=0.1,
+            )
+
 if __name__ == "__main__":
     unittest.main()
