@@ -34,7 +34,7 @@ These additions prove data-path and context-path compatibility, not that the mod
 - `ADGINativeTransformer.forward(..., return_hidden_states=True)` exposes final normalized token states without changing the default logits/loss/checkpoint contract.
 - `NativeSemanticRetrievalHead` pools unmasked final token states, applies a trainable projection and L2-normalizes the resulting query/document vectors. The default freezes the Native Transformer backbone so this increment cannot silently modify its language-model weights; callers may explicitly unfreeze it for controlled joint training.
 - `contrastive_retrieval_loss` implements in-batch InfoNCE and optional per-query hard negatives. `retrieval_recall_at_k` provides a separate retrieval metric.
-- Unit tests verify hidden-state/logit equivalence, projection gradient updates, frozen-backbone invariance, normalized embeddings, hard-negative loss and recall@k.
+- `train_semantic_retrieval_epoch` now performs actual optimizer-backed training from query/positive pairs and optional per-query hard negatives, with finite-loss checks and gradient clipping. Unit tests verify hidden-state/logit equivalence, optimizer updates, frozen-backbone invariance, normalized embeddings, hard-negative loss and recall@k.
 - This is a trainable dense-retrieval component, not yet a trained retrieval checkpoint or a production corpus index. BM25 remains the only currently integrated corpus provider. Next work must add reviewed query-positive-hard-negative data, family-isolated splits, a guarded training CLI, and a dense provider with per-record ACL checks; then measure recall/precision and compare BM25 vs dense vs hybrid.
 
 ### K2 retrieval provider and guarded training command
