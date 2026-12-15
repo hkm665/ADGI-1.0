@@ -100,18 +100,25 @@ _LCSI_READER_PARAMETER_SEGMENTS = frozenset({
 })
 
 
-def _is_lcsi_reader_name(name: str) -> bool:
+def _is_native_layer_lcsi_reader_name(name: str) -> bool:
     parts = name.split(".")
-    return any(part in _LCSI_READER_PARAMETER_SEGMENTS for part in parts) or (
-        len(parts) >= 2 and parts[0] == "lcsi" and parts[1] == "reader"
+    return (
+        len(parts) >= 4
+        and parts[0] == "layers"
+        and parts[1].isdigit()
+        and parts[2] in _LCSI_READER_PARAMETER_SEGMENTS
     )
 
 
+def _is_lcsi_reader_name(name: str) -> bool:
+    return _is_native_layer_lcsi_reader_name(name) or name.startswith("lcsi.reader.")
+
+
 def _is_lcsi_state_name(name: str) -> bool:
-    parts = name.split(".")
     return (
-        any(part in _LCSI_READER_PARAMETER_SEGMENTS for part in parts)
-        or (len(parts) >= 2 and parts[0] == "lcsi" and parts[1] in {"reader", "encoder"})
+        _is_native_layer_lcsi_reader_name(name)
+        or name.startswith("lcsi.reader.")
+        or name.startswith("lcsi.encoder.")
     )
 
 
