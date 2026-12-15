@@ -456,6 +456,7 @@ def estimate_full_context_compute(
     chunk_size: int,
     batch_size: int = 1,
     latent_count: int = 32,
+    chunk_latent_count: int = 4,
     target_tokens: int = 0,
     target_batch_size: int | None = None,
 ) -> dict[str, Any]:
@@ -470,7 +471,8 @@ def estimate_full_context_compute(
     values = {
         "token_count": token_count, "chunk_size": chunk_size,
         "batch_size": batch_size, "target_batch_size": target_batch_size,
-        "latent_count": latent_count, "target_tokens": target_tokens,
+        "latent_count": latent_count, "chunk_latent_count": chunk_latent_count,
+        "target_tokens": target_tokens,
     }
     for name, value in values.items():
         minimum = 0 if name == "target_tokens" else 1
@@ -514,12 +516,28 @@ def estimate_full_context_compute(
         batch_size * layers * token_count * width * config.moe_num_experts
         if is_moe else 0
     )
-    global_fusion_pairs = batch_size * heads * latent_count * chunks
+    chunk_latent_tokens = chunks * chunk_latent_count
+    local_chunk_fusion_pairs = (
+        batch_size * heads * chunk_latent_count * executed_token_slots
+    )
+    local_chunk_fusion_projection_macs = (
+        batch_size * (
+            2 * chunks * chunk_latent_count * width * width
+            + 2 * executed_token_slots * width * width
+        )
+    )
+    local_chunk_fusion_score_value_macs = (
+        2 * batch_size * chunk_latent_count * executed_token_slots * width
+    )
+    local_chunk_fusion_macs = (
+        local_chunk_fusion_projection_macs + local_chunk_fusion_score_value_macs
+    )
+    global_fusion_pairs = batch_size * heads * latent_count * chunk_latent_tokens
     global_fusion_projection_macs = (
-        batch_size * (2 * latent_count + 2 * chunks) * width * width
+        batch_size * (2 * latent_count + 2 * chunk_latent_tokens) * width * width
     )
     global_fusion_score_value_macs = (
-        2 * batch_size * latent_count * chunks * width
+        2 * batch_size * latent_count * chunk_latent_tokens * width
     )
     reasoning_cross_pairs = target_batch_size * layers * heads * target_tokens * latent_count
     if getattr(config, "enable_lcsi", False):
@@ -554,12 +572,16 @@ def estimate_full_context_compute(
         "attention_pair_reduction_factor": (
             dense_pair_positions / local_pair_positions if local_pair_positions else None
         ),
+        "local_chunk_fusion_score_positions": local_chunk_fusion_pairs,
         "global_latent_fusion_score_positions": global_fusion_pairs,
         "reasoning_cross_attention_score_positions": reasoning_cross_pairs,
         "estimated_attention_score_value_macs": attention_score_value_macs,
         "estimated_attention_projection_macs": attention_projection_macs,
         "estimated_swiglu_ffn_macs": ffn_macs,
         "estimated_moe_router_macs": router_macs,
+        "estimated_local_chunk_fusion_projection_macs": local_chunk_fusion_projection_macs,
+        "estimated_local_chunk_fusion_score_value_macs": local_chunk_fusion_score_value_macs,
+        "estimated_local_chunk_fusion_macs": local_chunk_fusion_macs,
         "estimated_global_latent_fusion_projection_macs": global_fusion_projection_macs,
         "estimated_global_latent_fusion_score_value_macs": global_fusion_score_value_macs,
         "estimated_global_latent_fusion_macs": global_fusion_macs,
@@ -567,7 +589,10 @@ def estimate_full_context_compute(
         "estimated_reasoning_lcsi_score_value_macs": reasoning_lcsi_score_value_macs,
         "estimated_reasoning_lcsi_macs": reasoning_lcsi_macs,
         "estimated_context_encoder_macs": local_encoder_macs,
-        "estimated_total_included_macs": local_encoder_macs + global_fusion_macs + reasoning_lcsi_macs,
+        "estimated_total_included_macs": (
+            local_encoder_macs + local_chunk_fusion_macs
+            + global_fusion_macs + reasoning_lcsi_macs
+        ),
         "ffn_active_expert_factor": ffn_multiplier,
         "mac_estimate_scope": (
             "Includes Q/K/V/O linear projections, attention QK^T and probability-value products, "
@@ -632,6 +657,7 @@ def compute_manifest_context(
             model.config, token_count=int(token_ids.shape[1]),
             chunk_size=computer.chunk_size, batch_size=int(token_ids.shape[0]),
             latent_count=int(context_latent_count(computer)),
+            chunk_latent_count=int(computer.chunk_latent_count),
         ),
         "context_compute_schema": "adgi-full-context-request-v1",
         "source_byte_length": len(raw),
@@ -693,6 +719,7 @@ def forward_with_manifest_context(
         chunk_size=computer.chunk_size, batch_size=int(context["cognitive_state_vectors"].shape[0]),
         target_batch_size=int(input_ids.shape[0]),
         latent_count=int(context["cognitive_state_vectors"].shape[1]),
+        chunk_latent_count=int(computer.chunk_latent_count),
         target_tokens=int(input_ids.shape[1]),
     )
     output["context_source_sha256"] = context["source_sha256"]
@@ -761,6 +788,7 @@ def generate_with_manifest_context(
         chunk_size=computer.chunk_size, batch_size=int(context["cognitive_state_vectors"].shape[0]),
         target_batch_size=int(prompt_input_ids.shape[0]),
         latent_count=int(context["cognitive_state_vectors"].shape[1]),
+        chunk_latent_count=int(computer.chunk_latent_count),
         target_tokens=int(prompt_input_ids.shape[1]) + max_new_tokens,
     )
     return {
