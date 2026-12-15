@@ -28,6 +28,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_native_evidence.py' -v
       - name: Held-out BM25 dense and hybrid retrieval evaluation metrics
         run: python -m unittest discover -s tests -p 'test_retrieval_evaluation.py' -v
+      - name: Native answer evidence-use evaluation arms
+        run: python -m unittest discover -s tests -p 'test_evidence_use_evaluation.py' -v
       - name: Native retrieval planning and supervised learning
         run: python -m unittest discover -s tests -p 'test_native_retrieval.py' -v
       - name: Native semantic retrieval projection and contrastive objective
