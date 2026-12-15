@@ -283,3 +283,6 @@ executable workflow, or dispatch a capability. Its output remains
 non-executable, unconfirmed, and without dispatch authority. Identity-bound
 confirmation, policy/permission checks, and trusted provenance are still
 required before real actions.
+
+
+The native provider also enforces its own tokenizer budget for the derived discourse-update ledger. If the ledger is too large, it removes oldest events first, records the dropped event IDs/count/digest in `context_loss_manifest.native_token_budget`, and marks continuity incomplete; it never silently treats omitted correction history as retained context.

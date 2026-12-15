@@ -146,15 +146,18 @@ class NativeTransformerLanguageProvider:
             manifest = {}
         dropped_turn_ids: list[str] = []
         dropped_interpretation_ids: list[str] = []
+        dropped_update_event_ids: list[str] = []
         compact_manifest = False
 
         def update_manifest() -> None:
             summary = {
                 "dropped_turn_count": len(dropped_turn_ids),
                 "dropped_interpretation_count": len(dropped_interpretation_ids),
+                "dropped_update_event_count": len(dropped_update_event_ids),
                 "dropped_ids_sha256": hashlib.sha256(json.dumps({
                     "turn_ids": dropped_turn_ids,
                     "interpretation_ids": dropped_interpretation_ids,
+                    "update_event_ids": dropped_update_event_ids,
                 }, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest(),
             }
             if not compact_manifest:
@@ -162,7 +165,8 @@ class NativeTransformerLanguageProvider:
                     return values if len(values) <= 8 else values[:4] + values[-4:]
                 summary["dropped_turn_ids_preview"] = preview(dropped_turn_ids)
                 summary["dropped_interpretation_ids_preview"] = preview(dropped_interpretation_ids)
-            if dropped_turn_ids or dropped_interpretation_ids:
+                summary["dropped_update_event_ids_preview"] = preview(dropped_update_event_ids)
+            if dropped_turn_ids or dropped_interpretation_ids or dropped_update_event_ids:
                 manifest["native_token_budget"] = summary
                 context["context_loss_manifest"] = manifest
 
@@ -191,9 +195,14 @@ class NativeTransformerLanguageProvider:
                     prompt, context_truncated, desired_output,
                     json.loads(json.dumps(manifest, ensure_ascii=False)),
                 )
+            update_ledger = context.get("discourse_update_ledger")
             candidates = context.get("prior_interpretation_candidates")
             turns = context.get("recent_turns")
-            if isinstance(candidates, list) and candidates:
+            if isinstance(update_ledger, list) and update_ledger:
+                item = update_ledger.pop(0)
+                event_id = item.get("event_id", "") if isinstance(item, Mapping) else ""
+                dropped_update_event_ids.append(str(event_id))
+            elif isinstance(candidates, list) and candidates:
                 item = candidates.pop(0)
                 dropped_interpretation_ids.append(str(item.get("interpretation_id", "")))
             elif isinstance(turns, list) and turns:

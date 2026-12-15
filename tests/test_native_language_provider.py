@@ -153,6 +153,32 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertGreater(token_loss["dropped_turn_count"], 0)
         self.assertEqual(len(token_loss["dropped_ids_sha256"]), 64)
 
+    def test_oversized_discourse_update_ledger_is_trimmed_and_audited(self):
+        model = FakeNativeModel({"operation_hint": "查询", "arguments": {}}, max_seq_len=256)
+        provider = NativeTransformerLanguageProvider(model)
+        context = {
+            "discourse_update_ledger": [
+                {"event_id": f"update-{index}", "update": {"rationale": "历史纠正" * 250}}
+                for index in range(8)
+            ],
+            "recent_turns": [],
+            "prior_interpretation_candidates": [],
+        }
+        result = provider.generate_intent_draft(LanguageRequest(
+            request_id="native-update-ledger-budget",
+            text="查员工",
+            context=context,
+            max_tokens=64,
+        ))
+        self.assertEqual(result.intent_draft["operation_hint"], "查询")
+        self.assertTrue(result.raw_response["context_truncated"])
+        loss = result.raw_response["context_loss_manifest"]["native_token_budget"]
+        self.assertGreater(loss["dropped_update_event_count"], 0)
+        self.assertEqual(loss["dropped_turn_count"], 0)
+        self.assertEqual(len(loss["dropped_ids_sha256"]), 64)
+        self.assertTrue(loss["dropped_update_event_ids_preview"])
+        self.assertEqual(len(context["discourse_update_ledger"]), 8)
+
     def test_nlp_system_prefers_explicit_native_checkpoint_configuration(self):
         configure_language_provider(None)
         sentinel = self.make_provider()
