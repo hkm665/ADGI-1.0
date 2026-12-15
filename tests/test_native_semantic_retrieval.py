@@ -10,6 +10,7 @@ from adgi.native_semantic_retrieval import (
     NativeSemanticRetrievalHead,
     contrastive_retrieval_loss,
     retrieval_recall_at_k,
+    train_semantic_retrieval_epoch,
 )
 
 
@@ -60,6 +61,23 @@ class NativeSemanticRetrievalHeadTests(unittest.TestCase):
         for name, value in self.backbone.named_parameters():
             self.assertTrue(torch.equal(value.detach(), backbone_before[name]))
         self.assertTrue(torch.allclose(head.encode(queries, attention_mask=qmask).norm(dim=-1), torch.ones(3), atol=1e-5))
+
+
+    def test_epoch_trainer_runs_optimizer_steps_and_reports_loss(self):
+        queries, qmask = self.batch(["python functions", "database indexing"])
+        docs, dmask = self.batch(["function returns a value", "index accelerates lookup"])
+        head = NativeSemanticRetrievalHead(self.backbone, projection_dim=12, freeze_backbone=True)
+        optimizer = torch.optim.AdamW([p for p in head.parameters() if p.requires_grad], lr=0.01)
+        before = head.projection.weight.detach().clone()
+        report = train_semantic_retrieval_epoch(
+            head, optimizer,
+            [{"query_input_ids": queries, "query_attention_mask": qmask,
+              "positive_input_ids": docs, "positive_attention_mask": dmask}],
+            temperature=0.2,
+        )
+        self.assertEqual(report["steps"], 1)
+        self.assertTrue(torch.isfinite(torch.tensor(report["mean_loss"])).item())
+        self.assertFalse(torch.equal(before, head.projection.weight.detach()))
 
     def test_optional_hard_negatives_and_recall_metric(self):
         q = torch.tensor([[1.0, 0.0], [0.0, 1.0]])
