@@ -26,6 +26,26 @@ class ContextInitComponentTransplantTests(unittest.TestCase):
             bad.token_embedding.weight.data_ptr(),
         )
 
+    def test_target_row_transplant_is_scoped_and_preserves_tied_embeddings(self):
+        bad = build(65537)
+        reference = build(1729)
+        before = bad.token_embedding.weight.detach().clone()
+        transplant(bad, reference, "target_rows")
+
+        self.assertTrue(torch.equal(
+            bad.token_embedding.weight[[20, 30]],
+            reference.token_embedding.weight[[20, 30]],
+        ))
+        untouched = [i for i in range(64) if i not in (20, 30)]
+        self.assertTrue(torch.equal(
+            bad.token_embedding.weight[untouched],
+            before[untouched],
+        ))
+        self.assertEqual(
+            bad.lm_head.weight.data_ptr(),
+            bad.token_embedding.weight.data_ptr(),
+        )
+
     def test_non_embedding_stack_transplant_does_not_change_embeddings(self):
         bad = build(65537)
         reference = build(1729)
