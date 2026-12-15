@@ -628,8 +628,13 @@ class NLPSystem:
             interpretations=(state.interpretations + (interpretation,))[-self.config.max_interpretations:],
             created_at=state.created_at,
             updated_at=_utcnow())
+        # Expose the same conservative, non-mutating proposal projection that
+        # will be supplied to the next turn. This is diagnostic output only:
+        # it does not apply updates or grant world-state / dispatch authority.
+        dialogue_state_proposal = self._context(next_state)["dialogue_state_proposal"]
         response = {
             "status": interpreted["status"],
+            "dialogue_state_proposal": dialogue_state_proposal,
             "conversation_id": conversation_id,
             "conversation_version": state.version + 1,
             "request_id": effective_request_id,
