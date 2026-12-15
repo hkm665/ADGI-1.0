@@ -409,6 +409,20 @@ class NLPModelBenchmarkTests(unittest.TestCase):
             "temporal_precedence",
         }
         self.assertTrue(required.issubset(cases))
+        negated = cases["negated_action"]["must_match"]
+        self.assertIn({
+            "path": "constraints.*",
+            "fields": {"target": "删除", "polarity": "negative"},
+        }, negated)
+        contrast = cases["negation_scope_contrast"]["must_match"]
+        self.assertIn({
+            "path": "constraints.*",
+            "fields": {"target": "查询", "polarity": "positive"},
+        }, contrast)
+        self.assertIn({
+            "path": "constraints.*",
+            "fields": {"target": "修改", "polarity": "negative"},
+        }, contrast)
         causal = cases["causal_vs_correlation"]["must_match"]
         self.assertIn({
             "path": "relations.*",
