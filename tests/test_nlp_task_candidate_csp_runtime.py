@@ -222,8 +222,19 @@ class NlpTaskCandidateCspRuntimeTests(unittest.TestCase):
         schema = dict(CAPABILITY_INPUT_SCHEMAS["nlp_task_candidate_csp_proposal_v2"])
         schema.pop("schema_version", None)  # Registry metadata is stripped by the runtime before JSON-schema validation.
         self.assertTrue(validate_json_schema_subset(payload, schema))
+        malformed = dict(payload["trusted_domain_contract"])
+        malformed.pop("version")
+        payload["trusted_domain_contract"] = malformed
+        with self.assertRaisesRegex(ValueError, "missing required fields: version"):
+            validate_json_schema_subset(payload, schema)
+        malformed = dict(self._trusted_contract())
+        malformed["unexpected"] = True
+        payload["trusted_domain_contract"] = malformed
+        with self.assertRaisesRegex(ValueError, "unknown fields: unexpected"):
+            validate_json_schema_subset(payload, schema)
         payload.pop("trusted_domain_contract")
-        self.assertFalse(validate_json_schema_subset(payload, schema))
+        with self.assertRaisesRegex(ValueError, "missing required fields: trusted_domain_contract"):
+            validate_json_schema_subset(payload, schema)
 
 if __name__ == "__main__":
     unittest.main()
