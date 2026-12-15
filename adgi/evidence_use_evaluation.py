@@ -133,7 +133,7 @@ class PatternClaimExtractor:
             claims.update(matched)
             refuted_claims.update(negated)
             if matched:
-            elif not any(pattern.search(sentence) for pattern in self.abstention_patterns + self.conflict_patterns):
+            elif not negated and not any(pattern.search(sentence) for pattern in self.abstention_patterns + self.conflict_patterns):
                 digest = hashlib.sha256(sentence.casefold().encode("utf-8")).hexdigest()[:16]
                 claims.add("__unmapped__" + digest)
         return {
@@ -214,7 +214,7 @@ def evaluate_evidence_use(
             refuted_gold = arm["refuted"]
             metric = totals[arm_name]
             metric["claim_tp"] += len(predicted & gold)
-            metric["claim_fp"] += len(predicted - gold - refuted_gold)
+            metric["claim_fp"] += len(predicted - gold)
             metric["claim_fn"] += len(gold - predicted)
             metric["refuted_tp"] += len(predicted_refuted & refuted_gold)
             metric["refuted_fp"] += len(predicted_refuted - refuted_gold)
