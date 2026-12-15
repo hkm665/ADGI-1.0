@@ -150,8 +150,14 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
         queue = report["error_review_queue"]
         self.assertEqual(len(queue), 2)
         item = queue[1]
-        self.assertEqual(item["source_text"], "他呢？")
-        self.assertEqual(item["dialogue_prefix"], ["测试"])
+        self.assertNotIn("source_text", item)
+        self.assertNotIn("dialogue_prefix", item)
+        self.assertNotIn("predicted_semantic_frame", item)
+        self.assertEqual(len(item["source_text_sha256"]), 64)
+        self.assertEqual(item["dialogue_prefix_sha256"], [
+            __import__("hashlib").sha256("测试".encode("utf-8")).hexdigest()
+        ])
+        self.assertTrue(item["review_content_included"] is False)
         self.assertIn("operation_hint", item["mismatch_fields"])
         self.assertFalse(item["training_eligible"])
         self.assertEqual(item["review_status"], "pending_independent_adjudication")
@@ -159,6 +165,13 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
         self.assertNotIn("expected", json.dumps(item, ensure_ascii=False))
         self.assertNotIn("gold-secret-value", json.dumps(item, ensure_ascii=False))
         json.dumps(report, allow_nan=False)
+
+        full_report = evaluate_dataset(dataset, WrongProvider(), include_review_content=True)
+        full_item = full_report["error_review_queue"][1]
+        self.assertTrue(full_item["review_content_included"])
+        self.assertEqual(full_item["source_text"], "他呢？")
+        self.assertEqual(full_item["dialogue_prefix"], ["测试"])
+        self.assertIn("predicted_semantic_frame", full_item)
 
 
 if __name__ == "__main__":
