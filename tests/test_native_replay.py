@@ -62,6 +62,20 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "capacity"):
             ApprovedReplayBuffer(max_examples=5, max_tokens=32).load_state_dict(buffer.state_dict())
 
+
+    def test_supports_context_prefix_with_independent_sequence_length(self):
+        buffer = ApprovedReplayBuffer()
+        example = self.example()
+        example["context_input_ids"] = torch.tensor([1, 20, 21], dtype=torch.long)
+        example["context_type_ids"] = torch.tensor([0, 1, 1], dtype=torch.long)
+        example["context_attention_mask"] = torch.ones(3, dtype=torch.long)
+        self.assertTrue(buffer.add(example, provenance=self.provenance()).get("accepted"))
+        restored = ApprovedReplayBuffer()
+        restored.load_state_dict(buffer.state_dict())
+        item = restored.sample(1)[0]["example"]
+        self.assertEqual(item["input_ids"].numel(), 4)
+        self.assertEqual(item["context_input_ids"].numel(), 3)
+
     def test_add_batch_requires_per_example_provenance(self):
         buffer = ApprovedReplayBuffer()
         batch = {key: torch.stack([value, value]) for key, value in self.example().items()}
