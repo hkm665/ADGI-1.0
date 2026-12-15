@@ -64,6 +64,28 @@ class NativeLCSIEvaluationTests(unittest.TestCase):
             evaluate_lcsi_ablation(model, [_batch()], device="cpu")
         self.assertEqual(before, [module.training for module in model.modules()])
 
+    def test_matched_ablation_runs_against_real_native_transformer(self):
+        from adgi.native_transformer import NativeTransformerConfig, build_model
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=16, n_layers=1, n_heads=2,
+            n_kv_heads=1, d_ff=32, max_seq_len=8,
+            context_types=6, enable_lcsi=True,
+        ))
+        batch = {
+            "input_ids": torch.tensor([[1, 20, 21, 2]], dtype=torch.long),
+            "labels": torch.tensor([[1, 20, 21, 2]], dtype=torch.long),
+            "attention_mask": torch.ones((1, 4), dtype=torch.long),
+            "cognitive_state_input_ids": torch.tensor([[[1, 30, 2]]], dtype=torch.long),
+            "cognitive_state_type_ids": torch.zeros((1, 1, 3), dtype=torch.long),
+            "cognitive_state_attention_mask": torch.ones((1, 1, 3), dtype=torch.long),
+            "cognitive_state_mode": "cross_attention",
+        }
+        report = evaluate_lcsi_ablation(model, [batch], device="cpu")
+        self.assertEqual(report["examples"], 1)
+        self.assertEqual(report["target_tokens"], 3)
+        self.assertTrue(torch.isfinite(torch.tensor(report["with_state_mean_nll"])))
+        self.assertTrue(torch.isfinite(torch.tensor(report["without_state_mean_nll"])))
+
     def test_rejects_batch_without_typed_state_records(self):
         model = _StateSensitiveToyModel()
         batch = _batch()
