@@ -55,8 +55,15 @@ def _clone_example(example):
         if key in result and result[key].numel() != length:
             raise ValueError(f"example field {key} must match input_ids length")
     for key in ("input_ids", "labels", "context_input_ids", "context_type_ids"):
-        if key in result and result[key].is_floating_point():
+        if key in result and (result[key].is_floating_point() or result[key].is_complex() or result[key].dtype == torch.bool):
             raise ValueError(f"example field {key} must use an integer tensor dtype")
+    for key in ("attention_mask", "context_attention_mask"):
+        if key in result:
+            mask = result[key]
+            if mask.is_floating_point() and not torch.isfinite(mask).all().item():
+                raise ValueError(f"example field {key} contains non-finite mask values")
+            if not torch.all((mask == 0) | (mask == 1)).item():
+                raise ValueError(f"example field {key} must contain only zero/one values")
     if "context_type_ids" in result and "context_input_ids" not in result:
         raise ValueError("context_type_ids requires context_input_ids")
     if "context_attention_mask" in result and "context_input_ids" not in result:
@@ -103,7 +110,7 @@ class ApprovedReplayBuffer:
         clean = _clone_example(example)
         approved = _provenance(provenance)
         mask = clean.get("attention_mask", torch.ones_like(clean["input_ids"]))
-        tokens = int(mask.sum().item())
+        tokens = int(mask.bool().sum().item())
         if tokens <= 0:
             raise ValueError("example must contain at least one unmasked token")
         if tokens > self.max_tokens:
@@ -189,11 +196,16 @@ class ApprovedReplayBuffer:
         items = state.get("items")
         if not isinstance(items, list):
             raise ValueError("replay buffer items must be a list")
-        self._items.clear()
-        self._fingerprints.clear()
-        self._token_count = 0
+        if len(items) > self.max_examples:
+            raise ValueError("saved replay state exceeds example capacity")
+        restored = ApprovedReplayBuffer(max_examples=self.max_examples, max_tokens=self.max_tokens)
         for item in items:
             if not isinstance(item, Mapping) or set(item) != {"example", "provenance"}:
                 raise ValueError("invalid replay buffer record")
-            if not self.add(item["example"], provenance=item["provenance"])["accepted"]:
+            if not restored.add(item["example"], provenance=item["provenance"])["accepted"]:
                 raise ValueError("saved replay state contains duplicate or over-budget records")
+        # Commit only after every record has passed validation; failed restores
+        # leave the caller's existing buffer untouched.
+        self._items = restored._items
+        self._fingerprints = restored._fingerprints
+        self._token_count = restored._token_count
