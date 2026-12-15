@@ -260,6 +260,7 @@ def load_native_checkpoint(
     require_ewc_state: bool = False,
     expected_ewc_strength: Optional[float] = None,
     expected_cognitive_state_mode: Optional[str] = None,
+    allow_legacy_pooled_mode: bool = False,
     expected_replay_config: Optional[Mapping[str, Any]] = None,
     replay_buffer: Any = None,
     require_replay_state: bool = False,
@@ -322,17 +323,23 @@ def load_native_checkpoint(
     if expected_cognitive_state_mode is not None:
         if expected_cognitive_state_mode not in ("pooled", "cross_attention"):
             raise ValueError("expected_cognitive_state_mode is invalid")
+        if not isinstance(allow_legacy_pooled_mode, bool):
+            raise TypeError("allow_legacy_pooled_mode must be a boolean")
         saved_training_config = training_metadata.get("training_config")
         if saved_training_config is not None and not isinstance(saved_training_config, Mapping):
             raise ValueError("checkpoint training_config must be a mapping to verify cognitive_state_mode")
-        # Checkpoints predating explicit mode metadata used the pooled reader.
-        # That legacy inference is safe only for an explicit pooled expectation;
-        # cross-attention must never be accepted without positive checkpoint evidence.
-        saved_mode = (
-            saved_training_config.get("cognitive_state_mode", "pooled")
-            if isinstance(saved_training_config, Mapping)
-            else "pooled"
+        has_saved_mode = (
+            isinstance(saved_training_config, Mapping)
+            and "cognitive_state_mode" in saved_training_config
         )
+        if not has_saved_mode:
+            if expected_cognitive_state_mode != "pooled" or not allow_legacy_pooled_mode:
+                raise ValueError("checkpoint is missing training_config.cognitive_state_mode required to verify reader mode")
+            # Explicit compatibility escape hatch: legacy checkpoints predate
+            # cross-attention and may be interpreted as pooled only.
+            saved_mode = "pooled"
+        else:
+            saved_mode = saved_training_config["cognitive_state_mode"]
         if saved_mode not in ("pooled", "cross_attention"):
             raise ValueError("checkpoint cognitive_state_mode is invalid")
         if saved_mode != expected_cognitive_state_mode:
@@ -669,6 +676,7 @@ def train_native_transformer(
             require_ewc_state=ewc_strength > 0,
             expected_ewc_strength=ewc_strength,
             expected_cognitive_state_mode=config.cognitive_state_mode,
+            allow_legacy_pooled_mode=(config.cognitive_state_mode == "pooled"),
             expected_replay_config={"samples_per_epoch": replay_count, "seed": replay_seed},
             replay_buffer=replay_buffer,
             require_replay_state=replay_count > 0,
