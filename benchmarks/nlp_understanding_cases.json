@@ -179,6 +179,15 @@
                 "E-401",
                 "销售部"
               ]
+            },
+            {
+              "path": "relations.*",
+              "fields": {
+                "subject": "E-401",
+                "predicate": "belongs_to",
+                "object": "销售部",
+                "polarity": "positive"
+              }
             }
           ]
         },
@@ -190,6 +199,22 @@
                 "E-401",
                 "华东区市场部"
               ]
+            },
+            {
+              "path": "relations.*",
+              "fields": {
+                "subject": "E-401",
+                "predicate": "belongs_to",
+                "object": "华东区市场部",
+                "polarity": "positive"
+              }
+            },
+            {
+              "path": "constraints.*",
+              "fields": {
+                "target": "销售部",
+                "polarity": "negative"
+              }
             }
           ]
         }
@@ -603,6 +628,29 @@
                 "mention": "他",
                 "resolution_status": "ambiguous"
               }
+            },
+            {
+              "path": "coreferences.*",
+              "same_item_contains": [
+                "E-301",
+                "E-302"
+              ]
+            }
+          ],
+          "must_not_match": [
+            {
+              "path": "coreferences.*",
+              "fields": {
+                "mention": "他",
+                "referent_id": "E-301"
+              }
+            },
+            {
+              "path": "coreferences.*",
+              "fields": {
+                "mention": "他",
+                "referent_id": "E-302"
+              }
             }
           ]
         }
@@ -680,6 +728,29 @@
               "fields": {
                 "mention": "这个部门",
                 "resolution_status": "ambiguous"
+              }
+            },
+            {
+              "path": "coreferences.*",
+              "same_item_contains": [
+                "销售部",
+                "市场部"
+              ]
+            }
+          ],
+          "must_not_match": [
+            {
+              "path": "coreferences.*",
+              "fields": {
+                "mention": "这个部门",
+                "referent_id": "销售部"
+              }
+            },
+            {
+              "path": "coreferences.*",
+              "fields": {
+                "mention": "这个部门",
+                "referent_id": "市场部"
               }
             }
           ]
