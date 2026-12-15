@@ -42,8 +42,67 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--d-ff", type=int, default=352)
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
+
+    # MoE is an opt-in FFN replacement. Omitting these flags preserves the dense baseline.
+    parser.add_argument("--ffn-type", choices=("swiglu", "moe"), default=None,
+                        help="feed-forward architecture; defaults to dense SwiGLU for new runs")
+    parser.add_argument("--moe-num-experts", type=int, default=None)
+    parser.add_argument("--moe-top-k", type=int, default=None)
+    parser.add_argument("--moe-aux-loss-coefficient", type=float, default=None)
+    parser.add_argument("--moe-max-routed-tokens", type=int, default=None)
     parser.add_argument("--device", default="cpu")
     return parser
+
+
+def _build_model_config(args, tokenizer, resume_payload=None):
+    """Build a dense/MoE config and reject explicit architecture drift on resume."""
+    if resume_payload is not None:
+        raw_config = resume_payload.get("model_config")
+        if not isinstance(raw_config, dict):
+            raise ValueError("resume checkpoint model_config must be an object")
+        model_config = NativeTransformerConfig(**raw_config)
+        model_config.validate()
+        if model_config.vocab_size != tokenizer.vocab_size:
+            raise ValueError("resume checkpoint model vocabulary does not match tokenizer")
+        explicit = (
+            ("ffn_type", "ffn_type"),
+            ("moe_num_experts", "moe_num_experts"),
+            ("moe_top_k", "moe_top_k"),
+            ("moe_aux_loss_coefficient", "moe_aux_loss_coefficient"),
+            ("moe_max_routed_tokens", "moe_max_routed_tokens"),
+        )
+        for argument, field_name in explicit:
+            requested = getattr(args, argument, None)
+            if requested is not None and requested != getattr(model_config, field_name):
+                raise ValueError(
+                    f"resume checkpoint {field_name} does not match explicit --{argument}"
+                )
+        return model_config
+
+    model_config = NativeTransformerConfig(
+        vocab_size=tokenizer.vocab_size,
+        d_model=args.d_model,
+        n_layers=args.layers,
+        n_heads=args.heads,
+        n_kv_heads=args.kv_heads,
+        d_ff=args.d_ff,
+        max_seq_len=args.max_seq_len + (
+            args.max_context_tokens if args.use_cognitive_context else 0
+        ),
+        ffn_type=args.ffn_type or "swiglu",
+        moe_num_experts=4 if args.moe_num_experts is None else args.moe_num_experts,
+        moe_top_k=2 if args.moe_top_k is None else args.moe_top_k,
+        moe_aux_loss_coefficient=(
+            0.01 if args.moe_aux_loss_coefficient is None
+            else args.moe_aux_loss_coefficient
+        ),
+        moe_max_routed_tokens=(
+            16384 if args.moe_max_routed_tokens is None
+            else args.moe_max_routed_tokens
+        ),
+    )
+    model_config.validate()
+    return model_config
 
 
 def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int):
@@ -117,9 +176,7 @@ def main(argv=None) -> int:
         tokenizer_metadata = resume_payload.get("tokenizer_metadata") or {}
         if tokenizer_metadata.get("corpus") != manifest:
             raise ValueError("resume corpus/split/context manifest does not match checkpoint")
-        model_config = NativeTransformerConfig(**resume_payload["model_config"])
-        if model_config.vocab_size != tokenizer.vocab_size:
-            raise ValueError("resume checkpoint model vocabulary does not match tokenizer")
+        model_config = _build_model_config(args, tokenizer, resume_payload)
         if model_config.max_seq_len != args.max_seq_len + (
             args.max_context_tokens if args.use_cognitive_context else 0
         ):
@@ -129,17 +186,7 @@ def main(argv=None) -> int:
             **tokenizer.to_metadata(),
             "corpus": manifest,
         }
-        model_config = NativeTransformerConfig(
-            vocab_size=tokenizer.vocab_size,
-            d_model=args.d_model,
-            n_layers=args.layers,
-            n_heads=args.heads,
-            n_kv_heads=args.kv_heads,
-            d_ff=args.d_ff,
-            max_seq_len=args.max_seq_len + (
-                args.max_context_tokens if args.use_cognitive_context else 0
-            ),
-        )
+        model_config = _build_model_config(args, tokenizer)
     model = build_model(model_config)
     result = train_native_transformer(
         model,
