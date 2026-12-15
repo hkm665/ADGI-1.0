@@ -470,6 +470,7 @@ def configure_native_lcsi_trainability(
     train_base: bool = False,
     train_shared_state_embeddings: bool = False,
     train_lora_adapters: bool = False,
+    train_moe_parameters: bool = False,
 ) -> dict[str, Any]:
     """Freeze the Native backbone and expose the canonical in-block LCSI readers.
 
@@ -482,6 +483,7 @@ def configure_native_lcsi_trainability(
         not isinstance(train_base, bool)
         or not isinstance(train_shared_state_embeddings, bool)
         or not isinstance(train_lora_adapters, bool)
+        or not isinstance(train_moe_parameters, bool)
     ):
         raise TypeError("trainability flags must be booleans")
     if not getattr(getattr(model, "config", None), "enable_lcsi", False):
@@ -494,15 +496,18 @@ def configure_native_lcsi_trainability(
     encoder_parameters = []
     shared_embedding_parameters = []
     lora_parameters = []
+    moe_parameters = []
     for name, parameter in model.named_parameters():
         is_reader = name in reader_names
         is_encoder = name in encoder_names
         is_shared_embedding = name in shared_names
         is_lora = name.endswith(".lora_A") or name.endswith(".lora_B")
+        is_moe = ".feed_forward.router." in name or ".feed_forward.experts." in name
         parameter.requires_grad_(
             train_base or is_reader or is_encoder
             or (train_shared_state_embeddings and is_shared_embedding)
             or (train_lora_adapters and is_lora)
+            or (train_moe_parameters and is_moe)
         )
         if is_reader:
             reader_parameters.append(parameter)
@@ -512,6 +517,8 @@ def configure_native_lcsi_trainability(
             shared_embedding_parameters.append(parameter)
         elif is_lora:
             lora_parameters.append(parameter)
+        elif is_moe:
+            moe_parameters.append(parameter)
     if not reader_parameters and not encoder_parameters:
         raise ValueError("enabled Native LCSI model has no recognized reader or encoder parameters")
     return {
@@ -519,6 +526,11 @@ def configure_native_lcsi_trainability(
         "private_encoder_parameters": sum(parameter.numel() for parameter in encoder_parameters),
         "shared_embedding_parameters": sum(parameter.numel() for parameter in shared_embedding_parameters),
         "lora_adapter_parameters": sum(parameter.numel() for parameter in lora_parameters),
+        "moe_parameters": sum(parameter.numel() for parameter in moe_parameters),
+        "moe_parameter_names": sorted(
+            name for name, _ in model.named_parameters()
+            if ".feed_forward.router." in name or ".feed_forward.experts." in name
+        ),
         "reader_parameter_names": manifest["reader_parameter_names"],
         "private_encoder_parameter_names": manifest["private_encoder_parameter_names"],
         "shared_embedding_parameter_names": manifest["shared_embedding_parameter_names"],
