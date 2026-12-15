@@ -6,7 +6,14 @@ import argparse
 import hashlib
 import json
 import random
+import sys
 from pathlib import Path
+
+# Support direct execution as `python scripts/train_native_evidence_sft.py`
+# without requiring an editable install of the repository package.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 import torch
 from torch.utils.data import DataLoader
