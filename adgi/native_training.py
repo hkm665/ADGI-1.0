@@ -133,8 +133,7 @@ def load_native_checkpoint(
     # pre-LCSI checkpoint only when every LCSI parameter is absent; partial
     # LCSI payloads remain invalid. Zero gates preserve the legacy computation.
     lcsi_keys = {
-        key for key in expected_keys
-        if ".cognitive_state_proj." in key or key.endswith(".cognitive_state_gate")
+        key for key in expected_keys if ".cognitive_state_" in key
     }
     legacy_lcsi_checkpoint = bool(lcsi_keys) and missing_keys == lcsi_keys
     if unexpected_keys or (missing_keys and not legacy_lcsi_checkpoint):
