@@ -35,6 +35,33 @@ class NativePretrainArchitectureTests(unittest.TestCase):
         self.assertEqual({sample[0] for sample in first}, {"A", "B", "C"})
         self.assertLessEqual(sum(len(sample.encode("utf-8")) for sample in first), 96)
 
+    def test_bpe_sampling_is_stratified_by_document_not_context_count(self):
+        documents = [
+            SimpleNamespace(
+                text="A" * 100,
+                context=tuple(SimpleNamespace(text="A" * 100) for _ in range(20)),
+            ),
+            SimpleNamespace(text="B" * 100, context=()),
+            SimpleNamespace(text="C" * 100, context=()),
+        ]
+        samples = _build_tokenizer_corpus(
+            documents, include_context=True, max_bytes=96, seed=31
+        )
+        self.assertEqual({sample[0] for sample in samples}, {"A", "B", "C"})
+        self.assertLessEqual(sum(len(sample.encode("utf-8")) for sample in samples), 96)
+
+    def test_bpe_sampling_respects_multibyte_utf8_budget(self):
+        documents = [
+            SimpleNamespace(text="中文语言模型" * 20, context=()),
+            SimpleNamespace(text="数据库训练样本" * 20, context=()),
+            SimpleNamespace(text="编程代码语料" * 20, context=()),
+        ]
+        samples = _build_tokenizer_corpus(
+            documents, include_context=False, max_bytes=96, seed=7
+        )
+        self.assertEqual(len(samples), 3)
+        self.assertLessEqual(sum(len(sample.encode("utf-8")) for sample in samples), 96)
+
     def test_new_run_defaults_to_dense_swiglu(self):
         config = _build_model_config(self.parse(), self.tokenizer)
         self.assertEqual(config.ffn_type, "swiglu")
