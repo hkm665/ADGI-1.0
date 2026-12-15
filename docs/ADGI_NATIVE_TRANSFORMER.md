@@ -93,3 +93,14 @@ ADGI must not train by indiscriminately absorbing every available text. Continue
 - Never update live weights from arbitrary conversation text or unverified model/executor output. Build a frozen, reviewed dataset and train through the existing `native_data` / `native_training` lifecycle with sealed holdouts and regression gates.
 
 The full contract, routing rules, training bridge, evaluation matrix and delivery stages are specified in [ADGI Selective Knowledge Assimilation](ADGI_SELECTIVE_KNOWLEDGE_ASSIMILATION.md). The first deterministic implementation is `adgi/knowledge_assimilation.py`; it creates routing decisions and parameter-candidate manifests only. It does not yet atomize documents, train weights, or prove added language capability.
+
+
+## Knowledge coverage and the knowledge-coverage paradox
+
+Selective knowledge absorption must not starve the model of the semantic foundations needed to understand externally supplied knowledge. ADGI maintains separate capability-coverage and fact-content ledgers. The Native Transformer must learn language/domain primitives, entity and relation structures, units, temporal/spatial semantics, and evidence reasoning even when specific changing facts remain external.
+
+At inference, the intended loop is: semantic parse → identify unknowns → formulate retrieval → fetch authorized versioned/dynamic evidence → interpret provenance/validity → reason over evidence in Native Transformer context → answer or abstain. External vector similarity only proposes candidate records; it is not semantic understanding or answer generation.
+
+Three coupled channels are required: (1) parameter learning for reusable representations and reasoning operations; (2) contextual evidence use, where retrieved facts are processed by Native Transformer attention and hidden states; (3) continual consolidation, where verified reusable episodes become reviewed training candidates and are promoted only after held-out gains and regression gates.
+
+Coverage must be demonstrated by tests, not by corpus size or successful retrieval alone. Evaluate semantic coverage, query formulation, retrieval recall, evidence-use accuracy, contradiction handling, freshness, compositional transfer, abstention and consolidation benefit. Compare parameter-only, retrieval-only and combined conditions.
