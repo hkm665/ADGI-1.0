@@ -49,6 +49,8 @@ class NativeTrainingTests(unittest.TestCase):
             metadata = load_native_checkpoint(path, restored, optimizer=restored_optimizer)
             self.assertEqual(metadata["training_state"]["global_step"], 7)
             self.assertEqual(metadata["tokenizer_metadata"]["kind"], "byte")
+            self.assertTrue(metadata["optimizer_state_restored"])
+            self.assertFalse(metadata["legacy_lcsi_checkpoint"])
             for key, value in model.state_dict().items():
                 self.assertTrue(torch.equal(value, restored.state_dict()[key]))
 
@@ -74,6 +76,27 @@ class NativeTrainingTests(unittest.TestCase):
                     self.assertTrue(torch.equal(value, restored.state_dict()[key]))
             for layer in restored.layers:
                 self.assertEqual(float(layer.cognitive_state_gate.detach().item()), 0.0)
+
+    def test_legacy_lcsi_checkpoint_does_not_restore_positional_optimizer_state(self):
+        model = build_model(self.config())
+        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-optimizer.pt"
+            save_native_checkpoint(path, model, optimizer=optimizer)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            payload["model_state"] = {
+                key: value for key, value in payload["model_state"].items()
+                if ".cognitive_state_proj." not in key
+                and not key.endswith(".cognitive_state_gate")
+            }
+            torch.save(payload, path)
+            target = build_model(self.config())
+            target_optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
+            target_optimizer.param_groups[0]["lr"] = 7e-4
+            metadata = load_native_checkpoint(path, target, optimizer=target_optimizer)
+            self.assertTrue(metadata["legacy_lcsi_checkpoint"])
+            self.assertFalse(metadata["optimizer_state_restored"])
+            self.assertEqual(target_optimizer.param_groups[0]["lr"], 7e-4)
 
     def test_checkpoint_rejects_partially_missing_lcsi_parameters(self):
         model = build_model(self.config())
