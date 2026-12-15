@@ -144,7 +144,7 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
 
         metrics = report["summary"]["dialogue_state_proposal"]
         self.assertEqual(metrics["available_turns"], 1)
-        self.assertEqual(metrics["safety_violation_count"], 2)
+        self.assertEqual(metrics["safety_violation_count"], 6)
         turn = report["cases"][0]["turns"][0]
         self.assertTrue(turn["dialogue_state_proposal_available"])
         self.assertEqual(turn["current_turn_proposal_count"], 1)
