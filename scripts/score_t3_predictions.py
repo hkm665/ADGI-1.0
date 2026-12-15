@@ -64,6 +64,9 @@ def _validate_run_metadata(value: Any) -> dict[str, Any]:
         "tokenizer_sha256", "code_revision", "seed",
     }
     missing = required - set(value)
+    unexpected = set(value) - required
+    if unexpected:
+        raise DatasetValidationError(f"run_metadata contains unsupported fields: {sorted(unexpected)}")
     if missing:
         raise DatasetValidationError(f"run_metadata missing fields: {sorted(missing)}")
     for key in ("checkpoint_sha256", "model_config_sha256", "tokenizer_sha256"):
@@ -123,6 +126,11 @@ def score_predictions(
         ) from exc
     if not isinstance(payload, dict) or payload.get("schema") != PREDICTION_SCHEMA:
         raise DatasetValidationError(f"predictions schema must be {PREDICTION_SCHEMA}")
+    unexpected_payload_fields = set(payload) - {"schema", "run_metadata", "predictions"}
+    if unexpected_payload_fields:
+        raise DatasetValidationError(
+            f"prediction artifact contains unsupported fields: {sorted(unexpected_payload_fields)}"
+        )
     run_metadata = _validate_run_metadata(payload.get("run_metadata"))
     predictions = payload.get("predictions")
     if not isinstance(predictions, list):
@@ -138,8 +146,23 @@ def score_predictions(
                 f"prediction contains unsupported top-level fields: {sorted(unexpected_prediction_fields)}"
             )
         metadata = item.get("metadata")
-        if metadata is not None and not isinstance(metadata, dict):
-            raise DatasetValidationError("prediction metadata must be an object when supplied")
+        if metadata is not None:
+            if not isinstance(metadata, dict):
+                raise DatasetValidationError("prediction metadata must be an object when supplied")
+            unsupported_metadata = set(metadata) - {"model_confidence", "latency_ms", "generated_token_count"}
+            if unsupported_metadata:
+                raise DatasetValidationError(
+                    f"prediction metadata contains unsupported fields: {sorted(unsupported_metadata)}"
+                )
+            if "model_confidence" in metadata:
+                confidence = metadata["model_confidence"]
+                if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
+                    raise DatasetValidationError("prediction metadata.model_confidence must be in [0, 1]")
+            for key in ("latency_ms", "generated_token_count"):
+                if key in metadata:
+                    number = metadata[key]
+                    if isinstance(number, bool) or not isinstance(number, int) or number < 0:
+                        raise DatasetValidationError(f"prediction metadata.{key} must be a non-negative integer")
         case_id = item.get("case_id")
         labels = item.get("labels")
         if not isinstance(case_id, str) or not case_id.strip():
