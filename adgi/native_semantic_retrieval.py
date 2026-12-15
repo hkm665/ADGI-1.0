@@ -485,8 +485,6 @@ if torch is not None:
                 if row["domain"].casefold() != domain.casefold():
                     continue
                 score = float(torch.dot(query_vector, document_vector.to(device)).item())
-                if score <= 0:
-                    continue
                 provenance = row.get("provenance") or {}
                 source_ref = provenance.get("source_ref") or provenance.get("source_url")
                 if not isinstance(source_ref, str) or not source_ref.strip():
