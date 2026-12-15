@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 import hashlib
 import json
 import re
@@ -62,7 +63,7 @@ def _validate_semantic_labels(labels: Any, case_id: str) -> None:
         raise DatasetValidationError(f"{case_id} intent must be non-empty")
     if not isinstance(labels["slots"], dict):
         raise DatasetValidationError(f"{case_id} slots must be an object")
-    if labels["expected_action"] not in {"answer", "clarify", "abstain"}:
+    if not isinstance(labels["expected_action"], str) or labels["expected_action"] not in {"answer", "clarify", "abstain"}:
         raise DatasetValidationError(f"{case_id} expected_action is unsupported")
     for key in (
         "negation_scope", "temporal_qualifiers", "coreferences",
@@ -105,6 +106,18 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
         for evidence_key in ("permission_evidence_ref", "privacy_review_id", "privacy_reviewer_id", "privacy_reviewed_at"):
             if not isinstance(source.get(evidence_key), str) or not source[evidence_key].strip():
                 raise DatasetValidationError(f"source {source_id} lacks {evidence_key}")
+        # A timestamp string is not audit evidence unless it is parseable and
+        # timezone-aware; naive local times are ambiguous across reviewers.
+        try:
+            reviewed_at = datetime.fromisoformat(source["privacy_reviewed_at"].replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise DatasetValidationError(
+                f"source {source_id} privacy_reviewed_at must be ISO-8601"
+            ) from exc
+        if reviewed_at.tzinfo is None or reviewed_at.utcoffset() is None:
+            raise DatasetValidationError(
+                f"source {source_id} privacy_reviewed_at must include a timezone"
+            )
         if source["permission_status"] == "public_license":
             if not isinstance(source.get("license_id"), str) or not source["license_id"].strip():
                 raise DatasetValidationError(f"source {source_id} lacks license_id for public-license permission")
