@@ -531,6 +531,10 @@ class NativeTrainingTests(unittest.TestCase):
                 name: value.detach().clone()
                 for name, value in model.named_parameters() if not value.requires_grad
             }
+            trainable_before = {
+                name: value.detach().clone()
+                for name, value in model.named_parameters() if value.requires_grad
+            }
             optimizer = torch.optim.AdamW(
                 [p for p in model.parameters() if p.requires_grad], lr=1e-2,
             )
@@ -538,10 +542,15 @@ class NativeTrainingTests(unittest.TestCase):
             optimizer.zero_grad(set_to_none=True)
             model(**{**batch, "labels": batch["input_ids"]})["loss"].backward()
             optimizer.step()
+            updated_parameters = dict(model.named_parameters())
             self.assertTrue(any(
-                not torch.equal(before, dict(model.named_parameters())[name])
+                not torch.equal(before, updated_parameters[name])
+                for name, before in trainable_before.items()
+            ))
+            self.assertTrue(all(
+                torch.equal(before, updated_parameters[name])
                 for name, before in frozen_before.items()
-            ) is False)
+            ))
             save_lora_adapter(
                 adapter_path, model, base_checkpoint_path=base_path,
                 model_config=self.config().to_dict(),
