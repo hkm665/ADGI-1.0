@@ -124,6 +124,10 @@ class NativeLCSITests(unittest.TestCase):
 
     def test_invalid_state_shapes_ids_and_budgets_fail_closed(self):
         model = build_model(self.config()).eval()
+        with self.assertRaises(TypeError):
+            inject_lcsi(model, layers=(0,), n_heads=4, max_state_records=1.5)
+        with self.assertRaises(TypeError):
+            inject_lcsi(model, layers=(0,), n_heads=4, num_state_types=True)
         inject_lcsi(model, layers=(0,), n_heads=4, max_state_records=1)
         inputs = torch.tensor([[1, 20]], dtype=torch.long)
         with self.assertRaisesRegex(ValueError, "record count"):
