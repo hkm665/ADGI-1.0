@@ -1,6 +1,7 @@
 """Low-rank parameter-efficient adapters for ADGI Native Transformer evolution."""
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import re
@@ -139,18 +140,52 @@ def _validate_metadata(value: Any, path: str) -> None:
     raise TypeError(f"{path} contains unsupported metadata type {type(value).__name__}")
 
 
+def _base_checkpoint_sha256(path: str | os.PathLike[str], model: Any) -> str:
+    """Hash and verify the exact immutable base checkpoint loaded by this host model."""
+    _require_torch()
+    checkpoint_path = Path(path)
+    if not checkpoint_path.is_file():
+        raise FileNotFoundError(f"base checkpoint does not exist: {checkpoint_path}")
+    from .native_training import CHECKPOINT_SCHEMA
+    payload = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+    if not isinstance(payload, dict) or payload.get("schema") != CHECKPOINT_SCHEMA:
+        raise ValueError("base checkpoint has an unsupported ADGI checkpoint schema")
+    actual_config = getattr(getattr(model, "config", None), "to_dict", None)
+    if not callable(actual_config) or payload.get("model_config") != actual_config():
+        raise ValueError("base checkpoint model configuration does not match adapter host")
+    saved_state = payload.get("model_state")
+    if not isinstance(saved_state, dict):
+        raise ValueError("base checkpoint model_state must be a mapping")
+    host_base_state = {}
+    for name, value in model.state_dict().items():
+        if ".lora_A" in name or ".lora_B" in name:
+            continue
+        base_name = name.replace(".base.", ".")
+        host_base_state[base_name] = value.detach().cpu()
+    if set(host_base_state) != set(saved_state):
+        raise ValueError("adapter host base parameter names do not match base checkpoint")
+    for name, value in host_base_state.items():
+        saved = saved_state[name]
+        if not isinstance(saved, torch.Tensor) or not torch.equal(value, saved.detach().cpu()):
+            raise ValueError(f"adapter host base parameter differs from checkpoint: {name}")
+    digest = hashlib.sha256()
+    with checkpoint_path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def save_lora_adapter(
     path: str | os.PathLike[str],
     model: Any,
     *,
-    base_checkpoint_sha256: str,
+    base_checkpoint_path: str | os.PathLike[str],
     model_config: dict[str, Any],
     tokenizer_metadata: dict[str, Any],
 ) -> Path:
     """Save only LoRA tensors plus strict base-model identity metadata."""
     _require_torch()
-    if not isinstance(base_checkpoint_sha256, str) or re.fullmatch(r"[0-9a-fA-F]{64}", base_checkpoint_sha256) is None:
-        raise ValueError("base_checkpoint_sha256 must be a 64-character SHA-256 hex digest")
+    base_checkpoint_sha256 = _base_checkpoint_sha256(base_checkpoint_path, model)
     if not isinstance(model_config, dict) or not isinstance(tokenizer_metadata, dict):
         raise TypeError("model_config and tokenizer_metadata must be dictionaries")
     _validate_metadata(model_config, "model_config")
@@ -197,7 +232,7 @@ def load_lora_adapter(
     path: str | os.PathLike[str],
     model: Any,
     *,
-    expected_base_checkpoint_sha256: str,
+    base_checkpoint_path: str | os.PathLike[str],
     expected_model_config: dict[str, Any],
     expected_tokenizer_metadata: dict[str, Any],
 ) -> dict[str, Any]:
@@ -206,9 +241,8 @@ def load_lora_adapter(
     payload = torch.load(path, map_location="cpu", weights_only=True)
     if not isinstance(payload, dict) or payload.get("schema") != "adgi-native-lora-adapter-v2":
         raise ValueError("unsupported LoRA adapter schema")
-    if not isinstance(expected_base_checkpoint_sha256, str) or re.fullmatch(r"[0-9a-fA-F]{64}", expected_base_checkpoint_sha256) is None:
-        raise ValueError("expected_base_checkpoint_sha256 must be a 64-character SHA-256 hex digest")
-    if payload.get("base_checkpoint_sha256") != expected_base_checkpoint_sha256:
+    actual_base_sha256 = _base_checkpoint_sha256(base_checkpoint_path, model)
+    if payload.get("base_checkpoint_sha256") != actual_base_sha256:
         raise ValueError("LoRA adapter base checkpoint SHA-256 mismatch")
     actual_config = getattr(getattr(model, "config", None), "to_dict", None)
     if not callable(actual_config) or actual_config() != expected_model_config:
