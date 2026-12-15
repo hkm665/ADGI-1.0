@@ -49,7 +49,18 @@ When the short-term window rolls over, a learned compressor updates medium/long 
 
 Train per-layer/per-head memory policies to merge, quantize or evict KV states. Use continued pretraining with the compressed-cache execution path active. Keep KV compression orthogonal to sequence compression and GQA/MLA; report the combined cache ratio as the product only when the actual tensor dimensions confirm it.
 
-Parameter quantization, pruning and low-rank factorization are a separate optional fifth workstream, not a substitute for any of the four context planes.
+### Plane E — Parameter/activation compressibility learned during pretraining
+
+This is orthogonal to context compression and must be measured separately:
+- **SLTrain (NeurIPS 2024):** parameterize weights as a learned low-rank component plus a fixed-support sparse residual. The paper reports performance close to full-rank pretraining and up to 73% memory reduction when combined with quantization and per-layer updates on its LLaMA-7B setup.
+- **SLOPE (ICLR 2025):** 2:4 double-pruned sparse pretraining, then introduce lazy low-rank adapters in the final 1% of training to recover quality. The 2:4 structure is attractive only when the target accelerator/kernel actually accelerates it.
+- **LOST (2025/2026):** initialize low-rank factors from dominant singular directions and use channel-wise sparse residual capacity. This is a candidate for ADGI FFN and projection matrices, but rank and sparse support must be layer-specific.
+- **S-SALAAD (2026 preprint):** learn hardware-compatible structured sparse + low-rank components and budget-aware compressibility during training. Treat as a research lead until its implementation, hardware support and evaluation are independently reproduced.
+- **QAT / low-bit training:** introduce fake-quantization or supported FP8/low-bit paths gradually after a stable BF16/FP32 warm-up; preserve master weights and compare calibration, outlier channels and optimizer stability.
+
+Do not apply one rank/sparsity/bit-width uniformly to every matrix. Profile attention projections, FFN up/gate/down, embeddings and routers separately. Prefer structured patterns that map to real kernels; unstructured zeros that do not accelerate the target hardware are not a compute optimization. A low-rank path can also serve as an error compensator for sparse/quantized residuals.
+
+This fifth plane is a separate optional workstream, not a substitute for any of the four context planes.
 
 ## 4. Training objectives
 
