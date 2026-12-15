@@ -193,6 +193,32 @@ class NLPSystemTests(unittest.TestCase):
             "unknown or non-user targets must not supersede" in rule
             for rule in context["context_rules"]))
 
+    def test_discourse_ledger_rejects_future_user_target(self):
+        state = ConversationState(
+            conversation_id="c-future-target",
+            turns=(
+                ConversationTurn(
+                    turn_id="source-user-turn", role="user", content="先说销售部",
+                    source="user_input", created_at="2026-01-01T00:00:00Z"),
+                ConversationTurn(
+                    turn_id="future-user-turn", role="user", content="后来补充市场部",
+                    source="user_input", created_at="2026-01-01T00:00:02Z"),
+            ),
+            interpretations=(CandidateInterpretation(
+                interpretation_id="interp-future-target", turn_id="source-user-turn",
+                status="semantic_frame_drafted",
+                semantic_frame={"discourse_updates": [{
+                    "update_type": "correct", "target_turn_id": "future-user-turn",
+                    "target_field": "department", "new_value": "研发部",
+                }]},
+                semantic_graph=None, audit_digest=None,
+                created_at="2026-01-01T00:00:01Z"),),
+        )
+        event = self.nlp._context(state)["discourse_update_ledger"][0]
+        self.assertEqual(
+            event["target_validation"]["status"], "target_not_prior_user_turn")
+        self.assertFalse(event["applied"])
+
     def test_discourse_ledger_marks_assistant_target_as_non_user(self):
         state = ConversationState(
             conversation_id="c-assistant-target",
