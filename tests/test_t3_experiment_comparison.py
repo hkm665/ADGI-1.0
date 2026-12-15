@@ -12,7 +12,7 @@ class T3ExperimentComparisonTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.paths = {"A0": [], "A1": []}
-        for arm, scores in {"A0": [0.50, 0.52, 0.48], "A1": [0.60, 0.62, 0.58]}.items():
+        for arm, scores in {"A0": [0.50, 0.52, 0.48], "A1": [0.60, 0.52, 0.68]}.items():
             for seed, score in zip((11, 17, 23), scores):
                 name = f"{arm}-{seed}.json"
                 report = {
@@ -54,8 +54,9 @@ class T3ExperimentComparisonTests(unittest.TestCase):
         self.assertAlmostEqual(result["arms"]["A1"]["delta_vs_baseline"]["exact_semantic_match_accuracy"], 0.10)
         paired = result["arms"]["A1"]["paired_delta_vs_baseline"]["exact_semantic_match_accuracy"]
         self.assertAlmostEqual(paired["mean"], 0.10)
-        self.assertEqual(paired["per_seed"], {"11": 0.10, "17": 0.10, "23": 0.10})
-        self.assertEqual(paired["positive_seed_count"], 3)
+        self.assertEqual(paired["per_seed"], {"11": 0.10, "17": 0.0, "23": 0.20})
+        self.assertEqual(paired["positive_seed_count"], 2)
+        self.assertEqual(paired["tie_seed_count"], 1)
         self.assertEqual(paired["interpretation"], "descriptive_only_not_a_significance_test")
         self.assertEqual(result["example_count"], 120)
         self.assertEqual(result["promotion_decision"], "NOT_AUTOMATIC")
