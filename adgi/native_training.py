@@ -763,6 +763,11 @@ def train_native_transformer(
             global_step += 1
         if batch_count == 0:
             raise ValueError("training batches must not be empty")
+        # A max_steps stop can interrupt the epoch and replay stream. Do not
+        # advance the epoch/replay cursor or write a checkpoint that would
+        # falsely claim the partial epoch was completed.
+        if stop:
+            break
         record: dict[str, Any] = {
             "epoch": epoch_index + 1,
             "train_loss": epoch_loss / batch_count,
@@ -814,4 +819,6 @@ def train_native_transformer(
         "history": history,
         "model": model,
         "optimizer": optimizer,
+        "stopped_at_max_steps": stop,
+        "checkpoint_may_be_stale": bool(stop and checkpoint_path is not None),
     }
