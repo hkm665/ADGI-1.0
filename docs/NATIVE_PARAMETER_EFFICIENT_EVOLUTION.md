@@ -12,7 +12,8 @@ Can ADGI evolve through small, independently versioned parameter deltas while ke
 - Strict loading contract: adapter must match base checkpoint SHA-256, model config, tokenizer metadata, exact target module names, rank and tensor shapes.
 - Load order is intentional: load the untouched base checkpoint first, inject the same LoRA target paths/rank/alpha, then load the adapter artifact. Injection wraps each selected Linear under a `.base` child, so an ordinary base checkpoint must not be loaded into an already-injected model.
 - Weights-only load and finite-value checks.
-- Smoke test verifies zero-initialized adapters preserve the original model logits, optimizer updates at least one adapter tensor while frozen base parameters remain byte-identical, and verifies round-trip plus wrong-base rejection.
+- Smoke tests verify zero-initialized adapters preserve original logits, standard Native training updates adapter tensors while frozen base parameters remain byte-identical, and adapter artifacts round-trip with strict base/config/tokenizer/dropout checks.
+- LCSI trainability can explicitly compose the LCSI readers with injected LoRA A/B parameters through `configure_native_lcsi_trainability(train_lora_adapters=True)`; the backbone and shared embeddings remain frozen unless separately opted in.
 
 ## Why this may matter for an evolvable model
 
