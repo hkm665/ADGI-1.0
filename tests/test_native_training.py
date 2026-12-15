@@ -256,12 +256,22 @@ class NativeTrainingTests(unittest.TestCase):
 
     def test_native_training_rejects_ewc_strength_without_state(self):
         model = build_model(self.config())
-        with self.assertRaisesRegex(ValueError, "ewc_state is required"):
-            train_native_transformer(
-                model, self.batches(),
-                config=NativeTrainingConfig(epochs=1),
-                ewc_strength=0.1,
-            )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "non-ewc.pt"
+            save_native_checkpoint(path, model, training_state={
+                "completed_epochs": 1, "global_step": 1,
+                "continual_learning": {"method": "disabled", "strength": 0.0},
+            })
+            target = build_model(self.config())
+            before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+            with self.assertRaisesRegex(ValueError, "does not record an active EWC run"):
+                train_native_transformer(
+                    target, self.batches(),
+                    config=NativeTrainingConfig(epochs=1),
+                    resume_from=path, ewc_strength=0.1,
+                )
+            self.assertTrue(all(torch.equal(value, target.state_dict()[name])
+                                for name, value in before.items()))
 
 if __name__ == "__main__":
     unittest.main()
