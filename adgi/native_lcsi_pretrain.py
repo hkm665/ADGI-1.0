@@ -120,6 +120,15 @@ def _resolve_moe_options(args):
     }
 
 
+def _validate_corpus_snapshot(fingerprint, training_documents, manifest):
+    """Fail closed if the source corpus changes between tokenizer and loader setup."""
+    if not isinstance(manifest, dict) or manifest.get("corpus_fingerprint") != fingerprint:
+        raise ValueError("LCSI corpus changed while preparing tokenizer and dataloaders")
+    expected_ids = sorted(document["id"] for document in training_documents)
+    if manifest.get("train_document_ids") != expected_ids:
+        raise ValueError("LCSI training split changed between tokenizer and dataloader setup")
+
+
 def main(argv=None):
     args=build_parser().parse_args(argv)
     if args.max_seq_len<2 or args.max_state_records<=0 or args.max_state_tokens<=0:
@@ -139,6 +148,7 @@ def main(argv=None):
         max_state_records=args.max_state_records,max_state_tokens=args.max_state_tokens,
         context_types=args.context_types,validation_fraction=args.validation_fraction,
         seed=args.seed,cognitive_state_mode=args.cognitive_state_mode)
+    _validate_corpus_snapshot(fingerprint,train_docs,manifest)
     config=NativeTransformerConfig(vocab_size=tokenizer.vocab_size,d_model=args.d_model,
         n_layers=args.layers,n_heads=args.heads,n_kv_heads=args.kv_heads,d_ff=args.d_ff,
         max_seq_len=args.max_seq_len,context_types=args.context_types,enable_lcsi=True,
