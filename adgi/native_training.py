@@ -1,6 +1,7 @@
 """Training and safe checkpoint lifecycle for the ADGI-native Transformer."""
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import tempfile
@@ -28,6 +29,7 @@ class NativeTrainingConfig:
     gradient_accumulation_steps: int = 1
     max_steps: Optional[int] = None
     seed: int = 17
+    cognitive_state_mode: str = "pooled"
 
     def validate(self) -> None:
         if self.epochs <= 0:
@@ -42,6 +44,8 @@ class NativeTrainingConfig:
             raise ValueError("gradient_accumulation_steps must be positive")
         if self.max_steps is not None and self.max_steps <= 0:
             raise ValueError("max_steps must be positive when supplied")
+        if self.cognitive_state_mode not in ("pooled", "cross_attention"):
+            raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
 
 
 def _require_torch() -> None:
@@ -67,6 +71,54 @@ def _safe_metadata(value: Any, path: str = "metadata") -> None:
             _safe_metadata(item, f"{path}.{key}")
         return
     raise TypeError(f"{path} contains unsupported value type: {type(value).__name__}")
+
+
+def _named_tensor_sha256(items: Mapping[str, Any]) -> str:
+    digest = hashlib.sha256()
+    for name in sorted(items):
+        value = items[name]
+        if not isinstance(value, torch.Tensor):
+            raise TypeError("parameter digest values must be tensors")
+        tensor = value.detach().to("cpu").contiguous().reshape(-1)
+        digest.update(name.encode("utf-8"))
+        digest.update(str(value.dtype).encode("ascii"))
+        digest.update(str(tuple(value.shape)).encode("ascii"))
+        digest.update(tensor.view(torch.uint8).numpy().tobytes())
+    return digest.hexdigest()
+
+
+def native_lcsi_parameter_manifest(model: Any) -> dict[str, list[str]]:
+    """Return canonical ownership names for every LCSI parameter/state tensor."""
+    _require_torch()
+    named_parameters = dict(model.named_parameters())
+    state_keys = set(model.state_dict())
+    reader_names = sorted(
+        name for name in named_parameters
+        if ".cognitive_state_" in name or name.startswith("lcsi.reader.")
+    )
+    private_encoder_names = sorted(
+        name for name in named_parameters if name.startswith("lcsi.encoder.")
+    )
+    shared_embedding_names = sorted(
+        name for name in named_parameters
+        if name.startswith("token_embedding.") or name.startswith("context_type_embedding.")
+    )
+    lcsi_state_keys = sorted(
+        key for key in state_keys
+        if ".cognitive_state_" in key
+        or key.startswith("lcsi.reader.")
+        or key.startswith("lcsi.encoder.")
+    )
+    return {
+        "reader_parameter_names": reader_names,
+        "private_encoder_parameter_names": private_encoder_names,
+        "shared_embedding_parameter_names": shared_embedding_names,
+        "lcsi_state_dict_keys": lcsi_state_keys,
+        "base_parameter_names": sorted(
+            name for name in named_parameters
+            if name not in set(reader_names) | set(private_encoder_names) | set(shared_embedding_names)
+        ),
+    }
 
 
 def save_native_checkpoint(
