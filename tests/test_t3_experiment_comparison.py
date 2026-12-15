@@ -54,9 +54,11 @@ class T3ExperimentComparisonTests(unittest.TestCase):
         self.assertEqual(result["promotion_decision"], "NOT_AUTOMATIC")
 
     def test_rejects_seed_set_mismatch_between_arms(self):
-        self.paths["A1"][0] = self.paths["A1"][0].replace("11", "99")
-        self.write_bundle()
-        with self.assertRaises(DatasetValidationError):
+        path = self.root / self.paths["A1"][0]
+        report = json.loads(path.read_text(encoding="utf-8"))
+        report["run_metadata"]["seed"] = 99
+        path.write_text(json.dumps(report), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "same seed set"):
             compare_experiments(self.bundle)
 
     def test_rejects_split_digest_mismatch(self):
