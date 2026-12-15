@@ -38,6 +38,19 @@ class DialogueStateProposalTests(unittest.TestCase):
         self.assertEqual([x["status"] for x in result["items"]], ["conflicted", "conflicted"])
         self.assertEqual(result["summary"]["conflict_count"], 1)
 
+    def test_incomplete_context_forces_candidate_clarification(self):
+        result = build_dialogue_state_proposal([event()], context_complete=False)
+        self.assertEqual(result["status"], "incomplete_requires_clarification")
+        self.assertEqual(result["items"][0]["status"], "needs_clarification")
+        self.assertFalse(result["context_complete"])
+
+    def test_retraction_requires_matching_prior_candidate(self):
+        result = build_dialogue_state_proposal([
+            event(new="市场部"),
+            event(kind="retract", previous="销售部", new=None, source="t3")])
+        self.assertEqual(result["items"][1]["status"], "needs_clarification")
+        self.assertEqual(result["summary"]["retracted_candidate_count"], 0)
+
     def test_retraction_is_not_applied(self):
         result = build_dialogue_state_proposal([
             event(new="市场部"), event(kind="retract", previous="市场部", new=None, source="t3")])
