@@ -1,0 +1,263 @@
+"""Governed, bounded replay memory for approved Native training examples."""
+from __future__ import annotations
+import hashlib, random, re
+from collections import defaultdict, deque
+from typing import Any, Mapping
+try:
+    import torch
+except ImportError as exc:
+    torch = None
+    _TORCH_IMPORT_ERROR = exc
+
+_SCHEMA = "adgi-approved-replay-buffer-v1"
+_ALLOWED = {"input_ids", "attention_mask", "labels", "context_input_ids", "context_type_ids", "context_attention_mask"}
+_REQUIRED = {"approval_id", "source_id", "source_dataset_sha256", "task_family", "source_split", "training_eligible"}
+
+def _require_torch():
+    if torch is None:
+        raise RuntimeError("PyTorch is required for the Native replay buffer") from _TORCH_IMPORT_ERROR
+
+def _positive_int(value, name):
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{name} must be a positive integer")
+    return value
+
+def _provenance(value):
+    if not isinstance(value, Mapping) or set(value) != _REQUIRED:
+        raise ValueError(f"provenance must contain exactly: {sorted(_REQUIRED)}")
+    result = dict(value)
+    for key in ("approval_id", "source_id", "source_dataset_sha256", "task_family"):
+        if not isinstance(result[key], str) or not result[key].strip():
+            raise ValueError(f"provenance.{key} must be a non-empty string")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", result["source_dataset_sha256"]):
+        raise ValueError("source_dataset_sha256 must be a 64-character SHA-256 hex digest")
+    if result["source_split"] != "train":
+        raise ValueError("replay accepts approved training-split examples only")
+    if result["training_eligible"] is not True:
+        raise ValueError("example is not explicitly approved for training")
+    return result
+
+def _clone_example(example):
+    if not isinstance(example, Mapping) or "input_ids" not in example:
+        raise TypeError("example must be a mapping containing input_ids")
+    unknown = set(example) - _ALLOWED
+    if unknown:
+        raise ValueError(f"unsupported replay fields: {sorted(unknown)}")
+    result = {}
+    for key, value in example.items():
+        if not isinstance(value, torch.Tensor) or value.ndim != 1 or value.numel() == 0:
+            raise ValueError(f"example field {key} must be a non-empty one-dimensional tensor")
+        if value.is_floating_point() and not torch.isfinite(value).all().item():
+            raise ValueError(f"example field {key} contains non-finite values")
+        result[key] = value.detach().to("cpu").clone()
+    length = result["input_ids"].numel()
+    for key in ("attention_mask", "labels"):
+        if key in result and result[key].numel() != length:
+            raise ValueError(f"example field {key} must match input_ids length")
+    for key in ("input_ids", "labels", "context_input_ids", "context_type_ids"):
+        if key in result and (result[key].is_floating_point() or result[key].is_complex() or result[key].dtype == torch.bool):
+            raise ValueError(f"example field {key} must use an integer tensor dtype")
+    for key in ("attention_mask", "context_attention_mask"):
+        if key in result:
+            mask = result[key]
+            if mask.is_floating_point() and not torch.isfinite(mask).all().item():
+                raise ValueError(f"example field {key} contains non-finite mask values")
+            if not torch.all((mask == 0) | (mask == 1)).item():
+                raise ValueError(f"example field {key} must contain only zero/one values")
+    if "context_type_ids" in result and "context_input_ids" not in result:
+        raise ValueError("context_type_ids requires context_input_ids")
+    if "context_attention_mask" in result and "context_input_ids" not in result:
+        raise ValueError("context_attention_mask requires context_input_ids")
+    if "context_input_ids" in result:
+        context_length = result["context_input_ids"].numel()
+        for key in ("context_type_ids", "context_attention_mask"):
+            if key in result and result[key].numel() != context_length:
+                raise ValueError(f"example field {key} must match context_input_ids length")
+    return result
+
+def _fingerprint(example, provenance):
+    digest = hashlib.sha256()
+    for key in sorted(example):
+        tensor = example[key].contiguous()
+        digest.update(key.encode())
+        digest.update(str(tensor.dtype).encode())
+        digest.update(str(tuple(tensor.shape)).encode())
+        # Viewing as bytes supports dtypes such as bfloat16 that NumPy cannot
+        # represent directly, while preserving the exact tensor payload.
+        digest.update(tensor.view(torch.uint8).numpy().tobytes())
+    for key in sorted(provenance):
+        digest.update(key.encode())
+        digest.update(str(provenance[key]).encode())
+    return digest.hexdigest()
+
+class ApprovedReplayBuffer:
+    """FIFO-bounded, provenance-aware rehearsal buffer with task-balanced sampling."""
+    def __init__(self, *, max_examples=2048, max_tokens=1_000_000):
+        _require_torch()
+        self.max_examples = _positive_int(max_examples, "max_examples")
+        self.max_tokens = _positive_int(max_tokens, "max_tokens")
+        self._items = deque()
+        self._fingerprints = set()
+        self._token_count = 0
+
+    def __len__(self):
+        return len(self._items)
+
+    @property
+    def token_count(self):
+        return self._token_count
+
+    def add(self, example, *, provenance):
+        _require_torch()
+        clean = _clone_example(example)
+        approved = _provenance(provenance)
+        mask = clean.get("attention_mask", torch.ones_like(clean["input_ids"]))
+        tokens = int(mask.bool().sum().item())
+        # Cognitive context is a distinct token sequence, but it still consumes
+        # model context and replay capacity. Count it under its own mask.
+        if "context_input_ids" in clean:
+            context_mask = clean.get(
+                "context_attention_mask",
+                torch.ones_like(clean["context_input_ids"]),
+            )
+            tokens += int(context_mask.bool().sum().item())
+        if tokens <= 0:
+            raise ValueError("example must contain at least one unmasked input or context token")
+        if tokens > self.max_tokens:
+            return {"accepted": False, "reason": "example_exceeds_token_budget"}
+        fingerprint = _fingerprint(clean, approved)
+        if fingerprint in self._fingerprints:
+            return {"accepted": False, "reason": "duplicate"}
+        while self._items and (len(self._items) >= self.max_examples or self._token_count + tokens > self.max_tokens):
+            evicted = self._items.popleft()
+            self._fingerprints.remove(evicted["fingerprint"])
+            self._token_count -= evicted["token_count"]
+        self._items.append({"example": clean, "provenance": approved, "fingerprint": fingerprint, "token_count": tokens})
+        self._fingerprints.add(fingerprint)
+        self._token_count += tokens
+        return {"accepted": True, "reason": "stored", "fingerprint": fingerprint}
+
+    def add_batch(self, batch, *, provenance):
+        _require_torch()
+        if not isinstance(batch, Mapping) or "input_ids" not in batch:
+            raise TypeError("batch must contain input_ids")
+        unknown = set(batch) - _ALLOWED
+        if unknown:
+            raise ValueError(f"unsupported replay fields: {sorted(unknown)}")
+        ids = batch["input_ids"]
+        if not isinstance(ids, torch.Tensor) or ids.ndim != 2 or ids.shape[0] <= 0:
+            raise ValueError("batch input_ids must be [batch, sequence]")
+        size, length = ids.shape
+        if not isinstance(provenance, list) or len(provenance) != size:
+            raise ValueError("provenance must contain one approval record per example")
+        for key, value in batch.items():
+            if not isinstance(value, torch.Tensor) or value.ndim != 2 or value.shape[0] != size:
+                raise ValueError(f"batch field {key} must be [batch, sequence]")
+        for key in ("attention_mask", "labels"):
+            if key in batch and batch[key].shape[1] != length:
+                raise ValueError(f"batch field {key} must match input_ids sequence length")
+        if "context_type_ids" in batch and "context_input_ids" not in batch:
+            raise ValueError("context_type_ids requires context_input_ids")
+        if "context_attention_mask" in batch and "context_input_ids" not in batch:
+            raise ValueError("context_attention_mask requires context_input_ids")
+        if "context_input_ids" in batch:
+            context_length = batch["context_input_ids"].shape[1]
+            for key in ("context_type_ids", "context_attention_mask"):
+                if key in batch and batch[key].shape[1] != context_length:
+                    raise ValueError(f"batch field {key} must match context_input_ids sequence length")
+        # Validate every row before mutating live state: a bad later row must
+        # not leave a valid prefix of the batch partially admitted.
+        rows = []
+        for index in range(size):
+            example = {key: value[index] for key, value in batch.items()}
+            clean = _clone_example(example)
+            approved = _provenance(provenance[index])
+            mask = clean.get("attention_mask", torch.ones_like(clean["input_ids"]))
+            token_count = int(mask.bool().sum().item())
+            if "context_input_ids" in clean:
+                context_mask = clean.get(
+                    "context_attention_mask",
+                    torch.ones_like(clean["context_input_ids"]),
+                )
+                token_count += int(context_mask.bool().sum().item())
+            if token_count <= 0:
+                raise ValueError("example must contain at least one unmasked input or context token")
+            rows.append((clean, approved))
+        # Apply the complete batch to an isolated candidate state. Even a
+        # late duplicate, over-budget row, or unexpected fingerprint failure
+        # must not leave a partially committed prefix in the live buffer.
+        candidate = ApprovedReplayBuffer(
+            max_examples=self.max_examples,
+            max_tokens=self.max_tokens,
+        )
+        candidate._items = deque(self._items)
+        candidate._fingerprints = set(self._fingerprints)
+        candidate._token_count = self._token_count
+        results = [
+            candidate.add(example, provenance=approved)
+            for example, approved in rows
+        ]
+        rejected = next((result for result in results if not result["accepted"]), None)
+        if rejected is not None:
+            return [
+                {"accepted": False, "reason": "batch_rejected",
+                 "detail": rejected["reason"]}
+                for _ in results
+            ]
+        self._items = candidate._items
+        self._fingerprints = candidate._fingerprints
+        self._token_count = candidate._token_count
+        return results
+
+    def sample(self, count, *, seed=0):
+        _require_torch()
+        _positive_int(count, "count")
+        if isinstance(seed, bool) or not isinstance(seed, int):
+            raise ValueError("seed must be an integer")
+        groups = defaultdict(list)
+        for item in self._items:
+            groups[item["provenance"]["task_family"]].append(item)
+        rng = random.Random(seed)
+        for values in groups.values():
+            rng.shuffle(values)
+        names = sorted(groups)
+        result = []
+        while len(result) < min(count, len(self._items)):
+            progressed = False
+            for name in names:
+                if groups[name] and len(result) < count:
+                    item = groups[name].pop()
+                    result.append({"example": {k: v.clone() for k, v in item["example"].items()},
+                                   "provenance": dict(item["provenance"])})
+                    progressed = True
+            if not progressed:
+                break
+        return result
+
+    def state_dict(self):
+        return {"schema": _SCHEMA, "max_examples": self.max_examples, "max_tokens": self.max_tokens,
+                "items": [{"example": {k: v.clone() for k, v in item["example"].items()},
+                           "provenance": dict(item["provenance"])} for item in self._items]}
+
+    def load_state_dict(self, state):
+        _require_torch()
+        if not isinstance(state, Mapping) or state.get("schema") != _SCHEMA:
+            raise ValueError("unsupported replay buffer state schema")
+        if state.get("max_examples") != self.max_examples or state.get("max_tokens") != self.max_tokens:
+            raise ValueError("replay buffer capacity does not match saved state")
+        items = state.get("items")
+        if not isinstance(items, list):
+            raise ValueError("replay buffer items must be a list")
+        if len(items) > self.max_examples:
+            raise ValueError("saved replay state exceeds example capacity")
+        restored = ApprovedReplayBuffer(max_examples=self.max_examples, max_tokens=self.max_tokens)
+        for item in items:
+            if not isinstance(item, Mapping) or set(item) != {"example", "provenance"}:
+                raise ValueError("invalid replay buffer record")
+            if not restored.add(item["example"], provenance=item["provenance"])["accepted"]:
+                raise ValueError("saved replay state contains duplicate or over-budget records")
+        # Commit only after every record has passed validation; failed restores
+        # leave the caller's existing buffer untouched.
+        self._items = restored._items
+        self._fingerprints = restored._fingerprints
+        self._token_count = restored._token_count
