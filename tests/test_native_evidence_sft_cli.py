@@ -91,6 +91,9 @@ class NativeEvidenceSFTCliTests(unittest.TestCase):
             self.assertEqual(metadata["objective"], "native-evidence-conditioned-answer-sft-v1")
             self.assertEqual(metadata["pretrained_checkpoint_sha256"], base_digest)
             self.assertEqual(metadata["pretrained_global_step"], 2)
+            self.assertTrue(payload["training_state"]["partial_epoch_checkpoint"])
+            self.assertFalse(payload["training_state"]["resume_supported"])
+            self.assertEqual(payload["training_state"]["completed_epochs"], 0)
             self.assertEqual(len(metadata["train_group_ids"]) + len(metadata["validation_group_ids"]), 3)
             self.assertEqual(json.loads(completed.stdout)["global_step"], 1)
 
