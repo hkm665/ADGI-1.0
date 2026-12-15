@@ -4,7 +4,7 @@ JSONL schema: {"id":"doc-1","text":"target text","cognitive_state":[{"type_id":0
 Records are passed as [batch, records, tokens] tensors, never flattened into a generic prefix.
 """
 from __future__ import annotations
-import hashlib, json
+import hashlib, json, unicodedata
 from pathlib import Path
 import torch
 from torch.utils.data import DataLoader, Dataset
@@ -70,12 +70,12 @@ def split_lcsi_documents(documents, *, validation_fraction=0.1, seed=17):
 
     owners = {}
     for index, document in enumerate(documents):
-        target = " ".join(document["text"].split()).casefold()
+        target = " ".join(unicodedata.normalize("NFKC", document["text"]).split()).casefold()
         # A duplicate is a duplicate regardless of whether the same text
         # appears as a target or as a typed cognitive-state record.
         keys = [hashlib.sha256(target.encode("utf-8")).hexdigest()]
         for record in document["records"]:
-            normalized = " ".join(record["text"].split()).casefold()
+            normalized = " ".join(unicodedata.normalize("NFKC", record["text"]).split()).casefold()
             keys.append(hashlib.sha256(normalized.encode("utf-8")).hexdigest())
         for key in keys:
             if key in owners:
