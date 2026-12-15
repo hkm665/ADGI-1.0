@@ -217,6 +217,11 @@ class FullContextComputeTests(unittest.TestCase):
         result = computer(torch.tensor([[4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]]))
         self.assertGreater(float(result["moe_aux_loss"].detach()), 0.0)
         self.assertIn("token-weighted", result["moe_aux_loss_scope"])
+        self.assertEqual(len(result["moe_router_stats_by_microbatch"]), 1)
+        self.assertEqual(len(result["moe_router_stats_by_microbatch"][0]), 2)
+        self.assertEqual(
+            result["moe_router_stats_by_microbatch"][0][0]["routed_token_count"], 16
+        )
         result["moe_aux_loss"].backward()
         for layer in model.layers:
             grad = layer.feed_forward.router.weight.grad
