@@ -20,7 +20,7 @@ The split groups together scenario family IDs, normalized duplicate questions, e
 
 - The question/instruction and target answer form the causal text sequence.
 - Only target answer tokens contribute to loss; prompt tokens are masked.
-- Evidence is encoded separately through ADGI's existing evidence cognitive-context channel and supplied as `context_input_ids`, `context_type_ids`, and `context_attention_mask`.
+- Evidence is encoded separately through ADGI's existing evidence cognitive-context channel and supplied as `context_input_ids`, `context_type_ids`, and `context_attention_mask`. An explicit untrusted no-evidence sentinel is used when the evidence list is empty; it is not treated as a factual source.
 - Evidence context tokens are not language-model targets.
 - The total of text prompt, answer target, and evidence context must fit the checkpoint's sequence window; the loader refuses silent truncation.
 - The intended training entrypoint requires a pretrained Native checkpoint and preserves its tokenizer. Random-initialized training is not offered as a capability path.
