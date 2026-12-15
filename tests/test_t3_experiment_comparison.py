@@ -27,6 +27,8 @@ class T3ExperimentComparisonTests(unittest.TestCase):
                         "model_config_sha256": "b" * 64,
                         "tokenizer_sha256": "c" * 64,
                         "code_revision": "d" * 40,
+                        "training_protocol_sha256": "e" * 64,
+                        "execution_environment_sha256": "f" * 64,
                         "seed": seed,
                     },
                     "exact_semantic_match_accuracy": score,
@@ -83,6 +85,22 @@ class T3ExperimentComparisonTests(unittest.TestCase):
         report["split_sha256"] = "e" * 64
         path.write_text(json.dumps(report), encoding="utf-8")
         with self.assertRaisesRegex(DatasetValidationError, "share dataset, split digest"):
+            compare_experiments(self.bundle)
+
+    def test_rejects_training_protocol_mismatch_between_arms(self):
+        path = self.root / self.paths["A1"][0]
+        report = json.loads(path.read_text(encoding="utf-8"))
+        report["run_metadata"]["training_protocol_sha256"] = "9" * 64
+        path.write_text(json.dumps(report), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "training protocol"):
+            compare_experiments(self.bundle)
+
+    def test_rejects_execution_environment_mismatch_between_arms(self):
+        path = self.root / self.paths["A1"][0]
+        report = json.loads(path.read_text(encoding="utf-8"))
+        report["run_metadata"]["execution_environment_sha256"] = "8" * 64
+        path.write_text(json.dumps(report), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "execution environment"):
             compare_experiments(self.bundle)
 
     def test_rejects_denominator_mismatch_between_arms(self):
