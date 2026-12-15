@@ -237,8 +237,8 @@ def _canonical_plan(example: Mapping[str, Any]) -> tuple[str, str, str, dict[str
         }
     else:
         raise ValueError("target_plan must be a RetrievalPlan or mapping")
-    if not isinstance(family, str):
-        raise ValueError("split_family_id must be a string")
+    if not isinstance(family, str) or not family.strip():
+        raise ValueError("split_family_id must be a non-empty string")
     return request.strip(), json.dumps(target_obj, ensure_ascii=False, separators=(",", ":")), family, evidence
 
 
@@ -305,8 +305,7 @@ if torch is not None:
         for i, (request, target, family, evidence) in enumerate(normalized):
             request_hash = hashlib.sha256(" ".join(request.split()).casefold().encode()).hexdigest()
             keys = ["request:" + request_hash]
-            if family:
-                keys.append("family:" + family)
+            keys.append("family:" + family)
             for key in keys:
                 if key in owners:
                     union(i, owners[key])
@@ -356,6 +355,9 @@ if torch is not None:
             "train_request_hashes": sorted(hashlib.sha256(x[0].encode()).hexdigest() for x in partitions["train"]),
             "validation_request_hashes": sorted(hashlib.sha256(x[0].encode()).hexdigest() for x in partitions["validation"]),
             "sealed_test_request_hashes": sorted(hashlib.sha256(x[0].encode()).hexdigest() for x in partitions["test"]),
+            "train_family_hashes": sorted(hashlib.sha256(x[2].encode()).hexdigest() for x in partitions["train"]),
+            "validation_family_hashes": sorted(hashlib.sha256(x[2].encode()).hexdigest() for x in partitions["validation"]),
+            "sealed_test_family_hashes": sorted(hashlib.sha256(x[2].encode()).hexdigest() for x in partitions["test"]),
             "license_evidence": {row[3]["source_ref"]: {
                 "license_status": row[3]["license_status"],
                 "license_ref": row[3]["license_ref"],
