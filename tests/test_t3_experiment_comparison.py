@@ -23,7 +23,7 @@ class T3ExperimentComparisonTests(unittest.TestCase):
                 "effective_batch_size": 8,
                 "gradient_accumulation_steps": 2,
                 "sampler": {"name": "random", "shuffle": True},
-                "sampling_order_seed": 11,
+                "sampling_order_seed_policy": "run_metadata.seed",
                 "replay_schedule": {"enabled": False},
             },
             "execution_environment": {
