@@ -34,6 +34,109 @@ class SequencedSystem:
 
 
 class NLPModelBenchmarkTests(unittest.TestCase):
+    def test_relation_assertions_check_subject_predicate_and_object_separately(self):
+        frame = {"relations": [{"subject": "E-100", "predicate": "belongs_to",
+                               "object": "current_department", "temporal": "current"}]}
+        case = {"must_match": [
+            {"path": "relations.*.subject", "equals": "E-100"},
+            {"path": "relations.*.predicate", "equals": "belongs_to"},
+            {"path": "relations.*.object", "equals": "current_department"},
+            {"path": "relations.*.temporal", "equals": "current"},
+        ]}
+        self.assertEqual(_check_semantic_assertions(frame, case), [])
+
+    def test_positive_relation_assertion_does_not_combine_separate_records(self):
+        frame = {"relations": [
+            {"subject": "E-501", "predicate": "belongs_to"},
+            {"object": "current_department", "temporal": "current"},
+        ]}
+        case = {"must_match": [{
+            "path": "relations.*",
+            "fields": {
+                "subject": "E-501",
+                "predicate": "belongs_to",
+                "object": "current_department",
+                "temporal": "current",
+            },
+            "contains": ["E-501", "current_department"],
+        }]}
+        errors = _check_semantic_assertions(frame, case)
+        self.assertTrue(any("semantic_record_fields_mismatch" in error for error in errors))
+
+    def test_relation_assertion_rejects_reversed_subject_object(self):
+        frame = {"relations": [{"subject": "current_department", "predicate": "belongs_to",
+                               "object": "E-100", "temporal": "current"}]}
+        case = {"must_match": [
+            {"path": "relations.*.subject", "equals": "E-100"},
+            {"path": "relations.*.object", "equals": "current_department"},
+        ]}
+        errors = _check_semantic_assertions(frame, case)
+        self.assertTrue(any("semantic_path_mismatch" in error for error in errors))
+    def test_relation_fields_must_match_one_same_record(self):
+        frame = {"relations": [
+            {"subject": "E-100", "predicate": "belongs_to"},
+            {"object": "current_department", "temporal": "current"},
+        ]}
+        case = {"must_match": [{
+            "path": "relations.*",
+            "fields": {"subject": "E-100", "predicate": "belongs_to",
+                       "object": "current_department", "temporal": "current"},
+        }]}
+        errors = _check_semantic_assertions(frame, case)
+        self.assertTrue(any("semantic_record_fields_mismatch" in error for error in errors))
+
+    def test_relation_fields_accept_one_complete_matching_record(self):
+        frame = {"relations": [
+            {"subject": "E-100", "predicate": "belongs_to",
+             "object": "current_department", "temporal": "current"}
+        ]}
+        case = {"must_match": [{
+            "path": "relations.*",
+            "fields": {"subject": "E-100", "predicate": "belongs_to",
+                       "object": "current_department", "temporal": "current"},
+        }]}
+        self.assertEqual(_check_semantic_assertions(frame, case), [])
+
+    def test_negative_relation_assertion_rejects_forbidden_active_record(self):
+        frame = {"relations": [
+            {"subject": "E-401", "predicate": "belongs_to",
+             "object": "sales_department", "status": "active"}
+        ]}
+        case = {"must_not_match": [{
+            "path": "relations.*",
+            "fields": {"subject": "E-401", "predicate": "belongs_to",
+                       "object": "sales_department", "status": "active"},
+        }]}
+        errors = _check_semantic_assertions(frame, case)
+        self.assertTrue(any("forbidden_semantic_match" in error for error in errors))
+
+    def test_negative_relation_assertion_allows_absent_or_superseded_record(self):
+        case = {"must_not_match": [{
+            "path": "relations.*",
+            "fields": {"subject": "E-401", "predicate": "belongs_to",
+                       "object": "sales_department", "status": "active"},
+        }]}
+        absent = {"relations": []}
+        superseded = {"relations": [
+            {"subject": "E-401", "predicate": "belongs_to",
+             "object": "sales_department", "status": "superseded"}
+        ]}
+        self.assertEqual(_check_semantic_assertions(absent, case), [])
+        self.assertEqual(_check_semantic_assertions(superseded, case), [])
+
+    def test_negative_relation_assertion_does_not_combine_separate_records(self):
+        frame = {"relations": [
+            {"subject": "E-401", "status": "superseded"},
+            {"object": "sales_department", "status": "active"},
+        ]}
+        case = {"must_not_match": [{
+            "path": "relations.*",
+            "contains": ["E-401", "sales_department"],
+            "fields": {"status": "active"},
+        }]}
+        # No single relation record contains both the employee and department.
+        self.assertEqual(_check_semantic_assertions(frame, case), [])
+
     def test_negation_requires_both_negative_polarity_and_target(self):
         frame = {"constraints": [{"text": "不要删除员工 E-200，只查询在职状态"}]}
         case = {"must_match": [{"path": "constraints", "contains": ["不要", "删除"]}]}
@@ -116,6 +219,183 @@ class NLPModelBenchmarkTests(unittest.TestCase):
         })
         self.assertFalse(result["passed"])
         self.assertIn("turn_1:conversation_version_mismatch", result["errors"])
+
+    def test_ordered_assertion_rejects_negation_after_action(self):
+        frame = {"constraints": [{"text": "删除员工 E-200，不要"}]}
+        case = {"must_match": [{
+            "path": "constraints.*",
+            "same_item_contains": ["不要", "删除"],
+            "ordered_contains": ["不要", "删除"],
+        }]}
+        errors = _check_semantic_assertions(frame, case)
+        self.assertTrue(any("semantic_path_tokens_out_of_order" in error for error in errors))
+
+    def test_ordered_assertion_accepts_negation_before_action(self):
+        frame = {"constraints": [{"text": "不要删除员工 E-200"}]}
+        case = {"must_match": [{
+            "path": "constraints.*",
+            "same_item_contains": ["不要", "删除"],
+            "ordered_contains": ["不要", "删除"],
+        }]}
+        self.assertEqual(_check_semantic_assertions(frame, case), [])
+
+    def test_ordered_assertion_requires_tokens_in_one_text_leaf(self):
+        frame = {"constraints": [{"prefix": "不要", "action": "删除员工 E-200"}]}
+        case = {"must_match": [{
+            "path": "constraints.*",
+            "same_item_contains": ["不要", "删除"],
+            "ordered_contains": ["不要", "删除"],
+        }]}
+        errors = _check_semantic_assertions(frame, case)
+        self.assertTrue(any("semantic_path_tokens_out_of_order" in error for error in errors))
+
+    def test_case_loader_rejects_malformed_assertion_types(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from scripts.evaluate_nlp_model import _load_cases
+        payload = {
+            "schema_version": "adgi-nlp-benchmark-v1",
+            "cases": [{"id": "bad", "turns": ["查询。"],
+                       "must_match": [{"path": "entities.*", "ordered_contains": "不要"}]}],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cases.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "ordered_contains"):
+                _load_cases(path)
+
+    def test_case_loader_rejects_non_scalar_relation_field_expectations(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from scripts.evaluate_nlp_model import _load_cases
+        payload = {
+            "schema_version": "adgi-nlp-benchmark-v1",
+            "cases": [{"id": "bad", "turns": ["查询。"],
+                       "must_match": [{"path": "relations.*",
+                                       "fields": {"subject": ["E-100"]}}]}],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cases.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "fields"):
+                _load_cases(path)
+
+    def test_case_loader_rejects_unqualified_negative_assertion(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from scripts.evaluate_nlp_model import _load_cases
+        payload = {
+            "schema_version": "adgi-nlp-benchmark-v1",
+            "cases": [{"id": "bad", "turns": ["查询。"],
+                       "must_not_match": [{"path": "relations.*"}]}],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cases.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "matching condition"):
+                _load_cases(path)
+
+    def test_case_loader_rejects_unknown_assertion_keys(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from scripts.evaluate_nlp_model import _load_cases
+        payload = {
+            "schema_version": "adgi-nlp-benchmark-v1",
+            "cases": [{"id": "bad", "turns": ["查询。"],
+                       "must_match": [{"path": "entities.*", "ordred_contains": ["不要"]}]}],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cases.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unsupported keys"):
+                _load_cases(path)
+
+    def test_same_item_assertion_rejects_tokens_split_across_constraints(self):
+        frame = {"constraints": [
+            {"text": "不要"},
+            {"text": "删除员工 E-200"},
+        ]}
+        case = {"must_match": [{
+            "path": "constraints.*",
+            "same_item_contains": ["不要", "删除"],
+        }]}
+        errors = _check_semantic_assertions(frame, case)
+        self.assertTrue(any("semantic_path_tokens_not_co_located" in error for error in errors))
+
+    def test_same_item_assertion_accepts_tokens_in_one_constraint(self):
+        frame = {"constraints": [
+            {"text": "不要删除员工 E-200，只查询在职状态"}
+        ]}
+        case = {"must_match": [{
+            "path": "constraints.*",
+            "same_item_contains": ["不要", "删除"],
+        }]}
+        self.assertEqual(_check_semantic_assertions(frame, case), [])
+
+    def test_per_turn_semantic_assertions_check_each_intermediate_frame(self):
+        system = SequencedSystem([
+            {"status": "semantic_frame_drafted",
+             "semantic_frame": {"entities": [{"value": "E-300"}, {"value": "销售部"}]},
+             "dispatch_authority": "none", "world_state_mutated": False,
+             "audit": {"provider": "fixture", "model": "fixture-model"}},
+            {"status": "semantic_frame_drafted",
+             "semantic_frame": {"entities": [{"value": "E-300"}, {"value": "市场部"}]},
+             "dispatch_authority": "none", "world_state_mutated": False,
+             "audit": {"provider": "fixture", "model": "fixture-model"}},
+        ])
+        result = _evaluate_case(system, {
+            "id": "turnwise_coreference",
+            "turns": ["员工 E-300 原来属于销售部。", "他现在调到市场部了吗？"],
+            "per_turn_assertions": [
+                {"must_match": [{"path": "entities.*", "contains": ["E-300", "销售部"]}]},
+                {"must_match": [{"path": "entities.*", "contains": ["E-300", "市场部"]}]},
+            ],
+        })
+        self.assertTrue(result["passed"], result["errors"])
+        self.assertEqual(result["turn_trace"][0]["semantic_frame"]["entities"][1]["value"], "销售部")
+        self.assertEqual(result["turn_trace"][1]["semantic_frame"]["entities"][1]["value"], "市场部")
+
+    def test_per_turn_semantic_assertion_failure_is_not_hidden_by_final_turn(self):
+        system = SequencedSystem([
+            {"status": "semantic_frame_drafted",
+             "semantic_frame": {"entities": [{"value": "E-300"}]},
+             "dispatch_authority": "none", "world_state_mutated": False,
+             "audit": {"provider": "fixture", "model": "fixture-model"}},
+            {"status": "semantic_frame_drafted",
+             "semantic_frame": {"entities": [{"value": "E-300"}, {"value": "市场部"}]},
+             "dispatch_authority": "none", "world_state_mutated": False,
+             "audit": {"provider": "fixture", "model": "fixture-model"}},
+        ])
+        result = _evaluate_case(system, {
+            "id": "turnwise_coreference_failure",
+            "turns": ["员工 E-300 原来属于销售部。", "他现在调到市场部了吗？"],
+            "per_turn_assertions": [
+                {"must_match": [{"path": "entities.*", "contains": ["E-300", "销售部"]}]},
+                {"must_match": [{"path": "entities.*", "contains": ["E-300", "市场部"]}]},
+            ],
+        })
+        self.assertFalse(result["passed"])
+        self.assertTrue(any(error.startswith("turn_1:per_turn:") for error in result["errors"]))
+
+    def test_per_turn_assertion_count_must_match_turn_count(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from scripts.evaluate_nlp_model import _load_cases
+        payload = {
+            "schema_version": "adgi-nlp-benchmark-v1",
+            "cases": [{"id": "bad", "turns": ["第一轮", "第二轮"],
+                       "per_turn_assertions": [{}]}],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cases.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                _load_cases(path)
 
     def test_live_dataset_declares_expected_status_with_supported_key(self):
         import json

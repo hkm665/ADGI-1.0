@@ -17,16 +17,86 @@ from typing import Any
 from adgi.nlp_system import NLPSystem, NLPConfig
 
 
+def _validate_assertion_object(assertions: Any, label: str) -> None:
+    if not isinstance(assertions, dict):
+        raise ValueError(f"{label} must be an object")
+    allowed = {"must_have_keys", "must_contain", "must_not_contain", "must_match", "must_not_match"}
+    unknown = set(assertions) - allowed
+    if unknown:
+        raise ValueError(f"{label} has unsupported keys: {sorted(unknown)}")
+    for key in ("must_have_keys", "must_contain", "must_not_contain"):
+        values = assertions.get(key, [])
+        if not isinstance(values, list) or any(
+            not isinstance(value, str) or not value for value in values
+        ):
+            raise ValueError(f"{label}.{key} must be a list of non-empty strings")
+    rule_keys = {"path", "contains", "same_item_contains", "ordered_contains", "equals", "fields"}
+    for rule_name in ("must_match", "must_not_match"):
+        rules = assertions.get(rule_name, [])
+        if not isinstance(rules, list):
+            raise ValueError(f"{label}.{rule_name} must be a list")
+        for index, rule in enumerate(rules):
+            rule_label = f"{label}.{rule_name}[{index}]"
+            if not isinstance(rule, dict):
+                raise ValueError(f"{rule_label} must be an object")
+            unknown_rule_keys = set(rule) - rule_keys
+            if unknown_rule_keys:
+                raise ValueError(f"{rule_label} has unsupported keys: {sorted(unknown_rule_keys)}")
+            if not isinstance(rule.get("path"), str) or not rule["path"].strip():
+                raise ValueError(f"{rule_label}.path must be a non-empty string")
+            for key in ("contains", "same_item_contains", "ordered_contains"):
+                values = rule.get(key, [])
+                if not isinstance(values, list) or any(
+                    not isinstance(value, str) or not value for value in values
+                ):
+                    raise ValueError(f"{rule_label}.{key} must be a list of non-empty strings")
+            if "equals" in rule and isinstance(rule["equals"], (dict, list)):
+                raise ValueError(f"{rule_label}.equals must be a scalar JSON value")
+            if rule_name == "must_not_match" and not any(
+                rule.get(key) for key in ("contains", "same_item_contains", "ordered_contains", "fields")
+            ) and "equals" not in rule:
+                raise ValueError(f"{rule_label} must include at least one non-empty matching condition")
+            if "fields" in rule:
+                fields = rule["fields"]
+                if not isinstance(fields, dict) or not fields:
+                    raise ValueError(f"{rule_label}.fields must be a non-empty object")
+                if any(
+                    not isinstance(key, str) or not key
+                    or isinstance(value, (dict, list))
+                    for key, value in fields.items()
+                ):
+                    raise ValueError(f"{rule_label}.fields must map names to scalar JSON values")
+
+
 def _load_cases(path: Path) -> list[dict[str, Any]]:
     payload = json.loads(path.read_text(encoding="utf-8"))
-    if payload.get("schema_version") != "adgi-nlp-benchmark-v1":
+    if not isinstance(payload, dict) or payload.get("schema_version") != "adgi-nlp-benchmark-v1":
         raise ValueError("unsupported benchmark schema")
     cases = payload.get("cases")
     if not isinstance(cases, list) or not cases:
         raise ValueError("benchmark must contain cases")
-    for case in cases:
-        if not isinstance(case, dict) or not isinstance(case.get("turns"), list) or not case["turns"]:
-            raise ValueError("each case must contain a non-empty turns list")
+    for index, case in enumerate(cases):
+        if (
+            not isinstance(case, dict)
+            or not isinstance(case.get("id"), str) or not case["id"]
+            or not isinstance(case.get("turns"), list) or not case["turns"]
+            or any(not isinstance(turn, str) or not turn for turn in case["turns"])
+        ):
+            raise ValueError(f"case {index} must have an id and non-empty string turns")
+        assertion_fields = {
+            key: case[key]
+            for key in ("must_have_keys", "must_contain", "must_not_contain", "must_match", "must_not_match")
+            if key in case
+        }
+        _validate_assertion_object(assertion_fields, f"case[{index}]")
+        per_turn = case.get("per_turn_assertions")
+        if per_turn is not None:
+            if (
+                not isinstance(per_turn, list) or len(per_turn) != len(case["turns"])
+            ):
+                raise ValueError("per_turn_assertions must contain one assertion object per turn")
+            for turn_index, assertions in enumerate(per_turn):
+                _validate_assertion_object(assertions, f"case[{index}].per_turn_assertions[{turn_index}]")
     return cases
 
 
@@ -45,6 +115,35 @@ def _path_values(value: Any, path: str) -> list[Any]:
     return current
 
 
+def _contains_in_order(value: str, tokens: list[str]) -> bool:
+    """Return true only when every token occurs after the previous token."""
+    position = 0
+    for token in tokens:
+        found = value.find(token, position)
+        if found < 0:
+            return False
+        position = found + len(token)
+    return True
+
+def _string_leaf_values(value: Any) -> list[str]:
+    """Collect actual text leaves without joining unrelated JSON fields."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [
+            text
+            for nested in value.values()
+            for text in _string_leaf_values(nested)
+        ]
+    if isinstance(value, list):
+        return [
+            text
+            for nested in value
+            for text in _string_leaf_values(nested)
+        ]
+    return []
+
+
 def _check_semantic_assertions(frame: dict[str, Any], case: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     for key in case.get("must_have_keys", []):
@@ -61,13 +160,78 @@ def _check_semantic_assertions(frame: dict[str, Any], case: dict[str, Any]) -> l
         path = rule.get("path", "")
         values = _path_values(frame, path) if path else []
         rendered = json.dumps(values, ensure_ascii=False, sort_keys=True)
-        for token in rule.get("contains", []):
+        contains_tokens = rule.get("contains", [])
+        for token in contains_tokens:
             if token not in rendered:
                 errors.append(f"semantic_path_missing:{index}:{path}:{token}")
+        same_item_tokens = rule.get("same_item_contains", [])
+        matching_items = [
+            json.dumps(item, ensure_ascii=False, sort_keys=True)
+            for item in values
+        ]
+        if same_item_tokens and not any(
+            all(token in item for token in same_item_tokens)
+            for item in matching_items
+        ):
+            errors.append(
+                f"semantic_path_tokens_not_co_located:{index}:{path}:"
+                + ",".join(same_item_tokens)
+            )
+        ordered_tokens = rule.get("ordered_contains", [])
+        if ordered_tokens and not any(
+            _contains_in_order(text, ordered_tokens)
+            for item in values
+            for text in _string_leaf_values(item)
+        ):
+            errors.append(
+                f"semantic_path_tokens_out_of_order:{index}:{path}:"
+                + ",".join(ordered_tokens)
+            )
         if "equals" in rule and rule["equals"] not in values:
             errors.append(f"semantic_path_mismatch:{index}:{path}")
+        expected_fields = rule.get("fields")
+        if expected_fields is not None and not any(
+            isinstance(item, dict)
+            and all(item.get(field) == expected for field, expected in expected_fields.items())
+            and all(token in json.dumps(item, ensure_ascii=False, sort_keys=True)
+                    for token in contains_tokens)
+            for item in values
+        ):
+            errors.append(f"semantic_record_fields_mismatch:{index}:{path}")
         if not values:
             errors.append(f"semantic_path_missing:{index}:{path}:no_value")
+    for index, rule in enumerate(case.get("must_not_match", [])):
+        path = rule["path"]
+        values = _path_values(frame, path)
+        contains_tokens = rule.get("contains", [])
+        same_item_tokens = rule.get("same_item_contains", [])
+        ordered_tokens = rule.get("ordered_contains", [])
+        expected_fields = rule.get("fields")
+        # A negative structured assertion describes one forbidden record.
+        # Never assemble a match from tokens/fields spread across different records.
+        forbidden = any(
+            all(token in json.dumps(item, ensure_ascii=False, sort_keys=True)
+                for token in contains_tokens)
+            and all(token in json.dumps(item, ensure_ascii=False, sort_keys=True)
+                    for token in same_item_tokens)
+            and (
+                not ordered_tokens
+                or any(_contains_in_order(text, ordered_tokens)
+                       for text in _string_leaf_values(item))
+            )
+            and ("equals" not in rule or item == rule["equals"])
+            and (
+                expected_fields is None
+                or (
+                    isinstance(item, dict)
+                    and all(item.get(field) == expected
+                            for field, expected in expected_fields.items())
+                )
+            )
+            for item in values
+        )
+        if forbidden:
+            errors.append(f"forbidden_semantic_match:{index}:{path}")
     return errors
 
 
@@ -101,6 +265,19 @@ def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
         expected_request_id = f"{case['id']}-turn-{index + 1}"
         if returned_request_id != expected_request_id:
             errors.append(f"turn_{index + 1}:request_id_mismatch")
+        current_frame = current.get("semantic_frame")
+        turn_assertion_errors: list[str] = []
+        per_turn_assertions = case.get("per_turn_assertions")
+        if per_turn_assertions is not None:
+            if not isinstance(current_frame, dict):
+                turn_assertion_errors.append("semantic_frame_missing")
+            else:
+                turn_assertion_errors.extend(
+                    _check_semantic_assertions(current_frame, per_turn_assertions[index])
+                )
+            errors.extend(
+                f"turn_{index + 1}:per_turn:{error}" for error in turn_assertion_errors
+            )
         audit = current.get("audit") or {}
         turn_trace.append({
             "turn": index + 1,
@@ -113,6 +290,8 @@ def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
             "provider": audit.get("provider"),
             "model": audit.get("model"),
             "execution_boundary_ok": boundary_ok,
+            "semantic_assertion_errors": turn_assertion_errors,
+            "semantic_frame": current_frame if isinstance(current_frame, dict) else None,
         })
         result = current
     elapsed_ms = round((time.monotonic() - started) * 1000, 2)
@@ -153,7 +332,7 @@ def main() -> int:
         parser.error("--minimum-pass-rate must be in (0, 1]")
     system = NLPSystem.from_environment(config=NLPConfig(temperature=0.0))
     if system.provider is None:
-        print("LIVE_MODEL_NOT_CONFIGURED: set ADGI_NATIVE_CHECKPOINT or ADGI_LLM_API_BASE and ADGI_LLM_MODEL.", file=sys.stderr)
+        print("LIVE_MODEL_NOT_CONFIGURED: set ADGI_LLM_API_BASE and ADGI_LLM_MODEL.", file=sys.stderr)
         return 2
     cases = _load_cases(Path(args.cases))
     results = [_evaluate_case(system, case) for case in cases]
