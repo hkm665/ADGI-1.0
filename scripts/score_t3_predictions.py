@@ -110,7 +110,7 @@ def score_predictions(
         predicted = predicted_by_id[case_id]
         family = record["template_family"]
         family_totals[family]["count"] += 1
-        exact = predicted == gold
+        exact = all(predicted[field] == gold[field] for field in fields)
         exact_correct += int(exact)
         family_totals[family]["exact_correct"] += int(exact)
         action_match = predicted["expected_action"] == gold["expected_action"]
