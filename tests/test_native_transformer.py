@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 try: import torch
 except ImportError: torch=None
 from adgi.native_transformer import ByteTokenizer,NativeTransformerConfig,build_model,count_parameters
@@ -104,6 +105,19 @@ class NativeTransformerTests(unittest.TestCase):
  def test_generate_is_bounded(self):
   m=build_model(self.config()).eval(); x=torch.tensor([[1,5,6]])
   self.assertEqual(tuple(m.generate(x,max_new_tokens=3).shape),(1,6))
+ def test_generate_keeps_finished_batch_rows_at_eos(self):
+  m=build_model(self.config()).eval()
+  x=torch.tensor([[1,10],[1,11]])
+  scripted_next_tokens=[
+   torch.tensor([[ByteTokenizer.EOS],[12]]),
+   torch.tensor([[13],[ByteTokenizer.EOS]]),
+  ]
+  with patch("torch.argmax",side_effect=scripted_next_tokens):
+   result=m.generate(x,max_new_tokens=2,eos_token_id=ByteTokenizer.EOS)
+  self.assertEqual(result[:,2:].tolist(),[
+   [ByteTokenizer.EOS,ByteTokenizer.EOS],
+   [12,ByteTokenizer.EOS],
+  ])
  def test_generate_accepts_cognitive_context_and_respects_combined_window(self):
   m=build_model(self.config(max_seq_len=8)).eval()
   x=torch.tensor([[1,5,6,7,8,9,10]])
