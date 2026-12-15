@@ -207,16 +207,31 @@ def prepare_task_model_candidate(
         graph_projection["discourse_updates"] if graph_projection is not None
         else _list(frame.get("discourse_updates"), "discourse_updates")
     )
+    turn_positions = {item.turn_id: position for position, item in enumerate(state.turns)}
+    current_turn_position = turn_positions[turn_id]
     for index, update in enumerate(discourse_updates):
         if not isinstance(update, Mapping):
             raise TaskModelCandidateError(
                 f"discourse_updates[{index}] must be an object")
-        if update.get("status") in {"ambiguous", "unresolved"} or update.get("update_type") in {
-            "contradict", "unknown"
+        unresolved_reason = None
+        if update.get("status") in {"ambiguous", "unresolved"}:
+            unresolved_reason = "model_marked_update_unresolved"
+        elif update.get("update_type") in {"contradict", "unknown"}:
+            unresolved_reason = "update_type_requires_clarification"
+        elif update.get("status") == "resolved" and update.get("update_type") in {
+            "correct", "retract", "clarify"
         }:
+            target_turn_id = update.get("target_turn_id")
+            target_position = turn_positions.get(target_turn_id)
+            if target_position is None:
+                unresolved_reason = "target_turn_not_found"
+            elif target_position >= current_turn_position:
+                unresolved_reason = "target_turn_is_not_prior"
+        if unresolved_reason is not None:
             unresolved.append({
                 "kind": "unresolved_discourse_update",
                 "index": index,
+                "reason": unresolved_reason,
                 "candidate": dict(update),
             })
     if not user_goal:
