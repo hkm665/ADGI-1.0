@@ -221,6 +221,13 @@ if torch is not None:
             if self.freeze_backbone:
                 for parameter in self.backbone.parameters():
                     parameter.requires_grad_(False)
+                self.backbone.eval()
+
+        def train(self, mode: bool = True):
+            super().train(mode)
+            if self.freeze_backbone:
+                self.backbone.eval()
+            return self
 
         def encode(self, input_ids, *, attention_mask=None):
             if input_ids.ndim != 2 or input_ids.shape[1] == 0:
