@@ -2,7 +2,8 @@ name: ADGI test suite
 
 concurrency:
   group: adgi-tests-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Preserve an in-flight full regression run; newer commits must not silently cancel it.
+  cancel-in-progress: false
 
 on:
   pull_request:
