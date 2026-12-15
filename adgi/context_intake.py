@@ -140,17 +140,35 @@ def verify_context_manifest(manifest: dict[str, Any]) -> bytes:
     """Verify manifest identity, contiguous byte coverage and every chunk digest."""
     if not isinstance(manifest, dict) or manifest.get("schema") != CONTEXT_INTAKE_SCHEMA:
         raise ValueError("unsupported request context manifest schema")
+    if manifest.get("encoding") != "utf-8" or manifest.get("chunking_policy") != CHUNKING_POLICY:
+        raise ValueError("context manifest encoding or chunking policy is unsupported")
+    source_length = manifest.get("source_byte_length")
+    if isinstance(source_length, bool) or not isinstance(source_length, int) or source_length <= 0:
+        raise ValueError("context manifest source_byte_length must be a positive integer")
+    source_digest = manifest.get("source_sha256")
+    if not isinstance(source_digest, str) or len(source_digest) != 64:
+        raise ValueError("context manifest source_sha256 must be a SHA-256 hex digest")
+    request_id = manifest.get("request_id")
+    if not isinstance(request_id, str) or not request_id.startswith("req-"):
+        raise ValueError("context manifest request_id is invalid")
     chunks = manifest.get("chunks")
     if not isinstance(chunks, list) or not chunks:
         raise ValueError("context manifest requires a non-empty chunk list")
-    if manifest.get("chunk_count") != len(chunks):
+    chunk_count = manifest.get("chunk_count")
+    if isinstance(chunk_count, bool) or not isinstance(chunk_count, int) or chunk_count != len(chunks):
         raise ValueError("context manifest chunk_count does not match chunks")
 
     pieces = []
     expected_start = 0
     for index, chunk in enumerate(chunks):
-        if not isinstance(chunk, dict) or chunk.get("index") != index:
-            raise ValueError("context chunks must have contiguous zero-based indices")
+        if (
+            not isinstance(chunk, dict)
+            or isinstance(chunk.get("index"), bool)
+            or not isinstance(chunk.get("index"), int)
+            or chunk.get("index") != index
+            or chunk.get("chunk_id") != f"{request_id}-chunk-{index:06d}"
+        ):
+            raise ValueError("context chunks must have contiguous zero-based indices and IDs")
         start, end = chunk.get("start_byte"), chunk.get("end_byte")
         if (
             isinstance(start, bool) or not isinstance(start, int)
@@ -175,8 +193,11 @@ def verify_context_manifest(manifest: dict[str, Any]) -> bytes:
     raw = b"".join(pieces)
     if expected_start != manifest.get("source_byte_length") or len(raw) != expected_start:
         raise ValueError("context chunks do not cover the declared source byte length")
-    if hashlib.sha256(raw).hexdigest() != manifest.get("source_sha256"):
+    actual_source_digest = hashlib.sha256(raw).hexdigest()
+    if actual_source_digest != source_digest:
         raise ValueError("context source digest mismatch")
+    if request_id != f"req-{actual_source_digest[:20]}":
+        raise ValueError("context request_id does not match source digest")
     if _manifest_digest(manifest) != manifest.get("manifest_sha256"):
         raise ValueError("context manifest digest mismatch")
     return raw
