@@ -34,6 +34,8 @@ Labels should capture semantic frame/intent/slots, negation and scope, temporal 
 7. Sealed-test access is explicitly evaluation-only.
 8. Validator output contains counts and digests, never raw example text or labels.
 
+**Permission-evidence assurance boundary:** the current validator checks that permission/privacy evidence references and reviewer fields are present and syntactically valid. It does not dereference or authenticate evidence, verify that permission scope covers collection/training/evaluation, or authenticate reviewer identity/authority. A `VALID` result therefore means structural, split, annotation, and digest checks passed; it does **not** mean permission authenticity was independently verified. Reports expose this as `permission_evidence_assurance=metadata_only_self_attestation`, with `permission_authenticity_verified=false` and `privacy_reviewer_identity_verified=false`. Do not describe this gate as verified consent or verified licensing until a trusted evidence registry and reviewer authorization mechanism are implemented.
+
 The validator is a dataset-quality gate, not a model score. A passing dataset still needs a frozen checkpoint, preregistered metrics, and a sealed evaluation run before any T3/T4 capability claim.
 
 ## Annotation protocol
@@ -76,12 +78,27 @@ The report gives per-arm mean and sample standard deviation for exact semantic-m
 ## Controlled-run identity for matched experiments
 
 For A0-A9 comparisons, each score report must also include:
-- `run_metadata.training_protocol_sha256`: SHA-256 of a canonical JSON record covering optimizer and scheduler settings, total training tokens/steps, effective batch size and gradient accumulation, data sampler/shuffle policy and sampling-order seed, replay schedule, and any other non-architecture training controls.
+- `run_metadata.training_protocol_sha256`: SHA-256 of a canonical JSON record covering optimizer and scheduler settings, total training tokens/steps, effective batch size and gradient accumulation, data sampler/shuffle policy and sampling-order seed derivation policy (the concrete run seed remains in run_metadata.seed), replay schedule, and any other non-architecture training controls.
 - `run_metadata.execution_environment_sha256`: SHA-256 of a canonical JSON record covering accelerator model/count, runtime/backend versions, numerical precision and autocast policy, deterministic-kernel settings, and relevant distributed execution settings.
 
-The scorer accepts these two digests as optional metadata for backwards-compatible standalone scoring, but the A0-A9 comparator requires both and requires exact equality across every seed and arm. A paired random seed alone is not sufficient if training protocol or execution environment differs. When changing one of these controls is the experiment variable, define a separate comparison family rather than mixing it into a purported architecture-only A0-A9 comparison. Store the canonical unhashed records with the experiment bundle so reviewers can audit what each digest represents; the comparator itself checks digest equality and does not infer that a caller supplied truthful metadata.
+The scorer accepts these two digests as optional metadata for backwards-compatible standalone scoring, but the A0-A9 comparator requires both and requires exact equality across every seed and arm. A paired random seed alone is not sufficient if training protocol or execution environment differs. When changing one of these controls is the experiment variable, define a separate comparison family rather than mixing it into a purported architecture-only A0-A9 comparison. Embed the canonical unhashed records in each score report so reviewers can audit what each digest represents. The comparator recomputes each digest and checks the record's required fields; it still cannot prove that the declared settings were actually used.
 
 
 - `run_metadata.inference_protocol_sha256`: SHA-256 of a canonical JSON record covering the prompt/semantic-frame contract version, context-fitting policy, decoding algorithm, temperature, top-p/top-k, repetition controls, maximum generated tokens, stop/EOS rules, and any provider-side generation defaults. Greedy decoding must still be recorded explicitly rather than assumed.
 
 The A0-A9 comparator requires this digest to match across all reports, in addition to the training and execution digests. This prevents a model arm from appearing better merely because it was evaluated under a more permissive prompt or decoding policy.
+
+
+## Canonical protocol record verification
+
+A0-A9 comparison requires the unhashed canonical records to be embedded in every score report's `run_metadata`, alongside their digest fields:
+- `training_protocol` with optimizer, scheduler, total training tokens/steps, effective batch, accumulation, sampler, sampling-order seed derivation policy (the concrete seed remains in `run_metadata.seed`), and replay schedule;
+- `execution_environment` with accelerator, runtime/backend, precision/autocast, deterministic-kernel policy, and distributed settings;
+- `inference_protocol` with prompt contract, context-fitting, decoding and sampling controls, token limit, stop/EOS rules, and provider defaults.
+
+The comparator canonicalizes each record as UTF-8 JSON with sorted keys, compact separators, `ensure_ascii=False`, and NaN disallowed, then recomputes SHA-256 and requires exact equality with the corresponding digest. It rejects missing records, incomplete required fields, and digest mismatches. This closes the previous gap where the comparator only checked digest syntax and equality, while the unhashed records were merely requested by documentation.
+
+This remains an integrity and consistency check, not proof that the declared settings were actually used by the training/inference process or that hardware/runtime attestations are truthful. Reproducible capability claims still require retained logs/artifacts and independent audit.
+
+
+Canonical protocol record validation also checks value shape, not just field presence: training counts/batch settings must be positive integers; optimizer/scheduler/sampler/replay records must be non-empty objects; environment records must contain non-empty accelerator/runtime/autocast/distributed settings and an explicit precision; inference controls must have valid numeric ranges and non-empty policy/stop/default fields. These checks validate structural completeness, not factual truth.
