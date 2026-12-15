@@ -1,0 +1,145 @@
+"""Full-context computation over chunked requests.
+
+Every valid input token is run through the shared Transformer stack. Chunk
+representations are then globally fused into learned context latents, which
+can be supplied to the model's LCSI cross-attention path. This is computation,
+not retrieval: no chunk is discarded based on a query.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+import torch
+from torch import nn
+from torch.utils.checkpoint import checkpoint
+
+
+class FullContextComputer(nn.Module):
+    """Encode every token in a long request with bounded per-pass attention.
+
+    The wrapped model must have enable_lcsi=True. Each chunk is processed
+    by the same complete model stack (including all configured layers). A
+    learned latent bank attends over every valid chunk summary. Pass the
+    returned vectors to the model's normal forward/generate call using
+    cognitive_state_mode="cross_attention".
+
+    This first implementation performs global chunk fusion after chunk
+    encoding. It is an explicit, differentiable baseline for later periodic
+    inter-chunk exchange at intermediate layers.
+    """
+
+    def __init__(
+        self,
+        model: nn.Module,
+        *,
+        chunk_size: int = 2048,
+        latent_count: int = 32,
+        gradient_checkpointing: bool = True,
+    ) -> None:
+        super().__init__()
+        if isinstance(chunk_size, bool) or not isinstance(chunk_size, int) or chunk_size <= 0:
+            raise ValueError("chunk_size must be a positive integer")
+        if isinstance(latent_count, bool) or not isinstance(latent_count, int) or latent_count <= 0:
+            raise ValueError("latent_count must be a positive integer")
+        config = getattr(model, "config", None)
+        if config is None or not getattr(config, "enable_lcsi", False):
+            raise ValueError("full-context computation requires a model configured with enable_lcsi=True")
+        if chunk_size > config.max_seq_len:
+            raise ValueError("chunk_size cannot exceed model max_seq_len")
+        self.model = model
+        self.chunk_size = chunk_size
+        self.gradient_checkpointing = bool(gradient_checkpointing)
+        device = model.token_embedding.weight.device
+        dtype = model.token_embedding.weight.dtype
+        self.latent_queries = nn.Parameter(
+            torch.empty(1, latent_count, config.d_model, device=device, dtype=dtype)
+        )
+        nn.init.normal_(self.latent_queries, mean=0.0, std=0.02)
+        self.global_fusion = nn.MultiheadAttention(
+            config.d_model,
+            config.n_heads,
+            batch_first=True,
+            dropout=0.0,
+            device=device,
+            dtype=dtype,
+        )
+        self.fusion_norm = nn.LayerNorm(config.d_model, device=device, dtype=dtype)
+
+    @staticmethod
+    def _chunk_position_encoding(index: int, width: int, *, device, dtype) -> torch.Tensor:
+        position = torch.tensor(float(index), device=device, dtype=torch.float32)
+        dimensions = torch.arange(width, device=device, dtype=torch.float32)
+        rates = torch.pow(10000.0, -(2.0 * torch.floor(dimensions / 2.0)) / width)
+        angles = position * rates
+        encoding = torch.where((dimensions.to(torch.long) % 2) == 0, torch.sin(angles), torch.cos(angles))
+        return encoding.to(dtype)
+
+    def _encode_chunk(self, token_ids: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        return self.model(
+            token_ids,
+            attention_mask=mask,
+            return_hidden_states=True,
+        )["hidden_states"]
+
+    def forward(
+        self,
+        input_ids: torch.Tensor,
+        *,
+        attention_mask: torch.Tensor | None = None,
+    ) -> dict[str, Any]:
+        if input_ids.ndim != 2 or input_ids.shape[0] <= 0 or input_ids.shape[1] <= 0:
+            raise ValueError("input_ids must be a non-empty [batch, sequence] tensor")
+        if input_ids.device != self.model.token_embedding.weight.device:
+            raise ValueError("input_ids must be on the model device")
+        if attention_mask is None:
+            attention_mask = torch.ones_like(input_ids, dtype=torch.bool)
+        if attention_mask.shape != input_ids.shape or attention_mask.device != input_ids.device:
+            raise ValueError("attention_mask must match input_ids and share its device")
+        if not torch.all((attention_mask == 0) | (attention_mask == 1)).item():
+            raise ValueError("attention_mask must contain only zero/one values")
+        valid_tokens = attention_mask.bool()
+        if not valid_tokens.any(dim=1).all().item():
+            raise ValueError("every request in the batch must contain at least one valid context token")
+
+        summaries: list[torch.Tensor] = []
+        chunk_validity: list[torch.Tensor] = []
+        chunk_lengths: list[torch.Tensor] = []
+        for chunk_index, start in enumerate(range(0, input_ids.shape[1], self.chunk_size)):
+            end = min(start + self.chunk_size, input_ids.shape[1])
+            ids = input_ids[:, start:end]
+            mask = valid_tokens[:, start:end]
+            if self.gradient_checkpointing and self.training and torch.is_grad_enabled():
+                hidden = checkpoint(self._encode_chunk, ids, mask, use_reentrant=False)
+            else:
+                hidden = self._encode_chunk(ids, mask)
+            weights = mask.to(hidden.dtype).unsqueeze(-1)
+            counts = weights.sum(dim=1)
+            summary = (hidden * weights).sum(dim=1) / counts.clamp_min(1.0)
+            summary = summary + self._chunk_position_encoding(
+                chunk_index, hidden.shape[-1], device=hidden.device, dtype=hidden.dtype
+            )
+            summaries.append(summary)
+            chunk_validity.append(mask.any(dim=1))
+            chunk_lengths.append(mask.sum(dim=1))
+
+        chunk_states = torch.stack(summaries, dim=1)
+        chunk_mask = torch.stack(chunk_validity, dim=1)
+        queries = self.latent_queries.expand(input_ids.shape[0], -1, -1)
+        fused, _ = self.global_fusion(
+            queries,
+            chunk_states,
+            chunk_states,
+            key_padding_mask=~chunk_mask,
+            need_weights=False,
+        )
+        latents = self.fusion_norm(queries + fused)
+        latent_mask = torch.ones(latents.shape[:2], device=input_ids.device, dtype=torch.bool)
+        return {
+            "cognitive_state_vectors": latents,
+            "cognitive_state_mask": latent_mask,
+            "chunk_states": chunk_states,
+            "chunk_mask": chunk_mask,
+            "processed_tokens": valid_tokens.sum(dim=1),
+            "processed_chunks": chunk_mask.sum(dim=1),
+            "chunk_token_counts": torch.stack(chunk_lengths, dim=1),
+        }
