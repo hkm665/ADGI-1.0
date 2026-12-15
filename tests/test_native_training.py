@@ -1051,6 +1051,22 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertTrue(all(torch.equal(value, wrong_resume.state_dict()[name])
                                 for name, value in before.items()))
 
+    def test_prepare_batch_requires_state_inputs_when_mode_is_declared(self):
+        from adgi.native_training import _prepare_batch
+        with self.assertRaisesRegex(ValueError, "typed records or pre-encoded vectors"):
+            _prepare_batch({
+                "input_ids": torch.tensor([[1, 2, 3]]),
+                "cognitive_state_mode": "cross_attention",
+            }, torch.device("cpu"))
+        prepared = _prepare_batch({
+            "input_ids": torch.tensor([[1, 2, 3]]),
+            "cognitive_state_input_ids": torch.tensor([[[1, 4]]]),
+            "cognitive_state_type_ids": torch.tensor([[[0, 1]]]),
+            "cognitive_state_attention_mask": torch.ones(1, 1, 2, dtype=torch.long),
+            "cognitive_state_mode": "cross_attention",
+        }, torch.device("cpu"))
+        self.assertEqual(prepared["cognitive_state_mode"], "cross_attention")
+
     def test_native_training_reader_mode_is_checkpointed_and_enforced(self):
         model = build_model(self.config(enable_lcsi=True))
         batch = {
