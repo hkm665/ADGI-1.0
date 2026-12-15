@@ -400,8 +400,8 @@ def _nlp_task_pipeline(p: dict[str, Any]) -> dict[str, Any]:
     """Run bounded retrieval-to-verified-plan pipeline; never dispatch external tools."""
     return run_nlp_task_pipeline(p)
 
-def _prepare_task_candidate_from_payload(p: dict[str, Any]) -> dict[str, Any]:
-    """Load the authoritative conversation and bind its exact latest user turn."""
+def _prepare_task_candidate_from_payload(p: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """Load the exact latest user turn and keep runtime metadata outside its digest."""
     conversation_db_path = p.get("conversation_db_path") or os.environ.get("ADGI_CONVERSATION_DB_PATH")
     store = SQLiteConversationStore(conversation_db_path) if conversation_db_path else _NLP_RUNTIME_STORE
     result = prepare_task_model_candidate(
@@ -410,14 +410,14 @@ def _prepare_task_candidate_from_payload(p: dict[str, Any]) -> dict[str, Any]:
         turn_id=_required(p, "turn_id"),
         interpretation_id=_required(p, "interpretation_id"),
     )
-    result["conversation_store_scope"] = (
-        "durable_sqlite" if conversation_db_path else "process_lifetime_in_memory")
-    return result
+    scope = "durable_sqlite" if conversation_db_path else "process_lifetime_in_memory"
+    return result, scope
 
 
 def _nlp_task_model_candidate(p: dict[str, Any]) -> dict[str, Any]:
     """Bind a semantic interpretation to its exact stored user turn; no dispatch."""
-    return _prepare_task_candidate_from_payload(p)
+    candidate, _scope = _prepare_task_candidate_from_payload(p)
+    return candidate
 
 
 def _nlp_task_candidate_csp_proposal(p: dict[str, Any]) -> dict[str, Any]:
@@ -426,14 +426,14 @@ def _nlp_task_candidate_csp_proposal(p: dict[str, Any]) -> dict[str, Any]:
     This is a review-only semantic consumer. Trusted domains and problem identity
     are supplied by the caller; model text cannot create either.
     """
-    candidate = _prepare_task_candidate_from_payload(p)
+    candidate, store_scope = _prepare_task_candidate_from_payload(p)
     proposal = compile_task_candidate_to_csp(
         candidate,
         problem_id=_required(p, "problem_id"),
         trusted_domains=_required(p, "trusted_domains"),
         max_assignments=p.get("max_assignments", 1_000_000),
     )
-    proposal["conversation_store_scope"] = candidate["conversation_store_scope"]
+    proposal["conversation_store_scope"] = store_scope
     proposal["trusted_contract"] = {
         "problem_id": p["problem_id"],
         "schema": "adgi-csp-trusted-domain-contract-v1",
@@ -470,12 +470,13 @@ def _nlp_task_expert_route_proposal(p: dict[str, Any]) -> dict[str, Any]:
     Clarification-incomplete candidates are returned as blocked; they are never
     routed using an unresolved interpretation.
     """
-    candidate = _prepare_task_candidate_from_payload(p)
+    candidate, store_scope = _prepare_task_candidate_from_payload(p)
     if candidate.get("review_status") != "awaiting_user_confirmation":
         return {
             "schema": "adgi-task-expert-routing-result-v1",
             "routing_status": "task_clarification_required",
             "task_candidate": candidate,
+            "conversation_store_scope": store_scope,
             "proposals": [],
             "selected_expert_id": None,
             "human_review_required": True,
@@ -490,6 +491,7 @@ def _nlp_task_expert_route_proposal(p: dict[str, Any]) -> dict[str, Any]:
         "schema": "adgi-task-expert-routing-result-v1",
         "routing_status": route["routing_status"],
         "task_candidate": candidate,
+        "conversation_store_scope": store_scope,
         "routing_proposal": route,
         "proposals": route["proposals"],
         "selected_expert_id": route["selected_expert_id"],
