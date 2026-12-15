@@ -209,6 +209,28 @@ class NLPModelBenchmarkTests(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertIn("turn_1:execution_boundary_violation", result["errors"])
 
+    def test_context_truncation_fails_dialogue_benchmark_closed(self):
+        system = SequencedSystem([
+            {"status": "semantic_frame_drafted", "semantic_frame": {"user_goal": "查询"},
+             "conversation_version": 1, "dispatch_authority": "none",
+             "world_state_mutated": False, "context_truncated": True,
+             "context_continuity_status": "incomplete_requires_clarification",
+             "audit": {}},
+            {"status": "semantic_frame_drafted", "semantic_frame": {"user_goal": "继续查询"},
+             "conversation_version": 2, "dispatch_authority": "none",
+             "world_state_mutated": False, "context_truncated": False,
+             "context_continuity_status": "complete", "audit": {}},
+        ])
+        result = _evaluate_case(system, {
+            "id": "truncated_context",
+            "turns": ["先查询员工 E-100。", "他现在属于哪个部门？"],
+        })
+        self.assertFalse(result["passed"])
+        self.assertIn("turn_1:context_continuity_incomplete", result["errors"])
+        self.assertEqual(
+            result["turn_trace"][0]["context_continuity_status"],
+            "incomplete_requires_clarification")
+
     def test_missing_conversation_version_fails_closed(self):
         system = FakeSystem({
             "status": "semantic_frame_drafted", "semantic_frame": {},
