@@ -151,7 +151,10 @@ class TypedLCSIDataset(Dataset):
         return {"document_id":doc_id, "input_ids":torch.tensor(tokens,dtype=torch.long), "records":records}
 
 
-def collate_typed_lcsi(samples, *, pad_token_id=ByteTokenizer.PAD, cognitive_state_mode="cross_attention"):
+def collate_typed_lcsi(
+    samples, *, pad_token_id=ByteTokenizer.PAD,
+    cognitive_state_mode="cross_attention", include_document_ids=False,
+ ):
     if not samples: raise ValueError("cannot collate an empty LCSI batch")
     b=len(samples); tw=max(x["input_ids"].numel() for x in samples)
     rw=max(len(x["records"]) for x in samples)
@@ -168,10 +171,12 @@ def collate_typed_lcsi(samples, *, pad_token_id=ByteTokenizer.PAD, cognitive_sta
         for j,(typ,tokens) in enumerate(sample["records"]):
             m=len(tokens); state_ids[row,j,:m]=torch.tensor(tokens,dtype=torch.long)
             state_types[row,j,:m]=typ; state_mask[row,j,:m]=1
-    return {"input_ids":ids,"labels":labels,"attention_mask":text_mask,
+    batch = {"input_ids":ids,"labels":labels,"attention_mask":text_mask,
         "cognitive_state_input_ids":state_ids,"cognitive_state_type_ids":state_types,
-        "cognitive_state_attention_mask":state_mask,"cognitive_state_mode":cognitive_state_mode,
-        "document_ids":[sample["document_id"] for sample in samples]}
+        "cognitive_state_attention_mask":state_mask,"cognitive_state_mode":cognitive_state_mode}
+    if include_document_ids:
+        batch["document_ids"] = [sample["document_id"] for sample in samples]
+    return batch
 
 
 def build_lcsi_dataloaders(source, *, tokenizer, batch_size, max_seq_len,
