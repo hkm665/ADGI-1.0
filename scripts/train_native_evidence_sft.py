@@ -53,6 +53,13 @@ def main():
 
     dataset_sha256 = hashlib.sha256(data_path.read_bytes()).hexdigest()
     pretrained_sha256 = hashlib.sha256(pretrained_path.read_bytes()).hexdigest()
+    base_payload = torch.load(pretrained_path, map_location=args.device, weights_only=True)
+    if not isinstance(base_payload, dict) or not isinstance(base_payload.get("training_state"), dict):
+        raise SystemExit("pretrained checkpoint must contain a native training_state")
+    base_training_state = base_payload["training_state"]
+    base_global_step = base_training_state.get("global_step")
+    if isinstance(base_global_step, bool) or not isinstance(base_global_step, int) or base_global_step <= 0:
+        raise SystemExit("pretrained checkpoint must have completed at least one optimizer step")
     examples = load_evidence_sft_jsonl(data_path)
     train_examples, validation_examples = split_evidence_sft_examples(
         examples, validation_fraction=args.validation_fraction, seed=args.seed
@@ -99,6 +106,7 @@ def main():
         **tokenizer_metadata,
         "objective": "native-evidence-conditioned-answer-sft-v1",
         "pretrained_checkpoint_sha256": pretrained_sha256,
+        "pretrained_global_step": base_global_step,
         "dataset_sha256": dataset_sha256,
         "example_count": len(examples),
         "train_example_ids": [item.example_id for item in train_examples],
@@ -131,6 +139,7 @@ def main():
         "output_checkpoint": str(output_path),
         "dataset_sha256": dataset_sha256,
         "pretrained_checkpoint_sha256": pretrained_sha256,
+        "pretrained_global_step": base_global_step,
         "example_count": len(examples),
         "train_count": len(train_examples),
         "validation_count": len(validation_examples),
