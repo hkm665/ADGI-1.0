@@ -123,18 +123,6 @@ class NativeTransformerLanguageProvider:
             ) from exc
         digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
         training_state = metadata.get("training_state") or {}
-        if not isinstance(training_state, Mapping):
-            raise NativeLanguageProviderError("checkpoint training_state must be an object")
-        training_config = training_state.get("training_config", {})
-        if not isinstance(training_config, Mapping):
-            raise NativeLanguageProviderError("checkpoint training_config must be an object")
-        cognitive_state_mode = training_config.get("cognitive_state_mode", "pooled")
-        if cognitive_state_mode not in ("pooled", "cross_attention"):
-            raise NativeLanguageProviderError("checkpoint cognitive_state_mode is unsupported")
-        if cognitive_state_mode == "cross_attention" and not config.enable_lcsi:
-            raise NativeLanguageProviderError(
-                "cross_attention checkpoint mode requires an LCSI-enabled model"
-            )
         version = str(training_state.get("model_version") or digest[:16])
         return cls(
             model,
@@ -143,7 +131,6 @@ class NativeTransformerLanguageProvider:
             model_version=version,
             checkpoint_digest=digest,
             prompt_contract_version=prompt_contract_version,
-            cognitive_state_mode=cognitive_state_mode,
         )
 
     @classmethod
