@@ -195,12 +195,24 @@ def execute_retrieval_plan(
     return list(result)
 
 
-def _canonical_plan(example: Mapping[str, Any]) -> tuple[str, str, str]:
+def _canonical_plan(example: Mapping[str, Any]) -> tuple[str, str, str, dict[str, str]]:
     if not isinstance(example, Mapping):
         raise TypeError("each retrieval example must be a mapping")
     request = example.get("user_request")
     target = example.get("target_plan")
     family = example.get("split_family_id", "")
+    evidence_fields = ("source_ref", "license_status", "license_ref", "review_status", "verification_status")
+    evidence = {key: example.get(key) for key in evidence_fields}
+    if example.get("training_approved") is not True:
+        raise PermissionError("retrieval labels require explicit training_approved=True")
+    if not isinstance(evidence["source_ref"], str) or not evidence["source_ref"].strip():
+        raise ValueError("retrieval label source_ref is required")
+    if evidence["license_status"] not in {"public_domain", "cc0", "cc_by", "permissive", "proprietary_authorized"}:
+        raise PermissionError("retrieval labels require an explicitly approved license status")
+    if not isinstance(evidence["license_ref"], str) or not evidence["license_ref"].strip():
+        raise PermissionError("retrieval labels require explicit license evidence")
+    if evidence["review_status"] != "approved" or evidence["verification_status"] != "passed":
+        raise PermissionError("retrieval labels must be reviewed and independently verified")
     if not isinstance(request, str) or not request.strip():
         raise ValueError("each example requires a non-empty user_request")
     if isinstance(target, RetrievalPlan):
@@ -225,7 +237,7 @@ def _canonical_plan(example: Mapping[str, Any]) -> tuple[str, str, str]:
         raise ValueError("target_plan must be a RetrievalPlan or mapping")
     if not isinstance(family, str):
         raise ValueError("split_family_id must be a string")
-    return request.strip(), json.dumps(target_obj, ensure_ascii=False, separators=(",", ":")), family
+    return request.strip(), json.dumps(target_obj, ensure_ascii=False, separators=(",", ":")), family, evidence
 
 
 if torch is not None:
@@ -264,8 +276,11 @@ if torch is not None:
         examples, *, batch_size: int, max_seq_len: int,
         validation_fraction: float = 0.1, test_fraction: float = 0.1,
         seed: int = 17, tokenizer: Optional[ByteTokenizer] = None,
+        authorize_training: bool = False,
     ):
         """Create deterministic, leakage-grouped train/validation/sealed-test loaders."""
+        if not authorize_training:
+            raise PermissionError("explicit authorize_training=True is required for retrieval-plan training")
         if batch_size <= 0 or max_seq_len < 2:
             raise ValueError("batch_size must be positive and max_seq_len at least two")
         if not 0 < validation_fraction < 1 or not 0 < test_fraction < 1 or validation_fraction + test_fraction >= 1:
@@ -285,7 +300,7 @@ if torch is not None:
             if a != b:
                 parent[b] = a
         owners = {}
-        for i, (request, target, family) in enumerate(normalized):
+        for i, (request, target, family, evidence) in enumerate(normalized):
             request_hash = hashlib.sha256(" ".join(request.split()).casefold().encode()).hexdigest()
             keys = ["request:" + request_hash]
             if family:
@@ -339,6 +354,20 @@ if torch is not None:
             "train_request_hashes": sorted(hashlib.sha256(x[0].encode()).hexdigest() for x in partitions["train"]),
             "validation_request_hashes": sorted(hashlib.sha256(x[0].encode()).hexdigest() for x in partitions["validation"]),
             "sealed_test_request_hashes": sorted(hashlib.sha256(x[0].encode()).hexdigest() for x in partitions["test"]),
+            "license_evidence": {row[3]["source_ref"]: {
+                "license_status": row[3]["license_status"],
+                "license_ref": row[3]["license_ref"],
+                "review_status": row[3]["review_status"],
+                "verification_status": row[3]["verification_status"],
+            } for row in normalized},
+            "corpus_fingerprint": hashlib.sha256(json.dumps([
+                {"request_sha256": hashlib.sha256(row[0].encode()).hexdigest(),
+                 "target_sha256": hashlib.sha256(row[1].encode()).hexdigest(),
+                 "family": row[2], "source_ref": row[3]["source_ref"],
+                 "license_ref": row[3]["license_ref"]}
+                for row in normalized
+            ], sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
+            "training_authorized_by_caller": True,
         }
         return loaders["train"], loaders["validation"], loaders["test"], manifest
 else:
