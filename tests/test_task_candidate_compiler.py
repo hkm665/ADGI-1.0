@@ -130,6 +130,13 @@ class TaskCandidateCompilerTests(unittest.TestCase):
         with self.assertRaisesRegex(TaskCandidateCompileError, "type does not match"):
             self.compile_candidate(bad_type)
 
+    def test_unhashable_operator_is_rejected_as_contract_error(self):
+        candidate = make_candidate([
+            {"kind": "comparison", "variable": "hours", "operator": ["ge"], "value": 8},
+        ])
+        with self.assertRaisesRegex(TaskCandidateCompileError, "operator is unsupported"):
+            self.compile_candidate(candidate)
+
     def test_no_constraint_and_mixed_trusted_domain_types_are_rejected(self):
         with self.assertRaisesRegex(TaskCandidateCompileError, "at least one"):
             self.compile_candidate(make_candidate([]))

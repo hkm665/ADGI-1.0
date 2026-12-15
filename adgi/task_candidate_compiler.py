@@ -22,8 +22,11 @@ _NUMERIC = (int, float)
 
 def _canonical_digest(value: Mapping[str, Any]) -> str:
     payload = {key: item for key, item in value.items() if key != "candidate_digest"}
-    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True,
-                         separators=(",", ":"), allow_nan=False)
+    try:
+        encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                             separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise TaskCandidateCompileError("candidate is not canonical finite JSON") from exc
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
@@ -123,7 +126,7 @@ def compile_task_candidate_to_csp(
         value = item.get("value")
         if not isinstance(variable, str) or variable not in domains:
             raise TaskCandidateCompileError(f"{path}.variable is not declared by trusted_domains")
-        if operator not in _ALLOWED_OPERATORS:
+        if not isinstance(operator, str) or operator not in _ALLOWED_OPERATORS:
             raise TaskCandidateCompileError(f"{path}.operator is unsupported")
         domain = domains[variable]
         domain_type = type(domain[0])
