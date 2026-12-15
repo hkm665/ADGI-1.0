@@ -172,3 +172,10 @@ elementwise operations, LM head, optimizer, communication, kernel overhead and
 memory traffic. For generation, requested `max_new_tokens` is an upper-bound
 assumption; early EOS can reduce actual target-side work. This remains a
 formula-based estimate, not a hardware runtime prediction.
+
+
+The cost API distinguishes `batch_size` (number of full request contexts actually
+encoded) from `target_batch_size` (number of prompts/target rows consuming the
+shared latent memory). A single request encoded once and broadcast to two
+prompts therefore counts one context-encoder pass and two target-side LCSI
+passes; it must not double-count the expensive 600 KiB context encoding.
