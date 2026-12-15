@@ -8,6 +8,7 @@ source claims or grant execution authority.
 from __future__ import annotations
 
 import hashlib
+from contextlib import closing
 import json
 import os
 import sqlite3
@@ -355,7 +356,7 @@ class SQLiteReviewLedger:
 
     def _initialize(self):
         try:
-            with self._connect() as conn:
+            with closing(self._connect()) as conn:
                 conn.execute("CREATE TABLE IF NOT EXISTS review_events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, previous_digest TEXT NOT NULL, event_json TEXT NOT NULL, event_digest TEXT NOT NULL UNIQUE)")
                 conn.execute("CREATE TRIGGER IF NOT EXISTS review_events_no_update BEFORE UPDATE ON review_events BEGIN SELECT RAISE(ABORT, 'append only'); END")
                 conn.execute("CREATE TRIGGER IF NOT EXISTS review_events_no_delete BEFORE DELETE ON review_events BEGIN SELECT RAISE(ABORT, 'append only'); END")
@@ -374,7 +375,7 @@ class SQLiteReviewLedger:
         if len(encoded.encode("utf-8")) > self._MAX_EVENT_BYTES:
             raise IndependentReviewError("ledger event exceeds size limit")
         try:
-            with self._connect() as conn:
+            with closing(self._connect()) as conn:
                 conn.execute("BEGIN IMMEDIATE")
                 row = conn.execute("SELECT event_digest FROM review_events ORDER BY sequence DESC LIMIT 1").fetchone()
                 previous = row[0] if row else self._GENESIS
@@ -407,7 +408,7 @@ class SQLiteReviewLedger:
 
     def read_events(self) -> list[dict[str, Any]]:
         try:
-            with self._connect() as conn:
+            with closing(self._connect()) as conn:
                 rows = conn.execute("SELECT sequence,previous_digest,event_json,event_digest FROM review_events ORDER BY sequence").fetchall()
             return [{"sequence": r[0], "previous_digest": r[1], "event": json.loads(r[2]), "event_digest": r[3]} for r in rows]
         except (sqlite3.Error, json.JSONDecodeError) as exc:
@@ -415,7 +416,7 @@ class SQLiteReviewLedger:
 
     def verify_chain(self) -> dict[str, Any]:
         try:
-            with self._connect() as conn:
+            with closing(self._connect()) as conn:
                 rows = conn.execute("SELECT sequence,previous_digest,event_json,event_digest FROM review_events ORDER BY sequence").fetchall()
         except sqlite3.Error as exc:
             raise IndependentReviewError("review ledger verification failed") from exc

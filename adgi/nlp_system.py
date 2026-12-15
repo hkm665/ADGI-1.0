@@ -226,7 +226,7 @@ class SQLiteConversationStore:
     def load(self, conversation_id: str) -> ConversationState:
         if not isinstance(conversation_id, str) or not conversation_id.strip():
             raise NLPSystemError("conversation_id must be non-empty")
-        with self._connect() as connection:
+        with closing(self._connect()) as connection:
             row = connection.execute(
                 "SELECT version, payload FROM conversations WHERE conversation_id=?",
                 (conversation_id,)).fetchone()
@@ -236,7 +236,7 @@ class SQLiteConversationStore:
 
     def lookup_request(self, conversation_id: str, request_id: str,
                        request_fingerprint: str) -> dict[str, Any] | None:
-        with self._connect() as connection:
+        with closing(self._connect()) as connection:
             row = connection.execute(
                 "SELECT request_fingerprint, response FROM conversation_requests "
                 "WHERE conversation_id=? AND request_id=?", (conversation_id, request_id)).fetchone()
