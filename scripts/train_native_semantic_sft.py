@@ -97,7 +97,10 @@ def main():
                 build_semantic_frame_prompt(
                     item.text, item.context, version=SEMANTIC_FRAME_PROMPT_V2
                 ),
-                json.dumps(dict(item.target), ensure_ascii=False, sort_keys=True),
+                json.dumps(
+                    dict(item.target), ensure_ascii=False,
+                    separators=(",", ":"), allow_nan=False,
+                ),
             ])
         tokenizer = ByteBPETokenizer.train(
             tokenizer_corpus,
