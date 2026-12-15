@@ -58,6 +58,11 @@ class NativeTrainingTests(unittest.TestCase):
             for name, value in model.state_dict().items()
             if ".cognitive_state_" not in name
         }
+        reader_initial = {
+            name: value.detach().clone()
+            for name, value in model.state_dict().items()
+            if ".cognitive_state_" in name
+        }
         records = {
             "cognitive_state_input_ids": torch.tensor([[[1, 31, 32], [1, 41, 42]]]),
             "cognitive_state_type_ids": torch.tensor([[[0, 1, 1], [0, 2, 2]]]),
@@ -93,7 +98,7 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertTrue(any(
                 not torch.equal(value, model.state_dict()[name])
                 for name, value in {
-                    key: value for key, value in reader_before_reload.items()
+                    key: value for key, value in reader_initial.items()
                     if any(part in key for part in (
                         "cognitive_state_cross_q", "cognitive_state_cross_k",
                         "cognitive_state_cross_v", "cognitive_state_cross_o",
