@@ -1,4 +1,4 @@
-# ADGI context composition experiment v2
+# ADGI context composition experiment v3
 
 This experiment addresses a limitation exposed by the factorial v3 study:
 when token content and channel type carried perfectly correlated copies of the
@@ -29,3 +29,15 @@ combinations. MKLDNN is disabled in the experiment process to reduce CPU-backend
 variation, and the backend setting is recorded in the artifact. Failed
 acceptance gates exit non-zero so CI cannot silently accept a rejected run. This is a synthetic compositional mechanism test, not a Chinese
 language understanding or production-quality benchmark.
+
+
+## Per-seed control diagnostics (v3)
+
+The artifact reports content-only and channel-only clean accuracy separately for
+each of the five seeds, including per-class support/accuracy and the seeds
+outside the descriptive 0.35–0.65 control band. It also reports the number of
+seeds for which each control, and both controls together, fall inside that band.
+These are diagnostics, not new acceptance gates in v3: the existing aggregate
+single-factor gate and all-seed combined/counterfactual gates remain unchanged.
+This separation makes it possible to investigate seed-specific optimization
+instability without silently changing the scientific acceptance criterion.
