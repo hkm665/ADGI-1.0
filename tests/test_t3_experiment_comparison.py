@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -12,6 +13,46 @@ class T3ExperimentComparisonTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.paths = {"A0": [], "A1": []}
+
+        self.protocol_records = {
+            "training_protocol": {
+                "optimizer": {"name": "adamw", "weight_decay": 0.01},
+                "scheduler": {"name": "cosine", "warmup_steps": 10},
+                "total_training_tokens": 100000,
+                "total_training_steps": 100,
+                "effective_batch_size": 8,
+                "gradient_accumulation_steps": 2,
+                "sampler": {"name": "random", "shuffle": True},
+                "sampling_order_seed_policy": "run_metadata.seed",
+                "replay_schedule": {"enabled": False},
+            },
+            "execution_environment": {
+                "accelerator": {"kind": "cpu", "count": 1},
+                "runtime_backend": {"python": "3.12", "torch": "test"},
+                "precision": "fp32",
+                "autocast": {"enabled": False},
+                "deterministic_kernels": True,
+                "distributed_settings": {"world_size": 1},
+            },
+            "inference_protocol": {
+                "prompt_contract_version": "v1",
+                "context_fitting_policy": "truncate_left",
+                "decoding_algorithm": "greedy",
+                "temperature": 0,
+                "top_p": 1,
+                "top_k": 0,
+                "repetition_controls": {"penalty": 1},
+                "max_new_tokens": 64,
+                "stop_eos_rules": ["eos"],
+                "provider_defaults": {"pinned": True},
+            },
+        }
+        self.protocol_digests = {
+            name: hashlib.sha256(json.dumps(
+                record, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+            ).encode("utf-8")).hexdigest()
+            for name, record in self.protocol_records.items()
+        }
         for arm, scores in {"A0": [0.50, 0.52, 0.48], "A1": [0.60, 0.52, 0.68]}.items():
             for seed, score in zip((11, 17, 23), scores):
                 name = f"{arm}-{seed}.json"
@@ -27,9 +68,12 @@ class T3ExperimentComparisonTests(unittest.TestCase):
                         "model_config_sha256": "b" * 64,
                         "tokenizer_sha256": "c" * 64,
                         "code_revision": "d" * 40,
-                        "training_protocol_sha256": "e" * 64,
-                        "execution_environment_sha256": "f" * 64,
-                        "inference_protocol_sha256": "1" * 64,
+                        "inference_protocol_sha256": self.protocol_digests["inference_protocol"],
+                        "training_protocol_sha256": self.protocol_digests["training_protocol"],
+                        "execution_environment_sha256": self.protocol_digests["execution_environment"],
+                        "training_protocol": self.protocol_records["training_protocol"],
+                        "execution_environment": self.protocol_records["execution_environment"],
+                        "inference_protocol": self.protocol_records["inference_protocol"],
                         "seed": seed,
                     },
                     "exact_semantic_match_accuracy": score,
@@ -118,6 +162,56 @@ class T3ExperimentComparisonTests(unittest.TestCase):
         report["example_count"] = 121
         path.write_text(json.dumps(report), encoding="utf-8")
         with self.assertRaisesRegex(DatasetValidationError, "exact evaluation denominator"):
+            compare_experiments(self.bundle)
+
+    def test_rejects_missing_unhashed_protocol_record(self):
+        path = self.root / self.paths["A1"][0]
+        report = json.loads(path.read_text(encoding="utf-8"))
+        report["run_metadata"].pop("training_protocol")
+        path.write_text(json.dumps(report), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "unhashed canonical record"):
+            compare_experiments(self.bundle)
+
+    def test_rejects_protocol_record_digest_mismatch(self):
+        path = self.root / self.paths["A1"][0]
+        report = json.loads(path.read_text(encoding="utf-8"))
+        report["run_metadata"]["training_protocol"]["optimizer"]["weight_decay"] = 0.2
+        path.write_text(json.dumps(report), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "does not match canonical"):
+            compare_experiments(self.bundle)
+
+    def test_rejects_empty_nested_protocol_settings_even_with_matching_digest(self):
+        path = self.root / self.paths["A1"][0]
+        report = json.loads(path.read_text(encoding="utf-8"))
+        record = report["run_metadata"]["training_protocol"]
+        record["optimizer"] = {}
+        report["run_metadata"]["training_protocol_sha256"] = hashlib.sha256(
+            json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            .encode("utf-8")
+        ).hexdigest()
+        path.write_text(json.dumps(report), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "object fields must be non-empty"):
+            compare_experiments(self.bundle)
+
+    def test_rejects_invalid_inference_sampling_range(self):
+        path = self.root / self.paths["A1"][0]
+        report = json.loads(path.read_text(encoding="utf-8"))
+        record = report["run_metadata"]["inference_protocol"]
+        record["top_p"] = 1.5
+        report["run_metadata"]["inference_protocol_sha256"] = hashlib.sha256(
+            json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            .encode("utf-8")
+        ).hexdigest()
+        path.write_text(json.dumps(report), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "top_p must be in"):
+            compare_experiments(self.bundle)
+
+    def test_rejects_incomplete_protocol_record(self):
+        path = self.root / self.paths["A1"][0]
+        report = json.loads(path.read_text(encoding="utf-8"))
+        report["run_metadata"]["inference_protocol"].pop("decoding_algorithm")
+        path.write_text(json.dumps(report), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "missing required fields"):
             compare_experiments(self.bundle)
 
     def test_rejects_path_traversal(self):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -19,6 +20,138 @@ METRICS = (
 )
 BUNDLE_SCHEMA = "adgi-t3-experiment-bundle-v1"
 SCORE_SCHEMA = "adgi-t3-score-v1"
+
+PROTOCOL_RECORD_FIELDS = {
+    "training_protocol": (
+        "optimizer", "scheduler", "total_training_tokens", "total_training_steps",
+        "effective_batch_size", "gradient_accumulation_steps", "sampler",
+        "sampling_order_seed_policy", "replay_schedule",
+    ),
+    "execution_environment": (
+        "accelerator", "runtime_backend", "precision", "autocast",
+        "deterministic_kernels", "distributed_settings",
+    ),
+    "inference_protocol": (
+        "prompt_contract_version", "context_fitting_policy", "decoding_algorithm",
+        "temperature", "top_p", "top_k", "repetition_controls", "max_new_tokens",
+        "stop_eos_rules", "provider_defaults",
+    ),
+}
+
+
+def _validate_canonical_protocol_record(
+    metadata: dict[str, Any], record_name: str, digest_name: str, arm: str
+) -> None:
+    record = metadata.get(record_name)
+    if not isinstance(record, dict):
+        raise DatasetValidationError(
+            f"{arm} run_metadata.{record_name} must contain the unhashed canonical record"
+        )
+    missing = [
+        key for key in PROTOCOL_RECORD_FIELDS[record_name]
+        if key not in record or record[key] is None
+        or (isinstance(record[key], str) and not record[key].strip())
+    ]
+    if missing:
+        raise DatasetValidationError(
+            f"{arm} run_metadata.{record_name} is missing required fields: {', '.join(missing)}"
+        )
+
+    def non_empty_object(key: str) -> bool:
+        return isinstance(record.get(key), dict) and bool(record[key])
+
+    def non_empty_string(key: str) -> bool:
+        return isinstance(record.get(key), str) and bool(record[key].strip())
+
+    def positive_integer(key: str) -> bool:
+        value = record.get(key)
+        return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+    def finite_number(key: str) -> bool:
+        value = record.get(key)
+        return (
+            isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value)
+        )
+
+    if record_name == "training_protocol":
+        object_fields = ("optimizer", "scheduler", "sampler", "replay_schedule")
+        if any(not non_empty_object(key) for key in object_fields):
+            raise DatasetValidationError(
+                f"{arm} run_metadata.training_protocol object fields must be non-empty"
+            )
+        if any(not positive_integer(key) for key in (
+            "total_training_tokens", "total_training_steps",
+            "effective_batch_size", "gradient_accumulation_steps",
+        )):
+            raise DatasetValidationError(
+                f"{arm} run_metadata.training_protocol counts must be positive integers"
+            )
+        if not non_empty_string("sampling_order_seed_policy"):
+            raise DatasetValidationError(
+                f"{arm} run_metadata.training_protocol sampling_order_seed_policy must be non-empty"
+            )
+    elif record_name == "execution_environment":
+        if any(not non_empty_object(key) for key in (
+            "accelerator", "runtime_backend", "autocast", "distributed_settings",
+        )):
+            raise DatasetValidationError(
+                f"{arm} run_metadata.execution_environment object fields must be non-empty"
+            )
+        if not non_empty_string("precision"):
+            raise DatasetValidationError(
+                f"{arm} run_metadata.execution_environment precision must be non-empty"
+            )
+        if not isinstance(record.get("deterministic_kernels"), (bool, dict)):
+            raise DatasetValidationError(
+                f"{arm} run_metadata.execution_environment deterministic_kernels must be boolean or object"
+            )
+    elif record_name == "inference_protocol":
+        if any(not non_empty_string(key) for key in (
+            "prompt_contract_version", "context_fitting_policy", "decoding_algorithm",
+        )):
+            raise DatasetValidationError(
+                f"{arm} run_metadata.inference_protocol policy identifiers must be non-empty strings"
+            )
+        if not finite_number("temperature") or record["temperature"] < 0:
+            raise DatasetValidationError(
+                f"{arm} run_metadata.inference_protocol temperature must be finite and non-negative"
+            )
+        if not finite_number("top_p") or not 0 < record["top_p"] <= 1:
+            raise DatasetValidationError(
+                f"{arm} run_metadata.inference_protocol top_p must be in (0, 1]"
+            )
+        if not isinstance(record.get("top_k"), int) or isinstance(record["top_k"], bool) or record["top_k"] < 0:
+            raise DatasetValidationError(
+                f"{arm} run_metadata.inference_protocol top_k must be a non-negative integer"
+            )
+        if not positive_integer("max_new_tokens"):
+            raise DatasetValidationError(
+                f"{arm} run_metadata.inference_protocol max_new_tokens must be positive"
+            )
+        if not non_empty_object("repetition_controls") or not non_empty_object("provider_defaults"):
+            raise DatasetValidationError(
+                f"{arm} run_metadata.inference_protocol control/default objects must be non-empty"
+            )
+        stop_rules = record.get("stop_eos_rules")
+        if not isinstance(stop_rules, list) or not stop_rules:
+            raise DatasetValidationError(
+                f"{arm} run_metadata.inference_protocol stop_eos_rules must be a non-empty list"
+            )
+    try:
+        canonical = json.dumps(
+            record, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise DatasetValidationError(
+            f"{arm} run_metadata.{record_name} is not canonical-JSON serializable"
+        ) from exc
+    actual = hashlib.sha256(canonical).hexdigest()
+    if metadata.get(digest_name) != actual:
+        raise DatasetValidationError(
+            f"{arm} run_metadata.{digest_name} does not match canonical {record_name} record"
+        )
+
 
 
 def _safe_report_path(root: Path, relative: Any) -> Path:
@@ -85,6 +218,15 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
             ):
                 if not isinstance(metadata.get(key), str) or not re.fullmatch(pattern, metadata[key]):
                     raise DatasetValidationError(f"{arm} has invalid run_metadata.{key}")
+            _validate_canonical_protocol_record(
+                metadata, "training_protocol", "training_protocol_sha256", arm
+            )
+            _validate_canonical_protocol_record(
+                metadata, "execution_environment", "execution_environment_sha256", arm
+            )
+            _validate_canonical_protocol_record(
+                metadata, "inference_protocol", "inference_protocol_sha256", arm
+            )
             if not isinstance(report.get("prediction_artifact_sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", report["prediction_artifact_sha256"]):
                 raise DatasetValidationError(f"{arm} has invalid prediction artifact digest")
             if (

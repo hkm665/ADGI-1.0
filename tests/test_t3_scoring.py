@@ -86,6 +86,20 @@ class T3ScoringTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_preserves_optional_canonical_protocol_records_for_comparator_audit(self):
+        records = {
+            "training_protocol": {"optimizer": {"name": "adamw"}},
+            "execution_environment": {"accelerator": "cpu"},
+            "inference_protocol": {"decoding_algorithm": "greedy"},
+        }
+        metadata = json.loads(json.dumps(self.metadata))
+        metadata.update(records)
+        self.metadata = metadata
+        self.write_predictions([{"case_id": "pu", "labels": self.labels}])
+        report = score_predictions(self.manifest, self.predictions)
+        for key, value in records.items():
+            self.assertEqual(report["run_metadata"][key], value)
+
     def test_exact_predictions_score_perfect_and_emit_no_gold(self):
         report = score_predictions(self.manifest, self.predictions)
         self.assertEqual(report["schema"], "adgi-t3-score-v1")
