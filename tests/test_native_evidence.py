@@ -96,6 +96,20 @@ class NativeEvidenceContextTests(unittest.TestCase):
             (1, len(evidence["input_ids"]) + prompt.shape[1], 260),
         )
 
+
+    def test_observation_freshness_window_excludes_stale_and_future_records(self):
+        result = build_evidence_context(
+            [
+                record(record_id="stale", observed_at="2026-12-01T10:00:00Z"),
+                record(record_id="future", observed_at="2026-12-16T10:00:00Z"),
+                record(record_id="fresh", observed_at="2026-12-15T11:00:00Z"),
+            ],
+            as_of="2026-12-15T12:00:00Z", authorized=True,
+            max_age_seconds=7200,
+        )
+        self.assertEqual(result["selected_record_ids"], ["fresh"])
+        self.assertEqual(result["excluded_count"], 2)
+
     def test_duplicate_record_ids_fail_closed(self):
         with self.assertRaisesRegex(ValueError, "duplicate"):
             build_evidence_context(
