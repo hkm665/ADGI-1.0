@@ -43,12 +43,14 @@ def transplant(model, donor, intervention: str) -> None:
     """Copy only the named parameter family from the good reference init."""
     with torch.no_grad():
         if intervention in ("content_rows", "content_and_target_rows"):
-            model.token_embedding.weight[[40, 41]].copy_(
-                donor.token_embedding.weight[[40, 41]]
+            row_ids = torch.tensor([40, 41], dtype=torch.long, device=model.token_embedding.weight.device)
+            model.token_embedding.weight.index_copy_(
+                0, row_ids, donor.token_embedding.weight.index_select(0, row_ids)
             )
         if intervention in ("target_rows", "content_and_target_rows"):
-            model.token_embedding.weight[[20, 30]].copy_(
-                donor.token_embedding.weight[[20, 30]]
+            row_ids = torch.tensor([20, 30], dtype=torch.long, device=model.token_embedding.weight.device)
+            model.token_embedding.weight.index_copy_(
+                0, row_ids, donor.token_embedding.weight.index_select(0, row_ids)
             )
         if intervention == "context_type_row0":
             model.context_type_embedding.weight[0].copy_(
