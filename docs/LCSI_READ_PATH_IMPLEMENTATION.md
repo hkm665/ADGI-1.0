@@ -13,7 +13,7 @@ The block:
 2. projects the pooled vector to the model hidden dimension;
 3. adds it as a residual modulation scaled by a learned scalar gate (`tanh(gate)`).
 
-Both the projection weights and gate initialize to zero. Therefore, the initial LCSI-enabled forward path is exactly identical to the no-state baseline. The state path is read-only: it emits no state deltas and has no world/business/tool authority.
+The state-read projections use normal trainable initialization; only their scalar residual gates initialize to zero. This preserves exact baseline behavior while allowing gradients to reach the gates immediately and the projections after a gate update. The state path is read-only: it emits no state deltas and has no world/business/tool authority.
 
 The same state can be supplied on each cached decoding step. LCSI does not alter self-attention masks, RoPE positions, or KV-cache tensors.
 
