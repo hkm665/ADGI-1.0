@@ -121,3 +121,8 @@ The integration tests exercise a tiny controlled training run from reviewed atom
 `adgi.native_retrieval` now defines a strict plan-generation task for the existing decoder-only Native Transformer. The model is prompted to choose `retrieve`, `no_retrieval`, or `clarify`; retrieval proposals are schema-validated and cannot carry authorization claims. A separately supplied trusted scope is passed to the provider, which must enforce current ACLs on every call.
 
 The paired training loader masks prompt tokens from the causal loss and supervises only the JSON plan completion. It creates deterministic, leakage-grouped train/validation/sealed-test splits. This makes retrieval planning trainable through the existing Native Transformer optimizer/checkpoint lifecycle. It does not mean an untrained checkpoint already has this capability. Capability claims require training and held-out comparisons, including query quality, retrieval recall/precision, abstention and downstream evidence-use.
+
+
+## Approved foundation corpus retrieval baseline
+
+`adgi.foundation_retrieval.FoundationCorpusRetriever` supplies an initial BM25 lexical provider over the foundation corpus validator's `training_eligible.jsonl` output only. It refuses evaluation partitions, validates approved license/review/verification metadata, and requires a caller-owned per-record authorization callback on every retrieval. Hits are normalized to evidence records; if the source observation timestamp is unknown, the model is told it is unknown, and any caller-specified freshness window excludes such records. This is a safe lexical baseline, not a semantic embedding retriever.
