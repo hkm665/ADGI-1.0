@@ -141,7 +141,8 @@ class FullContextComputeTests(unittest.TestCase):
                 super().__init__()
                 self.config = SimpleNamespace(
                     enable_lcsi=True, max_seq_len=2048, d_model=8,
-                    n_heads=2, vocab_size=260,
+                    n_heads=2, vocab_size=260, n_layers=1, d_ff=16,
+                    ffn_type="swiglu", moe_top_k=2, moe_num_experts=4,
                 )
                 self.token_embedding = nn.Embedding(260, 8)
                 self.calls = 0
