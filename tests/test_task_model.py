@@ -30,6 +30,74 @@ class TaskModelCandidateTests(unittest.TestCase):
         result = NLPSystem(provider=_Provider(frame), store=store).process("conv-1", text)
         return store, result
 
+    def test_cross_turn_correction_is_preserved_with_exact_scope(self):
+        class CorrectionProvider:
+            def generate_intent_draft(self, request):
+                from adgi.language_provider import ProviderResponse
+                if request.text == "员工 E-100 属于财务部":
+                    frame = {
+                        "operation_hint": "record_claim",
+                        "user_goal": "记录员工部门",
+                        "arguments": {},
+                        "speech_act": "assertion",
+                        "entities": [{"type": "employee", "value": "E-100"}],
+                        "relations": [],
+                        "constraints": [],
+                        "temporal_context": [],
+                        "coreferences": [],
+                        "ambiguities": [],
+                        "clarification_questions": [],
+                        "discourse_updates": [],
+                    }
+                else:
+                    prior = next(
+                        item for item in request.context["recent_turns"]
+                        if item["role"] == "user"
+                    )
+                    frame = {
+                        "operation_hint": "correct_claim",
+                        "user_goal": "仅更正员工部门",
+                        "arguments": {},
+                        "speech_act": "correction",
+                        "entities": [{"type": "employee", "value": "E-100"}],
+                        "relations": [],
+                        "constraints": [],
+                        "temporal_context": [],
+                        "coreferences": [],
+                        "ambiguities": [],
+                        "clarification_questions": [],
+                        "discourse_updates": [{
+                            "update_type": "correct",
+                            "status": "resolved",
+                            "target_turn_id": prior["turn_id"],
+                            "target_field": "department",
+                            "previous_value": "财务部",
+                            "new_value": "销售部",
+                            "scope": "department only",
+                            "rationale": "user explicitly corrected only the department",
+                        }],
+                    }
+                return ProviderResponse(
+                    provider="test", model="correction-test", model_version="1",
+                    intent_draft=frame,
+                )
+
+        store = InMemoryConversationStore()
+        nlp = NLPSystem(provider=CorrectionProvider(), store=store)
+        nlp.process("correction-conv", "员工 E-100 属于财务部")
+        corrected = nlp.process("correction-conv", "不对，只改部门，是销售部")
+        candidate = prepare_task_model_candidate(
+            store, conversation_id="correction-conv",
+            turn_id=corrected["turn_id"],
+            interpretation_id=corrected["interpretation_id"],
+        )
+        update = candidate["discourse_updates"][0]
+        self.assertEqual(update["target_turn_id"], store.load("correction-conv").turns[0].turn_id)
+        self.assertEqual(update["target_field"], "department")
+        self.assertEqual(update["new_value"], "销售部")
+        self.assertEqual(update["scope"], "department only")
+        self.assertEqual(candidate["review_status"], "awaiting_user_confirmation")
+
     def test_exact_persisted_turn_becomes_non_executable_candidate(self):
         store, result = self._make()
         candidate = prepare_task_model_candidate(
