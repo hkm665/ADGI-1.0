@@ -125,21 +125,24 @@ def load_native_checkpoint(
         raise ValueError("checkpoint model_config must be a mapping")
     if not isinstance(model_state, dict):
         raise ValueError("checkpoint model_state must be a mapping")
-    # Earlier experimental checkpoints had no enable_lcsi config field. Their
-    # state-dict keys provide an unambiguous architecture identity.
+    # Older checkpoints predate the optional LCSI and MoE config fields.
+    # Infer architecture only from stable state-dict namespaces; fill numeric
+    # MoE defaults only after identifying the dense-vs-MoE FFN family.
+    defaults = type(model.config)().to_dict()
     if "enable_lcsi" not in saved_config:
-        saved_has_lcsi = any(
-            ".cognitive_state_" in key
-            for key in model_state
-        )
-        # A true pre-LCSI checkpoint has neither the config flag nor LCSI
-        # tensors. It may load into either the baseline or an explicitly
-        # enabled target; the latter initializes only the wholly absent LCSI
-        # parameter namespace below. Partial or mixed states remain invalid.
+        saved_has_lcsi = any(".cognitive_state_" in key for key in model_state)
         saved_config = {
             **saved_config,
             "enable_lcsi": True if saved_has_lcsi else expected_config.get("enable_lcsi", False),
         }
+    if "ffn_type" not in saved_config:
+        saved_config = {
+            **saved_config,
+            "ffn_type": "moe" if any(".feed_forward.experts." in key for key in model_state)
+            else "swiglu",
+        }
+    for key in ("moe_num_experts", "moe_top_k", "moe_aux_loss_coefficient", "moe_max_routed_tokens"):
+        saved_config.setdefault(key, defaults[key])
     if saved_config != expected_config:
         raise ValueError("checkpoint model configuration does not match target model")
     expected_state = model.state_dict()
