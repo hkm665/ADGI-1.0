@@ -16,6 +16,7 @@ from adgi.native_sft_data import (
     collate_semantic_sft,
     load_semantic_sft_jsonl,
     validate_semantic_sft_authorization,
+    validate_semantic_sft_authorization,
     split_semantic_sft_examples,
 )
 from adgi.native_training import CHECKPOINT_SCHEMA, NativeTrainingConfig, load_native_checkpoint, train_native_transformer
@@ -198,6 +199,7 @@ def main():
         "max_seq_len": effective_seq_len,
         "target_loss_scope": "semantic-frame-completion-only",
         "prompt_contract_version": SEMANTIC_FRAME_PROMPT_V2,
+        "training_data_authorization": authorization_report,
         "training_data_authorization": authorization_report,
     }
     training_config = NativeTrainingConfig(
