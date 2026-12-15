@@ -516,7 +516,7 @@ class NLPSystem:
                 payload["context_continuity_status"] = "incomplete_requires_clarification"
                 payload.pop("interpretation_history_saturated", None)
                 payload["context_rules"] = [
-                    "Incomplete; clarify; no facts/actions.",
+                    "Incomplete; ask.",
                 ]
                 compact_loss = loss_summary(compact=True)
                 payload["context_loss_manifest"] = {
@@ -528,6 +528,7 @@ class NLPSystem:
                 payload["dialogue_state_proposal"] = {
                     "schema_version": "adgi-dialogue-state-proposal-v1",
                     "status": "incomplete_requires_clarification",
+                    "items": [],
                     "context_complete": False,
                     "reconciliation_suppressed": True,
                     "applied": False,
