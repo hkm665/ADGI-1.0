@@ -6,7 +6,7 @@
 
 ## 1. Why this is needed
 
-The current `FullContextComputer` sends every valid chunk through the complete shared Transformer stack, pools each chunk, and only then performs global latent fusion. This proves full-token/full-depth processing, but chunks cannot condition their intermediate representations on other chunks while traversing the stack.
+The default `FullContextComputer(exchange_interval=0)` sends every valid chunk through the complete shared Transformer stack, compresses each chunk into multiple learned local latents, and then performs global latent fusion. This proves full-token/full-depth processing, but chunks cannot condition their intermediate representations on other chunks while traversing the stack.
 
 PICE tests whether periodic latent exchange improves long-range reasoning while keeping communication bounded. It must not replace the current implementation until paired quality and resource results justify promotion.
 
@@ -27,7 +27,7 @@ Maintain request-local global memory (G^{(s)}inmathbb{R}^{B	imes K	imes D}). It 
 1. Tokenize the complete source once, then partition the resulting token stream into contiguous windows. Preserve the source manifest and token/byte alignment separately.
 2. Initialize (G^{(0)}) from learned latent queries plus a learned initialization transform.
 3. For each interval of (S) layers, run every chunk through the same corresponding layer range. At each layer, each chunk's hidden states may read the current (G^{(s)}) through a small cross-attention adapter. Do not mix request rows.
-4. At the interval boundary, each chunk emits a masked, position-aware summary (U_m). A request-local reducer attends over all valid (U_m) and updates (G^{(s+1)}) using a gated residual update.
+4. At the interval boundary, each chunk's current hidden states are read by a learned local query bank to produce (K_c) masked, position-aware latents. A request-local reducer attends over the ordered (M K_c) valid local latents and updates (G^{(s+1)}) using a gated residual update.
 5. Continue until all (L) layers have executed for every valid token.
 6. Return final global memory to the ordinary LCSI-conditioned reasoning/generation path. Keep exact source spans available for evidence verification.
 
@@ -53,7 +53,7 @@ The current prototype implements strategy A (retaining per-chunk hidden states b
 
 A latent read/update has approximate interaction cost proportional to (Bcdot Mcdot Kcdot D) per exchange boundary, with adapter projections adding terms proportional to (Bcdot Mcdot (K+ C)cdot D^2) depending on the exact implementation.
 
-The reducer over chunk summaries costs approximately (O(Bcdot Kcdot Mcdot D)) per boundary. With (L/S) boundaries, total communication must be reported separately from local Transformer attention and FFN MACs.
+The local chunk compressor costs approximately (O(Bcdot M K_c Ccdot D)) per boundary; the reducer over chunk latents costs approximately (O(Bcdot Kcdot M K_c cdot D)) per boundary. With (L/S) boundaries, total communication must be reported separately from local Transformer attention and FFN MACs.
 
 The design must not create (N	imes N) global token attention. It must not concatenate every chunk's token states into one global sequence. Communication remains through (K) bounded latents per request.
 
