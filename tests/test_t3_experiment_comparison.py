@@ -180,6 +180,32 @@ class T3ExperimentComparisonTests(unittest.TestCase):
         with self.assertRaisesRegex(DatasetValidationError, "does not match canonical"):
             compare_experiments(self.bundle)
 
+    def test_rejects_empty_nested_protocol_settings_even_with_matching_digest(self):
+        path = self.root / self.paths["A1"][0]
+        report = json.loads(path.read_text(encoding="utf-8"))
+        record = report["run_metadata"]["training_protocol"]
+        record["optimizer"] = {}
+        report["run_metadata"]["training_protocol_sha256"] = hashlib.sha256(
+            json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            .encode("utf-8")
+        ).hexdigest()
+        path.write_text(json.dumps(report), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "object fields must be non-empty"):
+            compare_experiments(self.bundle)
+
+    def test_rejects_invalid_inference_sampling_range(self):
+        path = self.root / self.paths["A1"][0]
+        report = json.loads(path.read_text(encoding="utf-8"))
+        record = report["run_metadata"]["inference_protocol"]
+        record["top_p"] = 1.5
+        report["run_metadata"]["inference_protocol_sha256"] = hashlib.sha256(
+            json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            .encode("utf-8")
+        ).hexdigest()
+        path.write_text(json.dumps(report), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "top_p must be in"):
+            compare_experiments(self.bundle)
+
     def test_rejects_incomplete_protocol_record(self):
         path = self.root / self.paths["A1"][0]
         report = json.loads(path.read_text(encoding="utf-8"))
