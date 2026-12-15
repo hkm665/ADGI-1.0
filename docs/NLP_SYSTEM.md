@@ -75,8 +75,10 @@ The ledger is a replayable view of proposals, not an applied dialogue-state muta
 Each proposed `target_turn_id` is checked against persisted turn provenance and receives
 one of four validation statuses: `resolved_user_turn`, `unknown_target_turn`,
 `target_is_not_user_input`, or `target_not_specified`. Only an existing turn whose
-role is `user` and source is `user_input` is labelled as a resolved user target.
-This check validates provenance only; it does not prove that the proposed correction
+role is `user`, source is `user_input`, and position precedes the interpretation's
+source turn is labelled as a resolved user target. A later user turn is marked
+`target_not_prior_user_turn`; existence alone is not sufficient. This check validates provenance and
+ordering only; it does not prove that the proposed correction
 is semantically justified, and it never applies the update. The prompt tells the model
 not to supersede statements using unknown or non-user targets.
 
