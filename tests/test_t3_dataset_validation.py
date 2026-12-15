@@ -75,6 +75,26 @@ class T3DatasetValidationTests(unittest.TestCase):
             self.assertEqual(report["status"], "VALID")
             self.assertEqual(report["total_examples"], 4)
             self.assertFalse(report["raw_text_or_labels_emitted"])
+            self.assertEqual(report["annotation_field_agreement"]["intent"]["agreement_rate"], 1.0)
+            self.assertIn("cohen_kappa", report["annotation_field_agreement"]["expected_action"])
+
+    def test_reports_field_level_disagreement_without_emitting_labels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, rows, manifest = self._fixture(root)
+            rows["train"][0]["annotation_b"]["labels"]["expected_action"] = "answer"
+            rows["train"][0]["adjudication"] = {
+                "adjudicator_id": "ann-c", "status": "resolved",
+                "labels": dict(rows["train"][0]["annotation_a"]["labels"]),
+            }
+            self._rewrite_split(root, path, rows, manifest, "train")
+            report = validate_dataset(path)
+            action = report["annotation_field_agreement"]["expected_action"]
+            self.assertEqual(action["agreement_count"], 3)
+            self.assertEqual(action["total"], 4)
+            self.assertEqual(action["agreement_rate"], 0.75)
+            self.assertEqual(action["cohen_kappa"], 0.0)
+            self.assertFalse(report["raw_text_or_labels_emitted"])
 
     def test_rejects_train_sealed_template_family_leakage(self):
         with tempfile.TemporaryDirectory() as tmp:
