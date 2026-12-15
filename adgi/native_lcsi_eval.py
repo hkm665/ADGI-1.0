@@ -7,6 +7,7 @@ task evaluation.
 """
 from __future__ import annotations
 from collections.abc import Iterable, Mapping
+import math
 import torch
 from torch.nn import functional as F
 
@@ -18,7 +19,7 @@ def _snapshot_training_flags(model):
 def _restore_training_flags(snapshot):
     # Parent-first restoration preserves deliberately mixed child train/eval modes.
     for module, training in snapshot:
-        module.training = training
+        module.train(training)
 
 
 def _score_logits(logits, labels):
@@ -87,8 +88,15 @@ def evaluate_lcsi_ablation(model, batches: Iterable[Mapping], *, device=None):
             off_nll, off_acc, off_counts, off_correct = _score_logits(without_state["logits"], tensors["labels"])
             if not torch.equal(counts, off_counts):
                 raise RuntimeError("LCSI on/off conditions scored different target-token counts")
+            document_ids = batch.get("document_ids")
+            if document_ids is not None and (
+                not isinstance(document_ids, (list, tuple))
+                or len(document_ids) != counts.numel()
+            ):
+                raise ValueError("document_ids must contain one ID per batch row")
             for row in range(counts.numel()):
                 paired.append({
+                    "document_id": document_ids[row] if document_ids is not None else None,
                     "batch_index": batch_index, "row_index": row,
                     "target_tokens": int(counts[row].item()),
                     "with_state_nll": float(on_nll[row].item()),
@@ -108,7 +116,15 @@ def evaluate_lcsi_ablation(model, batches: Iterable[Mapping], *, device=None):
     if totals["target_tokens"] == 0:
         raise ValueError("evaluation received no scored target tokens")
     n = len(paired)
-    mean_delta = sum(row["delta_nll_without_minus_with"] for row in paired) / n
+    deltas = [row["delta_nll_without_minus_with"] for row in paired]
+    mean_delta = sum(deltas) / n
+    if n > 1:
+        sample_variance = sum((value - mean_delta) ** 2 for value in deltas) / (n - 1)
+        sample_std = math.sqrt(sample_variance)
+        standard_error = sample_std / math.sqrt(n)
+    else:
+        sample_std = None
+        standard_error = None
     return {
         "schema": "adgi-lcsi-matched-ablation-v1",
         "evaluation_type": "teacher_forced_next_token",
@@ -123,6 +139,8 @@ def evaluate_lcsi_ablation(model, batches: Iterable[Mapping], *, device=None):
         "with_state_token_accuracy": totals["with_state_correct"] / totals["target_tokens"],
         "without_state_token_accuracy": totals["without_state_correct"] / totals["target_tokens"],
         "mean_paired_example_nll_delta_without_minus_with": mean_delta,
+        "paired_delta_sample_std": sample_std,
+        "paired_delta_standard_error": standard_error,
         "examples_with_lower_nll_when_state_supplied": sum(
             row["delta_nll_without_minus_with"] > 0 for row in paired
         ),
