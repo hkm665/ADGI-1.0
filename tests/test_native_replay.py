@@ -119,6 +119,24 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         self.assertEqual(len(buffer), 0)
         self.assertEqual(buffer.token_count, 0)
 
+    def test_add_batch_preflights_empty_later_row_and_supports_bfloat_mask(self):
+        buffer = ApprovedReplayBuffer()
+        example = self.example()
+        batch = {key: torch.stack([value, value]) for key, value in example.items()}
+        batch["attention_mask"][1] = 0
+        with self.assertRaisesRegex(ValueError, "at least one unmasked"):
+            buffer.add_batch(batch, provenance=[
+                self.provenance(source="batch-valid"),
+                self.provenance(source="batch-empty"),
+            ])
+        self.assertEqual(len(buffer), 0)
+
+        bfloat_example = self.example()
+        bfloat_example["attention_mask"] = torch.ones(4, dtype=torch.bfloat16)
+        self.assertTrue(buffer.add(
+            bfloat_example, provenance=self.provenance(source="bfloat-mask")
+        )["accepted"])
+
     def test_add_batch_requires_per_example_provenance(self):
         buffer = ApprovedReplayBuffer()
         batch = {key: torch.stack([value, value]) for key, value in self.example().items()}
