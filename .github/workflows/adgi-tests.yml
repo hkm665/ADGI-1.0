@@ -44,6 +44,10 @@ jobs:
         run: python -m unittest tests.test_native_retrieval -v
       - name: Native semantic retrieval projection and contrastive objective
         run: python -m unittest tests.test_native_semantic_retrieval -v
+      - name: Native semantic retrieval training CLI contract
+        run: python scripts/train_native_semantic_retrieval.py --help
+      - name: Native semantic retrieval checkpoint training smoke
+        run: python -m unittest tests.test_native_semantic_retrieval_cli -v
       - name: Approved foundation corpus retrieval provider
         run: python -m unittest tests.test_foundation_retrieval -v
       - name: Native retrieval SFT CLI contract
