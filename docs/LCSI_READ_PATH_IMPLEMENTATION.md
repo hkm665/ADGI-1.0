@@ -39,6 +39,18 @@ The standard Native training and evaluation batch contract accepts `cognitive_st
 
 ## Boundaries / next steps
 
-The pooled arm uses masked mean pooling across records and a gated projection. The cross-attention arm retains per-record distinctions at token read time. Neither has yet been shown to improve held-out CCL or general language capability. It is intentionally the smallest defensible internal read path. It does not yet include per-channel routing, per-layer configuration, a dedicated adapter optimizer-state artifact, or capability evidence. Those should be layered on only after this mechanism passes exact-head CI and controlled CCL/evidence interventions.
+The pooled arm uses masked mean pooling across records and a gated projection. The cross-attention arm retains per-record distinctions at token read time. Neither has yet been shown to improve held-out CCL or general language capability.
+
+## Native NLPSystem provider bridge
+
+When a checkpoint explicitly enables LCSI, `NativeTransformerLanguageProvider` now builds typed state records from the final context that survived the prompt-token budget:
+
+- channel 0: prior user-input turns only (explicitly marked as unverified user statements);
+- channel 1: prior semantic-frame candidates whose epistemic status is `candidate_not_verified_fact`;
+- channel 2: unapplied discourse-update proposals whose target was validated as a prior user turn, still explicitly marked as unverified proposals.
+
+Assistant turns, verified-fact labels, unresolved update targets and applied/world-state claims are not promoted into these records. The provider encodes at most 32 records, at most 128 tokens per record and at most 2,048 state tokens per request. It first completes prompt fitting, then builds LCSI records from the surviving context so the separate state path cannot silently reintroduce history dropped by the prompt budget. The generation report records mode and counts, not raw private state content.
+
+This is a typed bridge, not an authority validator or truth verifier. It does not convert user claims into facts, accept dialogue updates, or grant tool/business execution authority. It is intentionally the smallest defensible internal read path. It does not yet include per-channel routing, per-layer configuration, a dedicated adapter optimizer-state artifact, or capability evidence. Those should be layered on only after this mechanism passes exact-head CI and controlled CCL/evidence interventions.
 
 Required next experiment: compare vanilla, existing typed prefix, LCSI-only, and prefix+LCSI under matched token/compute budgets. Include state swap, state removal, irrelevant state, contradictory state, long-range constraints, correction/retraction, cached generation, and held-out paraphrases. Measure correct state use and wrong-state use separately. Do not infer semantic understanding from a logit change alone.
