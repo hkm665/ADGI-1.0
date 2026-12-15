@@ -216,6 +216,17 @@
                 "polarity": "negative"
               }
             }
+          ],
+          "must_not_match": [
+            {
+              "path": "relations.*",
+              "fields": {
+                "subject": "E-401",
+                "predicate": "belongs_to",
+                "object": "销售部",
+                "polarity": "positive"
+              }
+            }
           ]
         }
       ]
@@ -386,6 +397,14 @@
               "path": "constraints.*",
               "contains": [
                 "四周"
+              ]
+            }
+          ],
+          "must_not_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "北京"
               ]
             }
           ]
