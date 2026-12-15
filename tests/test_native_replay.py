@@ -75,6 +75,21 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         item = restored.sample(1)[0]["example"]
         self.assertEqual(item["input_ids"].numel(), 4)
         self.assertEqual(item["context_input_ids"].numel(), 3)
+        self.assertEqual(restored.token_count, 7)
+
+    def test_context_tokens_are_included_in_replay_capacity(self):
+        example = self.example(length=4)
+        example["context_input_ids"] = torch.tensor([20, 21, 22], dtype=torch.long)
+        example["context_type_ids"] = torch.tensor([0, 1, 1], dtype=torch.long)
+        example["context_attention_mask"] = torch.tensor([1, 1, 0], dtype=torch.long)
+        too_small = ApprovedReplayBuffer(max_examples=4, max_tokens=5)
+        self.assertEqual(
+            too_small.add(example, provenance=self.provenance())["reason"],
+            "example_exceeds_token_budget",
+        )
+        exact = ApprovedReplayBuffer(max_examples=4, max_tokens=6)
+        self.assertTrue(exact.add(example, provenance=self.provenance())["accepted"])
+        self.assertEqual(exact.token_count, 6)
 
 
     def test_failed_restore_is_atomic_and_oversized_state_rejected(self):
