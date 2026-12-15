@@ -178,6 +178,35 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertTrue(torch.allclose(changed,masked,atol=1e-6,rtol=1e-6))
   self.assertTrue(torch.equal(empty,baseline))
 
+ def test_lcsi_cross_attention_gate_and_reader_receive_gradients(self):
+  torch.manual_seed(227); m=build_model(self.config())
+  tokens=torch.tensor([[1,10,11,12]])
+  state=torch.randn(1,3,32)
+  mask=torch.tensor([[True,True,False]])
+  loss=m(tokens,labels=tokens,cognitive_state_vectors=state,
+         cognitive_state_mask=mask,cognitive_state_mode="cross_attention")["loss"]
+  loss.backward()
+  layer=m.layers[0]
+  gate=layer.cognitive_state_cross_gate
+  self.assertIsNotNone(gate.grad)
+  self.assertGreater(gate.grad.abs().item(),0.0)
+  self.assertEqual(layer.cognitive_state_cross_q.weight.grad.abs().sum().item(),0.0)
+  with torch.no_grad():
+   gate.fill_(0.1)
+  m.zero_grad(set_to_none=True)
+  m(tokens,labels=tokens,cognitive_state_vectors=state,
+    cognitive_state_mask=mask,cognitive_state_mode="cross_attention")["loss"].backward()
+  for module in (layer.cognitive_state_cross_q,layer.cognitive_state_cross_k,
+                 layer.cognitive_state_cross_v,layer.cognitive_state_cross_o):
+   self.assertIsNotNone(module.weight.grad)
+   self.assertGreater(module.weight.grad.abs().sum().item(),0.0)
+
+ def test_lcsi_cross_attention_rejects_non_binary_mask(self):
+  m=build_model(self.config())
+  with self.assertRaisesRegex(ValueError,"boolean-like 0 or 1"):
+   m(torch.tensor([[1,10,11]]),cognitive_state_vectors=torch.randn(1,2,32),
+     cognitive_state_mask=torch.tensor([[1,2]]),cognitive_state_mode="cross_attention")
+
  def test_lcsi_cross_attention_cached_logits_match_full_sequence(self):
   torch.manual_seed(223); m=build_model(self.config()).eval()
   tokens=torch.tensor([[1,10,11,12]])
