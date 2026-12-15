@@ -196,6 +196,31 @@ remains `awaiting_user_confirmation`. Both states have
 `executable=false`, `capability_id=null`, `user_confirmed=false`, and
 `dispatch_authority=none`.
 
+The task candidate now validates and consumes the persisted semantic graph as its
+canonical projection when one is present. It checks graph schema/epistemic status,
+unique node IDs, edge endpoints, required typed-node values, and recomputes the
+graph from the persisted source utterance plus semantic frame to detect drift.
+Legacy interpretations without a graph remain readable through the prior frame
+projection. This is still candidate normalization, not factual grounding or planner
+constraint compilation.
+
+### Multi-turn discourse correction events
+
+The provider contract accepts optional `discourse_updates` as typed candidate events:
+`supplement`, `correct`, `retract`, `clarify`, `contradict`, or `unknown`.
+Each event declares `resolved`, `ambiguous`, or `unresolved` status and may cite
+`target_turn_id`, `target_entity_id`, `target_field`, prior/new values, scope, and
+rationale. A resolved correction/retraction/clarification/contradiction must identify
+a target. These events are represented as `discourse_update` nodes in the semantic
+graph and carried into the reviewable task candidate.
+
+Prior interpretations remain provenance-labelled candidates in later model context.
+A correction is not silently applied to stored user statements or world state:
+ambiguous/unresolved updates block confirmation, and even a resolved event is only
+an append-only proposal (`dialogue_update_policy=append_only_proposal_not_applied`).
+A future dialogue-state reducer must independently validate target existence, scope,
+ordering, and supersession before it can expose a revised active candidate view.
+
 This stage does not bind operation hints to Runtime capability IDs and does not
 compile a Problem DSL. A separate trusted domain adapter and an explicit
 confirmation/authorization workflow are still required before any action can be
