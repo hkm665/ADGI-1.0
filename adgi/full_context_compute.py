@@ -37,6 +37,7 @@ class FullContextComputer(nn.Module):
         *,
         chunk_size: int = 2048,
         chunk_batch_size: int = 4,
+        chunk_latent_count: int = 4,
         latent_count: int = 32,
         gradient_checkpointing: bool = True,
     ) -> None:
@@ -45,6 +46,8 @@ class FullContextComputer(nn.Module):
             raise ValueError("chunk_size must be a positive integer")
         if isinstance(chunk_batch_size, bool) or not isinstance(chunk_batch_size, int) or chunk_batch_size <= 0:
             raise ValueError("chunk_batch_size must be a positive integer")
+        if isinstance(chunk_latent_count, bool) or not isinstance(chunk_latent_count, int) or chunk_latent_count <= 0:
+            raise ValueError("chunk_latent_count must be a positive integer")
         if isinstance(latent_count, bool) or not isinstance(latent_count, int) or latent_count <= 0:
             raise ValueError("latent_count must be a positive integer")
         config = getattr(model, "config", None)
@@ -55,6 +58,7 @@ class FullContextComputer(nn.Module):
         self.model = model
         self.chunk_size = chunk_size
         self.chunk_batch_size = chunk_batch_size
+        self.chunk_latent_count = chunk_latent_count
         self.gradient_checkpointing = bool(gradient_checkpointing)
         device = model.token_embedding.weight.device
         dtype = model.token_embedding.weight.dtype
@@ -62,6 +66,19 @@ class FullContextComputer(nn.Module):
             torch.empty(1, latent_count, config.d_model, device=device, dtype=dtype)
         )
         nn.init.normal_(self.latent_queries, mean=0.0, std=0.02)
+        self.chunk_latent_queries = nn.Parameter(
+            torch.empty(1, chunk_latent_count, config.d_model, device=device, dtype=dtype)
+        )
+        nn.init.normal_(self.chunk_latent_queries, mean=0.0, std=0.02)
+        self.chunk_fusion = nn.MultiheadAttention(
+            config.d_model,
+            config.n_heads,
+            batch_first=True,
+            dropout=0.0,
+            device=device,
+            dtype=dtype,
+        )
+        self.chunk_fusion_norm = nn.LayerNorm(config.d_model, device=device, dtype=dtype)
         self.global_fusion = nn.MultiheadAttention(
             config.d_model,
             config.n_heads,
@@ -130,6 +147,7 @@ class FullContextComputer(nn.Module):
         batch_size, sequence_length = input_ids.shape
         chunk_starts = list(range(0, sequence_length, self.chunk_size))
         summaries: list[torch.Tensor | None] = [None] * len(chunk_starts)
+        chunk_latents_by_index: list[torch.Tensor | None] = [None] * len(chunk_starts)
         chunk_validity: list[torch.Tensor | None] = [None] * len(chunk_starts)
         chunk_lengths: list[torch.Tensor | None] = [None] * len(chunk_starts)
         weighted_aux_loss: torch.Tensor | None = None
@@ -181,32 +199,63 @@ class FullContextComputer(nn.Module):
                     else weighted_aux_loss + weighted_aux
                 )
                 total_valid_tokens += group_valid_tokens
-            hidden = hidden.reshape(len(ids_group), batch_size, self.chunk_size, -1)
-            masks = torch.stack(masks_group, dim=0)
-            weights = masks.to(hidden.dtype).unsqueeze(-1)
-            counts = weights.sum(dim=2)
-            pooled = (hidden * weights).sum(dim=2) / counts.clamp_min(1.0)
+            hidden = hidden.reshape(len(ids_group) * batch_size, self.chunk_size, -1)
+            masks = torch.stack(masks_group, dim=0).reshape(
+                len(ids_group) * batch_size, self.chunk_size
+            )
+            chunk_queries = self.chunk_latent_queries.expand(
+                len(ids_group) * batch_size, -1, -1
+            )
+            safe_masks = masks.clone()
+            empty_rows = ~safe_masks.any(dim=1)
+            if empty_rows.any():
+                safe_masks[empty_rows, 0] = True
+                hidden = hidden.clone()
+                hidden[empty_rows, 0, :] = 0.0
+            local_latents, _ = self.chunk_fusion(
+                chunk_queries,
+                hidden,
+                hidden,
+                key_padding_mask=~safe_masks,
+                need_weights=False,
+            )
+            local_latents = self.chunk_fusion_norm(chunk_queries + local_latents)
+            if empty_rows.any():
+                local_latents = local_latents.masked_fill(empty_rows[:, None, None], 0.0)
+            local_latents = local_latents.reshape(
+                len(ids_group), batch_size, self.chunk_latent_count, -1
+            )
+            masks_by_chunk = masks.reshape(len(ids_group), batch_size, self.chunk_size)
+            lengths_by_chunk = masks_by_chunk.sum(dim=2)
+            valid_by_chunk = masks_by_chunk.any(dim=2)
 
             for local_index, chunk_index in enumerate(group_indices):
-                summary = pooled[local_index]
-                summary = summary + self._chunk_position_encoding(
-                    chunk_index, hidden.shape[-1], device=hidden.device, dtype=hidden.dtype
+                position = self._chunk_position_encoding(
+                    chunk_index, local_latents.shape[-1],
+                    device=local_latents.device, dtype=local_latents.dtype,
                 )
-                summaries[chunk_index] = summary
-                chunk_validity[chunk_index] = masks[local_index].any(dim=1)
-                chunk_lengths[chunk_index] = masks[local_index].sum(dim=1)
+                chunk_latents = local_latents[local_index] + position
+                chunk_latents_by_index[chunk_index] = chunk_latents
+                summaries[chunk_index] = chunk_latents.mean(dim=1)
+                chunk_validity[chunk_index] = valid_by_chunk[local_index]
+                chunk_lengths[chunk_index] = lengths_by_chunk[local_index]
 
         summaries = [value for value in summaries if value is not None]
+        chunk_latents_by_index = [
+            value for value in chunk_latents_by_index if value is not None
+        ]
         chunk_validity = [value for value in chunk_validity if value is not None]
         chunk_lengths = [value for value in chunk_lengths if value is not None]
         chunk_states = torch.stack(summaries, dim=1)
         chunk_mask = torch.stack(chunk_validity, dim=1)
+        chunk_latents = torch.cat(chunk_latents_by_index, dim=1)
+        chunk_latent_mask = chunk_mask.repeat_interleave(self.chunk_latent_count, dim=1)
         queries = self.latent_queries.expand(input_ids.shape[0], -1, -1)
         fused, _ = self.global_fusion(
             queries,
-            chunk_states,
-            chunk_states,
-            key_padding_mask=~chunk_mask,
+            chunk_latents,
+            chunk_latents,
+            key_padding_mask=~chunk_latent_mask,
             need_weights=False,
         )
         latents = self.fusion_norm(queries + fused)
@@ -223,6 +272,9 @@ class FullContextComputer(nn.Module):
             "cognitive_state_mask": latent_mask,
             "chunk_states": chunk_states,
             "chunk_mask": chunk_mask,
+            "chunk_latents": chunk_latents,
+            "chunk_latent_mask": chunk_latent_mask,
+            "chunk_latent_count": self.chunk_latent_count,
             "processed_tokens": valid_tokens.sum(dim=1),
             "processed_chunks": chunk_mask.sum(dim=1),
             "chunk_token_counts": torch.stack(chunk_lengths, dim=1),
