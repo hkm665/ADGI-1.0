@@ -396,7 +396,9 @@ def load_native_checkpoint(
                 or continual_state["anchor"][name].shape != parameter.shape
             ):
                 raise ValueError(f"EWC checkpoint tensor shape does not match target model for {name}")
-    if expected_ewc_state is not None and continual_state is not None:
+    if expected_ewc_state is not None and continual_state is None:
+        raise ValueError("checkpoint is missing EWC consolidation state required for comparison")
+    if expected_ewc_state is not None:
         expected_clean = _validated_ewc_checkpoint_state(expected_ewc_state)
         if expected_clean is None or set(expected_clean["fisher"]) != set(continual_state["fisher"]):
             raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
