@@ -1,0 +1,114 @@
+import unittest
+
+import adgi.capability_registry as registry
+from adgi.language_provider import ProviderResponse
+from adgi.nlp_system import InMemoryConversationStore, NLPSystem
+
+
+class _Provider:
+    def __init__(self, frame):
+        self.frame = frame
+
+    def generate_intent_draft(self, request):
+        return ProviderResponse(
+            provider="runtime-csp-test",
+            model="deterministic-fixture",
+            model_version="1",
+            intent_draft=self.frame,
+        )
+
+
+def _frame(*, ambiguous=False):
+    return {
+        "operation_hint": "plan",
+        "user_goal": "安排营业时长",
+        "speech_act": "request",
+        "arguments": {},
+        "entities": [],
+        "relations": [],
+        "constraints": [
+            {"kind": "comparison", "variable": "hours", "operator": "ge", "value": 8},
+            {"kind": "comparison", "variable": "hours", "operator": "le", "value": 8},
+        ],
+        "temporal_context": [],
+        "coreferences": [],
+        "ambiguities": ["时长含义不明确"] if ambiguous else [],
+        "clarification_questions": ["请确认时长含义"] if ambiguous else [],
+        "confidence": 0.9,
+    }
+
+
+class NlpTaskCandidateCspRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.original_store = registry._NLP_RUNTIME_STORE
+        self.store = InMemoryConversationStore()
+        registry._NLP_RUNTIME_STORE = self.store
+        self.handler = registry.handlers()["nlp_task_candidate_csp_proposal"]
+
+    def tearDown(self):
+        registry._NLP_RUNTIME_STORE = self.original_store
+
+    def _process(self, text="安排营业时长", *, ambiguous=False):
+        return NLPSystem(
+            provider=_Provider(_frame(ambiguous=ambiguous)),
+            store=self.store,
+        ).process("csp-runtime-conversation", text)
+
+    def _payload(self, result, **overrides):
+        payload = {
+            "conversation_id": "csp-runtime-conversation",
+            "turn_id": result["turn_id"],
+            "interpretation_id": result["interpretation_id"],
+            "problem_id": "store-hours-review.v1",
+            "trusted_domains": {"hours": [6, 8, 10, 12]},
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_runtime_registered_handler_builds_review_only_proposal_from_persisted_turn(self):
+        result = self._process()
+        proposal = self.handler(self._payload(result))
+        self.assertEqual(proposal["schema"], "adgi-task-candidate-csp-proposal-v1")
+        self.assertEqual(proposal["problem_spec"]["problem_id"], "store-hours-review.v1")
+        self.assertEqual(proposal["problem_spec"]["constraints"], [
+            {"ge": [{"var": "hours"}, 8]},
+            {"le": [{"var": "hours"}, 8]},
+        ])
+        self.assertEqual(proposal["provenance"]["turn_id"], result["turn_id"])
+        self.assertEqual(proposal["trusted_contract"]["caller_supplied"], True)
+        self.assertEqual(proposal["trusted_contract"]["schema"], "adgi-csp-trusted-domain-contract-v1")
+        self.assertTrue(proposal["requires_human_review"])
+        self.assertTrue(proposal["requires_explicit_confirmation_before_any_action"])
+        self.assertFalse(proposal["executable"])
+        self.assertEqual(proposal["dispatch_authority"], "none")
+        self.assertFalse(proposal["world_state_mutated"])
+
+    def test_runtime_handler_rejects_stale_turn_after_new_user_input(self):
+        old = self._process()
+        self._process("补充：只考虑工作日")
+        with self.assertRaisesRegex(ValueError, "stale"):
+            self.handler(self._payload(old))
+
+    def test_runtime_handler_rejects_unresolved_ambiguity(self):
+        result = self._process(ambiguous=True)
+        with self.assertRaisesRegex(ValueError, "clarification-free"):
+            self.handler(self._payload(result))
+
+    def test_runtime_handler_rejects_malformed_domains_and_assignment_ceiling(self):
+        result = self._process()
+        with self.assertRaisesRegex(ValueError, "non-empty list"):
+            self.handler(self._payload(result, trusted_domains={"hours": []}))
+        with self.assertRaisesRegex(ValueError, "max_assignments"):
+            self.handler(self._payload(result, max_assignments=10_000_001))
+
+    def test_runtime_handler_never_grants_dispatch_authority(self):
+        result = self._process()
+        proposal = self.handler(self._payload(result))
+        self.assertIsNone(proposal.get("capability_id"))
+        self.assertFalse(proposal["executable"])
+        self.assertEqual(proposal["dispatch_authority"], "none")
+        self.assertFalse(proposal["world_state_mutated"])
+
+
+if __name__ == "__main__":
+    unittest.main()
