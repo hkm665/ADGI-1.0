@@ -226,6 +226,8 @@ def load_native_checkpoint(
     map_location: Any = "cpu",
     expected_ewc_state: Optional[Mapping[str, Any]] = None,
     require_ewc_state: bool = False,
+    expected_ewc_strength: Optional[float] = None,
+    expected_cognitive_state_mode: Optional[str] = None,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -281,6 +283,28 @@ def load_native_checkpoint(
         raise ValueError("checkpoint training_state must be a mapping")
     if not isinstance(require_ewc_state, bool):
         raise TypeError("require_ewc_state must be a boolean")
+    if expected_cognitive_state_mode is not None:
+        if expected_cognitive_state_mode not in ("pooled", "cross_attention"):
+            raise ValueError("expected_cognitive_state_mode is invalid")
+        saved_training_config = training_metadata.get("training_config", {})
+        if isinstance(saved_training_config, Mapping) and saved_training_config:
+            saved_mode = saved_training_config.get("cognitive_state_mode", "pooled")
+            if saved_mode != expected_cognitive_state_mode:
+                raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
+    if expected_ewc_strength is not None:
+        if (
+            isinstance(expected_ewc_strength, bool)
+            or not isinstance(expected_ewc_strength, (int, float))
+            or not math.isfinite(float(expected_ewc_strength))
+            or expected_ewc_strength < 0
+        ):
+            raise ValueError("expected_ewc_strength must be a finite non-negative number")
+        continual_metadata = training_metadata.get("continual_learning", {})
+        expected_method = "ewc-diagonal-fisher" if expected_ewc_strength > 0 else "disabled"
+        if not isinstance(continual_metadata, Mapping) or continual_metadata.get("method", "disabled") != expected_method:
+            raise ValueError("checkpoint continual-learning method does not match requested run")
+        if float(continual_metadata.get("strength", 0.0)) != float(expected_ewc_strength):
+            raise ValueError("checkpoint EWC strength does not match requested run")
     if require_ewc_state:
         continual_metadata = training_metadata.get("continual_learning", {})
         if (
@@ -515,6 +539,8 @@ def train_native_transformer(
             resume_from, model, optimizer=optimizer, map_location=device,
             expected_ewc_state=ewc_state if ewc_strength > 0 else None,
             require_ewc_state=ewc_strength > 0,
+            expected_ewc_strength=ewc_strength,
+            expected_cognitive_state_mode=config.cognitive_state_mode,
         )
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
