@@ -247,21 +247,31 @@ class FullContextComputer(nn.Module):
                 for local_index, chunk_index in enumerate(group_indices):
                     hidden_chunks[chunk_index] = restored[local_index]
 
-            summaries: list[torch.Tensor] = []
-            valid_chunks: list[torch.Tensor] = []
-            local_latents_by_chunk: list[torch.Tensor] = []
-            for chunk_index, (hidden, mask) in enumerate(zip(hidden_chunks, mask_chunks)):
-                weights = mask.to(hidden.dtype).unsqueeze(-1)
-                counts = weights.sum(dim=1)
-                summary = (hidden * weights).sum(dim=1) / counts.clamp_min(1.0)
-                chunk_valid = mask.any(dim=1)
-                chunk_queries = self.chunk_latent_queries.expand(batch_size, -1, -1)
-                safe_mask = mask.clone()
+            summaries: list[torch.Tensor | None] = [None] * len(chunk_starts)
+            valid_chunks: list[torch.Tensor | None] = [None] * len(chunk_starts)
+            local_latents_by_chunk: list[torch.Tensor | None] = [None] * len(chunk_starts)
+            # Batch the local Perceiver compressor across independent chunks;
+            # this avoids one tiny attention launch per chunk and exchange stage.
+            for compression_start in range(0, len(chunk_starts), self.chunk_batch_size):
+                compression_indices = list(range(
+                    compression_start,
+                    min(compression_start + self.chunk_batch_size, len(chunk_starts)),
+                ))
+                flat_hidden = torch.cat(
+                    [hidden_chunks[index] for index in compression_indices], dim=0
+                )
+                flat_masks = torch.cat(
+                    [mask_chunks[index] for index in compression_indices], dim=0
+                )
+                chunk_queries = self.chunk_latent_queries.expand(
+                    flat_hidden.shape[0], -1, -1
+                )
+                safe_mask = flat_masks.clone()
                 empty_rows = ~safe_mask.any(dim=1)
-                safe_hidden = hidden
+                safe_hidden = flat_hidden
                 if empty_rows.any():
                     safe_mask[empty_rows, 0] = True
-                    safe_hidden = hidden.clone()
+                    safe_hidden = flat_hidden.clone()
                     safe_hidden[empty_rows, 0, :] = 0.0
                 local_latents, _ = self.chunk_fusion(
                     chunk_queries,
@@ -272,15 +282,26 @@ class FullContextComputer(nn.Module):
                 )
                 local_latents = self.chunk_fusion_norm(chunk_queries + local_latents)
                 if empty_rows.any():
-                    local_latents = local_latents.masked_fill(empty_rows[:, None, None], 0.0)
-                position = self._chunk_position_encoding(
-                    chunk_index, hidden.shape[-1],
-                    device=hidden.device, dtype=hidden.dtype,
+                    local_latents = local_latents.masked_fill(
+                        empty_rows[:, None, None], 0.0
+                    )
+                local_latents = local_latents.reshape(
+                    len(compression_indices), batch_size, self.chunk_latent_count, -1
                 )
-                local_latents = local_latents + position
-                local_latents_by_chunk.append(local_latents)
-                summaries.append(summary + position)
-                valid_chunks.append(chunk_valid)
+                for local_index, chunk_index in enumerate(compression_indices):
+                    position = self._chunk_position_encoding(
+                        chunk_index, local_latents.shape[-1],
+                        device=local_latents.device, dtype=local_latents.dtype,
+                    )
+                    local_chunk_latents = local_latents[local_index] + position
+                    local_latents_by_chunk[chunk_index] = local_chunk_latents
+                    summaries[chunk_index] = local_chunk_latents.mean(dim=1)
+                    valid_chunks[chunk_index] = mask_chunks[chunk_index].any(dim=1)
+            summaries = [value for value in summaries if value is not None]
+            valid_chunks = [value for value in valid_chunks if value is not None]
+            local_latents_by_chunk = [
+                value for value in local_latents_by_chunk if value is not None
+            ]
             chunk_states = torch.stack(summaries, dim=1)
             chunk_mask = torch.stack(valid_chunks, dim=1)
             chunk_latents = torch.stack(local_latents_by_chunk, dim=1)
