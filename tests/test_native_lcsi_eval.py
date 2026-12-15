@@ -49,6 +49,7 @@ class NativeLCSIEvaluationTests(unittest.TestCase):
         self.assertEqual(report["schema"], "adgi-lcsi-matched-ablation-v1")
         self.assertEqual(report["evaluation_type"], "teacher_forced_next_token")
         self.assertEqual(report["cognitive_state_mode"], "cross_attention")
+        self.assertEqual(report["cognitive_state_mode"], "cross_attention")
         self.assertTrue(report["weights_identical"])
         self.assertEqual(report["examples"], 1)
         self.assertEqual(report["target_tokens"], 2)
@@ -141,6 +142,36 @@ class NativeLCSIEvaluationTests(unittest.TestCase):
         self.assertIn("with_state_exact_match", report)
         self.assertIn("without_state_exact_match", report)
         self.assertEqual(before, [module.training for module in model.modules()])
+
+    def test_generation_evaluation_rejects_tokenizer_vocab_mismatch(self):
+        from types import SimpleNamespace
+        from adgi.native_transformer import NativeTransformerConfig, build_model, ByteTokenizer
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=16, n_layers=1, n_heads=2,
+            n_kv_heads=1, d_ff=32, max_seq_len=16,
+            context_types=6, enable_lcsi=True,
+        ))
+        tokenizer = SimpleNamespace(vocab_size=259)
+        with self.assertRaisesRegex(ValueError,"tokenizer vocabulary"):
+            evaluate_lcsi_generation(
+                model,[{"id":"x","prompt":"p","expected":"x",
+                        "records":[{"type_id":0,"text":"fact"}]}],
+                tokenizer=tokenizer,max_new_tokens=2,device="cpu",
+            )
+
+    def test_generation_evaluation_rejects_out_of_range_context_type(self):
+        from adgi.native_transformer import NativeTransformerConfig, build_model, ByteTokenizer
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=16, n_layers=1, n_heads=2,
+            n_kv_heads=1, d_ff=32, max_seq_len=16,
+            context_types=6, enable_lcsi=True,
+        ))
+        with self.assertRaisesRegex(ValueError,"invalid state type_id"):
+            evaluate_lcsi_generation(
+                model,[{"id":"x","prompt":"p","expected":"x",
+                        "records":[{"type_id":6,"text":"fact"}]}],
+                tokenizer=ByteTokenizer(),max_new_tokens=2,device="cpu",
+            )
 
     def test_generation_evaluation_rejects_context_budget_overflow(self):
         from adgi.native_transformer import NativeTransformerConfig, build_model, ByteTokenizer
