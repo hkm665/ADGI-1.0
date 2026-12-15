@@ -121,6 +121,32 @@ class NLPSystemTests(unittest.TestCase):
             context["prior_interpretation_candidates"][0]["epistemic_status"],
             "candidate_not_verified_fact")
 
+    def test_saturated_interpretation_retention_marks_context_incomplete(self):
+        provider = ContextAwareMock()
+        nlp = NLPSystem(
+            provider=provider,
+            store=InMemoryConversationStore(),
+            config=NLPConfig(
+                context_turn_limit=16,
+                context_char_limit=12000,
+                max_interpretations=2,
+            ),
+        )
+        nlp.process("c-retention", "第一轮用户信息")
+        nlp.process("c-retention", "第二轮用户信息")
+        nlp.process("c-retention", "第三轮用户信息")
+        context = provider.requests[2].context
+        self.assertTrue(context["interpretation_history_saturated"])
+        self.assertTrue(context["context_truncated"])
+        self.assertEqual(
+            context["context_continuity_status"],
+            "incomplete_requires_clarification",
+        )
+        self.assertTrue(
+            context["context_loss_manifest"]["character_budget"]
+            ["interpretation_history_saturated"]
+        )
+
     def test_optimistic_version_prevents_lost_update(self):
         self.nlp.process("c-3", "第一轮")
         with self.assertRaises(ConversationConflict):
