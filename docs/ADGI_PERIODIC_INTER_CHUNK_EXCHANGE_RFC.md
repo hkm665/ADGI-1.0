@@ -1,6 +1,6 @@
 # ADGI Periodic Inter-Chunk Exchange (PICE) — Research and Implementation Contract
 
-**Status:** proposed experiment; not implemented by the current post-encoding fusion baseline.  
+**Status:** implemented opt-in research prototype; performance/quality promotion gates remain open.  
 **Target:** PR #71, 80-layer shared Transformer, lossless 600 KiB+ request intake.  
 **Purpose:** allow distant chunks to exchange learned global information during depth, without dense token-to-token attention across the complete request.
 
@@ -47,7 +47,7 @@ Retain only bounded checkpoint inputs and the compact global memory; recompute l
 
 Do not describe this as free memory savings: record recompute MACs and wall time. Compare it with strategy A at identical model weights, source, masks, and random seeds.
 
-The first prototype should implement strategy A only. Strategy B remains a measured follow-up, not a hidden fallback.
+The current prototype implements strategy A (retaining per-chunk hidden states between layer ranges). Strategy B remains a measured follow-up, not a hidden fallback.
 
 ## 4. Communication cost and limits
 
@@ -139,3 +139,15 @@ The opt-in prototype now retains the existing two-level compression contract: ea
 - `estimated_pice_exchange_macs` and `estimated_pice_total_included_macs`.
 
 The estimator models the current implementation's repeated latent K/V projections per chunk and per layer. It remains a mathematical MAC estimate, not a measured runtime model; norms, elementwise gates, memory traffic, kernel launches and synchronization are not included.
+
+
+## 9. Current code status
+
+The opt-in path is implemented in `FullContextComputer(exchange_interval=S)`:
+- `S=0` preserves the post-encoding multi-latent baseline;
+- `S>0` runs all chunks through shared layer ranges, lets each chunk read request-local global latents, compresses each chunk to `chunk_latent_count` local latents at each boundary, and updates global memory with `RequestLocalLatentReducer`;
+- every valid token still traverses all configured Transformer layers;
+- detached router telemetry is retained per stage while differentiable MoE auxiliary loss is weighted by valid token-layer count;
+- the benchmark sweeps exchange intervals and records device/memory/latency metadata.
+
+The estimator separately accounts for per-layer latent reader work, per-boundary local chunk compression, and per-boundary global reducer work. Exact-head CI and target-device performance/quality results remain mandatory before any default change.
