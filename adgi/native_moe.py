@@ -104,8 +104,12 @@ if torch is not None:
             router_logits = self.router(routed_inputs).float()
             probabilities = F.softmax(router_logits, dim=-1)
             top_weights, top_indices = torch.topk(probabilities, self.top_k, dim=-1)
-            top_weights = top_weights / top_weights.sum(dim=-1, keepdim=True).clamp_min(
-                torch.finfo(top_weights.dtype).tiny)
+            # Top-1 must retain its router probability as the gate weight.
+            # Renormalizing a single selected weight to 1 would sever the task-loss
+            # gradient to the router; top-k>1 uses normalized selected weights.
+            if self.top_k > 1:
+                top_weights = top_weights / top_weights.sum(dim=-1, keepdim=True).clamp_min(
+                    torch.finfo(top_weights.dtype).tiny)
             routed_output = torch.zeros_like(routed_inputs)
             for expert_index, expert in enumerate(self.experts):
                 token_rows, route_slots = torch.where(top_indices == expert_index)
