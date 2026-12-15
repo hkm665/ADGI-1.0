@@ -72,6 +72,30 @@ class NativeEvidenceContextTests(unittest.TestCase):
                 authorized=True, max_context_tokens=2,
             )
 
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_evidence_context_is_consumed_by_native_transformer(self):
+        evidence = build_evidence_context(
+            [record()], as_of="2026-12-15T12:00:00Z", authorized=True,
+            max_context_tokens=900,
+        )
+        tokenizer = ByteTokenizer()
+        prompt = torch.tensor([tokenizer.encode("请根据证据回答：", add_bos=True)])
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=1024,
+        ))
+        output = model(
+            prompt,
+            context_input_ids=torch.tensor([evidence["input_ids"]]),
+            context_type_ids=torch.tensor([evidence["type_ids"]]),
+            context_attention_mask=torch.tensor([evidence["attention_mask"]]),
+        )
+        self.assertEqual(
+            tuple(output["logits"].shape),
+            (1, len(evidence["input_ids"]) + prompt.shape[1], 260),
+        )
+
     def test_duplicate_record_ids_fail_closed(self):
         with self.assertRaisesRegex(ValueError, "duplicate"):
             build_evidence_context(
