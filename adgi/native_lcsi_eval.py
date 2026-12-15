@@ -136,3 +136,139 @@ def evaluate_lcsi_ablation(model, batches: Iterable[Mapping], *, device=None):
             "reasoning gains, statistical significance, or cross-task generalization."
         ),
     }
+
+
+
+def _normalize_answer(value):
+    import unicodedata
+    return " ".join(unicodedata.normalize("NFKC", value).split()).casefold()
+
+
+def _character_f1(prediction, reference):
+    from collections import Counter
+    predicted = Counter(prediction)
+    expected = Counter(reference)
+    overlap = sum((predicted & expected).values())
+    if not prediction and not reference:
+        return 1.0
+    if not overlap:
+        return 0.0
+    precision = overlap / max(1, sum(predicted.values()))
+    recall = overlap / max(1, sum(expected.values()))
+    return 2.0 * precision * recall / (precision + recall)
+
+
+@torch.no_grad()
+def evaluate_lcsi_generation(
+    model, examples, *, tokenizer, max_new_tokens=64, cognitive_state_mode="cross_attention",
+    device=None,
+):
+    """Paired free-generation evaluation on prompt/expected/typed-record examples.
+
+    Each example has {id, prompt, expected, records:[{type_id,text}]}. The
+    same checkpoint, prompt and decoding budget are used with typed records
+    enabled and disabled. This is task-level exact-match/character-F1 evidence,
+    not a semantic judge or proof of broad generalization.
+    """
+    if cognitive_state_mode not in ("pooled", "cross_attention"):
+        raise ValueError("unsupported cognitive_state_mode")
+    if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or max_new_tokens <= 0:
+        raise ValueError("max_new_tokens must be a positive integer")
+    if not examples:
+        raise ValueError("generation evaluation requires at least one example")
+    if device is None:
+        device = next(model.parameters()).device
+    snapshot = _snapshot_training_flags(model)
+    model.eval()
+    rows = []
+    try:
+        for index, example in enumerate(examples):
+            if not isinstance(example, Mapping):
+                raise TypeError("each generation example must be a mapping")
+            example_id = example.get("id", str(index))
+            prompt, expected, records = example.get("prompt"), example.get("expected"), example.get("records")
+            if not isinstance(example_id, str) or not example_id.strip():
+                raise ValueError("generation example id must be a non-empty string")
+            if not isinstance(prompt, str) or not prompt.strip():
+                raise ValueError(f"example {example_id} requires a non-empty prompt")
+            if not isinstance(expected, str):
+                raise ValueError(f"example {example_id} requires string expected output")
+            if not isinstance(records, list) or not records:
+                raise ValueError(f"example {example_id} requires typed state records")
+            prompt_ids = tokenizer.encode(prompt, add_bos=True, add_eos=False)
+            if not prompt_ids:
+                raise ValueError(f"example {example_id} produced an empty prompt")
+            input_ids = torch.tensor([prompt_ids], dtype=torch.long, device=device)
+            max_seq_len = getattr(getattr(model, "config", None), "max_seq_len", None)
+            if max_seq_len is not None and len(prompt_ids) + max_new_tokens > max_seq_len:
+                raise ValueError(f"example {example_id} exceeds model context budget")
+            encoded_records = []
+            for record in records:
+                if not isinstance(record, Mapping):
+                    raise ValueError(f"example {example_id} has malformed state record")
+                type_id, text = record.get("type_id"), record.get("text")
+                if isinstance(type_id, bool) or not isinstance(type_id, int) or type_id < 0:
+                    raise ValueError(f"example {example_id} has invalid state type_id")
+                if not isinstance(text, str) or not text.strip():
+                    raise ValueError(f"example {example_id} has empty state record text")
+                token_ids = tokenizer.encode(text, add_bos=True, add_eos=True)
+                if token_ids:
+                    encoded_records.append((type_id, token_ids))
+            if not encoded_records:
+                raise ValueError(f"example {example_id} has no encodable state records")
+            record_count = len(encoded_records)
+            token_count = max(len(tokens) for _, tokens in encoded_records)
+            state_ids = torch.full((1, record_count, token_count), tokenizer.PAD,
+                                   dtype=torch.long, device=device)
+            state_types = torch.zeros_like(state_ids)
+            state_mask = torch.zeros_like(state_ids)
+            for record_index, (type_id, token_ids) in enumerate(encoded_records):
+                length = len(token_ids)
+                state_ids[0, record_index, :length] = torch.tensor(token_ids, dtype=torch.long, device=device)
+                state_types[0, record_index, :length] = type_id
+                state_mask[0, record_index, :length] = 1
+            vectors, vector_mask = model.encode_cognitive_state_records(
+                state_ids, state_types, state_mask
+            )
+            with_output = model.generate(
+                input_ids, max_new_tokens=max_new_tokens, eos_token_id=tokenizer.EOS,
+                cognitive_state_vectors=vectors, cognitive_state_mask=vector_mask,
+                cognitive_state_mode=cognitive_state_mode,
+            )
+            without_output = model.generate(
+                input_ids, max_new_tokens=max_new_tokens, eos_token_id=tokenizer.EOS,
+            )
+            with_text = tokenizer.decode(with_output[0, len(prompt_ids):].tolist()).strip()
+            without_text = tokenizer.decode(without_output[0, len(prompt_ids):].tolist()).strip()
+            expected_norm = _normalize_answer(expected)
+            with_norm, without_norm = _normalize_answer(with_text), _normalize_answer(without_text)
+            rows.append({
+                "id": example_id,
+                "expected": expected,
+                "with_state": with_text,
+                "without_state": without_text,
+                "with_state_exact_match": with_norm == expected_norm,
+                "without_state_exact_match": without_norm == expected_norm,
+                "with_state_character_f1": _character_f1(with_norm, expected_norm),
+                "without_state_character_f1": _character_f1(without_norm, expected_norm),
+            })
+    finally:
+        _restore_training_flags(snapshot)
+    count = len(rows)
+    return {
+        "schema": "adgi-lcsi-generation-ablation-v1",
+        "evaluation_type": "paired_greedy_free_generation",
+        "weights_identical": True,
+        "prompts_and_decoding_budget_identical": True,
+        "cognitive_state_mode": cognitive_state_mode,
+        "examples": count,
+        "with_state_exact_match": sum(row["with_state_exact_match"] for row in rows) / count,
+        "without_state_exact_match": sum(row["without_state_exact_match"] for row in rows) / count,
+        "with_state_character_f1": sum(row["with_state_character_f1"] for row in rows) / count,
+        "without_state_character_f1": sum(row["without_state_character_f1"] for row in rows) / count,
+        "paired_examples": rows,
+        "interpretation_boundary": (
+            "Held-out task benchmark only for the supplied cases; exact match and character F1 "
+            "are surface metrics, not semantic correctness or broad language understanding."
+        ),
+    }
