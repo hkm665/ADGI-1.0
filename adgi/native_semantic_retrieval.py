@@ -5,6 +5,7 @@ explicitly trainable dense retriever; it does not claim pretrained semantic qual
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 from typing import Optional
@@ -393,6 +394,127 @@ if torch is not None:
             "sealed_test_metrics": payload.get("sealed_test_metrics"),
         }
 
+
+    class NativeDenseCorpusRetriever:
+        """Dense provider over validated foundation records with per-read ACL rechecks."""
+
+        def __init__(
+            self,
+            foundation_retriever,
+            head,
+            tokenizer,
+            *,
+            base_checkpoint_path,
+            retrieval_checkpoint_path,
+            expected_tokenizer_metadata,
+            max_document_tokens: int = 1024,
+        ):
+            from .foundation_retrieval import FoundationCorpusRetriever, FoundationRetrievalHit, _timestamp
+            if not isinstance(foundation_retriever, FoundationCorpusRetriever):
+                raise TypeError("foundation_retriever must validate the training_eligible corpus")
+            if isinstance(max_document_tokens, bool) or not isinstance(max_document_tokens, int) or not 1 <= max_document_tokens <= head.config.max_seq_len:
+                raise ValueError("max_document_tokens must fit the Native Transformer context window")
+            load_native_semantic_retrieval_checkpoint(
+                retrieval_checkpoint_path, head,
+                base_checkpoint_path=base_checkpoint_path,
+                expected_tokenizer_metadata=expected_tokenizer_metadata,
+            )
+            self.foundation = foundation_retriever
+            self.head = head
+            self.tokenizer = tokenizer
+            self._hit_type = FoundationRetrievalHit
+            self._timestamp = _timestamp
+            self.head.eval()
+            indexed = []
+            with torch.no_grad():
+                for serialized, _, _ in self.foundation._records:
+                    row = json.loads(serialized)
+                    document = " ".join(str(row.get(field, "")) for field in (
+                        "domain", "topic", "task_type", "scenario", "prompt", "reference_answer"
+                    ))
+                    ids = tokenizer.encode(document)[:max_document_tokens]
+                    if not ids:
+                        continue
+                    input_ids = torch.tensor([ids], dtype=torch.long, device=next(head.parameters()).device)
+                    mask = torch.ones_like(input_ids, dtype=torch.bool)
+                    vector = head.encode(input_ids, attention_mask=mask)[0].detach()
+                    indexed.append((serialized, vector))
+            if not indexed:
+                raise ValueError("dense retrieval index contains no valid documents")
+            self._indexed = tuple(indexed)
+
+        def __call__(
+            self, *, query: str, domain: str, knowledge_kind: str,
+            entities: list[str], limit: int, trusted_scope,
+            authorization_required: bool,
+        ):
+            from .native_retrieval import KNOWLEDGE_KINDS
+            from .native_evidence import EvidenceRecord
+            if authorization_required is not True:
+                raise PermissionError("dense retrieval requires authorization")
+            if not isinstance(trusted_scope, dict) or not trusted_scope or any(
+                not isinstance(key, str) or not key.strip() or not isinstance(value, str) or not value.strip()
+                for key, value in trusted_scope.items()
+            ):
+                raise PermissionError("trusted caller scope is required")
+            if not isinstance(query, str) or not query.strip():
+                raise ValueError("query must be non-empty")
+            if not isinstance(domain, str) or not domain.strip():
+                raise ValueError("domain must be non-empty")
+            if knowledge_kind not in KNOWLEDGE_KINDS:
+                raise ValueError("unsupported knowledge_kind")
+            if not isinstance(entities, list) or any(not isinstance(item, str) or not item.strip() for item in entities):
+                raise ValueError("entities must be a list of non-empty strings")
+            if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
+                raise ValueError("limit must be an integer from 1 to 20")
+            query_text = " ".join([query, domain, knowledge_kind, *entities])
+            ids = self.tokenizer.encode(query_text)[:self.head.config.max_seq_len]
+            if not ids:
+                return []
+            device = next(self.head.parameters()).device
+            query_ids = torch.tensor([ids], dtype=torch.long, device=device)
+            with torch.no_grad():
+                query_vector = self.head.encode(
+                    query_ids, attention_mask=torch.ones_like(query_ids, dtype=torch.bool)
+                )[0]
+            hits = []
+            for serialized, document_vector in self._indexed:
+                row = json.loads(serialized)
+                if self.foundation.authorize(dict(trusted_scope), copy.deepcopy(row)) is not True:
+                    continue
+                if row["domain"].casefold() != domain.casefold():
+                    continue
+                score = float(torch.dot(query_vector, document_vector.to(device)).item())
+                if score <= 0:
+                    continue
+                provenance = row.get("provenance") or {}
+                source_ref = provenance.get("source_ref") or provenance.get("source_url")
+                if not isinstance(source_ref, str) or not source_ref.strip():
+                    source_ref = f"adgi-foundation:{row['id']}:{row.get('content_sha256', 'unhashed')}"
+                verification = row["verification"]
+                content = (
+                    f"Domain: {row['domain']}\\nTopic: {row['topic']}\\nTask type: {row['task_type']}\\n"
+                    f"Scenario: {row['scenario']}\\nQuestion: {row['prompt']}\\n"
+                    f"Reference answer: {row['reference_answer']}\\n"
+                    f"Verification method: {verification.get('method', 'unspecified')}\\n"
+                    f"Acceptance: {verification.get('acceptance', 'unspecified')}"
+                )
+                evidence = EvidenceRecord(
+                    record_id=row["id"], content=content, source_ref=source_ref,
+                    domain=row["domain"], verification_status="verified",
+                    observed_at=self._timestamp(
+                        verification.get("verified_at"),
+                        row.get("review", {}).get("reviewed_at") if isinstance(row.get("review"), dict) else None,
+                        provenance.get("observed_at"),
+                    ),
+                    version=provenance.get("source_version"),
+                    valid_from=row.get("valid_from"), valid_until=row.get("valid_until"),
+                    spatial_scope=row.get("spatial_scope"), subject_scope=row.get("subject_scope"),
+                )
+                hits.append(self._hit_type(evidence, score, row["topic"], row["task_type"]))
+            hits.sort(key=lambda hit: (-hit.score, hit.evidence.record_id))
+            return hits[:limit]
+
     @torch.no_grad()
     def retrieval_recall_at_k(query_embeddings, document_embeddings, positive_indices, *, k: int = 5):
         if query_embeddings.ndim != 2 or document_embeddings.ndim != 2:
@@ -429,3 +551,7 @@ else:
 
     def load_native_semantic_retrieval_checkpoint(*args, **kwargs):
         _require_torch()
+
+    class NativeDenseCorpusRetriever:
+        def __init__(self, *args, **kwargs):
+            _require_torch()
