@@ -124,6 +124,26 @@ def load_native_checkpoint(
     model_state = payload.get("model_state")
     if not isinstance(model_state, dict):
         raise ValueError("checkpoint model_state must be a mapping")
+    expected_state = model.state_dict()
+    expected_keys = set(expected_state)
+    saved_keys = set(model_state)
+    missing_keys = expected_keys - saved_keys
+    unexpected_keys = saved_keys - expected_keys
+    # LCSI was added without changing the model config schema. Permit a
+    # pre-LCSI checkpoint only when every LCSI parameter is absent; partial
+    # LCSI payloads remain invalid. Zero gates preserve the legacy computation.
+    lcsi_keys = {
+        key for key in expected_keys
+        if ".cognitive_state_proj." in key or key.endswith(".cognitive_state_gate")
+    }
+    legacy_lcsi_checkpoint = bool(lcsi_keys) and missing_keys == lcsi_keys
+    if unexpected_keys or (missing_keys and not legacy_lcsi_checkpoint):
+        raise ValueError(
+            "checkpoint model parameters do not match target model "
+            f"(missing={sorted(missing_keys)}, unexpected={sorted(unexpected_keys)})"
+        )
+    if legacy_lcsi_checkpoint:
+        model_state = {**model_state, **{key: expected_state[key] for key in lcsi_keys}}
     model.load_state_dict(model_state, strict=True)
     if optimizer is not None:
         optimizer_state = payload.get("optimizer_state")
