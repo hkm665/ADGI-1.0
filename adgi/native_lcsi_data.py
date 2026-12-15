@@ -8,7 +8,6 @@ import hashlib, json
 from pathlib import Path
 import torch
 from torch.utils.data import DataLoader, Dataset
-from .native_data import split_text_documents, TextDocument
 from .native_transformer import ByteTokenizer
 
 
@@ -48,6 +47,64 @@ def load_lcsi_documents(source, *, context_types: int):
     fingerprint = hashlib.sha256(json.dumps(sorted(canonical, key=lambda x:x["id"]),
         ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
     return docs, fingerprint
+
+
+def split_lcsi_documents(documents, *, validation_fraction=0.1, seed=17):
+    """Split by connected duplicate groups across target text and typed state records."""
+    if len(documents) < 2:
+        raise ValueError("at least two LCSI documents are required for a split")
+    if not 0.0 < validation_fraction < 1.0:
+        raise ValueError("validation_fraction must be strictly between zero and one")
+    parent = list(range(len(documents)))
+
+    def find(index):
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    def union(left, right):
+        left, right = find(left), find(right)
+        if left != right:
+            parent[right] = left
+
+    owners = {}
+    for index, document in enumerate(documents):
+        target = " ".join(document["text"].split()).casefold()
+        keys = ["target:" + hashlib.sha256(target.encode("utf-8")).hexdigest()]
+        for record in document["records"]:
+            normalized = " ".join(record["text"].split()).casefold()
+            keys.append("state:" + hashlib.sha256(normalized.encode("utf-8")).hexdigest())
+        for key in keys:
+            if key in owners:
+                union(index, owners[key])
+            else:
+                owners[key] = index
+
+    groups = {}
+    for index, document in enumerate(documents):
+        groups.setdefault(find(index), []).append(document)
+    if len(groups) < 2:
+        raise ValueError("at least two independent target/state content groups are required")
+    ranked = sorted(
+        groups.values(),
+        key=lambda group: hashlib.sha256(
+            f"{seed}\\0{min(item['id'] for item in group)}".encode("utf-8")
+        ).digest(),
+    )
+    validation_count = max(1, min(len(ranked) - 1, round(len(ranked) * validation_fraction)))
+    validation_ids = {
+        item["id"] for group in ranked[:validation_count] for item in group
+    }
+    train = sorted(
+        (item for item in documents if item["id"] not in validation_ids),
+        key=lambda item: item["id"],
+    )
+    validation = sorted(
+        (item for item in documents if item["id"] in validation_ids),
+        key=lambda item: item["id"],
+    )
+    return train, validation
 
 
 class TypedLCSIDataset(Dataset):
@@ -102,13 +159,13 @@ def build_lcsi_dataloaders(source, *, tokenizer, batch_size, max_seq_len,
     if batch_size<=0: raise ValueError("batch_size must be positive")
     if cognitive_state_mode not in ("pooled","cross_attention"): raise ValueError("unsupported cognitive_state_mode")
     docs,fingerprint=load_lcsi_documents(source,context_types=context_types)
-    text_docs=[TextDocument(x["id"],x["text"],str(source)) for x in docs]
-    train_text,val_text=split_text_documents(text_docs,validation_fraction=validation_fraction,seed=seed)
-    train_ids={x.document_id for x in train_text}; val_ids={x.document_id for x in val_text}
-    by_id={x["id"]:x for x in docs}
+    train_docs,val_docs=split_lcsi_documents(
+        docs,validation_fraction=validation_fraction,seed=seed
+    )
+    train_ids={x["id"] for x in train_docs}; val_ids={x["id"] for x in val_docs}
     opts=dict(tokenizer=tokenizer,max_seq_len=max_seq_len,max_state_records=max_state_records,max_state_tokens=max_state_tokens)
-    train_ds=TypedLCSIDataset([by_id[k] for k in sorted(train_ids)],**opts)
-    val_ds=TypedLCSIDataset([by_id[k] for k in sorted(val_ids)],**opts)
+    train_ds=TypedLCSIDataset(train_docs,**opts)
+    val_ds=TypedLCSIDataset(val_docs,**opts)
     gen=torch.Generator().manual_seed(seed)
     def collate(rows): return collate_typed_lcsi(rows,cognitive_state_mode=cognitive_state_mode)
     train=DataLoader(train_ds,batch_size=batch_size,shuffle=True,generator=gen,collate_fn=collate,num_workers=0)
