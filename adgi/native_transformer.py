@@ -363,8 +363,6 @@ if torch is not None:
    if max_new_tokens<0: raise ValueError("max_new_tokens must be non-negative")
    if cognitive_state_mode not in ("pooled", "cross_attention"):
     raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
-   if cognitive_state_mode not in ("pooled", "cross_attention"):
-    raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
    record_fields=(cognitive_state_input_ids,cognitive_state_type_ids,cognitive_state_attention_mask)
    if any(value is not None for value in record_fields):
     if not all(value is not None for value in record_fields):
