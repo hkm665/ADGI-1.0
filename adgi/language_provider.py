@@ -155,6 +155,54 @@ def validate_intent_draft(draft: Mapping[str, Any]) -> dict[str, Any]:
         "question", "request", "instruction", "assertion", "correction", "clarification", "other"
     }:
         raise LanguageProviderContractError("intent_draft.speech_act is unsupported")
+    coreferences = clean.get("coreferences", [])
+    if not isinstance(coreferences, list):
+        raise LanguageProviderContractError("intent_draft.coreferences must be a list")
+    coreference_fields = {
+        "mention", "resolution_status", "referent_id", "candidate_referent_ids",
+        "source_turn_id", "evidence_text",
+    }
+    for index, coreference in enumerate(coreferences):
+        label = f"intent_draft.coreferences[{index}]"
+        if not isinstance(coreference, Mapping):
+            raise LanguageProviderContractError(f"{label} must be an object")
+        extra = sorted(set(coreference) - coreference_fields)
+        if extra:
+            raise LanguageProviderContractError(
+                f"{label} has unsupported fields: " + ", ".join(extra))
+        for field in ("mention", "resolution_status", "evidence_text"):
+            if not isinstance(coreference.get(field), str) or not coreference[field].strip():
+                raise LanguageProviderContractError(f"{label}.{field} must be a non-empty string")
+        status = coreference["resolution_status"]
+        if status not in {"resolved", "ambiguous", "unresolved"}:
+            raise LanguageProviderContractError(f"{label}.resolution_status is unsupported")
+        referent_id = coreference.get("referent_id")
+        source_turn_id = coreference.get("source_turn_id")
+        candidates = coreference.get("candidate_referent_ids", [])
+        if not isinstance(candidates, list) or any(
+            not isinstance(value, str) or not value.strip() for value in candidates
+        ) or len(candidates) != len(set(candidates)):
+            raise LanguageProviderContractError(
+                f"{label}.candidate_referent_ids must be a list of unique non-empty strings")
+        if status == "resolved":
+            if not isinstance(referent_id, str) or not referent_id.strip():
+                raise LanguageProviderContractError(f"{label}.resolved requires referent_id")
+            if not isinstance(source_turn_id, str) or not source_turn_id.strip():
+                raise LanguageProviderContractError(f"{label}.resolved requires source_turn_id")
+            if candidates:
+                raise LanguageProviderContractError(
+                    f"{label}.resolved must not include candidate_referent_ids")
+        elif status == "ambiguous":
+            if referent_id is not None:
+                raise LanguageProviderContractError(
+                    f"{label}.ambiguous must not include referent_id")
+            if len(candidates) < 2:
+                raise LanguageProviderContractError(
+                    f"{label}.ambiguous requires at least two candidate_referent_ids")
+        else:
+            if referent_id is not None:
+                raise LanguageProviderContractError(
+                    f"{label}.unresolved must not include referent_id")
     if "confidence" in clean:
         confidence = clean["confidence"]
         if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not math.isfinite(float(confidence)) or not 0 <= confidence <= 1:
