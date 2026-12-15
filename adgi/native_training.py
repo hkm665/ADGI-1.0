@@ -703,8 +703,8 @@ def train_native_transformer(
             )
             for sample in replay_samples:
                 replay_batches.append({
-                    key: tensor.unsqueeze(0)
-                    for key, tensor in sample["example"].items()
+                    key: value.unsqueeze(0) if isinstance(value, torch.Tensor) else value
+                    for key, value in sample["example"].items()
                 })
         replay_batch_count = 0
         for is_replay_batch, batch in chain(
