@@ -139,5 +139,22 @@ class NlpTaskCandidateCspRuntimeTests(unittest.TestCase):
             self.handler(self._payload(result, trusted_domains={"hours": [6.0, float("inf")]}))
 
 
+    def test_task_model_candidate_runtime_metadata_has_a_valid_envelope_digest(self):
+        from adgi.runtime import _HANDLERS
+        from adgi.task_candidate_compiler import compile_task_candidate_to_csp
+        result = self._process()
+        payload = {
+            "conversation_id": "csp-runtime-conversation",
+            "turn_id": result["turn_id"],
+            "interpretation_id": result["interpretation_id"],
+        }
+        candidate = _HANDLERS["nlp_task_model_candidate"](payload)
+        self.assertEqual(candidate["conversation_store_scope"], "process_lifetime_in_memory")
+        proposal = compile_task_candidate_to_csp(
+            candidate,
+            problem_id="store-hours-review.v1",
+            trusted_domains={"hours": [6, 8, 10, 12]},
+        )
+        self.assertEqual(proposal["provenance"]["candidate_digest"], candidate["candidate_digest"])
 if __name__ == "__main__":
     unittest.main()
