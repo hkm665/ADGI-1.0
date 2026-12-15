@@ -132,7 +132,7 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
         self.assertTrue(all(value for sample in samples for value in sample))
 
     def test_tokenizer_sample_windows_remain_contiguous(self):
-        pool = "abcdefghij" * 20 + "\\n" + "klmnopqrst" * 20
+        pool = "abcdefghij" * 20 + "\n" + "klmnopqrst" * 20
         docs = [{"id":"one","text":"abcdefghij"*20,
                  "records":[{"type_id":0,"text":"klmnopqrst"*20}]}]
         samples, sampled_ids = _build_tokenizer_samples(docs,max_bytes=16,seed=13)
