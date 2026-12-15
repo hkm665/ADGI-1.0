@@ -195,5 +195,47 @@ class TaskModelCandidateTests(unittest.TestCase):
             configure_language_provider(None)
 
 
+    def test_task_candidate_consumes_semantic_graph_projection(self):
+        frame = {
+            "operation_hint": "query", "user_goal": "查询员工当前部门",
+            "speech_act": "question", "arguments": {},
+            "entities": [{"entity_type": "employee", "value": "E-100"}],
+            "relations": [{"subject": "E-100", "predicate": "belongs_to",
+                           "object": "sales", "temporal": "current"}],
+            "constraints": [{"field": "status", "value": "active"}],
+            "temporal_context": {"reference": "now", "resolved": False},
+            "coreferences": [{"mention": "他", "referent": "E-100"}],
+            "ambiguities": [], "clarification_questions": [],
+        }
+        store, result = self._make(frame)
+        candidate = prepare_task_model_candidate(
+            store, conversation_id="conv-1", turn_id=result["turn_id"],
+            interpretation_id=result["interpretation_id"])
+        self.assertEqual(candidate["entities"][0]["entity_type"], "employee")
+        self.assertEqual(candidate["relations"][0]["predicate"], "belongs_to")
+        self.assertEqual(candidate["constraints"][0]["field"], "status")
+        self.assertEqual(candidate["temporal_context"][0]["reference"], "now")
+        self.assertEqual(candidate["coreferences"][0]["referent"], "E-100")
+        self.assertEqual(candidate["semantic_graph"]["schema_version"], "adgi-semantic-graph-v1")
+        self.assertEqual(len(candidate["provenance"]["semantic_graph_digest"]), 64)
+
+    def test_malformed_semantic_graph_edges_fail_closed(self):
+        from dataclasses import replace
+        store, result = self._make()
+        state = store.load("conv-1")
+        interpretation = state.interpretations[0]
+        graph = dict(interpretation.semantic_graph)
+        graph["edges"] = [{"source": "intent:1", "relation": "mentions",
+                           "target": "missing-node"}]
+        corrupted = replace(interpretation, semantic_graph=graph)
+        updated = replace(state, interpretations=(corrupted,))
+        store.save(updated, expected_version=state.version)
+        with self.assertRaisesRegex(TaskModelCandidateError, "unknown node"):
+            prepare_task_model_candidate(
+                store, conversation_id="conv-1", turn_id=result["turn_id"],
+                interpretation_id=result["interpretation_id"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
