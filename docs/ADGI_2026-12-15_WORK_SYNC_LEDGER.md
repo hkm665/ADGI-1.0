@@ -55,3 +55,22 @@ The Issue #1 collaboration record contains the following reported experiment out
 ## 6. Artifact retention verification (2026-12-15)
 
 The GitHub Actions artifact API was queried for the PR #8 experiment runs. The ADGI source snapshot artifact `16869119098` was present and unexpired at verification time (2,070,236 bytes; expires 2026-12-22). Native experiment artifacts were also present and unexpired: `16872400157` (`adgi-context-factorial-experiment`, 76,828 bytes), `16871620861` (`adgi-cpu-dispatch-trace-comparison`, 29,947 bytes), `16870713730` (`adgi-cpu-dispatch-avx2`, 24,733 bytes), and `16870013855` (`adgi-cpu-dispatch-default`, 24,713 bytes), each with an observed expiry of 2027-03-15. These are Actions artifacts, not Git-tracked files; they remain subject to retention and should be downloaded and archived with checksums before expiry.
+
+
+## 7. Experiment artifact download and checksum verification (2026-12-15)
+
+The five Actions artifacts listed in PR #8's manifest were successfully downloaded into the working environment. Their ZIP SHA-256 values and the SHA-256/size inventory of all fourteen contained experiment JSON files were committed on PR #8's branch in:
+- `docs/EXPERIMENT_ARTIFACTS_SHA256_20261215.json`
+- `docs/EXPERIMENT_ARTIFACT_DOWNLOAD_VERIFICATION_20261215.md`
+
+The downloaded archives were inspected; the source snapshot contains `adgi-source.tar.gz`. The verification commit records hashes and outcome summaries, **not the binary ZIP payloads**. The Actions artifacts remain subject to GitHub retention. The source snapshot must not be mistaken for PR #12's current branch tree.
+
+### Additional scientific finding
+
+The expanded compositional experiment artifact (16872400157) fails its all-seed gate at 4/5, with seed 1729 failing all clean/counterfactual variants, whereas earlier artifacts 16870013855 and 16870713730 passed 5/5. The seed-orthogonality diagnostic shows an interaction: initialization 65537 with data-order 65537 stalls at 0.5 accuracy, while the same initialization with data-order 1729 or 42424 passes; the other four initialization seeds pass all three tested data orders. Canonical batch ordering changes some outcomes but does not rescue the stalled cell. The diagnostic itself calls this mixed/inconclusive. Do not select only the passing artifact or claim a universal initialization cause.
+
+Uncertainty-calibration experiment 16872400157 passes 5/5 for its synthetic information-boundary gate. This does not constitute a natural-language-understanding benchmark.
+
+## 8. Latest PR #12 CI state (rechecked 2026-12-15)
+
+At HEAD `80a9f1e271f6e8008e619ed5d2325a208e9a8391`, both push and pull_request runs were still in progress at the latest check. Focused jobs passed on both events; full-suite jobs and Native Transformer CPU jobs remained in progress. Do not mark the full suite or scientific acceptance as passed until completed logs are available.
