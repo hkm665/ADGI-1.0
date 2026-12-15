@@ -70,3 +70,10 @@ Gold targets remain evaluator-side. The split manifest contains dataset identity
 - Source anchor evaluation is a benchmark holdout, not a continual-learning retention test. To claim retention after training, compare the same source anchor before and after the target-task update.
 - A successful synthetic benchmark is not evidence of broad Chinese dialogue understanding or general intelligence.
 - Training, development, and sealed test should use separate dataset versions and independently held labels. Do not tune against sealed target results.
+
+
+## Model-facing gold isolation hardening
+
+The model-facing target input is now an explicit allowlist containing only `id`, `text`, and `context`. Benchmark taxonomy fields (task/scenario/template/skeleton/lexical family IDs), the derived transfer-cell label, unknown auxiliary metadata, and the evaluator-side `target` are not forwarded to the model.
+
+Nested context objects are also checked for reserved evaluator/gold keys (`target`, `gold`, `expected`, `expected_semantic_frame`, `answer_key`, and `reference_answer`). This prevents a caller from accidentally hiding the answer under a context sub-object. Real input context remains available, but its schema must not contain reserved gold fields.
