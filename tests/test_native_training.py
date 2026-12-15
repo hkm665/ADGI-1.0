@@ -167,8 +167,11 @@ class NativeTrainingTests(unittest.TestCase):
         )
         model = build_model(self.config())
         state = build_ewc_state(model, estimate_diagonal_fisher(model, self.batches()))
-        other = build_model(self.config(d_model=64, n_heads=4, n_kv_heads=2, d_ff=128))
-        with self.assertRaisesRegex(ValueError, "parameter names"):
+        other = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=64, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=128, max_seq_len=16, dropout=0.0,
+        ))
+        with self.assertRaisesRegex(ValueError, "tensor shape mismatch"):
             ewc_penalty(other, state)
 
 
