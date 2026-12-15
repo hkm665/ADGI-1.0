@@ -10,7 +10,12 @@ except ImportError as exc:
     _TORCH_IMPORT_ERROR = exc
 
 _SCHEMA = "adgi-approved-replay-buffer-v1"
-_ALLOWED = {"input_ids", "attention_mask", "labels", "context_input_ids", "context_type_ids", "context_attention_mask"}
+_ALLOWED = {
+    "input_ids", "attention_mask", "labels",
+    "context_input_ids", "context_type_ids", "context_attention_mask",
+    "cognitive_state_input_ids", "cognitive_state_type_ids",
+    "cognitive_state_attention_mask", "cognitive_state_mode",
+}
 _REQUIRED = {"approval_id", "source_id", "source_dataset_sha256", "task_family", "source_split", "training_eligible"}
 
 def _require_torch():
@@ -45,8 +50,14 @@ def _clone_example(example):
         raise ValueError(f"unsupported replay fields: {sorted(unknown)}")
     result = {}
     for key, value in example.items():
-        if not isinstance(value, torch.Tensor) or value.ndim != 1 or value.numel() == 0:
-            raise ValueError(f"example field {key} must be a non-empty one-dimensional tensor")
+        if key == "cognitive_state_mode":
+            if value not in ("pooled", "cross_attention"):
+                raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
+            result[key] = value
+            continue
+        expected_ndim = 2 if key.startswith("cognitive_state_") else 1
+        if not isinstance(value, torch.Tensor) or value.ndim != expected_ndim or value.numel() == 0:
+            raise ValueError(f"example field {key} must be a non-empty {expected_ndim}-dimensional tensor")
         if value.is_floating_point() and not torch.isfinite(value).all().item():
             raise ValueError(f"example field {key} contains non-finite values")
         result[key] = value.detach().to("cpu").clone()
@@ -54,10 +65,18 @@ def _clone_example(example):
     for key in ("attention_mask", "labels"):
         if key in result and result[key].numel() != length:
             raise ValueError(f"example field {key} must match input_ids length")
-    for key in ("input_ids", "labels", "context_input_ids", "context_type_ids"):
-        if key in result and (result[key].is_floating_point() or result[key].is_complex() or result[key].dtype == torch.bool):
+    integer_fields = (
+        "input_ids", "labels", "context_input_ids", "context_type_ids",
+        "cognitive_state_input_ids", "cognitive_state_type_ids",
+    )
+    for key in integer_fields:
+        if key in result and (
+            result[key].is_floating_point() or result[key].is_complex()
+            or result[key].dtype == torch.bool
+        ):
             raise ValueError(f"example field {key} must use an integer tensor dtype")
-    for key in ("attention_mask", "context_attention_mask"):
+    mask_fields = ("attention_mask", "context_attention_mask", "cognitive_state_attention_mask")
+    for key in mask_fields:
         if key in result:
             mask = result[key]
             if mask.is_floating_point() and not torch.isfinite(mask).all().item():
@@ -73,18 +92,38 @@ def _clone_example(example):
         for key in ("context_type_ids", "context_attention_mask"):
             if key in result and result[key].numel() != context_length:
                 raise ValueError(f"example field {key} must match context_input_ids length")
+    cognitive_keys = {
+        "cognitive_state_input_ids", "cognitive_state_type_ids",
+        "cognitive_state_attention_mask",
+    }
+    present_cognitive = cognitive_keys.intersection(result)
+    if present_cognitive and present_cognitive != cognitive_keys:
+        raise ValueError("cognitive state replay records require all three tensors")
+    if present_cognitive:
+        shape = result["cognitive_state_input_ids"].shape
+        if (
+            result["cognitive_state_type_ids"].shape != shape
+            or result["cognitive_state_attention_mask"].shape != shape
+        ):
+            raise ValueError("cognitive state replay tensors must have matching [records, tokens] shapes")
+    elif "cognitive_state_mode" in result:
+        raise ValueError("cognitive_state_mode requires cognitive state token records")
     return result
 
 def _fingerprint(example, provenance):
     digest = hashlib.sha256()
     for key in sorted(example):
-        tensor = example[key].contiguous()
+        value = example[key]
         digest.update(key.encode())
-        digest.update(str(tensor.dtype).encode())
-        digest.update(str(tuple(tensor.shape)).encode())
-        # Viewing as bytes supports dtypes such as bfloat16 that NumPy cannot
-        # represent directly, while preserving the exact tensor payload.
-        digest.update(tensor.view(torch.uint8).numpy().tobytes())
+        if isinstance(value, torch.Tensor):
+            tensor = value.contiguous()
+            digest.update(str(tensor.dtype).encode())
+            digest.update(str(tuple(tensor.shape)).encode())
+            # Viewing as bytes supports dtypes such as bfloat16 that NumPy cannot
+            # represent directly, while preserving the exact tensor payload.
+            digest.update(tensor.view(torch.uint8).numpy().tobytes())
+        else:
+            digest.update(str(value).encode("utf-8"))
     for key in sorted(provenance):
         digest.update(key.encode())
         digest.update(str(provenance[key]).encode())
