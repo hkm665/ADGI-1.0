@@ -41,6 +41,9 @@ class NativeSemanticPromptTests(unittest.TestCase):
         self.assertIn("Mark unresolved references or ambiguity", prompt)
         self.assertIn("never authorization", prompt)
         self.assertIn("every listed field", prompt)
+        self.assertIn("discourse_updates", prompt)
+        self.assertIn("target_turn_id", prompt)
+        self.assertIn("Never claim a prior turn was changed", prompt)
         payload = json.loads(prompt.split("Input=", 1)[1])
         self.assertEqual(payload, {"text": text, "context": context})
 
