@@ -8,16 +8,17 @@ Replay is the rehearsal counterpart to EWC: EWC constrains parameter movement, w
 
 - Explicit per-example approval metadata: approval ID, source ID, source dataset SHA-256, task family, training split and training eligibility.
 - Strict rejection of sealed-test/non-training examples and raw text or unknown fields.
-- Token-tensor-only storage with deterministic fingerprints and duplicate rejection.
-- FIFO capacity enforcement by example count and unmasked token count.
+- Token-tensor-only storage with deterministic fingerprints and duplicate rejection, including typed LCSI record IDs/type IDs/masks and the declared reader mode.
+- FIFO capacity enforcement by example count and unmasked token count. A batch is preflighted as a unit: duplicates within/across the batch, internal example overflow, or total token overflow reject the whole batch; FIFO eviction only removes pre-existing entries.
 - Deterministic task-family round-robin sampling.
 - Capacity-bound state serialization and validated restore.
+- Optional Native trainer integration: approved replay samples are appended to each epoch's current-task batches; the replay buffer state and deterministic epoch sampling cursor are stored in the same checkpoint as model, optimizer and EWC state.
 
 ## Safety and integration boundary
 
 The buffer accepts already-tokenized tensors only. It does not scrape conversations, infer consent, adjudicate model failures, or promote evaluator output into training data. The error-review queue remains ineligible until an authorized review process creates a separately versioned training example with explicit approval metadata.
 
-The initial implementation is deliberately separate from train_native_transformer. Integration should be a subsequent opt-in step that mixes replay batches with current-task batches under a declared ratio and records the exact replay-buffer digest in checkpoint metadata. This avoids changing optimizer semantics before the buffer itself is reviewed.
+Integration remains explicitly opt-in through `replay_buffer`, `replay_count`, and `replay_seed` on `train_native_transformer`. Each replay sample is a batch-size-one example appended after current-task batches for that epoch. The exact buffer state and deterministic epoch cursor are checkpointed and validated on resume; a changed seed/count or missing/incompatible state fails closed.
 
 ## Required experiment
 
