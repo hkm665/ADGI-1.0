@@ -28,7 +28,13 @@ class CoreferenceResolver:
         normalized = [x if isinstance(x, Mention) else Mention(str(x)) for x in antecedents]
         found=[]
         for pronoun, expected in sorted(self.PRONOUNS.items(), key=lambda x: -len(x[0])):
-            if not re.search(rf"(?<!\w){re.escape(pronoun)}(?!\w)", text, re.I if pronoun.isascii() else 0):
+            if pronoun.isascii():
+                matched = bool(re.search(rf"(?<![A-Za-z0-9_]){re.escape(pronoun)}(?![A-Za-z0-9_])", text, re.I))
+            else:
+                # Unicode \\w includes CJK characters; use literal matching for Chinese.
+                matched = pronoun in text
+            if not matched:
+                continue
                 continue
             compatible=[m.text for m in normalized if expected == "unknown" or m.entity_type in (expected, "unknown")]
             if not compatible:
