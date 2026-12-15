@@ -812,6 +812,29 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(result["completed_epochs"], 2)
             self.assertEqual(result["history"][-1]["epoch"], 2)
 
+    def test_ewc_training_metadata_does_not_block_inference_checkpoint_load(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        config = self.config(enable_lcsi=True)
+        trained = build_model(config)
+        configure_native_lcsi_trainability(trained)
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 11, 12]]),
+            "cognitive_state_vectors": torch.randn(1, 2, config.d_model),
+            "cognitive_state_mask": torch.ones(1, 2, dtype=torch.bool),
+        }
+        state = build_ewc_state(trained, estimate_diagonal_fisher(trained, [batch], max_batches=1))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ewc-inference.pt"
+            train_native_transformer(
+                trained, [batch],
+                config=NativeTrainingConfig(epochs=1),
+                checkpoint_path=path, ewc_state=state, ewc_strength=0.1,
+            )
+            inference_model = build_model(config)
+            loaded = load_native_checkpoint(path, inference_model)
+            self.assertIsNotNone(loaded["continual_learning_state"])
+            self.assertTrue(all(parameter.requires_grad for parameter in inference_model.parameters()))
+
     def test_corrupt_ewc_checkpoint_is_rejected_before_model_mutation(self):
         from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
         model = build_model(self.config())
