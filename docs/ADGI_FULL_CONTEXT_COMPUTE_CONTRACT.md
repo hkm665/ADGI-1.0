@@ -1,0 +1,77 @@
+# ADGI Full-Context Computation Contract
+
+## Purpose
+
+A 600 KiB+ request must participate in model computation, not merely be stored,
+indexed, summarized, or selectively retrieved. The request context is a
+request-local computational input. Every valid token must have a differentiable
+path into the context representation consumed by the reasoning model.
+
+## Implemented first computational baseline
+
+`adgi/full_context_compute.py` provides
+`FullContextComputer`:
+
+1. Split the complete token sequence into deterministic contiguous windows.
+2. Run every window through the same complete Native Transformer stack.
+   No query-based chunk dropping is performed.
+3. Masked-pool each encoded window into one chunk state and add a chunk-order
+   positional signal.
+4. Let a learned latent bank attend over every valid chunk state.
+5. Return latent vectors and masks for the model's existing
+   `cognitive_state_mode="cross_attention"` path.
+6. The normal reasoning pass can then consume those full-context latents at
+   every Transformer layer through LCSI cross-attention.
+
+Gradient checkpointing is enabled by default during training to reduce
+activation memory. The module returns processed token/chunk counts so callers
+can audit that the full request was traversed.
+
+## Complexity and resource behavior
+
+Let N be the token count after tokenization, C the chunk size, D the hidden
+width, L the number of Transformer layers, and K the number of context latents.
+
+- Dense global self-attention over the entire request scales as
+  O(L * N^2 * D).
+- This chunked baseline's local attention scales as O(L * N * C * D).
+- The global latent fusion scales approximately as O(K * (N/C) * D).
+- The feed-forward stack remains O(L * N * D * D_ff); chunking does not make
+  token-wise feed-forward work disappear.
+
+For N=614,400 and C=2,048, the request is processed as 300 chunks. The
+attention interaction count is reduced by approximately N/C=300x relative
+to dense attention over the same N tokens, before accounting for kernel and
+hardware effects. This is a complexity comparison, not a measured speedup.
+The 80-layer requirement still multiplies the per-token stack work by 80.
+
+## Important limitations
+
+- This is a real full-context computation path, but it is a first baseline:
+  chunks exchange information through global latents after their local
+  Transformer passes. Periodic inter-chunk communication between intermediate
+  layers remains a research extension.
+- It does not yet establish production throughput for 600 KiB on a specified
+  accelerator. Benchmark memory, tokens/sec, latency, and quality at 40/60/80
+  layers and multiple chunk sizes.
+- ByteTokenizer can approach one token per UTF-8 byte. Real token counts must
+  be measured for Chinese, English, source code, and JSON separately.
+- LCSI cross-attention gates are zero-initialized to preserve the original
+  model baseline. The context encoder computes all inputs from step one, but
+  the downstream effect on logits becomes active as those gates are trained.
+  Tests explicitly open gates to prove that changing a context token changes
+  logits.
+- This does not replace lossless byte intake and exact source-span provenance.
+  The request manifest remains the byte-level source of truth.
+
+## Acceptance tests
+
+- Every chunk is counted and encoded; no query-dependent dropping.
+- Changing a token in any chunk changes the fused context representation.
+- Gradients reach token embeddings for tokens in every chunk.
+- With trained/open LCSI gates, changing a context token changes target logits.
+- Padding-only chunks are masked from global fusion.
+- 600 KiB and 1 MiB end-to-end requests preserve byte digest and expose
+  token/chunk counts; no silent truncation.
+- Exact-span citations and contradiction handling are evaluated separately
+  from the numerical full-context computation path.
