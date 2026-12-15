@@ -1,5 +1,6 @@
 import hashlib
 import unittest
+from dataclasses import replace
 
 from adgi.request_context import (
     DEFAULT_MAX_REQUEST_BYTES,
@@ -51,6 +52,18 @@ class RequestContextTests(unittest.TestCase):
         self.assertEqual(manifest.reconstruct_bytes(), source)
         for chunk in manifest.chunks:
             self.assertEqual(chunk.text.encode("utf-8").decode("utf-8"), chunk.text)
+
+    def test_manifest_detects_missing_or_tampered_chunk(self):
+        manifest = ingest_request_context("alpha\nbeta\ngamma\n", chunk_bytes=6)
+        missing = replace(manifest, chunks=manifest.chunks[:-1])
+        with self.assertRaisesRegex(ValueError, "offsets|total byte count"):
+            missing.reconstruct_bytes()
+
+        first = manifest.chunks[0]
+        tampered_first = replace(first, text=first.text + "!")
+        tampered = replace(manifest, chunks=(tampered_first,) + manifest.chunks[1:])
+        with self.assertRaisesRegex(ValueError, "digest validation"):
+            tampered.reconstruct_bytes()
 
     def test_empty_payload_has_valid_empty_manifest(self):
         manifest = ingest_request_context(b"")
