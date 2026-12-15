@@ -488,6 +488,7 @@ def estimate_full_context_compute(
     batch_size: int = 1,
     latent_count: int = 32,
     chunk_latent_count: int = 4,
+    exchange_interval: int = 0,
     target_tokens: int = 0,
     target_batch_size: int | None = None,
 ) -> dict[str, Any]:
@@ -503,10 +504,10 @@ def estimate_full_context_compute(
         "token_count": token_count, "chunk_size": chunk_size,
         "batch_size": batch_size, "target_batch_size": target_batch_size,
         "latent_count": latent_count, "chunk_latent_count": chunk_latent_count,
-        "target_tokens": target_tokens,
+        "exchange_interval": exchange_interval, "target_tokens": target_tokens,
     }
     for name, value in values.items():
-        minimum = 0 if name == "target_tokens" else 1
+        minimum = 0 if name in ("target_tokens", "exchange_interval") else 1
         if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
             raise ValueError(f"{name} must be an integer >= {minimum}")
     if chunk_size > config.max_seq_len:
@@ -522,6 +523,12 @@ def estimate_full_context_compute(
     executed_token_slots = batch_size * sum(execution_lengths)
     padding_token_slots = executed_token_slots - batch_size * token_count
     layers = config.n_layers
+    if exchange_interval > layers:
+        raise ValueError("exchange_interval cannot exceed model layer count")
+    pice_exchange_count = (
+        (layers + exchange_interval - 1) // exchange_interval
+        if exchange_interval > 0 else 0
+    )
     width = config.d_model
     heads = config.n_heads
     head_dim = width // heads
@@ -584,6 +591,43 @@ def estimate_full_context_compute(
     global_fusion_macs = global_fusion_projection_macs + global_fusion_score_value_macs
     reasoning_lcsi_macs = reasoning_lcsi_projection_macs + reasoning_lcsi_score_value_macs
     local_encoder_macs = attention_score_value_macs + attention_projection_macs + ffn_macs + router_macs
+
+    # PICE reads K request-local latents from every chunk at every Transformer
+    # layer, re-compresses each chunk at each exchange boundary, and reduces
+    # M * chunk_latent_count vectors into K global latents at each boundary.
+    pice_reader_projection_macs = (
+        batch_size * layers * (
+            2 * executed_token_slots * width * width
+            + 2 * chunks * latent_count * width * width
+        )
+    ) if exchange_interval > 0 else 0
+    pice_reader_score_value_macs = (
+        2 * batch_size * layers * executed_token_slots * latent_count * width
+    ) if exchange_interval > 0 else 0
+    pice_chunk_fusion_macs = (
+        local_chunk_fusion_macs * pice_exchange_count
+    ) if exchange_interval > 0 else 0
+    pice_reducer_projection_macs = (
+        pice_exchange_count * batch_size * (
+            2 * latent_count * width * width
+            + 2 * chunk_latent_tokens * width * width
+        )
+    ) if exchange_interval > 0 else 0
+    pice_reducer_score_value_macs = (
+        pice_exchange_count * 2 * batch_size
+        * latent_count * chunk_latent_tokens * width
+    ) if exchange_interval > 0 else 0
+    pice_reader_macs = pice_reader_projection_macs + pice_reader_score_value_macs
+    pice_reducer_macs = pice_reducer_projection_macs + pice_reducer_score_value_macs
+    pice_exchange_macs = pice_reader_macs + pice_reducer_macs
+    pice_total_macs = (
+        local_encoder_macs + pice_chunk_fusion_macs
+        + pice_exchange_macs + reasoning_lcsi_macs
+    ) if exchange_interval > 0 else 0
+    baseline_total_macs = (
+        local_encoder_macs + local_chunk_fusion_macs
+        + global_fusion_macs + reasoning_lcsi_macs
+    )
     return {
         "schema": "adgi-full-context-cost-estimate-v1",
         "batch_size": batch_size,
@@ -606,6 +650,8 @@ def estimate_full_context_compute(
         "local_chunk_fusion_score_positions": local_chunk_fusion_pairs,
         "global_latent_fusion_score_positions": global_fusion_pairs,
         "reasoning_cross_attention_score_positions": reasoning_cross_pairs,
+        "exchange_interval": exchange_interval,
+        "pice_exchange_count": pice_exchange_count,
         "estimated_attention_score_value_macs": attention_score_value_macs,
         "estimated_attention_projection_macs": attention_projection_macs,
         "estimated_swiglu_ffn_macs": ffn_macs,
@@ -616,13 +662,21 @@ def estimate_full_context_compute(
         "estimated_global_latent_fusion_projection_macs": global_fusion_projection_macs,
         "estimated_global_latent_fusion_score_value_macs": global_fusion_score_value_macs,
         "estimated_global_latent_fusion_macs": global_fusion_macs,
+        "estimated_pice_reader_projection_macs": pice_reader_projection_macs,
+        "estimated_pice_reader_score_value_macs": pice_reader_score_value_macs,
+        "estimated_pice_reader_macs": pice_reader_macs,
+        "estimated_pice_chunk_fusion_macs": pice_chunk_fusion_macs,
+        "estimated_pice_reducer_projection_macs": pice_reducer_projection_macs,
+        "estimated_pice_reducer_score_value_macs": pice_reducer_score_value_macs,
+        "estimated_pice_reducer_macs": pice_reducer_macs,
+        "estimated_pice_exchange_macs": pice_exchange_macs,
+        "estimated_pice_total_included_macs": pice_total_macs,
         "estimated_reasoning_lcsi_projection_macs": reasoning_lcsi_projection_macs,
         "estimated_reasoning_lcsi_score_value_macs": reasoning_lcsi_score_value_macs,
         "estimated_reasoning_lcsi_macs": reasoning_lcsi_macs,
         "estimated_context_encoder_macs": local_encoder_macs,
         "estimated_total_included_macs": (
-            local_encoder_macs + local_chunk_fusion_macs
-            + global_fusion_macs + reasoning_lcsi_macs
+            pice_total_macs if exchange_interval > 0 else baseline_total_macs
         ),
         "ffn_active_expert_factor": ffn_multiplier,
         "mac_estimate_scope": (
