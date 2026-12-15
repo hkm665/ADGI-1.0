@@ -71,12 +71,28 @@ def inject_lora_adapters(
     _require_torch()
     if not target_suffixes or any(not isinstance(x, str) or not x for x in target_suffixes):
         raise ValueError("target_suffixes must be non-empty module path suffixes")
+    if (isinstance(rank, bool) or not isinstance(rank, int) or rank <= 0):
+        raise ValueError("rank must be a positive integer")
+    if (isinstance(alpha, bool) or not isinstance(alpha, (int, float))
+            or not torch.isfinite(torch.tensor(float(alpha))).item() or alpha <= 0):
+        raise ValueError("alpha must be finite and positive")
+    if (isinstance(dropout, bool) or not isinstance(dropout, (int, float))
+            or not torch.isfinite(torch.tensor(float(dropout))).item()
+            or not 0 <= dropout < 1):
+        raise ValueError("dropout must be finite and in [0, 1)")
     candidates = [
         (name, module) for name, module in model.named_modules()
         if isinstance(module, nn.Linear) and any(name.endswith(suffix) for suffix in target_suffixes)
     ]
     if not candidates:
         raise ValueError("no Linear modules matched target_suffixes")
+    # Validate every target before freezing or replacing anything. A bad rank
+    # must not leave the caller's otherwise-usable base model frozen.
+    for name, module in candidates:
+        if rank > min(module.in_features, module.out_features):
+            raise ValueError(
+                f"rank {rank} exceeds target dimensions for {name}"
+            )
     for parameter in model.parameters():
         parameter.requires_grad_(False)
     installed = []
@@ -164,10 +180,18 @@ def load_lora_adapter(
     saved = payload.get("adapters")
     if not isinstance(saved, dict) or set(saved) != set(modules):
         raise ValueError("LoRA adapter target modules do not match the model")
+    prepared = {}
     for name, module in modules.items():
         row = saved[name]
-        if row.get("rank") != module.rank or float(row.get("alpha")) != module.alpha:
-            raise ValueError(f"LoRA adapter rank/alpha mismatch for {name}")
+        if not isinstance(row, dict):
+            raise TypeError(f"LoRA adapter entry for {name} must be a mapping")
+        rank, alpha = row.get("rank"), row.get("alpha")
+        if isinstance(rank, bool) or rank != module.rank:
+            raise ValueError(f"LoRA adapter rank mismatch for {name}")
+        if (isinstance(alpha, bool) or not isinstance(alpha, (int, float))
+                or not torch.isfinite(torch.tensor(float(alpha))).item()
+                or float(alpha) != module.alpha):
+            raise ValueError(f"LoRA adapter alpha mismatch for {name}")
         a, b = row.get("A"), row.get("B")
         if not isinstance(a, torch.Tensor) or not isinstance(b, torch.Tensor):
             raise TypeError("LoRA adapter weights must be tensors")
@@ -175,7 +199,11 @@ def load_lora_adapter(
             raise ValueError(f"LoRA adapter tensor shape mismatch for {name}")
         if not torch.isfinite(a).all().item() or not torch.isfinite(b).all().item():
             raise ValueError(f"LoRA adapter contains non-finite values for {name}")
-        with torch.no_grad():
+        prepared[name] = (module, a, b)
+    # Commit only after the entire artifact has passed validation. A malformed
+    # later entry must never leave a partially updated model.
+    with torch.no_grad():
+        for module, a, b in prepared.values():
             module.lora_A.copy_(a)
             module.lora_B.copy_(b)
     return {"schema": payload["schema"], "target_modules": sorted(modules)}
