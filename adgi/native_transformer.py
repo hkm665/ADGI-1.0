@@ -296,7 +296,7 @@ if torch is not None:
   def forward(
    self,input_ids,*,attention_mask=None,labels=None,context_input_ids=None,
    context_type_ids=None,context_attention_mask=None,past_key_values=None,use_cache=False,
-   return_hidden_states=False,cognitive_state_vectors=None,cognitive_state_mask=None,
+   return_hidden_states=False,compute_logits=True,cognitive_state_vectors=None,cognitive_state_mask=None,
    cognitive_state_input_ids=None,cognitive_state_type_ids=None,
    cognitive_state_attention_mask=None,cognitive_state_mode="pooled",
   ):
@@ -393,9 +393,15 @@ if torch is not None:
      moe_aux_losses.append(aux_loss)
     if router_stats is not None:
      moe_router_stats.append(router_stats)
-   logits=self.lm_head(self.final_norm(x))
-   result={"logits":logits}
-   if return_hidden_states: result["hidden_states"]=self.final_norm(x)
+   final_hidden=self.final_norm(x)
+   result={}
+   if compute_logits:
+    logits=self.lm_head(final_hidden)
+    result["logits"]=logits
+   elif labels is not None:
+    raise ValueError("labels require compute_logits=True")
+   if return_hidden_states or not compute_logits:
+    result["hidden_states"]=final_hidden
    if use_cache: result["past_key_values"]=tuple(presents)
    if moe_aux_losses:
     result["moe_aux_loss"]=torch.stack(moe_aux_losses).mean()
