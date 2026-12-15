@@ -136,5 +136,39 @@ class NativeTrainingTests(unittest.TestCase):
                 )
 
 
+
+    def test_ewc_fisher_anchor_penalty_and_gradient(self):
+        from adgi.native_continual_learning import (
+            build_ewc_state, estimate_diagonal_fisher, ewc_penalty,
+        )
+        model = build_model(self.config())
+        batches = self.batches()
+        was_training = model.training
+        fisher = estimate_diagonal_fisher(model, batches, max_batches=1)
+        self.assertEqual(fisher["batch_count"], 1)
+        self.assertEqual(model.training, was_training)
+        state = build_ewc_state(model, fisher)
+        zero = ewc_penalty(model, state)
+        self.assertAlmostEqual(float(zero.item()), 0.0, places=7)
+        with torch.no_grad():
+            parameter = next(model.parameters())
+            parameter.add_(0.01)
+        penalty = ewc_penalty(model, state, strength=2.0)
+        self.assertGreater(float(penalty.item()), 0.0)
+        model.zero_grad(set_to_none=True)
+        penalty.backward()
+        self.assertTrue(any(p.grad is not None and torch.isfinite(p.grad).all().item()
+                            for p in model.parameters()))
+
+    def test_ewc_rejects_mismatched_model_parameters(self):
+        from adgi.native_continual_learning import (
+            build_ewc_state, estimate_diagonal_fisher, ewc_penalty,
+        )
+        model = build_model(self.config())
+        state = build_ewc_state(model, estimate_diagonal_fisher(model, self.batches()))
+        other = build_model(self.config(d_model=64, n_heads=4, n_kv_heads=2, d_ff=128))
+        with self.assertRaisesRegex(ValueError, "parameter names"):
+            ewc_penalty(other, state)
+
 if __name__ == "__main__":
     unittest.main()
