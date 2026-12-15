@@ -43,6 +43,8 @@ def estimate_diagonal_fisher(
         name: torch.zeros_like(parameter, device=device, dtype=torch.float32)
         for name, parameter in model.named_parameters() if parameter.requires_grad
     }
+    if not fisher:
+        raise ValueError("Fisher estimation requires at least one trainable parameter")
     example_count = 0
     batch_count = 0
     try:
