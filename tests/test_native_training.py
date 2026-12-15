@@ -146,6 +146,7 @@ class NativeTrainingTests(unittest.TestCase):
         was_training = model.training
         fisher = estimate_diagonal_fisher(model, batches, max_batches=1)
         self.assertEqual(fisher["batch_count"], 1)
+        self.assertEqual(fisher["example_count"], 1)
         self.assertEqual(model.training, was_training)
         state = build_ewc_state(model, fisher)
         zero = ewc_penalty(model, state)
