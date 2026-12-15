@@ -64,7 +64,13 @@ def build_parser():
     p.add_argument("--tokenizer-sample-bytes",type=int,default=200000)
     p.add_argument("--d-model",type=int,default=128); p.add_argument("--layers",type=int,default=4)
     p.add_argument("--heads",type=int,default=4); p.add_argument("--kv-heads",type=int,default=2)
-    p.add_argument("--d-ff",type=int,default=352); p.add_argument("--device",default="cpu")
+    p.add_argument("--d-ff",type=int,default=352)
+    p.add_argument("--ffn-type",choices=("swiglu","moe"),default="swiglu")
+    p.add_argument("--moe-num-experts",type=int,default=4)
+    p.add_argument("--moe-top-k",type=int,default=2)
+    p.add_argument("--moe-aux-loss-coefficient",type=float,default=0.01)
+    p.add_argument("--moe-max-routed-tokens",type=int,default=16384)
+    p.add_argument("--device",default="cpu")
     return p
 
 
@@ -72,6 +78,12 @@ def main(argv=None):
     args=build_parser().parse_args(argv)
     if args.max_seq_len<2 or args.max_state_records<=0 or args.max_state_tokens<=0:
         raise ValueError("sequence and typed-state limits must be positive")
+    if args.ffn_type != "moe" and (
+        args.moe_num_experts != 4 or args.moe_top_k != 2
+        or args.moe_aux_loss_coefficient != 0.01
+        or args.moe_max_routed_tokens != 16384
+    ):
+        raise ValueError("MoE-specific settings require --ffn-type moe")
     random.seed(args.seed); torch.manual_seed(args.seed)
     docs,fingerprint=load_lcsi_documents(args.data,context_types=args.context_types)
     train_docs,val_docs=split_lcsi_documents(
@@ -88,7 +100,10 @@ def main(argv=None):
         seed=args.seed,cognitive_state_mode=args.cognitive_state_mode)
     config=NativeTransformerConfig(vocab_size=tokenizer.vocab_size,d_model=args.d_model,
         n_layers=args.layers,n_heads=args.heads,n_kv_heads=args.kv_heads,d_ff=args.d_ff,
-        max_seq_len=args.max_seq_len,context_types=args.context_types,enable_lcsi=True)
+        max_seq_len=args.max_seq_len,context_types=args.context_types,enable_lcsi=True,
+        ffn_type=args.ffn_type,moe_num_experts=args.moe_num_experts,
+        moe_top_k=args.moe_top_k,moe_aux_loss_coefficient=args.moe_aux_loss_coefficient,
+        moe_max_routed_tokens=args.moe_max_routed_tokens)
     config.validate(); model=build_model(config)
     result=train_native_transformer(model,train_loader,config=NativeTrainingConfig(
         epochs=args.epochs,learning_rate=args.learning_rate,max_steps=args.max_steps,
