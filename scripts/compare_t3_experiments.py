@@ -25,7 +25,7 @@ PROTOCOL_RECORD_FIELDS = {
     "training_protocol": (
         "optimizer", "scheduler", "total_training_tokens", "total_training_steps",
         "effective_batch_size", "gradient_accumulation_steps", "sampler",
-        "sampling_order_seed", "replay_schedule",
+        "sampling_order_seed_policy", "replay_schedule",
     ),
     "execution_environment": (
         "accelerator", "runtime_backend", "precision", "autocast",
