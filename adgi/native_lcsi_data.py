@@ -74,14 +74,32 @@ def split_lcsi_documents(documents, *, validation_fraction=0.1, seed=17):
         if left != right:
             parent[right] = left
 
-    owners = {}
+    target_owners = {}
+    state_owners = {}
     for index, document in enumerate(documents):
         target = " ".join(unicodedata.normalize("NFKC", document["text"]).split()).casefold()
-        key = hashlib.sha256(target.encode("utf-8")).hexdigest()
-        if key in owners:
-            union(index, owners[key])
+        target_key = hashlib.sha256(target.encode("utf-8")).hexdigest()
+
+        # Duplicate targets must stay together.
+        if target_key in target_owners:
+            union(index, target_owners[target_key])
         else:
-            owners[key] = index
+            target_owners[target_key] = index
+
+        # Cross-role duplicates (one document's target reused as another
+        # document's state record) can leak target content across the split.
+        # Repeated state records alone are common shared context and must not
+        # union otherwise independent documents into one giant component.
+        for prior_index in state_owners.get(target_key, ()):
+            union(index, prior_index)
+        for record in document["records"]:
+            normalized = " ".join(
+                unicodedata.normalize("NFKC", record["text"]).split()
+            ).casefold()
+            state_key = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+            if state_key in target_owners:
+                union(index, target_owners[state_key])
+            state_owners.setdefault(state_key, []).append(index)
 
     groups = {}
     for index, document in enumerate(documents):
