@@ -127,6 +127,9 @@ if torch is not None:
             ))
         if len(rows) < 3:
             raise ValueError("at least three reviewed semantic retrieval pairs are required")
+        negative_counts = {len(row[4]) for row in rows}
+        if len(negative_counts) > 1:
+            raise ValueError("all semantic retrieval examples must provide the same hard-negative count")
         # Union examples sharing a family, normalized query, or positive document.
         parent = list(range(len(rows)))
         def find(i):
@@ -171,6 +174,8 @@ if torch is not None:
             "validation": [rows[i] for group in ranked[n_test:n_test+n_val] for i in group],
             "test": [rows[i] for group in ranked[:n_test] for i in group],
         }
+        if len(partitions["train"]) < 2:
+            raise ValueError("training partition needs at least two pairs for in-batch negatives")
         loaders = {}
         generator = torch.Generator().manual_seed(seed)
         for name, partition in partitions.items():
