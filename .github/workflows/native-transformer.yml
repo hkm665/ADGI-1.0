@@ -42,6 +42,10 @@ jobs:
         run: python scripts/train_native_retrieval.py --help
       - name: Native retrieval SFT checkpoint training smoke
         run: python -m unittest discover -s tests -p 'test_native_retrieval_cli.py' -v
+      - name: Native semantic SFT provenance and authorization gates
+        run: python -m unittest discover -s tests -p 'test_native_sft_authorization.py' -v
+      - name: Native semantic SFT training and untouched holdout smoke
+        run: python -m unittest discover -s tests -p 'test_native_sft_corpus_generator.py' -v
       - name: Native text corpus, leakage-safe split and training pipeline
         run: python -m unittest discover -s tests -p 'test_native_data.py' -v
       - name: Native pretraining CLI contract
