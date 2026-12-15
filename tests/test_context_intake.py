@@ -35,6 +35,12 @@ class RequestContextIntakeTests(unittest.TestCase):
         self.assertEqual(len(raw), MIN_REQUEST_BYTES)
         self.assertEqual(raw, text.encode("utf-8"))
 
+    def test_accepts_exact_default_one_mib_capacity(self):
+        payload = "x" * DEFAULT_MAX_REQUEST_BYTES
+        manifest = ingest_request_context(payload, chunk_bytes=8192)
+        self.assertEqual(manifest["source_byte_length"], DEFAULT_MAX_REQUEST_BYTES)
+        self.assertEqual(reconstruct_request_context(manifest), payload)
+
     def test_rejects_below_minimum_and_above_maximum_instead_of_truncating(self):
         with self.assertRaisesRegex(ValueError, "below minimum"):
             ingest_request_context("x" * 100, min_bytes=101, max_bytes=1000)
