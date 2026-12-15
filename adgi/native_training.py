@@ -1,6 +1,7 @@
 """Training and safe checkpoint lifecycle for the ADGI-native Transformer."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import math
 import os
@@ -397,12 +398,18 @@ def load_native_checkpoint(
                 raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
             if not torch.equal(expected_clean["anchor"][key], continual_state["anchor"][key]):
                 raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
+    # Preflight optimizer restoration before mutating the model or caller-owned
+    # optimizer. A malformed/mismatched optimizer payload must fail atomically.
+    optimizer_state = payload.get("optimizer_state")
+    if optimizer is not None and not legacy_lcsi_checkpoint:
+        if not isinstance(optimizer_state, dict):
+            raise ValueError("checkpoint does not contain optimizer state")
+        optimizer_probe = copy.deepcopy(optimizer)
+        optimizer_probe.load_state_dict(optimizer_state)
+
     model.load_state_dict(model_state, strict=True)
     optimizer_state_restored = False
     if optimizer is not None and not legacy_lcsi_checkpoint:
-        optimizer_state = payload.get("optimizer_state")
-        if not isinstance(optimizer_state, dict):
-            raise ValueError("checkpoint does not contain optimizer state")
         optimizer.load_state_dict(optimizer_state)
         optimizer_state_restored = True
     if replay_state is not None and replay_buffer is not None:
