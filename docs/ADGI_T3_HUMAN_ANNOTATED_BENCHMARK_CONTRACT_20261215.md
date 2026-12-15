@@ -14,6 +14,7 @@ Manifest schema: adgi-t3-dataset-v1.
 
 Required manifest fields:
 - dataset_id
+- annotation_guide_version
 - sources: source_id, permission_status (approved or public_license), privacy_status (reviewed), provenance_note
 - split_files: train, validation, public_regression, sealed_test; each entry has path and SHA-256
 - sealed_test_access: evaluation_only
@@ -26,7 +27,7 @@ Labels should capture semantic frame/intent/slots, negation and scope, temporal 
 
 1. Every source has explicit permission and privacy review.
 2. Every example has two independent annotators; disagreements require third-party adjudication.
-3. Case IDs and normalized text are unique across splits.
+3. Case IDs, source items, and normalized text are unique across splits.
 4. Every record has a template-family ID.
 5. Train and sealed-test template families are disjoint to prevent scenario-skeleton leakage.
 6. Every split file matches the SHA-256 pinned in the manifest.
