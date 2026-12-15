@@ -61,11 +61,23 @@ class T3ScoringTests(unittest.TestCase):
         self.manifest = self.root / "manifest.json"
         self.manifest.write_text(json.dumps(manifest), encoding="utf-8")
         self.labels = labels
+        self.metadata = {
+            "checkpoint_sha256": "a" * 64,
+            "model_config_sha256": "b" * 64,
+            "tokenizer_sha256": "c" * 64,
+            "code_revision": "d" * 40,
+            "seed": 17,
+        }
         self.predictions = self.root / "predictions.json"
-        self.predictions.write_text(
-            json.dumps([{"case_id": "pu", "labels": labels}], ensure_ascii=False),
-            encoding="utf-8",
-        )
+        self.write_predictions([{"case_id": "pu", "labels": labels}])
+
+    def write_predictions(self, rows):
+        payload = {
+            "schema": "adgi-t3-predictions-v1",
+            "run_metadata": self.metadata,
+            "predictions": rows,
+        }
+        self.predictions.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
     def tearDown(self):
         self.temp.cleanup()
@@ -76,11 +88,13 @@ class T3ScoringTests(unittest.TestCase):
         self.assertEqual(report["exact_semantic_match_accuracy"], 1.0)
         self.assertEqual(report["expected_action_accuracy"], 1.0)
         self.assertEqual(report["slot_value_micro"]["f1"], 1.0)
+        self.assertEqual(report["split_sha256"], report["run_metadata"].get("split_sha256", report["split_sha256"]))
+        self.assertEqual(report["run_metadata"]["seed"], 17)
         self.assertFalse(report["raw_text_or_gold_labels_emitted"])
 
     def test_partial_semantic_prediction_reports_field_level_errors(self):
         prediction = json.loads(self.predictions.read_text(encoding="utf-8"))
-        prediction[0]["labels"]["expected_action"] = "answer"
+        prediction["predictions"][0]["labels"]["expected_action"] = "answer"
         self.predictions.write_text(json.dumps(prediction), encoding="utf-8")
         report = score_predictions(self.manifest, self.predictions)
         self.assertEqual(report["expected_action_accuracy"], 0.0)
@@ -89,14 +103,19 @@ class T3ScoringTests(unittest.TestCase):
 
     def test_ignores_non_semantic_prediction_metadata_for_exact_match(self):
         prediction = json.loads(self.predictions.read_text(encoding="utf-8"))
-        prediction[0]["labels"]["model_confidence"] = 0.91
+        prediction["predictions"][0]["labels"]["model_confidence"] = 0.91
         self.predictions.write_text(json.dumps(prediction), encoding="utf-8")
         report = score_predictions(self.manifest, self.predictions)
         self.assertEqual(report["exact_semantic_match_accuracy"], 1.0)
 
     def test_sealed_test_requires_explicit_evaluation_permission(self):
         sealed = self.root / "sealed-predictions.json"
-        sealed.write_text(json.dumps([{"case_id": "te", "labels": self.labels}]), encoding="utf-8")
+        payload = {
+            "schema": "adgi-t3-predictions-v1",
+            "run_metadata": self.metadata,
+            "predictions": [{"case_id": "te", "labels": self.labels}],
+        }
+        sealed.write_text(json.dumps(payload), encoding="utf-8")
         with self.assertRaisesRegex(DatasetValidationError, "explicit allow_sealed_evaluation"):
             score_predictions(self.manifest, sealed, split="sealed_test")
         report = score_predictions(
@@ -105,14 +124,20 @@ class T3ScoringTests(unittest.TestCase):
         self.assertEqual(report["split"], "sealed_test")
 
     def test_rejects_missing_or_extra_prediction_ids(self):
-        self.predictions.write_text("[]", encoding="utf-8")
+        self.write_predictions([])
         with self.assertRaisesRegex(DatasetValidationError, "coverage mismatch"):
             score_predictions(self.manifest, self.predictions)
 
     def test_rejects_duplicate_prediction_ids(self):
-        prediction = json.loads(self.predictions.read_text(encoding="utf-8"))
-        self.predictions.write_text(json.dumps(prediction * 2), encoding="utf-8")
+        self.write_predictions([{"case_id": "pu", "labels": self.labels}] * 2)
         with self.assertRaisesRegex(DatasetValidationError, "duplicated"):
+            score_predictions(self.manifest, self.predictions)
+
+    def test_requires_checkpoint_code_tokenizer_and_seed_provenance(self):
+        payload = json.loads(self.predictions.read_text(encoding="utf-8"))
+        del payload["run_metadata"]["checkpoint_sha256"]
+        self.predictions.write_text(json.dumps(payload), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "run_metadata missing fields"):
             score_predictions(self.manifest, self.predictions)
 
 
