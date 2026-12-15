@@ -1,0 +1,83 @@
+import unittest
+
+from adgi.native_evidence import EvidenceRecord, build_evidence_context
+
+
+def record(**overrides):
+    values = {
+        "record_id": "r-1",
+        "content": "The service currently supports feature X.",
+        "source_ref": "provider:doc-1",
+        "domain": "software",
+        "verification_status": "verified",
+        "observed_at": "2026-12-15T10:00:00Z",
+        "version": "4.2",
+        "valid_from": "2026-01-01",
+        "valid_until": "2027-01-01",
+        "spatial_scope": None,
+        "subject_scope": None,
+    }
+    values.update(overrides)
+    return EvidenceRecord(**values)
+
+
+class NativeEvidenceContextTests(unittest.TestCase):
+    def test_verified_evidence_is_encoded_with_provenance(self):
+        result = build_evidence_context(
+            [record()], as_of="2026-12-15T12:00:00Z", authorized=True
+        )
+        self.assertEqual(result["selected_record_ids"], ["r-1"])
+        self.assertEqual(result["provenance"][0]["channel"], "evidence")
+        self.assertEqual(result["provenance"][0]["trust"], "verified")
+        self.assertGreater(result["token_count"], 0)
+        self.assertEqual(result["attention_mask"], [1] * result["token_count"])
+
+    def test_candidate_evidence_is_not_promoted_to_verified(self):
+        result = build_evidence_context(
+            [record(verification_status="candidate")],
+            as_of="2026-12-15T12:00:00Z", authorized=True,
+        )
+        self.assertEqual(result["provenance"][0]["trust"], "candidate")
+
+    def test_expired_future_and_out_of_scope_records_are_excluded(self):
+        result = build_evidence_context(
+            [
+                record(record_id="expired", valid_until="2026-01-01"),
+                record(record_id="future", valid_from="2027-01-01"),
+                record(record_id="wrong-domain", domain="finance"),
+                record(record_id="valid"),
+            ],
+            as_of="2026-12-15T12:00:00Z", authorized=True, domain="software",
+        )
+        self.assertEqual(result["selected_record_ids"], ["valid"])
+        self.assertEqual(result["excluded_count"], 3)
+
+    def test_current_authorization_is_mandatory(self):
+        with self.assertRaises(PermissionError):
+            build_evidence_context([record()], as_of="2026-12-15T12:00:00Z", authorized=False)
+
+    def test_contradicted_evidence_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "contradicted"):
+            build_evidence_context(
+                [record(verification_status="contradicted")],
+                as_of="2026-12-15T12:00:00Z", authorized=True,
+            )
+
+    def test_timezone_is_required_and_context_is_never_silently_truncated(self):
+        with self.assertRaisesRegex(ValueError, "timezone"):
+            build_evidence_context([record()], as_of="2026-12-15T12:00:00", authorized=True)
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            build_evidence_context(
+                [record()], as_of="2026-12-15T12:00:00Z",
+                authorized=True, max_context_tokens=2,
+            )
+
+    def test_duplicate_record_ids_fail_closed(self):
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            build_evidence_context(
+                [record(), record()], as_of="2026-12-15T12:00:00Z", authorized=True
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
