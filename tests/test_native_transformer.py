@@ -113,6 +113,48 @@ class NativeTransformerTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,"enable_lcsi=True"):
    model(torch.tensor([[1,10,11]]),cognitive_state_vectors=torch.zeros(1,2,32))
 
+ def test_lcsi_typed_record_encoder_uses_shared_embeddings_and_masks_padding(self):
+  torch.manual_seed(109); m=build_model(self.config(enable_lcsi=True))
+  ids=torch.tensor([[[1,10,11],[1,20,21]]])
+  types=torch.tensor([[[0,0,0],[2,2,2]]])
+  mask=torch.tensor([[[1,1,0],[1,1,0]]])
+  vectors,record_mask=m.encode_cognitive_state_records(ids,types,mask)
+  changed_ids=ids.clone(); changed_ids[0,0,2]=99
+  changed_vectors,changed_record_mask=m.encode_cognitive_state_records(changed_ids,types,mask)
+  self.assertEqual(tuple(vectors.shape),(1,2,32))
+  self.assertTrue(torch.equal(record_mask,torch.tensor([[True,True]])))
+  self.assertTrue(torch.equal(record_mask,changed_record_mask))
+  self.assertTrue(torch.allclose(vectors,changed_vectors,atol=0.0,rtol=0.0))
+  changed_types=types.clone(); changed_types[0,0,:]=1
+  typed_vectors,_=m.encode_cognitive_state_records(ids,changed_types,mask)
+  self.assertFalse(torch.allclose(vectors,typed_vectors))
+  vectors.sum().backward()
+  self.assertIsNotNone(m.token_embedding.weight.grad)
+  self.assertGreater(m.token_embedding.weight.grad.abs().sum().item(),0.0)
+  self.assertIsNotNone(m.context_type_embedding.weight.grad)
+  self.assertGreater(m.context_type_embedding.weight.grad.abs().sum().item(),0.0)
+
+ def test_lcsi_typed_record_encoder_handles_all_masked_records(self):
+  m=build_model(self.config(enable_lcsi=True))
+  ids=torch.tensor([[[1,2],[3,4]]])
+  types=torch.zeros_like(ids)
+  mask=torch.zeros_like(ids)
+  vectors,record_mask=m.encode_cognitive_state_records(ids,types,mask)
+  self.assertTrue(torch.equal(vectors,torch.zeros_like(vectors)))
+  self.assertFalse(record_mask.any().item())
+
+ def test_lcsi_typed_record_encoder_rejects_bad_shapes_ids_and_masks(self):
+  m=build_model(self.config(enable_lcsi=True))
+  ids=torch.tensor([[[1,2]]]); types=torch.tensor([[[0,0]]]); mask=torch.tensor([[[1,2]]])
+  with self.assertRaisesRegex(ValueError,"zero/one"):
+   m.encode_cognitive_state_records(ids,types,mask)
+  with self.assertRaisesRegex(ValueError,"type ID"):
+   m.encode_cognitive_state_records(ids,torch.tensor([[[0,99]]]),torch.ones_like(mask))
+  with self.assertRaisesRegex(ValueError,"share"):
+   m.encode_cognitive_state_records(ids,types,torch.ones(1,1,3,dtype=torch.long))
+  with self.assertRaisesRegex(ValueError,"enable_lcsi=True"):
+   build_model(self.config()).encode_cognitive_state_records(ids,types,torch.ones_like(mask))
+
  def test_lcsi_zero_gate_preserves_baseline_and_state_is_causally_read(self):
   torch.manual_seed(101); m=build_model(self.config(enable_lcsi=True)).eval()
   tokens=torch.tensor([[1,10,11,12]])
