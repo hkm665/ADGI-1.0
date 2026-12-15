@@ -108,10 +108,13 @@ if torch is not None:
                 token_embedding(safe_ids)
                 + self.position_embedding(positions)[None, None, :, :]
             )
+            pool_mask = token_mask.clone()
+            empty_records = ~pool_mask.any(dim=-1)
+            pool_mask[empty_records, 0] = True
             scores = torch.einsum(
                 "bnld,d->bnl", self.pool_key(embedded), self.pool_query
             ) / (self.d_model ** 0.5)
-            scores = scores.masked_fill(~token_mask, float("-inf"))
+            scores = scores.masked_fill(~pool_mask, float("-inf"))
             weights = torch.softmax(scores.float(), dim=-1).to(embedded.dtype)
             pooled = torch.sum(embedded * weights.unsqueeze(-1), dim=2)
             vectors = self.norm(pooled + self.type_embedding(type_ids))
