@@ -354,6 +354,126 @@ if torch is not None:
             "context_channels": sorted({item.channel for doc in documents for item in doc.context}),
         }
         return train_loader, validation_loader, manifest
+
+    def build_knowledge_candidate_dataloaders(
+        atoms, *, batch_size: int, max_seq_len: int,
+        authorize_training: bool = False, validation_fraction: float = 0.1,
+        test_fraction: float = 0.1, seed: int = 17,
+        tokenizer: ByteTokenizer | None = None,
+        include_cognitive_context: bool = False, max_context_tokens: int = 0,
+    ):
+        """Create train/validation/sealed-test loaders from reviewed knowledge atoms.
+
+        This feeds the existing Native Transformer data/training path; it does not
+        update weights. Explicit caller authorization, policy eligibility and
+        source-license evidence are all required.
+        """
+        _require_torch()
+        from .knowledge_assimilation import KnowledgeAtom, KnowledgeDestination, route_knowledge_atom, POLICY_VERSION
+        if not authorize_training:
+            raise PermissionError("explicit authorize_training=True is required")
+        if batch_size <= 0 or max_seq_len < 2:
+            raise ValueError("batch_size must be positive and max_seq_len at least two")
+        if not 0 < validation_fraction < 1 or not 0 < test_fraction < 1 or validation_fraction + test_fraction >= 1:
+            raise ValueError("validation/test fractions must be positive and sum to less than one")
+        if include_cognitive_context and max_context_tokens <= 0:
+            raise ValueError("max_context_tokens must be positive when context is enabled")
+        accepted, seen = [], set()
+        for atom in atoms:
+            if not isinstance(atom, KnowledgeAtom):
+                raise TypeError("atoms must contain KnowledgeAtom records")
+            atom.validate()
+            if atom.atom_id in seen:
+                raise ValueError(f"duplicate atom_id: {atom.atom_id}")
+            seen.add(atom.atom_id)
+            decision = route_knowledge_atom(atom)
+            if decision.destination != KnowledgeDestination.PARAMETER_CANDIDATE.value:
+                raise ValueError(f"atom {atom.atom_id} is not a parameter candidate")
+            if atom.license_status == "unknown" or not atom.license_ref:
+                raise PermissionError(f"atom {atom.atom_id} lacks explicit source-license evidence")
+            accepted.append(atom)
+        if len(accepted) < 3:
+            raise ValueError("at least three approved atoms are required")
+        # Union records sharing a split family OR normalized exact content.
+        parent = list(range(len(accepted)))
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+        def union(a, b):
+            a, b = find(a), find(b)
+            if a != b:
+                parent[b] = a
+        owners = {}
+        for i, atom in enumerate(accepted):
+            norm = " ".join(atom.content.split()).casefold()
+            keys = ("family:" + (atom.split_family_id or atom.atom_id),
+                    "content:" + hashlib.sha256(norm.encode("utf-8")).hexdigest())
+            for key in keys:
+                if key in owners:
+                    union(i, owners[key])
+                else:
+                    owners[key] = i
+        groups = {}
+        for i, atom in enumerate(accepted):
+            groups.setdefault(find(i), []).append(atom)
+        if len(groups) < 3:
+            raise ValueError("at least three independent split groups are required")
+        ranked = sorted(groups.values(), key=lambda g: hashlib.sha256(
+            f"{seed}\0{min(a.atom_id for a in g)}".encode("utf-8")).digest())
+        n_test = max(1, round(len(ranked) * test_fraction))
+        n_val = max(1, round(len(ranked) * validation_fraction))
+        while n_test + n_val >= len(ranked):
+            if n_test >= n_val and n_test > 1:
+                n_test -= 1
+            elif n_val > 1:
+                n_val -= 1
+            else:
+                raise ValueError("not enough groups for three-way split")
+        partitions = {
+            "test": [a for g in ranked[:n_test] for a in g],
+            "validation": [a for g in ranked[n_test:n_test+n_val] for a in g],
+            "train": [a for g in ranked[n_test+n_val:] for a in g],
+        }
+        tokenizer = tokenizer or ByteTokenizer()
+        datasets = {}
+        for name, records in partitions.items():
+            docs = [TextDocument(a.atom_id, a.content, a.source_ref) for a in records]
+            if include_cognitive_context:
+                datasets[name] = CognitiveTokenBlockDataset(
+                    docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
+                    max_context_tokens=max_context_tokens)
+            else:
+                datasets[name] = TokenBlockDataset(docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
+        generator = torch.Generator()
+        generator.manual_seed(seed)
+        loaders = {
+            name: DataLoader(ds, batch_size=batch_size, shuffle=(name == "train"),
+                generator=generator if name == "train" else None,
+                collate_fn=collate_cognitive_token_blocks if include_cognitive_context else collate_token_blocks,
+                num_workers=0)
+            for name, ds in datasets.items()
+        }
+        manifest = {
+            "schema": "adgi-reviewed-knowledge-dataset-v1",
+            "policy_version": POLICY_VERSION, "tokenizer": getattr(tokenizer, "tokenizer_id", "byte-utf8-v1"),
+            "vocab_size": tokenizer.vocab_size, "seed": seed, "max_seq_len": max_seq_len,
+            "atom_count": len(accepted),
+            "train_atom_ids": sorted(a.atom_id for a in partitions["train"]),
+            "validation_atom_ids": sorted(a.atom_id for a in partitions["validation"]),
+            "sealed_test_atom_ids": sorted(a.atom_id for a in partitions["test"]),
+            "license_evidence": {a.atom_id: {"status": a.license_status, "ref": a.license_ref}
+                for a in sorted(accepted, key=lambda x: x.atom_id)},
+            "corpus_fingerprint": hashlib.sha256(json.dumps([
+                {"id": a.atom_id, "content_sha256": hashlib.sha256(a.content.encode("utf-8")).hexdigest(),
+                 "source_ref": a.source_ref, "license_status": a.license_status, "license_ref": a.license_ref}
+                for a in sorted(accepted, key=lambda x: x.atom_id)
+            ], sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest(),
+            "training_authorized_by_caller": True, "weights_updated": False,
+        }
+        return loaders["train"], loaders["validation"], loaders["test"], manifest
+
 else:
     class TokenBlockDataset:
         def __init__(self, *args, **kwargs):
@@ -370,4 +490,7 @@ else:
         _require_torch()
 
     def build_text_dataloaders(*args, **kwargs):
+        _require_torch()
+
+    def build_knowledge_candidate_dataloaders(*args, **kwargs):
         _require_torch()

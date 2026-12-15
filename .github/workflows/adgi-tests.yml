@@ -6,9 +6,9 @@ concurrency:
 
 on:
   pull_request:
-    branches: [main, chatgpt/nlp-system-integrated-20261214]
+    branches: [main, chatgpt/nlp-system-integrated-20261214, chatgpt/ci-regression-repair-20261215]
   push:
-    branches: [chatgpt/nlp-system-integrated-20261214, chatgpt/review-hardening-integrated-20261215, chatgpt/ci-regression-repair-20261215]
+    branches: [chatgpt/nlp-system-integrated-20261214, chatgpt/review-hardening-integrated-20261215, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215]
   workflow_dispatch:
 
 permissions:
@@ -36,6 +36,24 @@ jobs:
         run: python -m unittest tests.test_native_transformer -v
       - name: ADGI native Transformer training and checkpoint lifecycle
         run: python -m unittest tests.test_native_training -v
+      - name: Selective knowledge assimilation routing policy
+        run: python -m unittest tests.test_knowledge_assimilation -v
+      - name: Native evidence context and model consumption
+        run: python -m unittest tests.test_native_evidence -v
+      - name: Native retrieval planning and supervised learning
+        run: python -m unittest tests.test_native_retrieval -v
+      - name: Native semantic retrieval projection and contrastive objective
+        run: python -m unittest tests.test_native_semantic_retrieval -v
+      - name: Native semantic retrieval training CLI contract
+        run: python scripts/train_native_semantic_retrieval.py --help
+      - name: Native semantic retrieval checkpoint training smoke
+        run: python -m unittest tests.test_native_semantic_retrieval_cli -v
+      - name: Approved foundation corpus retrieval provider
+        run: python -m unittest tests.test_foundation_retrieval -v
+      - name: Native retrieval SFT CLI contract
+        run: python scripts/train_native_retrieval.py --help
+      - name: Native retrieval SFT checkpoint training smoke
+        run: python -m unittest tests.test_native_retrieval_cli -v
       - name: ADGI native text corpus and data pipeline
         run: python -m unittest tests.test_native_data -v
       - name: ADGI native pretraining CLI contract

@@ -84,6 +84,196 @@ def _validate_example(record: Any, source: str, line_number: int) -> SemanticSFT
     )
 
 
+
+def validate_semantic_sft_authorization(
+    data_path: str | Path,
+    *,
+    data_sha256: str,
+    manifest_path: str | Path | None,
+    authorize_reviewed_data: bool = False,
+    allow_synthetic_smoke: bool = False,
+) -> dict[str, Any]:
+    """Fail closed unless the dataset has explicit reviewed-data or smoke authorization.
+
+    This validates a caller-supplied governance manifest and exact data digest.
+    It does not cryptographically authenticate the people or external licenses
+    named by that manifest; those references remain subject to independent audit.
+    """
+    if authorize_reviewed_data == allow_synthetic_smoke:
+        raise ValueError(
+            "choose exactly one authorization mode: reviewed data or synthetic smoke"
+        )
+    source = Path(data_path)
+    if manifest_path is None:
+        candidate = source.parent / "manifest.json"
+        if not candidate.is_file():
+            raise ValueError("semantic SFT requires an adjacent or explicit authorization manifest")
+        manifest_file = candidate
+    else:
+        manifest_file = Path(manifest_path)
+    if not manifest_file.is_file():
+        raise ValueError("semantic SFT authorization manifest does not exist")
+    try:
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError("semantic SFT authorization manifest is unreadable or invalid JSON") from exc
+    if not isinstance(manifest, dict):
+        raise ValueError("semantic SFT authorization manifest must be an object")
+    if manifest.get("schema_version") not in {
+        "adgi-native-semantic-sft-corpus-v2",
+        "adgi-semantic-sft-authorization-v1",
+    }:
+        raise ValueError("unsupported semantic SFT authorization manifest schema")
+    files = manifest.get("files")
+    file_entry = files.get(source.name) if isinstance(files, dict) else None
+    if not isinstance(file_entry, dict) or file_entry.get("sha256") != data_sha256:
+        raise ValueError("semantic SFT data digest does not match the authorization manifest")
+    manifest_digest = hashlib.sha256(
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    if allow_synthetic_smoke:
+        if manifest.get("label_provenance") != "synthetic_templates_not_human_annotated":
+            raise ValueError("synthetic smoke mode requires explicitly synthetic, non-human labels")
+        if manifest.get("purpose") != "pipeline and bounded semantic-frame task smoke data only":
+            raise ValueError("synthetic corpus purpose is not approved for smoke-only training")
+        return {
+            "mode": "synthetic_smoke_only",
+            "manifest_sha256": manifest_digest,
+            "data_sha256": data_sha256,
+            "training_authorized_for_capability_claim": False,
+            "deployment_eligible": False,
+            "limitations": list(manifest.get("limitations") or []),
+        }
+
+    if manifest.get("authorization_status") != "approved_for_training":
+        raise ValueError("reviewed dataset manifest must declare approved_for_training")
+    if manifest.get("label_provenance") != "human_adjudicated":
+        raise ValueError("reviewed training requires human_adjudicated labels")
+    if isinstance(manifest.get("annotator_count"), bool) or not isinstance(manifest.get("annotator_count"), int) or manifest["annotator_count"] < 2:
+        raise ValueError("reviewed training requires at least two annotators")
+    for key in ("dataset_version", "training_scope"):
+        if not isinstance(manifest.get(key), str) or not manifest[key].strip():
+            raise ValueError(f"reviewed manifest requires non-empty {key}")
+    sources = manifest.get("source_records")
+    if not isinstance(sources, list) or not sources:
+        raise ValueError("reviewed training requires source_records with license provenance")
+    for index, record in enumerate(sources):
+        if not isinstance(record, dict):
+            raise ValueError(f"source_records[{index}] must be an object")
+        for key in ("source_ref", "license_ref"):
+            if not isinstance(record.get(key), str) or not record[key].strip():
+                raise ValueError(f"source_records[{index}].{key} is required")
+        if record.get("license_status") != "approved":
+            raise ValueError(f"source_records[{index}] license is not approved")
+    for key in ("expert_review", "independent_verification"):
+        gate = manifest.get(key)
+        if not isinstance(gate, dict) or gate.get("status") != "passed":
+            raise ValueError(f"reviewed training requires {key}.status=passed")
+        if not isinstance(gate.get("review_ref"), str) or not gate["review_ref"].strip():
+            raise ValueError(f"reviewed training requires {key}.review_ref")
+    if not isinstance(manifest.get("authorization_ref"), str) or not manifest["authorization_ref"].strip():
+        raise ValueError("reviewed training requires authorization_ref")
+    return {
+        "mode": "reviewed_training",
+        "manifest_sha256": manifest_digest,
+        "data_sha256": data_sha256,
+        "training_authorized_for_capability_claim": True,
+        "deployment_eligible": False,
+        "training_scope": manifest["training_scope"],
+        "dataset_version": manifest["dataset_version"],
+        "annotator_count": manifest["annotator_count"],
+        "source_record_count": len(sources),
+        "authorization_ref": manifest["authorization_ref"],
+        "limitations": [
+            "Manifest assertions are caller-supplied and are not identity- or license-provider authenticated by this loader.",
+            "A trained checkpoint still requires untouched, independently adjudicated capability evaluation before any capability claim or deployment.",
+        ],
+    }
+
+
+
+def validate_semantic_sft_authorization(
+    data_path: str | Path, *, data_sha256: str,
+    manifest_path: str | Path | None,
+    authorize_reviewed_data: bool = False,
+    allow_synthetic_smoke: bool = False,
+) -> dict[str, Any]:
+    """Validate a caller-supplied, hash-bound SFT authorization manifest.
+
+    This checks governance assertions but does not authenticate reviewer
+    identities or external license providers; those references require audit.
+    """
+    if authorize_reviewed_data == allow_synthetic_smoke:
+        raise ValueError("choose exactly one authorization mode: reviewed data or synthetic smoke")
+    source = Path(data_path)
+    manifest_file = Path(manifest_path) if manifest_path else source.parent / "manifest.json"
+    if not manifest_file.is_file():
+        raise ValueError("semantic SFT authorization manifest does not exist")
+    try:
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError("semantic SFT authorization manifest is unreadable or invalid JSON") from exc
+    if not isinstance(manifest, dict) or manifest.get("schema_version") not in {
+        "adgi-native-semantic-sft-corpus-v2", "adgi-semantic-sft-authorization-v1"
+    }:
+        raise ValueError("unsupported semantic SFT authorization manifest schema")
+    files = manifest.get("files")
+    entry = files.get(source.name) if isinstance(files, dict) else None
+    if not isinstance(entry, dict) or entry.get("sha256") != data_sha256:
+        raise ValueError("semantic SFT data digest does not match the authorization manifest")
+    manifest_digest = hashlib.sha256(json.dumps(
+        manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")).hexdigest()
+    if allow_synthetic_smoke:
+        if manifest.get("label_provenance") != "synthetic_templates_not_human_annotated":
+            raise ValueError("synthetic smoke mode requires explicitly synthetic, non-human labels")
+        if manifest.get("purpose") != "pipeline and bounded semantic-frame task smoke data only":
+            raise ValueError("synthetic corpus purpose is not approved for smoke-only training")
+        return {
+            "mode": "synthetic_smoke_only", "manifest_sha256": manifest_digest,
+            "data_sha256": data_sha256, "training_authorized_for_capability_claim": False,
+            "deployment_eligible": False, "limitations": list(manifest.get("limitations") or []),
+        }
+    if manifest.get("authorization_status") != "approved_for_training":
+        raise ValueError("reviewed dataset manifest must declare approved_for_training")
+    if manifest.get("label_provenance") != "human_adjudicated":
+        raise ValueError("reviewed training requires human_adjudicated labels")
+    count = manifest.get("annotator_count")
+    if isinstance(count, bool) or not isinstance(count, int) or count < 2:
+        raise ValueError("reviewed training requires at least two annotators")
+    for key in ("dataset_version", "training_scope"):
+        if not isinstance(manifest.get(key), str) or not manifest[key].strip():
+            raise ValueError(f"reviewed manifest requires non-empty {key}")
+    sources = manifest.get("source_records")
+    if not isinstance(sources, list) or not sources:
+        raise ValueError("reviewed training requires source_records with license provenance")
+    for i, record in enumerate(sources):
+        if not isinstance(record, dict):
+            raise ValueError(f"source_records[{i}] must be an object")
+        for key in ("source_ref", "license_ref"):
+            if not isinstance(record.get(key), str) or not record[key].strip():
+                raise ValueError(f"source_records[{i}].{key} is required")
+        if record.get("license_status") != "approved":
+            raise ValueError(f"source_records[{i}] license is not approved")
+    for key in ("expert_review", "independent_verification"):
+        gate = manifest.get(key)
+        if not isinstance(gate, dict) or gate.get("status") != "passed":
+            raise ValueError(f"reviewed training requires {key}.status=passed")
+        if not isinstance(gate.get("review_ref"), str) or not gate["review_ref"].strip():
+            raise ValueError(f"reviewed training requires {key}.review_ref")
+    if not isinstance(manifest.get("authorization_ref"), str) or not manifest["authorization_ref"].strip():
+        raise ValueError("reviewed training requires authorization_ref")
+    return {
+        "mode": "reviewed_training", "manifest_sha256": manifest_digest,
+        "data_sha256": data_sha256, "training_authorized_for_capability_claim": True,
+        "deployment_eligible": False, "training_scope": manifest["training_scope"],
+        "dataset_version": manifest["dataset_version"], "annotator_count": count,
+        "source_record_count": len(sources), "authorization_ref": manifest["authorization_ref"],
+        "limitations": ["Manifest assertions are caller-supplied, not identity/license-provider authenticated.",
+                        "A trained checkpoint still requires untouched, independently adjudicated capability evaluation."],
+    }
+
+
 def load_semantic_sft_jsonl(path: str | Path) -> list[SemanticSFTExample]:
     source = Path(path)
     if not source.is_file() or source.suffix.lower() != ".jsonl":

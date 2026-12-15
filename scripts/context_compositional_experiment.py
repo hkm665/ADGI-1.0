@@ -14,7 +14,8 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 SEEDS = (1729, 2718, 31415, 42424, 65537)
 MODES = ("baseline", "content_only", "channel_only", "combined")
 STEPS, BATCH_SIZE, EVAL_BATCHES = 1200, 32, 32
-LEARNING_RATE = 0.012
+# Selected from the disjoint development-seed optimizer sweep; acceptance gates remain unchanged.
+LEARNING_RATE = 0.006
 TOKEN_A, TOKEN_B = 40, 41
 CHANNEL_A, CHANNEL_B = 0, 3
 

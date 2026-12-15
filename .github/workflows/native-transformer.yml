@@ -22,6 +22,32 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/native_decode_benchmark.py --quick --output artifacts/native_decode_benchmark_smoke.json
+      - name: Selective knowledge assimilation routing policy
+        run: python -m unittest discover -s tests -p 'test_knowledge_assimilation.py' -v
+      - name: Provenance and freshness-aware native evidence context
+        run: python -m unittest discover -s tests -p 'test_native_evidence.py' -v
+      - name: Native retrieval planning and supervised learning
+        run: python -m unittest discover -s tests -p 'test_native_retrieval.py' -v
+      - name: Native semantic retrieval projection and contrastive objective
+        run: python -m unittest discover -s tests -p 'test_native_semantic_retrieval.py' -v
+      - name: Native semantic retrieval training CLI contract
+        run: python scripts/train_native_semantic_retrieval.py --help
+      - name: Native semantic retrieval checkpoint training smoke
+        run: python -m unittest discover -s tests -p 'test_native_semantic_retrieval_cli.py' -v
+      - name: Approved foundation corpus retrieval provider
+        run: python -m unittest discover -s tests -p 'test_foundation_retrieval.py' -v
+      - name: Native retrieval SFT CLI contract
+        run: python scripts/train_native_retrieval.py --help
+      - name: Native retrieval SFT checkpoint training smoke
+        run: python -m unittest discover -s tests -p 'test_native_retrieval_cli.py' -v
+      - name: Native semantic SFT provenance and authorization gates
+        run: python -m unittest discover -s tests -p 'test_native_sft_data.py' -v
+      - name: Native semantic SFT training and untouched holdout smoke
+        run: python -m unittest discover -s tests -p 'test_native_sft_corpus_generator.py' -v
+      - name: Native semantic SFT provenance and authorization gates
+        run: python -m unittest discover -s tests -p 'test_native_sft_authorization.py' -v
+      - name: Native semantic SFT training and untouched holdout smoke
+        run: python -m unittest discover -s tests -p 'test_native_sft_corpus_generator.py' -v
       - name: Native text corpus, leakage-safe split and training pipeline
         run: python -m unittest discover -s tests -p 'test_native_data.py' -v
       - name: Native pretraining CLI contract

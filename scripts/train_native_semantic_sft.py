@@ -15,6 +15,8 @@ from adgi.native_sft_data import (
     SemanticSFTDataset,
     collate_semantic_sft,
     load_semantic_sft_jsonl,
+    validate_semantic_sft_authorization,
+    validate_semantic_sft_authorization,
     split_semantic_sft_examples,
 )
 from adgi.native_training import CHECKPOINT_SCHEMA, NativeTrainingConfig, load_native_checkpoint, train_native_transformer
@@ -28,7 +30,11 @@ from adgi.native_semantic_prompt import (
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data", required=True, help="Validated semantic-frame JSONL")
+    parser.add_argument("--data", required=True, help="Semantic-frame JSONL with a hash-bound manifest")
+    parser.add_argument("--authorization-manifest", help="Explicit hash-bound governance manifest; defaults to sibling manifest.json")
+    authorization = parser.add_mutually_exclusive_group(required=True)
+    authorization.add_argument("--authorize-reviewed-data", action="store_true", help="Train only on independently reviewed/licensed data")
+    authorization.add_argument("--allow-synthetic-smoke", action="store_true", help="Explicitly allow synthetic pipeline smoke data; never a capability claim")
     parser.add_argument("--pretrained", help="optional BPE/byte native pretraining checkpoint")
     parser.add_argument("--output", required=True, help="Output checkpoint path")
     parser.add_argument("--epochs", type=int, default=3)
@@ -63,6 +69,13 @@ def main():
         raise SystemExit("--max-seq-len must be at least 16")
     data_path = Path(args.data)
     raw_digest = hashlib.sha256(data_path.read_bytes()).hexdigest()
+    authorization_report = validate_semantic_sft_authorization(
+        data_path,
+        data_sha256=raw_digest,
+        manifest_path=args.authorization_manifest,
+        authorize_reviewed_data=args.authorize_reviewed_data,
+        allow_synthetic_smoke=args.allow_synthetic_smoke,
+    )
     examples = load_semantic_sft_jsonl(data_path)
     train_examples, validation_examples = split_semantic_sft_examples(
         examples,
@@ -186,6 +199,8 @@ def main():
         "max_seq_len": effective_seq_len,
         "target_loss_scope": "semantic-frame-completion-only",
         "prompt_contract_version": SEMANTIC_FRAME_PROMPT_V2,
+        "training_data_authorization": authorization_report,
+        "training_data_authorization": authorization_report,
     }
     training_config = NativeTrainingConfig(
         epochs=args.epochs,
@@ -220,6 +235,7 @@ def main():
         "initialization_mode": initialization_mode,
         "prompt_contract_version": SEMANTIC_FRAME_PROMPT_V2,
         "pretrained_checkpoint_sha256": pretrained_digest,
+        "training_data_authorization": authorization_report,
         "warning": (
             "Random initialization is only a pipeline smoke path; prefer --pretrained from a broad licensed Chinese corpus. "
             "SFT loss reduction is not proof of semantic understanding. Run untouched compositional holdouts before serving."

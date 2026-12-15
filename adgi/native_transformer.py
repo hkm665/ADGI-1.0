@@ -142,6 +142,7 @@ if torch is not None:
   def forward(
    self,input_ids,*,attention_mask=None,labels=None,context_input_ids=None,
    context_type_ids=None,context_attention_mask=None,past_key_values=None,use_cache=False,
+   return_hidden_states=False,
   ):
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
    if input_ids.numel() and (input_ids.min()<0 or input_ids.max()>=self.config.vocab_size):
@@ -204,6 +205,7 @@ if torch is not None:
      x=layer_result
    logits=self.lm_head(self.final_norm(x))
    result={"logits":logits}
+   if return_hidden_states: result["hidden_states"]=self.final_norm(x)
    if use_cache: result["past_key_values"]=tuple(presents)
    if labels is not None:
     if labels.shape!=logits.shape[:2]:

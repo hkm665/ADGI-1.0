@@ -115,6 +115,8 @@ class NativeSemanticSFTCorpusGeneratorTests(unittest.TestCase):
                 "--kv-heads", "2",
                 "--ffn-dim", "64",
                 "--seed", "53",
+                "--allow-synthetic-smoke",
+                "--allow-synthetic-smoke",
             ]
             output = io.StringIO()
             with patch.object(sys, "argv", argv), contextlib.redirect_stdout(output):
@@ -122,6 +124,10 @@ class NativeSemanticSFTCorpusGeneratorTests(unittest.TestCase):
             report = json.loads(output.getvalue())
             self.assertTrue(checkpoint.is_file())
             self.assertEqual(report["initialization_mode"], "random_from_scratch")
+            self.assertEqual(report["training_data_authorization"]["mode"], "synthetic_smoke_only")
+            self.assertFalse(report["training_data_authorization"]["deployment_eligible"])
+            self.assertEqual(report["training_data_authorization"]["mode"], "synthetic_smoke_only")
+            self.assertFalse(report["training_data_authorization"]["deployment_eligible"])
             self.assertEqual(report["example_count"], manifest["train_validation_pool_count"])
             self.assertIsNone(report["pretrained_checkpoint_sha256"])
             provider = NativeTransformerLanguageProvider.from_checkpoint(checkpoint)
