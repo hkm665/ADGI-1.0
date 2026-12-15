@@ -172,6 +172,60 @@ Use paired seeds and confidence intervals. Define non-inferiority margins before
 4. FlashAttention-3: asynchronous and low-precision attention kernels; relevant only where supported by target GPU/software. https://arxiv.org/abs/2407.08608
 5. 2026 I/O survey: KV cache grows with sequence length, layers, KV heads and precision; GQA/MLA shift the memory-bandwidth trade-off. Treat survey values as literature context, not ADGI measurements. https://link.springer.com/article/10.1007/s10462-026-11651-1
 
-## 10. Decision request
+## 10. CVA-v0 scheduler: robust constrained allocation, not greedy-by-score
+
+A pure greedy rule such as `gain / FLOPs` is not a safe default. It can select several cheap operations that are individually attractive but jointly redundant, miss prerequisite dependencies, starve low-frequency chunks, or spend the budget before a high-value verification bundle becomes feasible.
+
+Use a staged policy:
+
+### 10.1 Hard feasibility and protected-information floor
+
+Before utility optimization, enforce non-negotiable constraints:
+- raw source, manifest, offsets and exact-span retrieval are outside the discardable action set;
+- each source chunk receives a minimum ingestion/coverage allocation, including low-frequency and currently low-confidence chunks;
+- protected fact classes (negation, numbers, units, dates, identifiers, code/JSON structure, conflicts and user constraints) retain an exact-resolution route;
+- all operations must satisfy causal, ACL, request-isolation and dependency constraints.
+
+These are feasibility constraints, not soft utility penalties. The scheduler cannot trade them away for more average throughput.
+
+### 10.2 Action bundles and complementarity
+
+Represent a candidate as an operation bundle with:
+- prerequisites and mutually exclusive alternatives;
+- expected utility interval `[U_lower, U_upper]`, not only a point estimate;
+- compute, peak-memory, memory-bandwidth, communication and latency cost vectors;
+- chunk/source coverage and protected-fact coverage;
+- calibration cohort and out-of-distribution indicator.
+
+Examples of bundles include `encode_chunk → periodic_exchange → exact_span_verify`; evaluating each component independently would miss complementarity and shared costs. Charge shared setup/materialization costs once, but charge per-run execution and communication every time they occur.
+
+### 10.3 Solver policy by problem size
+
+- **Small scheduling windows:** solve a constrained integer program or exact dynamic program over feasible bundles. This becomes the oracle for testing approximate policies.
+- **Medium/large windows:** use a primal-dual or Lagrangian-relaxation approximation with explicit feasibility repair. Never return an infeasible schedule just because the solver hit its time budget.
+- **Fallback:** use a deterministic static safe schedule, not an unconstrained greedy schedule. Mark the decision `FALLBACK_BUDGET_EXHAUSTED` and preserve the reason.
+
+The first benchmark must compare: static schedule, score-greedy, robust bundle solver, and approximate primal-dual. Report optimality gap on small oracle instances and quality/cost on held-out task families.
+
+### 10.4 Robustness, fairness and exploration
+
+- Optimize a conservative utility estimate (e.g. lower confidence bound) for irreversible or high-risk actions; use uncertainty to request verification rather than to suppress rare chunks.
+- Add per-chunk minimum service and maximum starvation-age constraints. Measure worst-decile chunk coverage and rare-fact recall, not only mean quality.
+- In shadow mode, log the chosen schedule plus feasible alternatives, predicted utility intervals, resource estimates, policy version and decision propensity.
+- Estimate counterfactuals using paired offline replay on the same request/source and randomized tie-breaking among near-equal safe actions. Do not treat the controller's own confidence as an unbiased outcome label.
+- Keep a deterministic holdout policy and never use sealed evaluation data to tune the scheduler.
+
+### 10.5 CVA-v0 acceptance gates
+
+1. Zero violation of protected-source, ACL, causal and minimum-coverage constraints.
+2. On small instances, solver schedule matches the exact oracle or reports a measured optimality gap.
+3. No statistically supported regression on worst-decile chunk coverage, rare-fact recall, numeric/code/negation fidelity or cross-chunk tasks.
+4. Utility estimates are calibrated by task family and cost bucket; report calibration error and selective-risk curves.
+5. The shadow controller demonstrates a Pareto improvement over the static schedule after including controller overhead, materialization, communication, memory traffic and verification.
+6. If any gate fails, remain in shadow mode or fall back to the static schedule.
+
+This changes the first prototype from “greedy scheduler plus safety override” to “hard feasibility + robust constrained optimizer + deterministic safe fallback”. It is a proposal, not a measured result.
+
+## 11. Decision request
 
 This RFC proposes a **new independent scheduling axis**, not a replacement for PR #71, #72 or #74. Reviewers should challenge the objective, utility estimator, safety overrides, benchmark and hardware assumptions. Do not merge this proposal into the production path until a shadow-mode prototype demonstrates calibrated utility estimates and a measurable Pareto improvement without violating fidelity gates.
