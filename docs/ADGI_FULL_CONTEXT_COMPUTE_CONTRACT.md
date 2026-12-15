@@ -141,3 +141,8 @@ For the default 80-layer profile (`d_model=256`, `d_ff=704`, 8 query heads, 4 KV
 - combined: 87.78 trillion MACs (about 175.56 TFLOPs if one MAC is counted as two floating-point operations).
 
 These are mathematical operation-count estimates, not measured FLOPs/s or latency. They exclude embeddings, norms, residual/activation elementwise operations, LM head, optimizer, communication, kernel overhead and memory traffic. The attention count reflects the current explicit attention-mask implementation's mathematical score/value products; actual backend kernels and hardware may execute differently. Never treat this partial core estimate as a complete end-to-end operation count.
+
+
+## 10. Padding-aware execution accounting
+
+The compute estimator mirrors the current micro-batched execution shape: each final partial chunk is padded to `chunk_size` before the Transformer call. Consequently, attention and Q/K/V/O projections process `chunk_count * chunk_size` token slots per request, even though masked pooling excludes padded positions. Dense SwiGLU also evaluates padded positions; the current MoE implementation applies the attention mask to routing and therefore routes only valid tokens. The estimator reports `executed_token_slots_per_layer` and `padding_token_slots_per_layer` so small requests and non-divisible chunk lengths do not hide padding overhead. For production tuning, consider length-bucketed batches or a separate smaller final-chunk pass if padding waste is material; measure whether the extra launch outweighs saved arithmetic.
