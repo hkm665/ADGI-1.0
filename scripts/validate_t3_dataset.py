@@ -294,6 +294,15 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
         "split_file_sha256": file_hashes,
         "sealed_test_access": "evaluation_only",
         "raw_text_or_labels_emitted": False,
+        # These fields validate manifest completeness and syntax only. They do
+        # not dereference evidence, authenticate reviewers, or establish scope.
+        "permission_evidence_assurance": "metadata_only_self_attestation",
+        "permission_authenticity_verified": False,
+        "privacy_reviewer_identity_verified": False,
+        "limitations": [
+            "permission evidence references are not dereferenced or authenticated",
+            "permission scope and reviewer authority are not independently verified",
+        ],
     }
 
 
