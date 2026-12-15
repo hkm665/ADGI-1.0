@@ -19,27 +19,6 @@ else:
 CHECKPOINT_SCHEMA = "adgi-native-transformer-checkpoint-v1"
 
 
-# Explicit LCSI ownership contract. Keep this list aligned with the modules
-# instantiated by NativeTransformerBlock; do not infer ownership from a broad
-# substring that could accidentally classify unrelated future parameters.
-_NATIVE_LCSI_PARAMETER_SEGMENTS = frozenset({
-    "cognitive_state_proj",
-    "cognitive_state_gate",
-    "cognitive_state_cross_q",
-    "cognitive_state_cross_k",
-    "cognitive_state_cross_v",
-    "cognitive_state_cross_o",
-    "cognitive_state_cross_gate",
-})
-
-
-def _is_native_lcsi_parameter_name(name: str) -> bool:
-    """Return whether a fully-qualified parameter name belongs to Native LCSI."""
-    if not isinstance(name, str) or not name:
-        return False
-    return bool(_NATIVE_LCSI_PARAMETER_SEGMENTS.intersection(name.split(".")))
-
-
 @dataclass(frozen=True)
 class NativeTrainingConfig:
     epochs: int = 1
@@ -49,7 +28,6 @@ class NativeTrainingConfig:
     gradient_accumulation_steps: int = 1
     max_steps: Optional[int] = None
     seed: int = 17
-    cognitive_state_mode: str = "pooled"
 
     def validate(self) -> None:
         if self.epochs <= 0:
@@ -64,8 +42,6 @@ class NativeTrainingConfig:
             raise ValueError("gradient_accumulation_steps must be positive")
         if self.max_steps is not None and self.max_steps <= 0:
             raise ValueError("max_steps must be positive when supplied")
-        if self.cognitive_state_mode not in ("pooled", "cross_attention"):
-            raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
 
 
 def _require_torch() -> None:
@@ -149,21 +125,24 @@ def load_native_checkpoint(
         raise ValueError("checkpoint model_config must be a mapping")
     if not isinstance(model_state, dict):
         raise ValueError("checkpoint model_state must be a mapping")
-    # Earlier experimental checkpoints had no enable_lcsi config field. Their
-    # state-dict keys provide an unambiguous architecture identity.
+    # Older checkpoints predate the optional LCSI and MoE config fields.
+    # Infer architecture only from stable state-dict namespaces; fill numeric
+    # MoE defaults only after identifying the dense-vs-MoE FFN family.
+    defaults = type(model.config)().to_dict()
     if "enable_lcsi" not in saved_config:
-        saved_has_lcsi = any(
-            _is_native_lcsi_parameter_name(key)
-            for key in model_state
-        )
-        # A true pre-LCSI checkpoint has neither the config flag nor LCSI
-        # tensors. It may load into either the baseline or an explicitly
-        # enabled target; the latter initializes only the wholly absent LCSI
-        # parameter namespace below. Partial or mixed states remain invalid.
+        saved_has_lcsi = any(".cognitive_state_" in key for key in model_state)
         saved_config = {
             **saved_config,
             "enable_lcsi": True if saved_has_lcsi else expected_config.get("enable_lcsi", False),
         }
+    if "ffn_type" not in saved_config:
+        saved_config = {
+            **saved_config,
+            "ffn_type": "moe" if any(".feed_forward.experts." in key for key in model_state)
+            else "swiglu",
+        }
+    for key in ("moe_num_experts", "moe_top_k", "moe_aux_loss_coefficient", "moe_max_routed_tokens"):
+        saved_config.setdefault(key, defaults[key])
     if saved_config != expected_config:
         raise ValueError("checkpoint model configuration does not match target model")
     expected_state = model.state_dict()
@@ -175,7 +154,7 @@ def load_native_checkpoint(
     # when the entire LCSI parameter set is absent; partial payloads are invalid.
     lcsi_keys = {
         key for key in expected_keys
-        if _is_native_lcsi_parameter_name(key)
+        if ".cognitive_state_" in key
     }
     legacy_lcsi_checkpoint = bool(lcsi_keys) and missing_keys == lcsi_keys
     if unexpected_keys or (missing_keys and not legacy_lcsi_checkpoint):
@@ -193,8 +172,8 @@ def load_native_checkpoint(
             raise ValueError("checkpoint does not contain optimizer state")
         optimizer.load_state_dict(optimizer_state)
         optimizer_state_restored = True
-    # A legacy dense optimizer state is positional and cannot safely be mapped
-    # onto a target whose parameter list now contains LCSI reader parameters.
+    # Adding LCSI changes optimizer parameter-group positions. A pre-LCSI
+    # optimizer state cannot be mapped safely; keep the caller's fresh optimizer.
     return {
         "training_state": payload.get("training_state", {}),
         "tokenizer_metadata": payload.get("tokenizer_metadata", {}),
@@ -268,7 +247,7 @@ def configure_native_lcsi_trainability(
     reader_parameters = []
     shared_embedding_parameters = []
     for name, parameter in model.named_parameters():
-        is_reader = _is_native_lcsi_parameter_name(name)
+        is_reader = ".cognitive_state_" in name
         is_shared_embedding = name.startswith("token_embedding.") or name.startswith("context_type_embedding.")
         parameter.requires_grad_(train_base or is_reader or (train_shared_state_embeddings and is_shared_embedding))
         if is_reader:
@@ -291,14 +270,11 @@ def evaluate_native_transformer(
     batches: Iterable[Mapping[str, Any]],
     *,
     device: Any = None,
-    cognitive_state_mode: Optional[str] = None,
 ) -> dict[str, float | int]:
     """Evaluate mean next-token loss without changing the caller's train/eval mode."""
     _require_torch()
     if device is None:
         device = next(model.parameters()).device
-    if cognitive_state_mode is not None and cognitive_state_mode not in ("pooled", "cross_attention"):
-        raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
     was_training = model.training
     model.eval()
     total_loss = 0.0
@@ -306,16 +282,7 @@ def evaluate_native_transformer(
     try:
         with torch.no_grad():
             for batch in batches:
-                prepared = _prepare_batch(batch, device)
-                has_state = any(key in prepared for key in (
-                    "cognitive_state_vectors", "cognitive_state_input_ids",
-                ))
-                if has_state and cognitive_state_mode is not None:
-                    batch_mode = prepared.get("cognitive_state_mode", cognitive_state_mode)
-                    if batch_mode != cognitive_state_mode:
-                        raise ValueError("evaluation batch LCSI mode does not match requested mode")
-                    prepared["cognitive_state_mode"] = cognitive_state_mode
-                output = model(**prepared)
+                output = model(**_prepare_batch(batch, device))
                 loss = output.get("loss")
                 if loss is None or not torch.isfinite(loss).item():
                     raise FloatingPointError("evaluation produced a missing or non-finite loss")
@@ -363,11 +330,6 @@ def train_native_transformer(
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
         prior_state = restored["training_state"]
-        saved_training_config = prior_state.get("training_config", {})
-        if isinstance(saved_training_config, Mapping) and saved_training_config:
-            saved_mode = saved_training_config.get("cognitive_state_mode", "pooled")
-            if saved_mode != config.cognitive_state_mode:
-                raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
@@ -387,17 +349,11 @@ def train_native_transformer(
         optimizer.zero_grad(set_to_none=True)
         pending = 0
         epoch_loss = 0.0
+        epoch_language_model_loss = 0.0
+        epoch_moe_aux_loss = 0.0
         batch_count = 0
         for batch in train_batches:
             prepared = _prepare_batch(batch, device)
-            has_state = any(key in prepared for key in (
-                "cognitive_state_vectors", "cognitive_state_input_ids",
-            ))
-            if has_state:
-                batch_mode = prepared.get("cognitive_state_mode", config.cognitive_state_mode)
-                if batch_mode != config.cognitive_state_mode:
-                    raise ValueError("training batch LCSI mode does not match NativeTrainingConfig")
-                prepared["cognitive_state_mode"] = config.cognitive_state_mode
             output = model(**prepared)
             loss = output.get("loss")
             if loss is None or not torch.isfinite(loss).item():
@@ -406,6 +362,12 @@ def train_native_transformer(
             pending += 1
             batch_count += 1
             epoch_loss += float(loss.detach().item())
+            epoch_language_model_loss += float(
+                output.get("language_model_loss", loss).detach().item()
+            )
+            moe_aux = output.get("moe_aux_loss")
+            if moe_aux is not None:
+                epoch_moe_aux_loss += float(moe_aux.detach().item())
             if pending == config.gradient_accumulation_steps:
                 torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
                 optimizer.step()
@@ -429,13 +391,14 @@ def train_native_transformer(
         record: dict[str, Any] = {
             "epoch": epoch_index + 1,
             "train_loss": epoch_loss / batch_count,
+            "language_model_loss": epoch_language_model_loss / batch_count,
+            "moe_aux_loss": epoch_moe_aux_loss / batch_count,
             "batch_count": batch_count,
             "global_step": global_step,
         }
         if validation_batches is not None:
             record["validation"] = evaluate_native_transformer(
-                model, validation_batches, device=device,
-                cognitive_state_mode=config.cognitive_state_mode,
+                model, validation_batches, device=device
             )
             model.train()
         history.append(record)
