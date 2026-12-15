@@ -115,6 +115,58 @@ class NLPSystemTests(unittest.TestCase):
         self.assertFalse(event["applied"])
         self.assertEqual(event["epistemic_status"], "candidate_not_verified_fact")
 
+    def test_discourse_ledger_validates_existing_user_target(self):
+        state = ConversationState(
+            conversation_id="c-valid-target",
+            turns=(
+                ConversationTurn(
+                    turn_id="user-turn-1", role="user", content="员工 E-100 属于销售部",
+                    source="user_input", created_at="2026-01-01T00:00:00Z"),
+                ConversationTurn(
+                    turn_id="assistant-turn-1", role="assistant", content="收到",
+                    source="model_candidate", created_at="2026-01-01T00:00:01Z"),
+                ConversationTurn(
+                    turn_id="user-turn-2", role="user", content="更正为市场部",
+                    source="user_input", created_at="2026-01-01T00:00:02Z"),
+            ),
+            interpretations=(CandidateInterpretation(
+                interpretation_id="interp-correction", turn_id="user-turn-2",
+                status="semantic_frame_drafted",
+                semantic_frame={"discourse_updates": [{
+                    "update_type": "correct", "target_turn_id": "user-turn-1",
+                    "target_field": "department", "previous_value": "销售部",
+                    "new_value": "市场部",
+                }]},
+                semantic_graph=None, audit_digest=None,
+                created_at="2026-01-01T00:00:03Z"),),
+        )
+        event = self.nlp._context(state)["discourse_update_ledger"][0]
+        self.assertEqual(
+            event["target_validation"]["status"], "resolved_user_turn")
+        self.assertEqual(event["target_validation"]["target_role"], "user")
+        self.assertEqual(event["target_validation"]["target_source"], "user_input")
+        self.assertFalse(event["applied"])
+
+    def test_discourse_ledger_marks_missing_target_as_unresolved(self):
+        state = ConversationState(
+            conversation_id="c-missing-target",
+            turns=(ConversationTurn(
+                turn_id="user-turn", role="user", content="查询员工部门",
+                source="user_input", created_at="2026-01-01T00:00:00Z"),),
+            interpretations=(CandidateInterpretation(
+                interpretation_id="interp-no-target", turn_id="user-turn",
+                status="semantic_frame_drafted",
+                semantic_frame={"discourse_updates": [{
+                    "update_type": "retract", "target_field": "department",
+                }]},
+                semantic_graph=None, audit_digest=None,
+                created_at="2026-01-01T00:00:01Z"),),
+        )
+        event = self.nlp._context(state)["discourse_update_ledger"][0]
+        self.assertEqual(
+            event["target_validation"]["status"], "target_not_specified")
+        self.assertFalse(event["applied"])
+
     def test_discourse_ledger_marks_unknown_target_turn_as_untrusted(self):
         state = ConversationState(
             conversation_id="c-invalid-target",
