@@ -225,6 +225,32 @@ class FullContextComputeTests(unittest.TestCase):
             plain.inter_chunk_reducer.reducer.in_proj_weight.grad, atol=1e-5, rtol=1e-5,
         ))
 
+    def test_periodic_exchange_preserves_moe_auxiliary_gradients(self):
+        torch.manual_seed(419)
+        model = build_model(NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=2, n_heads=4, n_kv_heads=2,
+            d_ff=64, max_seq_len=8, enable_lcsi=True, ffn_type="moe",
+            moe_num_experts=4, moe_top_k=2, moe_aux_loss_coefficient=0.1,
+            moe_max_routed_tokens=64,
+        ))
+        computer = FullContextComputer(
+            model, chunk_size=8, chunk_batch_size=2, latent_count=4,
+            gradient_checkpointing=True, exchange_interval=1,
+        )
+        with torch.no_grad():
+            for layer in model.layers:
+                layer.cognitive_state_cross_gate.fill_(0.2)
+        ids = torch.tensor([[4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]])
+        output = computer(ids)
+        self.assertTrue(torch.isfinite(output["moe_aux_loss"]).item())
+        self.assertGreater(float(output["moe_aux_loss"].detach()), 0.0)
+        self.assertEqual(len(output["moe_router_stats_by_stage"]), 2)
+        (output["cognitive_state_vectors"].square().mean() + output["moe_aux_loss"]).backward()
+        for layer in model.layers:
+            grad = layer.feed_forward.router.weight.grad
+            self.assertIsNotNone(grad)
+            self.assertGreater(float(grad.abs().sum()), 0.0)
+
     def test_periodic_exchange_interval_must_be_valid(self):
         model = self._model()
         with self.assertRaisesRegex(ValueError, "non-negative"):
