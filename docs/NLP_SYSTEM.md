@@ -305,3 +305,15 @@ required before real actions.
 
 
 The native provider also enforces its own tokenizer budget for the derived discourse-update ledger. If the ledger is too large, it removes oldest events first, records the dropped event IDs/count/digest in `context_loss_manifest.native_token_budget`, and marks continuity incomplete; it never silently treats omitted correction history as retained context.
+
+
+### Incomplete-history reconciliation is fail-closed
+
+The dialogue-state projection does not retain decisive local statuses when its event
+history is incomplete. If any relevant context was truncated, every visible update
+(including locally detected conflicts, retractions, duplicates and supersessions) is
+downgraded to `needs_clarification`; its prior local status is retained only as
+`pre_incomplete_status` for diagnostics. Conflict, supersession and retraction
+summary counts are reset because the visible subset cannot establish a complete
+history. The projection marks `reconciliation_suppressed=true`. This remains a
+non-mutating candidate view and never applies facts or dispatches actions.
