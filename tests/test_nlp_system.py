@@ -351,6 +351,29 @@ class NLPSystemTests(unittest.TestCase):
         self.assertTrue(result["requires_clarification"])
         self.assertEqual(result["dispatch_authority"], "none")
 
+
+    def test_response_reports_next_turn_context_truncation_before_persisting(self):
+        provider = self.provider
+        nlp = NLPSystem(
+            provider=provider,
+            store=InMemoryConversationStore(),
+            config=NLPConfig(context_turn_limit=20, context_char_limit=700),
+        )
+        result = nlp.process("next-context-loss", "第一轮" * 100)
+        self.assertFalse(provider.requests[-1].context["context_truncated"])
+        self.assertTrue(result["context_truncated"])
+        self.assertTrue(result["requires_clarification"])
+        self.assertTrue(result["context_digest"])
+        self.assertTrue(result["next_context_digest"])
+        self.assertNotEqual(result["context_digest"], result["next_context_digest"])
+        self.assertEqual(
+            result["context_continuity_status"], "incomplete_requires_clarification"
+        )
+        self.assertFalse(result["dialogue_state_proposal"]["context_complete"])
+        self.assertGreater(
+            result["context_loss_manifest"]["character_budget"]["dropped_turn_count"], 0
+        )
+
     def test_context_limit_is_reported(self):
         nlp = NLPSystem(
             provider=self.provider, store=self.store,
