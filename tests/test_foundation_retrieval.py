@@ -266,7 +266,7 @@ class FoundationCorpusRetrieverTests(unittest.TestCase):
             self.assertEqual(native.calls, 2)
             self.assertTrue(response["hits"])
             self.assertIn("consumed", response["answer"])
-            hybrid = HybridFoundationRetriever(retriever, dense, rrf_constant=10)
+            hybrid = HybridFoundationRetriever(foundation, dense, rrf_constant=10)
             combined = hybrid(
                 query="Python functions return values", domain="python",
                 knowledge_kind="procedural_skill", entities=["functions"], limit=5,
