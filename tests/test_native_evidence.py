@@ -1,5 +1,11 @@
 import unittest
 
+try:
+    import torch
+except ImportError:
+    torch = None
+
+from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from adgi.native_evidence import EvidenceRecord, build_evidence_context
 
 
