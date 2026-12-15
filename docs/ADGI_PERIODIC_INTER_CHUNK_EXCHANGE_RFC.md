@@ -125,3 +125,17 @@ GPU utilization percentage alone is not an objective. Maximize useful, correct w
 - Phase 5: only then decide whether PICE becomes the default.
 
 **Non-negotiable boundary:** PICE is an information-flow enhancement, not a shortcut around full-context computation. Every valid source token must still traverse every layer of the shared 80-layer backbone.
+
+
+### PICE implementation accounting update
+
+The opt-in prototype now retains the existing two-level compression contract: each chunk is compressed to `chunk_latent_count` local latents at every exchange boundary; the request-local reducer consumes the flattened valid chunk-latent bank and updates `latent_count` global latents. The normal `exchange_interval=0` path remains unchanged.
+
+`estimate_full_context_compute(..., exchange_interval=S)` now reports:
+- `pice_exchange_count = ceil(n_layers / S)`;
+- per-layer token-to-global-latent reader projection and score/value MACs;
+- per-boundary local chunk-latent compression MACs;
+- per-boundary global reducer projection and score/value MACs;
+- `estimated_pice_exchange_macs` and `estimated_pice_total_included_macs`.
+
+The estimator models the current implementation's repeated latent K/V projections per chunk and per layer. It remains a mathematical MAC estimate, not a measured runtime model; norms, elementwise gates, memory traffic, kernel launches and synchronization are not included.
