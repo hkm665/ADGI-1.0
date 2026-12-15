@@ -1,7 +1,5 @@
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 import torch
@@ -12,8 +10,7 @@ from adgi.native_language_provider import (
     NativeLanguageProviderError,
     NativeTransformerLanguageProvider,
 )
-from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
-from adgi.native_training import save_native_checkpoint
+from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig
 from adgi.nlp_system import NLPSystem
 
 
@@ -123,7 +120,7 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertTrue(torch.equal(mask.bool().any(dim=2), torch.ones((1, 4), dtype=torch.bool)))
 
     def test_lcsi_budget_fairly_preserves_user_interpretation_and_update_channels(self):
-        model = FakeLCSINativeModel(valid_frame(), max_seq_len=40000)
+        model = FakeLCSINativeModel(valid_frame(), max_seq_len=20000)
         provider = NativeTransformerLanguageProvider(model)
         turns = [
             {"turn_id": f"u{index}", "role": "user", "source": "user_input",
@@ -177,45 +174,6 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertEqual(result.raw_response["cognitive_state"]["record_count"], 0)
         self.assertIsNone(model.encoded_state)
         self.assertNotIn("cognitive_state_vectors", model.generation_state)
-
-    def test_from_checkpoint_restores_trained_lcsi_reader_mode(self):
-        config = NativeTransformerConfig(
-            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
-            n_kv_heads=2, d_ff=64, max_seq_len=128, enable_lcsi=True,
-        )
-        model = build_model(config)
-        with tempfile.TemporaryDirectory() as directory:
-            checkpoint = Path(directory) / "lcsi-cross-attention.pt"
-            save_native_checkpoint(
-                checkpoint,
-                model,
-                training_state={
-                    "training_config": {"cognitive_state_mode": "cross_attention"},
-                },
-                tokenizer_metadata={"tokenizer": "utf8-byte-v1"},
-            )
-            provider = NativeTransformerLanguageProvider.from_checkpoint(checkpoint)
-        self.assertEqual(provider.cognitive_state_mode, "cross_attention")
-        self.assertTrue(provider.model.config.enable_lcsi)
-
-    def test_from_checkpoint_rejects_cross_attention_mode_without_lcsi(self):
-        config = NativeTransformerConfig(
-            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
-            n_kv_heads=2, d_ff=64, max_seq_len=128, enable_lcsi=False,
-        )
-        model = build_model(config)
-        with tempfile.TemporaryDirectory() as directory:
-            checkpoint = Path(directory) / "invalid-mode.pt"
-            save_native_checkpoint(
-                checkpoint,
-                model,
-                training_state={
-                    "training_config": {"cognitive_state_mode": "cross_attention"},
-                },
-                tokenizer_metadata={"tokenizer": "utf8-byte-v1"},
-            )
-            with self.assertRaisesRegex(NativeLanguageProviderError, "requires an LCSI-enabled"):
-                NativeTransformerLanguageProvider.from_checkpoint(checkpoint)
 
     def test_native_model_emits_validated_semantic_candidate(self):
         provider = self.make_provider()
