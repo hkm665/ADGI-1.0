@@ -136,5 +136,57 @@ class NativeTrainingTests(unittest.TestCase):
                 )
 
 
+
+    def test_lora_adapters_train_separately_and_bind_to_base_checkpoint(self):
+        import hashlib
+        from adgi.native_parameter_efficient import (
+            inject_lora_adapters, load_lora_adapter, save_lora_adapter,
+        )
+        model = build_model(self.config())
+        summary = inject_lora_adapters(
+            model, rank=2, alpha=4.0, target_suffixes=("attention.q_proj",),
+        )
+        self.assertGreater(summary["trainable_parameters"], 0)
+        self.assertLess(summary["trainable_parameters"], summary["total_parameters"])
+        base_parameters = {
+            name: p.detach().clone() for name, p in model.named_parameters()
+            if not p.requires_grad
+        }
+        optimizer = torch.optim.AdamW(
+            [p for p in model.parameters() if p.requires_grad], lr=1e-2,
+        )
+        batch = self.batches()[0]
+        optimizer.zero_grad(set_to_none=True)
+        model(**batch)["loss"].backward()
+        optimizer.step()
+        self.assertTrue(all(torch.equal(base_parameters[n], p) for n, p in model.named_parameters() if n in base_parameters))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "adapter.pt"
+            base_sha = hashlib.sha256(b"base-checkpoint-fixture").hexdigest()
+            config = self.config().to_dict()
+            tokenizer = {"tokenizer": "utf8-byte-v1"}
+            save_lora_adapter(
+                path, model, base_checkpoint_sha256=base_sha,
+                model_config=config, tokenizer_metadata=tokenizer,
+            )
+            restored = build_model(self.config())
+            inject_lora_adapters(restored, rank=2, alpha=4.0, target_suffixes=("attention.q_proj",))
+            load_lora_adapter(
+                path, restored, expected_base_checkpoint_sha256=base_sha,
+                expected_model_config=config, expected_tokenizer_metadata=tokenizer,
+            )
+            for (name_a, module_a), (name_b, module_b) in zip(
+                [(n,m) for n,m in model.named_modules() if hasattr(m,"lora_A")],
+                [(n,m) for n,m in restored.named_modules() if hasattr(m,"lora_A")],
+            ):
+                self.assertEqual(name_a, name_b)
+                self.assertTrue(torch.equal(module_a.lora_A, module_b.lora_A))
+                self.assertTrue(torch.equal(module_a.lora_B, module_b.lora_B))
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                load_lora_adapter(
+                    path, restored, expected_base_checkpoint_sha256="0"*64,
+                    expected_model_config=config, expected_tokenizer_metadata=tokenizer,
+                )
+
 if __name__ == "__main__":
     unittest.main()
