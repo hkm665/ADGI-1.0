@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -19,6 +20,56 @@ METRICS = (
 )
 BUNDLE_SCHEMA = "adgi-t3-experiment-bundle-v1"
 SCORE_SCHEMA = "adgi-t3-score-v1"
+
+PROTOCOL_RECORD_FIELDS = {
+    "training_protocol": (
+        "optimizer", "scheduler", "total_training_tokens", "total_training_steps",
+        "effective_batch_size", "gradient_accumulation_steps", "sampler",
+        "sampling_order_seed", "replay_schedule",
+    ),
+    "execution_environment": (
+        "accelerator", "runtime_backend", "precision", "autocast",
+        "deterministic_kernels", "distributed_settings",
+    ),
+    "inference_protocol": (
+        "prompt_contract_version", "context_fitting_policy", "decoding_algorithm",
+        "temperature", "top_p", "top_k", "repetition_controls", "max_new_tokens",
+        "stop_eos_rules", "provider_defaults",
+    ),
+}
+
+
+def _validate_canonical_protocol_record(
+    metadata: dict[str, Any], record_name: str, digest_name: str, arm: str
+) -> None:
+    record = metadata.get(record_name)
+    if not isinstance(record, dict):
+        raise DatasetValidationError(
+            f"{arm} run_metadata.{record_name} must contain the unhashed canonical record"
+        )
+    missing = [
+        key for key in PROTOCOL_RECORD_FIELDS[record_name]
+        if key not in record or record[key] is None
+        or (isinstance(record[key], str) and not record[key].strip())
+    ]
+    if missing:
+        raise DatasetValidationError(
+            f"{arm} run_metadata.{record_name} is missing required fields: {', '.join(missing)}"
+        )
+    try:
+        canonical = json.dumps(
+            record, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise DatasetValidationError(
+            f"{arm} run_metadata.{record_name} is not canonical-JSON serializable"
+        ) from exc
+    actual = hashlib.sha256(canonical).hexdigest()
+    if metadata.get(digest_name) != actual:
+        raise DatasetValidationError(
+            f"{arm} run_metadata.{digest_name} does not match canonical {record_name} record"
+        )
+
 
 
 def _safe_report_path(root: Path, relative: Any) -> Path:
@@ -85,6 +136,15 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
             ):
                 if not isinstance(metadata.get(key), str) or not re.fullmatch(pattern, metadata[key]):
                     raise DatasetValidationError(f"{arm} has invalid run_metadata.{key}")
+            _validate_canonical_protocol_record(
+                metadata, "training_protocol", "training_protocol_sha256", arm
+            )
+            _validate_canonical_protocol_record(
+                metadata, "execution_environment", "execution_environment_sha256", arm
+            )
+            _validate_canonical_protocol_record(
+                metadata, "inference_protocol", "inference_protocol_sha256", arm
+            )
             if not isinstance(report.get("prediction_artifact_sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", report["prediction_artifact_sha256"]):
                 raise DatasetValidationError(f"{arm} has invalid prediction artifact digest")
             if (
