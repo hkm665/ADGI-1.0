@@ -66,6 +66,7 @@ class SelectiveKnowledgeRoutingTests(unittest.TestCase):
 
     def test_scoped_or_expiring_knowledge_is_not_parameter_candidate(self):
         for changed in (
+            {"valid_from": "2026-01-01"},
             {"valid_until": "2027-01-01"},
             {"spatial_scope": "Amsterdam"},
             {"subject_scope": "company:acme"},
