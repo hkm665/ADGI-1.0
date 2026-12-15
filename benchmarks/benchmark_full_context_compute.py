@@ -38,12 +38,12 @@ def main() -> None:
     parser.add_argument("--mode", default="inference", choices=("inference", "training"))
     parser.add_argument("--dtype", default="auto", choices=("auto", "float32", "float16", "bfloat16"))
     parser.add_argument("--tokens", type=int, default=8192)
-    parser.add_argument("--layers", type=_ints, default=[40, 60, 80])
-    parser.add_argument("--chunk-sizes", type=_ints, default=[512, 1024, 2048])
-    parser.add_argument("--chunk-batch-sizes", type=_ints, default=[1, 2, 4, 8])
-    parser.add_argument("--exchange-intervals", type=_nonnegative_ints, default=[0, 2, 4, 8],
+    parser.add_argument("--layers", type=_ints, default=[40, 80])
+    parser.add_argument("--chunk-sizes", type=_ints, default=[1024, 2048])
+    parser.add_argument("--chunk-batch-sizes", type=_ints, default=[2, 4])
+    parser.add_argument("--exchange-intervals", type=_nonnegative_ints, default=[0, 4, 8],
                         help="0 disables periodic exchange; positive values exchange every N layers")
-    parser.add_argument("--chunk-latent-counts", type=_ints, default=[2, 4, 8])
+    parser.add_argument("--chunk-latent-counts", type=_ints, default=[4])
     parser.add_argument("--d-model", type=int, default=256)
     parser.add_argument("--d-ff", type=int, default=704)
     parser.add_argument("--warmup", type=int, default=1)
