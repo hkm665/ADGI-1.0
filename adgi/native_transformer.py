@@ -50,6 +50,19 @@ class NativeTransformerConfig:
       or not math.isfinite(float(self.moe_aux_loss_coefficient)) or self.moe_aux_loss_coefficient<0):
    raise ValueError("moe_aux_loss_coefficient must be finite and non-negative")
  def to_dict(self): return asdict(self)
+ @classmethod
+ def adgi_80l_profile(cls, **overrides):
+  """Return the 80-layer bounded-context research profile.
+
+  Long raw requests are ingested by the separate hierarchical context
+  pipeline; max_seq_len here is the model's bounded active evidence window,
+  not the raw request byte limit.
+  """
+  values={"n_layers":80,"max_seq_len":4096}
+  values.update(overrides)
+  config=cls(**values)
+  config.validate()
+  return config
 
 class ByteTokenizer:
  PAD,BOS,EOS,UNK=0,1,2,3
