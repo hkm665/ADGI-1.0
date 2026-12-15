@@ -98,8 +98,14 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
             payload=torch.load(checkpoint,map_location="cpu",weights_only=True)
             self.assertTrue(payload["model_config"]["enable_lcsi"])
             self.assertEqual(payload["training_state"]["training_config"]["cognitive_state_mode"],"cross_attention")
+            self.assertEqual(payload["tokenizer_metadata"]["tokenizer_training_split"],"train_only")
             report=json.loads(output.getvalue())
             self.assertTrue(report["corpus"]["typed_state_records"])
+            self.assertEqual(report["tokenizer_training_split"],"train_only")
+            self.assertEqual(
+                report["tokenizer_training_document_ids"],
+                report["corpus"]["train_document_ids"],
+            )
             self.assertEqual(report["status"],"training_completed")
 
 
