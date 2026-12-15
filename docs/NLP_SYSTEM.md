@@ -78,8 +78,10 @@ that short window. The prompt explicitly treats ledger entries as unverified
 proposals. The context currently carries at most 32 events; additional events or
 events removed to satisfy the character budget are counted and hashed in the
 context-loss manifest, which forces the existing incomplete-context/clarification
-path. The source history remains bounded by `max_interpretations`; this ledger is
-not yet a replacement for an independently durable, tenant-scoped memory store.
+path. The source history remains bounded by `max_interpretations`; when that retention
+window is saturated, context is conservatively marked incomplete and the existing
+clarification gate applies rather than claiming full continuity. This ledger is not
+yet a replacement for an independently durable, tenant-scoped memory store.
 
 ## Security and execution boundary
 
