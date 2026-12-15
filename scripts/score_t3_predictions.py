@@ -63,8 +63,9 @@ def _validate_run_metadata(value: Any) -> dict[str, Any]:
         "checkpoint_sha256", "model_config_sha256",
         "tokenizer_sha256", "code_revision", "seed",
     }
+    optional = {"training_protocol_sha256", "execution_environment_sha256"}
     missing = required - set(value)
-    unexpected = set(value) - required
+    unexpected = set(value) - required - optional
     if unexpected:
         raise DatasetValidationError(f"run_metadata contains unsupported fields: {sorted(unexpected)}")
     if missing:
@@ -76,6 +77,9 @@ def _validate_run_metadata(value: Any) -> dict[str, Any]:
         raise DatasetValidationError("run_metadata.code_revision must be a 40-character commit SHA")
     if isinstance(value["seed"], bool) or not isinstance(value["seed"], int) or value["seed"] < 0:
         raise DatasetValidationError("run_metadata.seed must be a non-negative integer")
+    for key in optional & set(value):
+        if not isinstance(value[key], str) or not re.fullmatch(r"[0-9a-f]{64}", value[key]):
+            raise DatasetValidationError(f"run_metadata.{key} must be a lowercase SHA-256 digest")
     return value
 
 
