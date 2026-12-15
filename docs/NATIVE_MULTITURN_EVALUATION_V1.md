@@ -59,7 +59,9 @@ python scripts/evaluate_native_multiturn_dialogue.py \
   --device cpu
 ```
 
-Each case is replayed as a fresh conversation, with all turns in order. The report includes checkpoint digest, prompt contract version, dataset digest,
+Each case is replayed as a fresh conversation, with all turns in order. V1/V2 datasets emit report schema `adgi-native-multiturn-eval-report-v1`; V3
+emits `adgi-native-multiturn-eval-report-v2`. The report includes checkpoint
+digest, prompt contract version, dataset digest,
 per-field exact match, per-turn exact match, per-case exact match, context-truncation
 flags, and mismatches. V3 additionally reports dialogue proposal item precision/recall,
 reducer-status accuracy, target-validation accuracy, conflict-latch blocking accuracy,
