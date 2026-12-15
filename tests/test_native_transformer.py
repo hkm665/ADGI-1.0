@@ -16,6 +16,15 @@ class NativeTransformerTests(unittest.TestCase):
   custom=NativeTransformerConfig.adgi_80l_profile(max_seq_len=8192,n_layers=80)
   self.assertEqual(custom.max_seq_len,8192)
 
+ def test_80_layer_profile_builds_an_actual_80_block_stack(self):
+  config=NativeTransformerConfig.adgi_80l_profile(
+   vocab_size=260,d_model=32,n_heads=4,n_kv_heads=2,d_ff=64,
+   max_seq_len=8,dropout=0.0
+  )
+  model=build_model(config)
+  self.assertEqual(len(model.layers),80)
+  self.assertEqual(model.config.n_layers,80)
+
  def test_moe_is_opt_in_and_default_ffn_remains_dense(self):
   dense=build_model(self.config())
   self.assertEqual(self.config().ffn_type,"swiglu")
