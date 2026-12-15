@@ -206,6 +206,54 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(result["completed_epochs"], 2)
             self.assertEqual(result["history"][-1]["epoch"], 2)
 
+    def test_corrupt_ewc_checkpoint_is_rejected_before_model_mutation(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        model = build_model(self.config())
+        state = build_ewc_state(model, estimate_diagonal_fisher(model, self.batches(), max_batches=1))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corrupt-ewc.pt"
+            save_native_checkpoint(path, model, continual_learning_state=state)
+            payload = torch.load(path, weights_only=True)
+            key = next(iter(payload["continual_learning_state"]["fisher"]))
+            payload["continual_learning_state"]["fisher"][key].view(-1)[0] = -1
+            torch.save(payload, path)
+            target = build_model(self.config())
+            before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+            with self.assertRaisesRegex(ValueError, "invalid EWC checkpoint tensors"):
+                load_native_checkpoint(path, target)
+            self.assertTrue(all(torch.equal(value, target.state_dict()[name])
+                                for name, value in before.items()))
+
+    def test_mismatched_resume_ewc_state_is_rejected_before_model_mutation(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ewc-identity.pt"
+            source = build_model(self.config())
+            state = build_ewc_state(source, estimate_diagonal_fisher(source, self.batches(), max_batches=1))
+            train_native_transformer(
+                source, self.batches(),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3),
+                checkpoint_path=path, ewc_state=state, ewc_strength=0.1,
+            )
+            wrong = {
+                "schema": state["schema"],
+                "fisher": {k: v.clone() for k, v in state["fisher"].items()},
+                "anchor": {k: v.clone() for k, v in state["anchor"].items()},
+                "anchor_batch_count": state["anchor_batch_count"],
+            }
+            first_key = next(iter(wrong["fisher"]))
+            wrong["fisher"][first_key].view(-1)[0] += 1
+            target = build_model(self.config())
+            before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+            with self.assertRaisesRegex(ValueError, "differs from the checkpoint"):
+                train_native_transformer(
+                    target, self.batches(),
+                    config=NativeTrainingConfig(epochs=1, learning_rate=1e-3),
+                    resume_from=path, ewc_state=wrong, ewc_strength=0.1,
+                )
+            self.assertTrue(all(torch.equal(value, target.state_dict()[name])
+                                for name, value in before.items()))
+
     def test_native_training_rejects_ewc_strength_without_state(self):
         model = build_model(self.config())
         with self.assertRaisesRegex(ValueError, "ewc_state is required"):
