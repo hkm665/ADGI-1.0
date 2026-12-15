@@ -604,6 +604,27 @@ class NativeTrainingTests(unittest.TestCase):
             else:
                 self.assertFalse(parameter.requires_grad)
 
+    def test_lcsi_lora_and_moe_trainability_is_explicit_and_disjoint(self):
+        from adgi.native_parameter_efficient import inject_lora_adapters
+        config = self.config(
+            enable_lcsi=True, ffn_type="moe", moe_num_experts=2, moe_top_k=1,
+        )
+        model = build_model(config)
+        inject_lora_adapters(
+            model, rank=2, alpha=4.0, target_suffixes=("attention.q_proj",),
+        )
+        report = configure_native_lcsi_trainability(
+            model, train_lora_adapters=True, train_moe_parameters=True,
+        )
+        self.assertGreater(report["reader_parameters"], 0)
+        self.assertGreater(report["lora_adapter_parameters"], 0)
+        self.assertGreater(report["moe_parameters"], 0)
+        for name, parameter in model.named_parameters():
+            is_reader = ".cognitive_state_" in name
+            is_lora = name.endswith(".lora_A") or name.endswith(".lora_B")
+            is_moe = ".feed_forward.router." in name or ".feed_forward.experts." in name
+            self.assertEqual(parameter.requires_grad, is_reader or is_lora or is_moe, name)
+
     def test_ewc_fisher_anchor_penalty_and_gradient(self):
         from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher, ewc_penalty
         model = build_model(self.config())
