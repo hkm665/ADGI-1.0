@@ -36,8 +36,9 @@ def _score_logits(logits, labels):
     ).view_as(shifted_labels)
     per_example_nll = losses.sum(dim=1) / counts
     predictions = shifted_logits.argmax(dim=-1)
-    per_example_accuracy = ((predictions == shifted_labels) & valid).sum(dim=1) / counts
-    return per_example_nll, per_example_accuracy, counts
+    per_example_correct = ((predictions == shifted_labels) & valid).sum(dim=1)
+    per_example_accuracy = per_example_correct.to(torch.float64) / counts
+    return per_example_nll, per_example_accuracy, counts, per_example_correct
 
 
 @torch.no_grad()
@@ -80,8 +81,8 @@ def evaluate_lcsi_ablation(model, batches: Iterable[Mapping], *, device=None):
                 labels=tensors["labels"],
                 attention_mask=tensors["attention_mask"],
             )
-            on_nll, on_acc, counts = _score_logits(with_state["logits"], tensors["labels"])
-            off_nll, off_acc, off_counts = _score_logits(without_state["logits"], tensors["labels"])
+            on_nll, on_acc, counts, on_correct = _score_logits(with_state["logits"], tensors["labels"])
+            off_nll, off_acc, off_counts, off_correct = _score_logits(without_state["logits"], tensors["labels"])
             if not torch.equal(counts, off_counts):
                 raise RuntimeError("LCSI on/off conditions scored different target-token counts")
             for row in range(counts.numel()):
@@ -98,8 +99,8 @@ def evaluate_lcsi_ablation(model, batches: Iterable[Mapping], *, device=None):
             totals["target_tokens"] += token_count
             totals["with_state_nll_sum"] += float((on_nll * counts).sum().item())
             totals["without_state_nll_sum"] += float((off_nll * counts).sum().item())
-            totals["with_state_correct"] += int((on_acc * counts).sum().item())
-            totals["without_state_correct"] += int((off_acc * counts).sum().item())
+            totals["with_state_correct"] += int(on_correct.sum().item())
+            totals["without_state_correct"] += int(off_correct.sum().item())
     finally:
         _restore_training_flags(snapshot)
     if totals["target_tokens"] == 0:
