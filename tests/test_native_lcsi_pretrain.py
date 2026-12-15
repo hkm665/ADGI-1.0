@@ -48,6 +48,17 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
         self.assertTrue(validation)
         self.assertEqual(len(train) + len(validation), len(docs))
 
+    def test_tokenizer_sample_is_seeded_and_respects_byte_budget(self):
+        docs = [
+            {"id":str(i),"text":chr(65+i)*100,
+             "records":[{"type_id":0,"text":chr(97+i)*100}]}
+            for i in range(10)
+        ]
+        first = _build_tokenizer_samples(docs,max_bytes=160,seed=23)
+        second = _build_tokenizer_samples(docs,max_bytes=160,seed=23)
+        self.assertEqual(first,second)
+        self.assertLessEqual(sum(len(item.encode("utf-8")) for item in first),160)
+
     def test_tokenizer_samples_use_training_partition_only(self):
         docs = [
             {"id":"a","text":"train target alpha","records":[{"type_id":0,"text":"train state alpha"}]},
