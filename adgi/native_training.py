@@ -198,14 +198,20 @@ def train_native_transformer(
     resume_from: Optional[str | os.PathLike[str]] = None,
     tokenizer_metadata: Optional[Mapping[str, Any]] = None,
     device: Any = None,
+    ewc_state: Optional[Mapping[str, Any]] = None,
+    ewc_strength: float = 0.0,
 ) -> dict[str, Any]:
-    """Train with AdamW, accumulation, clipping, validation and resumable checkpoints.
+    """Train with AdamW, optional EWC consolidation, validation and resumable checkpoints.
 
     Batches must be re-iterable when epochs > 1. Checkpoints are written at epoch
     boundaries, so resume starts at the next complete epoch.
     """
     _require_torch()
     config.validate()
+    if not math.isfinite(ewc_strength) or ewc_strength < 0:
+        raise ValueError("ewc_strength must be finite and non-negative")
+    if ewc_strength > 0 and ewc_state is None:
+        raise ValueError("ewc_state is required when ewc_strength is positive")
     if device is None:
         device = next(model.parameters()).device
     model.to(device)
@@ -248,6 +254,9 @@ def train_native_transformer(
             loss = output.get("loss")
             if loss is None or not torch.isfinite(loss).item():
                 raise FloatingPointError("training produced a missing or non-finite loss")
+            if ewc_strength > 0:
+                from .native_continual_learning import ewc_penalty
+                loss = loss + ewc_penalty(model, ewc_state, strength=ewc_strength)
             (loss / config.gradient_accumulation_steps).backward()
             pending += 1
             batch_count += 1
@@ -294,6 +303,11 @@ def train_native_transformer(
                     "global_step": global_step,
                     "history": history,
                     "training_config": asdict(config),
+                    "continual_learning": {
+                        "method": "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled",
+                        "strength": float(ewc_strength),
+                        "state_schema": ewc_state.get("schema") if ewc_strength > 0 else None,
+                    },
                 },
                 tokenizer_metadata=tokenizer_metadata,
             )
