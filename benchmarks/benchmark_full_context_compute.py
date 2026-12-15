@@ -55,6 +55,9 @@ def main() -> None:
     if device.type == "cpu" and dtype != torch.float32:
         parser.error("CPU benchmark currently uses float32; select --dtype float32")
 
+    if args.mode == "training" and dtype == torch.float16:
+        parser.error("training benchmark does not use GradScaler; select bfloat16 or float32")
+
     token_ids = torch.randint(4, 260, (1, args.tokens), device=device)
     results = []
     for layers, chunk_size, chunk_batch_size in itertools.product(
@@ -111,6 +114,7 @@ def main() -> None:
             peak_reserved = torch.cuda.max_memory_reserved(device) if device.type == "cuda" else None
             row = {
                 "mode": args.mode,
+                "benchmark_objective": "context_latent_l2_proxy" if args.mode == "training" else "forward_only",
                 "gradient_checkpointing": args.gradient_checkpointing if args.mode == "training" else False,
                 "layers": layers,
                 "d_model": args.d_model,
