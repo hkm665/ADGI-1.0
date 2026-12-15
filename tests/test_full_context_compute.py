@@ -17,14 +17,8 @@ from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, buil
 class FullContextComputeTests(unittest.TestCase):
     def _model(self):
         config = NativeTransformerConfig(
-            vocab_size=64,
-            d_model=32,
-            n_layers=2,
-            n_heads=4,
-            n_kv_heads=2,
-            d_ff=64,
-            max_seq_len=8,
-            enable_lcsi=True,
+            vocab_size=64, d_model=32, n_layers=2, n_heads=4, n_kv_heads=2,
+            d_ff=64, max_seq_len=8, enable_lcsi=True,
         )
         return build_model(config)
 
@@ -102,14 +96,12 @@ class FullContextComputeTests(unittest.TestCase):
         encoded_a = computer(context_a)
         encoded_b = computer(context_b)
         output_a = model(
-            target,
-            cognitive_state_vectors=encoded_a["cognitive_state_vectors"],
+            target, cognitive_state_vectors=encoded_a["cognitive_state_vectors"],
             cognitive_state_mask=encoded_a["cognitive_state_mask"],
             cognitive_state_mode="cross_attention",
         )
         output_b = model(
-            target,
-            cognitive_state_vectors=encoded_b["cognitive_state_vectors"],
+            target, cognitive_state_vectors=encoded_b["cognitive_state_vectors"],
             cognitive_state_mask=encoded_b["cognitive_state_mask"],
             cognitive_state_mode="cross_attention",
         )
@@ -140,9 +132,9 @@ class FullContextComputeTests(unittest.TestCase):
             def __init__(self):
                 super().__init__()
                 self.config = SimpleNamespace(
-                    enable_lcsi=True, max_seq_len=2048, d_model=8,
-                    n_heads=2, vocab_size=260, n_layers=1, d_ff=16,
-                    ffn_type="swiglu", moe_top_k=2, moe_num_experts=4,
+                    enable_lcsi=True, max_seq_len=2048, d_model=8, n_heads=2,
+                    vocab_size=260, n_layers=1, d_ff=16, ffn_type="swiglu",
+                    moe_top_k=2, moe_num_experts=4,
                 )
                 self.token_embedding = nn.Embedding(260, 8)
                 self.calls = 0
@@ -151,8 +143,7 @@ class FullContextComputeTests(unittest.TestCase):
             def forward(self, input_ids, *, attention_mask=None, return_hidden_states=False, compute_logits=True):
                 self.calls += 1
                 self.seen_tokens += int(attention_mask.sum().item())
-                hidden = self.token_embedding(input_ids)
-                return {"hidden_states": hidden}
+                return {"hidden_states": self.token_embedding(input_ids)}
 
         payload = "a" * MIN_REQUEST_CAPACITY_BYTES
         manifest = ingest_request_context(payload, chunk_bytes=8192)
@@ -167,25 +158,21 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertTrue(result["all_tokens_processed"])
         self.assertEqual(result["processed_tokens"].tolist(), [MIN_REQUEST_CAPACITY_BYTES])
         self.assertEqual(model.seen_tokens, MIN_REQUEST_CAPACITY_BYTES)
-        self.assertEqual(model.calls, ((MIN_REQUEST_CAPACITY_BYTES + 2047) // 2048 + computer.chunk_batch_size - 1) // computer.chunk_batch_size)
+        self.assertEqual(
+            model.calls,
+            ((MIN_REQUEST_CAPACITY_BYTES + 2047) // 2048 + computer.chunk_batch_size - 1)
+            // computer.chunk_batch_size,
+        )
 
     def test_cost_estimate_exposes_attention_reduction_and_dense_ffn_work(self):
         config = NativeTransformerConfig.adgi_80l_profile()
-        estimate = estimate_full_context_compute(
-            config, token_count=614400, chunk_size=2048, latent_count=32,
-        )
+        estimate = estimate_full_context_compute(config, token_count=614400, chunk_size=2048, latent_count=32)
         self.assertEqual(estimate["chunk_count"], 300)
         self.assertEqual(estimate["layer_count"], 80)
         self.assertAlmostEqual(estimate["local_to_dense_attention_ratio"], 1 / 300)
-        self.assertEqual(
-            estimate["estimated_swiglu_ffn_macs"],
-            80 * 614400 * 3 * 256 * 704,
-        )
+        self.assertEqual(estimate["estimated_swiglu_ffn_macs"], 80 * 614400 * 3 * 256 * 704)
         self.assertIn("does not remove", estimate["important_boundary"])
-        self.assertEqual(
-            estimate["estimated_attention_score_value_macs"],
-            2 * 80 * 614400 * 2048 * 256,
-        )
+        self.assertEqual(estimate["estimated_attention_score_value_macs"], 2 * 80 * 614400 * 2048 * 256)
         self.assertEqual(
             estimate["estimated_attention_projection_macs"],
             80 * 614400 * (2 * 256 * 256 + 2 * 256 * 128),
@@ -207,8 +194,7 @@ class FullContextComputeTests(unittest.TestCase):
             def __init__(self):
                 super().__init__()
                 self.config = SimpleNamespace(
-                    enable_lcsi=True, max_seq_len=8, d_model=8,
-                    n_heads=2, vocab_size=260,
+                    enable_lcsi=True, max_seq_len=8, d_model=8, n_heads=2, vocab_size=260,
                 )
                 self.token_embedding = nn.Embedding(260, 8)
             def forward(self, input_ids, *, attention_mask=None, return_hidden_states=False, compute_logits=True):
@@ -233,20 +219,23 @@ class FullContextComputeTests(unittest.TestCase):
         computer = FullContextComputer(model, chunk_size=8, latent_count=4)
         module_modes_before = [module.training for module in computer.modules()]
         manifest = ingest_request_context("完整请求中的事实：项目代号 ADGI。", chunk_bytes=16)
-        prompt = torch.tensor([[1, ord("Q") + 4]], dtype=torch.long)
+        prompt = torch.tensor([[1, ord("Q") + 4], [1, ord("R") + 4]], dtype=torch.long)
         result = generate_with_manifest_context(
             manifest, tokenizer=ByteTokenizer(), computer=computer,
             prompt_input_ids=prompt, max_new_tokens=2,
         )
-        self.assertEqual(result["generated_ids"].shape, (1, 4))
+        self.assertEqual(result["generated_ids"].shape, (2, 4))
         self.assertEqual(result["source_byte_length"], len("完整请求中的事实：项目代号 ADGI。".encode("utf-8")))
         self.assertEqual(result["token_count"], result["source_byte_length"])
         self.assertTrue(result["all_tokens_processed"])
+        self.assertEqual(result["compute_estimate"]["batch_size"], 2)
         self.assertGreater(result["compute_estimate"]["reasoning_cross_attention_score_positions"], 0)
-        self.assertEqual(result["cognitive_state_vectors"].shape, (1, 4, 32))
+        self.assertEqual(result["cognitive_state_vectors"].shape, (2, 4, 32))
+        self.assertTrue(torch.equal(
+            result["cognitive_state_vectors"][0], result["cognitive_state_vectors"][1]
+        ))
         self.assertEqual(
-            [module.training for module in computer.modules()],
-            module_modes_before,
+            [module.training for module in computer.modules()], module_modes_before,
         )
 
     def test_rejects_model_without_lcsi_and_empty_rows(self):
