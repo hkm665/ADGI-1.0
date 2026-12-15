@@ -33,6 +33,8 @@ class NativeTopKMoETests(unittest.TestCase):
         result = self.make_layer()(x, attention_mask=torch.zeros(2, 3, dtype=torch.long))
         self.assertTrue(torch.equal(result["hidden_states"], torch.zeros_like(x)))
         self.assertEqual(result["router_stats"]["routed_token_count"], 0)
+        self.assertEqual(int(result["router_stats"]["active_expert_count"]), 0)
+        self.assertEqual(float(result["router_stats"]["load_concentration"]), 0.0)
         self.assertEqual(float(result["aux_loss"]), 0.0)
         result["aux_loss"].backward()
         self.assertIsNotNone(x.grad)
