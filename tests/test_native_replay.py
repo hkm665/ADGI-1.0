@@ -53,6 +53,28 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         self.assertEqual(one[0]["provenance"]["task_family"], "code")
         self.assertEqual(one[1]["provenance"]["task_family"], "dialogue")
 
+    def test_restore_rejects_aggregate_over_capacity_without_truncating(self):
+        buffer = ApprovedReplayBuffer(max_examples=4, max_tokens=4)
+        self.assertTrue(buffer.add(
+            self.example(length=2), provenance=self.provenance(source="existing")
+        )["accepted"])
+        before = buffer.state_dict()
+        bad_state = {
+            "schema": before["schema"],
+            "max_examples": 4,
+            "max_tokens": 4,
+            "items": [
+                {"example": self.example(length=3),
+                 "provenance": self.provenance(source="overflow-a")},
+                {"example": self.example(start=10, length=3),
+                 "provenance": self.provenance(source="overflow-b")},
+            ],
+        }
+        with self.assertRaisesRegex(ValueError, "total token capacity"):
+            buffer.load_state_dict(bad_state)
+        self.assertEqual(buffer.state_dict()["items"][0]["provenance"]["source_id"], "existing")
+        self.assertEqual(buffer.token_count, 2)
+
     def test_state_round_trip_and_capacity_binding(self):
         buffer = ApprovedReplayBuffer(max_examples=4, max_tokens=32)
         buffer.add(self.example(), provenance=self.provenance())
