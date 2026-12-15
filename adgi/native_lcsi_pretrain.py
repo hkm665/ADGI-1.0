@@ -44,16 +44,30 @@ def _build_tokenizer_samples(
         characters = list(pool)
         if not characters:
             continue
-        start = rng.randrange(len(characters))
-        ordered = characters[start:] + characters[:start]
-        window = []
-        used = 0
-        for character in ordered:
-            width = len(character.encode("utf-8"))
-            if used + width > quota:
+        widths = [len(character.encode("utf-8")) for character in characters]
+        total_bytes = sum(widths)
+        if total_bytes <= quota:
+            window = characters
+        else:
+            # Select a contiguous UTF-8-safe window. Never wrap the end of a
+            # document back to its beginning or skip over over-budget code
+            # points, both of which would invent token adjacency.
+            remaining = total_bytes
+            valid_starts = []
+            for position, width in enumerate(widths):
+                if width <= quota and remaining >= quota:
+                    valid_starts.append(position)
+                remaining -= width
+            if not valid_starts:
                 continue
-            window.append(character)
-            used += width
+            start = rng.choice(valid_starts)
+            window = []
+            used = 0
+            for character, width in zip(characters[start:], widths[start:]):
+                if used + width > quota:
+                    break
+                window.append(character)
+                used += width
         if window:
             samples.append("".join(window))
             sampled_document_ids.add(document_id)
