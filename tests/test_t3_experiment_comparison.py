@@ -52,6 +52,12 @@ class T3ExperimentComparisonTests(unittest.TestCase):
         self.assertEqual(result["schema"], "adgi-t3-experiment-comparison-v1")
         self.assertEqual(result["arms"]["A1"]["seed_count"], 3)
         self.assertAlmostEqual(result["arms"]["A1"]["delta_vs_baseline"]["exact_semantic_match_accuracy"], 0.10)
+        paired = result["arms"]["A1"]["paired_delta_vs_baseline"]["exact_semantic_match_accuracy"]
+        self.assertAlmostEqual(paired["mean"], 0.10)
+        self.assertEqual(paired["per_seed"], {"11": 0.10, "17": 0.10, "23": 0.10})
+        self.assertEqual(paired["positive_seed_count"], 3)
+        self.assertEqual(paired["interpretation"], "descriptive_only_not_a_significance_test")
+        self.assertEqual(result["example_count"], 120)
         self.assertEqual(result["promotion_decision"], "NOT_AUTOMATIC")
 
     def test_rejects_seed_set_mismatch_between_arms(self):
@@ -67,7 +73,7 @@ class T3ExperimentComparisonTests(unittest.TestCase):
         report = json.loads(path.read_text(encoding="utf-8"))
         report["split_sha256"] = "e" * 64
         path.write_text(json.dumps(report), encoding="utf-8")
-        with self.assertRaisesRegex(DatasetValidationError, "share dataset, split digest"):
+        with self.assertRaisesRegex(DatasetValidationError, "exact evaluation denominator"):
             compare_experiments(self.bundle)
 
     def test_rejects_denominator_mismatch_between_arms(self):
