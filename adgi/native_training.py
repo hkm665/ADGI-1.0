@@ -87,28 +87,49 @@ def _named_tensor_sha256(items: Mapping[str, Any]) -> str:
     return digest.hexdigest()
 
 
+# Exact parameter-bearing segments owned by the canonical in-block LCSI reader.
+# Adding a new reader parameter requires extending this allowlist and its ownership tests.
+_LCSI_READER_PARAMETER_SEGMENTS = frozenset({
+    "cognitive_state_proj",
+    "cognitive_state_gate",
+    "cognitive_state_cross_q",
+    "cognitive_state_cross_k",
+    "cognitive_state_cross_v",
+    "cognitive_state_cross_o",
+    "cognitive_state_cross_gate",
+})
+
+
+def _is_lcsi_reader_name(name: str) -> bool:
+    parts = name.split(".")
+    return any(part in _LCSI_READER_PARAMETER_SEGMENTS for part in parts) or (
+        len(parts) >= 2 and parts[0] == "lcsi" and parts[1] == "reader"
+    )
+
+
+def _is_lcsi_state_name(name: str) -> bool:
+    parts = name.split(".")
+    return (
+        any(part in _LCSI_READER_PARAMETER_SEGMENTS for part in parts)
+        or (len(parts) >= 2 and parts[0] == "lcsi" and parts[1] in {"reader", "encoder"})
+    )
+
+
 def native_lcsi_parameter_manifest(model: Any) -> dict[str, list[str]]:
     """Return canonical ownership names for every LCSI parameter/state tensor."""
     _require_torch()
     named_parameters = dict(model.named_parameters())
     state_keys = set(model.state_dict())
-    reader_names = sorted(
-        name for name in named_parameters
-        if ".cognitive_state_" in name or name.startswith("lcsi.reader.")
-    )
+    reader_names = sorted(name for name in named_parameters if _is_lcsi_reader_name(name))
     private_encoder_names = sorted(
-        name for name in named_parameters if name.startswith("lcsi.encoder.")
+        name for name in named_parameters
+        if name.startswith("lcsi.encoder.")
     )
     shared_embedding_names = sorted(
         name for name in named_parameters
         if name.startswith("token_embedding.") or name.startswith("context_type_embedding.")
     )
-    lcsi_state_keys = sorted(
-        key for key in state_keys
-        if ".cognitive_state_" in key
-        or key.startswith("lcsi.reader.")
-        or key.startswith("lcsi.encoder.")
-    )
+    lcsi_state_keys = sorted(key for key in state_keys if _is_lcsi_state_name(key))
     return {
         "reader_parameter_names": reader_names,
         "private_encoder_parameter_names": private_encoder_names,
@@ -182,7 +203,7 @@ def load_native_checkpoint(
     # MoE defaults only after identifying the dense-vs-MoE FFN family.
     defaults = type(model.config)().to_dict()
     if "enable_lcsi" not in saved_config:
-        saved_has_lcsi = any(".cognitive_state_" in key for key in model_state)
+        saved_has_lcsi = any(_is_lcsi_state_name(key) for key in model_state)
         saved_config = {
             **saved_config,
             "enable_lcsi": True if saved_has_lcsi else expected_config.get("enable_lcsi", False),
