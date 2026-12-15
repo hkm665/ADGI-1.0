@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import json
 from typing import Any, Mapping
 
 
@@ -11,7 +12,7 @@ def build_dialogue_state_proposal(
     """Reconcile only provenance-checked, explicitly resolved candidate updates."""
     if not isinstance(events, list):
         raise ValueError("dialogue update events must be a list")
-    grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
     unresolved: list[dict[str, Any]] = []
     supported = {"supplement", "correct", "retract", "clarify", "contradict"}
     for event in events:
@@ -22,8 +23,16 @@ def build_dialogue_state_proposal(
         validation = event.get("target_validation")
         validation = validation if isinstance(validation, Mapping) else {}
         target, field = update.get("target_turn_id"), update.get("target_field")
+        try:
+            scope_key = json.dumps(
+                update.get("scope"), ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"), allow_nan=False,
+            )
+        except (TypeError, ValueError):
+            scope_key = None
         eligible = (
-            validation.get("status") == "resolved_user_turn"
+            scope_key is not None
+            and validation.get("status") == "resolved_user_turn"
             and event.get("epistemic_status") == "candidate_not_verified_fact"
             and update.get("status") == "resolved"
             and update.get("update_type") in supported
@@ -35,13 +44,15 @@ def build_dialogue_state_proposal(
             "source_turn_id": event.get("source_turn_id"),
             "source_interpretation_id": event.get("source_interpretation_id"),
             "target_turn_id": target, "target_field": field,
+            "target_validation_status": validation.get("status", "unknown_target_validation"),
             "update_type": update.get("update_type", "unknown"),
             "previous_value": update.get("previous_value"),
             "new_value": update.get("new_value"),
+            "scope": update.get("scope"),
             "status": "candidate_pending_review" if eligible else "needs_clarification",
             "applied": False, "epistemic_status": "candidate_not_verified_fact",
         }
-        (grouped[(target, field)] if eligible else unresolved).append(item)
+        (grouped[(target, field, scope_key)] if eligible else unresolved).append(item)
 
     reconciled, conflicts, superseded, retracted = [], 0, 0, 0
     for records in grouped.values():
