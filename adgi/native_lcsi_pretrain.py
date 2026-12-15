@@ -12,46 +12,71 @@ from .native_transformer import NativeTransformerConfig, build_model
 def _build_tokenizer_samples(
     training_documents, *, max_bytes=200000, seed=17
 ):
-    """Build a bounded deterministic BPE sample from training docs only."""
+    """Build a bounded deterministic sample with a fair budget per training document."""
     if max_bytes <= 0:
         raise ValueError("tokenizer-sample-bytes must be positive")
-    candidates = []
+    groups = []
     for document in training_documents:
-        candidates.append((document["id"], document["text"]))
-        candidates.extend(
-            (document["id"], record["text"])
-            for record in document["records"]
-        )
-    candidates = [
-        (document_id, value) for document_id, value in candidates
-        if isinstance(value, str) and value
-    ]
-    if not candidates:
+        pieces = [document["text"]]
+        pieces.extend(record["text"] for record in document["records"])
+        pieces = [value for value in pieces if isinstance(value, str) and value]
+        if pieces:
+            groups.append((document["id"], pieces))
+    if not groups:
         raise ValueError("training partition contains no tokenizer training text")
+
     rng = random.Random(seed)
-    rng.shuffle(candidates)
-    sample_count = min(len(candidates), max(1, max_bytes // 8))
-    selected = candidates[:sample_count]
-    base_quota, remainder = divmod(max_bytes, sample_count)
+    rng.shuffle(groups)
+    # Select documents, not individual records, so one document with many
+    # cognitive-state entries cannot monopolize the tokenizer sample.
+    selected_count = min(len(groups), max(1, max_bytes // 8))
+    selected = groups[:selected_count]
+    base_quota, remainder = divmod(max_bytes, selected_count)
     samples = []
     sampled_document_ids = set()
-    for index, (document_id, candidate) in enumerate(selected):
-        quota = base_quota + (1 if index < remainder else 0)
-        characters = list(candidate)
-        start = rng.randrange(len(characters))
-        window = []
-        used = 0
-        for character in characters[start:]:
-            width = len(character.encode("utf-8"))
-            if used + width > quota:
-                break
-            window.append(character)
-            used += width
-        if window:
-            samples.append("".join(window))
+
+    for index, (document_id, pieces) in enumerate(selected):
+        document_quota = base_quota + (1 if index < remainder else 0)
+        piece_quota, piece_remainder = divmod(document_quota, len(pieces))
+        document_samples = []
+        for piece_index, piece in enumerate(pieces):
+            quota = piece_quota + (1 if piece_index < piece_remainder else 0)
+            if quota <= 0:
+                continue
+            encoded_size = len(piece.encode("utf-8"))
+            if encoded_size <= quota:
+                document_samples.append(piece)
+                continue
+
+            characters = list(piece)
+            widths = [len(character.encode("utf-8")) for character in characters]
+            remaining = sum(widths)
+            valid_starts = []
+            for position, width in enumerate(widths):
+                if width <= quota and remaining >= quota:
+                    valid_starts.append(position)
+                remaining -= width
+            if not valid_starts:
+                continue
+            start = rng.choice(valid_starts)
+            window = []
+            used = 0
+            for character, width in zip(characters[start:], widths[start:]):
+                if used + width > quota:
+                    break
+                window.append(character)
+                used += width
+            if window:
+                document_samples.append("".join(window))
+        if document_samples:
+            samples.extend(document_samples)
             sampled_document_ids.add(document_id)
+
     if not samples:
         raise ValueError("tokenizer byte budget is too small for the training text")
+    actual_bytes = sum(len(item.encode("utf-8")) for item in samples)
+    if actual_bytes > max_bytes:
+        raise RuntimeError("internal tokenizer sampling error: byte budget exceeded")
     return samples, sorted(sampled_document_ids)
 
 
