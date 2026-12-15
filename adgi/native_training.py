@@ -5,6 +5,7 @@ import hashlib
 import math
 import os
 import tempfile
+from itertools import chain
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
@@ -585,6 +586,9 @@ def train_native_transformer(
     device: Any = None,
     ewc_state: Optional[Mapping[str, Any]] = None,
     ewc_strength: float = 0.0,
+    replay_buffer: Any = None,
+    replay_count: int = 0,
+    replay_seed: int = 0,
 ) -> dict[str, Any]:
     """Train with AdamW, accumulation, clipping, validation and resumable checkpoints.
 
@@ -600,6 +604,17 @@ def train_native_transformer(
         raise ValueError("ewc_strength must be a finite non-negative number")
     if ewc_strength > 0 and ewc_state is None and resume_from is None:
         raise ValueError("ewc_state is required when starting a new EWC run")
+    if isinstance(replay_count, bool) or not isinstance(replay_count, int) or replay_count < 0:
+        raise ValueError("replay_count must be a non-negative integer")
+    if isinstance(replay_seed, bool) or not isinstance(replay_seed, int):
+        raise ValueError("replay_seed must be an integer")
+    if replay_count > 0:
+        if replay_buffer is None or not all(hasattr(replay_buffer, name) for name in (
+            "sample", "state_dict", "load_state_dict", "max_examples", "max_tokens",
+        )):
+            raise ValueError("replay_buffer is required when replay_count is positive")
+        if len(replay_buffer) == 0:
+            raise ValueError("replay_buffer must contain approved examples when replay_count is positive")
     if device is None:
         device = next(model.parameters()).device
     model.to(device)
@@ -616,6 +631,9 @@ def train_native_transformer(
             require_ewc_state=ewc_strength > 0,
             expected_ewc_strength=ewc_strength,
             expected_cognitive_state_mode=config.cognitive_state_mode,
+            expected_replay_config={"samples_per_epoch": replay_count, "seed": replay_seed},
+            replay_buffer=replay_buffer,
+            require_replay_state=replay_count > 0,
         )
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
@@ -658,7 +676,19 @@ def train_native_transformer(
         epoch_moe_aux_loss = 0.0
         epoch_ewc_penalty = 0.0
         batch_count = 0
-        for batch in train_batches:
+        current_batch_count = 0
+        replay_batches = []
+        if replay_count > 0:
+            replay_samples = replay_buffer.sample(
+                replay_count, seed=replay_seed + epoch_index
+            )
+            for sample in replay_samples:
+                replay_batches.append({
+                    key: tensor.unsqueeze(0)
+                    for key, tensor in sample["example"].items()
+                })
+        replay_batch_count = len(replay_batches)
+        for batch in chain(train_batches, replay_batches):
             prepared = _prepare_batch(batch, device)
             has_state = any(key in prepared for key in (
                 "cognitive_state_vectors", "cognitive_state_input_ids",
@@ -682,6 +712,8 @@ def train_native_transformer(
             (loss / config.gradient_accumulation_steps).backward()
             pending += 1
             batch_count += 1
+            if current_batch_count < batch_count - replay_batch_count:
+                current_batch_count += 1
             epoch_loss += float(loss.detach().item())
             epoch_language_model_loss += float(language_model_loss.detach().item())
             if moe_aux_loss is not None:
@@ -714,6 +746,8 @@ def train_native_transformer(
             "moe_aux_loss": epoch_moe_aux_loss / batch_count,
             "ewc_penalty": epoch_ewc_penalty / batch_count,
             "batch_count": batch_count,
+            "current_batch_count": current_batch_count,
+            "replay_batch_count": replay_batch_count,
             "global_step": global_step,
         }
         if validation_batches is not None:
@@ -738,9 +772,15 @@ def train_native_transformer(
                         "strength": float(ewc_strength),
                         "state_schema": ewc_state.get("schema") if ewc_strength > 0 else None,
                     },
+                    "replay": {
+                        "samples_per_epoch": replay_count,
+                        "seed": replay_seed,
+                        "epoch_cursor": epoch_index + 1,
+                    },
                 },
                 tokenizer_metadata=tokenizer_metadata,
                 continual_learning_state=ewc_state if ewc_strength > 0 else None,
+                replay_buffer_state=replay_buffer.state_dict() if replay_buffer is not None else None,
             )
         if stop:
             break
