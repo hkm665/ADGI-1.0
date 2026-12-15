@@ -38,6 +38,21 @@ class DialogueStateProposalTests(unittest.TestCase):
         self.assertEqual([x["status"] for x in result["items"]], ["conflicted", "conflicted"])
         self.assertEqual(result["summary"]["conflict_count"], 1)
 
+    def test_later_update_cannot_silently_clear_prior_conflict(self):
+        result = build_dialogue_state_proposal([
+            event(new="市场部"),
+            event(new="研发部", source="t3"),
+            event(kind="correct", previous="研发部", new="产品部", source="t4"),
+        ])
+        self.assertEqual(
+            [item["status"] for item in result["items"]],
+            ["conflicted", "conflicted", "conflicted"],
+        )
+        self.assertTrue(result["items"][2]["blocked_by_prior_conflict"])
+        self.assertEqual(result["summary"]["conflict_count"], 1)
+        self.assertFalse(result["applied"])
+        self.assertEqual(result["dispatch_authority"], "none")
+
     def test_incomplete_context_forces_candidate_clarification(self):
         result = build_dialogue_state_proposal([event()], context_complete=False)
         self.assertEqual(result["status"], "incomplete_requires_clarification")
