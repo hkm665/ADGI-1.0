@@ -264,6 +264,21 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         self.assertEqual(len(buffer), 2)
         self.assertEqual(buffer.token_count, 16)
 
+    def test_replay_enforces_native_provider_state_record_bounds(self):
+        buffer = ApprovedReplayBuffer()
+        example = self.example()
+        example["cognitive_state_input_ids"] = torch.ones(33, 2, dtype=torch.long)
+        example["cognitive_state_type_ids"] = torch.zeros(33, 2, dtype=torch.long)
+        example["cognitive_state_attention_mask"] = torch.ones(33, 2, dtype=torch.long)
+        with self.assertRaisesRegex(ValueError, "32x128 bound"):
+            buffer.add(example, provenance=self.provenance(source="too-many-records"))
+
+        example["cognitive_state_input_ids"] = torch.ones(1, 129, dtype=torch.long)
+        example["cognitive_state_type_ids"] = torch.zeros(1, 129, dtype=torch.long)
+        example["cognitive_state_attention_mask"] = torch.ones(1, 129, dtype=torch.long)
+        with self.assertRaisesRegex(ValueError, "32x128 bound"):
+            buffer.add(example, provenance=self.provenance(source="too-long-record"))
+
     def test_replay_rejects_partial_or_invalid_typed_lcsi_records(self):
         buffer = ApprovedReplayBuffer()
         example = self.example()
