@@ -211,5 +211,17 @@ class NlpTaskCandidateCspRuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly schema"):
             _HANDLERS["nlp_task_candidate_csp_proposal_v2"](payload)
 
+
+    def test_v2_capability_schema_requires_versioned_contract_object(self):
+        from adgi.capability_schemas import CAPABILITY_INPUT_SCHEMAS, validate_json_schema_subset
+        result = self._process()
+        payload = self._payload(result)
+        payload.pop("trusted_domains")
+        payload["trusted_domain_contract"] = self._trusted_contract()
+        schema = CAPABILITY_INPUT_SCHEMAS["nlp_task_candidate_csp_proposal_v2"]
+        self.assertTrue(validate_json_schema_subset(payload, schema))
+        payload.pop("trusted_domain_contract")
+        self.assertFalse(validate_json_schema_subset(payload, schema))
+
 if __name__ == "__main__":
     unittest.main()
