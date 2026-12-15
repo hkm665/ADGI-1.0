@@ -88,6 +88,7 @@ class NativePretrainArchitectureTests(unittest.TestCase):
             report = json.loads(output.getvalue())
             self.assertEqual(report["model_config"]["ffn_type"], "moe")
             self.assertEqual(report["status"], "training_completed")
+            self.assertGreater(report["history"][-1]["moe_aux_loss"], 0.0)
 
     def test_resume_rejects_explicit_architecture_mismatch(self):
         saved = NativeTransformerConfig(vocab_size=128, d_model=32, n_layers=2,
