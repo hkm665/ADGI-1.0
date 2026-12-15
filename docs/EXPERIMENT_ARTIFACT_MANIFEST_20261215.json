@@ -313,5 +313,31 @@
       }
     },
     "execution_scope": "GitHub repository audit and documentation updates only; no local checkout, tests, compileall, or training run performed."
+  },
+  "pr11_followup": {
+    "latest_head": "fe961dcb33948065f139da822af92e853e45d859",
+    "fixes": [
+      "dialogue_state_proposal included in serialized context budget",
+      "compact fail-closed fallback retains incomplete status, clarification, empty items, no-apply, no-world-mutation, no-dispatch, dropped-id digest",
+      "discourse policy assertion wording aligned with actual rule"
+    ],
+    "intermediate_failures": [
+      {
+        "run": 49522234042,
+        "reason": "context payload exceeded 700 characters and stale discourse rule assertion"
+      },
+      {
+        "run": 49523080454,
+        "reason": "full safe fallback envelope exceeded 700 characters and raised NLPSystemError"
+      }
+    ],
+    "latest_ci": {
+      "adgi_test_pr": 49523888176,
+      "adgi_test_push": 49523876632,
+      "native_transformer_pr": 49523888238,
+      "native_transformer_push": 49523876729,
+      "status": "pending_or_queued_at_audit"
+    },
+    "validation": "No latest-head pass claimed."
   }
 }
