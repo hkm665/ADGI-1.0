@@ -4,10 +4,10 @@
 
 ## Contract
 
-- Default minimum accepted request body: **614,400 UTF-8 bytes (600 KiB)**.
+- Supported request capacity: **at least 614,400 UTF-8 bytes (600 KiB)**. This is not a minimum payload size; ordinary smaller requests remain valid.
 - Default maximum request body: **1,048,576 bytes (1 MiB)**.
 - Default target chunk size: **8,192 bytes**.
-- Invalid UTF-8, undersized payloads, oversized payloads and invalid limits fail explicitly. No truncation or silent text repair is performed.
+- Empty payloads, invalid UTF-8, oversized payloads and invalid limits fail explicitly. Smaller non-empty requests are accepted. No truncation or silent text repair is performed.
 - The original payload is partitioned into contiguous, non-overlapping UTF-8-safe chunks. Paragraph/line boundaries are preferred when they fall in the latter half of the target chunk; otherwise the chunk ends at a valid UTF-8 code-point boundary.
 - Every chunk records a stable request-local ID, zero-based index, half-open source byte offsets, byte length, SHA-256 digest and exact decoded text.
 - The manifest records the full-source byte length/digest and a canonical manifest digest. Verification checks contiguous coverage, chunk identities, byte lengths, per-chunk digests, full-source digest and manifest digest.
@@ -23,13 +23,13 @@ from adgi.context_intake import (
     reconstruct_request_context,
 )
 
-manifest = ingest_request_context(request_text)  # default 600 KiB–1 MiB
+manifest = ingest_request_context(request_text)  # default 1 byte–1 MiB; supports payloads >=600 KiB
 profile = profile_context_manifest(manifest)
 original = reconstruct_request_context(manifest)
 evidence = retrieve_source_span(manifest, start_byte, end_byte)
 ```
 
-For smaller unit fixtures, callers may explicitly lower `min_bytes` and `max_bytes`. Production callers should retain the default ingress policy unless the product contract is intentionally changed.
+The default `min_bytes=1` permits ordinary short prompts; the 600 KiB requirement is a capacity target, not a lower bound on every request. The default maximum remains 1 MiB.
 
 ## Trust and capability boundaries
 
