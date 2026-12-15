@@ -25,7 +25,7 @@ from adgi.native_evidence_sft_data import (
     split_evidence_sft_examples,
 )
 from adgi.native_language_provider import NativeTransformerLanguageProvider
-from adgi.native_training import NativeTrainingConfig, train_native_transformer
+from adgi.native_training import NativeTrainingConfig, save_native_checkpoint, train_native_transformer
 
 
 def parse_args():
@@ -127,22 +127,59 @@ def main():
         "context_channel": "evidence",
         "review_policy": "explicit-training-authorization+approved-license+expert-review+independent-verification",
     }
+    training_config = NativeTrainingConfig(
+        epochs=args.epochs,
+        learning_rate=args.learning_rate,
+        max_steps=args.max_steps,
+        seed=args.seed,
+    )
     result = train_native_transformer(
         model,
         train_loader,
-        config=NativeTrainingConfig(
-            epochs=args.epochs,
-            learning_rate=args.learning_rate,
-            max_steps=args.max_steps,
-            seed=args.seed,
-        ),
+        config=training_config,
         validation_batches=validation_loader,
         checkpoint_path=output_path,
         tokenizer_metadata=metadata,
         device=args.device,
     )
+    # train_native_transformer intentionally avoids writing an epoch-complete
+    # checkpoint when max_steps interrupts an epoch. The CLI still promises an
+    # output artifact, so persist the trained weights with an explicit partial-
+    # epoch marker. Resume starts at completed_epochs and restarts that epoch;
+    # it must not interpret this snapshot as a completed epoch boundary.
+    checkpoint_saved_by_trainer = output_path.is_file()
+    if not checkpoint_saved_by_trainer:
+        save_native_checkpoint(
+            output_path,
+            model,
+            optimizer=result["optimizer"],
+            training_state={
+                "completed_epochs": result["completed_epochs"],
+                "global_step": result["global_step"],
+                "history": result["history"],
+                "training_config": {
+                    "epochs": training_config.epochs,
+                    "learning_rate": training_config.learning_rate,
+                    "weight_decay": training_config.weight_decay,
+                    "grad_clip_norm": training_config.grad_clip_norm,
+                    "gradient_accumulation_steps": training_config.gradient_accumulation_steps,
+                    "max_steps": training_config.max_steps,
+                    "seed": training_config.seed,
+                    "cognitive_state_mode": training_config.cognitive_state_mode,
+                },
+                "partial_epoch": bool(result["stopped_at_max_steps"]),
+                "resume_policy": (
+                    "restart_incomplete_epoch_from_start"
+                    if result["stopped_at_max_steps"] else "continue_next_epoch"
+                ),
+            },
+            tokenizer_metadata=metadata,
+        )
     report = {
-        "status": "training_completed",
+        "status": "training_stopped_at_max_steps" if result["stopped_at_max_steps"] else "training_completed",
+        "checkpoint_saved": output_path.is_file(),
+        "checkpoint_saved_by_epoch_trainer": checkpoint_saved_by_trainer,
+        "partial_epoch_checkpoint": bool(result["stopped_at_max_steps"]),
         "output_checkpoint": str(output_path),
         "dataset_sha256": dataset_sha256,
         "pretrained_checkpoint_sha256": pretrained_sha256,
