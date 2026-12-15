@@ -243,6 +243,34 @@ class FullContextComputeTests(unittest.TestCase):
             + estimate["estimated_swiglu_ffn_macs"],
         )
 
+    def test_manifest_tokenizer_is_called_once_on_full_source_for_bpe_boundaries(self):
+        class MergeTokenizer:
+            vocab_size = 16
+            def __init__(self):
+                self.calls = []
+            def encode(self, text, *, add_bos=False, add_eos=False):
+                self.calls.append(text)
+                return [5] if text == "ab" else [6, 7]
+
+        class CountingModel(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.config = SimpleNamespace(
+                    enable_lcsi=True, max_seq_len=8, d_model=8, n_heads=2,
+                    vocab_size=16, n_layers=1, d_ff=16, ffn_type="swiglu",
+                    moe_top_k=2, moe_num_experts=4,
+                )
+                self.token_embedding = nn.Embedding(16, 8)
+            def forward(self, input_ids, *, attention_mask=None, return_hidden_states=False, compute_logits=True):
+                return {"hidden_states": self.token_embedding(input_ids)}
+
+        tokenizer = MergeTokenizer()
+        manifest = ingest_request_context("ab", chunk_bytes=4)
+        computer = FullContextComputer(CountingModel(), chunk_size=4, latent_count=2)
+        result = compute_manifest_context(manifest, tokenizer=tokenizer, computer=computer)
+        self.assertEqual(tokenizer.calls, ["ab"])
+        self.assertEqual(result["token_count"], 1)
+
     def test_manifest_compute_rejects_tokenizer_vocabulary_mismatch(self):
         class BadTokenizer:
             vocab_size = 259
