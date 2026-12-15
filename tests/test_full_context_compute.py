@@ -58,6 +58,23 @@ class FullContextComputeTests(unittest.TestCase):
             second = computer(reverse_order)["cognitive_state_vectors"]
         self.assertFalse(torch.allclose(first, second))
 
+    def test_chunk_microbatch_matches_single_chunk_execution(self):
+        torch.manual_seed(23)
+        model = self._model()
+        model.eval()
+        ids = torch.tensor([[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]])
+        one = FullContextComputer(model, chunk_size=8, latent_count=4, chunk_batch_size=1)
+        two = FullContextComputer(model, chunk_size=8, latent_count=4, chunk_batch_size=2)
+        two.load_state_dict(one.state_dict())
+        one.eval()
+        two.eval()
+        with torch.no_grad():
+            out_one = one(ids)
+            out_two = two(ids)
+        self.assertTrue(torch.allclose(out_one["chunk_states"], out_two["chunk_states"], atol=1e-6))
+        self.assertTrue(torch.allclose(out_one["cognitive_state_vectors"], out_two["cognitive_state_vectors"], atol=1e-6))
+        self.assertEqual(out_two["chunk_batch_size"], 2)
+
     def test_all_chunks_have_gradient_paths_into_shared_transformer(self):
         torch.manual_seed(11)
         model = self._model()
