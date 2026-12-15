@@ -17,9 +17,10 @@ This does not mean every token remains simultaneously present in every attention
 4. Validate tokenizer/model vocabulary compatibility.
 5. Split the token sequence into contiguous bounded windows without dropping valid tokens.
 6. Encode every window through the same complete Native Transformer stack.
-7. Pool each encoded window into a chunk state, retaining chunk order.
-8. Fuse all valid chunk states into the global context latent bank.
-9. Supply the latent vectors and mask to the existing LCSI cross-attention path during ordinary autoregressive generation.
+7. Use a learned local latent bank (four latent slots per chunk by default) to cross-attend over every token hidden state in that chunk. This is Perceiver-style learned compression, not one-vector mean pooling.
+8. Add chunk-order position signals and concatenate all local chunk latents in source order.
+9. Fuse all valid local chunk latents into the global context latent bank.
+10. Supply the global latent vectors and mask to the existing LCSI cross-attention path during ordinary autoregressive generation.
 
 Relevant adapters:
 - `compute_manifest_context()`: verified manifest through full-context computation.
@@ -32,9 +33,10 @@ These adapters close the software path; they do not prove that an untrained mode
 The baseline performs:
 - deterministic contiguous token chunking;
 - shared Transformer encoding for every valid chunk;
-- masked pooling to form one state per chunk;
-- a chunk-order positional signal;
-- learned latent-bank attention over all valid chunk states;
+- local learned-query cross-attention to produce multiple latent states per chunk (default four);
+- chunk-order positional signals on each local latent;
+- learned global latent-bank attention over all local chunk latents;
+- a mean of local latents retained only as a diagnostic chunk summary, not as the global fusion input;
 - return of context vectors, masks and auditable processed-token/chunk counts.
 
 No query-conditioned chunk dropping is permitted in this path. Evidence retrieval may run alongside it, but cannot decide which chunks are omitted from full-context encoding.
@@ -49,7 +51,8 @@ Approximate dominant terms:
 - dense global attention: (O(LN^2D));
 - chunk-local attention: (O(LNWD));
 - feed-forward stack: (O(LNDD_{ff}));
-- latent fusion: implementation-dependent, approximately (O(KCD)) for a simple latent-to-chunk interaction.
+- local chunk compression: approximately (O(C K_c W D)) attention interactions, plus projections;
+- global latent fusion: approximately (O(K_g C K_c D)) attention interactions, plus projections.
 
 For (N=614{,}400), (W=2{,}048) and (L=80):
 - 300 chunks are required;
@@ -69,7 +72,7 @@ At (N=614{,}400), this is approximately **332.2 billion MACs per layer**, or app
 
 ## 5. Information bottleneck and source-of-truth rules
 
-Chunk pooling and a finite latent bank are lossy. They may not preserve every exact name, number, source-code token, table cell or rare constraint.
+Multi-latent Perceiver-style chunk compression is less restrictive than reducing each chunk to one mean vector, but it remains lossy. A finite number of local and global latents may not preserve every exact name, number, source-code token, table cell or rare constraint.
 
 Therefore:
 - the original verified byte manifest is the source of truth for exact source content;
@@ -179,3 +182,15 @@ encoded) from `target_batch_size` (number of prompts/target rows consuming the
 shared latent memory). A single request encoded once and broadcast to two
 prompts therefore counts one context-encoder pass and two target-side LCSI
 passes; it must not double-count the expensive 600 KiB context encoding.
+
+
+## 10. Multi-latent chunk compression
+
+The current implementation no longer feeds one masked-mean vector per chunk to
+the global latent bank. Each chunk's token hidden states are read by a learned
+local query bank (`chunk_latent_count=4` by default). The resulting local
+latents are ordered by source chunk and become the keys/values for the global
+latent bank. This increases the representational bandwidth per chunk while
+keeping the local attention window bounded. It does not make compression
+lossless; benchmark local latent counts 2/4/8 at matched compute and evaluate
+rare-detail retention, ordering, table/code recall and contradiction handling.
