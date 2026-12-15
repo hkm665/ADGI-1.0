@@ -145,6 +145,17 @@ def verify_context_manifest(manifest: dict[str, Any]) -> bytes:
     source_length = manifest.get("source_byte_length")
     if isinstance(source_length, bool) or not isinstance(source_length, int) or source_length <= 0:
         raise ValueError("context manifest source_byte_length must be a positive integer")
+    min_request_bytes = _require_int(
+        "manifest min_request_bytes", manifest.get("min_request_bytes"), minimum=0
+    )
+    max_request_bytes = _require_int(
+        "manifest max_request_bytes", manifest.get("max_request_bytes"), minimum=1
+    )
+    target_chunk_bytes = _require_int(
+        "manifest target_chunk_bytes", manifest.get("target_chunk_bytes"), minimum=4
+    )
+    if max_request_bytes < min_request_bytes or not min_request_bytes <= source_length <= max_request_bytes:
+        raise ValueError("context manifest source length violates its declared request limits")
     source_digest = manifest.get("source_sha256")
     if not isinstance(source_digest, str) or len(source_digest) != 64:
         raise ValueError("context manifest source_sha256 must be a SHA-256 hex digest")
@@ -183,8 +194,14 @@ def verify_context_manifest(manifest: dict[str, Any]) -> bytes:
             piece = text.encode("utf-8")
         except UnicodeEncodeError as exc:
             raise ValueError("context chunk text is not valid UTF-8") from exc
-        if len(piece) != end - start or chunk.get("byte_length") != len(piece):
+        byte_length = chunk.get("byte_length")
+        if (
+            isinstance(byte_length, bool) or not isinstance(byte_length, int)
+            or len(piece) != end - start or byte_length != len(piece)
+        ):
             raise ValueError("context chunk byte length does not match its offsets")
+        if byte_length > target_chunk_bytes:
+            raise ValueError("context chunk exceeds the declared target_chunk_bytes")
         if hashlib.sha256(piece).hexdigest() != chunk.get("sha256"):
             raise ValueError("context chunk digest mismatch")
         pieces.append(piece)
