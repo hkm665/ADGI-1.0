@@ -137,6 +137,54 @@ class NativeTrainingTests(unittest.TestCase):
 
 
 
+    def test_lora_injection_invalid_rank_does_not_freeze_base(self):
+        from adgi.native_parameter_efficient import inject_lora_adapters
+        model = build_model(self.config())
+        with self.assertRaisesRegex(ValueError, "exceeds target dimensions"):
+            inject_lora_adapters(
+                model, rank=10_000, target_suffixes=("attention.q_proj",)
+            )
+        self.assertTrue(all(parameter.requires_grad for parameter in model.parameters()))
+
+    def test_lora_loading_is_atomic_when_later_entry_is_invalid(self):
+        import hashlib
+        from adgi.native_parameter_efficient import (
+            inject_lora_adapters, load_lora_adapter, save_lora_adapter,
+        )
+        model = build_model(self.config())
+        inject_lora_adapters(
+            model, rank=2, alpha=4.0,
+            target_suffixes=("attention.q_proj", "attention.v_proj"),
+        )
+        base_sha = hashlib.sha256(b"base").hexdigest()
+        config = self.config().to_dict()
+        tokenizer = {"tokenizer": "utf8-byte-v1"}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "adapter.pt"
+            save_lora_adapter(
+                path, model, base_checkpoint_sha256=base_sha,
+                model_config=config, tokenizer_metadata=tokenizer,
+            )
+            payload = torch.load(path, weights_only=True)
+            names = sorted(payload["adapters"])
+            first, second = names
+            payload["adapters"][first]["A"].fill_(0.25)
+            payload["adapters"][second]["B"].fill_(float("nan"))
+            torch.save(payload, path)
+            restored = build_model(self.config())
+            inject_lora_adapters(
+                restored, rank=2, alpha=4.0,
+                target_suffixes=("attention.q_proj", "attention.v_proj"),
+            )
+            first_module = dict(restored.named_modules())[first]
+            before = first_module.lora_A.detach().clone()
+            with self.assertRaisesRegex(ValueError, "non-finite"):
+                load_lora_adapter(
+                    path, restored, expected_base_checkpoint_sha256=base_sha,
+                    expected_model_config=config, expected_tokenizer_metadata=tokenizer,
+                )
+            self.assertTrue(torch.equal(before, first_module.lora_A))
+
     def test_lora_adapters_train_separately_and_bind_to_base_checkpoint(self):
         import hashlib
         from adgi.native_parameter_efficient import (
