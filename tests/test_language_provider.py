@@ -115,6 +115,8 @@ class LanguageProviderTests(unittest.TestCase):
             [{"update_type": "correct", "status": "resolved", "target_field": "department",
               "untrusted_execute": True}],
             {"update_type": "correct", "status": "resolved"},
+            [{"update_type": [], "status": "resolved", "target_turn_id": "turn-1"}],
+            [{"update_type": "correct", "status": ["resolved"], "target_turn_id": "turn-1"}],
         ]
         for updates in bad_updates:
             with self.subTest(updates=updates):
