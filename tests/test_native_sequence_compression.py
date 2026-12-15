@@ -37,6 +37,23 @@ class FixedBlockSequenceCompressorTests(unittest.TestCase):
             "slot_is_safe_only_for_targets_after_its_source_block",
         )
 
+    def test_source_token_ranges_preserve_batch_dimension(self):
+        module = FixedBlockSequenceCompressor(d_model=4, compression_factor=2)
+        values = torch.randn(2, 5, 4)
+        mask = torch.tensor([[1, 1, 1, 1, 1], [1, 1, 1, 0, 0]])
+        result = module(values, attention_mask=mask)
+        self.assertEqual(
+            result["slot_source_token_ranges"].shape,
+            (2, 3, 2),
+        )
+        self.assertEqual(
+            result["slot_source_token_ranges"].tolist(),
+            [
+                [[0, 2], [2, 4], [4, 5]],
+                [[0, 2], [2, 4], [4, 5]],
+            ],
+        )
+
     def test_padding_is_invariant_and_padding_only_slots_are_zero(self):
         module = FixedBlockSequenceCompressor(d_model=8, compression_factor=2)
         values = torch.randn(2, 5, 8)
