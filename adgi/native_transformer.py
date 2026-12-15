@@ -123,8 +123,14 @@ if torch is not None:
     # Zero only the gate: this preserves exact baseline logits while allowing
     # the gate to learn on the first step and the projection on subsequent steps.
     self.cognitive_state_gate=nn.Parameter(torch.zeros(()))
+    self.cognitive_state_cross_q=nn.Linear(c.d_model,c.d_model,bias=False)
+    self.cognitive_state_cross_k=nn.Linear(c.d_model,c.d_model,bias=False)
+    self.cognitive_state_cross_v=nn.Linear(c.d_model,c.d_model,bias=False)
+    self.cognitive_state_cross_o=nn.Linear(c.d_model,c.d_model,bias=False)
+    self.cognitive_state_cross_gate=nn.Parameter(torch.zeros(()))
+    self.cognitive_state_heads=c.n_heads
   def forward(self,x,attention_mask=None,*,past_key_value=None,position_offset=0,use_cache=False,
-              cognitive_state_vectors=None,cognitive_state_mask=None):
+              cognitive_state_vectors=None,cognitive_state_mask=None,cognitive_state_mode="pooled"):
    attention_result=self.attention(
     self.attn_norm(x),attention_mask=attention_mask,past_key_value=past_key_value,
     position_offset=position_offset,use_cache=use_cache,
