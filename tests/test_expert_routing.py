@@ -105,7 +105,7 @@ class ExpertRoutingTests(unittest.TestCase):
     def test_integrated_runtime_builds_candidate_then_routes(self):
         candidate = _candidate("请优化门店排班计划")
         with patch("adgi.capability_registry._prepare_task_candidate_from_payload",
-                   return_value=candidate) as prepare, \
+                   return_value=(candidate, "process_lifetime_in_memory")) as prepare, \
              patch("adgi.capability_registry.propose_expert_routes",
                    wraps=propose_expert_routes) as route:
             result = handlers()["nlp_task_expert_route_proposal"]({
@@ -125,7 +125,7 @@ class ExpertRoutingTests(unittest.TestCase):
         candidate = _candidate("请优化门店排班计划")
         candidate["review_status"] = "needs_clarification"
         with patch("adgi.capability_registry._prepare_task_candidate_from_payload",
-                   return_value=candidate), \
+                   return_value=(candidate, "process_lifetime_in_memory")), \
              patch("adgi.capability_registry.propose_expert_routes") as route:
             result = handlers()["nlp_task_expert_route_proposal"]({
                 "conversation_id": "c1", "turn_id": "t1",
