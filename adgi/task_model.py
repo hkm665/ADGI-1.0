@@ -90,6 +90,7 @@ def prepare_task_model_candidate(
         raise TaskModelCandidateError("semantic frame arguments must be an object")
 
     entities = _list(frame.get("entities"), "entities")
+    relations = _list(frame.get("relations"), "relations")
     constraints = _list(frame.get("constraints"), "constraints")
     temporal = frame.get("temporal_context", [])
     if isinstance(temporal, Mapping):
@@ -108,6 +109,11 @@ def prepare_task_model_candidate(
         unresolved.append({"kind": "missing_user_goal"})
     if operation_hint == "unknown":
         unresolved.append({"kind": "unknown_operation_hint"})
+    if interpretation.context_truncated:
+        unresolved.append({
+            "kind": "context_incomplete",
+            "context_loss_manifest": interpretation.context_loss_manifest or {},
+        })
 
     # All model-provided structures remain untrusted candidate data. The digest
     # binds the normalized object to the exact persisted utterance and IDs.
@@ -126,6 +132,9 @@ def prepare_task_model_candidate(
             "interpretation_status": interpretation.status,
             "epistemic_status": interpretation.epistemic_status,
             "interpretation_audit_digest": interpretation.audit_digest,
+            "context_truncated": interpretation.context_truncated,
+            "context_loss_manifest": interpretation.context_loss_manifest or {
+                "dropped_turns": [], "dropped_interpretations": []},
         },
         "source_text": turn.content,
         "intent": {
@@ -134,6 +143,7 @@ def prepare_task_model_candidate(
             "speech_act": speech_act,
         },
         "entities": entities,
+        "relations": relations,
         "candidate_arguments": dict(arguments),
         "constraints": constraints,
         "temporal_context": temporal,

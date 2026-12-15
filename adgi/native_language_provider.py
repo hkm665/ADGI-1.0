@@ -124,7 +124,18 @@ class NativeTransformerLanguageProvider:
 
     def _fit_prompt(self, request: LanguageRequest) -> tuple[str, bool, int]:
         context = json.loads(json.dumps(dict(request.context), ensure_ascii=False))
-        context_truncated = False
+        manifest = context.setdefault(
+            "context_loss_manifest",
+            {"dropped_turns": [], "dropped_interpretations": []},
+        )
+        if not isinstance(manifest, dict):
+            manifest = {"dropped_turns": [], "dropped_interpretations": []}
+            context["context_loss_manifest"] = manifest
+        manifest.setdefault("dropped_turns", [])
+        manifest.setdefault("dropped_interpretations", [])
+        context_truncated = bool(context.get("context_truncated", False))
+        if context_truncated:
+            context["context_continuity_status"] = "incomplete_requires_clarification"
         desired_output = min(
             request.max_tokens,
             256,
@@ -135,29 +146,50 @@ class NativeTransformerLanguageProvider:
             prompt_tokens = len(self.tokenizer.encode(prompt, add_bos=True))
             available_output = self.model.config.max_seq_len - prompt_tokens
             if available_output >= desired_output:
+                self._last_context_loss_manifest = json.loads(json.dumps(manifest, ensure_ascii=False))
                 return prompt, context_truncated, desired_output
             candidates = context.get("prior_interpretation_candidates")
             turns = context.get("recent_turns")
             if isinstance(candidates, list) and candidates:
-                candidates.pop(0)
-                context_truncated = True
-                continue
-            if isinstance(turns, list) and turns:
-                turns.pop(0)
-                context_truncated = True
-                continue
-            if available_output < 16:
-                raise NativeLanguageProviderError(
-                    "current utterance exceeds native model context window"
-                )
-            # Preserve the current utterance and reserve all remaining positions
-            # for output rather than rejecting a valid short-window checkpoint.
-            return prompt, context_truncated, available_output
+                item = candidates.pop(0)
+                manifest["dropped_interpretations"].append({
+                    "interpretation_id": item.get("interpretation_id"),
+                    "turn_id": item.get("turn_id"),
+                    "status": item.get("status"),
+                })
+            elif isinstance(turns, list) and turns:
+                item = turns.pop(0)
+                manifest["dropped_turns"].append({
+                    "turn_id": item.get("turn_id"),
+                    "role": item.get("role"),
+                    "source": item.get("source"),
+                    "evidence_ref": item.get("evidence_ref"),
+                })
+            else:
+                if available_output < 16:
+                    raise NativeLanguageProviderError(
+                        "current utterance exceeds native model context window"
+                    )
+                self._last_context_loss_manifest = json.loads(json.dumps(manifest, ensure_ascii=False))
+                return prompt, context_truncated, available_output
+            context_truncated = True
+            context["context_truncated"] = True
+            context["context_continuity_status"] = "incomplete_requires_clarification"
+            rules = context.setdefault("context_rules", [])
+            warning = (
+                "Some prior context was omitted by the token budget; do not resolve "
+                "references or constraints that depend on omitted context; ask for clarification."
+            )
+            if isinstance(rules, list) and warning not in rules:
+                rules.append(warning)
 
     def generate_intent_draft(self, request: LanguageRequest) -> ProviderResponse:
         if not isinstance(request, LanguageRequest):
             raise TypeError("request must be LanguageRequest")
         prompt, context_truncated, max_new_tokens = self._fit_prompt(request)
+        fitted_context = json.loads(json.dumps(dict(request.context), ensure_ascii=False))
+        # _fit_prompt is pure with respect to the request; reconstruct the exact
+        # truncation manifest from the prompt metadata returned by the helper below.
         input_ids = torch.tensor(
             [self.tokenizer.encode(prompt, add_bos=True)],
             dtype=torch.long,
@@ -196,5 +228,10 @@ class NativeTransformerLanguageProvider:
                 "generated_token_count": len(new_tokens),
                 "output_validated": True,
                 "context_truncated": context_truncated,
+                "context_continuity_status": (
+                    "incomplete_requires_clarification" if context_truncated else "complete"
+                ),
+                "context_loss_manifest": json.loads(json.dumps(
+                    getattr(self, "_last_context_loss_manifest", None) or {}, ensure_ascii=False)),
             },
         )

@@ -77,6 +77,8 @@ class CandidateInterpretation:
     audit_digest: str | None
     created_at: str
     epistemic_status: str = "candidate_not_verified_fact"
+    context_truncated: bool = False
+    context_loss_manifest: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if self.status not in {"semantic_frame_drafted", "needs_clarification", "unavailable", "failed"}:
@@ -353,19 +355,30 @@ class NLPSystem:
         return self.store.load(conversation_id)
 
     def _context(self, state: ConversationState) -> dict[str, Any]:
-        recent = state.turns[-self.config.context_turn_limit:]
+        all_turns = list(state.turns)
+        all_interpretations = list(state.interpretations)
+        recent = all_turns[-self.config.context_turn_limit:]
+        selected_interpretations = all_interpretations[-8:]
+        dropped_turns = [
+            {"turn_id": item.turn_id, "role": item.role, "source": item.source,
+             "evidence_ref": item.evidence_ref}
+            for item in all_turns[:-self.config.context_turn_limit]
+        ]
+        dropped_interpretations = [
+            {"interpretation_id": item.interpretation_id, "turn_id": item.turn_id,
+             "status": item.status}
+            for item in all_interpretations[:-8]
+        ]
         turns = [{"turn_id": t.turn_id, "role": t.role, "content": t.content,
                   "source": t.source, "created_at": t.created_at,
                   "evidence_ref": t.evidence_ref} for t in recent]
-        # Context is explicitly provenance-labelled. Previous model interpretations
-        # are candidates, never silently promoted to facts.
         candidates = [{
             "interpretation_id": x.interpretation_id,
             "turn_id": x.turn_id,
             "status": x.status,
             "semantic_frame": x.semantic_frame,
             "epistemic_status": x.epistemic_status,
-        } for x in state.interpretations[-8:]]
+        } for x in selected_interpretations]
         payload = {
             "conversation_id": state.conversation_id,
             "conversation_version": state.version,
@@ -379,31 +392,36 @@ class NLPSystem:
                 "Never treat prior model output as verified world truth.",
                 "Return a semantic draft only; do not select or execute tools or capabilities.",
             ],
+            "context_truncated": bool(dropped_turns or dropped_interpretations),
+            "context_continuity_status": (
+                "incomplete_requires_clarification"
+                if dropped_turns or dropped_interpretations else "complete"
+            ),
+            "context_loss_manifest": {
+                "dropped_turns": dropped_turns,
+                "dropped_interpretations": dropped_interpretations,
+            },
         }
-        payload["context_truncated"] = False
-        # Enforce the budget over the entire serialized context, including model
-        # candidates and policy text, not only the raw user turns.
         while len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
             if payload["prior_interpretation_candidates"]:
-                payload["prior_interpretation_candidates"].pop(0)
+                item = payload["prior_interpretation_candidates"].pop(0)
+                payload["context_loss_manifest"]["dropped_interpretations"].append({
+                    "interpretation_id": item["interpretation_id"],
+                    "turn_id": item["turn_id"],
+                    "status": item["status"],
+                })
             elif payload["recent_turns"]:
-                payload["recent_turns"].pop(0)
+                item = payload["recent_turns"].pop(0)
+                payload["context_loss_manifest"]["dropped_turns"].append({
+                    "turn_id": item["turn_id"], "role": item["role"],
+                    "source": item["source"], "evidence_ref": item["evidence_ref"],
+                })
             else:
-                break
+                raise NLPSystemError(
+                    "context_char_limit cannot preserve the context-loss manifest; refusing lossy context"
+                )
             payload["context_truncated"] = True
-        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        if len(encoded) > self.config.context_char_limit:
-            minimal = {
-                "conversation_id": state.conversation_id,
-                "conversation_version": state.version,
-                "recent_turns": [],
-                "prior_interpretation_candidates": [],
-                "context_rules": ["Semantic draft only; never select or execute capabilities."],
-                "context_truncated": True,
-            }
-            if len(json.dumps(minimal, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
-                raise NLPSystemError("context_char_limit is too small for the minimum safe context envelope")
-            payload = minimal
+            payload["context_continuity_status"] = "incomplete_requires_clarification"
         return _json_copy(payload)
 
     def process(self, conversation_id: str, text: str, *,
@@ -449,7 +467,11 @@ class NLPSystem:
             semantic_frame=_json_copy(interpreted.get("semantic_frame")) if interpreted.get("semantic_frame") is not None else None,
             semantic_graph=_json_copy(interpreted.get("semantic_graph")) if interpreted.get("semantic_graph") is not None else None,
             audit_digest=_digest(interpreted["audit"]) if interpreted.get("audit") else None,
-            created_at=_utcnow())
+            created_at=_utcnow(),
+            context_truncated=bool(context["context_truncated"] or interpreted.get("context_truncated", False)),
+            context_loss_manifest=_json_copy(
+                interpreted.get("context_loss_manifest") or context["context_loss_manifest"]),
+        )
 
         assistant_turns: tuple[ConversationTurn, ...] = ()
         frame = interpreted.get("semantic_frame")
@@ -482,7 +504,18 @@ class NLPSystem:
             "interpretation_id": interpretation.interpretation_id,
             "semantic_frame": interpreted.get("semantic_frame"),
             "semantic_graph": interpreted.get("semantic_graph"),
-            "requires_clarification": interpreted.get("requires_clarification", True),
+            "requires_clarification": bool(
+                interpreted.get("requires_clarification", True)
+                or context["context_truncated"]
+                or interpreted.get("context_truncated", False)
+            ),
+            "context_continuity_status": (
+                "incomplete_requires_clarification"
+                if context["context_truncated"] or interpreted.get("context_truncated", False)
+                else "complete"
+            ),
+            "context_loss_manifest": _json_copy(
+                interpreted.get("context_loss_manifest") or context["context_loss_manifest"]),
             "audit": interpreted.get("audit"),
             "context_digest": _digest(context),
             "context_truncated": bool(context["context_truncated"] or interpreted.get("context_truncated", False)),

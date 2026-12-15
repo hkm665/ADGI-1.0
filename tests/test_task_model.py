@@ -20,7 +20,9 @@ class TaskModelCandidateTests(unittest.TestCase):
             "operation_hint": "query", "user_goal": "查询员工部门",
             "speech_act": "request", "arguments": {"employee_id": "E-100"},
             "entities": [{"type": "employee", "value": "E-100"}],
-            "relations": [], "constraints": [], "temporal_context": [],
+            "relations": [{"subject": "E-100", "predicate": "belongs_to",
+                           "object": "sales", "epistemic_status": "candidate"}],
+            "constraints": [], "temporal_context": [],
             "coreferences": [], "ambiguities": [], "clarification_questions": [],
             "confidence": 0.9,
         }
@@ -34,6 +36,7 @@ class TaskModelCandidateTests(unittest.TestCase):
             store, conversation_id="conv-1", turn_id=result["turn_id"],
             interpretation_id=result["interpretation_id"])
         self.assertEqual(candidate["source_text"], "请查询员工 E-100 的部门")
+        self.assertEqual(candidate["relations"][0]["predicate"], "belongs_to")
         self.assertEqual(candidate["review_status"], "awaiting_user_confirmation")
         self.assertFalse(candidate["executable"])
         self.assertIsNone(candidate["capability_id"])
@@ -63,6 +66,31 @@ class TaskModelCandidateTests(unittest.TestCase):
         self.assertEqual(candidate["review_status"], "needs_clarification")
         self.assertEqual({x["kind"] for x in candidate["unresolved_slots"]},
                          {"missing_user_goal", "unknown_operation_hint"})
+
+    def test_context_truncation_blocks_confirmation_and_preserves_loss_manifest(self):
+        from adgi.nlp_system import NLPConfig
+
+        provider = _Provider({
+            "operation_hint": "query", "user_goal": "查询员工部门",
+            "arguments": {}, "entities": [], "relations": [],
+            "constraints": [], "temporal_context": [], "coreferences": [],
+            "ambiguities": [], "clarification_questions": [],
+        })
+        store = InMemoryConversationStore()
+        nlp = NLPSystem(
+            provider=provider, store=store,
+            config=NLPConfig(context_turn_limit=20, context_char_limit=700),
+        )
+        nlp.process("conv-truncated", "历史约束：" + "不要删除" * 100)
+        result = nlp.process("conv-truncated", "处理刚才的员工")
+        candidate = prepare_task_model_candidate(
+            store, conversation_id="conv-truncated", turn_id=result["turn_id"],
+            interpretation_id=result["interpretation_id"])
+        self.assertTrue(result["context_truncated"])
+        self.assertTrue(result["requires_clarification"])
+        self.assertEqual(candidate["review_status"], "needs_clarification")
+        self.assertIn("context_incomplete", {x["kind"] for x in candidate["unresolved_slots"]})
+        self.assertTrue(candidate["provenance"]["context_loss_manifest"]["dropped_turns"])
 
     def test_unknown_conversation_turn_is_rejected(self):
         store, result = self._make()

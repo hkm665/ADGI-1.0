@@ -142,7 +142,15 @@ class NLPSystemTests(unittest.TestCase):
         nlp.process("c-5", "第一轮" * 100)
         result = nlp.process("c-5", "第二轮")
         self.assertTrue(result["context_truncated"])
-        encoded_context = json.dumps(self.provider.requests[-1].context, ensure_ascii=False,
+        context = self.provider.requests[-1].context
+        self.assertEqual(context["context_continuity_status"], "incomplete_requires_clarification")
+        self.assertTrue(context["context_loss_manifest"]["dropped_turns"])
+        self.assertEqual(
+            context["context_loss_manifest"]["dropped_turns"][0]["turn_id"],
+            self.nlp.get_conversation("c-5").turns[0].turn_id,
+        )
+        self.assertTrue(result["requires_clarification"])
+        encoded_context = json.dumps(context, ensure_ascii=False,
                                      separators=(",", ":"))
         self.assertLessEqual(len(encoded_context), 700)
 

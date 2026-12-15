@@ -131,8 +131,9 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         provider = self.make_provider()
         context = {
             "recent_turns": [
-                {"role": "user", "content": "旧上下文" * 400, "source": "user_input"}
-                for _ in range(8)
+                {"turn_id": f"old-{index}", "role": "user",
+                 "content": "旧上下文" * 400, "source": "user_input"}
+                for index in range(8)
             ],
             "prior_interpretation_candidates": [],
         }
@@ -144,6 +145,15 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         ))
         self.assertEqual(result.intent_draft["operation_hint"], "查询")
         self.assertTrue(result.raw_response["context_truncated"])
+        self.assertEqual(
+            result.raw_response["context_continuity_status"],
+            "incomplete_requires_clarification",
+        )
+        self.assertTrue(result.raw_response["context_loss_manifest"]["dropped_turns"])
+        self.assertIn(
+            result.raw_response["context_loss_manifest"]["dropped_turns"][0]["turn_id"],
+            {f"old-{index}" for index in range(8)},
+        )
 
     def test_nlp_system_prefers_explicit_native_checkpoint_configuration(self):
         configure_language_provider(None)

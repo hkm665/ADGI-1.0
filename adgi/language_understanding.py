@@ -106,7 +106,11 @@ def understand_text(provider: LanguageProvider | None,
             "status": result["status"], "semantic_frame": None, "semantic_graph": None,
             "requires_clarification": True, "world_state_mutated": False,
             "dispatch_authority": "none", "audit": result["audit"],
-            "context_truncated": False,
+            "context_truncated": bool(request.context.get("context_truncated", False)),
+            "context_continuity_status": request.context.get(
+                "context_continuity_status", "complete"),
+            "context_loss_manifest": request.context.get("context_loss_manifest", {
+                "dropped_turns": [], "dropped_interpretations": []}),
         }
     graph = build_semantic_graph(request.text, result["intent_draft"])
     response_body = (result.get("audit") or {}).get("response_body") or {}
@@ -115,5 +119,15 @@ def understand_text(provider: LanguageProvider | None,
         **graph,
         "audit": result["audit"],
         "provider_status": result["status"],
-        "context_truncated": bool(raw_response.get("context_truncated", False)),
+        "context_truncated": bool(
+            request.context.get("context_truncated", False)
+            or raw_response.get("context_truncated", False)
+        ),
+        "context_continuity_status": raw_response.get(
+            "context_continuity_status",
+            request.context.get("context_continuity_status", "complete")),
+        "context_loss_manifest": raw_response.get(
+            "context_loss_manifest",
+            request.context.get("context_loss_manifest", {
+                "dropped_turns": [], "dropped_interpretations": []})),
     }
