@@ -200,6 +200,22 @@ class NativeTransformerTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,"enable_lcsi=True"):
    build_model(self.config()).encode_cognitive_state_records(ids,types,torch.ones_like(mask))
 
+ def test_lcsi_record_encoding_is_invariant_to_left_and_internal_padding(self):
+  m=build_model(self.config(enable_lcsi=True)).eval()
+  ids=torch.tensor([[[ByteTokenizer.BOS,17,ByteTokenizer.EOS]]])
+  types=torch.zeros_like(ids); mask=torch.ones_like(ids)
+  expected,_=m.encode_cognitive_state_records(ids,types,mask)
+  left_ids=torch.tensor([[[ByteTokenizer.PAD,ByteTokenizer.PAD,ByteTokenizer.BOS,17,ByteTokenizer.EOS]]])
+  left_types=torch.zeros_like(left_ids)
+  left_mask=torch.tensor([[[0,0,1,1,1]]])
+  left,_=m.encode_cognitive_state_records(left_ids,left_types,left_mask)
+  internal_ids=torch.tensor([[[ByteTokenizer.BOS,ByteTokenizer.PAD,17,ByteTokenizer.EOS]]])
+  internal_types=torch.zeros_like(internal_ids)
+  internal_mask=torch.tensor([[[1,0,1,1]]])
+  internal,_=m.encode_cognitive_state_records(internal_ids,internal_types,internal_mask)
+  torch.testing.assert_close(expected,left)
+  torch.testing.assert_close(expected,internal)
+
  def test_lcsi_record_encoding_preserves_token_order(self):
   m=build_model(self.config(enable_lcsi=True)).eval()
   ids=torch.tensor([[[10,11,12]]])
