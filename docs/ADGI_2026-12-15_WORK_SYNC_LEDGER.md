@@ -102,3 +102,25 @@ The first diagnostic assertion edit on PR #12 (commit `670d9dd`) accidentally wr
 ### PR #4 CSP runtime checkpoint
 
 Commit `fb36f66c531cdac181ea87b16d37f2afff4ce26d` has an exact-head push run where Native Transformer completed successfully, while the ADGI test-suite run was cancelled. This is not a full PR #4 acceptance. The PR metadata endpoint still reports an older head than the latest branch commits discussed in Issue #1; treat the commit-level run above as a checkpoint, not proof that the PR as a whole is current or fully green.
+
+
+## 10. Follow-up after diagnostic assertion correction (2026-12-15)
+
+PR #12 commit `7a5fce2cbe842b0afb197d519baa41384eab655c` now has fresh push workflows:
+- ADGI test suite run `49533692910`: focused and full-suite jobs were both still in progress at the latest poll.
+- Native Transformer run `49533692861`: CPU job was still in progress.
+No result is claimed until these jobs complete.
+
+The immediately preceding diagnostic-only commit `670d9dd` failed at compile time due literal backslash-n text in the assertion edit. Commit `7a5fce2` corrected that syntax. This correction must be verified by the new CI before interpreting evaluator mismatch diagnostics.
+
+## 11. PR #4 CSP runtime branch: new independent review trail
+
+Issue #1 contains later implementation records beyond the older PR metadata head:
+- `25cad69`: CSP compiler registration and fail-closed typed schema; its exact-head ADGI focused and full-suite jobs passed, Native Transformer failed.
+- `aa46809`: adds true Runtime registry-handler integration tests for exact latest user turn, stale-turn rejection, unresolved ambiguity, malformed trusted domains / assignment budget, and no dispatch authority.
+- `647cef1`: fixes candidate digest corruption caused by adding runtime scope metadata to the digest-protected candidate.
+- `16b50d1`: restores the legacy endpoint's scope field via an envelope digest and adds a regression test that the scoped candidate still passes compiler digest validation.
+- `5b12710`: adds versioned v2 caller-trusted variable-domain contract and moves Cartesian search-budget rejection into the compiler. A syntax error in a registry tuple was recorded and corrected before this head.
+- `fb36f66`: follow-up test corrections and stricter outer v2 schema contract. Its exact-head push Native Transformer passed, while ADGI test suite was cancelled. This is not full-suite acceptance.
+
+The PR metadata endpoint still reports older head `b451db0`, while Issue #1 records the later branch commits above. Therefore do not infer the PR's live head from stale PR metadata alone; branch commit identity must be reconciled before merging. The latest known PR #4 work is not fully accepted: native scientific gate failures remain on later heads and full-suite status is incomplete/cancelled.
