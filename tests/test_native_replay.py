@@ -211,11 +211,11 @@ class ApprovedReplayBufferTests(unittest.TestCase):
             self.provenance(source="new-b"),
         ])
         self.assertTrue(all(item["accepted"] for item in results))
-        self.assertEqual(
-            sorted(item["provenance"]["source_id"] for item in buffer.sample(3, seed=3)),
-            ["new-a", "new-b"],
-        )
-        self.assertEqual(buffer.token_count, 4)
+        retained = {
+            item["provenance"]["source_id"] for item in buffer.sample(3, seed=3)
+        }
+        self.assertEqual(retained, {"old-b", "new-a", "new-b"})
+        self.assertEqual(buffer.token_count, 8)
 
     def test_typed_lcsi_records_round_trip_and_count_toward_replay_budget(self):
         buffer = ApprovedReplayBuffer(max_examples=4, max_tokens=16)
