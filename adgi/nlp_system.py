@@ -371,6 +371,9 @@ class NLPSystem:
         all_interpretations = list(state.interpretations)
         recent = all_turns[-self.config.context_turn_limit:]
         selected_interpretations = all_interpretations[-8:]
+        interpretation_history_saturated = (
+            len(all_interpretations) >= self.config.max_interpretations
+        )
         dropped_turn_ids = [item.turn_id for item in all_turns[:-self.config.context_turn_limit]]
         dropped_interpretation_ids = [
             item.interpretation_id for item in all_interpretations[:-8]
@@ -419,6 +422,7 @@ class NLPSystem:
                 "dropped_turn_count": len(dropped_turn_ids),
                 "dropped_interpretation_count": len(dropped_interpretation_ids),
                 "dropped_discourse_update_count": len(dropped_update_ids),
+                "interpretation_history_saturated": interpretation_history_saturated,
                 "dropped_ids_sha256": _digest({
                     "turn_ids": dropped_turn_ids,
                     "interpretation_ids": dropped_interpretation_ids,
@@ -438,6 +442,7 @@ class NLPSystem:
             "recent_turns": turns,
             "prior_interpretation_candidates": candidates,
             "discourse_update_ledger": update_ledger,
+            "interpretation_history_saturated": interpretation_history_saturated,
             "context_rules": [
                 "Resolve references only when supported by the conversation evidence.",
                 "Preserve negation, scope, temporal qualifiers, corrections and constraints.",
@@ -451,11 +456,12 @@ class NLPSystem:
             ],
             "context_truncated": bool(
                 dropped_turn_ids or dropped_interpretation_ids or dropped_update_ids
+                or interpretation_history_saturated
             ),
             "context_continuity_status": (
                 "incomplete_requires_clarification"
                 if dropped_turn_ids or dropped_interpretation_ids or dropped_update_ids
-                else "complete"
+                or interpretation_history_saturated else "complete"
             ),
             "context_loss_manifest": {"character_budget": loss_summary()},
         }
