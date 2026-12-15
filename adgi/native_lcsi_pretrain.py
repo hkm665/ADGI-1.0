@@ -44,7 +44,11 @@ def _build_tokenizer_samples(
         total_bytes = sum(widths)
         if not total_bytes:
             continue
-        required = min(quota, total_bytes)
+        if total_bytes <= quota:
+            samples.append(pool)
+            sampled_document_ids.add(document_id)
+            continue
+        required = quota
         suffix_bytes = [0] * len(widths)
         remaining = 0
         for position in range(len(widths) - 1, -1, -1):
