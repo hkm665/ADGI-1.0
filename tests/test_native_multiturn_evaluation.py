@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from adgi.native_semantic_prompt import SEMANTIC_FRAME_FIELDS
+from adgi.native_semantic_prompt import SEMANTIC_FRAME_FIELDS_V2
 from scripts.evaluate_native_multiturn_dialogue import (
     DATASET_SCHEMA, evaluate_dataset, validate_dataset,
 )
@@ -18,7 +18,7 @@ class DeterministicProvider:
         from adgi.language_provider import ProviderResponse
         return ProviderResponse(
             provider="test", model="fixture", model_version="1",
-            intent_draft={field: None for field in SEMANTIC_FRAME_FIELDS}
+            intent_draft={field: None for field in SEMANTIC_FRAME_FIELDS_V2}
             | {"operation_hint": "fixture", "arguments": {}},
         )
 
