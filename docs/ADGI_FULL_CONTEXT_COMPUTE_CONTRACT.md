@@ -162,12 +162,14 @@ The cost estimator mirrors the current micro-batched execution shape: the final 
 
 ## Estimator scope refinement
 
-The operation estimator now reports local chunk self-attention Q/K/V/O
-projections and score/value products separately from global latent-fusion
-projections/products and target-side LCSI cross-attention projections/products.
-`estimated_context_encoder_macs` covers the per-chunk Transformer stack;
-`estimated_total_included_macs` adds global fusion and the requested target
-sequence's LCSI handoff. The estimate still excludes embeddings, norms,
+The operation estimator reports local chunk self-attention Q/K/V/O
+projections and score/value products separately from local Perceiver-style
+chunk compression, global latent fusion, target-side LCSI cross-attention,
+and (when PICE is enabled) per-layer latent reads plus per-boundary chunk
+compression and global reduction. `estimated_context_encoder_macs` covers
+the shared per-chunk Transformer stack; `estimated_pice_total_included_macs`
+adds PICE communication work and target-side LCSI, while
+`estimated_total_included_macs` selects the correct baseline or PICE path. The estimate still excludes embeddings, norms,
 elementwise operations, LM head, optimizer, communication, kernel overhead and
 memory traffic. For generation, requested `max_new_tokens` is an upper-bound
 assumption; early EOS can reduce actual target-side work. This remains a
@@ -191,3 +193,11 @@ latent bank. This increases the representational bandwidth per chunk while
 keeping the local attention window bounded. It does not make compression
 lossless; benchmark local latent counts 2/4/8 at matched compute and evaluate
 rare-detail retention, ordering, table/code recall and contradiction handling.
+
+
+For PICE, `exchange_interval=S` reports `ceil(n_layers/S)` exchange
+boundaries. Each boundary performs multi-latent chunk compression and a
+request-local reducer update; every layer also performs chunk-token reads from
+the current global latent memory. The estimator counts the repeated K/V
+projections for each chunk and does not reuse them across chunk rows. This
+reflects the current implementation rather than an idealized shared projection.
