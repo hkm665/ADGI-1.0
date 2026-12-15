@@ -684,6 +684,11 @@ def train_native_transformer(
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
         prior_state = restored["training_state"]
+        if prior_state.get("partial_epoch_checkpoint") is True or prior_state.get("resume_supported") is False:
+            raise ValueError(
+                "partial-epoch checkpoint is inference-only and cannot be resumed "
+                "without a persisted batch cursor"
+            )
         prior_cl = prior_state.get("continual_learning", {})
         expected_method = "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled"
         if not isinstance(prior_cl, Mapping) or prior_cl.get("method", "disabled") != expected_method:
