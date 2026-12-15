@@ -1,7 +1,7 @@
 import unittest
 import torch
 from torch import nn
-from adgi.native_lcsi_eval import evaluate_lcsi_ablation
+from adgi.native_lcsi_eval import evaluate_lcsi_ablation, evaluate_lcsi_generation
 
 
 class _StateSensitiveToyModel(nn.Module):
