@@ -116,7 +116,8 @@ if torch is not None:
                 raise ValueError("LCSI state mask must be boolean and match state vectors")
             if state_vectors.device != hidden_states.device or state_mask.device != hidden_states.device:
                 raise ValueError("LCSI hidden states and state tensors must share a device")
-            if not state_mask.any(dim=1).any().item():
+            has_state = state_mask.any(dim=1)
+            if not has_state.any().item():
                 return hidden_states
             valid_vectors = state_vectors[state_mask]
             if not torch.isfinite(valid_vectors).all().item():
@@ -124,14 +125,19 @@ if torch is not None:
             # Replace padded values before projection; masked NaNs must not leak
             # through matrix multiplication or contaminate attention scores.
             safe_vectors = state_vectors.masked_fill(~state_mask.unsqueeze(-1), 0)
+            safe_mask = state_mask.clone()
+            empty_rows = ~has_state
+            safe_mask[empty_rows, 0] = True
+            safe_vectors[empty_rows, 0, :] = 0
             q = self.q_proj(hidden_states).view(batch, tokens, self.n_heads, self.head_dim).transpose(1, 2)
             k = self.k_proj(safe_vectors).view(batch, -1, self.n_heads, self.head_dim).transpose(1, 2)
             v = self.v_proj(safe_vectors).view(batch, -1, self.n_heads, self.head_dim).transpose(1, 2)
             scores = torch.matmul(q, k.transpose(-2, -1)) / (self.head_dim ** 0.5)
-            scores = scores.masked_fill(~state_mask[:, None, None, :], float("-inf"))
+            scores = scores.masked_fill(~safe_mask[:, None, None, :], float("-inf"))
             probabilities = torch.softmax(scores.float(), dim=-1).to(q.dtype)
             attended = torch.matmul(probabilities, v).transpose(1, 2).contiguous().view(batch, tokens, width)
-            return hidden_states + torch.tanh(self.gate) * self.o_proj(attended)
+            delta = self.o_proj(attended) * has_state[:, None, None].to(hidden_states.dtype)
+            return hidden_states + torch.tanh(self.gate) * delta
 
 
     class NativeLCSIAdapter(nn.Module):
