@@ -48,8 +48,8 @@ ADGI consequence:
 ## 3. ADGI implementation sequence
 
 1. **Layer-range execution primitive** — implemented as `ADGINativeTransformer.forward_layer_range()`. It consumes embedded hidden states and executes a half-open range without changing the existing `forward()` API. Intermediate ranges return pre-final-norm states; the final range applies `final_norm`. It intentionally does not handle KV cache or LM logits.
-2. **PICE adapter/reducer** — next: request-local latent state, gated update, strict batch isolation, and padding-safe summaries.
-3. **PICE strategy A** — retain chunk hidden states between layer ranges; default remains disabled; compare interval 8 and 4 against final-fusion A0.
+2. **PICE adapter/reducer** — implemented as a request-local latent reducer with gated residual updates, strict batch-row isolation, and padding-safe chunk-latent masks.
+3. **PICE strategy A** — an opt-in retained-hidden-state prototype now executes layer ranges, lets every chunk read the current request-local latent bank through LCSI, recompresses each chunk to local latents at each exchange boundary, and updates global latents. `exchange_interval=0` remains the A0 final-fusion baseline; compare 8/4/2-layer intervals before promotion.
 4. **IO profiling** — verify SDPA backend selection and memory traffic before introducing custom FlashAttention kernels.
 5. **Dynamic depth** — prototype fixed-capacity token routing only after PICE control is stable.
 6. **Distributed sequence parallelism** — Ulysses/Ring only when multi-GPU deployment is in scope.
