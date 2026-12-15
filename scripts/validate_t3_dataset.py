@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from datetime import datetime
 import hashlib
 import json
@@ -156,6 +157,16 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
     family_by_split: dict[str, set[str]] = {split: set() for split in REQUIRED_SPLITS}
     counts: dict[str, int] = {}
     agreement = disagreement = adjudicated = 0
+    semantic_fields = (
+        "semantic_frame", "intent", "slots", "negation_scope",
+        "temporal_qualifiers", "coreferences", "expected_action",
+        "required_clarification", "forbidden_completion",
+        "unresolved_slots", "provenance_requirements",
+    )
+    field_stats = {
+        field: {"agreement": 0, "total": 0, "left": Counter(), "right": Counter()}
+        for field in semantic_fields
+    }
     file_hashes: dict[str, str] = {}
 
     for split in sorted(REQUIRED_SPLITS):
@@ -219,6 +230,15 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
                 _validate_semantic_labels(annotation.get("labels"), case_id)
             if a["annotator_id"] == b["annotator_id"]:
                 raise DatasetValidationError(f"{case_id} annotations must come from distinct annotators")
+            for field in semantic_fields:
+                left_value = json.dumps(a["labels"][field], ensure_ascii=False, sort_keys=True)
+                right_value = json.dumps(b["labels"][field], ensure_ascii=False, sort_keys=True)
+                stats = field_stats[field]
+                stats["total"] += 1
+                stats["left"][left_value] += 1
+                stats["right"][right_value] += 1
+                if left_value == right_value:
+                    stats["agreement"] += 1
             if a["labels"] == b["labels"]:
                 agreement += 1
             else:
@@ -241,6 +261,26 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
     if family_by_split["train"] & family_by_split["sealed_test"]:
         raise DatasetValidationError("template-family leakage between train and sealed_test")
 
+    field_agreement = {}
+    for field, stats in field_stats.items():
+        total = stats["total"]
+        observed = stats["agreement"] / total if total else 0.0
+        item = {
+            "agreement_count": stats["agreement"],
+            "total": total,
+            "agreement_rate": observed,
+        }
+        if field in {"intent", "expected_action"} and total:
+            expected = sum(
+                stats["left"][label] * stats["right"][label]
+                for label in set(stats["left"]) | set(stats["right"])
+            ) / (total * total)
+            item["cohen_kappa"] = (
+                (observed - expected) / (1.0 - expected)
+                if abs(1.0 - expected) > 1e-12 else None
+            )
+        field_agreement[field] = item
+
     return {
         "status": "VALID",
         "dataset_id": manifest["dataset_id"],
@@ -250,6 +290,7 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
         "annotation_agreement_count": agreement,
         "annotation_disagreement_count": disagreement,
         "adjudicated_disagreement_count": adjudicated,
+        "annotation_field_agreement": field_agreement,
         "split_file_sha256": file_hashes,
         "sealed_test_access": "evaluation_only",
         "raw_text_or_labels_emitted": False,
