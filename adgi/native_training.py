@@ -464,7 +464,7 @@ def _prepare_batch(batch: Mapping[str, Any], device: Any) -> dict[str, Any]:
     if "cognitive_state_mask" in prepared and not has_vectors:
         raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
     if "cognitive_state_mode" in prepared and not has_state:
-        raise ValueError("cognitive_state_mode requires cognitive_state_vectors and cognitive_state_mask inputs")
+        raise ValueError("cognitive_state_mode requires cognitive state inputs (typed records or pre-encoded vectors)")
     if "labels" not in prepared:
         prepared["labels"] = prepared["input_ids"]
     return prepared
