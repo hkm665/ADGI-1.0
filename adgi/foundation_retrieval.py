@@ -261,9 +261,10 @@ def generate_with_foundation_retrieval(
     from .native_retrieval import propose_retrieval_plan, execute_retrieval_plan
     from .native_evidence import build_evidence_context
     from .native_transformer import ByteTokenizer
+    from .native_semantic_retrieval import NativeDenseCorpusRetriever
 
-    if not isinstance(retriever, FoundationCorpusRetriever):
-        raise TypeError("retriever must be a FoundationCorpusRetriever with per-record ACL checks")
+    if not isinstance(retriever, (FoundationCorpusRetriever, NativeDenseCorpusRetriever)):
+        raise TypeError("retriever must be an ACL-checked foundation BM25 or Native dense provider")
     if isinstance(max_answer_tokens, bool) or not isinstance(max_answer_tokens, int) or not 1 <= max_answer_tokens <= 2048:
         raise ValueError("max_answer_tokens must be an integer from 1 to 2048")
     tokenizer = tokenizer or ByteTokenizer()
