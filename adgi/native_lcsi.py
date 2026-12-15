@@ -52,7 +52,10 @@ if torch is not None:
             max_state_tokens: int = 256,
         ):
             super().__init__()
-            if min(vocab_size, d_model, num_state_types, max_state_records, max_state_tokens) <= 0:
+            dimensions = (vocab_size, d_model, num_state_types, max_state_records, max_state_tokens)
+            if any(isinstance(value, bool) or not isinstance(value, int) for value in dimensions):
+                raise TypeError("LCSI encoder dimensions and budgets must be integers")
+            if min(dimensions) <= 0:
                 raise ValueError("LCSI encoder dimensions and budgets must be positive")
             self.vocab_size = int(vocab_size)
             self.d_model = int(d_model)
@@ -248,6 +251,11 @@ def inject_lcsi(
         index < 0 or index >= len(model.layers) for index in normalized
     ):
         raise ValueError("LCSI layer selection contains duplicate or out-of-range indices")
+    integer_options = (num_state_types, max_state_records, max_state_tokens)
+    if any(isinstance(value, bool) or not isinstance(value, int) for value in integer_options):
+        raise TypeError("LCSI state type count and budgets must be integers")
+    if any(value <= 0 for value in integer_options):
+        raise ValueError("LCSI state type count and budgets must be positive")
     if isinstance(n_heads, bool) or not isinstance(n_heads, int) or n_heads <= 0:
         raise ValueError("n_heads must be a positive integer")
     if model.config.d_model % n_heads:
@@ -269,6 +277,38 @@ def inject_lcsi(
         "max_state_records": max_state_records,
         "max_state_tokens": max_state_tokens,
         "trainable_parameters": sum(p.numel() for p in adapter.parameters()),
+    }
+
+
+def configure_lcsi_trainability(model: Any, *, train_base: bool = False) -> dict[str, int]:
+    """Set an explicit optimization boundary for LCSI experiments.
+
+    By default only the separately versioned LCSI adapter is trainable; the
+    shared Native token embeddings and Transformer checkpoint remain frozen.
+    Set train_base=True only for an explicitly planned joint fine-tuning run.
+    """
+    _require_torch()
+    if getattr(model, "lcsi", None) is None:
+        raise ValueError("install LCSI before configuring its trainability")
+    if not isinstance(train_base, bool):
+        raise TypeError("train_base must be a boolean")
+    adapter_parameter_ids = {id(parameter) for parameter in model.lcsi.parameters()}
+    adapter_count = 0
+    base_count = 0
+    for parameter in model.parameters():
+        is_adapter = id(parameter) in adapter_parameter_ids
+        parameter.requires_grad_(is_adapter or train_base)
+        if is_adapter:
+            adapter_count += parameter.numel()
+        else:
+            base_count += parameter.numel()
+    if adapter_count == 0:
+        raise ValueError("LCSI adapter has no trainable parameters")
+    return {
+        "adapter_parameters": adapter_count,
+        "base_parameters": base_count,
+        "trainable_parameters": adapter_count + (base_count if train_base else 0),
+        "base_frozen": int(not train_base),
     }
 
 

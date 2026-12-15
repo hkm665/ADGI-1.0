@@ -6,7 +6,9 @@ from pathlib import Path
 
 import torch
 
-from adgi.native_lcsi import inject_lcsi, load_lcsi_adapter, save_lcsi_adapter
+from adgi.native_lcsi import (
+    configure_lcsi_trainability, inject_lcsi, load_lcsi_adapter, save_lcsi_adapter,
+)
 from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
@@ -122,6 +124,10 @@ class NativeLCSITests(unittest.TestCase):
 
     def test_invalid_state_shapes_ids_and_budgets_fail_closed(self):
         model = build_model(self.config()).eval()
+        with self.assertRaises(TypeError):
+            inject_lcsi(model, layers=(0,), n_heads=4, max_state_records=1.5)
+        with self.assertRaises(TypeError):
+            inject_lcsi(model, layers=(0,), n_heads=4, num_state_types=True)
         inject_lcsi(model, layers=(0,), n_heads=4, max_state_records=1)
         inputs = torch.tensor([[1, 20]], dtype=torch.long)
         with self.assertRaisesRegex(ValueError, "record count"):
@@ -189,6 +195,58 @@ class NativeLCSITests(unittest.TestCase):
             torch.equal(value, model.state_dict()[key])
             for key, value in base_before.items()
         ))
+
+
+    def test_adapter_only_training_freezes_shared_base_and_updates_lcsi(self):
+        torch.manual_seed(19)
+        model = build_model(self.config())
+        inject_lcsi(model, layers=(1,), n_heads=4)
+        counts = configure_lcsi_trainability(model)
+        self.assertEqual(counts["base_frozen"], 1)
+        self.assertGreater(counts["adapter_parameters"], 0)
+        self.assertTrue(all(
+            not parameter.requires_grad
+            for name, parameter in model.named_parameters()
+            if not name.startswith("lcsi.")
+        ))
+        self.assertTrue(all(parameter.requires_grad for parameter in model.lcsi.parameters()))
+        optimizer = torch.optim.AdamW(
+            (parameter for parameter in model.parameters() if parameter.requires_grad),
+            lr=1e-2, weight_decay=0.0,
+        )
+        base_before = {
+            name: value.detach().clone()
+            for name, value in model.state_dict().items()
+            if not name.startswith("lcsi.")
+        }
+        inputs = torch.tensor([[1, 45, 46, 47]], dtype=torch.long)
+        for _ in range(2):
+            optimizer.zero_grad(set_to_none=True)
+            loss = model(input_ids=inputs, labels=inputs, **self.state())["loss"]
+            loss.backward()
+            optimizer.step()
+        self.assertTrue(all(
+            parameter.grad is None
+            for name, parameter in model.named_parameters()
+            if not name.startswith("lcsi.")
+        ))
+        self.assertTrue(any(
+            parameter.grad is not None and torch.isfinite(parameter.grad).all().item()
+            for parameter in model.lcsi.parameters()
+        ))
+        self.assertTrue(all(
+            torch.equal(value, model.state_dict()[name])
+            for name, value in base_before.items()
+        ))
+
+    def test_lcsi_joint_finetuning_requires_explicit_opt_in(self):
+        model = build_model(self.config())
+        inject_lcsi(model, layers=(1,), n_heads=4)
+        counts = configure_lcsi_trainability(model, train_base=True)
+        self.assertEqual(counts["base_frozen"], 0)
+        self.assertTrue(all(parameter.requires_grad for parameter in model.parameters()))
+        with self.assertRaises(TypeError):
+            configure_lcsi_trainability(model, train_base=1)
 
     def test_lcsi_adapter_round_trip_is_separate_from_base_checkpoint(self):
         torch.manual_seed(16)

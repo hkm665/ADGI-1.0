@@ -40,8 +40,14 @@ Do not inject LCSI before loading an ordinary base checkpoint: its added state-d
 - full-sequence and KV-cache decode paths accept the same state;
 - adapter round-trip and wrong-base rejection;
 - LCSI-only optimizer steps can update the adapter while base parameters remain unchanged.
+- `configure_lcsi_trainability(model)` explicitly freezes all shared base parameters by default and leaves only the separately versioned adapter trainable; joint fine-tuning requires `train_base=True`.
+- Adapter-only training tests verify that base parameters receive no gradients, remain byte-identical, and that LCSI parameters receive finite gradients and update.
 
 These are mechanism and integration tests. They do not prove that the state encoder learned the correct representation, that the model follows state correctly, or that natural-language dialogue quality improved.
+
+## Training boundary
+
+Use `configure_lcsi_trainability(model)` after `inject_lcsi` when running an adapter-only experiment. Build the optimizer from parameters whose `requires_grad` flag remains true. This prevents gradients from accumulating on the shared token embedding and prevents accidental base-checkpoint updates. Joint base+adapter fine-tuning is an explicit opt-in via `train_base=True` and must be reported as a different experiment arm.
 
 ## Required next experiments
 
