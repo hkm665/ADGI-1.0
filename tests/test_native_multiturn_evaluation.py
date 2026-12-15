@@ -295,6 +295,50 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
             self.assertNotIn("expected_dialogue_state", json.dumps(request.context))
 
 
+    def test_v3_transition_only_failure_enters_review_queue_without_gold(self):
+        dataset = transition_dataset()
+
+        class MissingProposalNLPSystem:
+            def __init__(self, **kwargs):
+                self.index = 0
+
+            def process(self, conversation_id, text):
+                turn_index = self.index
+                self.index += 1
+                frame = json.loads(json.dumps(
+                    dataset["cases"][0]["turns"][turn_index]["expected_semantic_frame"],
+                    ensure_ascii=False,
+                ))
+                for update in frame.get("discourse_updates", []):
+                    target_index = update.pop("target_turn_index", None)
+                    update["target_turn_id"] = f"turn-{target_index}" if target_index is not None else None
+                return {
+                    "status": "semantic_frame_drafted",
+                    "semantic_frame": frame,
+                    "turn_id": f"turn-{turn_index}",
+                    "context_truncated": False,
+                    "dialogue_state_proposal": {
+                        "status": "no_proposals",
+                        "items": [],
+                        "context_complete": True,
+                        "applied": False,
+                        "world_state_mutated": False,
+                        "dispatch_authority": "none",
+                        "epistemic_status": "candidate_not_verified_fact",
+                    },
+                }
+
+        with patch("scripts.evaluate_native_multiturn_dialogue.NLPSystem", MissingProposalNLPSystem):
+            report = evaluate_dataset(dataset, DeterministicProvider())
+
+        self.assertEqual(report["summary"]["turn_exact_match_rate"], 1.0)
+        self.assertEqual(report["summary"]["dialogue_state_transition"]["item_fn"], 1)
+        self.assertEqual(len(report["error_review_queue"]), 1)
+        item = report["error_review_queue"][0]
+        self.assertEqual(item["mismatch_fields"], ["dialogue_state_transition"])
+        self.assertNotIn("expected_dialogue_state", json.dumps(item))
+        self.assertFalse(item["training_eligible"])
+
     def test_v3_scores_conflict_latch_and_blocks_later_candidate_winner(self):
         provider = ConflictLatchProvider()
         report = evaluate_dataset(conflict_latch_dataset(), provider)
