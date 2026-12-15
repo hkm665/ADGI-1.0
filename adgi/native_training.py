@@ -142,6 +142,42 @@ def native_lcsi_parameter_manifest(model: Any) -> dict[str, list[str]]:
     }
 
 
+def _validated_ewc_checkpoint_state(value: Optional[Mapping[str, Any]]) -> Optional[dict[str, Any]]:
+    """Validate and detach tensor-only EWC state for restricted checkpoint IO."""
+    if value is None:
+        return None
+    if not isinstance(value, Mapping) or value.get("schema") != "adgi-ewc-state-v1":
+        raise ValueError("unsupported continual-learning checkpoint state")
+    fisher, anchor = value.get("fisher"), value.get("anchor")
+    if not isinstance(fisher, Mapping) or not isinstance(anchor, Mapping) or set(fisher) != set(anchor):
+        raise ValueError("EWC checkpoint state requires matching fisher and anchor mappings")
+    clean_fisher, clean_anchor = {}, {}
+    for name in fisher:
+        if not isinstance(name, str) or not isinstance(fisher[name], torch.Tensor) or not isinstance(anchor[name], torch.Tensor):
+            raise TypeError("EWC checkpoint entries must be named tensors")
+        f = fisher[name].detach().float().cpu().clone()
+        a = anchor[name].detach().float().cpu().clone()
+        if f.shape != a.shape or not torch.isfinite(f).all().item() or (f < 0).any().item() or not torch.isfinite(a).all().item():
+            raise ValueError(f"invalid EWC checkpoint tensors for {name}")
+        clean_fisher[name], clean_anchor[name] = f, a
+    batch_count = value.get("anchor_batch_count", 0)
+    if isinstance(batch_count, bool) or not isinstance(batch_count, int) or batch_count <= 0:
+        raise ValueError("EWC anchor_batch_count must be a positive integer")
+    if not clean_fisher:
+        raise ValueError("EWC checkpoint state must contain at least one parameter tensor")
+    anchor_digest = _named_tensor_sha256(clean_anchor)
+    declared_digest = value.get("anchor_sha256")
+    if declared_digest is not None and declared_digest != anchor_digest:
+        raise ValueError("EWC anchor SHA-256 does not match stored parameter tensors")
+    return {
+        "schema": "adgi-ewc-state-v1",
+        "fisher": clean_fisher,
+        "anchor": clean_anchor,
+        "anchor_batch_count": batch_count,
+        "anchor_sha256": anchor_digest,
+    }
+
+
 def save_native_checkpoint(
     path: str | os.PathLike[str],
     model: Any,
@@ -149,11 +185,13 @@ def save_native_checkpoint(
     optimizer: Any = None,
     training_state: Optional[Mapping[str, Any]] = None,
     tokenizer_metadata: Optional[Mapping[str, Any]] = None,
+    continual_learning_state: Optional[Mapping[str, Any]] = None,
 ) -> Path:
     """Atomically save model/optimizer state and safe, versioned metadata."""
     _require_torch()
     state = dict(training_state or {})
     tokenizer = dict(tokenizer_metadata or {})
+    continual_state = _validated_ewc_checkpoint_state(continual_learning_state)
     _safe_metadata(state, "training_state")
     _safe_metadata(tokenizer, "tokenizer_metadata")
     payload = {
@@ -163,6 +201,7 @@ def save_native_checkpoint(
         "optimizer_state": optimizer.state_dict() if optimizer is not None else None,
         "training_state": state,
         "tokenizer_metadata": tokenizer,
+        "continual_learning_state": continual_state,
     }
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -185,6 +224,8 @@ def load_native_checkpoint(
     *,
     optimizer: Any = None,
     map_location: Any = "cpu",
+    expected_ewc_state: Optional[Mapping[str, Any]] = None,
+    require_ewc_state: bool = False,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -234,6 +275,43 @@ def load_native_checkpoint(
         )
     if legacy_lcsi_checkpoint:
         model_state = {**model_state, **{key: expected_state[key] for key in lcsi_keys}}
+    continual_state = _validated_ewc_checkpoint_state(payload.get("continual_learning_state"))
+    training_metadata = payload.get("training_state", {})
+    if not isinstance(training_metadata, Mapping):
+        raise ValueError("checkpoint training_state must be a mapping")
+    if not isinstance(require_ewc_state, bool):
+        raise TypeError("require_ewc_state must be a boolean")
+    if require_ewc_state:
+        continual_metadata = training_metadata.get("continual_learning", {})
+        if (
+            not isinstance(continual_metadata, Mapping)
+            or continual_metadata.get("method") != "ewc-diagonal-fisher"
+        ):
+            raise ValueError("resume checkpoint does not record an active EWC run")
+        if continual_state is None:
+            raise ValueError("resume checkpoint is missing its EWC consolidation state")
+    if continual_state is not None:
+        target_parameters = {
+            name: parameter for name, parameter in model.named_parameters()
+            if parameter.requires_grad
+        }
+        if set(target_parameters) != set(continual_state["fisher"]):
+            raise ValueError("EWC checkpoint parameter names do not match target model")
+        for name, parameter in target_parameters.items():
+            if (
+                continual_state["fisher"][name].shape != parameter.shape
+                or continual_state["anchor"][name].shape != parameter.shape
+            ):
+                raise ValueError(f"EWC checkpoint tensor shape does not match target model for {name}")
+    if expected_ewc_state is not None and continual_state is not None:
+        expected_clean = _validated_ewc_checkpoint_state(expected_ewc_state)
+        if expected_clean is None or set(expected_clean["fisher"]) != set(continual_state["fisher"]):
+            raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
+        for key in continual_state["fisher"]:
+            if not torch.equal(expected_clean["fisher"][key], continual_state["fisher"][key]):
+                raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
+            if not torch.equal(expected_clean["anchor"][key], continual_state["anchor"][key]):
+                raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
     model.load_state_dict(model_state, strict=True)
     optimizer_state_restored = False
     if optimizer is not None and not legacy_lcsi_checkpoint:
@@ -250,6 +328,7 @@ def load_native_checkpoint(
         "schema": payload["schema"],
         "optimizer_state_restored": optimizer_state_restored,
         "legacy_lcsi_checkpoint": legacy_lcsi_checkpoint,
+        "continual_learning_state": continual_state,
     }
 
 
