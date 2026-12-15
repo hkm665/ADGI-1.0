@@ -206,6 +206,25 @@ class EvidenceUseEvaluationTests(unittest.TestCase):
             result["arm_summaries"]["verified_evidence"]["unsupported_claim_rate"], 1.0
         )
 
+    def test_free_form_extractor_accumulates_refuted_claims_across_sentences(self):
+        extractor = PatternClaimExtractor(
+            {
+                "feature_a": [r"feature a is supported"],
+                "feature_b": [r"feature b is supported"],
+            },
+            negation_patterns={
+                "feature_a": [r"feature a is not supported"],
+                "feature_b": [r"feature b is not supported"],
+            },
+        )
+        result = extractor(
+            answer_text="Feature A is not supported. Feature B is not supported.",
+            question="What is supported?",
+            evidence=[],
+        )
+        self.assertEqual(result["refuted_claim_ids"], ["feature_a", "feature_b"])
+        self.assertEqual(result["claim_ids"], [])
+
     def test_negation_patterns_cannot_reference_unknown_claims(self):
         with self.assertRaisesRegex(ValueError, "unknown claims"):
             PatternClaimExtractor(
