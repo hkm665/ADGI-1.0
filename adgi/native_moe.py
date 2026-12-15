@@ -64,6 +64,8 @@ if torch is not None:
                 raise TypeError("hidden_states must use a floating-point dtype")
             if hidden_states.device != self.router.weight.device:
                 raise ValueError("hidden_states must be on the MoE parameter device")
+            if hidden_states.dtype != self.router.weight.dtype:
+                raise ValueError("hidden_states dtype must match the MoE parameter dtype")
             if not torch.isfinite(hidden_states).all().item():
                 raise ValueError("hidden_states must contain only finite values")
             if attention_mask is None:
