@@ -46,8 +46,6 @@ class NativeTrainingConfig:
             raise ValueError("max_steps must be positive when supplied")
         if self.cognitive_state_mode not in ("pooled", "cross_attention"):
             raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
-        if self.cognitive_state_mode not in ("pooled", "cross_attention"):
-            raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
 
 
 def _require_torch() -> None:
