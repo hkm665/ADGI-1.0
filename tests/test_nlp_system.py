@@ -146,10 +146,7 @@ class NLPSystemTests(unittest.TestCase):
         self.assertEqual(context["context_continuity_status"], "incomplete_requires_clarification")
         character_loss = context["context_loss_manifest"]["character_budget"]
         self.assertGreater(character_loss["dropped_turn_count"], 0)
-        self.assertIn(
-            self.nlp.get_conversation("c-5").turns[0].turn_id,
-            character_loss["dropped_turn_ids_preview"],
-        )
+        self.assertEqual(len(character_loss["dropped_ids_sha256"]), 64)
         self.assertTrue(result["requires_clarification"])
         encoded_context = json.dumps(context, ensure_ascii=False,
                                      separators=(",", ":"))

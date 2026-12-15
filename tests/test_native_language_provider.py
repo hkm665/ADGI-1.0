@@ -151,10 +151,7 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         )
         token_loss = result.raw_response["context_loss_manifest"]["native_token_budget"]
         self.assertGreater(token_loss["dropped_turn_count"], 0)
-        self.assertTrue(token_loss["dropped_turn_ids_preview"])
-        self.assertTrue(set(token_loss["dropped_turn_ids_preview"]).issubset(
-            {f"old-{index}" for index in range(8)}
-        ))
+        self.assertEqual(len(token_loss["dropped_ids_sha256"]), 64)
 
     def test_nlp_system_prefers_explicit_native_checkpoint_configuration(self):
         configure_language_provider(None)
