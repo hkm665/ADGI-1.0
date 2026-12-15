@@ -12,8 +12,8 @@ from .native_transformer import ByteTokenizer
 
 
 def load_lcsi_documents(source, *, context_types: int):
-    if context_types <= 0:
-        raise ValueError("context_types must be positive")
+    if isinstance(context_types, bool) or not isinstance(context_types, int) or context_types < 6:
+        raise ValueError("context_types must be an integer covering all ADGI context channels (minimum 6)")
     path = Path(source)
     if not path.is_file() or path.suffix.lower() != ".jsonl":
         raise ValueError("LCSI typed pretraining requires a JSONL file")
@@ -87,7 +87,7 @@ def split_lcsi_documents(documents, *, validation_fraction=0.1, seed=17):
     for index, document in enumerate(documents):
         groups.setdefault(find(index), []).append(document)
     if len(groups) < 2:
-        raise ValueError("at least two independent target/state content groups are required")
+        raise ValueError("at least two independent target content groups are required")
     ranked = sorted(
         groups.values(),
         key=lambda group: hashlib.sha256(
