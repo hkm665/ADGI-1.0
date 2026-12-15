@@ -100,6 +100,107 @@ class DialogueTransitionProvider:
         )
 
 
+
+class ConflictLatchProvider(DialogueTransitionProvider):
+    def generate_intent_draft(self, request):
+        from adgi.language_provider import ProviderResponse
+        self.requests.append(request)
+        prior_user_turns = [
+            item for item in request.context.get("recent_turns", [])
+            if item.get("role") == "user" and item.get("source") == "user_input"
+        ]
+        if "有人说" in request.text:
+            kind, previous, new, speech = "contradict", "销售部", "市场部", "assertion"
+        elif "不，是" in request.text:
+            kind, previous, new, speech = "correct", "市场部", "研发部", "correction"
+        else:
+            kind, previous, new, speech = None, None, None, "assertion"
+        updates = [] if kind is None else [{
+            "update_type": kind,
+            "status": "resolved",
+            "target_turn_id": prior_user_turns[0]["turn_id"],
+            "target_field": "department",
+            "previous_value": previous,
+            "new_value": new,
+            "scope": "current_department",
+        }]
+        draft = {
+            "operation_hint": "update_department",
+            "user_goal": "update_department",
+            "arguments": {},
+            "speech_act": speech,
+            "entities": [], "relations": [], "constraints": [],
+            "temporal_context": [], "coreferences": [],
+            "ambiguities": [], "clarification_questions": [],
+            "discourse_updates": updates,
+        }
+        return ProviderResponse(provider="test", model="fixture", model_version="1", intent_draft=draft)
+
+
+def conflict_latch_dataset():
+    base = transition_dataset()
+    first = base["cases"][0]["turns"][0]["expected_semantic_frame"]
+    contradiction = {
+        "operation_hint": "update_department", "arguments": {},
+        "speech_act": "assertion", "entities": [], "relations": [],
+        "constraints": [], "temporal_context": [], "coreferences": [],
+        "ambiguities": [], "clarification_questions": [],
+        "discourse_updates": [{
+            "update_type": "contradict", "status": "resolved",
+            "target_turn_index": 0, "target_field": "department",
+            "previous_value": "销售部", "new_value": "市场部",
+            "scope": "current_department",
+        }],
+    }
+    later_correction = {
+        "operation_hint": "update_department", "arguments": {},
+        "speech_act": "correction", "entities": [], "relations": [],
+        "constraints": [], "temporal_context": [], "coreferences": [],
+        "ambiguities": [], "clarification_questions": [],
+        "discourse_updates": [{
+            "update_type": "correct", "status": "resolved",
+            "target_turn_index": 0, "target_field": "department",
+            "previous_value": "市场部", "new_value": "研发部",
+            "scope": "current_department",
+        }],
+    }
+    first_proposal = {
+        "proposal_status": "no_proposals", "context_complete": True, "items": [],
+    }
+    first_conflict_item = {
+        "source_turn_index": 1, "target_turn_index": 0,
+        "update_type": "contradict", "target_field": "department",
+        "previous_value": "销售部", "new_value": "市场部",
+        "scope": "current_department", "status": "conflicted",
+        "target_validation_status": "resolved_user_turn",
+        "blocked_by_prior_conflict": False,
+    }
+    later_blocked_item = {
+        "source_turn_index": 2, "target_turn_index": 0,
+        "update_type": "correct", "target_field": "department",
+        "previous_value": "市场部", "new_value": "研发部",
+        "scope": "current_department", "status": "conflicted",
+        "target_validation_status": "resolved_user_turn",
+        "blocked_by_prior_conflict": True,
+    }
+    base["cases"][0]["id"] = "conflict-latch"
+    base["cases"][0]["turns"] = [
+        {"text": "员工原来属于销售部。", "expected_semantic_frame": first,
+         "expected_dialogue_state": first_proposal},
+        {"text": "有人说员工属于市场部。", "expected_semantic_frame": contradiction,
+         "expected_dialogue_state": {
+             "proposal_status": "needs_review", "context_complete": True,
+             "items": [first_conflict_item],
+         }},
+        {"text": "不，是研发部。", "expected_semantic_frame": later_correction,
+         "expected_dialogue_state": {
+             "proposal_status": "needs_review", "context_complete": True,
+             "items": [first_conflict_item, later_blocked_item],
+         }},
+    ]
+    return base
+
+
 def transition_dataset():
     first_frame = {
         "operation_hint": "state_department", "arguments": {},
@@ -162,6 +263,7 @@ def transition_dataset():
                             "scope": "current_department",
                             "status": "candidate_pending_review",
                             "target_validation_status": "resolved_user_turn",
+                            "blocked_by_prior_conflict": False,
                         }],
                     },
                 },
@@ -189,6 +291,21 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
         for request in provider.requests:
             self.assertNotIn("expected_semantic_frame", json.dumps(request.context))
             self.assertNotIn("expected_dialogue_state", json.dumps(request.context))
+
+
+    def test_v3_scores_conflict_latch_and_blocks_later_candidate_winner(self):
+        provider = ConflictLatchProvider()
+        report = evaluate_dataset(conflict_latch_dataset(), provider)
+        metrics = report["summary"]["dialogue_state_transition"]
+        self.assertEqual(metrics["item_tp"], 3)
+        self.assertEqual(metrics["item_fp"], 0)
+        self.assertEqual(metrics["item_fn"], 0)
+        self.assertEqual(metrics["item_status_accuracy"], 1.0)
+        self.assertEqual(metrics["target_validation_accuracy"], 1.0)
+        self.assertEqual(metrics["blocked_conflict_accuracy"], 1.0)
+        self.assertEqual(metrics["exact_transition_turn_rate"], 1.0)
+        last_turn_items = report["cases"][0]["turns"][2]["dialogue_state_transition"]
+        self.assertTrue(last_turn_items["exact_match"])
 
     def test_v3_rejects_future_or_self_target_turn_indices(self):
         dataset = transition_dataset()
