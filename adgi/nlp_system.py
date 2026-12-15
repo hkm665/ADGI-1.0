@@ -49,6 +49,30 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def _merge_context_loss_manifests(*manifests: Any) -> dict[str, list[dict[str, Any]]]:
+    merged: dict[str, list[dict[str, Any]]] = {
+        "dropped_turns": [], "dropped_interpretations": [],
+    }
+    seen: dict[str, set[str]] = {key: set() for key in merged}
+    for manifest in manifests:
+        if not isinstance(manifest, Mapping):
+            continue
+        for key in merged:
+            values = manifest.get(key, [])
+            if not isinstance(values, list):
+                continue
+            for value in values:
+                if not isinstance(value, Mapping):
+                    continue
+                copied = _json_copy(dict(value))
+                fingerprint = json.dumps(
+                    copied, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                if fingerprint not in seen[key]:
+                    seen[key].add(fingerprint)
+                    merged[key].append(copied)
+    return merged
+
+
 @dataclass(frozen=True)
 class ConversationTurn:
     turn_id: str
@@ -465,6 +489,10 @@ class NLPSystem:
             max_tokens=self.config.max_tokens,
             prompt_version=self.config.prompt_version)
         interpreted = understand_text(self.provider, request)
+        context_loss_manifest = _merge_context_loss_manifests(
+            context.get("context_loss_manifest"),
+            interpreted.get("context_loss_manifest"),
+        )
 
         interpretation = CandidateInterpretation(
             interpretation_id=str(uuid.uuid4()),
@@ -475,8 +503,7 @@ class NLPSystem:
             audit_digest=_digest(interpreted["audit"]) if interpreted.get("audit") else None,
             created_at=_utcnow(),
             context_truncated=bool(context["context_truncated"] or interpreted.get("context_truncated", False)),
-            context_loss_manifest=_json_copy(
-                interpreted.get("context_loss_manifest") or context["context_loss_manifest"]),
+            context_loss_manifest=context_loss_manifest,
         )
 
         assistant_turns: tuple[ConversationTurn, ...] = ()
@@ -520,8 +547,7 @@ class NLPSystem:
                 if context["context_truncated"] or interpreted.get("context_truncated", False)
                 else "complete"
             ),
-            "context_loss_manifest": _json_copy(
-                interpreted.get("context_loss_manifest") or context["context_loss_manifest"]),
+            "context_loss_manifest": context_loss_manifest,
             "audit": interpreted.get("audit"),
             "context_digest": _digest(context),
             "context_truncated": bool(context["context_truncated"] or interpreted.get("context_truncated", False)),
