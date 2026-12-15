@@ -1067,6 +1067,57 @@ class NativeTrainingTests(unittest.TestCase):
         }, torch.device("cpu"))
         self.assertEqual(prepared["cognitive_state_mode"], "cross_attention")
 
+    def test_checkpoint_reader_mode_validation_fails_closed_when_metadata_is_missing(self):
+        model = build_model(self.config(enable_lcsi=True))
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 11]]),
+            "cognitive_state_vectors": torch.randn(1, 2, self.config().d_model),
+            "cognitive_state_mode": "cross_attention",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "missing-reader-mode.pt"
+            train_native_transformer(
+                model, [batch],
+                config=NativeTrainingConfig(epochs=1, cognitive_state_mode="cross_attention"),
+                checkpoint_path=path,
+            )
+            payload = torch.load(path, weights_only=True)
+            payload["training_state"].pop("training_config", None)
+            torch.save(payload, path)
+
+            target = build_model(self.config(enable_lcsi=True))
+            before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+            with self.assertRaisesRegex(ValueError, "missing training_config"):
+                load_native_checkpoint(
+                    path, target, expected_cognitive_state_mode="cross_attention"
+                )
+            self.assertTrue(all(torch.equal(value, target.state_dict()[name])
+                                for name, value in before.items()))
+
+    def test_checkpoint_reader_mode_validation_rejects_missing_mode_field(self):
+        model = build_model(self.config(enable_lcsi=True))
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 11]]),
+            "cognitive_state_vectors": torch.randn(1, 2, self.config().d_model),
+            "cognitive_state_mode": "cross_attention",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "missing-reader-field.pt"
+            train_native_transformer(
+                model, [batch],
+                config=NativeTrainingConfig(epochs=1, cognitive_state_mode="cross_attention"),
+                checkpoint_path=path,
+            )
+            payload = torch.load(path, weights_only=True)
+            payload["training_state"]["training_config"].pop("cognitive_state_mode", None)
+            torch.save(payload, path)
+
+            target = build_model(self.config(enable_lcsi=True))
+            with self.assertRaisesRegex(ValueError, "missing a valid cognitive_state_mode"):
+                load_native_checkpoint(
+                    path, target, expected_cognitive_state_mode="cross_attention"
+                )
+
     def test_native_training_reader_mode_is_checkpointed_and_enforced(self):
         model = build_model(self.config(enable_lcsi=True))
         batch = {
