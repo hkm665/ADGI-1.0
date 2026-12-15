@@ -408,11 +408,13 @@ if torch is not None:
             base_checkpoint_path,
             retrieval_checkpoint_path,
             expected_tokenizer_metadata,
-            max_document_tokens: int = 1024,
+            max_document_tokens: int | None = None,
         ):
             from .foundation_retrieval import FoundationCorpusRetriever, FoundationRetrievalHit, _timestamp
             if not isinstance(foundation_retriever, FoundationCorpusRetriever):
                 raise TypeError("foundation_retriever must validate the training_eligible corpus")
+            if max_document_tokens is None:
+                max_document_tokens = min(1024, head.config.max_seq_len)
             if isinstance(max_document_tokens, bool) or not isinstance(max_document_tokens, int) or not 1 <= max_document_tokens <= head.config.max_seq_len:
                 raise ValueError("max_document_tokens must fit the Native Transformer context window")
             load_native_semantic_retrieval_checkpoint(
