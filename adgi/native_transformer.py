@@ -419,11 +419,6 @@ if torch is not None:
     or eos_token_id<0 or eos_token_id>=self.config.vocab_size
    ):
     raise ValueError("eos_token_id must be an integer token ID within the model vocabulary")
-   if eos_token_id is not None:
-    if isinstance(eos_token_id,bool) or not isinstance(eos_token_id,int):
-     raise ValueError("eos_token_id must be a non-bool integer")
-    if eos_token_id<0 or eos_token_id>=self.config.vocab_size:
-     raise ValueError("eos_token_id must be within [0, vocab_size)")
    if cognitive_state_mode not in ("pooled", "cross_attention"):
     raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
    record_fields=(cognitive_state_input_ids,cognitive_state_type_ids,cognitive_state_attention_mask)
