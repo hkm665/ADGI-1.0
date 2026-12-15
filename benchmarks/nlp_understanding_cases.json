@@ -60,6 +60,13 @@
             "不要",
             "删除"
           ]
+        },
+        {
+          "path": "constraints.*",
+          "fields": {
+            "target": "删除",
+            "polarity": "negative"
+          }
         }
       ]
     },
@@ -378,6 +385,20 @@
             "不要",
             "修改"
           ]
+        },
+        {
+          "path": "constraints.*",
+          "fields": {
+            "target": "查询",
+            "polarity": "positive"
+          }
+        },
+        {
+          "path": "constraints.*",
+          "fields": {
+            "target": "修改",
+            "polarity": "negative"
+          }
         }
       ]
     },
