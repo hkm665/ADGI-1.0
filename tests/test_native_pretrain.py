@@ -29,7 +29,7 @@ class NativePretrainArchitectureTests(unittest.TestCase):
         samples = _build_tokenizer_corpus(
             documents, include_context=True, max_bytes=64, seed=5
         )
-        self.assertEqual(samples, ["target\\nstate"])
+        self.assertEqual(samples, ["target\nstate"])
 
     def test_bpe_sample_is_seeded_and_stratified_across_documents(self):
         documents = [
