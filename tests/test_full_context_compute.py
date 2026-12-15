@@ -477,6 +477,32 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(estimate["estimated_swiglu_ffn_macs"], expected_expert_macs)
         self.assertEqual(estimate["estimated_moe_router_macs"], expected_router_macs)
 
+    def test_pice_cost_estimator_matches_repeated_reader_and_chunk_reducer(self):
+        config = self._model().config
+        estimate = estimate_full_context_compute(
+            config, token_count=16, chunk_size=8, latent_count=4,
+            exchange_interval=1, target_tokens=2,
+        )
+        self.assertEqual(estimate["pice_exchange_count"], 2)
+        self.assertEqual(estimate["estimated_local_chunk_fusion_macs"], 0)
+        self.assertEqual(estimate["estimated_global_latent_fusion_macs"], 0)
+        self.assertEqual(
+            estimate["estimated_pice_reader_projection_macs"],
+            2 * (2 * 16 * 32 * 32 + 2 * 2 * 4 * 32 * 32),
+        )
+        self.assertEqual(
+            estimate["estimated_pice_reducer_projection_macs"],
+            2 * (2 * 4 * 32 * 32 + 2 * 2 * 32 * 32),
+        )
+        self.assertEqual(
+            estimate["estimated_pice_reducer_score_value_macs"],
+            2 * 2 * 4 * 2 * 32,
+        )
+        self.assertEqual(
+            estimate["estimated_total_included_macs"],
+            estimate["estimated_pice_total_included_macs"],
+        )
+
     def test_manifest_compute_rejects_tokenizer_vocabulary_mismatch(self):
         class BadTokenizer:
             vocab_size = 259
