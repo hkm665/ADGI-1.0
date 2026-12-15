@@ -92,6 +92,10 @@ if torch is not None:
                                          "expert_token_fraction": counts.float(),
                                          "expert_importance": importance,
                                          "router_entropy": entropy,
+                                         "active_expert_count": 0,
+                                         "load_concentration": zero_loss.detach().float(),
+                                         "max_expert_load_fraction": zero_loss.detach().float(),
+                                         "min_expert_load_fraction": zero_loss.detach().float(),
                                          "routed_token_count": 0}}
             if token_indices.numel() > self.max_routed_tokens:
                 raise ValueError("valid token count exceeds max_routed_tokens")
@@ -117,6 +121,10 @@ if torch is not None:
             counts = torch.bincount(top_indices.reshape(-1), minlength=self.num_experts)
             importance = probabilities.mean(dim=0)
             load_fraction = counts.float() / float(token_indices.numel() * self.top_k)
+            # Concentration is telemetry, not an extra loss term: it exposes
+            # hard top-k collapse even when router probabilities are uniform.
+            load_concentration = self.num_experts * load_fraction.square().sum()
+            active_expert_count = int((counts > 0).sum().item())
             balance_loss = self.num_experts * torch.sum(importance * load_fraction)
             aux_loss = balance_loss * self.aux_loss_coefficient
             entropy = -(probabilities * probabilities.clamp_min(1e-9).log()).sum(-1).mean()
@@ -127,6 +135,10 @@ if torch is not None:
                                      "expert_token_fraction": load_fraction,
                                      "expert_importance": importance,
                                      "router_entropy": entropy,
+                                     "active_expert_count": active_expert_count,
+                                     "load_concentration": load_concentration,
+                                     "max_expert_load_fraction": load_fraction.max(),
+                                     "min_expert_load_fraction": load_fraction.min(),
                                      "routed_token_count": int(token_indices.numel())}}
 else:
     class NativeTopKMoE:
