@@ -189,6 +189,15 @@ class T3DatasetValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(DatasetValidationError, "missing fields"):
                 validate_dataset(path)
 
+    def test_rejects_unknown_semantic_label_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, rows, manifest = self._fixture(root)
+            rows["train"][0]["annotation_a"]["labels"]["model_confidence"] = 0.9
+            self._rewrite_split(root, path, rows, manifest, "train")
+            with self.assertRaisesRegex(DatasetValidationError, "unknown fields"):
+                validate_dataset(path)
+
     def test_rejects_unsupported_expected_action(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
