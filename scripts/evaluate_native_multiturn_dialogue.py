@@ -6,6 +6,7 @@ import argparse
 import copy
 import hashlib
 import json
+from collections import Counter
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -16,13 +17,14 @@ from adgi.nlp_system import InMemoryConversationStore, NLPSystem
 
 DATASET_SCHEMA_V1 = "adgi-native-multiturn-eval-v1"
 DATASET_SCHEMA_V2 = "adgi-native-multiturn-eval-v2"
-DATASET_SCHEMA = DATASET_SCHEMA_V2
+DATASET_SCHEMA_V3 = "adgi-native-multiturn-eval-v3"
+DATASET_SCHEMA = DATASET_SCHEMA_V3
 
 
 def _fields_for_schema(schema: str) -> tuple[str, ...]:
     if schema == DATASET_SCHEMA_V1:
         return SEMANTIC_FRAME_FIELDS
-    if schema == DATASET_SCHEMA_V2:
+    if schema in {DATASET_SCHEMA_V2, DATASET_SCHEMA_V3}:
         return SEMANTIC_FRAME_FIELDS_V2
     raise ValueError(f"unsupported dataset schema: {schema}")
 REQUIRED_PHENOMENA = frozenset({
@@ -104,8 +106,66 @@ def validate_dataset(dataset: Any) -> dict[str, Any]:
                 raise ValueError(f"{label}.expected_semantic_frame must be an object")
             # V2 treats an omitted discourse_updates label as an explicitly
             # empty update list, matching the SFT source-data compatibility rule.
-            if dataset.get("schema") == DATASET_SCHEMA_V2:
+            if dataset.get("schema") in {DATASET_SCHEMA_V2, DATASET_SCHEMA_V3}:
                 expected.setdefault("discourse_updates", [])
+            if dataset.get("schema") == DATASET_SCHEMA_V3:
+                dialogue_gold = turn.get("expected_dialogue_state")
+                if not isinstance(dialogue_gold, dict):
+                    raise ValueError(f"{label}.expected_dialogue_state must be an object")
+                if not isinstance(dialogue_gold.get("context_complete"), bool):
+                    raise ValueError(f"{label}.expected_dialogue_state.context_complete must be boolean")
+                if dialogue_gold.get("proposal_status") not in {
+                    "no_proposals", "needs_review", "incomplete_requires_clarification"
+                }:
+                    raise ValueError(f"{label}.expected_dialogue_state.proposal_status is unsupported")
+                items = dialogue_gold.get("items")
+                if not isinstance(items, list):
+                    raise ValueError(f"{label}.expected_dialogue_state.items must be a list")
+                seen_items = set()
+                allowed_statuses = {
+                    "candidate_pending_review", "superseded_candidate", "duplicate_candidate",
+                    "conflicted", "retracted_candidate", "needs_clarification",
+                }
+                allowed_target_statuses = {
+                    "resolved_user_turn", "target_not_specified", "unknown_target_turn",
+                    "target_is_not_user_input", "target_not_prior_user_turn",
+                    "unknown_target_validation",
+                }
+                for item_index, item in enumerate(items):
+                    item_where = f"{label}.expected_dialogue_state.items[{item_index}]"
+                    if not isinstance(item, dict):
+                        raise ValueError(f"{item_where} must be an object")
+                    source_index = item.get("source_turn_index")
+                    target_index = item.get("target_turn_index")
+                    if (isinstance(source_index, bool) or not isinstance(source_index, int)
+                            or source_index < 0 or source_index > turn_index):
+                        raise ValueError(f"{item_where}.source_turn_index is invalid")
+                    if target_index is not None and (
+                        isinstance(target_index, bool) or not isinstance(target_index, int)
+                        or target_index < 0 or target_index >= source_index
+                    ):
+                        raise ValueError(f"{item_where}.target_turn_index must refer to an earlier user turn or null")
+                    if item.get("update_type") not in {
+                        "supplement", "correct", "retract", "clarify", "contradict"
+                    }:
+                        raise ValueError(f"{item_where}.update_type is unsupported")
+                    if not isinstance(item.get("target_field"), str) or not item["target_field"].strip():
+                        raise ValueError(f"{item_where}.target_field must be non-empty")
+                    if item.get("status") not in allowed_statuses:
+                        raise ValueError(f"{item_where}.status is unsupported")
+                    if item.get("target_validation_status") not in allowed_target_statuses:
+                        raise ValueError(f"{item_where}.target_validation_status is unsupported")
+                    for value_key in ("previous_value", "new_value", "scope"):
+                        _canonical(item.get(value_key))
+                    identity = _canonical({
+                        key: item.get(key) for key in (
+                            "source_turn_index", "target_turn_index", "update_type",
+                            "target_field", "previous_value", "new_value", "scope",
+                        )
+                    })
+                    if identity in seen_items:
+                        raise ValueError(f"{item_where} duplicates a dialogue-state item")
+                    seen_items.add(identity)
             missing = sorted(set(fields) - set(expected))
             extra = sorted(set(expected) - set(fields))
             if missing or extra:
