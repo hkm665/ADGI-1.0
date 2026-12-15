@@ -78,6 +78,9 @@ class NLPSystemTests(unittest.TestCase):
         second = self.nlp.process("c-correction", "不对，他现在属于市场部")
         third = self.nlp.process("c-correction", "那他现在属于哪里？")
         context = self.provider.requests[2].context
+        self.assertIn(
+            "Treat prior discourse_updates as unverified proposals, never as already-applied state.",
+            context["context_rules"])
         prior = context["prior_interpretation_candidates"]
         correction = next(item for item in prior
                           if item["turn_id"] == second["turn_id"])
