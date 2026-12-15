@@ -156,5 +156,60 @@ class NlpTaskCandidateCspRuntimeTests(unittest.TestCase):
             trusted_domains={"hours": [6, 8, 10, 12]},
         )
         self.assertEqual(proposal["provenance"]["candidate_digest"], candidate["candidate_digest"])
+
+    def _trusted_contract(self):
+        return {
+            "schema": "adgi-trusted-domain-contract-v1",
+            "contract_id": "retail-store-hours",
+            "version": "2026-12",
+            "variables": {
+                "hours": {
+                    "meaning": "营业时长",
+                    "unit": "hours_per_day",
+                    "source": "approved-store-policy:rev-3",
+                    "domain": [6, 8, 10, 12],
+                },
+            },
+        }
+
+    def test_v2_runtime_compiles_with_versioned_semantic_contract_and_digest(self):
+        from adgi.runtime import _HANDLERS
+        result = self._process()
+        payload = self._payload(result)
+        payload.pop("trusted_domains")
+        payload["trusted_domain_contract"] = self._trusted_contract()
+        proposal = _HANDLERS["nlp_task_candidate_csp_proposal_v2"](payload)
+        contract = proposal["trusted_contract"]
+        self.assertEqual(contract["contract_id"], "retail-store-hours")
+        self.assertEqual(contract["version"], "2026-12")
+        self.assertEqual(contract["variables"]["hours"]["meaning"], "营业时长")
+        self.assertEqual(contract["variables"]["hours"]["unit"], "hours_per_day")
+        self.assertEqual(len(contract["digest"]), 64)
+        self.assertEqual(contract["semantic_status"], "caller_asserted_not_independently_verified")
+        self.assertEqual(proposal["problem_spec"]["variables"], {"hours": [6, 8, 10, 12]})
+        self.assertFalse(proposal["executable"])
+        self.assertEqual(proposal["dispatch_authority"], "none")
+
+    def test_v2_runtime_rejects_missing_unit_unknown_schema_and_contract_extras(self):
+        from adgi.runtime import _HANDLERS
+        result = self._process()
+        payload = self._payload(result)
+        payload.pop("trusted_domains")
+        contract = self._trusted_contract()
+        del contract["variables"]["hours"]["unit"]
+        payload["trusted_domain_contract"] = contract
+        with self.assertRaisesRegex(ValueError, "meaning, unit, source, domain"):
+            _HANDLERS["nlp_task_candidate_csp_proposal_v2"](payload)
+        contract = self._trusted_contract()
+        contract["schema"] = "unversioned-contract"
+        payload["trusted_domain_contract"] = contract
+        with self.assertRaisesRegex(ValueError, "unsupported trusted_domain_contract schema"):
+            _HANDLERS["nlp_task_candidate_csp_proposal_v2"](payload)
+        contract = self._trusted_contract()
+        contract["unexpected"] = True
+        payload["trusted_domain_contract"] = contract
+        with self.assertRaisesRegex(ValueError, "exactly schema"):
+            _HANDLERS["nlp_task_candidate_csp_proposal_v2"](payload)
+
 if __name__ == "__main__":
     unittest.main()
