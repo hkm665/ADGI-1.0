@@ -124,11 +124,18 @@ def validate_coreference_provenance(
         and isinstance(turn.get("turn_id"), str)
         and isinstance(turn.get("content"), str)
     }
-    for candidate in context.get("prior_interpretation_candidates", []) or []:
+    prior_candidates = context.get("prior_interpretation_candidates", [])
+    if not isinstance(prior_candidates, list):
+        prior_candidates = []
+    for candidate in prior_candidates:
         if not isinstance(candidate, Mapping):
             continue
         turn_id = candidate.get("turn_id")
-        if turn_id not in user_turns or candidate.get("epistemic_status") != "candidate_not_verified_fact":
+        if (
+            not isinstance(turn_id, str)
+            or turn_id not in user_turns
+            or candidate.get("epistemic_status") != "candidate_not_verified_fact"
+        ):
             continue
         semantic_frame = candidate.get("semantic_frame")
         if not isinstance(semantic_frame, Mapping):
