@@ -151,5 +151,9 @@ class TaskCandidateCompilerTests(unittest.TestCase):
             self.compile_candidate(candidate)
 
 
+    def test_search_space_over_assignment_budget_is_rejected_before_solver(self):
+        with self.assertRaisesRegex(TaskCandidateCompileError, "search space .* exceeds max_assignments"):
+            self.compile_candidate(max_assignments=3)
+
 if __name__ == "__main__":
     unittest.main()
