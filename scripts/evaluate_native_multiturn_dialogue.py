@@ -509,7 +509,10 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
         "do not establish semantic update correctness."
     ) + " This report does not establish general language understanding, causal reasoning, truth grounding, safety, or deployment readiness."
     return {
-        "schema": "adgi-native-multiturn-eval-report-v1",
+        "schema": (
+            "adgi-native-multiturn-eval-report-v2" if v3
+            else "adgi-native-multiturn-eval-report-v1"
+        ),
         "dataset": {
             "version": metadata["dataset_version"],
             "sha256": hashlib.sha256(_canonical(dict(dataset)).encode("utf-8")).hexdigest(),
