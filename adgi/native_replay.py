@@ -62,6 +62,13 @@ def _clone_example(example):
             raise ValueError(f"example field {key} contains non-finite values")
         result[key] = value.detach().to("cpu").clone()
     length = result["input_ids"].numel()
+    input_mask = result.get("attention_mask", torch.ones_like(result["input_ids"]))
+    if int(input_mask.bool().sum().item()) <= 0:
+        raise ValueError("replay example must contain at least one unmasked input token")
+    if "labels" in result:
+        valid_targets = result["labels"] != -100
+        if not (valid_targets & input_mask.bool()).any().item():
+            raise ValueError("replay example must contain at least one unmasked training target")
     for key in ("attention_mask", "labels"):
         if key in result and result[key].numel() != length:
             raise ValueError(f"example field {key} must match input_ids length")
