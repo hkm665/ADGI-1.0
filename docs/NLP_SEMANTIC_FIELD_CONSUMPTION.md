@@ -19,7 +19,7 @@
 | `coreferences` | `coreferences` | Candidate display/review only | Still not committed into a provenance-preserving active-context ledger. |
 | `ambiguities` | `unresolved_slots[]` | `review_status` gate | Any unresolved ambiguity keeps the candidate at `needs_clarification`. |
 | `clarification_questions` | `unresolved_slots[]` | `review_status` gate | Any question keeps the candidate at `needs_clarification`. |
-| `discourse_updates` | `discourse_updates[]` via `semantic_graph.nodes[type=discourse_update]` | Unresolved/ambiguous/contradictory updates add `unresolved_slots[]` and block confirmation | Typed, provenance-bearing proposal only; even `resolved` corrections are not applied to dialogue or world state. |
+| `discourse_updates` | `discourse_updates[]` via `semantic_graph.nodes[type=discourse_update]` | Unresolved/ambiguous/contradictory updates add `unresolved_slots[]` and block confirmation | Typed, provenance-bearing proposal only; resolved corrections must target an earlier persisted turn or are downgraded to unresolved. No correction is applied to dialogue or world state. |
 | Context truncation metadata | `provenance.context_truncated` and `context_loss_manifest`; `unresolved_slots[].kind=context_incomplete` | `review_status` gate | Fail-closed: incomplete context cannot become confirmation-ready. |
 | Original user utterance | `source_text` and SHA-256 provenance | Candidate digest and capability-binding provenance | User source is retained; model-generated fields remain candidates. |
 
@@ -34,7 +34,7 @@
 
 - The semantic graph is now consumed by task-candidate preparation as the canonical typed projection and integrity boundary; its nodes and edges are still not planner/verifier inputs.
 - `entities`, `relations`, `constraints`, `temporal_context`, and `coreferences` are projected into task candidates but do not yet have trusted domain consumers or change planner/verifier decisions.
-- `discourse_updates` are schema-validated and carried as append-only proposals. There is not yet a dialogue-state reducer that checks target existence/order/scope and computes superseded versus active candidate assertions.
+- `discourse_updates` are schema-validated and carried as append-only proposals. There is not yet a dialogue-state reducer that computes superseded versus active candidate assertions. The current gate checks target-turn existence/order only; entity-level identity and scope semantics still require a trusted reducer.
 - There is no general, safe `TaskCandidate -> Problem DSL` compiler. Do not invent one by forwarding model fields. A future compiler must be domain-specific, schema-versioned, provenance-aware, and independently validated; unsupported or conflicting fields must remain unresolved.
 - The current context-loss mechanism detects truncation and blocks confirmation, but it does not yet summarize and preserve all active user constraints across arbitrarily long conversations.
 - Capability binding is a proposal boundary, not identity authentication, authorization, policy approval, explicit confirmation, or dispatch.
