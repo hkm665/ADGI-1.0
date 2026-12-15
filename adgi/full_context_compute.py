@@ -293,7 +293,26 @@ def estimate_full_context_compute(
         if is_moe else 0
     )
     global_fusion_pairs = batch_size * heads * latent_count * chunks
+    global_fusion_projection_macs = (
+        batch_size * (2 * latent_count + 2 * chunks) * width * width
+    )
+    global_fusion_score_value_macs = (
+        2 * batch_size * latent_count * chunks * width
+    )
     reasoning_cross_pairs = batch_size * layers * heads * target_tokens * latent_count
+    if getattr(config, "enable_lcsi", False):
+        reasoning_lcsi_projection_macs = (
+            batch_size * layers * (2 * target_tokens + 2 * latent_count) * width * width
+        )
+        reasoning_lcsi_score_value_macs = (
+            2 * batch_size * layers * target_tokens * latent_count * width
+        )
+    else:
+        reasoning_lcsi_projection_macs = 0
+        reasoning_lcsi_score_value_macs = 0
+    global_fusion_macs = global_fusion_projection_macs + global_fusion_score_value_macs
+    reasoning_lcsi_macs = reasoning_lcsi_projection_macs + reasoning_lcsi_score_value_macs
+    local_encoder_macs = attention_score_value_macs + attention_projection_macs + ffn_macs + router_macs
     return {
         "schema": "adgi-full-context-cost-estimate-v1",
         "batch_size": batch_size,
@@ -318,9 +337,14 @@ def estimate_full_context_compute(
         "estimated_attention_projection_macs": attention_projection_macs,
         "estimated_swiglu_ffn_macs": ffn_macs,
         "estimated_moe_router_macs": router_macs,
-        "estimated_core_transformer_macs": (
-            attention_score_value_macs + attention_projection_macs + ffn_macs + router_macs
-        ),
+        "estimated_global_latent_fusion_projection_macs": global_fusion_projection_macs,
+        "estimated_global_latent_fusion_score_value_macs": global_fusion_score_value_macs,
+        "estimated_global_latent_fusion_macs": global_fusion_macs,
+        "estimated_reasoning_lcsi_projection_macs": reasoning_lcsi_projection_macs,
+        "estimated_reasoning_lcsi_score_value_macs": reasoning_lcsi_score_value_macs,
+        "estimated_reasoning_lcsi_macs": reasoning_lcsi_macs,
+        "estimated_context_encoder_macs": local_encoder_macs,
+        "estimated_total_included_macs": local_encoder_macs + global_fusion_macs + reasoning_lcsi_macs,
         "ffn_active_expert_factor": ffn_multiplier,
         "mac_estimate_scope": (
             "Includes Q/K/V/O linear projections, attention QK^T and probability-value products, "
@@ -441,6 +465,12 @@ def forward_with_manifest_context(
     if "loss" in output:
         output["target_loss"] = output["loss"]
         output["loss"] = output["loss"] + context["moe_aux_loss"]
+    output["context_compute_estimate"] = estimate_full_context_compute(
+        model.config, token_count=context["token_count"],
+        chunk_size=computer.chunk_size, batch_size=int(input_ids.shape[0]),
+        latent_count=int(context["cognitive_state_vectors"].shape[1]),
+        target_tokens=int(input_ids.shape[1]),
+    )
     output["context_source_sha256"] = context["source_sha256"]
     output["context_token_count"] = context["token_count"]
     output["context_processed_tokens"] = context["processed_tokens"]
