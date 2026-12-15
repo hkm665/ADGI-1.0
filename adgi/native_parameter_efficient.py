@@ -1,10 +1,12 @@
 """Low-rank parameter-efficient adapters for ADGI Native Transformer evolution."""
 from __future__ import annotations
 
+import math
 import os
+import re
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 try:
     import torch
@@ -25,10 +27,12 @@ if torch is not None:
         """Frozen Linear plus trainable low-rank residual branch."""
         def __init__(self, base: nn.Linear, rank: int, alpha: float, dropout: float):
             super().__init__()
-            if rank <= 0 or rank > min(base.in_features, base.out_features):
-                raise ValueError("rank must be within the Linear layer dimensions")
-            if alpha <= 0 or not 0 <= dropout < 1:
-                raise ValueError("alpha must be positive and dropout must be in [0, 1)")
+            if isinstance(rank, bool) or not isinstance(rank, int) or rank <= 0 or rank > min(base.in_features, base.out_features):
+                raise ValueError("rank must be an integer within the Linear layer dimensions")
+            if isinstance(alpha, bool) or not isinstance(alpha, (int, float)) or not math.isfinite(float(alpha)) or alpha <= 0:
+                raise ValueError("alpha must be a finite positive number")
+            if isinstance(dropout, bool) or not isinstance(dropout, (int, float)) or not math.isfinite(float(dropout)) or not 0 <= dropout < 1:
+                raise ValueError("dropout must be finite and in [0, 1)")
             self.base = base
             for parameter in self.base.parameters():
                 parameter.requires_grad_(False)
@@ -69,8 +73,9 @@ def inject_lora_adapters(
 ) -> dict[str, Any]:
     """Freeze the base model and replace selected Linear modules with LoRA layers."""
     _require_torch()
-    if not target_suffixes or any(not isinstance(x, str) or not x for x in target_suffixes):
-        raise ValueError("target_suffixes must be non-empty module path suffixes")
+    if (not isinstance(target_suffixes, (tuple, list)) or not target_suffixes
+            or any(not isinstance(x, str) or not x.strip() for x in target_suffixes)):
+        raise ValueError("target_suffixes must be a non-empty sequence of module path suffixes")
     if (isinstance(rank, bool) or not isinstance(rank, int) or rank <= 0):
         raise ValueError("rank must be a positive integer")
     if (isinstance(alpha, bool) or not isinstance(alpha, (int, float))
@@ -114,6 +119,26 @@ def inject_lora_adapters(
     }
 
 
+def _validate_metadata(value: Any, path: str) -> None:
+    if value is None or isinstance(value, (str, bool, int)):
+        return
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(f"{path} contains a non-finite number")
+        return
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            _validate_metadata(item, f"{path}[{index}]")
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise TypeError(f"{path} keys must be strings")
+            _validate_metadata(item, f"{path}.{key}")
+        return
+    raise TypeError(f"{path} contains unsupported metadata type {type(value).__name__}")
+
+
 def save_lora_adapter(
     path: str | os.PathLike[str],
     model: Any,
@@ -124,8 +149,12 @@ def save_lora_adapter(
 ) -> Path:
     """Save only LoRA tensors plus strict base-model identity metadata."""
     _require_torch()
-    if not isinstance(base_checkpoint_sha256, str) or len(base_checkpoint_sha256) != 64:
-        raise ValueError("base_checkpoint_sha256 must be a SHA-256 hex digest")
+    if not isinstance(base_checkpoint_sha256, str) or re.fullmatch(r"[0-9a-fA-F]{64}", base_checkpoint_sha256) is None:
+        raise ValueError("base_checkpoint_sha256 must be a 64-character SHA-256 hex digest")
+    if not isinstance(model_config, dict) or not isinstance(tokenizer_metadata, dict):
+        raise TypeError("model_config and tokenizer_metadata must be dictionaries")
+    _validate_metadata(model_config, "model_config")
+    _validate_metadata(tokenizer_metadata, "tokenizer_metadata")
     adapters = {
         name: {
             "A": module.lora_A.detach().cpu().clone(),
@@ -137,6 +166,9 @@ def save_lora_adapter(
     }
     if not adapters:
         raise ValueError("model has no injected LoRA adapters")
+    for name, row in adapters.items():
+        if not torch.isfinite(row["A"]).all().item() or not torch.isfinite(row["B"]).all().item():
+            raise ValueError(f"LoRA adapter contains non-finite values for {name}")
     payload = {
         "schema": "adgi-native-lora-adapter-v1",
         "base_checkpoint_sha256": base_checkpoint_sha256,
@@ -170,6 +202,8 @@ def load_lora_adapter(
     payload = torch.load(path, map_location="cpu", weights_only=True)
     if not isinstance(payload, dict) or payload.get("schema") != "adgi-native-lora-adapter-v1":
         raise ValueError("unsupported LoRA adapter schema")
+    if not isinstance(expected_base_checkpoint_sha256, str) or re.fullmatch(r"[0-9a-fA-F]{64}", expected_base_checkpoint_sha256) is None:
+        raise ValueError("expected_base_checkpoint_sha256 must be a 64-character SHA-256 hex digest")
     if payload.get("base_checkpoint_sha256") != expected_base_checkpoint_sha256:
         raise ValueError("LoRA adapter base checkpoint SHA-256 mismatch")
     if payload.get("model_config") != expected_model_config:
