@@ -79,3 +79,17 @@ Do not add attention heads or rename Transformer parts merely to look ADGI-speci
 ADGI differentiation must be demonstrated by measurable cognitive training objectives,
 memory interfaces and task/evidence representations. Dense/MoE decisions require
 ablation evidence.
+
+
+## Selective knowledge assimilation (ADGI model direction)
+
+ADGI must not train by indiscriminately absorbing every available text. Continue the existing Native Transformer implementation and add a selective learning boundary:
+
+- Transferable concepts and procedural skills may become curated parameter-learning candidates only after provenance, independent verification, human review, privacy, generalizability and deduplication gates.
+- Version-specific facts/rules belong in versioned external knowledge; time-, place- and environment-dependent state belongs in dynamic stores; task/session facts belong in existing working memory/context.
+- Mixed documents must be atomized and each atom routed independently. A deterministic router validates explicit atom metadata; it must not pretend to discover semantic boundaries or truth automatically.
+- “Stable” is relative, not eternal. Keep source lineage, validity, supersession, contradiction and rollback history.
+- Retrieval/context is not parameter learning. OGM memory reuse is not shared model context and does not remove model input tokens.
+- Never update live weights from arbitrary conversation text or unverified model/executor output. Build a frozen, reviewed dataset and train through the existing `native_data` / `native_training` lifecycle with sealed holdouts and regression gates.
+
+The full contract, routing rules, training bridge, evaluation matrix and delivery stages are specified in [ADGI Selective Knowledge Assimilation](ADGI_SELECTIVE_KNOWLEDGE_ASSIMILATION.md). The first deterministic implementation is `adgi/knowledge_assimilation.py`; it creates routing decisions and parameter-candidate manifests only. It does not yet atomize documents, train weights, or prove added language capability.
