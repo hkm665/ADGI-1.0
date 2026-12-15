@@ -84,11 +84,17 @@ class NativeTopKMoETests(unittest.TestCase):
             hidden = torch.randn(2, 4, 16, requires_grad=True)
             result = layer(hidden)
             task_loss = result["hidden_states"].square().mean()
-            (task_loss + result["aux_loss"]).backward()
-            gradient = layer.router.weight.grad
-            self.assertIsNotNone(gradient)
-            self.assertTrue(torch.isfinite(gradient).all().item())
-            self.assertGreater(float(gradient.abs().sum()), 0.0)
+            task_loss.backward(retain_graph=True)
+            task_gradient = layer.router.weight.grad.detach().clone()
+            self.assertTrue(torch.isfinite(task_gradient).all().item())
+            self.assertGreater(float(task_gradient.abs().sum()), 0.0)
+
+            layer.zero_grad(set_to_none=True)
+            result["aux_loss"].backward()
+            balance_gradient = layer.router.weight.grad
+            self.assertIsNotNone(balance_gradient)
+            self.assertTrue(torch.isfinite(balance_gradient).all().item())
+            self.assertGreater(float(balance_gradient.abs().sum()), 0.0)
 
     def test_extreme_router_collapse_and_uniform_tie_telemetry(self):
         layer = NativeTopKMoE(16, 32, num_experts=4, top_k=1)
