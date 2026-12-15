@@ -37,7 +37,10 @@ def estimate_diagonal_fisher(
         raise ValueError("max_batches must be a positive integer when supplied")
     if device is None:
         device = next(model.parameters()).device
-    was_training = model.training
+    # Preserve mixed train/eval submodule states, not only the root flag.
+    # model.eval() recursively changes every child; restoring only model.training
+    # would silently turn intentionally frozen/eval submodules back to train mode.
+    prior_module_modes = [(module, module.training) for module in model.modules()]
     prior_gradients = {
         name: parameter.grad
         for name, parameter in model.named_parameters()
@@ -95,7 +98,10 @@ def estimate_diagonal_fisher(
         for name, parameter in model.named_parameters():
             if name in prior_gradients:
                 parameter.grad = prior_gradients[name]
-        model.train(was_training)
+        # modules() is parent-before-child, so each child restores its own exact
+        # flag after its parent train(flag) recursively touches descendants.
+        for module, was_training in prior_module_modes:
+            module.train(was_training)
     if example_count == 0:
         raise ValueError("Fisher anchor batches must contain at least one example")
     for value in fisher.values():
