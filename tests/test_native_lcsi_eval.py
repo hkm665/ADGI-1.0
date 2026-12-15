@@ -136,6 +136,8 @@ class NativeLCSIEvaluationTests(unittest.TestCase):
         self.assertEqual(report["evaluation_data_provenance"], "caller_supplied_unverified")
         self.assertFalse(report["split_membership_verified"])
         self.assertEqual(report["examples"], 1)
+        self.assertFalse(report["raw_text_included"])
+        self.assertNotIn("expected", report["paired_examples"][0])
         self.assertIn("with_state_exact_match", report)
         self.assertIn("without_state_exact_match", report)
         self.assertEqual(before, [module.training for module in model.modules()])
