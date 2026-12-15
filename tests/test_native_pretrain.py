@@ -19,6 +19,18 @@ class NativePretrainArchitectureTests(unittest.TestCase):
     def parse(self, *extra):
         return build_parser().parse_args(["--data", "unused.jsonl", "--output", "unused.pt", *extra])
 
+    def test_bpe_sampler_preserves_short_document_text_and_real_separator(self):
+        documents = [
+            SimpleNamespace(
+                text="target",
+                context=(SimpleNamespace(text="state"),),
+            )
+        ]
+        samples = _build_tokenizer_corpus(
+            documents, include_context=True, max_bytes=64, seed=5
+        )
+        self.assertEqual(samples, ["target\\nstate"])
+
     def test_bpe_sample_is_seeded_and_stratified_across_documents(self):
         documents = [
             SimpleNamespace(text="A" * 100, context=()),
