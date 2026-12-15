@@ -121,6 +121,22 @@ class NativePretrainArchitectureTests(unittest.TestCase):
         self.assertEqual(args.max_context_tokens, 192)
         self.assertTrue(args.use_cognitive_context)
 
+    def test_rejects_explicit_context_budget_when_cognitive_context_is_disabled(self):
+        from adgi.native_pretrain import _resolve_data_config
+        for args in (
+            self.parse("--max-context-tokens", "192"),
+            self.parse("--no-use-cognitive-context", "--max-context-tokens", "192"),
+        ):
+            with self.assertRaisesRegex(ValueError, "requires cognitive context"):
+                _resolve_data_config(args)
+
+    def test_allows_zero_context_budget_when_cognitive_context_is_disabled(self):
+        from adgi.native_pretrain import _resolve_data_config
+        args = self.parse("--no-use-cognitive-context", "--max-context-tokens", "0")
+        _resolve_data_config(args)
+        self.assertEqual(args.max_context_tokens, 0)
+        self.assertFalse(args.use_cognitive_context)
+
     def test_explicit_sequence_and_context_flags_are_preserved(self):
         args = self.parse("--max-seq-len", "512", "--no-use-cognitive-context")
         payload = {"tokenizer_metadata": {"corpus": {
