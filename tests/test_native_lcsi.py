@@ -89,6 +89,37 @@ class NativeLCSITests(unittest.TestCase):
         self.assertTrue(torch.isfinite(actual).all())
         self.assertTrue(torch.equal(expected[1], actual[1]))
 
+    def test_state_encoder_preserves_token_order_within_a_record(self):
+        model = build_model(self.config())
+        inject_lcsi(model, layers=(1,), n_heads=4)
+        ids_a = torch.tensor([[[1, 50, 51]]], dtype=torch.long)
+        ids_b = torch.tensor([[[1, 51, 50]]], dtype=torch.long)
+        token_mask = torch.ones_like(ids_a, dtype=torch.bool)
+        type_ids = torch.tensor([[0]], dtype=torch.long)
+        state_mask = torch.tensor([[True]], dtype=torch.bool)
+        with torch.no_grad():
+            a = model.lcsi.encode(model.token_embedding, ids_a, token_mask, type_ids, state_mask)
+            b = model.lcsi.encode(model.token_embedding, ids_b, token_mask, type_ids, state_mask)
+        self.assertFalse(torch.allclose(a, b))
+
+    def test_all_empty_state_batch_is_exact_baseline_even_with_open_gate(self):
+        torch.manual_seed(18)
+        baseline = build_model(self.config()).eval()
+        model = copy.deepcopy(baseline)
+        inject_lcsi(model, layers=(0, 1), n_heads=4)
+        with torch.no_grad():
+            for reader in model.lcsi.readers.values():
+                reader.gate.fill_(1.0)
+        state = self.state()
+        state["cognitive_state_mask"][:] = False
+        state["cognitive_state_token_mask"][:] = False
+        inputs = torch.tensor([[1, 60, 61]], dtype=torch.long)
+        with torch.no_grad():
+            expected = baseline(input_ids=inputs)["logits"]
+            actual = model(input_ids=inputs, **state)["logits"]
+        self.assertTrue(torch.equal(expected, actual))
+        self.assertTrue(torch.isfinite(actual).all())
+
     def test_invalid_state_shapes_ids_and_budgets_fail_closed(self):
         model = build_model(self.config()).eval()
         inject_lcsi(model, layers=(0,), n_heads=4, max_state_records=1)
