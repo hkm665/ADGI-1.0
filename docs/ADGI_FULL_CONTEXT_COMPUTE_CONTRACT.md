@@ -75,3 +75,17 @@ The 80-layer requirement still multiplies the per-token stack work by 80.
   token/chunk counts; no silent truncation.
 - Exact-span citations and contradiction handling are evaluated separately
   from the numerical full-context computation path.
+
+
+## End-to-end manifest bridge
+
+`compute_manifest_context()` verifies the lossless byte manifest, reconstructs
+and tokenizes the complete source in one tokenizer call (so BPE merges are not
+reset at chunk boundaries), then sends the complete token stream through
+`FullContextComputer`. It rejects a tokenizer/model vocabulary mismatch and
+asserts that the number of processed tokens equals the tokenized input length.
+The 600 KiB integration test uses a lightweight counting model to verify the
+full ingress-to-compute contract and exact token coverage; it is not a
+throughput benchmark or proof of 80-layer quality. The production 80-layer
+profile remains separately configured and must be benchmarked on target
+accelerator hardware.
