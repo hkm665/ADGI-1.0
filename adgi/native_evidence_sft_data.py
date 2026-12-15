@@ -150,6 +150,7 @@ def _leakage_components(examples: Sequence[EvidenceSFTExample]) -> list[list[Evi
         keys = [("group", item.group_id), ("question", _normalized_question(item.question))]
         for record in item.evidence:
             keys.append(("record", record.record_id))
+            keys.append(("source", record.source_ref))
             keys.append(("content", hashlib.sha256(record.content.casefold().encode("utf-8")).hexdigest()))
         for key in keys:
             if key in owners:
@@ -188,7 +189,8 @@ def split_evidence_sft_examples(
     train_keys = {
         key for item in train for key in (
             [("group", item.group_id), ("question", _normalized_question(item.question))]
-            + [(f"record", e.record_id) for e in item.evidence]
+            + [("record", e.record_id) for e in item.evidence]
+            + [("source", e.source_ref) for e in item.evidence]
             + [("content", hashlib.sha256(e.content.casefold().encode("utf-8")).hexdigest()) for e in item.evidence]
         )
     }
