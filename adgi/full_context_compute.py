@@ -351,8 +351,15 @@ def generate_with_manifest_context(
         cognitive_state_mask=context["cognitive_state_mask"],
         cognitive_state_mode="cross_attention",
     )
+    cost_estimate = estimate_full_context_compute(
+        model.config, token_count=context["token_count"],
+        chunk_size=computer.chunk_size, batch_size=int(prompt_input_ids.shape[0]),
+        latent_count=int(context["cognitive_state_vectors"].shape[1]),
+        target_tokens=int(prompt_input_ids.shape[1]) + max_new_tokens,
+    )
     return {
         "generated_ids": generated,
+        "compute_estimate": cost_estimate,
         "context_compute_schema": context["context_compute_schema"],
         "source_byte_length": context["source_byte_length"],
         "source_sha256": context["source_sha256"],
