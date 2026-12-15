@@ -79,7 +79,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
             test_modules |= _imports(path, "tests." + path.stem, package, known)
     runtime_only = sorted(reachable - set(roots))
     legacy_entrypoints = [name for name in ("adgi.cognition_cli", "adgi.demo", "adgi.induce", "adgi.language_world_state") if name in known]
-    low_level_library_modules = [name for name in ("adgi.kernel",) if name in known]
+    low_level_library_modules = [name for name in ("adgi.kernel", "adgi.native_semantic_evaluation") if name in known]
     unreachable = sorted(known - reachable)
     mains = []
     for name, path in module_paths.items():
@@ -110,7 +110,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
             "adgi.induce": "历史常量增量归纳 CLI；归纳能力已注册为 constant_delta_operator_induction。",
             "adgi.language_world_state": "历史手写正则事件框架基线；已从默认 CLI/runtime 和包级导出中隔离，仅供回归对照。"
         },
-        "low_level_library_modules": low_level_library_modules,
+        "low_level_library_modules": low_level_library_modules,\n        "low_level_library_module_notes": {\n            "adgi.kernel": "底层认知原语库；由上层组件组合调用。",\n            "adgi.native_semantic_evaluation": "原生语义帧离线评估与 holdout 泄漏审计库；由训练/评测脚本直接调用，不属于 Runtime capability handler。",\n        },
         "unreachable_modules": unreachable,
         "unreachable_but_test_referenced": sorted(set(unreachable) & test_modules),
         "unreachable_and_not_test_referenced": sorted(set(unreachable) - test_modules),
