@@ -93,6 +93,21 @@ class NativeEvidenceSFTDataTests(unittest.TestCase):
         keys = lambda xs: {(e.record_id, e.content) for x in xs for e in x.evidence}
         self.assertFalse(keys(train) & keys(validation))
 
+
+    def test_split_prevents_same_source_reference_leakage(self):
+        first = evidence("doc-a", "第一份摘录")
+        second = evidence("doc-b", "另一份摘录")
+        second["source_ref"] = first["source_ref"]
+        examples = [
+            row("a", "family-a", "问题甲", evidence=[first]),
+            row("b", "family-b", "问题乙", evidence=[second]),
+            row("c", "family-c", "问题丙", evidence=[evidence("doc-c", "独立来源")]),
+        ]
+        loaded = load_evidence_sft_jsonl(self.write_jsonl(examples))
+        train, validation = split_evidence_sft_examples(loaded, validation_fraction=0.5, seed=3)
+        source_refs = lambda xs: {e.source_ref for item in xs for e in item.evidence}
+        self.assertFalse(source_refs(train) & source_refs(validation))
+
     def test_evidence_tokens_are_separate_from_answer_loss(self):
         examples = load_evidence_sft_jsonl(self.write_jsonl([
             row("a", "g1", "问题甲", evidence=[evidence("doc-a", "甲事实")]),
