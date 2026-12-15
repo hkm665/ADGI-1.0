@@ -37,6 +37,20 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(first["cognitive_state_vectors"].shape, (1, 4, 32))
         self.assertFalse(torch.allclose(first["cognitive_state_vectors"], second["cognitive_state_vectors"]))
 
+    def test_chunk_order_changes_fused_context(self):
+        torch.manual_seed(19)
+        model = self._model()
+        computer = FullContextComputer(model, chunk_size=8, latent_count=4)
+        computer.eval()
+        first_chunk = torch.tensor([[4, 5, 6, 7, 8, 9, 10, 11]])
+        second_chunk = torch.tensor([[12, 13, 14, 15, 16, 17, 18, 19]])
+        forward_order = torch.cat((first_chunk, second_chunk), dim=1)
+        reverse_order = torch.cat((second_chunk, first_chunk), dim=1)
+        with torch.no_grad():
+            first = computer(forward_order)["cognitive_state_vectors"]
+            second = computer(reverse_order)["cognitive_state_vectors"]
+        self.assertFalse(torch.allclose(first, second))
+
     def test_all_chunks_have_gradient_paths_into_shared_transformer(self):
         torch.manual_seed(11)
         model = self._model()
