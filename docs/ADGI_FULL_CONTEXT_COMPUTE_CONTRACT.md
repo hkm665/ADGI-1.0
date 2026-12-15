@@ -128,3 +128,16 @@ Compare:
 - periodic global exchange every 8 layers.
 
 Keep chunk order, masking, gradients and exact source provenance invariant across variants. Compare quality and resource use at matched compute budgets. This extension remains proposed until implemented and independently tested.
+
+
+## 9. Compute cost accounting beyond attention pair counts
+
+`estimate_full_context_compute()` separately estimates attention score/value MACs, Q/K/V/O projection MACs, SwiGLU or top-k expert MACs, and MoE router MACs. This avoids treating attention pair reduction as total-compute reduction.
+
+For the default 80-layer profile (`d_model=256`, `d_ff=704`, 8 query heads, 4 KV heads), at 614,400 tokens and 2,048-token chunks, the current partial core estimate is approximately:
+- attention score/value products: 51.54 trillion MACs;
+- Q/K/V/O projections: 9.66 trillion MACs;
+- dense SwiGLU: 26.58 trillion MACs;
+- combined: 87.78 trillion MACs (about 175.56 TFLOPs if one MAC is counted as two floating-point operations).
+
+These are mathematical operation-count estimates, not measured FLOPs/s or latency. They exclude embeddings, norms, residual/activation elementwise operations, LM head, optimizer, communication, kernel overhead and memory traffic. The attention count reflects the current explicit attention-mask implementation's mathematical score/value products; actual backend kernels and hardware may execute differently. Never treat this partial core estimate as a complete end-to-end operation count.
