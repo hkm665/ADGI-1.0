@@ -430,6 +430,8 @@ class NLPSystem:
                 item = payload["recent_turns"].pop(0)
                 dropped_turn_ids.append(item["turn_id"])
             else:
+                payload["context_truncated"] = True
+                payload["context_continuity_status"] = "incomplete_requires_clarification"
                 payload["context_rules"] = [
                     "Context incomplete; ask when omitted context affects references or constraints.",
                     "Candidate only; no facts or actions.",
