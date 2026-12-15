@@ -18,7 +18,8 @@ MODES = ("baseline", "content_only", "channel_only", "combined", "robust_combine
 CHANNEL_A, CHANNEL_B, NEUTRAL_CHANNEL = 0, 3, 5
 TOKEN_A, TOKEN_B, NEUTRAL_TOKEN = 40, 41, 43
 STEPS, BATCH_SIZE, EVAL_BATCHES = 1200, 32, 32
-LEARNING_RATE = 0.012
+# Selected from the disjoint development-seed optimizer sweep; acceptance gates remain unchanged.
+LEARNING_RATE = 0.006
 
 
 def runtime_metadata():
