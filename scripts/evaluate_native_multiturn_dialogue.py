@@ -8,12 +8,12 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
-from adgi.native_semantic_prompt import SEMANTIC_FRAME_FIELDS
+from adgi.native_semantic_prompt import SEMANTIC_FRAME_FIELDS_V2
 from adgi.native_language_provider import NativeTransformerLanguageProvider
 from adgi.nlp_system import InMemoryConversationStore, NLPSystem
 
 
-DATASET_SCHEMA = "adgi-native-multiturn-eval-v1"
+DATASET_SCHEMA = "adgi-native-multiturn-eval-v2"
 REQUIRED_PHENOMENA = frozenset({
     "coreference", "ellipsis", "correction", "negation",
     "persistent_constraints", "temporal_reference", "ambiguity",
@@ -73,8 +73,8 @@ def validate_dataset(dataset: Any) -> dict[str, Any]:
             expected = turn.get("expected_semantic_frame")
             if not isinstance(expected, dict):
                 raise ValueError(f"{label}.expected_semantic_frame must be an object")
-            missing = sorted(set(SEMANTIC_FRAME_FIELDS) - set(expected))
-            extra = sorted(set(expected) - set(SEMANTIC_FRAME_FIELDS))
+            missing = sorted(set(SEMANTIC_FRAME_FIELDS_V2) - set(expected))
+            extra = sorted(set(expected) - set(SEMANTIC_FRAME_FIELDS_V2))
             if missing or extra:
                 raise ValueError(
                     f"{label} semantic-frame fields mismatch; missing={missing}, extra={extra}"
@@ -98,7 +98,7 @@ def load_dataset(path: str | Path) -> dict[str, Any]:
 def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any]:
     """Run each dialogue through the real NLPSystem facade; compare every frame field."""
     metadata = dataset["metadata"]
-    field_totals = {name: {"correct": 0, "total": 0} for name in SEMANTIC_FRAME_FIELDS}
+    field_totals = {name: {"correct": 0, "total": 0} for name in SEMANTIC_FRAME_FIELDS_V2}
     case_reports = []
     total_turns = 0
     exact_turns = 0
@@ -112,7 +112,7 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
             result = nlp.process(conversation_id, turn["text"])
             actual = result.get("semantic_frame")
             mismatches = []
-            for field in SEMANTIC_FRAME_FIELDS:
+            for field in SEMANTIC_FRAME_FIELDS_V2:
                 field_totals[field]["total"] += 1
                 expected_value = turn["expected_semantic_frame"][field]
                 actual_value = actual.get(field) if isinstance(actual, Mapping) else None
