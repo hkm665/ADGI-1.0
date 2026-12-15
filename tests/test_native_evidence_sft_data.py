@@ -106,14 +106,15 @@ class NativeEvidenceSFTDataTests(unittest.TestCase):
         self.assertIn("甲事实", context_text)
         self.assertEqual(sample["context_attention_mask"].numel(), sample["context_input_ids"].numel())
 
-    def test_no_evidence_batch_padding_is_masked(self):
+    def test_no_evidence_is_an_explicit_untrusted_context_item(self):
         examples = load_evidence_sft_jsonl(self.write_jsonl([
             row("a", "g1", "问题甲"),
         ]))
         dataset = EvidenceSFTDataset(examples, tokenizer=ByteTokenizer(), max_seq_len=1024)
         batch = collate_evidence_sft([dataset[0]])
-        self.assertEqual(tuple(batch["context_input_ids"].shape), (1, 1))
-        self.assertEqual(int(batch["context_attention_mask"].sum()), 0)
+        self.assertGreater(int(batch["context_attention_mask"].sum()), 0)
+        context_text = ByteTokenizer().decode(batch["context_input_ids"][0].tolist())
+        self.assertIn("No evidence was supplied", context_text)
 
     def test_real_native_optimizer_step_consumes_evidence_context(self):
         examples = load_evidence_sft_jsonl(self.write_jsonl([
