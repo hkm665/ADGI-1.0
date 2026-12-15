@@ -27,6 +27,15 @@ These additions prove data-path and context-path compatibility, not that the mod
 - `build_retrieval_plan_dataloaders` creates prompt-masked causal-LM examples: prompt tokens are ignored by the loss and target plan tokens are trained. It creates deterministic train/validation/sealed-test partitions and groups duplicate requests and declared split families to reduce leakage.
 - Tests exercise strict parsing, authority-field rejection, provider boundaries, model-generation parsing, prompt-masked training batches and a real Native Transformer forward/loss calculation.
 
+
+### K2 retrieval provider and guarded training command
+
+- `FoundationCorpusRetriever` provides a deterministic BM25 lexical baseline over only the validator's `training_eligible.jsonl`. It refuses validation/sealed-test files and revalidates the record's approved license, expert-review and independent-verification metadata at load.
+- The provider requires a caller-supplied authorization callback and trusted scope; it invokes that callback for every corpus record on every retrieval call and fails closed unless the callback returns the boolean `True`.
+- Static records without a trustworthy observation timestamp remain usable only with `observed_at=unknown` explicitly present in model context. If a freshness window is requested, records without observation time are excluded rather than assigned a fabricated timestamp.
+- Retrieval-plan SFT now requires explicit caller authorization plus per-example source, license evidence, expert review and independent verification. The CLI `scripts/train_native_retrieval.py` requires `--authorize-reviewed-data`, loads an existing Native Transformer checkpoint and its tokenizer, trains with the existing optimizer/checkpoint lifecycle, and evaluates the sealed test partition.
+- BM25 is an explainable lexical baseline, not a learned semantic retriever. No embedding index or retrieval projection is claimed.
+
 Important status boundary: this is a trainable retrieval-planning task and an inference adapter, not proof that the current checkpoint already knows how to plan retrieval. No retrieval provider, vector index, learned retrieval weights, or production checkpoint is included here. The next acceptance step must train on reviewed examples and evaluate held-out action accuracy, query quality, retrieval recall/precision, abstention and downstream evidence-use against baselines.
 
 ## 1. Objective
