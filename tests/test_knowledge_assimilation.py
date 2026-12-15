@@ -70,6 +70,14 @@ class SelectiveKnowledgeRoutingTests(unittest.TestCase):
                 decision = route_knowledge_atom(atom(**changed))
                 self.assertEqual(decision.destination, KnowledgeDestination.VERSIONED_STORE.value)
 
+    def test_internal_atoms_need_explicit_training_approval(self):
+        decision = route_knowledge_atom(atom(privacy_class="internal"))
+        self.assertEqual(decision.destination, KnowledgeDestination.QUARANTINE.value)
+        approved = route_knowledge_atom(atom(
+            privacy_class="internal", internal_training_approved=True
+        ))
+        self.assertEqual(approved.destination, KnowledgeDestination.PARAMETER_CANDIDATE.value)
+
     def test_restricted_and_contradicted_atoms_are_quarantined(self):
         for changed in (
             {"privacy_class": "restricted"},
