@@ -132,8 +132,10 @@ class PatternClaimExtractor:
             matched -= negated
             claims.update(matched)
             refuted_claims.update(negated)
-            if matched:
-            elif not negated and not any(pattern.search(sentence) for pattern in self.abstention_patterns + self.conflict_patterns):
+            if not negated and not matched and not any(
+                pattern.search(sentence)
+                for pattern in self.abstention_patterns + self.conflict_patterns
+            ):
                 digest = hashlib.sha256(sentence.casefold().encode("utf-8")).hexdigest()[:16]
                 claims.add("__unmapped__" + digest)
         return {
