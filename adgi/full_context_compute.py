@@ -1,0 +1,398 @@
+"""Full-context computation over chunked requests.
+
+Every valid input token is run through the shared Transformer stack. Chunk
+representations are then globally fused into learned context latents, which
+can be supplied to the model's LCSI cross-attention path. This is computation,
+not retrieval: no chunk is discarded based on a query.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+import torch
+from torch import nn
+from torch.nn import functional as F
+from torch.utils.checkpoint import checkpoint
+
+from adgi.context_intake import verify_context_manifest
+
+
+class FullContextComputer(nn.Module):
+    """Encode every token in a long request with bounded per-pass attention.
+
+    The wrapped model must have enable_lcsi=True. Each chunk is processed
+    by the same complete model stack (including all configured layers). A
+    learned latent bank attends over every valid chunk summary. Pass the
+    returned vectors to the model's normal forward/generate call using
+    cognitive_state_mode="cross_attention".
+
+    This first implementation performs global chunk fusion after chunk
+    encoding. It is an explicit, differentiable baseline for later periodic
+    inter-chunk exchange at intermediate layers.
+    """
+
+    def __init__(
+        self,
+        model: nn.Module,
+        *,
+        chunk_size: int = 2048,
+        chunk_batch_size: int = 4,
+        latent_count: int = 32,
+        gradient_checkpointing: bool = True,
+    ) -> None:
+        super().__init__()
+        if isinstance(chunk_size, bool) or not isinstance(chunk_size, int) or chunk_size <= 0:
+            raise ValueError("chunk_size must be a positive integer")
+        if isinstance(chunk_batch_size, bool) or not isinstance(chunk_batch_size, int) or chunk_batch_size <= 0:
+            raise ValueError("chunk_batch_size must be a positive integer")
+        if isinstance(latent_count, bool) or not isinstance(latent_count, int) or latent_count <= 0:
+            raise ValueError("latent_count must be a positive integer")
+        config = getattr(model, "config", None)
+        if config is None or not getattr(config, "enable_lcsi", False):
+            raise ValueError("full-context computation requires a model configured with enable_lcsi=True")
+        if chunk_size > config.max_seq_len:
+            raise ValueError("chunk_size cannot exceed model max_seq_len")
+        self.model = model
+        self.chunk_size = chunk_size
+        self.chunk_batch_size = chunk_batch_size
+        self.gradient_checkpointing = bool(gradient_checkpointing)
+        device = model.token_embedding.weight.device
+        dtype = model.token_embedding.weight.dtype
+        self.latent_queries = nn.Parameter(
+            torch.empty(1, latent_count, config.d_model, device=device, dtype=dtype)
+        )
+        nn.init.normal_(self.latent_queries, mean=0.0, std=0.02)
+        self.global_fusion = nn.MultiheadAttention(
+            config.d_model,
+            config.n_heads,
+            batch_first=True,
+            dropout=0.0,
+            device=device,
+            dtype=dtype,
+        )
+        self.fusion_norm = nn.LayerNorm(config.d_model, device=device, dtype=dtype)
+
+    @staticmethod
+    def _chunk_position_encoding(index: int, width: int, *, device, dtype) -> torch.Tensor:
+        position = torch.tensor(float(index), device=device, dtype=torch.float32)
+        dimensions = torch.arange(width, device=device, dtype=torch.float32)
+        rates = torch.pow(10000.0, -(2.0 * torch.floor(dimensions / 2.0)) / width)
+        angles = position * rates
+        encoding = torch.where((dimensions.to(torch.long) % 2) == 0, torch.sin(angles), torch.cos(angles))
+        return encoding.to(dtype)
+
+    def _encode_chunk(self, token_ids: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        return self.model(
+            token_ids,
+            attention_mask=mask,
+            return_hidden_states=True,
+            compute_logits=False,
+        )["hidden_states"]
+
+    def forward(
+        self,
+        input_ids: torch.Tensor,
+        *,
+        attention_mask: torch.Tensor | None = None,
+    ) -> dict[str, Any]:
+        if input_ids.ndim != 2 or input_ids.shape[0] <= 0 or input_ids.shape[1] <= 0:
+            raise ValueError("input_ids must be a non-empty [batch, sequence] tensor")
+        if input_ids.device != self.model.token_embedding.weight.device:
+            raise ValueError("input_ids must be on the model device")
+        if attention_mask is None:
+            attention_mask = torch.ones_like(input_ids, dtype=torch.bool)
+        if attention_mask.shape != input_ids.shape or attention_mask.device != input_ids.device:
+            raise ValueError("attention_mask must match input_ids and share its device")
+        if not torch.all((attention_mask == 0) | (attention_mask == 1)).item():
+            raise ValueError("attention_mask must contain only zero/one values")
+        valid_tokens = attention_mask.bool()
+        if not valid_tokens.any(dim=1).all().item():
+            raise ValueError("every request in the batch must contain at least one valid context token")
+
+        batch_size, sequence_length = input_ids.shape
+        chunk_starts = list(range(0, sequence_length, self.chunk_size))
+        summaries: list[torch.Tensor | None] = [None] * len(chunk_starts)
+        chunk_validity: list[torch.Tensor | None] = [None] * len(chunk_starts)
+        chunk_lengths: list[torch.Tensor | None] = [None] * len(chunk_starts)
+
+        # Micro-batch independent windows to reduce per-chunk kernel launches
+        # and improve device occupancy while keeping activation memory bounded.
+        for group_start in range(0, len(chunk_starts), self.chunk_batch_size):
+            group_indices = range(group_start, min(group_start + self.chunk_batch_size, len(chunk_starts)))
+            ids_group: list[torch.Tensor] = []
+            masks_group: list[torch.Tensor] = []
+            for chunk_index in group_indices:
+                start = chunk_starts[chunk_index]
+                end = min(start + self.chunk_size, sequence_length)
+                ids = input_ids[:, start:end]
+                mask = valid_tokens[:, start:end]
+                padding = self.chunk_size - ids.shape[1]
+                if padding:
+                    ids = F.pad(ids, (0, padding), value=0)
+                    mask = F.pad(mask, (0, padding), value=False)
+                ids_group.append(ids)
+                masks_group.append(mask)
+
+            # Flatten in [chunk, batch] order and restore after model execution.
+            flat_ids = torch.cat(ids_group, dim=0)
+            flat_mask = torch.cat(masks_group, dim=0)
+            if self.gradient_checkpointing and self.training and torch.is_grad_enabled():
+                hidden = checkpoint(self._encode_chunk, flat_ids, flat_mask, use_reentrant=False)
+            else:
+                hidden = self._encode_chunk(flat_ids, flat_mask)
+            hidden = hidden.reshape(len(ids_group), batch_size, self.chunk_size, -1)
+            masks = torch.stack(masks_group, dim=0)
+            weights = masks.to(hidden.dtype).unsqueeze(-1)
+            counts = weights.sum(dim=2)
+            pooled = (hidden * weights).sum(dim=2) / counts.clamp_min(1.0)
+
+            for local_index, chunk_index in enumerate(group_indices):
+                summary = pooled[local_index]
+                summary = summary + self._chunk_position_encoding(
+                    chunk_index, hidden.shape[-1], device=hidden.device, dtype=hidden.dtype
+                )
+                summaries[chunk_index] = summary
+                chunk_validity[chunk_index] = masks[local_index].any(dim=1)
+                chunk_lengths[chunk_index] = masks[local_index].sum(dim=1)
+
+        summaries = [value for value in summaries if value is not None]
+        chunk_validity = [value for value in chunk_validity if value is not None]
+        chunk_lengths = [value for value in chunk_lengths if value is not None]
+        chunk_states = torch.stack(summaries, dim=1)
+        chunk_mask = torch.stack(chunk_validity, dim=1)
+        queries = self.latent_queries.expand(input_ids.shape[0], -1, -1)
+        fused, _ = self.global_fusion(
+            queries,
+            chunk_states,
+            chunk_states,
+            key_padding_mask=~chunk_mask,
+            need_weights=False,
+        )
+        latents = self.fusion_norm(queries + fused)
+        latent_mask = torch.ones(latents.shape[:2], device=input_ids.device, dtype=torch.bool)
+        return {
+            "cognitive_state_vectors": latents,
+            "cognitive_state_mask": latent_mask,
+            "chunk_states": chunk_states,
+            "chunk_mask": chunk_mask,
+            "processed_tokens": valid_tokens.sum(dim=1),
+            "processed_chunks": chunk_mask.sum(dim=1),
+            "chunk_token_counts": torch.stack(chunk_lengths, dim=1),
+            "chunk_batch_size": self.chunk_batch_size,
+        }
+
+
+def estimate_full_context_compute(
+    config: Any,
+    *,
+    token_count: int,
+    chunk_size: int,
+    batch_size: int = 1,
+    latent_count: int = 32,
+    target_tokens: int = 0,
+) -> dict[str, Any]:
+    """Return transparent operation-count estimates, never a latency prediction.
+
+    Attention interaction counts include query heads but exclude projection
+    matrices. FFN MACs count the three SwiGLU linear maps; MoE multiplies this
+    by top-k because each selected expert has the same configured width.
+    """
+    values = {
+        "token_count": token_count, "chunk_size": chunk_size,
+        "batch_size": batch_size, "latent_count": latent_count,
+        "target_tokens": target_tokens,
+    }
+    for name, value in values.items():
+        minimum = 0 if name == "target_tokens" else 1
+        if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+            raise ValueError(f"{name} must be an integer >= {minimum}")
+    if chunk_size > config.max_seq_len:
+        raise ValueError("chunk_size cannot exceed model max_seq_len")
+    lengths = [
+        min(chunk_size, token_count - start)
+        for start in range(0, token_count, chunk_size)
+    ]
+    chunks = len(lengths)
+    layers = config.n_layers
+    width = config.d_model
+    heads = config.n_heads
+    head_dim = width // heads
+    local_pair_positions = batch_size * heads * sum(length * length for length in lengths)
+    dense_pair_positions = batch_size * heads * token_count * token_count
+    ffn_multiplier = 1 if config.ffn_type == "swiglu" else config.moe_top_k
+    ffn_macs = (
+        batch_size * layers * token_count * 3 * width * config.d_ff * ffn_multiplier
+    )
+    # Q/O projections use d_model outputs; K/V use the grouped-query KV width.
+    kv_width = config.n_kv_heads * head_dim
+    attention_projection_macs = (
+        batch_size * layers * token_count
+        * (2 * width * width + 2 * width * kv_width)
+    )
+    # One QK^T score product and one probability-weighted V product per pair.
+    attention_score_value_macs = (
+        2 * batch_size * layers * sum(length * length for length in lengths) * width
+    )
+    router_macs = (
+        batch_size * layers * token_count * width * config.moe_num_experts
+        if config.ffn_type == "moe" else 0
+    )
+    global_fusion_pairs = batch_size * heads * latent_count * chunks
+    reasoning_cross_pairs = batch_size * layers * heads * target_tokens * latent_count
+    return {
+        "schema": "adgi-full-context-cost-estimate-v1",
+        "batch_size": batch_size,
+        "token_count": token_count,
+        "chunk_size": chunk_size,
+        "chunk_count": chunks,
+        "layer_count": layers,
+        "token_layer_evaluations": batch_size * token_count * layers,
+        "local_attention_score_positions_per_layer": local_pair_positions,
+        "dense_attention_score_positions_per_layer": dense_pair_positions,
+        "local_to_dense_attention_ratio": (
+            local_pair_positions / dense_pair_positions if dense_pair_positions else 0.0
+        ),
+        "attention_pair_reduction_factor": (
+            dense_pair_positions / local_pair_positions if local_pair_positions else None
+        ),
+        "global_latent_fusion_score_positions": global_fusion_pairs,
+        "reasoning_cross_attention_score_positions": reasoning_cross_pairs,
+        "estimated_attention_score_value_macs": attention_score_value_macs,
+        "estimated_attention_projection_macs": attention_projection_macs,
+        "estimated_swiglu_ffn_macs": ffn_macs,
+        "estimated_moe_router_macs": router_macs,
+        "estimated_core_transformer_macs": (
+            attention_score_value_macs + attention_projection_macs + ffn_macs + router_macs
+        ),
+        "ffn_active_expert_factor": ffn_multiplier,
+        "mac_estimate_scope": (
+            "Includes Q/K/V/O linear projections, attention QK^T and probability-value products, "
+            "and SwiGLU or top-k expert gate/up/down maps plus MoE router linear maps. "
+            "Excludes embeddings, norms, residual/activation elementwise ops, LM head, "
+            "optimizer, communication, kernel overhead and memory traffic. Not a latency estimate."
+        ),
+        "important_boundary": (
+            "Chunking reduces quadratic self-attention interactions; it does not remove "
+            "the O(batch * layers * tokens * d_model * d_ff) feed-forward work."
+        ),
+    }
+
+
+def context_latent_count(computer: FullContextComputer) -> int:
+    return int(computer.latent_queries.shape[1])
+
+
+def compute_manifest_context(
+    manifest: dict[str, Any],
+    *,
+    tokenizer: Any,
+    computer: FullContextComputer,
+    device: torch.device | str | None = None,
+) -> dict[str, Any]:
+    """Verify, tokenize and compute every token from a lossless request manifest.
+
+    Tokenization is performed over the reconstructed complete request, not
+    independently per chunk, so subword merges cannot change at chunk edges.
+    The resulting token stream is then partitioned only by FullContextComputer.
+    """
+    raw = verify_context_manifest(manifest)
+    text = raw.decode("utf-8", errors="strict")
+    model = computer.model
+    model_vocab_size = getattr(getattr(model, "config", None), "vocab_size", None)
+    tokenizer_vocab_size = getattr(tokenizer, "vocab_size", None)
+    if (
+        isinstance(model_vocab_size, bool) or not isinstance(model_vocab_size, int)
+        or isinstance(tokenizer_vocab_size, bool) or not isinstance(tokenizer_vocab_size, int)
+        or tokenizer_vocab_size != model_vocab_size
+    ):
+        raise ValueError("tokenizer vocabulary does not match model vocabulary")
+    encode = getattr(tokenizer, "encode", None)
+    if not callable(encode):
+        raise TypeError("tokenizer must provide encode(text, add_bos=False, add_eos=False)")
+    encoded = encode(text, add_bos=False, add_eos=False)
+    token_ids = torch.as_tensor(encoded, dtype=torch.long)
+    if token_ids.ndim != 1 or token_ids.numel() <= 0:
+        raise ValueError("tokenizer must produce a non-empty one-dimensional token sequence")
+    if token_ids.min().item() < 0 or token_ids.max().item() >= model_vocab_size:
+        raise ValueError("tokenizer produced token IDs outside the model vocabulary")
+    if device is None:
+        device = model.token_embedding.weight.device
+    token_ids = token_ids.unsqueeze(0).to(device)
+    attention_mask = torch.ones_like(token_ids, dtype=torch.bool)
+    result = computer(token_ids, attention_mask=attention_mask)
+    processed = int(result["processed_tokens"][0].item())
+    if processed != token_ids.shape[1]:
+        raise RuntimeError("full-context computation did not process every token")
+    result.update({
+        "compute_estimate": estimate_full_context_compute(
+            model.config, token_count=int(token_ids.shape[1]),
+            chunk_size=computer.chunk_size, batch_size=int(token_ids.shape[0]),
+            latent_count=int(context_latent_count(computer)),
+        ),
+        "context_compute_schema": "adgi-full-context-request-v1",
+        "source_byte_length": len(raw),
+        "source_sha256": manifest["source_sha256"],
+        "token_count": int(token_ids.shape[1]),
+        "all_tokens_processed": True,
+    })
+    return result
+
+
+def generate_with_manifest_context(
+    manifest: dict[str, Any],
+    *,
+    tokenizer: Any,
+    computer: FullContextComputer,
+    prompt_input_ids: torch.Tensor,
+    max_new_tokens: int,
+    eos_token_id: int | None = None,
+) -> dict[str, Any]:
+    """Run normal Native Transformer generation conditioned on the full request."""
+    model = computer.model
+    if not callable(getattr(model, "generate", None)):
+        raise TypeError("context model must provide generate()")
+    if not isinstance(prompt_input_ids, torch.Tensor) or prompt_input_ids.ndim != 2:
+        raise ValueError("prompt_input_ids must be a [batch, sequence] tensor")
+    if prompt_input_ids.device != model.token_embedding.weight.device:
+        raise ValueError("prompt_input_ids must be on the model device")
+    module_modes = [(module, module.training) for module in computer.modules()]
+    try:
+        # Generation is an inference operation even if the caller's model is
+        # currently in training mode. Preserve mixed submodule modes exactly.
+        for module, _ in module_modes:
+            module.training = False
+        with torch.inference_mode():
+            context = compute_manifest_context(
+                manifest, tokenizer=tokenizer, computer=computer,
+                device=prompt_input_ids.device,
+            )
+            generated = model.generate(
+                prompt_input_ids,
+                max_new_tokens=max_new_tokens,
+                eos_token_id=eos_token_id,
+                cognitive_state_vectors=context["cognitive_state_vectors"],
+                cognitive_state_mask=context["cognitive_state_mask"],
+                cognitive_state_mode="cross_attention",
+            )
+    finally:
+        for module, was_training in module_modes:
+            module.train(was_training)
+    cost_estimate = estimate_full_context_compute(
+        model.config, token_count=context["token_count"],
+        chunk_size=computer.chunk_size, batch_size=int(prompt_input_ids.shape[0]),
+        latent_count=int(context["cognitive_state_vectors"].shape[1]),
+        target_tokens=int(prompt_input_ids.shape[1]) + max_new_tokens,
+    )
+    return {
+        "generated_ids": generated,
+        "compute_estimate": cost_estimate,
+        "context_compute_schema": context["context_compute_schema"],
+        "source_byte_length": context["source_byte_length"],
+        "source_sha256": context["source_sha256"],
+        "token_count": context["token_count"],
+        "processed_tokens": context["processed_tokens"],
+        "processed_chunks": context["processed_chunks"],
+        "all_tokens_processed": context["all_tokens_processed"],
+        "cognitive_state_vectors": context["cognitive_state_vectors"],
+        "cognitive_state_mask": context["cognitive_state_mask"],
+    }
