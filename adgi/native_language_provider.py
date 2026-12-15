@@ -136,6 +136,13 @@ class NativeTransformerLanguageProvider:
         context_truncated = bool(context.get("context_truncated", False))
         if context_truncated:
             context["context_continuity_status"] = "incomplete_requires_clarification"
+            rules = context.setdefault("context_rules", [])
+            warning = (
+                "Some earlier conversation context was omitted; do not resolve references "
+                "or constraints that depend on omitted context; ask for clarification."
+            )
+            if isinstance(rules, list) and warning not in rules:
+                rules.append(warning)
         desired_output = min(
             request.max_tokens,
             256,

@@ -422,6 +422,12 @@ class NLPSystem:
                 )
             payload["context_truncated"] = True
             payload["context_continuity_status"] = "incomplete_requires_clarification"
+            warning = (
+                "Some earlier conversation context was omitted; do not resolve references "
+                "or constraints that depend on omitted context; ask for clarification."
+            )
+            if warning not in payload["context_rules"]:
+                payload["context_rules"].append(warning)
         return _json_copy(payload)
 
     def process(self, conversation_id: str, text: str, *,
