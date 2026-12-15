@@ -22,6 +22,10 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/native_decode_benchmark.py --quick --output artifacts/native_decode_benchmark_smoke.json
+      - name: Selective knowledge assimilation routing policy
+        run: python -m unittest discover -s tests -p 'test_knowledge_assimilation.py' -v
+      - name: Provenance and freshness-aware native evidence context
+        run: python -m unittest discover -s tests -p 'test_native_evidence.py' -v
       - name: Native text corpus, leakage-safe split and training pipeline
         run: python -m unittest discover -s tests -p 'test_native_data.py' -v
       - name: Native pretraining CLI contract
