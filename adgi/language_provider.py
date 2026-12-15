@@ -171,10 +171,10 @@ def validate_intent_draft(draft: Mapping[str, Any]) -> dict[str, Any]:
             raise LanguageProviderContractError(
                 f"intent_draft.discourse_updates[{index}] has unsupported fields: "
                 + ", ".join(extra))
-        if update.get("update_type") not in update_types:
+        if not isinstance(update.get("update_type"), str) or update["update_type"] not in update_types:
             raise LanguageProviderContractError(
                 f"intent_draft.discourse_updates[{index}].update_type is unsupported")
-        if update.get("status") not in update_statuses:
+        if not isinstance(update.get("status"), str) or update["status"] not in update_statuses:
             raise LanguageProviderContractError(
                 f"intent_draft.discourse_updates[{index}].status is unsupported")
         for field in ("target_turn_id", "target_entity_id", "target_field", "scope", "rationale"):
