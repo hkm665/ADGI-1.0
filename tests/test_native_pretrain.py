@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import torch
 
-from adgi.native_pretrain import _build_model_config, build_parser, main
+from adgi.native_pretrain import _build_model_config, _build_tokenizer_corpus, build_parser, main
 from adgi.native_transformer import NativeTransformerConfig
 
 
@@ -18,6 +18,22 @@ class NativePretrainArchitectureTests(unittest.TestCase):
 
     def parse(self, *extra):
         return build_parser().parse_args(["--data", "unused.jsonl", "--output", "unused.pt", *extra])
+
+    def test_bpe_sample_is_seeded_and_stratified_across_documents(self):
+        documents = [
+            SimpleNamespace(text="A" * 100, context=()),
+            SimpleNamespace(text="B" * 100, context=()),
+            SimpleNamespace(text="C" * 100, context=()),
+        ]
+        first = _build_tokenizer_corpus(
+            documents, include_context=False, max_bytes=96, seed=29
+        )
+        second = _build_tokenizer_corpus(
+            documents, include_context=False, max_bytes=96, seed=29
+        )
+        self.assertEqual(first, second)
+        self.assertEqual({sample[0] for sample in first}, {"A", "B", "C"})
+        self.assertLessEqual(sum(len(sample.encode("utf-8")) for sample in first), 96)
 
     def test_new_run_defaults_to_dense_swiglu(self):
         config = _build_model_config(self.parse(), self.tokenizer)
