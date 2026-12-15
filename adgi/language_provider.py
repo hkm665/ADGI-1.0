@@ -183,7 +183,7 @@ def validate_intent_draft(draft: Mapping[str, Any]) -> dict[str, Any]:
                     f"intent_draft.discourse_updates[{index}].{field} must be a non-empty string")
         if update["status"] == "resolved" and update["update_type"] in {
             "correct", "retract", "clarify", "contradict"
-        } and not any(update.get(key) for key in ("target_turn_id", "target_entity_id", "target_field")):
+        } and not update.get("target_turn_id"):
             raise LanguageProviderContractError(
                 f"intent_draft.discourse_updates[{index}] resolved update requires a target")
     if "confidence" in clean:
