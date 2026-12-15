@@ -1,0 +1,390 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from adgi.language_provider import ProviderResponse
+from adgi.nlp_system import (
+    ConversationConflict, InMemoryConversationStore, SQLiteConversationStore,
+    ConversationTurn, CandidateInterpretation, ConversationState,
+    NLPConfig, NLPSystem,
+)
+
+
+class ContextAwareMock:
+    def __init__(self):
+        self.requests = []
+
+    def generate_intent_draft(self, request):
+        self.requests.append(request)
+        correction = "不是" in request.text or "不对" in request.text
+        prior_turns = request.context.get("recent_turns", [])
+        updates = []
+        if correction and prior_turns:
+            updates = [{
+                "update_type": "correct", "status": "resolved",
+                "target_turn_id": prior_turns[-1]["turn_id"],
+                "target_field": "department",
+                "previous_value": "销售部", "new_value": "市场部",
+                "scope": "current_department",
+            }]
+        return ProviderResponse(
+            provider="mock", model="nlp-test", model_version="1",
+            intent_draft={
+                "operation_hint": "clarify",
+                "arguments": {},
+                "speech_act": "correction" if correction else "request",
+                "user_goal": "测试多轮上下文",
+                "entities": [],
+                "relations": [],
+                "constraints": [{"kind": "negation_or_correction", "text": request.text}],
+                "temporal_context": [],
+                "coreferences": [],
+                "ambiguities": [],
+                "clarification_questions": [],
+                "discourse_updates": updates,
+                "confidence": 0.7,
+            })
+
+
+class NLPSystemTests(unittest.TestCase):
+    def setUp(self):
+        self.provider = ContextAwareMock()
+        self.store = InMemoryConversationStore()
+        self.nlp = NLPSystem(
+            provider=self.provider, store=self.store,
+            config=NLPConfig(context_turn_limit=8, context_char_limit=12000))
+
+    def test_multi_turn_context_is_carried_with_provenance(self):
+        first = self.nlp.process("c-1", "员工 E-100 属于销售部")
+        second = self.nlp.process("c-1", "不对，他现在属于市场部")
+        self.assertEqual(first["conversation_version"], 1)
+        self.assertEqual(second["conversation_version"], 2)
+        request = self.provider.requests[1]
+        context = request.context
+        # The current utterance is the request text; context contains only prior turns.
+        self.assertEqual(request.text, "不对，他现在属于市场部")
+        self.assertEqual(len(context["recent_turns"]), 1)
+        self.assertEqual(context["recent_turns"][0]["source"], "user_input")
+        self.assertEqual(context["recent_turns"][0]["content"], "员工 E-100 属于销售部")
+        self.assertEqual(second["epistemic_status"], "candidate_not_verified_fact")
+        self.assertEqual(second["semantic_frame"]["discourse_updates"][0]["update_type"], "correct")
+        self.assertEqual(
+            second["semantic_frame"]["discourse_updates"][0]["target_turn_id"],
+            first["turn_id"])
+        self.assertFalse(second["world_state_mutated"])
+
+    def test_prior_correction_events_remain_visible_as_unapplied_candidates(self):
+        first = self.nlp.process("c-correction", "员工 E-100 属于销售部")
+        second = self.nlp.process("c-correction", "不对，他现在属于市场部")
+        third = self.nlp.process("c-correction", "那他现在属于哪里？")
+        context = self.provider.requests[2].context
+        self.assertTrue(any(
+            "append-only unverified proposals" in rule
+            and "never as already-applied state" in rule
+            for rule in context["context_rules"]))
+        prior = context["prior_interpretation_candidates"]
+        correction = next(item for item in prior
+                          if item["turn_id"] == second["turn_id"])
+        self.assertEqual(correction["semantic_frame"]["discourse_updates"][0]["new_value"],
+                         "市场部")
+        self.assertEqual(correction["epistemic_status"], "candidate_not_verified_fact")
+        self.assertEqual(third["conversation_version"], 3)
+        self.assertFalse(third["world_state_mutated"])
+
+    def test_discourse_update_ledger_survives_interpretation_window_eviction(self):
+        first = self.nlp.process("c-ledger", "员工 E-100 属于销售部")
+        correction = self.nlp.process("c-ledger", "不对，他现在属于市场部")
+        for index in range(10):
+            self.nlp.process("c-ledger", f"继续补充普通对话内容 {index}")
+        context = self.provider.requests[-1].context
+        # The detailed interpretation window is intentionally limited to eight,
+        # but the compact update ledger preserves the correction event separately.
+        self.assertNotIn(
+            correction["turn_id"],
+            [item["turn_id"] for item in context["prior_interpretation_candidates"]],
+        )
+        events = context["discourse_update_ledger"]
+        event = next(
+            item for item in events
+            if item["source_turn_id"] == correction["turn_id"]
+        )
+        self.assertEqual(event["source_interpretation_id"], correction["interpretation_id"])
+        self.assertEqual(event["update"]["target_turn_id"], first["turn_id"])
+        self.assertEqual(event["update"]["new_value"], "市场部")
+        self.assertFalse(event["applied"])
+        self.assertEqual(event["epistemic_status"], "candidate_not_verified_fact")
+
+    def test_discourse_ledger_validates_existing_user_target(self):
+        state = ConversationState(
+            conversation_id="c-valid-target",
+            turns=(
+                ConversationTurn(
+                    turn_id="user-turn-1", role="user", content="员工 E-100 属于销售部",
+                    source="user_input", created_at="2026-01-01T00:00:00Z"),
+                ConversationTurn(
+                    turn_id="assistant-turn-1", role="assistant", content="收到",
+                    source="model_candidate", created_at="2026-01-01T00:00:01Z"),
+                ConversationTurn(
+                    turn_id="user-turn-2", role="user", content="更正为市场部",
+                    source="user_input", created_at="2026-01-01T00:00:02Z"),
+            ),
+            interpretations=(CandidateInterpretation(
+                interpretation_id="interp-correction", turn_id="user-turn-2",
+                status="semantic_frame_drafted",
+                semantic_frame={"discourse_updates": [{
+                    "update_type": "correct", "target_turn_id": "user-turn-1",
+                    "target_field": "department", "previous_value": "销售部",
+                    "new_value": "市场部",
+                }]},
+                semantic_graph=None, audit_digest=None,
+                created_at="2026-01-01T00:00:03Z"),),
+        )
+        event = self.nlp._context(state)["discourse_update_ledger"][0]
+        self.assertEqual(
+            event["target_validation"]["status"], "resolved_user_turn")
+        self.assertEqual(event["target_validation"]["target_role"], "user")
+        self.assertEqual(event["target_validation"]["target_source"], "user_input")
+        self.assertFalse(event["applied"])
+
+    def test_discourse_ledger_marks_missing_target_as_unresolved(self):
+        state = ConversationState(
+            conversation_id="c-missing-target",
+            turns=(ConversationTurn(
+                turn_id="user-turn", role="user", content="查询员工部门",
+                source="user_input", created_at="2026-01-01T00:00:00Z"),),
+            interpretations=(CandidateInterpretation(
+                interpretation_id="interp-no-target", turn_id="user-turn",
+                status="semantic_frame_drafted",
+                semantic_frame={"discourse_updates": [{
+                    "update_type": "retract", "target_field": "department",
+                }]},
+                semantic_graph=None, audit_digest=None,
+                created_at="2026-01-01T00:00:01Z"),),
+        )
+        event = self.nlp._context(state)["discourse_update_ledger"][0]
+        self.assertEqual(
+            event["target_validation"]["status"], "target_not_specified")
+        self.assertFalse(event["applied"])
+
+    def test_discourse_ledger_marks_unknown_target_turn_as_untrusted(self):
+        state = ConversationState(
+            conversation_id="c-invalid-target",
+            turns=(ConversationTurn(
+                turn_id="turn-known", role="user", content="员工属于销售部",
+                source="user_input", created_at="2026-01-01T00:00:00Z"),),
+            interpretations=(CandidateInterpretation(
+                interpretation_id="interp-correction", turn_id="turn-known",
+                status="semantic_frame_drafted",
+                semantic_frame={"discourse_updates": [{
+                    "update_type": "correct", "target_turn_id": "hallucinated-turn",
+                    "target_field": "department", "new_value": "市场部",
+                }]},
+                semantic_graph=None, audit_digest=None,
+                created_at="2026-01-01T00:00:01Z"),),
+        )
+        context = self.nlp._context(state)
+        event = context["discourse_update_ledger"][0]
+        self.assertEqual(event["target_validation"]["status"], "unknown_target_turn")
+        self.assertFalse(event["applied"])
+        self.assertEqual(
+            event["epistemic_status"], "candidate_not_verified_fact")
+        self.assertTrue(any(
+            "unknown or non-user targets must not supersede" in rule
+            for rule in context["context_rules"]))
+
+    def test_discourse_ledger_rejects_future_user_target(self):
+        state = ConversationState(
+            conversation_id="c-future-target",
+            turns=(
+                ConversationTurn(
+                    turn_id="source-user-turn", role="user", content="先说销售部",
+                    source="user_input", created_at="2026-01-01T00:00:00Z"),
+                ConversationTurn(
+                    turn_id="future-user-turn", role="user", content="后来补充市场部",
+                    source="user_input", created_at="2026-01-01T00:00:02Z"),
+            ),
+            interpretations=(CandidateInterpretation(
+                interpretation_id="interp-future-target", turn_id="source-user-turn",
+                status="semantic_frame_drafted",
+                semantic_frame={"discourse_updates": [{
+                    "update_type": "correct", "target_turn_id": "future-user-turn",
+                    "target_field": "department", "new_value": "研发部",
+                }]},
+                semantic_graph=None, audit_digest=None,
+                created_at="2026-01-01T00:00:01Z"),),
+        )
+        event = self.nlp._context(state)["discourse_update_ledger"][0]
+        self.assertEqual(
+            event["target_validation"]["status"], "target_not_prior_user_turn")
+        self.assertFalse(event["applied"])
+
+    def test_discourse_ledger_marks_assistant_target_as_non_user(self):
+        state = ConversationState(
+            conversation_id="c-assistant-target",
+            turns=(ConversationTurn(
+                turn_id="assistant-turn", role="assistant", content="建议查询销售部",
+                source="model_candidate", created_at="2026-01-01T00:00:00Z"),),
+            interpretations=(CandidateInterpretation(
+                interpretation_id="interp-correction", turn_id="assistant-turn",
+                status="semantic_frame_drafted",
+                semantic_frame={"discourse_updates": [{
+                    "update_type": "correct", "target_turn_id": "assistant-turn",
+                    "target_field": "department", "new_value": "市场部",
+                }]},
+                semantic_graph=None, audit_digest=None,
+                created_at="2026-01-01T00:00:01Z"),),
+        )
+        event = self.nlp._context(state)["discourse_update_ledger"][0]
+        self.assertEqual(
+            event["target_validation"]["status"], "target_is_not_user_input")
+        self.assertEqual(event["target_validation"]["target_role"], "assistant")
+        self.assertFalse(event["applied"])
+
+    def test_prior_model_interpretations_are_labelled_candidates(self):
+        self.nlp.process("c-2", "查询员工 E-100")
+        self.nlp.process("c-2", "他在哪个部门？")
+        context = self.provider.requests[1].context
+        self.assertEqual(
+            context["prior_interpretation_candidates"][0]["epistemic_status"],
+            "candidate_not_verified_fact")
+
+    def test_saturated_interpretation_retention_marks_context_incomplete(self):
+        provider = ContextAwareMock()
+        nlp = NLPSystem(
+            provider=provider,
+            store=InMemoryConversationStore(),
+            config=NLPConfig(
+                context_turn_limit=16,
+                context_char_limit=12000,
+                max_interpretations=2,
+            ),
+        )
+        nlp.process("c-retention", "第一轮用户信息")
+        nlp.process("c-retention", "第二轮用户信息")
+        nlp.process("c-retention", "第三轮用户信息")
+        context = provider.requests[2].context
+        self.assertTrue(context["interpretation_history_saturated"])
+        self.assertTrue(context["context_truncated"])
+        self.assertEqual(
+            context["context_continuity_status"],
+            "incomplete_requires_clarification",
+        )
+        self.assertTrue(
+            context["context_loss_manifest"]["character_budget"]
+            ["interpretation_history_saturated"]
+        )
+
+    def test_optimistic_version_prevents_lost_update(self):
+        self.nlp.process("c-3", "第一轮")
+        with self.assertRaises(ConversationConflict):
+            self.nlp.process("c-3", "过期客户端的第二轮", expected_version=0)
+
+    def test_assistant_draft_is_retained_as_non_factual_context(self):
+        class AssistantProvider:
+            def generate_intent_draft(self, request):
+                return ProviderResponse(
+                    provider="mock", model="assistant-test", model_version="1",
+                    intent_draft={
+                        "operation_hint": "clarify", "arguments": {},
+                        "user_goal": "继续对话", "response_draft": "我理解为查询员工部门，请确认。",
+                        "entities": [], "relations": [], "constraints": [],
+                        "temporal_context": [], "coreferences": [],
+                        "ambiguities": [], "clarification_questions": [],
+                    })
+
+        nlp = NLPSystem(provider=AssistantProvider(), store=InMemoryConversationStore())
+        nlp.process("c-assistant", "帮我查一下员工部门")
+        state = nlp.get_conversation("c-assistant")
+        self.assertEqual(len(state.turns), 2)
+        self.assertEqual(state.turns[1].role, "assistant")
+        self.assertEqual(state.turns[1].source, "model_candidate")
+        self.assertIn("请确认", state.turns[1].content)
+
+    def test_request_id_is_idempotent_and_rejects_changed_payload(self):
+        first = self.nlp.process("c-idem", "查询员工 E-100", request_id="request-1")
+        repeated = self.nlp.process(
+            "c-idem", "查询员工 E-100", request_id="request-1", expected_version=0)
+        self.assertEqual(first, repeated)
+        self.assertEqual(len(self.provider.requests), 1)
+        self.assertEqual(self.nlp.get_conversation("c-idem").version, 1)
+        with self.assertRaises(ValueError):
+            self.nlp.process("c-idem", "删除员工 E-100", request_id="request-1")
+
+    def test_sqlite_store_survives_reconstruction_and_deduplicates_requests(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = str(Path(temp) / "conversations.sqlite3")
+            first_provider = ContextAwareMock()
+            first_nlp = NLPSystem(
+                provider=first_provider, store=SQLiteConversationStore(path))
+            first = first_nlp.process(
+                "durable-c1", "员工 E-100 属于销售部", request_id="durable-request-1")
+            # Simulate a process restart: new adapter and new NLPSystem instance.
+            second_provider = ContextAwareMock()
+            second_nlp = NLPSystem(
+                provider=second_provider, store=SQLiteConversationStore(path))
+            repeated = second_nlp.process(
+                "durable-c1", "员工 E-100 属于销售部", request_id="durable-request-1")
+            self.assertEqual(first, repeated)
+            self.assertEqual(len(second_provider.requests), 0)
+            next_result = second_nlp.process(
+                "durable-c1", "他现在属于哪个部门？", request_id="durable-request-2")
+            self.assertEqual(next_result["conversation_version"], 2)
+            self.assertEqual(
+                second_provider.requests[0].context["recent_turns"][0]["content"],
+                "员工 E-100 属于销售部")
+            reloaded = SQLiteConversationStore(path).load("durable-c1")
+            self.assertEqual(reloaded.version, 2)
+            self.assertEqual(len(reloaded.turns), 2)
+
+    def test_missing_provider_is_explicit_and_does_not_invent(self):
+        result = NLPSystem(provider=None, store=InMemoryConversationStore()).process(
+            "c-4", "帮我处理一下")
+        self.assertEqual(result["status"], "unavailable")
+        self.assertIsNone(result["semantic_frame"])
+        self.assertTrue(result["requires_clarification"])
+        self.assertEqual(result["dispatch_authority"], "none")
+
+    def test_context_limit_is_reported(self):
+        nlp = NLPSystem(
+            provider=self.provider, store=self.store,
+            config=NLPConfig(context_turn_limit=20, context_char_limit=700))
+        nlp.process("c-5", "第一轮" * 100)
+        result = nlp.process("c-5", "第二轮")
+        self.assertTrue(result["context_truncated"])
+        context = self.provider.requests[-1].context
+        self.assertEqual(context["context_continuity_status"], "incomplete_requires_clarification")
+        character_loss = context["context_loss_manifest"]["character_budget"]
+        self.assertGreater(character_loss["dropped_turn_count"], 0)
+        self.assertEqual(len(character_loss["dropped_ids_sha256"]), 64)
+        self.assertTrue(result["requires_clarification"])
+        encoded_context = json.dumps(context, ensure_ascii=False,
+                                     separators=(",", ":"))
+        self.assertLessEqual(len(encoded_context), 700)
+
+    def test_runtime_registry_exposes_integrated_nlp_entry(self):
+        from adgi.capability_registry import CAPABILITIES
+        from adgi.language_provider import configure_language_provider
+        configure_language_provider(self.provider)
+        try:
+            handler = CAPABILITIES["nlp_system_process"][0]
+            first = handler({"conversation_id": "runtime-c1", "text": "员工 E-100 在销售部"})
+            second = handler({"conversation_id": "runtime-c1", "text": "他现在在哪个部门？"})
+            self.assertEqual(first["conversation_version"], 1)
+            self.assertEqual(second["conversation_version"], 2)
+            self.assertEqual(second["runtime_store_scope"], "process_lifetime_in_memory")
+            self.assertEqual(self.provider.requests[-1].context["recent_turns"][0]["content"],
+                             "员工 E-100 在销售部")
+        finally:
+            configure_language_provider(None)
+
+    def test_conversation_state_keeps_user_and_model_claims_separate(self):
+        result = self.nlp.process("c-6", "用户明确陈述")
+        state = self.nlp.get_conversation("c-6")
+        self.assertEqual(state.turns[0].source, "user_input")
+        self.assertEqual(state.interpretations[0].epistemic_status, "candidate_not_verified_fact")
+        self.assertFalse(result["memory_promoted"])
+
+
+if __name__ == "__main__":
+    unittest.main()

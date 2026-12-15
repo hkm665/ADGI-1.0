@@ -229,6 +229,17 @@ class CapabilityRegistryTests(unittest.TestCase):
         self.assertEqual(result["state_after"], state)
         self.assertFalse(result["state_mutated"])
 
+    def test_expert_worker_contract_is_part_of_public_package_surface(self):
+        from adgi import (ExpertDescriptor, ExpertInvocationRequest,
+                          ExpertInvocationResponse, ExpertWorkerContractError,
+                          DeterministicFakeExpertProvider, invoke_expert_candidate)
+        self.assertTrue(callable(ExpertDescriptor))
+        self.assertTrue(callable(ExpertInvocationRequest.create))
+        self.assertTrue(callable(ExpertInvocationResponse))
+        self.assertTrue(callable(ExpertWorkerContractError))
+        self.assertTrue(callable(DeterministicFakeExpertProvider))
+        self.assertTrue(callable(invoke_expert_candidate))
+
     def test_architecture_audit_reports_import_graph_and_islands(self):
         report = audit_architecture(ROOT)
         self.assertGreaterEqual(report['module_count'], 50)
@@ -237,6 +248,8 @@ class CapabilityRegistryTests(unittest.TestCase):
         self.assertIn('adgi.capability_registry', report['runtime_reachable_modules'])
         self.assertEqual(report['module_count'], report['runtime_reachable_count'] + report['unreachable_count'])
         self.assertIn('limitations', report)
+        self.assertIn('adgi.native_semantic_evaluation', report['low_level_library_modules'])
+        self.assertIn('adgi.native_semantic_evaluation', report['unreachable_but_test_referenced'])
         self.assertEqual(report['unreachable_non_entrypoint_count'], 0)
 
     def test_cli_audit_and_capabilities(self):

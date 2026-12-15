@@ -49,7 +49,9 @@ def build_semantic_graph(text: str, frame: Mapping[str, Any]) -> dict[str, Any]:
         node_id = f"entity:{index}"
         attributes = dict(entity)
         attributes.pop("id", None)
-        attributes.pop("type", None)
+        entity_type = attributes.pop("type", None)
+        if entity_type is not None and "entity_type" not in attributes:
+            attributes["entity_type"] = entity_type
         attributes["epistemic_status"] = "model_extracted_candidate"
         nodes.append(_node(node_id, "entity", **attributes))
         edges.append({"source": "intent:1", "relation": "mentions", "target": node_id})
@@ -60,7 +62,9 @@ def build_semantic_graph(text: str, frame: Mapping[str, Any]) -> dict[str, Any]:
         node_id = f"relation:{index}"
         attributes = dict(relation)
         attributes.pop("id", None)
-        attributes.pop("type", None)
+        relation_type = attributes.pop("type", None)
+        if relation_type is not None and "relation_type" not in attributes:
+            attributes["relation_type"] = relation_type
         attributes["epistemic_status"] = "model_extracted_candidate"
         nodes.append(_node(node_id, "relation", **attributes))
         edges.append({"source": "intent:1", "relation": "proposes_relation", "target": node_id})
@@ -69,6 +73,7 @@ def build_semantic_graph(text: str, frame: Mapping[str, Any]) -> dict[str, Any]:
         ("constraints", "constraint"), ("temporal_context", "temporal_context"),
         ("coreferences", "coreference"), ("ambiguities", "ambiguity"),
         ("clarification_questions", "clarification_question"),
+        ("discourse_updates", "discourse_update"),
     ):
         value = frame.get(field)
         if field == "temporal_context" and isinstance(value, Mapping):
@@ -106,6 +111,26 @@ def understand_text(provider: LanguageProvider | None,
             "status": result["status"], "semantic_frame": None, "semantic_graph": None,
             "requires_clarification": True, "world_state_mutated": False,
             "dispatch_authority": "none", "audit": result["audit"],
+            "context_truncated": bool(request.context.get("context_truncated", False)),
+            "context_continuity_status": request.context.get(
+                "context_continuity_status", "complete"),
+            "context_loss_manifest": request.context.get("context_loss_manifest", {}),
         }
     graph = build_semantic_graph(request.text, result["intent_draft"])
-    return {**graph, "audit": result["audit"], "provider_status": result["status"]}
+    response_body = (result.get("audit") or {}).get("response_body") or {}
+    raw_response = response_body.get("raw_response") or {}
+    return {
+        **graph,
+        "audit": result["audit"],
+        "provider_status": result["status"],
+        "context_truncated": bool(
+            request.context.get("context_truncated", False)
+            or raw_response.get("context_truncated", False)
+        ),
+        "context_continuity_status": raw_response.get(
+            "context_continuity_status",
+            request.context.get("context_continuity_status", "complete")),
+        "context_loss_manifest": raw_response.get(
+            "context_loss_manifest",
+            request.context.get("context_loss_manifest", {})),
+    }

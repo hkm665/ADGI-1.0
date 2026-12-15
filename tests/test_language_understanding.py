@@ -82,6 +82,22 @@ class LanguageUnderstandingTests(unittest.TestCase):
         finally:
             configure_language_provider(None)
 
+    def test_discourse_updates_are_preserved_as_typed_graph_nodes(self):
+        result = build_semantic_graph("不是财务部，是销售部", {
+            "operation_hint": "update_employee", "arguments": {},
+            "speech_act": "correction",
+            "discourse_updates": [{
+                "update_type": "correct", "status": "resolved",
+                "target_turn_id": "turn-1", "target_field": "department",
+                "new_value": "sales",
+            }],
+        })
+        nodes = [node for node in result["semantic_graph"]["nodes"]
+                 if node["type"] == "discourse_update"]
+        self.assertEqual(len(nodes), 1)
+        self.assertEqual(nodes[0]["value"]["update_type"], "correct")
+        self.assertEqual(nodes[0]["epistemic_status"], "model_extracted_candidate")
+
     def test_malformed_relation_fails_closed(self):
         with self.assertRaises(ValueError):
             build_semantic_graph("text", {

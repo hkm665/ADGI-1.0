@@ -6,6 +6,7 @@ code or dynamic imports are executed.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -30,6 +31,18 @@ from .foundation_oracles import run_foundation_oracle
 from .language_provider import (LanguageRequest, OpenAICompatibleLanguageProvider,
                                 get_configured_language_provider, invoke_language_provider)
 from .language_understanding import understand_text
+from .nlp_system import NLPSystem, InMemoryConversationStore, SQLiteConversationStore
+from .nlp_memory_bridge import (record_nlp_candidate_from_path,
+                               retrieve_nlp_memory_candidates_from_path)
+from .nlp_task_pipeline import run_nlp_task_pipeline
+from .task_model import prepare_task_model_candidate
+from .task_candidate_compiler import compile_task_candidate_to_csp
+from .capability_binding import prepare_capability_binding_candidate
+from .capability_schemas import CAPABILITY_INPUT_SCHEMAS
+from .expert_routing import propose_expert_routes
+from .expert_orchestration import prepare_expert_orchestration, reconcile_expert_results
+
+_NLP_RUNTIME_STORE = InMemoryConversationStore()
 from .induction import induce_constant_delta_operator
 from .model_misspecification import diagnose_and_expand
 from .model_revision import revise_model_set
@@ -295,6 +308,297 @@ def _language_understand(p: dict[str, Any]) -> dict[str, Any]:
         "verified world truth and has no capability-dispatch authority.")
     return result
 
+def _nlp_system_process(p: dict[str, Any]) -> dict[str, Any]:
+    conversation_db_path = p.get("conversation_db_path") or os.environ.get("ADGI_CONVERSATION_DB_PATH")
+    conversation_store = (
+        SQLiteConversationStore(conversation_db_path)
+        if conversation_db_path else _NLP_RUNTIME_STORE
+    )
+    system = NLPSystem.from_environment(store=conversation_store)
+    raw_text = _required(p, "text")
+    result = system.process(
+        _required(p, "conversation_id"),
+        raw_text,
+        request_id=p.get("request_id"),
+        expected_version=p.get("expected_version"),
+    )
+    result["runtime_store_scope"] = (
+        "durable_sqlite" if conversation_db_path else "process_lifetime_in_memory")
+    # Persistence is opt-in and explicit: only a drafted semantic candidate with
+    # actual provider audit metadata may enter the existing cognitive ledger.
+    cognitive_path = p.get("cognitive_state_path")
+    candidate_scope = p.get("scope")
+    if candidate_scope is not None and not isinstance(candidate_scope, dict):
+        raise ValueError("scope must be an object")
+    if cognitive_path and result.get("semantic_frame") is not None:
+        audit = result.get("audit") or {}
+        provider = audit.get("provider")
+        model = audit.get("model")
+        if not provider or not model:
+            result["memory_record"] = {
+                "status": "not_recorded",
+                "reason": "provider_audit_metadata_unavailable",
+            }
+        else:
+            result["memory_record"] = record_nlp_candidate_from_path(
+                cognitive_path,
+                conversation_id=result["conversation_id"],
+                turn_id=result["turn_id"],
+                interpretation_id=result["interpretation_id"],
+                raw_text=raw_text,
+                semantic_frame=result["semantic_frame"],
+                provider=provider,
+                model=model,
+                prompt_version=system.config.prompt_version,
+                scope=candidate_scope,
+            )
+    else:
+        result["memory_record"] = {
+            "status": "not_configured" if not cognitive_path else "no_semantic_candidate",
+        }
+    return result
+
+
+def _nlp_candidate_record(p: dict[str, Any]) -> dict[str, Any]:
+    """Record an NLP interpretation in the existing CognitiveStateStore as a candidate only."""
+    scope = p.get("scope")
+    if scope is not None and not isinstance(scope, dict):
+        raise ValueError("scope must be an object")
+    result = record_nlp_candidate_from_path(
+        _required(p, "cognitive_state_path"),
+        conversation_id=_required(p, "conversation_id"),
+        turn_id=_required(p, "turn_id"),
+        interpretation_id=_required(p, "interpretation_id"),
+        raw_text=_required(p, "raw_text"),
+        semantic_frame=_required(p, "semantic_frame"),
+        provider=_required(p, "provider"),
+        model=_required(p, "model"),
+        prompt_version=_required(p, "prompt_version"),
+        scope=scope,
+    )
+    result["memory_store"] = "existing_cognitive_state_store"
+    result["dispatch_authority"] = "none"
+    return result
+
+
+def _nlp_memory_retrieve(p: dict[str, Any]) -> dict[str, Any]:
+    """Retrieve evidence-backed reusable knowledge; lexical matching is not semantic search."""
+    scope = p.get("target_scope")
+    if scope is not None and not isinstance(scope, dict):
+        raise ValueError("target_scope must be an object")
+    result = retrieve_nlp_memory_candidates_from_path(
+        _required(p, "cognitive_state_path"),
+        query=_required(p, "query"),
+        target_scope=scope,
+        limit=p.get("limit", 10),
+    )
+    result["memory_store"] = "existing_cognitive_state_store"
+    result["dispatch_authority"] = "none"
+    return result
+
+
+def _nlp_task_pipeline(p: dict[str, Any]) -> dict[str, Any]:
+    """Run bounded retrieval-to-verified-plan pipeline; never dispatch external tools."""
+    return run_nlp_task_pipeline(p)
+
+def _prepare_task_candidate_from_payload(p: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """Load the exact latest user turn and keep runtime metadata outside its digest."""
+    conversation_db_path = p.get("conversation_db_path") or os.environ.get("ADGI_CONVERSATION_DB_PATH")
+    store = SQLiteConversationStore(conversation_db_path) if conversation_db_path else _NLP_RUNTIME_STORE
+    result = prepare_task_model_candidate(
+        store,
+        conversation_id=_required(p, "conversation_id"),
+        turn_id=_required(p, "turn_id"),
+        interpretation_id=_required(p, "interpretation_id"),
+    )
+    scope = "durable_sqlite" if conversation_db_path else "process_lifetime_in_memory"
+    return result, scope
+
+
+def _nlp_task_model_candidate(p: dict[str, Any]) -> dict[str, Any]:
+    """Bind a semantic interpretation to its exact stored user turn; no dispatch."""
+    candidate, scope = _prepare_task_candidate_from_payload(p)
+    # Scope is runtime envelope metadata. If exposed on this legacy candidate
+    # response, include it in a freshly computed envelope digest rather than
+    # silently invalidating the digest produced by task_model.
+    candidate["conversation_store_scope"] = scope
+    payload = {key: value for key, value in candidate.items() if key != "candidate_digest"}
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                         separators=(",", ":"), allow_nan=False)
+    candidate["candidate_digest"] = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    return candidate
+
+
+def _normalize_trusted_domain_contract(contract: Any) -> tuple[dict[str, list[Any]], dict[str, Any]]:
+    """Validate caller-authored variable semantics and extract finite domains.
+
+    This validates contract shape and provenance declarations only. It cannot
+    authenticate the caller's authority or prove that meanings/units match reality.
+    """
+    if not isinstance(contract, dict) or set(contract) != {"schema", "contract_id", "version", "variables"}:
+        raise ValueError("trusted_domain_contract must contain exactly schema, contract_id, version, variables")
+    if contract.get("schema") != "adgi-trusted-domain-contract-v1":
+        raise ValueError("unsupported trusted_domain_contract schema")
+    for key in ("contract_id", "version"):
+        if not isinstance(contract.get(key), str) or not contract[key].strip():
+            raise ValueError(f"trusted_domain_contract.{key} must be a non-empty string")
+    variables = contract.get("variables")
+    if not isinstance(variables, dict) or not variables:
+        raise ValueError("trusted_domain_contract.variables must be a non-empty object")
+    domains: dict[str, list[Any]] = {}
+    normalized_variables: dict[str, dict[str, Any]] = {}
+    for name, spec in variables.items():
+        if not isinstance(name, str) or not name.strip() or name != name.strip():
+            raise ValueError("trusted contract variable names must be non-empty, trimmed strings")
+        if not isinstance(spec, dict) or set(spec) != {"meaning", "unit", "source", "domain"}:
+            raise ValueError(f"trusted contract variable {name!r} must contain meaning, unit, source, domain")
+        for field in ("meaning", "unit", "source"):
+            if not isinstance(spec.get(field), str) or not spec[field].strip():
+                raise ValueError(f"trusted contract variable {name!r} requires non-empty {field}")
+        if spec["unit"].strip().lower() in {"unknown", "unspecified", "tbd"}:
+            raise ValueError(f"trusted contract variable {name!r} must declare an explicit unit or 'unitless'")
+        if not isinstance(spec.get("domain"), list) or not spec["domain"]:
+            raise ValueError(f"trusted contract variable {name!r} requires a non-empty finite domain")
+        domains[name] = list(spec["domain"])
+        normalized_variables[name] = {
+            "meaning": spec["meaning"].strip(),
+            "unit": spec["unit"].strip(),
+            "source": spec["source"].strip(),
+            "domain": list(spec["domain"]),
+        }
+    # Hash the normalized contract that is actually returned to downstream
+    # consumers. Keeping domains inside the hashed envelope makes the digest
+    # independently reproducible and prevents a metadata/domain split-brain.
+    normalized_contract = {
+        "schema": contract["schema"],
+        "contract_id": contract["contract_id"].strip(),
+        "version": contract["version"].strip(),
+        "variables": normalized_variables,
+    }
+    canonical = json.dumps(normalized_contract, ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":"), allow_nan=False)
+    contract_digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return domains, {
+        **normalized_contract,
+        "digest": contract_digest,
+        "semantic_status": "caller_asserted_not_independently_verified",
+    }
+
+
+def _nlp_task_candidate_csp_proposal_v2(p: dict[str, Any]) -> dict[str, Any]:
+    """Compile against an explicitly versioned caller-authored semantic domain contract."""
+    candidate, store_scope = _prepare_task_candidate_from_payload(p)
+    domains, contract_meta = _normalize_trusted_domain_contract(
+        _required(p, "trusted_domain_contract"))
+    proposal = compile_task_candidate_to_csp(
+        candidate,
+        problem_id=_required(p, "problem_id"),
+        trusted_domains=domains,
+        max_assignments=p.get("max_assignments", 1_000_000),
+    )
+    proposal["conversation_store_scope"] = store_scope
+    proposal["trusted_contract"] = {
+        "problem_id": p["problem_id"],
+        **contract_meta,
+    }
+    return proposal
+
+
+def _nlp_task_candidate_csp_proposal(p: dict[str, Any]) -> dict[str, Any]:
+    """Compile the latest persisted user-turn candidate against caller-trusted domains.
+
+    This is a review-only semantic consumer. Trusted domains and problem identity
+    are supplied by the caller; model text cannot create either.
+    """
+    candidate, store_scope = _prepare_task_candidate_from_payload(p)
+    proposal = compile_task_candidate_to_csp(
+        candidate,
+        problem_id=_required(p, "problem_id"),
+        trusted_domains=_required(p, "trusted_domains"),
+        max_assignments=p.get("max_assignments", 1_000_000),
+    )
+    proposal["conversation_store_scope"] = store_scope
+    proposal["trusted_contract"] = {
+        "problem_id": p["problem_id"],
+        "schema": "adgi-csp-trusted-domain-contract-v1",
+        "caller_supplied": True,
+    }
+    return proposal
+
+
+def _nlp_expert_route_proposal(p: dict[str, Any]) -> dict[str, Any]:
+    """Propose domain experts from a caller-supplied, provenance-bound candidate."""
+    return propose_expert_routes(_required(p, "task_candidate"))
+
+
+def _nlp_expert_orchestration_plan(p: dict[str, Any]) -> dict[str, Any]:
+    """Validate a bounded expert DAG and return a proposal-only execution schedule."""
+    return prepare_expert_orchestration(
+        _required(p, "task_candidate"),
+        _required(p, "routing_proposal"),
+        _required(p, "work_items"),
+    )
+
+
+def _nlp_expert_result_reconciliation(p: dict[str, Any]) -> dict[str, Any]:
+    """Validate expert result provenance and expose conflicts without auto-resolution."""
+    return reconcile_expert_results(
+        _required(p, "orchestration_plan"),
+        _required(p, "results"),
+    )
+
+
+def _nlp_task_expert_route_proposal(p: dict[str, Any]) -> dict[str, Any]:
+    """Build the task candidate from stored conversation, then propose experts.
+
+    Clarification-incomplete candidates are returned as blocked; they are never
+    routed using an unresolved interpretation.
+    """
+    candidate, store_scope = _prepare_task_candidate_from_payload(p)
+    if candidate.get("review_status") != "awaiting_user_confirmation":
+        return {
+            "schema": "adgi-task-expert-routing-result-v1",
+            "routing_status": "task_clarification_required",
+            "task_candidate": candidate,
+            "conversation_store_scope": store_scope,
+            "proposals": [],
+            "selected_expert_id": None,
+            "human_review_required": True,
+            "executable": False,
+            "capability_id": None,
+            "user_confirmed": False,
+            "dispatch_authority": "none",
+            "world_state_mutated": False,
+        }
+    route = propose_expert_routes(candidate)
+    return {
+        "schema": "adgi-task-expert-routing-result-v1",
+        "routing_status": route["routing_status"],
+        "task_candidate": candidate,
+        "conversation_store_scope": store_scope,
+        "routing_proposal": route,
+        "proposals": route["proposals"],
+        "selected_expert_id": route["selected_expert_id"],
+        "human_review_required": True,
+        "executable": False,
+        "capability_id": None,
+        "user_confirmed": False,
+        "dispatch_authority": "none",
+        "world_state_mutated": False,
+    }
+
+
+def _nlp_capability_binding_candidate(p: dict[str, Any]) -> dict[str, Any]:
+    """Create a review-only binding against the static registry; never dispatch."""
+    result = prepare_capability_binding_candidate(
+        _required(p, "task_candidate"),
+        capability_id=_required(p, "capability_id"),
+        arguments=_required(p, "arguments"),
+        capability_schemas=CAPABILITY_INPUT_SCHEMAS,
+    )
+    result["registry_source"] = "static_capability_registry"
+    return result
+
 
 def _foundation_skill_synthesize(p: dict[str, Any]) -> dict[str, Any]:
     ledger_path = _required(p, "ledger_path")
@@ -500,6 +804,30 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         "request_id,text[,context,temperature,max_tokens,prompt_version]", "language"),
     "language_understand": (_language_understand, "language_understanding",
         "request_id,text[,context,temperature,max_tokens,prompt_version]", "language"),
+    "nlp_system_process": (_nlp_system_process, "integrated_nlp_system",
+        "conversation_id,text[,request_id,expected_version,conversation_db_path,cognitive_state_path,scope]", "language"),
+    "nlp_candidate_record": (_nlp_candidate_record, "nlp_memory_bridge",
+        "cognitive_state_path,conversation_id,turn_id,interpretation_id,raw_text,semantic_frame,provider,model,prompt_version[,scope]", "memory"),
+    "nlp_memory_retrieve": (_nlp_memory_retrieve, "nlp_memory_bridge",
+        "cognitive_state_path,query[,target_scope,limit]", "memory"),
+    "nlp_task_pipeline": (_nlp_task_pipeline, "nlp_task_pipeline",
+        "conversation_id,task_id,run_id,user_text,problem,run_history_path[,semantic_candidate,cognitive_state_path,scope,candidate_limit,experience_limit]", "planning"),
+    "nlp_task_model_candidate": (_nlp_task_model_candidate, "task_model",
+        "conversation_id,turn_id,interpretation_id[,conversation_db_path]", "language"),
+    "nlp_task_candidate_csp_proposal": (_nlp_task_candidate_csp_proposal, "task_candidate_compiler",
+        "conversation_id,turn_id,interpretation_id,problem_id,trusted_domains[,conversation_db_path,max_assignments]", "planning"),
+    "nlp_task_candidate_csp_proposal_v2": (_nlp_task_candidate_csp_proposal_v2, "task_candidate_compiler",
+        "conversation_id,turn_id,interpretation_id,problem_id,trusted_domain_contract[,conversation_db_path,max_assignments]", "planning"),
+    "nlp_capability_binding_candidate": (_nlp_capability_binding_candidate, "capability_binding",
+        "task_candidate,capability_id,arguments", "planning"),
+    "nlp_expert_route_proposal": (_nlp_expert_route_proposal, "expert_routing",
+        "task_candidate", "expert_orchestration"),
+    "nlp_task_expert_route_proposal": (_nlp_task_expert_route_proposal, "task_expert_routing",
+        "conversation_id,turn_id,interpretation_id[,conversation_db_path]", "expert_orchestration"),
+    "nlp_expert_orchestration_plan": (_nlp_expert_orchestration_plan, "expert_orchestration",
+        "task_candidate,routing_proposal,work_items", "expert_orchestration"),
+    "nlp_expert_result_reconciliation": (_nlp_expert_result_reconciliation, "expert_orchestration",
+        "orchestration_plan,results", "expert_orchestration"),
     "foundation_skill_synthesize_candidate": (_foundation_skill_synthesize, "foundation_skill_synthesizer",
         "ledger_path,source_examples,skill_id,task_family,description,dataset_id,dataset_version,code_version,dependency_version,validator_version,generator_id", "foundation_learning"),
     "foundation_skill_screen_validation": (_foundation_skill_screen_validation, "foundation_skill_synthesizer",

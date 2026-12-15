@@ -7,6 +7,8 @@ concurrency:
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [chatgpt/nlp-system-integrated-20261214]
   workflow_dispatch:
 
 permissions:
@@ -28,6 +30,16 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
       - name: Syntax and import compilation
         run: python -m compileall -q adgi tests scripts
+      - name: Install CPU PyTorch for native Transformer tests
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: ADGI native Transformer forward, gradient and causal-mask tests
+        run: python -m unittest tests.test_native_transformer -v
+      - name: ADGI native Transformer training and checkpoint lifecycle
+        run: python -m unittest tests.test_native_training -v
+      - name: ADGI native text corpus and data pipeline
+        run: python -m unittest tests.test_native_data -v
+      - name: ADGI native pretraining CLI contract
+        run: python -m adgi.native_pretrain --help
       - name: Search report diamond and objective semantics
         run: python -m unittest tests.test_synthesis_reporting.SearchReportTests.test_diamond_reports_repeated_state_without_losing_distinct_plans -v
       - name: Optimality proof-basis contract
@@ -210,6 +222,38 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_foundation_skill_runtime.py' -v
       - name: Language provider intent boundary
         run: python -m unittest discover -s tests -p 'test_language_provider.py' -v
+      - name: NLP benchmark semantic assertion contracts
+        run: python -m unittest discover -s tests -p 'test_nlp_model_benchmark.py' -v
+      - name: Integrated NLP system conversation and provenance contracts
+        run: python -m unittest discover -s tests -p 'test_nlp_system.py' -v
+      - name: NLP candidate to cognitive memory bridge contracts
+        run: python -m unittest discover -s tests -p 'test_nlp_memory_bridge.py' -v
+      - name: NLP to planning, verification, and episodic experience pipeline
+        run: python -m unittest discover -s tests -p 'test_nlp_task_pipeline.py' -v
+      - name: Provenance-bound task model candidate and clarification gates
+        run: python -m unittest discover -s tests -p 'test_task_model.py' -v
+      - name: TaskCandidate finite-domain compiler and semantic consumption
+        run: python -m unittest discover -s tests -p 'test_task_candidate_compiler.py' -v
+      - name: Runtime TaskCandidate CSP proposal integration and fail-closed gates
+        run: python -m unittest discover -s tests -p 'test_nlp_task_candidate_csp_runtime.py' -v
+      - name: Explicit capability binding candidate and fail-closed contract checks
+        run: python -m unittest discover -s tests -p 'test_capability_binding.py' -v
+      - name: ADGI system expert routing proposal and no-dispatch contracts
+        run: python -m unittest discover -s tests -p 'test_expert_routing.py' -v
+      - name: ADGI expert orchestration DAG and result reconciliation
+        run: python -m unittest discover -s tests -p 'test_expert_orchestration.py' -v
+      - name: ADGI typed expert worker contracts and deterministic fake provider
+        run: python -m unittest discover -s tests -p 'test_expert_worker_runtime.py' -v
+      - name: ADGI opt-in OpenAI-compatible expert model provider
+        run: python -m unittest discover -s tests -p 'test_expert_model_provider.py' -v
+      - name: ADGI plan-bound expert execution runtime
+        run: python -m unittest discover -s tests -p 'test_expert_execution_runtime.py' -v
+      - name: ADGI cognitive evidence reference resolver
+        run: python -m unittest discover -s tests -p 'test_expert_evidence_runtime.py' -v
+      - name: ADGI independent claim-level expert review and rebuttal contracts
+        run: python -m unittest discover -s tests -p 'test_independent_review_runtime.py' -v
+      - name: ADGI durable independent-review hash-chain ledger
+        run: python -m unittest discover -s tests -p 'test_review_ledger.py' -v
       - name: Foundation task generation and license provenance
         run: python -m unittest discover -s tests -p 'test_foundation_task_generation.py' -v
       - name: Foundation scenario adapter and license provenance
@@ -238,6 +282,8 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+      - name: Install CPU PyTorch for native Transformer regression tests
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Syntax and import compilation
         run: python -m compileall -q adgi tests scripts
       - name: Full regression suite

@@ -1,0 +1,251 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+try:
+    import torch
+except ImportError:
+    torch = None
+
+from adgi.native_data import (
+    TextDocument,
+    build_text_dataloaders,
+    collate_token_blocks,
+    corpus_fingerprint,
+    load_text_documents,
+    split_text_documents,
+)
+from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+from adgi.native_tokenizer import ByteBPETokenizer
+from adgi.native_training import NativeTrainingConfig, train_native_transformer
+
+
+class NativeTextCorpusTests(unittest.TestCase):
+    def write_jsonl(self, path, rows):
+        path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+
+    def test_jsonl_ingestion_and_fingerprint_are_stable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corpus.jsonl"
+            rows = [{"id": f"d{i}", "text": f"中文样本 {i}"} for i in range(4)]
+            self.write_jsonl(path, rows)
+            docs = load_text_documents(path)
+            self.assertEqual(len(docs), 4)
+            self.assertEqual(corpus_fingerprint(docs), corpus_fingerprint(list(reversed(docs))))
+
+    def test_document_split_is_deterministic_and_disjoint(self):
+        docs = [TextDocument(f"d{i}", f"text {i}", "fixture") for i in range(10)]
+        train_a, validation_a = split_text_documents(docs, seed=31)
+        train_b, validation_b = split_text_documents(docs, seed=31)
+        self.assertEqual([x.document_id for x in train_a], [x.document_id for x in train_b])
+        self.assertEqual([x.document_id for x in validation_a], [x.document_id for x in validation_b])
+        self.assertFalse({x.document_id for x in train_a} & {x.document_id for x in validation_a})
+        self.assertEqual(len(train_a) + len(validation_a), len(docs))
+
+    def test_normalized_duplicate_documents_never_cross_partitions(self):
+        docs = [
+            TextDocument("duplicate-a", "Repeated   Chinese sample", "fixture"),
+            TextDocument("duplicate-b", " repeated Chinese sample ", "fixture"),
+            TextDocument("unique-c", "different sample c", "fixture"),
+            TextDocument("unique-d", "different sample d", "fixture"),
+            TextDocument("unique-e", "different sample e", "fixture"),
+        ]
+        train, validation = split_text_documents(docs, seed=19)
+        train_ids = {doc.document_id for doc in train}
+        validation_ids = {doc.document_id for doc in validation}
+        self.assertTrue(
+            ("duplicate-a" in train_ids and "duplicate-b" in train_ids)
+            or ("duplicate-a" in validation_ids and "duplicate-b" in validation_ids)
+        )
+        self.assertFalse(train_ids & validation_ids)
+
+    def test_single_unique_content_group_cannot_be_split(self):
+        docs = [
+            TextDocument("copy-a", "same text", "fixture"),
+            TextDocument("copy-b", " SAME   TEXT ", "fixture"),
+        ]
+        with self.assertRaisesRegex(ValueError, "unique content groups"):
+            split_text_documents(docs)
+
+    def test_malformed_jsonl_and_duplicate_ids_fail_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bad.jsonl"
+            path.write_text('{"id":"a","text":"ok"}\n{bad json}\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid JSONL"):
+                load_text_documents(path)
+            self.write_jsonl(path, [{"id": "same", "text": "a"}, {"id": "same", "text": "b"}])
+            with self.assertRaisesRegex(ValueError, "unique"):
+                load_text_documents(path)
+
+    def test_single_document_cannot_be_split(self):
+        with self.assertRaisesRegex(ValueError, "at least two"):
+            split_text_documents([TextDocument("only", "one", "fixture")])
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_collation_masks_padding_from_loss_and_attention(self):
+        batch = collate_token_blocks([
+            torch.tensor([1, 8, 9, 2]),
+            torch.tensor([1, 7, 2]),
+        ])
+        self.assertEqual(tuple(batch["input_ids"].shape), (2, 4))
+        self.assertEqual(batch["attention_mask"].tolist(), [[1, 1, 1, 1], [1, 1, 1, 0]])
+        self.assertEqual(batch["labels"][1, 3].item(), -100)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_data_loaders_feed_native_training_end_to_end(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corpus.jsonl"
+            rows = [
+                {"id": f"doc-{i}", "text": ("ADGI 理解语言并进行推理。" * 4) + str(i)}
+                for i in range(8)
+            ]
+            self.write_jsonl(path, rows)
+            train_loader, validation_loader, manifest = build_text_dataloaders(
+                path, batch_size=2, max_seq_len=16, seed=9
+            )
+            self.assertEqual(manifest["document_count"], 8)
+            self.assertGreater(manifest["train_block_count"], 0)
+            model = build_model(NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+            ))
+            result = train_native_transformer(
+                model, train_loader,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=9),
+                validation_batches=validation_loader,
+            )
+            self.assertGreater(result["global_step"], 0)
+            self.assertTrue(result["history"][0]["validation"]["loss"] > 0)
+
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_bpe_tokenizer_is_used_consistently_by_pretraining_loader(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corpus.jsonl"
+            rows = [
+                {"id": f"doc-{i}", "text": ("ADGI 理解语言并进行推理。" * 5) + str(i)}
+                for i in range(8)
+            ]
+            self.write_jsonl(path, rows)
+            tokenizer = ByteBPETokenizer.train(
+                [row["text"] for row in rows[:6]],
+                vocab_size=300,
+            )
+            train_loader, validation_loader, manifest = build_text_dataloaders(
+                path, batch_size=2, max_seq_len=32, seed=9, tokenizer=tokenizer
+            )
+            self.assertEqual(manifest["tokenizer"], ByteBPETokenizer.tokenizer_id)
+            self.assertEqual(manifest["vocab_size"], tokenizer.vocab_size)
+            model = build_model(NativeTransformerConfig(
+                vocab_size=tokenizer.vocab_size, d_model=32, n_layers=1,
+                n_heads=4, n_kv_heads=2, d_ff=64, max_seq_len=32,
+            ))
+            result = train_native_transformer(
+                model, train_loader,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=9),
+                validation_batches=validation_loader,
+            )
+            self.assertGreater(result["global_step"], 0)
+            self.assertGreater(result["history"][0]["validation"]["loss"], 0)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_six_channel_context_is_loaded_batched_and_trained(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "context.jsonl"
+            rows = []
+            channels = ["task", "constraint", "memory", "evidence", "expert_result", "review"]
+            for i in range(8):
+                rows.append({
+                    "id": f"ctx-{i}",
+                    "text": ("ADGI 通过证据和约束完成任务。" * 3) + str(i),
+                    "context": [
+                        {"channel": channel, "text": f"{channel} 内容 {i}",
+                         "source_ref": f"source:{channel}:{i}",
+                         "trust": "verified" if channel == "evidence" else "candidate"}
+                        for channel in channels[:(i % 6) + 1]
+                    ],
+                })
+            self.write_jsonl(path, rows)
+            train_loader, validation_loader, manifest = build_text_dataloaders(
+                path, batch_size=2, max_seq_len=24, seed=13,
+                include_cognitive_context=True, max_context_tokens=96,
+            )
+            self.assertTrue(manifest["cognitive_context_enabled"])
+            self.assertEqual(set(manifest["context_channels"]), set(channels))
+            batch = next(iter(train_loader))
+            self.assertIn("context_attention_mask", batch)
+            self.assertTrue(torch.all(batch["context_attention_mask"].sum(dim=1) > 0).item())
+            model = build_model(NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=120, dropout=0.0,
+            ))
+            result = train_native_transformer(
+                model, train_loader,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=13),
+                validation_batches=validation_loader,
+            )
+            self.assertGreater(result["global_step"], 0)
+            self.assertGreater(result["history"][0]["validation"]["loss"], 0)
+
+    def test_context_changes_corpus_fingerprint(self):
+        plain = [TextDocument("doc", "same text", "fixture")]
+        contextual = [TextDocument("doc", "same text", "fixture", (
+            __import__("adgi.cognitive_context", fromlist=["CognitiveContextItem"]).CognitiveContextItem(
+                "memory", "prior fact", "memory:1", "candidate"
+            ),
+        ))]
+        self.assertNotEqual(corpus_fingerprint(plain), corpus_fingerprint(contextual))
+
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_context_batch_uses_context_collator_for_validation_and_masks_padding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mixed-context.jsonl"
+            rows = [
+                {"id": f"doc-{i}", "text": ("语言模型学习上下文。" * 5) + str(i),
+                 "context": [{"channel": "task", "text": "任务" + ("扩展" * i),
+                              "source_ref": f"task:{i}"}]}
+                for i in range(10)
+            ]
+            self.write_jsonl(path, rows)
+            train_loader, validation_loader, _ = build_text_dataloaders(
+                path, batch_size=10, max_seq_len=24, seed=3,
+                validation_fraction=0.3, include_cognitive_context=True,
+                max_context_tokens=128,
+            )
+            for loader in (train_loader, validation_loader):
+                batch = next(iter(loader))
+                self.assertIn("context_attention_mask", batch)
+                self.assertTrue(torch.any(batch["context_attention_mask"] == 0).item())
+                model = build_model(NativeTransformerConfig(
+                    vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                    n_kv_heads=2, d_ff=64, max_seq_len=152, dropout=0.0,
+                ))
+                result = model(**batch)
+                self.assertTrue(torch.isfinite(result["loss"]).item())
+
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_masked_context_padding_cannot_change_text_logits(self):
+        torch.manual_seed(7)
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=2, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+        ))
+        model.eval()
+        text = torch.tensor([[1, 21, 22, 2]])
+        context = torch.tensor([[1, 31, 0]])
+        types = torch.tensor([[0, 3, 0]])
+        mask = torch.tensor([[1, 1, 0]])
+        changed_padding = torch.tensor([[1, 31, 177]])
+        with torch.no_grad():
+            first = model(text, context_input_ids=context, context_type_ids=types,
+                          context_attention_mask=mask)["logits"]
+            second = model(text, context_input_ids=changed_padding, context_type_ids=types,
+                           context_attention_mask=mask)["logits"]
+        self.assertTrue(torch.allclose(first[:, 3:, :], second[:, 3:, :], atol=1e-6, rtol=1e-6))
+
+
+if __name__ == "__main__":
+    unittest.main()
