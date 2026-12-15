@@ -429,6 +429,74 @@ def _nlp_task_model_candidate(p: dict[str, Any]) -> dict[str, Any]:
     return candidate
 
 
+def _normalize_trusted_domain_contract(contract: Any) -> tuple[dict[str, list[Any]], dict[str, Any]]:
+    """Validate caller-authored variable semantics and extract finite domains.
+
+    This validates contract shape and provenance declarations only. It cannot
+    authenticate the caller's authority or prove that meanings/units match reality.
+    """
+    if not isinstance(contract, dict) or set(contract) != {"schema", "contract_id", "version", "variables"}:
+        raise ValueError("trusted_domain_contract must contain exactly schema, contract_id, version, variables")
+    if contract.get("schema") != "adgi-trusted-domain-contract-v1":
+        raise ValueError("unsupported trusted_domain_contract schema")
+    for key in ("contract_id", "version"):
+        if not isinstance(contract.get(key), str) or not contract[key].strip():
+            raise ValueError(f"trusted_domain_contract.{key} must be a non-empty string")
+    variables = contract.get("variables")
+    if not isinstance(variables, dict) or not variables:
+        raise ValueError("trusted_domain_contract.variables must be a non-empty object")
+    domains: dict[str, list[Any]] = {}
+    normalized_variables: dict[str, dict[str, Any]] = {}
+    for name, spec in variables.items():
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("trusted contract variable names must be non-empty strings")
+        if not isinstance(spec, dict) or set(spec) != {"meaning", "unit", "source", "domain"}:
+            raise ValueError(f"trusted contract variable {name!r} must contain meaning, unit, source, domain")
+        for field in ("meaning", "unit", "source"):
+            if not isinstance(spec.get(field), str) or not spec[field].strip():
+                raise ValueError(f"trusted contract variable {name!r} requires non-empty {field}")
+        if spec["unit"].strip().lower() in {"unknown", "unspecified", "tbd"}:
+            raise ValueError(f"trusted contract variable {name!r} must declare an explicit unit or 'unitless'")
+        if not isinstance(spec.get("domain"), list) or not spec["domain"]:
+            raise ValueError(f"trusted contract variable {name!r} requires a non-empty finite domain")
+        domains[name] = list(spec["domain"])
+        normalized_variables[name] = {
+            "meaning": spec["meaning"].strip(),
+            "unit": spec["unit"].strip(),
+            "source": spec["source"].strip(),
+        }
+    canonical = json.dumps(contract, ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":"), allow_nan=False)
+    contract_digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return domains, {
+        "schema": contract["schema"],
+        "contract_id": contract["contract_id"].strip(),
+        "version": contract["version"].strip(),
+        "digest": contract_digest,
+        "variables": normalized_variables,
+        "semantic_status": "caller_asserted_not_independently_verified",
+    }
+
+
+def _nlp_task_candidate_csp_proposal_v2(p: dict[str, Any]) -> dict[str, Any]:
+    """Compile against an explicitly versioned caller-authored semantic domain contract."""
+    candidate, store_scope = _prepare_task_candidate_from_payload(p)
+    domains, contract_meta = _normalize_trusted_domain_contract(
+        _required(p, "trusted_domain_contract"))
+    proposal = compile_task_candidate_to_csp(
+        candidate,
+        problem_id=_required(p, "problem_id"),
+        trusted_domains=domains,
+        max_assignments=p.get("max_assignments", 1_000_000),
+    )
+    proposal["conversation_store_scope"] = store_scope
+    proposal["trusted_contract"] = {
+        "problem_id": p["problem_id"],
+        **contract_meta,
+    }
+    return proposal
+
+
 def _nlp_task_candidate_csp_proposal(p: dict[str, Any]) -> dict[str, Any]:
     """Compile the latest persisted user-turn candidate against caller-trusted domains.
 
@@ -740,6 +808,8 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
     "nlp_task_model_candidate": (_nlp_task_model_candidate, "task_model",
         "conversation_id,turn_id,interpretation_id[,conversation_db_path]", "language"),
     "nlp_task_candidate_csp_proposal": (_nlp_task_candidate_csp_proposal, "task_candidate_compiler",
+    "nlp_task_candidate_csp_proposal_v2": (_nlp_task_candidate_csp_proposal_v2, "task_candidate_compiler",
+        "conversation_id,turn_id,interpretation_id,problem_id,trusted_domain_contract[,conversation_db_path,max_assignments]", "planning"),
         "conversation_id,turn_id,interpretation_id,problem_id,trusted_domains[,conversation_db_path,max_assignments]", "planning"),
     "nlp_capability_binding_candidate": (_nlp_capability_binding_candidate, "capability_binding",
         "task_candidate,capability_id,arguments", "planning"),
