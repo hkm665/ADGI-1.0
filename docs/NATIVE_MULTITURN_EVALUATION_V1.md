@@ -62,8 +62,8 @@ python scripts/evaluate_native_multiturn_dialogue.py \
 Each case is replayed as a fresh conversation, with all turns in order. The report includes checkpoint digest, prompt contract version, dataset digest,
 per-field exact match, per-turn exact match, per-case exact match, context-truncation
 flags, and mismatches. V3 additionally reports dialogue proposal item precision/recall,
-reducer-status accuracy, target-validation accuracy, proposal-status accuracy,
-context-completeness accuracy, and exact transition-turn rate. These are scored
+reducer-status accuracy, target-validation accuracy, conflict-latch blocking accuracy,
+proposal-status accuracy, context-completeness accuracy, and exact transition-turn rate. These are scored
 against the human-adjudicated V3 labels, not inferred from proposal availability.
 
 ## Interpretation boundary
