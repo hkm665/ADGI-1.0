@@ -8,10 +8,13 @@ integration test and does not infer comprehension from JSON validity.
 
 ## Dataset contract
 
-The input is one UTF-8 JSON document. The evaluator accepts both
-`adgi-native-multiturn-eval-v1` (legacy ten-field frames) and
-`adgi-native-multiturn-eval-v2` (eleven-field V2 frames). New heldout releases
-should use V2.
+The input is one UTF-8 JSON document. The evaluator accepts three versioned contracts:
+- V1: legacy ten-field semantic frames.
+- V2: eleven-field frames including `discourse_updates`.
+- V3: V2 frames plus human-adjudicated dialogue-state transition expectations.
+
+New heldout releases intended to measure correction/retraction/conflict handling
+should use V3. V1 and V2 remain readable for historical comparisons.
 
 - `metadata.annotation_status` must be `human_adjudicated`.
 - `metadata.annotator_count` must be at least 2; disagreements must be adjudicated.
@@ -56,13 +59,20 @@ python scripts/evaluate_native_multiturn_dialogue.py \
   --device cpu
 ```
 
-Each case is replayed as a fresh conversation, with all turns in order. The report includes
-checkpoint digest, prompt contract version, dataset digest, per-field exact match,
-per-turn exact match, per-case exact match, context-truncation flags, and mismatches.
+Each case is replayed as a fresh conversation, with all turns in order. V1/V2 datasets emit report schema `adgi-native-multiturn-eval-report-v1`; V3
+emits `adgi-native-multiturn-eval-report-v2`. The report includes checkpoint
+digest, prompt contract version, dataset digest,
+per-field exact match, per-turn exact match, per-case exact match, context-truncation
+flags, and mismatches. V3 additionally reports dialogue proposal item precision/recall,
+reducer-status accuracy, target-validation accuracy, conflict-latch blocking accuracy,
+proposal-status accuracy, context-completeness accuracy, and exact transition-turn rate. These are scored
+against the human-adjudicated V3 labels, not inferred from proposal availability.
 
 ## Interpretation boundary
 
-Exact-match scores are diagnostics, not a universal comprehension score. A passing run
-does not establish general language understanding, truth grounding, causal reasoning,
-safety, or deployment readiness. No acceptance threshold is embedded in this harness;
+Exact-match and transition scores are diagnostics, not a universal comprehension score.
+A V3 score measures whether the candidate dialogue-state proposal matches adjudicated
+transition labels; it still does not establish that the proposed state is true or should
+be automatically applied. A passing run does not establish general language understanding,
+truth grounding, causal reasoning, safety, or deployment readiness. No acceptance threshold is embedded in this harness;
 the threshold must be specified and frozen before looking at heldout results.
