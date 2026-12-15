@@ -143,7 +143,7 @@ def main(argv=None):
         train_docs,max_bytes=args.tokenizer_sample_bytes,seed=args.seed
     )
     tokenizer_sample_sha256=hashlib.sha256(
-        "\\n".join(samples).encode("utf-8")
+        "\n".join(samples).encode("utf-8")
     ).hexdigest()
     tokenizer=ByteBPETokenizer.train(samples,vocab_size=args.tokenizer_vocab_size)
     train_loader,val_loader,manifest=build_lcsi_dataloaders(
