@@ -103,6 +103,24 @@ For every arm and each target device, record:
 
 Warm up separately, synchronize before and after timed CUDA regions, and use at least five measured repetitions for smoke profiling; use a larger sample for stable p95. Report failed and OOM configurations instead of omitting them.
 
+### Checkpoint-boundary memory lower bound (analytical, not measured)
+
+The current retained-hidden-state PICE training path checkpoints each layer-range input. For a request with N=614,400 valid tokens, D=256 hidden width and BF16 (2 bytes/value), one full-request hidden boundary is:
+
+`N × D × 2 = 314,572,800 bytes = 300 MiB`.
+
+If every interval boundary retains one such full-request input, the approximate checkpoint-input lower bound is:
+
+| Exchange interval | Layer ranges for 80 layers | Boundary-input lower bound |
+|---:|---:|---:|
+| 8 | 10 | 2.93 GiB |
+| 4 | 20 | 5.86 GiB |
+| 2 | 40 | 11.72 GiB |
+
+FP32 doubles these figures. These are lower bounds for retained checkpoint inputs only: they exclude model weights, latent banks, masks, autograd metadata, attention/FFN workspaces, optimizer state, allocator fragmentation and temporary chunk microbatch tensors. They are not peak-VRAM measurements. Inference under `torch.inference_mode()` does not retain autograd checkpoint boundaries, but its peak memory must still be measured independently.
+
+The benchmark report must therefore distinguish (a) this analytical boundary-input estimate, (b) measured CUDA peak allocated/reserved memory, and (c) host-memory usage. Do not infer deployability from the lower bound alone.
+
 ## 8. Promotion gates
 
 PICE is promoted only if:
@@ -117,8 +135,8 @@ GPU utilization percentage alone is not an objective. Maximize useful, correct w
 
 ## 9. Implementation sequencing
 
-- Phase 0: add layer-range execution support to the Native Transformer without changing the existing `forward` contract; test cache, masks, MoE loss and router stats. **Initial primitive implemented** as `ADGINativeTransformer.forward_layer_range()`; it accepts already embedded hidden states, executes a half-open layer range, returns pre-final-norm states for intermediate ranges, and applies `final_norm` only when the range reaches `n_layers`. It does not expose KV cache or logits. Regression coverage compares sequential ranges against ordinary full forward and checks gradients, LCSI state reads, invalid bounds, and MoE auxiliary/router outputs. This completes the execution primitive only; PICE itself remains unimplemented.
-- Phase 1: add a small exchange adapter and reducer with request-batch isolation tests. **Reducer primitive implemented** as `RequestLocalLatentReducer` in `adgi/inter_chunk_exchange.py`: learned request-local latent queries, optional prior latent state, masked chunk-summary attention, gated residual update, and strict per-row valid-chunk requirement. Tests cover batched-vs-independent request parity, padding-summary invariance, previous-state and learned-query gradients, and invalid masks. This is the reducer primitive only; the periodic schedule and integration into `FullContextComputer` remain Phase 2.
+- Phase 0: add layer-range execution support to the Native Transformer without changing the existing `forward` contract; test cache, masks, MoE loss and router stats. **Initial primitive implemented** as `ADGINativeTransformer.forward_layer_range()`; it accepts already embedded hidden states, executes a half-open layer range, returns pre-final-norm states for intermediate ranges, and applies `final_norm` only when the range reaches `n_layers`. It does not expose KV cache or logits. Regression coverage compares sequential ranges against ordinary full forward and checks gradients, LCSI state reads, invalid bounds, and MoE auxiliary/router outputs. This completes the layer-range execution primitive. The periodic schedule and reducer integration are described in the later Phase 1/2 status below; do not read this historical phase note as the current implementation state.
+- Phase 1: add a small exchange adapter and reducer with request-batch isolation tests. **Reducer primitive implemented** as `RequestLocalLatentReducer` in `adgi/inter_chunk_exchange.py`: learned request-local latent queries, optional prior latent state, masked chunk-summary attention, gated residual update, and strict per-row valid-chunk requirement. Tests cover batched-vs-independent request parity, padding-summary invariance, previous-state and learned-query gradients, and invalid masks. This completes the reducer primitive. The periodic schedule and `FullContextComputer` integration have since been implemented as the opt-in Phase 2 strategy-A prototype described below.
 - Phase 2: add PICE strategy A to `FullContextComputer`, behind an explicit `exchange_interval` option; default remains disabled. **Initial strategy-A prototype implemented**: `exchange_interval=0` preserves the post-encoding fusion baseline; positive intervals retain each chunk's hidden states, execute shared layer ranges over chunk microbatches, expose the current request-local latents through LCSI cross-attention during each range, then update latents from position-aware masked chunk summaries. The implementation uses the request-local reducer from Phase 1, keeps every valid token in every layer, and returns executed token-layer evaluation counts plus exchange telemetry. The benchmark now sweeps intervals `0,2,4,8`. This is an opt-in research prototype, not a promoted default; numerical parity, quality, memory and hardware performance gates remain open.
 - Phase 3: add parity/gradient/checkpoint tests and benchmark arms A0/A1/A2.
 - Phase 4: run long-context held-out evaluation and target-hardware profiling.
