@@ -181,14 +181,25 @@ def _prepare_batch(batch: Mapping[str, Any], device: Any) -> dict[str, Any]:
     allowed = {
         "input_ids", "attention_mask", "labels",
         "context_input_ids", "context_type_ids", "context_attention_mask",
+        "cognitive_state_vectors", "cognitive_state_mask",
+        "cognitive_state_mode",
     }
     unknown = set(batch) - allowed
     if unknown:
         raise ValueError(f"unsupported batch fields: {sorted(unknown)}")
     for key, value in batch.items():
+        if key == "cognitive_state_mode":
+            if value not in ("pooled", "cross_attention"):
+                raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
+            prepared[key] = value
+            continue
         if not isinstance(value, torch.Tensor):
             raise TypeError(f"batch field {key} must be a torch.Tensor")
         prepared[key] = value.to(device)
+    if "cognitive_state_mask" in prepared and "cognitive_state_vectors" not in prepared:
+        raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
+    if "cognitive_state_mode" in prepared and "cognitive_state_vectors" not in prepared:
+        raise ValueError("cognitive_state_mode requires cognitive_state_vectors")
     if "labels" not in prepared:
         prepared["labels"] = prepared["input_ids"]
     return prepared
