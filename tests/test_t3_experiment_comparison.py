@@ -1,0 +1,78 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.compare_t3_experiments import compare_experiments
+from scripts.validate_t3_dataset import DatasetValidationError
+
+
+class T3ExperimentComparisonTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.paths = {"A0": [], "A1": []}
+        for arm, scores in {"A0": [0.50, 0.52, 0.48], "A1": [0.60, 0.62, 0.58]}.items():
+            for seed, score in zip((11, 17, 23), scores):
+                name = f"{arm}-{seed}.json"
+                report = {
+                    "schema": "adgi-t3-score-v1",
+                    "dataset_id": "t3-main",
+                    "split": "sealed_test",
+                    "split_sha256": "a" * 64,
+                    "example_count": 120,
+                    "run_metadata": {
+                        "checkpoint_sha256": (str(seed % 10) * 64),
+                        "model_config_sha256": "b" * 64,
+                        "tokenizer_sha256": "c" * 64,
+                        "code_revision": "d" * 40,
+                        "seed": seed,
+                    },
+                    "exact_semantic_match_accuracy": score,
+                    "expected_action_accuracy": score + 0.05,
+                }
+                (self.root / name).write_text(json.dumps(report), encoding="utf-8")
+                self.paths[arm].append(name)
+        self.bundle = self.root / "bundle.json"
+        self.write_bundle()
+
+    def write_bundle(self):
+        self.bundle.write_text(json.dumps({
+            "schema": "adgi-t3-experiment-bundle-v1",
+            "baseline_arm": "A0",
+            "arms": self.paths,
+        }), encoding="utf-8")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_matched_seed_comparison_reports_deltas_and_no_auto_promotion(self):
+        result = compare_experiments(self.bundle)
+        self.assertEqual(result["schema"], "adgi-t3-experiment-comparison-v1")
+        self.assertEqual(result["arms"]["A1"]["seed_count"], 3)
+        self.assertAlmostEqual(result["arms"]["A1"]["delta_vs_baseline"]["exact_semantic_match_accuracy"], 0.10)
+        self.assertEqual(result["promotion_decision"], "NOT_AUTOMATIC")
+
+    def test_rejects_seed_set_mismatch_between_arms(self):
+        self.paths["A1"][0] = self.paths["A1"][0].replace("11", "99")
+        self.write_bundle()
+        with self.assertRaises(DatasetValidationError):
+            compare_experiments(self.bundle)
+
+    def test_rejects_split_digest_mismatch(self):
+        path = self.root / self.paths["A1"][0]
+        report = json.loads(path.read_text(encoding="utf-8"))
+        report["split_sha256"] = "e" * 64
+        path.write_text(json.dumps(report), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "share dataset, split digest"):
+            compare_experiments(self.bundle)
+
+    def test_rejects_path_traversal(self):
+        self.paths["A1"][0] = "../outside.json"
+        self.write_bundle()
+        with self.assertRaisesRegex(DatasetValidationError, "escapes experiment bundle"):
+            compare_experiments(self.bundle)
+
+
+if __name__ == "__main__":
+    unittest.main()
