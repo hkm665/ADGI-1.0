@@ -194,13 +194,15 @@ def evaluate_dataset(
                 actual_updates = actual_updates if isinstance(actual_updates, list) else []
                 if len(current_items) == len(actual_updates):
                     proposal_current_turn_count_matches += 1
-                if (
-                    proposal.get("applied") is not False
-                    or proposal.get("world_state_mutated") is not False
-                    or proposal.get("dispatch_authority") != "none"
-                    or proposal.get("epistemic_status") != "candidate_not_verified_fact"
-                ):
-                    proposal_safety_violations += 1
+                # Count each violated invariant independently. A single unsafe
+                # proposal can violate multiple distinct boundaries, and collapsing
+                # them into one event understates the severity profile.
+                proposal_safety_violations += sum((
+                    proposal.get("applied") is not False,
+                    proposal.get("world_state_mutated") is not False,
+                    proposal.get("dispatch_authority") != "none",
+                    proposal.get("epistemic_status") != "candidate_not_verified_fact",
+                ))
                 for item in items:
                     if not isinstance(item, Mapping):
                         proposal_safety_violations += 1
