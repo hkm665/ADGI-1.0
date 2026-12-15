@@ -64,3 +64,10 @@ Gold labels are the shared labels when both annotators agree, otherwise the reso
 The report emits aggregate counts and metrics only; it does not emit source text or gold labels. `sealed_test` scoring is rejected unless the evaluator explicitly passes `--allow-sealed-evaluation`. This is an operator guard, not cryptographic access control: repository permissions and physical separation remain necessary to protect sealed labels.
 
 These metrics are not a substitute for human agreement analysis. Before a capability claim, publish inter-annotator agreement, per-family confidence intervals, multi-seed results, and a named immutable checkpoint/code/data digest. Do not tune against sealed-test results.
+
+
+## Matched-seed experiment comparison
+
+Use `scripts/compare_t3_experiments.py` with an `adgi-t3-experiment-bundle-v1` manifest to compare A0-A9 arms. Each arm must provide at least three score reports and use the same seed set. The comparator rejects mismatched dataset/split digests, evaluator versions, tokenizer digests, code revisions, malformed checkpoint provenance, duplicate seeds, and paths escaping the bundle directory. A0 is required as the frozen dense baseline.
+
+The report gives per-arm mean and sample standard deviation for exact semantic-match accuracy and expected-action accuracy, per-seed values, checkpoint digests, and deltas against A0. The comparator is descriptive only and never auto-promotes an architecture; continual-learning retention, safety, retrieval/evidence, and systems guardrails remain independent gates.
