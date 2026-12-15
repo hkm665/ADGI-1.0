@@ -787,11 +787,20 @@ class NativeTrainingTests(unittest.TestCase):
         from adgi.native_parameter_efficient import inject_lora_adapters
 
         torch.manual_seed(79)
-        model = build_model(self.config())
+        model = build_model(self.config(
+            enable_lcsi=True, ffn_type="moe", moe_num_experts=3, moe_top_k=1,
+        ))
         inject_lora_adapters(
             model, rank=2, alpha=4.0, target_suffixes=("attention.q_proj",),
         )
-        batch = self.batches()[0]
+        configure_native_lcsi_trainability(model, train_lora_adapters=True)
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 11, 12]]),
+            "cognitive_state_input_ids": torch.tensor([[[1, 40, 41]]]),
+            "cognitive_state_type_ids": torch.zeros((1, 1, 3), dtype=torch.long),
+            "cognitive_state_attention_mask": torch.ones((1, 1, 3), dtype=torch.long),
+            "cognitive_state_mode": "cross_attention",
+        }
         fisher = estimate_diagonal_fisher(model, [batch], max_batches=1)
         ewc_state = build_ewc_state(model, fisher)
         trainable_names = {
@@ -802,7 +811,10 @@ class NativeTrainingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             result = train_native_transformer(
                 model, [batch],
-                config=NativeTrainingConfig(epochs=1, learning_rate=1e-2, seed=79),
+                config=NativeTrainingConfig(
+                    epochs=1, learning_rate=1e-2, seed=79,
+                    cognitive_state_mode="cross_attention",
+                ),
                 checkpoint_path=Path(directory) / "lora-ewc.pt",
                 ewc_state=ewc_state,
                 ewc_strength=0.1,
