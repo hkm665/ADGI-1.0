@@ -140,6 +140,7 @@ def load_native_checkpoint(
     *,
     optimizer: Any = None,
     map_location: Any = "cpu",
+    expected_ewc_state: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -149,6 +150,20 @@ def load_native_checkpoint(
     expected_config = model.config.to_dict()
     if payload.get("model_config") != expected_config:
         raise ValueError("checkpoint model configuration does not match target model")
+    # Validate all optional continual-learning tensors and caller identity
+    # before mutating model or optimizer state.
+    continual_state = _validated_ewc_checkpoint_state(
+        payload.get("continual_learning_state")
+    )
+    if expected_ewc_state is not None and continual_state is not None:
+        expected_clean = _validated_ewc_checkpoint_state(expected_ewc_state)
+        if expected_clean is None or set(expected_clean["fisher"]) != set(continual_state["fisher"]):
+            raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
+        for key in continual_state["fisher"]:
+            if not torch.equal(expected_clean["fisher"][key], continual_state["fisher"][key]):
+                raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
+            if not torch.equal(expected_clean["anchor"][key], continual_state["anchor"][key]):
+                raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
     model_state = payload.get("model_state")
     if not isinstance(model_state, dict):
         raise ValueError("checkpoint model_state must be a mapping")
@@ -161,7 +176,7 @@ def load_native_checkpoint(
     return {
         "training_state": payload.get("training_state", {}),
         "tokenizer_metadata": payload.get("tokenizer_metadata", {}),
-        "continual_learning_state": _validated_ewc_checkpoint_state(payload.get("continual_learning_state")),
+        "continual_learning_state": continual_state,
         "schema": payload["schema"],
     }
 
@@ -252,7 +267,8 @@ def train_native_transformer(
         )
     if resume_from is not None:
         restored = load_native_checkpoint(
-            resume_from, model, optimizer=optimizer, map_location=device
+            resume_from, model, optimizer=optimizer, map_location=device,
+            expected_ewc_state=ewc_state if ewc_strength > 0 else None,
         )
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
@@ -265,15 +281,6 @@ def train_native_transformer(
             if saved_ewc_state is None:
                 raise ValueError("resume checkpoint is missing its EWC consolidation state")
             ewc_state = saved_ewc_state
-        elif ewc_strength > 0 and restored.get("continual_learning_state") is not None:
-            saved_ewc_state = restored["continual_learning_state"]
-            if set(ewc_state.get("fisher", {})) != set(saved_ewc_state.get("fisher", {})):
-                raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
-            for key in saved_ewc_state["fisher"]:
-                if not torch.equal(ewc_state["fisher"][key].detach().cpu(), saved_ewc_state["fisher"][key]):
-                    raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
-                if not torch.equal(ewc_state["anchor"][key].detach().cpu(), saved_ewc_state["anchor"][key]):
-                    raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
