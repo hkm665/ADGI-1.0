@@ -191,22 +191,22 @@ def summarize_factorial_outcomes(rows, canonical_order_rows, *, threshold=0.95):
     canonical_order_outcomes = {}
     for order_name, order_rows in canonical_order_rows.items():
         canonical_order_outcomes[order_name] = {
-            str(int(row["data_seed"])): bool(
+            (int(row["init_seed"]), int(row["data_seed"])): bool(
                 float(row["evaluation"]["accuracy"]) >= threshold
             )
             for row in order_rows
         }
     canonical_order_effect = False
-    data_seeds = sorted({
-        data_seed
+    canonical_cells = {
+        cell
         for outcomes in canonical_order_outcomes.values()
-        for data_seed in outcomes
-    })
-    for data_seed in data_seeds:
+        for cell in outcomes
+    }
+    for cell in canonical_cells:
         values = {
-            outcomes[str(data_seed)]
+            outcomes[cell]
             for outcomes in canonical_order_outcomes.values()
-            if str(data_seed) in outcomes
+            if cell in outcomes
         }
         if len(values) > 1:
             canonical_order_effect = True
@@ -224,7 +224,8 @@ def summarize_factorial_outcomes(rows, canonical_order_rows, *, threshold=0.95):
     canonical_rescue = any(
         passed
         for outcomes in canonical_order_outcomes.values()
-        for passed in outcomes.values()
+        for (init_seed, _data_seed), passed in outcomes.items()
+        if init_seed in stalled
     ) if stalled else False
     return {
         "accuracy_threshold": threshold,
