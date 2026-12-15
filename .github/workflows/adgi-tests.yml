@@ -40,6 +40,8 @@ jobs:
         run: python -m unittest tests.test_knowledge_assimilation -v
       - name: Native evidence context and model consumption
         run: python -m unittest tests.test_native_evidence -v
+      - name: Native retrieval planning and supervised learning
+        run: python -m unittest tests.test_native_retrieval -v
       - name: ADGI native text corpus and data pipeline
         run: python -m unittest tests.test_native_data -v
       - name: ADGI native pretraining CLI contract
