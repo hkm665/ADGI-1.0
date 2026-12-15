@@ -105,6 +105,19 @@ class NativeTransformerTests(unittest.TestCase):
  def test_generate_is_bounded(self):
   m=build_model(self.config()).eval(); x=torch.tensor([[1,5,6]])
   self.assertEqual(tuple(m.generate(x,max_new_tokens=3).shape),(1,6))
+ def test_generate_preserves_mixed_submodule_modes_with_batched_eos(self):
+  m=build_model(self.config()).train(); x=torch.tensor([[1,10],[1,11]])
+  m.layers[0].attention.eval()
+  m.layers[1].ffn_norm.eval()
+  before=[(module,module.training) for module in m.modules()]
+  scripted_next_tokens=[
+   torch.tensor([[ByteTokenizer.EOS],[12]]),
+   torch.tensor([[13],[ByteTokenizer.EOS]]),
+  ]
+  with patch("torch.argmax",side_effect=scripted_next_tokens):
+   m.generate(x,max_new_tokens=2,eos_token_id=ByteTokenizer.EOS)
+  self.assertTrue(all(module.training==was_training for module,was_training in before))
+
  def test_generate_keeps_finished_batch_rows_at_eos(self):
   m=build_model(self.config()).eval()
   x=torch.tensor([[1,10],[1,11]])
