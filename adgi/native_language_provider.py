@@ -160,12 +160,14 @@ class NativeTransformerLanguageProvider:
                     "update_event_ids": dropped_update_event_ids,
                 }, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest(),
             }
-            if not compact_manifest:
-                def preview(values: list[str]) -> list[str]:
-                    return values if len(values) <= 8 else values[:4] + values[-4:]
-                summary["dropped_turn_ids_preview"] = preview(dropped_turn_ids)
-                summary["dropped_interpretation_ids_preview"] = preview(dropped_interpretation_ids)
-                summary["dropped_update_event_ids_preview"] = preview(dropped_update_event_ids)
+            # Keep previews in the out-of-band audit manifest even when the
+            # prompt context has been compacted. Compactness applies only to
+            # model input; it must not erase audit detail from the response.
+            def preview(values: list[str]) -> list[str]:
+                return values if len(values) <= 8 else values[:4] + values[-4:]
+            summary["dropped_turn_ids_preview"] = preview(dropped_turn_ids)
+            summary["dropped_interpretation_ids_preview"] = preview(dropped_interpretation_ids)
+            summary["dropped_update_event_ids_preview"] = preview(dropped_update_event_ids)
             if dropped_turn_ids or dropped_interpretation_ids or dropped_update_event_ids:
                 manifest["native_token_budget"] = summary
                 # The full audit manifest is returned out-of-band. Injecting it
