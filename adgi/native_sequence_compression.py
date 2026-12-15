@@ -59,7 +59,7 @@ if torch is not None:
                 or compression_factor <= 0
             ):
                 raise ValueError("compression_factor must be a positive integer")
-            if not math.isfinite(eps) or eps <= 0:
+            if isinstance(eps, bool) or not isinstance(eps, (int, float)) or not math.isfinite(eps) or eps <= 0:
                 raise ValueError("eps must be finite and positive")
             self.d_model = d_model
             self.compression_factor = compression_factor
