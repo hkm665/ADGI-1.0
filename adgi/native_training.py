@@ -185,6 +185,26 @@ def _validated_ewc_checkpoint_state(value: Optional[Mapping[str, Any]]) -> Optio
     }
 
 
+def _validated_replay_buffer_state(value: Optional[Mapping[str, Any]]) -> Optional[dict[str, Any]]:
+    """Validate replay tensors/provenance using an isolated buffer instance."""
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise TypeError("replay buffer checkpoint state must be a mapping")
+    try:
+        from .native_replay import ApprovedReplayBuffer
+        max_examples = value.get("max_examples")
+        max_tokens = value.get("max_tokens")
+        candidate = ApprovedReplayBuffer(
+            max_examples=max_examples,
+            max_tokens=max_tokens,
+        )
+        candidate.load_state_dict(value)
+    except Exception as exc:
+        raise ValueError(f"invalid replay buffer checkpoint state: {exc}") from exc
+    return candidate.state_dict()
+
+
 def save_native_checkpoint(
     path: str | os.PathLike[str],
     model: Any,
@@ -193,12 +213,14 @@ def save_native_checkpoint(
     training_state: Optional[Mapping[str, Any]] = None,
     tokenizer_metadata: Optional[Mapping[str, Any]] = None,
     continual_learning_state: Optional[Mapping[str, Any]] = None,
+    replay_buffer_state: Optional[Mapping[str, Any]] = None,
 ) -> Path:
     """Atomically save model/optimizer state and safe, versioned metadata."""
     _require_torch()
     state = dict(training_state or {})
     tokenizer = dict(tokenizer_metadata or {})
     continual_state = _validated_ewc_checkpoint_state(continual_learning_state)
+    replay_state = _validated_replay_buffer_state(replay_buffer_state)
     _safe_metadata(state, "training_state")
     _safe_metadata(tokenizer, "tokenizer_metadata")
     payload = {
@@ -209,6 +231,7 @@ def save_native_checkpoint(
         "training_state": state,
         "tokenizer_metadata": tokenizer,
         "continual_learning_state": continual_state,
+        "replay_buffer_state": replay_state,
     }
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -235,6 +258,9 @@ def load_native_checkpoint(
     require_ewc_state: bool = False,
     expected_ewc_strength: Optional[float] = None,
     expected_cognitive_state_mode: Optional[str] = None,
+    expected_replay_config: Optional[Mapping[str, Any]] = None,
+    replay_buffer: Any = None,
+    require_replay_state: bool = False,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
