@@ -6,7 +6,6 @@ It is a teacher-forced next-token benchmark, not a substitute for free-generatio
 task evaluation.
 """
 from __future__ import annotations
-import math
 from collections.abc import Iterable, Mapping
 import torch
 from torch.nn import functional as F
@@ -18,7 +17,7 @@ def _snapshot_training_flags(model):
 
 def _restore_training_flags(snapshot):
     # Parent-first restoration preserves deliberately mixed child train/eval modes.
-    for module, training in sorted(snapshot, key=lambda item: len(list(item[0].modules()))):
+    for module, training in snapshot:
         module.training = training
 
 
