@@ -140,6 +140,8 @@ class NativeTrainingTests(unittest.TestCase):
             metadata = load_native_checkpoint(path, restored, optimizer=restored_optimizer)
             self.assertEqual(metadata["training_state"]["global_step"], 7)
             self.assertEqual(metadata["tokenizer_metadata"]["kind"], "byte")
+            self.assertTrue(metadata["optimizer_state_restored"])
+            self.assertFalse(metadata["legacy_lcsi_checkpoint"])
             for key, value in model.state_dict().items():
                 self.assertTrue(torch.equal(value, restored.state_dict()[key]))
 
@@ -159,6 +161,28 @@ class NativeTrainingTests(unittest.TestCase):
                 self.assertTrue(torch.equal(value, restored.state_dict()[key]))
             for layer in restored.layers:
                 self.assertEqual(float(layer.cognitive_state_gate.detach().item()), 0.0)
+
+    def test_legacy_optimizer_state_is_not_restored_after_lcsi_parameters_are_added(self):
+        legacy_model = build_model(self.config())
+        legacy_optimizer = torch.optim.AdamW(legacy_model.parameters(), lr=1e-3)
+        batch = self.batches()[0]
+        legacy_model(**{**batch, "labels": batch["input_ids"]})["loss"].backward()
+        legacy_optimizer.step()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-with-optimizer.pt"
+            save_native_checkpoint(path, legacy_model, optimizer=legacy_optimizer)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            payload["model_config"].pop("enable_lcsi")
+            torch.save(payload, path)
+
+            target = build_model(self.config(enable_lcsi=True))
+            fresh_optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
+            metadata = load_native_checkpoint(path, target, optimizer=fresh_optimizer)
+            self.assertTrue(metadata["legacy_lcsi_checkpoint"])
+            self.assertFalse(metadata["optimizer_state_restored"])
+            self.assertEqual(len(fresh_optimizer.state), 0)
+            for key, value in legacy_model.state_dict().items():
+                self.assertTrue(torch.equal(value, target.state_dict()[key]))
 
     def test_legacy_config_without_lcsi_flag_loads_as_baseline(self):
         model = build_model(self.config())
