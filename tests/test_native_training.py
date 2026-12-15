@@ -457,6 +457,153 @@ class NativeTrainingTests(unittest.TestCase):
                 )
 
 
+    def test_lora_adapters_bind_to_verified_base_checkpoint_and_round_trip(self):
+        from adgi.native_parameter_efficient import (
+            inject_lora_adapters, load_lora_adapter, save_lora_adapter,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            base_path = Path(directory) / "base.pt"
+            adapter_path = Path(directory) / "adapter.pt"
+            base_model = build_model(self.config())
+            save_native_checkpoint(base_path, base_model)
+            reference = build_model(self.config())
+            load_native_checkpoint(base_path, reference)
+            batch = self.batches()[0]
+            reference.eval()
+            with torch.no_grad():
+                reference_logits = reference(**batch)["logits"]
+
+            model = build_model(self.config())
+            load_native_checkpoint(base_path, model)
+            summary = inject_lora_adapters(
+                model, rank=2, alpha=4.0, target_suffixes=("attention.q_proj",),
+            )
+            model.eval()
+            with torch.no_grad():
+                initial_logits = model(**batch)["logits"]
+            self.assertTrue(torch.allclose(reference_logits, initial_logits, atol=1e-7, rtol=1e-6))
+            self.assertGreater(summary["trainable_parameters"], 0)
+            frozen_before = {
+                name: value.detach().clone()
+                for name, value in model.named_parameters() if not value.requires_grad
+            }
+            optimizer = torch.optim.AdamW(
+                [p for p in model.parameters() if p.requires_grad], lr=1e-2,
+            )
+            model.train()
+            optimizer.zero_grad(set_to_none=True)
+            model(**{**batch, "labels": batch["input_ids"]})["loss"].backward()
+            optimizer.step()
+            self.assertTrue(any(
+                not torch.equal(before, dict(model.named_parameters())[name])
+                for name, before in frozen_before.items()
+            ) is False)
+            save_lora_adapter(
+                adapter_path, model, base_checkpoint_path=base_path,
+                model_config=self.config().to_dict(),
+                tokenizer_metadata={"tokenizer": "byte-v1"},
+            )
+
+            restored = build_model(self.config())
+            load_native_checkpoint(base_path, restored)
+            inject_lora_adapters(
+                restored, rank=2, alpha=4.0, target_suffixes=("attention.q_proj",),
+            )
+            load_lora_adapter(
+                adapter_path, restored, base_checkpoint_path=base_path,
+                expected_model_config=self.config().to_dict(),
+                expected_tokenizer_metadata={"tokenizer": "byte-v1"},
+            )
+            original_modules = {
+                name: module for name, module in model.named_modules()
+                if hasattr(module, "lora_A")
+            }
+            restored_modules = {
+                name: module for name, module in restored.named_modules()
+                if hasattr(module, "lora_A")
+            }
+            self.assertEqual(set(original_modules), set(restored_modules))
+            for name in original_modules:
+                self.assertTrue(torch.equal(
+                    original_modules[name].lora_A, restored_modules[name].lora_A
+                ))
+                self.assertTrue(torch.equal(
+                    original_modules[name].lora_B, restored_modules[name].lora_B
+                ))
+
+            wrong_base = build_model(self.config())
+            with torch.no_grad():
+                wrong_base.token_embedding.weight[0, 0].add_(0.5)
+            wrong_path = Path(directory) / "wrong-base.pt"
+            save_native_checkpoint(wrong_path, wrong_base)
+            inject_lora_adapters(
+                wrong_base, rank=2, alpha=4.0, target_suffixes=("attention.q_proj",),
+            )
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                load_lora_adapter(
+                    adapter_path, wrong_base, base_checkpoint_path=wrong_path,
+                    expected_model_config=self.config().to_dict(),
+                    expected_tokenizer_metadata={"tokenizer": "byte-v1"},
+                )
+
+    def test_lora_adapter_load_is_atomic_for_invalid_later_entry(self):
+        from adgi.native_parameter_efficient import (
+            inject_lora_adapters, load_lora_adapter, save_lora_adapter,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            base_path = Path(directory) / "base.pt"
+            adapter_path = Path(directory) / "adapter.pt"
+            base = build_model(self.config())
+            save_native_checkpoint(base_path, base)
+            model = build_model(self.config())
+            load_native_checkpoint(base_path, model)
+            inject_lora_adapters(
+                model, rank=2, alpha=4.0,
+                target_suffixes=("attention.q_proj", "attention.v_proj"),
+            )
+            save_lora_adapter(
+                adapter_path, model, base_checkpoint_path=base_path,
+                model_config=self.config().to_dict(), tokenizer_metadata={},
+            )
+            payload = torch.load(adapter_path, weights_only=True)
+            names = sorted(payload["adapters"])
+            payload["adapters"][names[0]]["A"].fill_(0.25)
+            payload["adapters"][names[1]]["B"].fill_(float("nan"))
+            torch.save(payload, adapter_path)
+
+            target = build_model(self.config())
+            load_native_checkpoint(base_path, target)
+            inject_lora_adapters(
+                target, rank=2, alpha=4.0,
+                target_suffixes=("attention.q_proj", "attention.v_proj"),
+            )
+            first = dict(target.named_modules())[names[0]]
+            before = first.lora_A.detach().clone()
+            with self.assertRaisesRegex(ValueError, "non-finite"):
+                load_lora_adapter(
+                    adapter_path, target, base_checkpoint_path=base_path,
+                    expected_model_config=self.config().to_dict(),
+                    expected_tokenizer_metadata={},
+                )
+            self.assertTrue(torch.equal(before, first.lora_A))
+
+    def test_lcsi_trainability_can_include_lora_without_unfreezing_dense_backbone(self):
+        from adgi.native_parameter_efficient import inject_lora_adapters
+        model = build_model(self.config(enable_lcsi=True))
+        inject_lora_adapters(
+            model, rank=2, alpha=4.0, target_suffixes=("attention.q_proj",),
+        )
+        report = configure_native_lcsi_trainability(model, train_lora_adapters=True)
+        self.assertGreater(report["reader_parameters"], 0)
+        self.assertGreater(report["lora_adapter_parameters"], 0)
+        for name, parameter in model.named_parameters():
+            if name.endswith(".lora_A") or name.endswith(".lora_B"):
+                self.assertTrue(parameter.requires_grad)
+            elif ".cognitive_state_" in name:
+                self.assertTrue(parameter.requires_grad)
+            else:
+                self.assertFalse(parameter.requires_grad)
+
     def test_ewc_fisher_anchor_penalty_and_gradient(self):
         from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher, ewc_penalty
         model = build_model(self.config())
