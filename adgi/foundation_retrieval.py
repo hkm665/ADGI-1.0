@@ -139,12 +139,18 @@ class FoundationCorpusRetriever:
     ) -> list[FoundationRetrievalHit]:
         if authorization_required is not True:
             raise PermissionError("retrieval calls must require authorization")
-        if not isinstance(trusted_scope, Mapping) or not trusted_scope:
-            raise PermissionError("trusted caller scope is required")
+        if (not isinstance(trusted_scope, Mapping) or not trusted_scope
+                or any(not isinstance(k, str) or not k.strip() or not isinstance(v, str) or not v.strip()
+                       for k, v in trusted_scope.items())):
+            raise PermissionError("trusted caller scope must contain non-empty string dimensions")
         if not isinstance(query, str) or not query.strip():
             raise ValueError("query must be non-empty")
         if not isinstance(domain, str) or not domain.strip():
             raise ValueError("domain must be non-empty")
+        if not isinstance(knowledge_kind, str) or not knowledge_kind.strip():
+            raise ValueError("knowledge_kind must be non-empty")
+        if not isinstance(entities, list) or any(not isinstance(x, str) or not x.strip() for x in entities):
+            raise ValueError("entities must be a list of non-empty strings")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
             raise ValueError("limit must be an integer from 1 to 20")
         query_terms = _tokens(" ".join([query, domain, knowledge_kind, *entities]))
@@ -153,7 +159,7 @@ class FoundationCorpusRetriever:
         scored = []
         for row, tokens, frequencies in self.records:
             # Authorization is recomputed for every record on every retrieval.
-            if not self.authorize(dict(trusted_scope), row):
+            if self.authorize(dict(trusted_scope), row) is not True:
                 continue
             if row["domain"].casefold() != domain.casefold():
                 continue
