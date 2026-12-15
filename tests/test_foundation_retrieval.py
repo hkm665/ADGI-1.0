@@ -3,6 +3,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:
+    import torch
+except ImportError:
+    torch = None
+
 from adgi.foundation_retrieval import FoundationCorpusRetriever, generate_with_foundation_retrieval
 from adgi.native_evidence import build_evidence_context
 from adgi.native_transformer import ByteTokenizer
