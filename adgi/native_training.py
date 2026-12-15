@@ -340,6 +340,8 @@ def train_native_transformer(
         optimizer.zero_grad(set_to_none=True)
         pending = 0
         epoch_loss = 0.0
+        epoch_language_model_loss = 0.0
+        epoch_moe_aux_loss = 0.0
         batch_count = 0
         for batch in train_batches:
             prepared = _prepare_batch(batch, device)
@@ -351,6 +353,12 @@ def train_native_transformer(
             pending += 1
             batch_count += 1
             epoch_loss += float(loss.detach().item())
+            epoch_language_model_loss += float(
+                output.get("language_model_loss", loss).detach().item()
+            )
+            moe_aux = output.get("moe_aux_loss")
+            if moe_aux is not None:
+                epoch_moe_aux_loss += float(moe_aux.detach().item())
             if pending == config.gradient_accumulation_steps:
                 torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
                 optimizer.step()
@@ -374,6 +382,8 @@ def train_native_transformer(
         record: dict[str, Any] = {
             "epoch": epoch_index + 1,
             "train_loss": epoch_loss / batch_count,
+            "language_model_loss": epoch_language_model_loss / batch_count,
+            "moe_aux_loss": epoch_moe_aux_loss / batch_count,
             "batch_count": batch_count,
             "global_step": global_step,
         }
