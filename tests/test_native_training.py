@@ -173,6 +173,35 @@ class NativeTrainingTests(unittest.TestCase):
             for layer in restored.layers:
                 self.assertTrue(torch.isfinite(layer.cognitive_state_proj.weight).all())
 
+    def test_standard_training_loop_learns_from_typed_cognitive_context(self):
+        torch.manual_seed(31)
+        model = build_model(self.config())
+        for parameter in model.parameters():
+            parameter.requires_grad_(False)
+        for layer in model.layers:
+            layer.cognitive_state_proj.weight.requires_grad_(True)
+            layer.cognitive_state_gate.requires_grad_(True)
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 11, 12, 13]]),
+            "cognitive_state_input_ids": torch.tensor([[40, 41, 42]]),
+            "cognitive_state_type_ids": torch.tensor([[0, 2, 2]]),
+            "cognitive_state_attention_mask": torch.tensor([[True, True, True]]),
+        }
+        gates_before=[layer.cognitive_state_gate.detach().clone() for layer in model.layers]
+        projections_before=[layer.cognitive_state_proj.weight.detach().clone() for layer in model.layers]
+        with tempfile.TemporaryDirectory() as directory:
+            result=train_native_transformer(
+                model,[batch,batch],
+                config=NativeTrainingConfig(epochs=2,learning_rate=5e-2,weight_decay=0.0,seed=31),
+                validation_batches=[batch],
+                checkpoint_path=Path(directory)/"typed-lcsi.pt",
+            )
+            self.assertEqual(result["global_step"],4)
+            self.assertTrue(any(not torch.equal(old,layer.cognitive_state_gate.detach())
+                                for old,layer in zip(gates_before,model.layers)))
+            self.assertTrue(any(not torch.equal(old,layer.cognitive_state_proj.weight.detach())
+                                for old,layer in zip(projections_before,model.layers)))
+
     def test_training_updates_weights_and_writes_checkpoint(self):
         torch.manual_seed(4)
         model = build_model(self.config())
