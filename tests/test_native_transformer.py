@@ -104,10 +104,17 @@ class NativeTransformerTests(unittest.TestCase):
   t=ByteTokenizer(); s="ADGI 理解自然语言"; self.assertEqual(t.decode(t.encode(s)),s)
  def test_invalid_configuration_and_ids(self):
   with self.assertRaises(ValueError): self.config(d_model=31).validate()
+  with self.assertRaises(ValueError): self.config(enable_lcsi=1).validate()
   with self.assertRaises(ValueError): build_model(self.config())(torch.tensor([[1,999]]))
 
+ def test_lcsi_is_absent_from_default_model_and_requires_explicit_opt_in(self):
+  model=build_model(self.config())
+  self.assertFalse(any("cognitive_state_" in name for name,_ in model.named_parameters()))
+  with self.assertRaisesRegex(ValueError,"enable_lcsi=True"):
+   model(torch.tensor([[1,10,11]]),cognitive_state_vectors=torch.zeros(1,2,32))
+
  def test_lcsi_zero_gate_preserves_baseline_and_state_is_causally_read(self):
-  torch.manual_seed(101); m=build_model(self.config()).eval()
+  torch.manual_seed(101); m=build_model(self.config(enable_lcsi=True)).eval()
   tokens=torch.tensor([[1,10,11,12]])
   state=torch.randn(1,3,32)
   mask=torch.tensor([[1,1,0]])
@@ -125,7 +132,7 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertTrue(torch.allclose(changed,masked_change,atol=1e-6,rtol=1e-6))
 
  def test_lcsi_zero_gate_has_gradient_path_into_gate_then_projection(self):
-  torch.manual_seed(107); m=build_model(self.config())
+  torch.manual_seed(107); m=build_model(self.config(enable_lcsi=True))
   tokens=torch.tensor([[1,10,11,12]])
   state=torch.randn(1,3,32)
   loss=m(tokens,labels=tokens,cognitive_state_vectors=state)["loss"]
@@ -145,7 +152,7 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertGreater(projection.grad.abs().sum().item(),0.0)
 
  def test_lcsi_cached_generation_matches_full_logits(self):
-  torch.manual_seed(103); m=build_model(self.config()).eval()
+  torch.manual_seed(103); m=build_model(self.config(enable_lcsi=True)).eval()
   tokens=torch.tensor([[1,10,11,12]])
   state=torch.randn(1,2,32)
   with torch.no_grad():
@@ -156,7 +163,7 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertTrue(torch.allclose(full[:,-1],step["logits"][:,-1],atol=1e-5,rtol=1e-5))
 
  def test_lcsi_rejects_malformed_or_nonfinite_state(self):
-  m=build_model(self.config())
+  m=build_model(self.config(enable_lcsi=True))
   tokens=torch.tensor([[1,10,11]])
   with self.assertRaisesRegex(ValueError,"d_model"):
    m(tokens,cognitive_state_vectors=torch.zeros(1,2,31))
