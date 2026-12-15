@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from adgi.foundation_retrieval import FoundationCorpusRetriever
+from adgi.foundation_retrieval import FoundationCorpusRetriever, generate_with_foundation_retrieval
 from adgi.native_evidence import build_evidence_context
 from adgi.native_transformer import ByteTokenizer
 
@@ -92,6 +92,60 @@ class FoundationCorpusRetrieverTests(unittest.TestCase):
                 max_age_seconds=3600,
             )
             self.assertEqual(strict["selected_record_ids"], [])
+
+
+    def test_end_to_end_model_plan_retrieve_and_evidence_conditioned_generation(self):
+        tokenizer = ByteTokenizer()
+        plan_json = json.dumps({
+            "schema": "adgi-native-retrieval-plan-v1",
+            "action": "retrieve",
+            "query": "Python functions exceptions return",
+            "domain": "python",
+            "knowledge_kind": "procedural_skill",
+            "entities": ["functions"],
+            "max_results": 3,
+            "reason": "The user asks for technical details.",
+        }, ensure_ascii=False, separators=(",", ":"))
+        class StubModel:
+            def __init__(self):
+                self.anchor = torch.nn.Parameter(torch.zeros(1))
+                self.config = type("Config", (), {"max_seq_len": 4096})()
+                self.calls = 0
+                self.received_evidence = False
+            def parameters(self):
+                return iter([self.anchor])
+            def generate(self, input_ids, **kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    text = plan_json
+                else:
+                    self.received_evidence = kwargs.get("context_input_ids") is not None
+                    text = "The answer is supported by evidence."
+                suffix = torch.tensor([tokenizer.encode(text, add_bos=False)], device=input_ids.device)
+                return torch.cat((input_ids, suffix), dim=1)
+        if torch is None:
+            self.skipTest("PyTorch optional dependency not installed")
+        with tempfile.TemporaryDirectory() as directory:
+            path = self._write(directory, [
+                row("functions", "Explain Python functions, return values and exceptions.",
+                    "return sends a value to the caller; exceptions signal error paths.", "functions"),
+            ])
+            retriever = FoundationCorpusRetriever(path, authorize=lambda scope, record: scope.get("tenant") == "tenant-a")
+            model = StubModel()
+            result = generate_with_foundation_retrieval(
+                model,
+                "Explain Python functions and exception handling.",
+                retriever=retriever,
+                trusted_scope={"tenant": "tenant-a"},
+                as_of="2026-12-15T12:00:00Z",
+                tokenizer=tokenizer,
+            )
+            self.assertEqual(model.calls, 2)
+            self.assertTrue(model.received_evidence)
+            self.assertEqual(result["plan"].action, "retrieve")
+            self.assertEqual(result["evidence_context"]["selected_record_ids"], ["functions"])
+            self.assertIn("supported by evidence", result["answer"])
+            self.assertEqual(result["model_capability_status"], "pipeline_integrated_not_quality_verified")
 
     def test_rejects_non_training_file_and_ineligible_records(self):
         with tempfile.TemporaryDirectory() as directory:
