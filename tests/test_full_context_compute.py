@@ -508,7 +508,10 @@ class FullContextComputeTests(unittest.TestCase):
             exchange_interval=1, target_tokens=2,
         )
         self.assertEqual(estimate["pice_exchange_count"], 2)
-        self.assertEqual(estimate["estimated_local_chunk_fusion_macs"], 0)
+        self.assertEqual(
+            estimate["estimated_pice_chunk_fusion_macs"],
+            estimate["estimated_local_chunk_fusion_macs"] * 2,
+        )
         self.assertEqual(estimate["estimated_global_latent_fusion_macs"], 0)
         self.assertEqual(
             estimate["estimated_pice_reader_projection_macs"],
@@ -516,11 +519,11 @@ class FullContextComputeTests(unittest.TestCase):
         )
         self.assertEqual(
             estimate["estimated_pice_reducer_projection_macs"],
-            2 * (2 * 4 * 32 * 32 + 2 * 2 * 32 * 32),
+            2 * (2 * 4 * 32 * 32 + 2 * 8 * 32 * 32),
         )
         self.assertEqual(
             estimate["estimated_pice_reducer_score_value_macs"],
-            2 * 2 * 4 * 2 * 32,
+            2 * 2 * 4 * 8 * 32,
         )
         self.assertEqual(
             estimate["estimated_total_included_macs"],
