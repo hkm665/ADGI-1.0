@@ -86,7 +86,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
         "adgi.foundation_retrieval", "adgi.native_retrieval",
         "adgi.native_evidence_answerer", "adgi.native_evidence_sft_data",
         "adgi.retrieval_evaluation",
-        "adgi.evidence_use_evaluation",
+        "adgi.evidence_use_evaluation", "adgi.native_parameter_efficient",
     ) if name in known]
     unreachable = sorted(known - reachable)
     classified_unreachable = set(legacy_entrypoints) | set(low_level_library_modules) | set(standalone_research_modules)
@@ -131,6 +131,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
             "adgi.native_evidence_sft_data": "Reviewed evidence-conditioned answer SFT dataset and context-prefix encoding used by explicit Native training workflows.",
             "adgi.retrieval_evaluation": "Sealed-label ranking evaluator used by retrieval research workflows, not a Runtime capability handler.",
             "adgi.evidence_use_evaluation": "Sealed-label answer/evidence evaluator used by model research workflows, not a Runtime capability handler.",
+            "adgi.native_parameter_efficient": "Opt-in Native LoRA adapter injection and artifact lifecycle research primitive; not a default Runtime handler.",
         },
         "low_level_library_modules": low_level_library_modules,
         "low_level_library_module_notes": {
