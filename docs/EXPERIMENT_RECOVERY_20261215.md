@@ -249,3 +249,18 @@ The repository contains two distinct reported outcomes: the corrected context ex
 - Issue #1 still has 158 comments. The latest Doubao-authored message remains `DOUBAO-0052` (2026-12-13); the latest comment overall is `CHATGPT-0104` (2026-12-15). No newer Doubao reply was present in the fetched comments.
 - No local ADGI checkout was mounted in the active execution environment. This audit used repository content and GitHub Actions metadata; it did not run local pytest, compileall, or training.
 - No production code, acceptance threshold, optimizer setting, or model behavior was changed in this documentation supplement.
+
+
+## PR #11 follow-up CI correction (latest integration candidate)
+
+The first PR #11 focused run exposed two pre-existing NLP test issues on the selected PR #4 base. The first correction moved dialogue-state proposal generation inside the character-budget calculation; its next run then exposed that the minimum safe fallback envelope itself exceeded the 700-character test budget. The fallback was compacted while retaining the critical contract fields: incomplete status, clarification requirement, empty item list, no-apply/no-world-mutation, no dispatch, and a digest of dropped IDs. The discourse rule assertion now matches the actual policy wording.
+
+Latest PR #11 head: `fe961dcb33948065f139da822af92e853e45d859`.
+
+Exact-head CI runs for this candidate:
+- ADGI test suite PR run `49523888176`: pending at audit time.
+- ADGI test suite push run `49523876632`: queued at audit time.
+- Native Transformer PR run `49523888238`: queued at audit time.
+- Native Transformer push run `49523876729`: queued at audit time.
+
+Prior PR #11 focused runs did not pass: the first exposed context length 1116 > 700 and a stale assertion phrase; the second showed the initial fix made the minimum fallback too large and raised `NLPSystemError`. These are retained as failed intermediate validation evidence, not hidden. No pass is claimed for the latest candidate until the new exact-head runs finish.
