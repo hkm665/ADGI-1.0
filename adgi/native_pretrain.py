@@ -199,7 +199,8 @@ def main(argv=None) -> int:
             tokenizer = ByteTokenizer()
         else:
             raise ValueError("resume checkpoint has unsupported tokenizer metadata")
-    else:
+    args = _resolve_data_config(args, resume_payload)
+    if resume_payload is None:
         samples = _build_tokenizer_corpus(
             train_documents,
             include_context=args.use_cognitive_context,
@@ -219,7 +220,6 @@ def main(argv=None) -> int:
         include_cognitive_context=args.use_cognitive_context,
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
     )
-    args = _resolve_data_config(args, resume_payload)
     if resume_payload is not None:
         tokenizer_metadata = resume_payload.get("tokenizer_metadata") or {}
         if tokenizer_metadata.get("corpus") != manifest:
