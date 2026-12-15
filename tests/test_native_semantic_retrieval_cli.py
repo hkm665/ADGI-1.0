@@ -11,8 +11,9 @@ try:
 except ImportError:
     torch = None
 
-from adgi.native_training import save_native_checkpoint
+from adgi.native_training import save_native_checkpoint, load_native_checkpoint
 from adgi.native_transformer import NativeTransformerConfig, build_model
+from adgi.native_semantic_retrieval import NativeSemanticRetrievalHead, load_native_semantic_retrieval_checkpoint
 
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
@@ -69,6 +70,17 @@ class NativeSemanticRetrievalCliTests(unittest.TestCase):
             self.assertEqual(artifact["base_checkpoint_sha256"], base_sha)
             self.assertEqual(artifact["projection_dim"], 8)
             self.assertTrue(artifact["training"]["backbone_frozen"])
+            restored_backbone = build_model(NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=128, dropout=0.0,
+            ))
+            metadata = load_native_checkpoint(base, restored_backbone)
+            restored_head = NativeSemanticRetrievalHead(restored_backbone, projection_dim=8)
+            loaded = load_native_semantic_retrieval_checkpoint(
+                output, restored_head, base_checkpoint_path=base,
+                expected_tokenizer_metadata=metadata["tokenizer_metadata"],
+            )
+            self.assertEqual(loaded["base_checkpoint_sha256"], base_sha)
             self.assertGreater(artifact["sealed_test_metrics"]["query_count"], 0)
             report_value = json.loads(report.read_text(encoding="utf-8"))
             self.assertEqual(
