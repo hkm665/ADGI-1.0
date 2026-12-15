@@ -15,6 +15,7 @@ from adgi.native_training import (
     save_native_checkpoint,
     train_native_transformer,
     configure_native_lcsi_trainability,
+    configure_native_lcsi_trainability,
 )
 
 
@@ -210,6 +211,21 @@ class NativeTrainingTests(unittest.TestCase):
             ))
             with self.assertRaisesRegex(ValueError, "configuration"):
                 load_native_checkpoint(path, other)
+
+    def test_lcsi_trainability_freezes_backbone_by_default(self):
+        model = build_model(self.config(enable_lcsi=True))
+        summary = configure_native_lcsi_trainability(model)
+        self.assertGreater(summary["reader_parameters"], 0)
+        self.assertGreater(summary["frozen_parameters"], 0)
+        for name, parameter in model.named_parameters():
+            if "cognitive_state_" in name:
+                self.assertTrue(parameter.requires_grad, name)
+            else:
+                self.assertFalse(parameter.requires_grad, name)
+        configure_native_lcsi_trainability(
+            model, train_base=True, train_shared_state_embeddings=True,
+        )
+        self.assertTrue(all(parameter.requires_grad for parameter in model.parameters()))
 
     def test_standard_trainer_learns_pooled_and_cross_attention_lcsi_readers(self):
         for mode in ("pooled", "cross_attention"):
