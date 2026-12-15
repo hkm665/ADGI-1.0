@@ -124,9 +124,10 @@ class ConflictLatchProvider(DialogueTransitionProvider):
             "new_value": new,
             "scope": "current_department",
         }]
+        operation = "update_department" if kind is not None else "state_department"
         draft = {
-            "operation_hint": "update_department",
-            "user_goal": "update_department",
+            "operation_hint": operation,
+            "user_goal": operation,
             "arguments": {},
             "speech_act": speech,
             "entities": [], "relations": [], "constraints": [],
