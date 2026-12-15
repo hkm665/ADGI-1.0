@@ -55,3 +55,8 @@ Assistant turns, verified-fact labels, unresolved update targets and applied/wor
 This is a typed bridge, not an authority validator or truth verifier. It does not convert user claims into facts, accept dialogue updates, or grant tool/business execution authority. It is intentionally the smallest defensible internal read path. It does not yet include per-channel routing, per-layer configuration, a dedicated adapter optimizer-state artifact, or capability evidence. Those should be layered on only after this mechanism passes exact-head CI and controlled CCL/evidence interventions.
 
 Required next experiment: compare vanilla, existing typed prefix, LCSI-only, and prefix+LCSI under matched token/compute budgets. Include state swap, state removal, irrelevant state, contradictory state, long-range constraints, correction/retraction, cached generation, and held-out paraphrases. Measure correct state use and wrong-state use separately. Do not infer semantic understanding from a logit change alone.
+
+
+## Training-mode reproducibility
+
+The Native training configuration now records `cognitive_state_mode` (`pooled` or `cross_attention`). A training run rejects batches that silently switch reader mode, validation uses the declared mode, and resume rejects a checkpoint whose recorded reader mode differs from the requested run. This keeps pooled and cross-attention results as separate, reproducible experimental arms.
