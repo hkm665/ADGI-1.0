@@ -54,11 +54,11 @@ class FullContextComputer(nn.Module):
             raise ValueError("latent_count must be a positive integer")
         if isinstance(exchange_interval, bool) or not isinstance(exchange_interval, int) or exchange_interval < 0:
             raise ValueError("exchange_interval must be a non-negative integer")
-        if exchange_interval > config.n_layers:
-            raise ValueError("exchange_interval cannot exceed model layer count")
         config = getattr(model, "config", None)
         if config is None or not getattr(config, "enable_lcsi", False):
             raise ValueError("full-context computation requires a model configured with enable_lcsi=True")
+        if exchange_interval > config.n_layers:
+            raise ValueError("exchange_interval cannot exceed model layer count")
         if chunk_size > config.max_seq_len:
             raise ValueError("chunk_size cannot exceed model max_seq_len")
         self.model = model
@@ -144,8 +144,6 @@ class FullContextComputer(nn.Module):
     ) -> dict[str, Any]:
         """Retain chunk hidden states and exchange request-local latents by layer range."""
         batch_size, sequence_length = input_ids.shape
-        if self.exchange_interval > 0:
-            return self._forward_periodic_exchange(input_ids, valid_tokens)
         chunk_starts = list(range(0, sequence_length, self.chunk_size))
         hidden_chunks: list[torch.Tensor] = []
         mask_chunks: list[torch.Tensor] = []
@@ -313,6 +311,8 @@ class FullContextComputer(nn.Module):
             raise ValueError("every request in the batch must contain at least one valid context token")
 
         batch_size, sequence_length = input_ids.shape
+        if self.exchange_interval > 0:
+            return self._forward_periodic_exchange(input_ids, valid_tokens)
         chunk_starts = list(range(0, sequence_length, self.chunk_size))
         summaries: list[torch.Tensor | None] = [None] * len(chunk_starts)
         chunk_latents_by_index: list[torch.Tensor | None] = [None] * len(chunk_starts)
