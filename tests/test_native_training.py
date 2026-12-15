@@ -15,7 +15,6 @@ from adgi.native_training import (
     save_native_checkpoint,
     train_native_transformer,
     configure_native_lcsi_trainability,
-    configure_native_lcsi_trainability,
 )
 
 
