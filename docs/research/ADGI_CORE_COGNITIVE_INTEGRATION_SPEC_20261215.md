@@ -122,3 +122,33 @@ If a gate is not measured, it is unknown, not passed.
 ## 10. Decision rule
 
 The goal is not to make ADGI look architecturally novel. The goal is to establish, with controlled evidence, whether ADGI's validated cognitive state should become a first-class signal inside the model's core computation. If LCSI does not outperform the simpler prefix baseline under fair controls, keep the simpler path and do not retain unnecessary complexity.
+
+## 11. Canonical LCSI parameter and batch contract
+
+This implementation line is the canonical in-block Native LCSI contract. Do not combine it mechanically with the separate `model.lcsi` adapter prototype from the other research branch.
+
+### Parameter ownership
+
+- **State encoder:** parameter-free masked pooling over shared Native token embeddings plus shared context-type embeddings. It owns no separate trainable tensors in this version.
+- **Shared embedding tables:** `token_embedding` and `context_type_embedding`; these remain base-model parameters and are frozen by adapter-only training unless explicitly opted in.
+- **Pooled reader:** per-layer `cognitive_state_proj` and `cognitive_state_gate`.
+- **Cross-attention reader:** per-layer `cognitive_state_cross_q/k/v/o` and `cognitive_state_cross_gate`.
+- **Base Transformer:** all remaining attention, FFN, normalization, positional and output parameters.
+
+The canonical adapter-only policy is `configure_native_lcsi_trainability(model)`: freeze all parameters except the in-block reader namespace. `train_shared_state_embeddings=True` explicitly allows the shared embeddings to update; `train_base=True` explicitly allows joint fine-tuning. Never call the separate `model.lcsi` adapter policy on this model.
+
+### Canonical batch contract
+
+The standard Native trainer/evaluator accepts typed records as exactly three tensors:
+
+- `cognitive_state_input_ids`: `[batch, records, tokens]`
+- `cognitive_state_type_ids`: same shape
+- `cognitive_state_attention_mask`: same shape
+
+The model encodes these records internally before the selected pooled or cross-attention reader. This preserves gradient flow where the selected embedding tables are trainable and ensures training/evaluation use the same encoder as prefill and generation. Pre-encoded `cognitive_state_vectors` plus `cognitive_state_mask` remain a lower-level inference/testing interface; do not mix both forms in one call or batch.
+
+The generation API accepts the same token-record triplet and encodes it once before prefill; the resulting vectors and valid-record mask are reused unchanged on every cached decode step. Cognitive state remains outside the token KV cache.
+
+### End-to-end acceptance
+
+Required chain: typed token records → shared embedding encoder → selected reader → standard trainer backward/update → checkpoint save/load → cached generation using the same typed records. Verify reader parameters update, frozen base tensors remain byte-identical, checkpoint parameters round-trip exactly, and cache output matches full-sequence decoding. Encoder-only unit tests do not satisfy this gate.
