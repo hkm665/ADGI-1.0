@@ -75,7 +75,7 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
         samples, sampled_ids = _build_tokenizer_samples(
             docs, max_bytes=64, seed=5
         )
-        self.assertEqual(samples, ["target\\nstate"])
+        self.assertEqual(samples, ["target\nstate"])
         self.assertEqual(sampled_ids, ["short"])
 
     def test_tokenizer_sample_is_a_contiguous_utf8_window(self):
