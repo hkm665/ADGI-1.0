@@ -213,7 +213,13 @@ def main():
         torch.backends.mkldnn.enabled = False
     rows = []
     for seed in SEEDS:
-        row = {"seed": seed, "results": {}}
+        row = {
+            "seed": seed,
+            "training_data_order_seed": seed,
+            "training_generator_seed": seed + 1,
+            "evaluation_seed": seed + 99,
+            "results": {},
+        }
         # Trace the original comparison seed and the repeatedly failing seed.
         # This separates a seed-specific optimization stall from runner drift.
         if seed in (1729, 65537):
@@ -314,6 +320,8 @@ def main():
         "schema_version": "adgi-context-factorial-experiment-v4",
         "experiment": "five_seed_factorial_context_content_channel_noise",
         "seeds": list(SEEDS), "trace_seeds": [1729, 65537], "modes": list(MODES),
+        "training_data_order_policy": "generator_seed = initialization_seed + 1",
+        "evaluation_seed_policy": "evaluation_seed = initialization_seed + 99",
         "training_steps_per_model": STEPS, "batch_size": BATCH_SIZE, "learning_rate": LEARNING_RATE,
         "per_seed": rows, "aggregate": summary,
         "aggregate_context_to_baseline_loss_ratio": context_loss_ratio,
