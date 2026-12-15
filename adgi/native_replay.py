@@ -82,7 +82,9 @@ def _fingerprint(example, provenance):
         digest.update(key.encode())
         digest.update(str(tensor.dtype).encode())
         digest.update(str(tuple(tensor.shape)).encode())
-        digest.update(tensor.numpy().tobytes())
+        # Viewing as bytes supports dtypes such as bfloat16 that NumPy cannot
+        # represent directly, while preserving the exact tensor payload.
+        digest.update(tensor.view(torch.uint8).numpy().tobytes())
     for key in sorted(provenance):
         digest.update(key.encode())
         digest.update(str(provenance[key]).encode())
@@ -170,6 +172,16 @@ class ApprovedReplayBuffer:
             example = {key: value[index] for key, value in batch.items()}
             clean = _clone_example(example)
             approved = _provenance(provenance[index])
+            mask = clean.get("attention_mask", torch.ones_like(clean["input_ids"]))
+            token_count = int(mask.bool().sum().item())
+            if "context_input_ids" in clean:
+                context_mask = clean.get(
+                    "context_attention_mask",
+                    torch.ones_like(clean["context_input_ids"]),
+                )
+                token_count += int(context_mask.bool().sum().item())
+            if token_count <= 0:
+                raise ValueError("example must contain at least one unmasked input or context token")
             rows.append((clean, approved))
         return [self.add(example, provenance=approved) for example, approved in rows]
 
