@@ -233,5 +233,33 @@ class T3DatasetValidationTests(unittest.TestCase):
                 validate_dataset(path)
 
 
+    def test_rejects_non_string_semantic_list_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, rows, manifest = self._fixture(root)
+            rows["train"][0]["annotation_a"]["labels"]["negation_scope"] = [{"scope": "not"}]
+            self._rewrite_split(root, path, rows, manifest, "train")
+            with self.assertRaisesRegex(DatasetValidationError, "entries must be non-empty strings"):
+                validate_dataset(path)
+
+    def test_rejects_empty_or_non_string_slot_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, rows, manifest = self._fixture(root)
+            rows["train"][0]["annotation_a"]["labels"]["slots"] = {" ": "target"}
+            self._rewrite_split(root, path, rows, manifest, "train")
+            with self.assertRaisesRegex(DatasetValidationError, "slot names must be non-empty strings"):
+                validate_dataset(path)
+
+    def test_rejects_empty_semantic_frame(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, rows, manifest = self._fixture(root)
+            rows["train"][0]["annotation_a"]["labels"]["semantic_frame"] = {}
+            self._rewrite_split(root, path, rows, manifest, "train")
+            with self.assertRaisesRegex(DatasetValidationError, "semantic_frame must be a non-empty object"):
+                validate_dataset(path)
+
+
 if __name__ == "__main__":
     unittest.main()
