@@ -29,6 +29,7 @@ if torch is not None:
             if isinstance(projection_dim, bool) or not isinstance(projection_dim, int) or projection_dim <= 0:
                 raise ValueError("projection_dim must be a positive integer")
             self.backbone = backbone
+            self.config = backbone.config
             self.projection = nn.Linear(backbone.config.d_model, projection_dim, bias=False)
             self.freeze_backbone = bool(freeze_backbone)
             if self.freeze_backbone:
@@ -93,6 +94,56 @@ if torch is not None:
         return F.cross_entropy(logits, targets)
 
 
+
+    def train_semantic_retrieval_epoch(
+        head,
+        optimizer,
+        batches,
+        *,
+        temperature: float = 0.07,
+        grad_clip_norm: float = 1.0,
+    ):
+        """Train one epoch from batches of query/positive (and optional hard-negative) token IDs."""
+        if not isinstance(grad_clip_norm, (int, float)) or isinstance(grad_clip_norm, bool) or grad_clip_norm <= 0:
+            raise ValueError("grad_clip_norm must be positive")
+        trainable = [parameter for parameter in head.parameters() if parameter.requires_grad]
+        if not trainable:
+            raise ValueError("retrieval head has no trainable parameters")
+        head.train()
+        losses = []
+        steps = 0
+        for batch in batches:
+            required = {"query_input_ids", "query_attention_mask", "positive_input_ids", "positive_attention_mask"}
+            if not isinstance(batch, dict) or not required.issubset(batch):
+                raise ValueError("each batch must include query and positive token IDs/masks")
+            optimizer.zero_grad(set_to_none=True)
+            query = head.encode(batch["query_input_ids"], attention_mask=batch["query_attention_mask"])
+            positive = head.encode(batch["positive_input_ids"], attention_mask=batch["positive_attention_mask"])
+            hard = None
+            if batch.get("hard_negative_input_ids") is not None:
+                negative_ids = batch["hard_negative_input_ids"]
+                negative_mask = batch.get("hard_negative_attention_mask")
+                if negative_ids.ndim != 3 or negative_mask is None or negative_mask.shape != negative_ids.shape:
+                    raise ValueError("hard-negative IDs and masks must have matching [batch, count, length] shapes")
+                batch_size, count, length = negative_ids.shape
+                hard = head.encode(
+                    negative_ids.reshape(batch_size * count, length),
+                    attention_mask=negative_mask.reshape(batch_size * count, length),
+                ).reshape(batch_size, count, -1)
+            loss = contrastive_retrieval_loss(
+                query, positive, hard_negative_embeddings=hard, temperature=temperature,
+            )
+            if not torch.isfinite(loss):
+                raise FloatingPointError("semantic retrieval loss became non-finite")
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(trainable, float(grad_clip_norm))
+            optimizer.step()
+            losses.append(float(loss.detach().item()))
+            steps += 1
+        if not losses:
+            raise ValueError("semantic retrieval epoch received no batches")
+        return {"steps": steps, "mean_loss": sum(losses) / len(losses), "losses": losses}
+
     @torch.no_grad()
     def retrieval_recall_at_k(query_embeddings, document_embeddings, positive_indices, *, k: int = 5):
         if query_embeddings.ndim != 2 or document_embeddings.ndim != 2:
@@ -119,4 +170,7 @@ else:
         _require_torch()
 
     def retrieval_recall_at_k(*args, **kwargs):
+        _require_torch()
+
+    def train_semantic_retrieval_epoch(*args, **kwargs):
         _require_torch()
