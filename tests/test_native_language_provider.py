@@ -1,0 +1,179 @@
+import json
+import unittest
+from unittest.mock import patch
+
+import torch
+
+from adgi.language_provider import LanguageRequest, configure_language_provider
+from adgi.native_sft_data import SemanticSFTExample, _prompt as sft_prompt
+from adgi.native_language_provider import (
+    NativeLanguageProviderError,
+    NativeTransformerLanguageProvider,
+)
+from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig
+from adgi.nlp_system import NLPSystem
+
+
+class FakeNativeModel:
+    def __init__(self, response, max_seq_len=1024):
+        self.config = NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=max_seq_len,
+        )
+        self.response = response
+        self.tokenizer = ByteTokenizer()
+
+    def to(self, device):
+        return self
+
+    def eval(self):
+        return self
+
+    def generate(self, input_ids, *, max_new_tokens, eos_token_id):
+        output = self.tokenizer.encode(
+            json.dumps(self.response, ensure_ascii=False, separators=(",", ":")),
+            add_bos=False,
+            add_eos=True,
+        )
+        if len(output) > max_new_tokens:
+            raise AssertionError("test response exceeds generation budget")
+        suffix = torch.tensor([output], dtype=torch.long, device=input_ids.device)
+        return torch.cat((input_ids, suffix), dim=1)
+
+
+def valid_frame():
+    return {
+        "operation_hint": "查询",
+        "arguments": {"employee_id": "E-100"},
+    }
+
+
+class NativeTransformerLanguageProviderTests(unittest.TestCase):
+    def make_provider(self, response=None):
+        return NativeTransformerLanguageProvider(
+            FakeNativeModel(valid_frame() if response is None else response),
+            model_version="test-checkpoint-v1",
+            checkpoint_digest="a" * 64,
+        )
+
+    def test_native_model_emits_validated_semantic_candidate(self):
+        provider = self.make_provider()
+        result = provider.generate_intent_draft(LanguageRequest(
+            request_id="native-1",
+            text="查询员工 E-100 的当前部门",
+            context={"recent_turns": [], "prior_interpretation_candidates": []},
+        ))
+        self.assertEqual(result.provider, "adgi-native-transformer")
+        self.assertEqual(result.model_version, "test-checkpoint-v1")
+        self.assertEqual(result.intent_draft["arguments"]["employee_id"], "E-100")
+        self.assertTrue(result.raw_response["output_validated"])
+
+    def test_short_context_checkpoint_reserves_dynamic_output_budget(self):
+        model = FakeNativeModel({"operation_hint": "查询", "arguments": {}}, max_seq_len=256)
+        provider = NativeTransformerLanguageProvider(model)
+        result = provider.generate_intent_draft(LanguageRequest(
+            request_id="native-short-window",
+            text="查员工",
+            context={},
+            max_tokens=256,
+        ))
+        self.assertEqual(result.intent_draft["operation_hint"], "查询")
+        self.assertLessEqual(result.raw_response["generated_token_count"], 256)
+
+    def test_sft_and_inference_share_identical_prompt_bytes(self):
+        text = "查询员工 E-100 的当前部门"
+        context = {"recent_turns": [{"role": "user", "content": "上一轮"}]}
+        training_prompt = sft_prompt(SemanticSFTExample(
+            example_id="prompt-contract",
+            group_id="entity-lookup",
+            text=text,
+            target={"operation_hint": "查询", "arguments": {}},
+            context=context,
+        ))
+        inference_prompt = NativeTransformerLanguageProvider._prompt(text, context)
+        self.assertEqual(training_prompt, inference_prompt)
+
+    def test_native_prompt_requests_the_same_complete_frame_as_sft(self):
+        prompt = NativeTransformerLanguageProvider._prompt("查询员工 E-100", {})
+        for field in (
+            "operation_hint", "arguments", "speech_act", "entities", "relations",
+            "constraints", "temporal_context", "coreferences", "ambiguities",
+            "clarification_questions",
+        ):
+            with self.subTest(field=field):
+                self.assertIn(field, prompt)
+        self.assertIn("No invented facts", prompt)
+
+    def test_native_output_cannot_claim_execution_authority(self):
+        unsafe = valid_frame()
+        unsafe["capability_id"] = "delete_employee"
+        provider = self.make_provider(unsafe)
+        with self.assertRaisesRegex(Exception, "may not choose/execute"):
+            provider.generate_intent_draft(LanguageRequest(
+                request_id="native-unsafe", text="删除员工 E-100"))
+
+    def test_malformed_native_output_fails_closed(self):
+        class MalformedModel(FakeNativeModel):
+            def generate(self, input_ids, *, max_new_tokens, eos_token_id):
+                suffix = torch.tensor(
+                    [self.tokenizer.encode('{"operation_hint":', add_bos=False)],
+                    dtype=torch.long,
+                    device=input_ids.device,
+                )
+                return torch.cat((input_ids, suffix), dim=1)
+
+        provider = NativeTransformerLanguageProvider(MalformedModel(valid_frame()))
+        with self.assertRaisesRegex(NativeLanguageProviderError, "complete JSON"):
+            provider.generate_intent_draft(LanguageRequest(
+                request_id="native-malformed", text="查询员工 E-100"))
+
+    def test_oversized_context_is_trimmed_without_dropping_current_utterance(self):
+        provider = self.make_provider()
+        context = {
+            "recent_turns": [
+                {"turn_id": f"old-{index}", "role": "user",
+                 "content": "旧上下文" * 400, "source": "user_input"}
+                for index in range(8)
+            ],
+            "prior_interpretation_candidates": [],
+        }
+        result = provider.generate_intent_draft(LanguageRequest(
+            request_id="native-context",
+            text="当前问题：查询员工 E-100",
+            context=context,
+            max_tokens=256,
+        ))
+        self.assertEqual(result.intent_draft["operation_hint"], "查询")
+        self.assertTrue(result.raw_response["context_truncated"])
+        self.assertEqual(
+            result.raw_response["context_continuity_status"],
+            "incomplete_requires_clarification",
+        )
+        self.assertTrue(result.raw_response["context_loss_manifest"]["dropped_turns"])
+        self.assertIn(
+            result.raw_response["context_loss_manifest"]["dropped_turns"][0]["turn_id"],
+            {f"old-{index}" for index in range(8)},
+        )
+
+    def test_nlp_system_prefers_explicit_native_checkpoint_configuration(self):
+        configure_language_provider(None)
+        sentinel = self.make_provider()
+        with patch.dict("os.environ", {
+            "ADGI_NATIVE_CHECKPOINT": "/tmp/adgi-native-test.pt",
+            "ADGI_NATIVE_DEVICE": "cpu",
+            "ADGI_LLM_API_BASE": "https://provider.example/v1",
+            "ADGI_LLM_MODEL": "external-model",
+            "ADGI_LLM_API_KEY": "test-key",
+        }, clear=True):
+            with patch.object(
+                NativeTransformerLanguageProvider,
+                "from_checkpoint",
+                return_value=sentinel,
+            ) as loader:
+                system = NLPSystem.from_environment()
+        loader.assert_called_once_with("/tmp/adgi-native-test.pt", device="cpu")
+        self.assertIs(system.provider, sentinel)
+
+
+if __name__ == "__main__":
+    unittest.main()

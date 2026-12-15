@@ -1,0 +1,279 @@
+{
+  "runtime_task_types": [
+    {
+      "task_type": "active_observation_design",
+      "module": "active_experiment",
+      "input_contract": "dataset,tolerance,domain_min,domain_max[,x_variable,top_k]",
+      "family": "experimentation"
+    },
+    {
+      "task_type": "affine_relation_reasoning",
+      "module": "relation_reasoning",
+      "input_contract": "data",
+      "family": "reasoning"
+    },
+    {
+      "task_type": "annotation_dataset_audit",
+      "module": "annotation_audit",
+      "input_contract": "dataset{training,holdout[,validation,fixed_oov_ids]}",
+      "family": "data_quality"
+    },
+    {
+      "task_type": "bounded_counter_problem_candidates",
+      "module": "modeler",
+      "input_contract": "text",
+      "family": "language_to_problem"
+    },
+    {
+      "task_type": "bounded_counter_problem_modeling",
+      "module": "modeler",
+      "input_contract": "text",
+      "family": "language_to_problem"
+    },
+    {
+      "task_type": "causal_intervention_grounding",
+      "module": "causal_grounding",
+      "input_contract": "dataset",
+      "family": "grounding"
+    },
+    {
+      "task_type": "chinese_personal_income_tax_annual_settlement",
+      "module": "personal_income_tax",
+      "input_contract": "text,tax_year[,bonus_mode]",
+      "family": "business_calculation"
+    },
+    {
+      "task_type": "chinese_sentence_to_world_state",
+      "module": "induced_action_models",
+      "input_contract": "text,language_model,action_model[,state{facts}]",
+      "family": "language_grounding"
+    },
+    {
+      "task_type": "closed_loop_experiment_observation",
+      "module": "experiment_cycle",
+      "input_contract": "cycle,observation",
+      "family": "experimentation"
+    },
+    {
+      "task_type": "closed_loop_experiment_start",
+      "module": "experiment_cycle",
+      "input_contract": "dataset,tolerance,domain_min,domain_max[,x_variable,max_rounds,top_k,output_unit]",
+      "family": "experimentation"
+    },
+    {
+      "task_type": "compositional_language_core_interpretation",
+      "module": "language_core",
+      "input_contract": "model,utterance[,mode,left_truth,right_truth]",
+      "family": "language"
+    },
+    {
+      "task_type": "compositional_language_core_training",
+      "module": "language_core",
+      "input_contract": "corpus{lexical,relational,negation,connective}",
+      "family": "language"
+    },
+    {
+      "task_type": "constant_delta_operator_induction",
+      "module": "induction",
+      "input_contract": "dataset",
+      "family": "discovery"
+    },
+    {
+      "task_type": "context_transfer_diagnosis",
+      "module": "transfer_diagnosis",
+      "input_contract": "data[,max_added_features]",
+      "family": "transfer"
+    },
+    {
+      "task_type": "discriminating_experiment_design",
+      "module": "experiment_design",
+      "input_contract": "data[,points_per_variable,max_candidates]",
+      "family": "experimentation"
+    },
+    {
+      "task_type": "exploration_question_ranking",
+      "module": "active_exploration",
+      "input_contract": "dataset[,questions,weights]",
+      "family": "experimentation"
+    },
+    {
+      "task_type": "finite_domain_exploration_design",
+      "module": "exploration_loop",
+      "input_contract": "data,experiment_id",
+      "family": "experimentation"
+    },
+    {
+      "task_type": "finite_domain_exploration_observation",
+      "module": "exploration_loop",
+      "input_contract": "plan,observed_value,source,ledger_path[,observation_id]",
+      "family": "experimentation"
+    },
+    {
+      "task_type": "grounded_event_learning",
+      "module": "grounded_learning",
+      "input_contract": "dataset",
+      "family": "grounding"
+    },
+    {
+      "task_type": "grounded_event_update",
+      "module": "grounded_learning",
+      "input_contract": "dataset,feedback",
+      "family": "grounding"
+    },
+    {
+      "task_type": "lexical_semantic_formation",
+      "module": "semantic_formation",
+      "input_contract": "dataset",
+      "family": "language"
+    },
+    {
+      "task_type": "model_discriminator",
+      "module": "active_exploration",
+      "input_contract": "dataset",
+      "family": "experimentation"
+    },
+    {
+      "task_type": "model_misspecification_diagnosis",
+      "module": "model_misspecification",
+      "input_contract": "dataset,training,holdout[,max_joint_edits,max_candidates]",
+      "family": "model_revision"
+    },
+    {
+      "task_type": "model_set_revision",
+      "module": "model_revision",
+      "input_contract": "dataset,observations,models",
+      "family": "model_revision"
+    },
+    {
+      "task_type": "model_structure_competition",
+      "module": "structure_competition",
+      "input_contract": "dataset,training,holdout[,options]",
+      "family": "model_revision"
+    },
+    {
+      "task_type": "model_structure_revision",
+      "module": "structure_revision",
+      "input_contract": "dataset,observations[,options]",
+      "family": "model_revision"
+    },
+    {
+      "task_type": "nested_language_structure_parsing",
+      "module": "nested_structure",
+      "input_contract": "text,model",
+      "family": "language"
+    },
+    {
+      "task_type": "nested_language_structure_training",
+      "module": "nested_structure",
+      "input_contract": "dataset{training,holdout}[,epochs,max_span_length]",
+      "family": "language_learning"
+    },
+    {
+      "task_type": "observation_assimilation",
+      "module": "observation_update",
+      "input_contract": "design,observations[,options]",
+      "family": "experimentation"
+    },
+    {
+      "task_type": "pairwise_relation_induction",
+      "module": "relation_induction",
+      "input_contract": "dataset[,coefficient_bound]",
+      "family": "discovery"
+    },
+    {
+      "task_type": "relation_question_generation",
+      "module": "question_generation",
+      "input_contract": "data",
+      "family": "reasoning"
+    },
+    {
+      "task_type": "relational_semantic_evaluation",
+      "module": "relational_semantics",
+      "input_contract": "dataset",
+      "family": "language"
+    },
+    {
+      "task_type": "representation_holdout_validation",
+      "module": "representation_validation",
+      "input_contract": "dataset[,options]",
+      "family": "representation"
+    },
+    {
+      "task_type": "representation_reconstruction",
+      "module": "representation_reconstruction",
+      "input_contract": "dataset[,options]",
+      "family": "representation"
+    },
+    {
+      "task_type": "semantic_composition_evaluation",
+      "module": "semantic_composition",
+      "input_contract": "dataset",
+      "family": "language"
+    },
+    {
+      "task_type": "semantic_operator_evaluation",
+      "module": "semantic_operators",
+      "input_contract": "dataset",
+      "family": "language"
+    },
+    {
+      "task_type": "semantic_scope_evaluation",
+      "module": "semantic_scope",
+      "input_contract": "dataset",
+      "family": "language"
+    },
+    {
+      "task_type": "sequence_grammar_induction",
+      "module": "grammar_induction",
+      "input_contract": "dataset",
+      "family": "language"
+    },
+    {
+      "task_type": "unknown_identification",
+      "module": "active_exploration",
+      "input_contract": "dataset[,candidate_forms]",
+      "family": "experimentation"
+    },
+    {
+      "task_type": "unparenthesized_structure_discovery",
+      "module": "semantic_structure_discovery",
+      "input_contract": "dataset",
+      "family": "language"
+    },
+    {
+      "task_type": "unsupervised_chinese_learning_and_segmentation",
+      "module": "unsupervised_chinese",
+      "input_contract": "corpus{sentences},text[,min_frequency,max_word_length]",
+      "family": "language_learning"
+    },
+    {
+      "task_type": "unsupervised_chinese_lexicon_learning",
+      "module": "unsupervised_chinese",
+      "input_contract": "corpus{sentences}[,min_frequency,max_word_length]",
+      "family": "language_learning"
+    },
+    {
+      "task_type": "unsupervised_chinese_text_segmentation",
+      "module": "unsupervised_chinese",
+      "input_contract": "model,text",
+      "family": "language_learning"
+    },
+    {
+      "task_type": "unsupervised_repeated_subsequence_structural_discovery",
+      "module": "structural_grammar",
+      "input_contract": "dataset{training:[{id,tokens}],holdout:[{id,tokens,gold_spans}]}[,max_rules,min_frequency]",
+      "family": "structural_learning"
+    }
+  ],
+  "core_runtime_task_types": [
+    "adaptive_representation",
+    "autonomous_discovery_mission",
+    "context_transfer",
+    "exact_symbolic_discovery",
+    "finite_domain_reasoning",
+    "finite_state_planning",
+    "model_competition",
+    "text_problem_formulation"
+  ],
+  "default_workflow": "/mnt/data/adgi_alpha67_work/examples/workflows/adgi_discovery_verify_holdout.json"
+}

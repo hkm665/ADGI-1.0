@@ -1,0 +1,293 @@
+{
+  "status": "passed",
+  "model": {
+    "schema_version": 1,
+    "model_type": "adgi_compositional_language_core",
+    "model_version": "0.1.0",
+    "model_id": "lang-08ece183baef87ff",
+    "status": "ready",
+    "components": {
+      "lexical_grounding": "learned_with_uncertainty",
+      "relational_grammar": "grammar_induced",
+      "negation_operator": "operator_induced",
+      "binary_connective": "connective_induced"
+    },
+    "lexical_model": {
+      "status": "learned_with_uncertainty",
+      "method": "cross_context_fact_intersection",
+      "lexicon": {
+        "ka": {
+          "status": "grounded",
+          "candidate_meanings": [
+            "color:red"
+          ],
+          "support_count": 2,
+          "context_count": 2
+        },
+        "mi": {
+          "status": "grounded",
+          "candidate_meanings": [
+            "place:left"
+          ],
+          "support_count": 2,
+          "context_count": 2
+        },
+        "zu": {
+          "status": "grounded",
+          "candidate_meanings": [
+            "shape:circle"
+          ],
+          "support_count": 2,
+          "context_count": 2
+        }
+      },
+      "training_example_count": 6,
+      "token_count": 3,
+      "limitations": [
+        "controlled token-to-fact grounding only; no open-domain syntax or morphology",
+        "requires paired utterance and world observations",
+        "intersection is a simple baseline and can underfit polysemy or correlated facts",
+        "does not establish real-world truth beyond supplied observations"
+      ]
+    },
+    "relational_model": {
+      "status": "grammar_induced",
+      "role_order_candidates": [
+        [
+          "agent",
+          "action",
+          "patient"
+        ]
+      ],
+      "best_conflict_count": 0,
+      "grammar": [
+        "agent",
+        "action",
+        "patient"
+      ],
+      "lexicon": {
+        "dax": "chase",
+        "ka": "cat",
+        "lom": "help",
+        "mi": "dog",
+        "su": "fox"
+      },
+      "candidate_count": 6,
+      "training_example_count": 6,
+      "assurance": "controlled three-token transitive-event induction; no open-domain syntax or morphology"
+    },
+    "negation_model": {
+      "status": "operator_induced",
+      "base_grammar": [
+        "agent",
+        "action",
+        "patient"
+      ],
+      "base_lexicon": {
+        "dax": "chase",
+        "ka": "cat",
+        "lom": "help",
+        "mi": "dog",
+        "su": "fox"
+      },
+      "operator": {
+        "marker": "nu",
+        "position": "prefix",
+        "polarity": false,
+        "contrast_count": 3
+      },
+      "candidate_count": 1,
+      "training_example_count": 7,
+      "assurance": "controlled single-marker negation induction; no general scope, syntax, tense, or modality"
+    },
+    "connective_model": {
+      "status": "connective_induced",
+      "connective": {
+        "marker": "za",
+        "truth_table": [
+          {
+            "left": false,
+            "right": false,
+            "result": true
+          },
+          {
+            "left": false,
+            "right": true,
+            "result": true
+          },
+          {
+            "left": true,
+            "right": false,
+            "result": false
+          },
+          {
+            "left": true,
+            "right": true,
+            "result": true
+          }
+        ]
+      },
+      "base_grammar": [
+        "agent",
+        "action",
+        "patient"
+      ],
+      "base_lexicon": {
+        "dax": "chase",
+        "ka": "cat",
+        "lom": "help",
+        "mi": "dog",
+        "su": "fox"
+      },
+      "candidate_count": 1,
+      "training_example_count": 4,
+      "assurance": "bounded binary truth-functional connective induction; no general clause syntax, quantification, modality, or world-level truth verification"
+    },
+    "provenance": {
+      "corpus_sha256": "b2cdbcf7137652fded89d009bbd39e43c347f0f0c32f48e762e093071d77f93e",
+      "training_sections": [
+        "lexical",
+        "relational",
+        "negation",
+        "connective"
+      ],
+      "training_data_is_external_supervision": true
+    },
+    "limitations": [
+      "tokenized, controlled training corpora are required",
+      "lexical grounding depends on paired world-fact observations",
+      "relational grammar is limited to agent-action-patient transitive clauses",
+      "negation and binary composition are limited to the induced marker forms",
+      "no general Chinese word segmentation, coreference, tense, modality, quantification, or open-domain dialogue",
+      "semantic interpretation does not independently establish real-world truth"
+    ]
+  },
+  "holdout": {
+    "case_count": 20,
+    "passed_count": 20,
+    "failed_count": 0,
+    "cases": [
+      {
+        "family": "relational",
+        "utterance": "su dax ka",
+        "passed": true,
+        "actual_status": "interpreted"
+      },
+      {
+        "family": "relational",
+        "utterance": "ka lom mi",
+        "passed": true,
+        "actual_status": "interpreted"
+      },
+      {
+        "family": "relational",
+        "utterance": "mi lom su",
+        "passed": true,
+        "actual_status": "interpreted"
+      },
+      {
+        "family": "relational",
+        "utterance": "ka dax unknown",
+        "passed": true,
+        "actual_status": "unknown"
+      },
+      {
+        "family": "negation",
+        "utterance": "nu ka lom mi",
+        "passed": true,
+        "actual_status": "interpreted"
+      },
+      {
+        "family": "negation",
+        "utterance": "su lom mi",
+        "passed": true,
+        "actual_status": "interpreted"
+      },
+      {
+        "family": "negation",
+        "utterance": "nu mi lom su",
+        "passed": true,
+        "actual_status": "interpreted"
+      },
+      {
+        "family": "negation",
+        "utterance": "ka dax blorp",
+        "passed": true,
+        "actual_status": "unknown"
+      },
+      {
+        "family": "lexical",
+        "utterance": "ka zu",
+        "passed": true,
+        "actual_status": "interpreted"
+      },
+      {
+        "family": "lexical",
+        "utterance": "ka mi",
+        "passed": true,
+        "actual_status": "interpreted"
+      },
+      {
+        "family": "lexical",
+        "utterance": "zu mi",
+        "passed": true,
+        "actual_status": "interpreted"
+      },
+      {
+        "family": "lexical",
+        "utterance": "ka unknown",
+        "passed": true,
+        "actual_status": "unknown"
+      },
+      {
+        "family": "connective",
+        "utterance": "mi dax su za su lom ka",
+        "passed": true,
+        "actual_status": "interpreted"
+      },
+      {
+        "family": "connective",
+        "utterance": "mi dax su za ka dax mi",
+        "passed": true,
+        "actual_status": "interpreted"
+      },
+      {
+        "family": "connective",
+        "utterance": "ka lom su za su lom ka",
+        "passed": true,
+        "actual_status": "interpreted"
+      },
+      {
+        "family": "connective",
+        "utterance": "ka lom su za ka dax mi",
+        "passed": true,
+        "actual_status": "interpreted"
+      },
+      {
+        "family": "connective",
+        "utterance": "ka dax mi za su lom ka",
+        "passed": true,
+        "actual_status": "interpreted"
+      },
+      {
+        "family": "connective",
+        "utterance": "su lom ka za ka dax mi",
+        "passed": true,
+        "actual_status": "interpreted"
+      },
+      {
+        "family": "connective",
+        "utterance": "ka dax blorp za su lom ka",
+        "passed": true,
+        "actual_status": "unknown"
+      },
+      {
+        "family": "connective",
+        "utterance": "ka dax mi xx su lom ka",
+        "passed": true,
+        "actual_status": "unknown"
+      }
+    ]
+  },
+  "assurance": "cross-component replay over predeclared component holdouts; this is not an independent open-domain language benchmark"
+}

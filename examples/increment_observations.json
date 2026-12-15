@@ -1,0 +1,15 @@
+{
+  "operator_name": "induced_increment_x_by_one",
+  "state_schema": {
+    "x": {"type": "int", "min": 0, "max": 100}
+  },
+  "training": [
+    {"before": {"x": 1}, "after": {"x": 2}},
+    {"before": {"x": 4}, "after": {"x": 5}},
+    {"before": {"x": 8}, "after": {"x": 9}}
+  ],
+  "validation": [
+    {"before": {"x": 10}, "after": {"x": 11}},
+    {"before": {"x": 40}, "after": {"x": 41}}
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "variables": [
+    "s"
+  ],
+  "observations": [
+    {
+      "id": "b1",
+      "state": {
+        "s": 1
+      },
+      "value": 1,
+      "source": "synthetic-control"
+    },
+    {
+      "id": "b2",
+      "state": {
+        "s": 2
+      },
+      "value": 8,
+      "source": "synthetic-control"
+    },
+    {
+      "id": "b3",
+      "state": {
+        "s": 3
+      },
+      "value": 27,
+      "source": "synthetic-control"
+    },
+    {
+      "id": "b4",
+      "state": {
+        "s": 4
+      },
+      "value": 64,
+      "source": "synthetic-control"
+    },
+    {
+      "id": "b5",
+      "state": {
+        "s": 5
+      },
+      "value": 125,
+      "source": "synthetic-control"
+    },
+    {
+      "id": "b6",
+      "state": {
+        "s": 6
+      },
+      "value": 216,
+      "source": "synthetic-control"
+    }
+  ]
+}

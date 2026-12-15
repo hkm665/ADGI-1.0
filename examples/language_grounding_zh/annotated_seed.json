@@ -1,0 +1,470 @@
+{
+  "training": [
+    {
+      "id": "tr1",
+      "text": "小明昨天在商店买了一台电脑",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 7,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "ACTION"
+        },
+        {
+          "start": 9,
+          "end": 13,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "tr2",
+      "text": "小华今天在家买了手机",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 6,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 6,
+          "end": 8,
+          "label": "ACTION"
+        },
+        {
+          "start": 8,
+          "end": 10,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "tr3",
+      "text": "小李上周在网上买了相机",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 7,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "ACTION"
+        },
+        {
+          "start": 9,
+          "end": 11,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "tr4",
+      "text": "小王在学校昨天买了书",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 7,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "ACTION"
+        },
+        {
+          "start": 9,
+          "end": 10,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "tr5",
+      "text": "小明买了电脑，但是没有买鼠标",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 4,
+          "label": "ACTION"
+        },
+        {
+          "start": 4,
+          "end": 6,
+          "label": "OBJECT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "CONJ"
+        },
+        {
+          "start": 9,
+          "end": 11,
+          "label": "NEG"
+        },
+        {
+          "start": 11,
+          "end": 12,
+          "label": "ACTION"
+        },
+        {
+          "start": 12,
+          "end": 14,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "tr6",
+      "text": "小红买了手机，而且没有买耳机",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 4,
+          "label": "ACTION"
+        },
+        {
+          "start": 4,
+          "end": 6,
+          "label": "OBJECT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "CONJ"
+        },
+        {
+          "start": 9,
+          "end": 11,
+          "label": "NEG"
+        },
+        {
+          "start": 11,
+          "end": 12,
+          "label": "ACTION"
+        },
+        {
+          "start": 12,
+          "end": 14,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "tr7",
+      "text": "小张昨天在商场买了衣服，但是没有买鞋",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 7,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "ACTION"
+        },
+        {
+          "start": 9,
+          "end": 11,
+          "label": "OBJECT"
+        },
+        {
+          "start": 12,
+          "end": 14,
+          "label": "CONJ"
+        },
+        {
+          "start": 14,
+          "end": 16,
+          "label": "NEG"
+        },
+        {
+          "start": 16,
+          "end": 17,
+          "label": "ACTION"
+        },
+        {
+          "start": 17,
+          "end": 18,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "tr8",
+      "text": "小陈今天在超市买了水果，而且没有买饮料",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 7,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "ACTION"
+        },
+        {
+          "start": 9,
+          "end": 11,
+          "label": "OBJECT"
+        },
+        {
+          "start": 12,
+          "end": 14,
+          "label": "CONJ"
+        },
+        {
+          "start": 14,
+          "end": 16,
+          "label": "NEG"
+        },
+        {
+          "start": 16,
+          "end": 17,
+          "label": "ACTION"
+        },
+        {
+          "start": 17,
+          "end": 19,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "tr9",
+      "text": "小赵早上在书店买了词典",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 7,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "ACTION"
+        },
+        {
+          "start": 9,
+          "end": 11,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "tr10",
+      "text": "小周晚上在市场买了鲜花",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 7,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "ACTION"
+        },
+        {
+          "start": 9,
+          "end": 11,
+          "label": "OBJECT"
+        }
+      ]
+    }
+  ],
+  "holdout": [
+    {
+      "id": "ho1",
+      "text": "小林昨天在药店买了药品",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 7,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "ACTION"
+        },
+        {
+          "start": 9,
+          "end": 11,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "ho2",
+      "text": "小吴上午在车站买了车票",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 7,
+          "label": "ADJUNCT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "ACTION"
+        },
+        {
+          "start": 9,
+          "end": 11,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "ho3",
+      "text": "小林买了茶，但是没有买咖啡",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 4,
+          "label": "ACTION"
+        },
+        {
+          "start": 4,
+          "end": 5,
+          "label": "OBJECT"
+        },
+        {
+          "start": 6,
+          "end": 8,
+          "label": "CONJ"
+        },
+        {
+          "start": 8,
+          "end": 10,
+          "label": "NEG"
+        },
+        {
+          "start": 10,
+          "end": 11,
+          "label": "ACTION"
+        },
+        {
+          "start": 11,
+          "end": 13,
+          "label": "OBJECT"
+        }
+      ]
+    },
+    {
+      "id": "ho4",
+      "text": "小吴买了报纸，而且没有买杂志",
+      "spans": [
+        {
+          "start": 0,
+          "end": 2,
+          "label": "ACTOR"
+        },
+        {
+          "start": 2,
+          "end": 4,
+          "label": "ACTION"
+        },
+        {
+          "start": 4,
+          "end": 6,
+          "label": "OBJECT"
+        },
+        {
+          "start": 7,
+          "end": 9,
+          "label": "CONJ"
+        },
+        {
+          "start": 9,
+          "end": 11,
+          "label": "NEG"
+        },
+        {
+          "start": 11,
+          "end": 12,
+          "label": "ACTION"
+        },
+        {
+          "start": 12,
+          "end": 14,
+          "label": "OBJECT"
+        }
+      ]
+    }
+  ]
+}

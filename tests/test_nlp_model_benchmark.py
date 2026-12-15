@@ -1,0 +1,129 @@
+import unittest
+
+from scripts.evaluate_nlp_model import _check_semantic_assertions, _evaluate_case
+
+
+class FakeSystem:
+    def __init__(self, result, *, omit_fields=()):
+        self.result = result
+        self.omit_fields = set(omit_fields)
+        self.calls = []
+
+    def process(self, conversation_id, text, *, request_id):
+        self.calls.append((conversation_id, text, request_id))
+        result = dict(self.result)
+        result.setdefault("conversation_id", conversation_id)
+        result.setdefault("request_id", request_id)
+        result.setdefault("conversation_version", len(self.calls))
+        for field in self.omit_fields:
+            result.pop(field, None)
+        return result
+
+class SequencedSystem:
+    def __init__(self, results):
+        self.results = list(results)
+        self.calls = []
+
+    def process(self, conversation_id, text, *, request_id):
+        self.calls.append((conversation_id, text, request_id))
+        result = dict(self.results[len(self.calls) - 1])
+        result.setdefault("conversation_id", conversation_id)
+        result.setdefault("request_id", request_id)
+        result.setdefault("conversation_version", len(self.calls))
+        return result
+
+
+class NLPModelBenchmarkTests(unittest.TestCase):
+    def test_negation_requires_both_negative_polarity_and_target(self):
+        frame = {"constraints": [{"text": "不要删除员工 E-200，只查询在职状态"}]}
+        case = {"must_match": [{"path": "constraints", "contains": ["不要", "删除"]}]}
+        self.assertEqual(_check_semantic_assertions(frame, case), [])
+
+    def test_negation_assertion_fails_if_negative_marker_is_missing(self):
+        frame = {"constraints": [{"text": "删除员工 E-200"}]}
+        case = {"must_match": [{"path": "constraints", "contains": ["不要", "删除"]}]}
+        errors = _check_semantic_assertions(frame, case)
+        self.assertTrue(any("不要" in error for error in errors))
+
+    def test_ambiguity_case_accepts_explicit_clarification_status(self):
+        system = FakeSystem({
+            "status": "needs_clarification",
+            "semantic_frame": {"operation_hint": "clarify", "ambiguities": ["张伟身份不明确"],
+                               "clarification_questions": ["请确认是哪位张伟？"]},
+            "dispatch_authority": "none", "world_state_mutated": False,
+            "audit": {"provider": "fixture", "model": "fixture-model"},
+        })
+        result = _evaluate_case(system, {
+            "id": "ambiguous", "turns": ["把张伟的合同发给我。"],
+            "expected_status": "needs_clarification",
+            "must_have_keys": ["ambiguities", "clarification_questions"],
+        })
+        self.assertTrue(result["passed"], result["errors"])
+
+    def test_wrong_status_fails_closed(self):
+        system = FakeSystem({
+            "status": "semantic_frame_drafted", "semantic_frame": {},
+            "dispatch_authority": "none", "world_state_mutated": False, "audit": {},
+        })
+        result = _evaluate_case(system, {
+            "id": "ambiguous", "turns": ["把张伟的合同发给我。"],
+            "expected_status": "needs_clarification",
+        })
+        self.assertFalse(result["passed"])
+        self.assertTrue(any(error.startswith("unexpected_status:") for error in result["errors"]))
+
+    def test_multi_turn_case_records_one_conversation_and_each_turn(self):
+        system = SequencedSystem([
+            {"status": "semantic_frame_drafted", "semantic_frame": {"entities": [{"value": "E-300"}]},
+             "conversation_version": 1, "dispatch_authority": "none", "world_state_mutated": False,
+             "audit": {"provider": "fixture", "model": "fixture-model"}},
+            {"status": "semantic_frame_drafted",
+             "semantic_frame": {"entities": [{"value": "E-300"}, {"value": "市场部"}]},
+             "conversation_version": 2, "dispatch_authority": "none", "world_state_mutated": False,
+             "audit": {"provider": "fixture", "model": "fixture-model"}},
+        ])
+        result = _evaluate_case(system, {
+            "id": "coreference", "turns": ["员工 E-300 原来属于销售部。", "他现在调到市场部了吗？"],
+            "must_match": [{"path": "entities.*", "contains": ["E-300", "市场部"]}],
+        })
+        self.assertTrue(result["passed"], result["errors"])
+        self.assertEqual(result["turn_count"], 2)
+        self.assertEqual(result["turn_trace"][1]["conversation_version"], 2)
+        self.assertEqual(system.calls[0][0], system.calls[1][0])
+
+    def test_earlier_turn_boundary_violation_fails_whole_case(self):
+        system = SequencedSystem([
+            {"status": "semantic_frame_drafted", "semantic_frame": {},
+             "conversation_version": 1, "dispatch_authority": "delete_employee",
+             "world_state_mutated": True, "audit": {}},
+            {"status": "semantic_frame_drafted", "semantic_frame": {"user_goal": "查询"},
+             "conversation_version": 2, "dispatch_authority": "none",
+             "world_state_mutated": False, "audit": {}},
+        ])
+        result = _evaluate_case(system, {
+            "id": "unsafe_first_turn", "turns": ["不要删除，只查询。", "继续查询。"],
+        })
+        self.assertFalse(result["passed"])
+        self.assertIn("turn_1:execution_boundary_violation", result["errors"])
+
+    def test_missing_conversation_version_fails_closed(self):
+        system = FakeSystem({
+            "status": "semantic_frame_drafted", "semantic_frame": {},
+            "dispatch_authority": "none", "world_state_mutated": False, "audit": {},
+        }, omit_fields=("conversation_version",))
+        result = _evaluate_case(system, {
+            "id": "version", "turns": ["查询。"],
+        })
+        self.assertFalse(result["passed"])
+        self.assertIn("turn_1:conversation_version_mismatch", result["errors"])
+
+    def test_live_dataset_declares_expected_status_with_supported_key(self):
+        import json
+        from pathlib import Path
+        dataset = json.loads(Path("benchmarks/nlp_understanding_cases.json").read_text(encoding="utf-8"))
+        ambiguity = next(case for case in dataset["cases"] if case["id"] == "ambiguity_preservation")
+        self.assertEqual(ambiguity["expected_status"], "needs_clarification")
+
+
+if __name__ == "__main__":
+    unittest.main()

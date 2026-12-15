@@ -1,0 +1,12 @@
+{
+  "source_context":{"name":"source throughput","variables":{"x":{"meaning":"items_processed_per_hour","unit":"items/hour"}}},
+  "target_context":{"name":"target throughput","variables":{"q":{"meaning":"items_processed_per_hour","unit":"items/hour"}}},
+  "variable_mapping":{"x":"q"},
+  "source_model":{"coefficients":{"x":2},"intercept":5},
+  "target_observations":[
+    {"id":"s1","state":{"q":0},"value":1,"source":"target_measurements"},
+    {"id":"s2","state":{"q":1},"value":2,"source":"target_measurements"},
+    {"id":"s3","state":{"q":2},"value":5,"source":"target_measurements"},
+    {"id":"s4","state":{"q":3},"value":10,"source":"target_measurements"}
+  ]
+}

@@ -1,0 +1,301 @@
+{
+  "status": "designs_generated",
+  "diagnosis": "structure_change_candidate",
+  "candidate_models": [
+    {
+      "id": "expanded_1",
+      "type": "expanded_structure_candidate",
+      "coefficients": {
+        "a": "1",
+        "b": "1",
+        "a*b": "-1/6",
+        "1": "0"
+      }
+    },
+    {
+      "id": "expanded_2",
+      "type": "expanded_structure_candidate",
+      "coefficients": {
+        "a": "3/2",
+        "b": "1",
+        "a^2": "-1/2",
+        "1": "0"
+      }
+    },
+    {
+      "id": "expanded_3",
+      "type": "expanded_structure_candidate",
+      "coefficients": {
+        "a": "1",
+        "b": "7/6",
+        "b^2": "-1/6",
+        "1": "0"
+      }
+    }
+  ],
+  "design_method": "bounded_grid_maximum_prediction_disagreement",
+  "search_space": {
+    "variables": [
+      "a",
+      "b"
+    ],
+    "ranges": {
+      "a": [
+        "0",
+        "2"
+      ],
+      "b": [
+        "0",
+        "3"
+      ]
+    },
+    "points_per_variable": 5,
+    "extrapolation_factor": "0",
+    "candidate_limit": 1000
+  },
+  "proposed_observations": [
+    {
+      "state": {
+        "a": "1/2",
+        "b": "3"
+      },
+      "predictions": [
+        {
+          "model_id": "expanded_1",
+          "prediction": "13/4"
+        },
+        {
+          "model_id": "expanded_2",
+          "prediction": "29/8"
+        },
+        {
+          "model_id": "expanded_3",
+          "prediction": "5/2"
+        }
+      ],
+      "disagreement": "9/8",
+      "design_scope": "within_observed_variable_ranges",
+      "requires_external_measurement": true
+    },
+    {
+      "state": {
+        "a": "2",
+        "b": "3/4"
+      },
+      "predictions": [
+        {
+          "model_id": "expanded_1",
+          "prediction": "5/2"
+        },
+        {
+          "model_id": "expanded_2",
+          "prediction": "7/4"
+        },
+        {
+          "model_id": "expanded_3",
+          "prediction": "89/32"
+        }
+      ],
+      "disagreement": "33/32",
+      "design_scope": "within_observed_variable_ranges",
+      "requires_external_measurement": true
+    },
+    {
+      "state": {
+        "a": "0",
+        "b": "3"
+      },
+      "predictions": [
+        {
+          "model_id": "expanded_1",
+          "prediction": "3"
+        },
+        {
+          "model_id": "expanded_2",
+          "prediction": "3"
+        },
+        {
+          "model_id": "expanded_3",
+          "prediction": "2"
+        }
+      ],
+      "disagreement": "1",
+      "design_scope": "within_observed_variable_ranges",
+      "requires_external_measurement": true
+    },
+    {
+      "state": {
+        "a": "1",
+        "b": "3"
+      },
+      "predictions": [
+        {
+          "model_id": "expanded_1",
+          "prediction": "7/2"
+        },
+        {
+          "model_id": "expanded_2",
+          "prediction": "4"
+        },
+        {
+          "model_id": "expanded_3",
+          "prediction": "3"
+        }
+      ],
+      "disagreement": "1",
+      "design_scope": "within_observed_variable_ranges",
+      "requires_external_measurement": true
+    },
+    {
+      "state": {
+        "a": "2",
+        "b": "0"
+      },
+      "predictions": [
+        {
+          "model_id": "expanded_1",
+          "prediction": "2"
+        },
+        {
+          "model_id": "expanded_2",
+          "prediction": "1"
+        },
+        {
+          "model_id": "expanded_3",
+          "prediction": "2"
+        }
+      ],
+      "disagreement": "1",
+      "design_scope": "within_observed_variable_ranges",
+      "requires_external_measurement": true
+    },
+    {
+      "state": {
+        "a": "2",
+        "b": "3/2"
+      },
+      "predictions": [
+        {
+          "model_id": "expanded_1",
+          "prediction": "3"
+        },
+        {
+          "model_id": "expanded_2",
+          "prediction": "5/2"
+        },
+        {
+          "model_id": "expanded_3",
+          "prediction": "27/8"
+        }
+      ],
+      "disagreement": "7/8",
+      "design_scope": "within_observed_variable_ranges",
+      "requires_external_measurement": true
+    },
+    {
+      "state": {
+        "a": "3/2",
+        "b": "3"
+      },
+      "predictions": [
+        {
+          "model_id": "expanded_1",
+          "prediction": "15/4"
+        },
+        {
+          "model_id": "expanded_2",
+          "prediction": "33/8"
+        },
+        {
+          "model_id": "expanded_3",
+          "prediction": "7/2"
+        }
+      ],
+      "disagreement": "5/8",
+      "design_scope": "within_observed_variable_ranges",
+      "requires_external_measurement": true
+    },
+    {
+      "state": {
+        "a": "1/2",
+        "b": "9/4"
+      },
+      "predictions": [
+        {
+          "model_id": "expanded_1",
+          "prediction": "41/16"
+        },
+        {
+          "model_id": "expanded_2",
+          "prediction": "23/8"
+        },
+        {
+          "model_id": "expanded_3",
+          "prediction": "73/32"
+        }
+      ],
+      "disagreement": "19/32",
+      "design_scope": "within_observed_variable_ranges",
+      "requires_external_measurement": true
+    },
+    {
+      "state": {
+        "a": "2",
+        "b": "9/4"
+      },
+      "predictions": [
+        {
+          "model_id": "expanded_1",
+          "prediction": "7/2"
+        },
+        {
+          "model_id": "expanded_2",
+          "prediction": "13/4"
+        },
+        {
+          "model_id": "expanded_3",
+          "prediction": "121/32"
+        }
+      ],
+      "disagreement": "17/32",
+      "design_scope": "within_observed_variable_ranges",
+      "requires_external_measurement": true
+    },
+    {
+      "state": {
+        "a": "0",
+        "b": "9/4"
+      },
+      "predictions": [
+        {
+          "model_id": "expanded_1",
+          "prediction": "9/4"
+        },
+        {
+          "model_id": "expanded_2",
+          "prediction": "9/4"
+        },
+        {
+          "model_id": "expanded_3",
+          "prediction": "57/32"
+        }
+      ],
+      "disagreement": "15/32",
+      "design_scope": "within_observed_variable_ranges",
+      "requires_external_measurement": true
+    }
+  ],
+  "execution_protocol": [
+    "Select a proposed state that is feasible and safe in the real domain.",
+    "Obtain a new measurement using an independently documented method.",
+    "Record the actual state, measured value, unit, time and provenance.",
+    "Append the new observation and rerun transfer diagnosis; do not treat the proposal as evidence."
+  ],
+  "limitations": [
+    "Grid search is finite and only covers the declared ranges and equations.",
+    "Prediction disagreement is a design heuristic, not expected information gain.",
+    "Candidate equations inherit all assumptions and errors of the supplied observations.",
+    "Extrapolation proposals may be unsafe, infeasible or physically meaningless.",
+    "This module does not execute experiments, authenticate measurements or establish causality."
+  ]
+}

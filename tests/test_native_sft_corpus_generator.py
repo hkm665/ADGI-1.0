@@ -1,0 +1,120 @@
+import contextlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from adgi.native_language_provider import NativeTransformerLanguageProvider
+
+from adgi.native_sft_data import load_semantic_sft_jsonl, split_semantic_sft_examples
+from scripts.generate_native_semantic_sft_corpus import build_corpus, write_corpus
+from scripts.train_native_semantic_sft import main as train_semantic_sft_main
+from scripts.evaluate_native_semantic_holdout import main as evaluate_semantic_holdout_main
+
+
+class NativeSemanticSFTCorpusGeneratorTests(unittest.TestCase):
+    def test_generation_is_deterministic_and_family_disjoint(self):
+        train_a, test_a, manifest_a = build_corpus(seed=29)
+        train_b, test_b, manifest_b = build_corpus(seed=29)
+        self.assertEqual(train_a, train_b)
+        self.assertEqual(test_a, test_b)
+        self.assertEqual(manifest_a, manifest_b)
+        train_groups = {row["group_id"] for row in train_a}
+        test_groups = {row["group_id"] for row in test_a}
+        self.assertTrue(train_groups)
+        self.assertTrue(test_groups)
+        self.assertFalse(train_groups & test_groups)
+        self.assertEqual(len({row["id"] for row in train_a + test_a}), len(train_a + test_a))
+        self.assertFalse(manifest_a["benchmark_separation"]["production_benchmark_read"])
+        self.assertEqual(manifest_a["label_provenance"], "synthetic_templates_not_human_annotated")
+
+    def test_generated_train_pool_loads_and_can_be_split_by_scenario(self):
+        train_pool, test_holdout, _ = build_corpus(seed=31)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "train_validation_pool.jsonl"
+            path.write_text(
+                "\n".join(json.dumps(row, ensure_ascii=False) for row in train_pool),
+                encoding="utf-8",
+            )
+            examples = load_semantic_sft_jsonl(path)
+        train, validation = split_semantic_sft_examples(examples, validation_fraction=0.25, seed=13)
+        self.assertEqual(len(examples), len(train_pool))
+        self.assertTrue(train)
+        self.assertTrue(validation)
+        self.assertFalse({x.group_id for x in train} & {x.group_id for x in validation})
+        self.assertFalse({x.group_id for x in examples} & {x["group_id"] for x in test_holdout})
+
+    def test_generated_corpus_runs_through_sft_checkpoint_and_provider_loader(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            corpus_dir = root / "corpus"
+            manifest = write_corpus(corpus_dir, seed=53)
+            checkpoint = root / "semantic-sft.pt"
+            argv = [
+                "train_native_semantic_sft.py",
+                "--data", str(corpus_dir / "train_validation_pool.jsonl"),
+                "--output", str(checkpoint),
+                "--epochs", "1",
+                "--batch-size", "4",
+                "--max-steps", "1",
+                "--max-seq-len", "1024",
+                "--tokenizer-vocab-size", "320",
+                "--d-model", "32",
+                "--layers", "1",
+                "--heads", "4",
+                "--kv-heads", "2",
+                "--ffn-dim", "64",
+                "--seed", "53",
+            ]
+            output = io.StringIO()
+            with patch.object(sys, "argv", argv), contextlib.redirect_stdout(output):
+                train_semantic_sft_main()
+            report = json.loads(output.getvalue())
+            self.assertTrue(checkpoint.is_file())
+            self.assertEqual(report["initialization_mode"], "random_from_scratch")
+            self.assertEqual(report["example_count"], manifest["train_validation_pool_count"])
+            self.assertIsNone(report["pretrained_checkpoint_sha256"])
+            provider = NativeTransformerLanguageProvider.from_checkpoint(checkpoint)
+            self.assertEqual(provider.tokenizer.vocab_size, provider.model.config.vocab_size)
+            self.assertEqual(provider.model.config.d_model, 32)
+
+            report_path = root / "holdout-report.json"
+            eval_argv = [
+                "evaluate_native_semantic_holdout.py",
+                "--checkpoint", str(checkpoint),
+                "--data", str(corpus_dir / "test_holdout.jsonl"),
+                "--output", str(report_path),
+                "--minimum-exact-match", "1.0",
+                "--max-tokens", "32",
+            ]
+            with patch.object(sys, "argv", eval_argv), contextlib.redirect_stdout(io.StringIO()):
+                exit_code = evaluate_semantic_holdout_main()
+            holdout_report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(exit_code, 1)
+            self.assertFalse(holdout_report["acceptance_passed"])
+            self.assertTrue(holdout_report["split_provenance_verified"])
+            self.assertTrue(holdout_report["manifest_verified"])
+            self.assertTrue(holdout_report["holdout_group_membership_verified"])
+            self.assertEqual(holdout_report["example_count"], manifest["test_holdout_count"])
+            self.assertEqual(holdout_report["dataset_label_provenance"], "synthetic_templates_not_human_annotated")
+
+    def test_writer_emits_hash_manifest_and_separate_holdout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            manifest = write_corpus(temp, seed=41)
+            train_path = Path(temp) / "train_validation_pool.jsonl"
+            test_path = Path(temp) / "test_holdout.jsonl"
+            saved_manifest = json.loads((Path(temp) / "manifest.json").read_text(encoding="utf-8"))
+            self.assertTrue(train_path.is_file())
+            self.assertTrue(test_path.is_file())
+            self.assertEqual(saved_manifest, manifest)
+            self.assertEqual(manifest["files"]["train_validation_pool.jsonl"]["count"], 24)
+            self.assertEqual(manifest["files"]["test_holdout.jsonl"]["count"], 6)
+            self.assertEqual(len(manifest["files"]["train_validation_pool.jsonl"]["sha256"]), 64)
+            self.assertEqual(len(manifest["files"]["test_holdout.jsonl"]["sha256"]), 64)
+
+
+if __name__ == "__main__":
+    unittest.main()

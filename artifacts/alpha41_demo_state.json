@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "revision": 6,
+  "evidence": {
+    "run-c582ff24602343728d8e77e9d089a17e:finite_reasoning:output": {
+      "id": "run-c582ff24602343728d8e77e9d089a17e:finite_reasoning:output",
+      "content": "{\"assignments_tested\": 9, \"claim_scope\": \"Solutions satisfy the declared finite-domain constraints; the model's real-world meaning is not authenticated.\", \"problem_id\": \"workflow_constraint_demo\", \"proof_trace\": {\"assignments_tested\": 9, \"constraints_checked_per_assignment\": 2, \"method\": \"complete_finite_domain_enumeration\", \"search_space_exhausted\": true}, \"replay_verification\": [{\"all_constraints_hold\": true, \"solution_index\": 0}], \"search_space\": 9, \"solution_count\": 1, \"solutions\": [{\"a\": 3, \"b\": 1}], \"status\": \"unique_solution\", \"variable_order\": [\"a\", \"b\"], \"verified\": true}",
+      "source": "ADGI runtime run-c582ff24602343728d8e77e9d089a17e/finite_reasoning",
+      "independence_group": "runtime:run-c582ff24602343728d8e77e9d089a17e",
+      "revision": 1,
+      "created_at": "2026-12-12T14:15:20.851290+00:00",
+      "updated_at": "2026-12-12T14:15:20.851294+00:00"
+    },
+    "run-90f6b9e064534d3eb922de79b980c3f1:finite_reasoning:output": {
+      "id": "run-90f6b9e064534d3eb922de79b980c3f1:finite_reasoning:output",
+      "content": "{\"assignments_tested\": 9, \"claim_scope\": \"Solutions satisfy the declared finite-domain constraints; the model's real-world meaning is not authenticated.\", \"problem_id\": \"workflow_constraint_demo\", \"proof_trace\": {\"assignments_tested\": 9, \"constraints_checked_per_assignment\": 2, \"method\": \"complete_finite_domain_enumeration\", \"search_space_exhausted\": true}, \"replay_verification\": [{\"all_constraints_hold\": true, \"solution_index\": 0}], \"search_space\": 9, \"solution_count\": 1, \"solutions\": [{\"a\": 3, \"b\": 1}], \"status\": \"unique_solution\", \"variable_order\": [\"a\", \"b\"], \"verified\": true}",
+      "source": "ADGI runtime run-90f6b9e064534d3eb922de79b980c3f1/finite_reasoning",
+      "independence_group": "runtime:run-90f6b9e064534d3eb922de79b980c3f1",
+      "revision": 1,
+      "created_at": "2026-12-12T14:15:29.862481+00:00",
+      "updated_at": "2026-12-12T14:15:29.862486+00:00"
+    }
+  },
+  "claims": {
+    "run-c582ff24602343728d8e77e9d089a17e:finite_reasoning:claim": {
+      "id": "run-c582ff24602343728d8e77e9d089a17e:finite_reasoning:claim",
+      "content": "Task finite_reasoning produced the recorded computational result.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-c582ff24602343728d8e77e9d089a17e:finite_reasoning:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T14:15:20.852922+00:00",
+      "updated_at": "2026-12-12T14:15:20.854529+00:00"
+    },
+    "run-90f6b9e064534d3eb922de79b980c3f1:finite_reasoning:claim": {
+      "id": "run-90f6b9e064534d3eb922de79b980c3f1:finite_reasoning:claim",
+      "content": "Task finite_reasoning produced the recorded computational result.",
+      "status": "conditional",
+      "evidence_ids": [
+        "run-90f6b9e064534d3eb922de79b980c3f1:finite_reasoning:output"
+      ],
+      "depends_on": [],
+      "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+      "revision": 2,
+      "created_at": "2026-12-12T14:15:29.865678+00:00",
+      "updated_at": "2026-12-12T14:15:29.867338+00:00"
+    }
+  },
+  "events": [
+    {
+      "revision": 1,
+      "timestamp": "2026-12-12T14:15:20.851299+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-c582ff24602343728d8e77e9d089a17e:finite_reasoning:output"
+      }
+    },
+    {
+      "revision": 2,
+      "timestamp": "2026-12-12T14:15:20.852939+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-c582ff24602343728d8e77e9d089a17e:finite_reasoning:claim",
+        "evidence_ids": [
+          "run-c582ff24602343728d8e77e9d089a17e:finite_reasoning:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 3,
+      "timestamp": "2026-12-12T14:15:20.854544+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-c582ff24602343728d8e77e9d089a17e:finite_reasoning:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    },
+    {
+      "revision": 4,
+      "timestamp": "2026-12-12T14:15:29.862490+00:00",
+      "type": "evidence_added",
+      "payload": {
+        "evidence_id": "run-90f6b9e064534d3eb922de79b980c3f1:finite_reasoning:output"
+      }
+    },
+    {
+      "revision": 5,
+      "timestamp": "2026-12-12T14:15:29.865696+00:00",
+      "type": "claim_added",
+      "payload": {
+        "claim_id": "run-90f6b9e064534d3eb922de79b980c3f1:finite_reasoning:claim",
+        "evidence_ids": [
+          "run-90f6b9e064534d3eb922de79b980c3f1:finite_reasoning:output"
+        ],
+        "depends_on": []
+      }
+    },
+    {
+      "revision": 6,
+      "timestamp": "2026-12-12T14:15:29.867351+00:00",
+      "type": "claim_status_changed",
+      "payload": {
+        "claim_id": "run-90f6b9e064534d3eb922de79b980c3f1:finite_reasoning:claim",
+        "status": "conditional",
+        "reason": "bounded computational result recorded; external truth and source authenticity are not established",
+        "invalidated_dependents": []
+      }
+    }
+  ]
+}

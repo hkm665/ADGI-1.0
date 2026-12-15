@@ -1,0 +1,375 @@
+{
+  "protocol": {
+    "experiment": "acs05_raw_data_entry",
+    "seeds": [
+      11,
+      23,
+      37,
+      41,
+      53,
+      67,
+      79
+    ],
+    "delta": 0.05,
+    "delta_source": "INTERACTION_DELTA = 0.05, fixed in code",
+    "note": "the pre-registered seed set is used as registered; the seed set was not changed to clear the bound"
+  },
+  "raw_entry": {
+    "identity_guard": {
+      "refused": true,
+      "reason": "expected a Dataset with instance identity; a list of (cell, label, count) rows cannot be scored for structure because the identities were dropped upstream"
+    },
+    "aggregate_view": "adgi.acs.structure"
+  },
+  "gates": [
+    {
+      "name": "G1_information_fidelity",
+      "passed": true,
+      "counts_identical": true,
+      "bits_two_instances": 13.473931,
+      "bits_one_instance_twice": 9.766112,
+      "separation_bits": 3.707819,
+      "structure_two_instances": "constant",
+      "structure_one_instance_twice": "instance_reuse",
+      "requirement": "identical counts must not produce identical code lengths"
+    },
+    {
+      "name": "G2_structure_validity",
+      "passed": true,
+      "chosen_on_train": "partial_split_11",
+      "holdout_bits_frozen": 294.217936,
+      "holdout_bits_null": 305.482598,
+      "holdout_gain_bits": 11.264663,
+      "requirement": "the structure must shorten held-out data, not just the training half"
+    },
+    {
+      "name": "G3_process_distinction",
+      "passed": true,
+      "seeds": 3,
+      "seeds_using_both_actions": 2,
+      "seeds_where_units_moved": 2,
+      "detail": [
+        {
+          "seed": 11,
+          "used_both": true,
+          "refits": 1,
+          "queries": 9,
+          "final_units": 5
+        },
+        {
+          "seed": 23,
+          "used_both": true,
+          "refits": 1,
+          "queries": 9,
+          "final_units": 5
+        },
+        {
+          "seed": 37,
+          "used_both": false,
+          "refits": 0,
+          "queries": 10,
+          "final_units": 4
+        }
+      ],
+      "requirement": "a run must contain both action kinds and a refit must be visible as a change in the representation, not only in the weights"
+    },
+    {
+      "name": "G4_action_payoff",
+      "passed": false,
+      "delta": 0.05,
+      "gamma": {
+        "per_seed": [
+          0.125,
+          0.125,
+          0.0,
+          0.0,
+          0.0,
+          0.125,
+          0.125
+        ],
+        "mean": 0.071429,
+        "lcb": 0.035714,
+        "n": 7,
+        "positive_seeds": 4
+      },
+      "lcb_exceeds_delta": false,
+      "differences": {
+        "beats_random": 0.071429,
+        "beats_fixed_evidence_first": 0.071429,
+        "beats_fixed_structure_first": 0.071429,
+        "beats_structure_only": 0.071429,
+        "beats_evidence_only": 0.071429
+      },
+      "cost_matched": true,
+      "requirement": "lower confidence bound of the paired interaction must clear delta, and every difference must be positive at the same total cost",
+      "note": "a positive point estimate with an LCB below delta is a direction, not a confirmed effect, and is reported as such"
+    }
+  ],
+  "stopped_at": "G4_action_payoff",
+  "comparison": {
+    "utility": {
+      "A": 0.875,
+      "B": 0.875,
+      "C": 0.875,
+      "D": 0.946429,
+      "E": 0.875,
+      "F": 0.875,
+      "R": 0.875
+    },
+    "cost": {
+      "A": 0,
+      "B": 10,
+      "C": 10,
+      "D": 10,
+      "E": 10,
+      "F": 10,
+      "R": 10
+    },
+    "delta_M": 0.0,
+    "delta_I": 0.0,
+    "delta_MI": 0.071429,
+    "interaction_gamma": 0.071429,
+    "vs_random_equal_cost": 0.071429,
+    "order": {
+      "evidence_then_structure": 0.875,
+      "structure_then_evidence": 0.875
+    },
+    "per_seed": {
+      "A": [
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875
+      ],
+      "B": [
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875
+      ],
+      "C": [
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875
+      ],
+      "D": [
+        1.0,
+        1.0,
+        0.875,
+        0.875,
+        0.875,
+        1.0,
+        1.0
+      ],
+      "E": [
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875
+      ],
+      "F": [
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875
+      ],
+      "R": [
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875,
+        0.875
+      ]
+    }
+  },
+  "calibration": {
+    "n": 70,
+    "train": 35,
+    "test": 35,
+    "slope": 0.0,
+    "offset": 0.007143,
+    "raw": {
+      "auc": 0.0,
+      "sign_accuracy_on_decisive": 0.0,
+      "decisive_steps": 2,
+      "mae": 0.133587
+    },
+    "calibrated": {
+      "auc": 0.5,
+      "sign_accuracy_on_decisive": 1.0,
+      "decisive_steps": 2,
+      "mae": 0.013469
+    },
+    "constant_baseline": {
+      "auc": 0.5,
+      "mae": 0.013469,
+      "value": 0.007143
+    },
+    "improved_auc": true,
+    "improved_mae": true,
+    "beats_constant_auc": false,
+    "collapsed_to_constant": true,
+    "passed": false,
+    "claim": "ranking quality after calibration, measured out of sample on this record only; a pass is ordinal usability, not correct prediction, and a constant predictor must be beaten before anything is claimed"
+  },
+  "consequence_loop": {
+    "history": [
+      {
+        "step": 0,
+        "predicted": 0.278072,
+        "estimate_before_update": 0.278072,
+        "realized": 0.0,
+        "error": -0.278072,
+        "slope_after": 0.65
+      },
+      {
+        "step": 1,
+        "predicted": 0.16531,
+        "estimate_before_update": 0.097719,
+        "realized": 0.0,
+        "error": -0.097719,
+        "slope_after": 0.443106
+      },
+      {
+        "step": 2,
+        "predicted": 0.278072,
+        "estimate_before_update": 0.110063,
+        "realized": 0.0,
+        "error": -0.110063,
+        "slope_after": 0.304574
+      },
+      {
+        "step": 3,
+        "predicted": 0.16531,
+        "estimate_before_update": 0.033344,
+        "realized": 0.0,
+        "error": -0.033344,
+        "slope_after": 0.233976
+      },
+      {
+        "step": 4,
+        "predicted": 0.278072,
+        "estimate_before_update": 0.04689,
+        "realized": 0.0,
+        "error": -0.04689,
+        "slope_after": 0.174957
+      },
+      {
+        "step": 5,
+        "predicted": 0.16531,
+        "estimate_before_update": 0.009109,
+        "realized": 0.0,
+        "error": -0.009109,
+        "slope_after": 0.155671
+      },
+      {
+        "step": 6,
+        "predicted": 0.0,
+        "estimate_before_update": -0.020132,
+        "realized": 0.125,
+        "error": 0.145132,
+        "slope_after": 0.155671
+      },
+      {
+        "step": 7,
+        "predicted": 0.001865,
+        "estimate_before_update": -0.014762,
+        "realized": 0.0,
+        "error": 0.014762,
+        "slope_after": 2.925216
+      },
+      {
+        "step": 8,
+        "predicted": 0.001865,
+        "estimate_before_update": -0.00908,
+        "realized": 0.0,
+        "error": 0.00908,
+        "slope_after": 4.628765
+      },
+      {
+        "step": 9,
+        "predicted": 0.001865,
+        "estimate_before_update": -0.005585,
+        "realized": 0.0,
+        "error": 0.005585,
+        "slope_after": 5.676619
+      }
+    ],
+    "final_slope": 5.676619,
+    "mean_abs_error": 0.074976
+  },
+  "replication": {
+    "primary": {
+      "utility": {
+        "A": 0.875,
+        "B": 0.875,
+        "C": 0.875,
+        "D": 0.946429,
+        "E": 0.875,
+        "F": 0.875,
+        "R": 0.875
+      },
+      "gamma": 0.071429,
+      "vs_random": 0.071429
+    },
+    "replica": {
+      "utility": {
+        "A": 0.875,
+        "B": 0.875,
+        "C": 0.875,
+        "D": 0.964286,
+        "E": 0.875,
+        "F": 0.875,
+        "R": 0.875
+      },
+      "gamma": 0.089286,
+      "vs_random": 0.089286
+    },
+    "gamma_survives": true,
+    "claim": "the interaction survives a change of truth rule in the same code; this is a second generator, not a second task family"
+  },
+  "machine": {
+    "state": "GAIN_NOT_CONFIRMED",
+    "meaning": "a positive point estimate at equal cost whose lower confidence bound does not clear the pre-registered minimum effect",
+    "reason": "point estimate positive, lower confidence bound below delta",
+    "trace": [
+      {
+        "stage": "G1 information fidelity",
+        "outcome": "passed"
+      },
+      {
+        "stage": "G2 structure validity",
+        "outcome": "passed"
+      },
+      {
+        "stage": "G3 process distinction",
+        "outcome": "passed"
+      },
+      {
+        "stage": "G4 action payoff",
+        "outcome": "failed"
+      }
+    ],
+    "later_stages_may_not_be_cited": true,
+    "note": "direction only; do not report this as architecture support"
+  },
+  "overall": "GAIN_NOT_CONFIRMED"
+}

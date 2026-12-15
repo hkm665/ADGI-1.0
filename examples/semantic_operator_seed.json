@@ -1,0 +1,29 @@
+{
+  "experiment": "ADGI-SF contrastive negation-marker induction",
+  "design_note": "The learner receives paired grounded events and polarity labels. It must infer an opaque prefix marker that changes proposition polarity, then interpret unseen combinations. The marker is not named or described as negation in the data.",
+  "base_grammar": {
+    "training": [
+      {"utterance":"ka dax mi","event":{"agent":"cat","action":"chase","patient":"dog"}},
+      {"utterance":"mi dax ka","event":{"agent":"dog","action":"chase","patient":"cat"}},
+      {"utterance":"su dax mi","event":{"agent":"fox","action":"chase","patient":"dog"}},
+      {"utterance":"mi dax su","event":{"agent":"dog","action":"chase","patient":"fox"}},
+      {"utterance":"ka lom su","event":{"agent":"cat","action":"help","patient":"fox"}},
+      {"utterance":"su lom ka","event":{"agent":"fox","action":"help","patient":"cat"}}
+    ]
+  },
+  "training": [
+    {"utterance":"ka dax mi","event":{"agent":"cat","action":"chase","patient":"dog"},"polarity":true},
+    {"utterance":"nu ka dax mi","event":{"agent":"cat","action":"chase","patient":"dog"},"polarity":false},
+    {"utterance":"mi dax ka","event":{"agent":"dog","action":"chase","patient":"cat"},"polarity":true},
+    {"utterance":"nu mi dax ka","event":{"agent":"dog","action":"chase","patient":"cat"},"polarity":false},
+    {"utterance":"su dax mi","event":{"agent":"fox","action":"chase","patient":"dog"},"polarity":true},
+    {"utterance":"nu su dax mi","event":{"agent":"fox","action":"chase","patient":"dog"},"polarity":false},
+    {"utterance":"ka lom su","event":{"agent":"cat","action":"help","patient":"fox"},"polarity":true}
+  ],
+  "holdout": [
+    {"utterance":"nu ka lom mi","expected":{"event":{"agent":"cat","action":"help","patient":"dog"},"polarity":false,"truth_condition":"event_does_not_hold"}},
+    {"utterance":"su lom mi","expected":{"event":{"agent":"fox","action":"help","patient":"dog"},"polarity":true,"truth_condition":"event_holds"}},
+    {"utterance":"nu mi lom su","expected":{"event":{"agent":"dog","action":"help","patient":"fox"},"polarity":false,"truth_condition":"event_does_not_hold"}},
+    {"utterance":"ka dax blorp","expected_status":"unknown","expected":null}
+  ]
+}

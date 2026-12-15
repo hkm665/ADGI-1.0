@@ -1,0 +1,56 @@
+[
+  {
+    "id": "train_0",
+    "state": {
+      "x": "0",
+      "z": "0"
+    },
+    "value": "0",
+    "source": "synthetic_train"
+  },
+  {
+    "id": "train_1",
+    "state": {
+      "x": "1",
+      "z": "1"
+    },
+    "value": "5",
+    "source": "synthetic_train"
+  },
+  {
+    "id": "train_2",
+    "state": {
+      "x": "2",
+      "z": "2"
+    },
+    "value": "10",
+    "source": "synthetic_train"
+  },
+  {
+    "id": "train_3",
+    "state": {
+      "x": "3",
+      "z": "0"
+    },
+    "value": "6",
+    "source": "synthetic_train"
+  },
+  {
+    "id": "train_4",
+    "state": {
+      "x": "4",
+      "z": "1"
+    },
+    "value": "11",
+    "source": "synthetic_train"
+  },
+  {
+    "id": "train_5",
+    "state": {
+      "x": "5",
+      "z": "2"
+    },
+    "value": "16",
+    "source": "synthetic_train"
+  }
+]

@@ -1,0 +1,18 @@
+{
+  "experiment": "ADGI-SF role-order and relational-composition induction",
+  "design_note": "Opaque words are paired with grounded transitive events. The learner must infer which token position expresses agent, action and patient, and infer each token's grounded value. Holdout combinations include role reversal and unseen combinations.",
+  "training": [
+    {"utterance": "ka dax mi", "event": {"agent": "cat", "action": "chase", "patient": "dog"}},
+    {"utterance": "mi dax ka", "event": {"agent": "dog", "action": "chase", "patient": "cat"}},
+    {"utterance": "su dax mi", "event": {"agent": "fox", "action": "chase", "patient": "dog"}},
+    {"utterance": "mi dax su", "event": {"agent": "dog", "action": "chase", "patient": "fox"}},
+    {"utterance": "ka lom su", "event": {"agent": "cat", "action": "help", "patient": "fox"}},
+    {"utterance": "su lom ka", "event": {"agent": "fox", "action": "help", "patient": "cat"}}
+  ],
+  "holdout": [
+    {"utterance": "su dax ka", "expected_event": {"agent": "fox", "action": "chase", "patient": "cat"}},
+    {"utterance": "ka lom mi", "expected_event": {"agent": "cat", "action": "help", "patient": "dog"}},
+    {"utterance": "mi lom su", "expected_event": {"agent": "dog", "action": "help", "patient": "fox"}},
+    {"utterance": "ka dax unknown", "expected_status": "unknown"}
+  ]
+}

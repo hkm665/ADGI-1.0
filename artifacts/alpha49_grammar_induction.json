@@ -1,0 +1,219 @@
+{
+  "status": "passed",
+  "algorithm": "greedy repeated-subsequence induction with minimum-description-length acceptance",
+  "training": {
+    "sequence_count": 12,
+    "literal_symbol_count": 48,
+    "encoded_symbol_count": 28,
+    "mdl_cost_before": 48,
+    "mdl_cost_after": 40,
+    "rules_learned": 4,
+    "encoded_sequences": [
+      [
+        "NT4",
+        "lo"
+      ],
+      [
+        "NT4",
+        "re"
+      ],
+      [
+        "NT2",
+        "lo"
+      ],
+      [
+        "NT2",
+        "re"
+      ],
+      [
+        "ka",
+        "NT3",
+        "lo"
+      ],
+      [
+        "so",
+        "NT3",
+        "re"
+      ],
+      [
+        "NT4",
+        "ve"
+      ],
+      [
+        "NT2",
+        "ve"
+      ],
+      [
+        "NT4",
+        "lo"
+      ],
+      [
+        "NT2",
+        "lo"
+      ],
+      [
+        "ka",
+        "NT3",
+        "re"
+      ],
+      [
+        "so",
+        "NT3",
+        "lo"
+      ]
+    ]
+  },
+  "grammar": {
+    "rules": [
+      {
+        "symbol": "NT1",
+        "rhs": [
+          "mi",
+          "tu"
+        ],
+        "training_occurrences": 8,
+        "estimated_gain": 5
+      },
+      {
+        "symbol": "NT2",
+        "rhs": [
+          "so",
+          "NT1"
+        ],
+        "training_occurrences": 4,
+        "estimated_gain": 1
+      },
+      {
+        "symbol": "NT3",
+        "rhs": [
+          "na",
+          "tu"
+        ],
+        "training_occurrences": 4,
+        "estimated_gain": 1
+      },
+      {
+        "symbol": "NT4",
+        "rhs": [
+          "ka",
+          "NT1"
+        ],
+        "training_occurrences": 4,
+        "estimated_gain": 1
+      }
+    ],
+    "induction_trace": [
+      {
+        "symbol": "NT1",
+        "before_mdl_cost": 48,
+        "after_mdl_cost": 43,
+        "measured_reduction": 5
+      },
+      {
+        "symbol": "NT2",
+        "before_mdl_cost": 43,
+        "after_mdl_cost": 42,
+        "measured_reduction": 1
+      },
+      {
+        "symbol": "NT3",
+        "before_mdl_cost": 42,
+        "after_mdl_cost": 41,
+        "measured_reduction": 1
+      },
+      {
+        "symbol": "NT4",
+        "before_mdl_cost": 41,
+        "after_mdl_cost": 40,
+        "measured_reduction": 1
+      }
+    ]
+  },
+  "holdout": {
+    "sequence_count": 5,
+    "literal_symbol_count": 19,
+    "encoded_symbol_count": 13,
+    "compression_ratio": 0.6842105263157895,
+    "covered_sequence_count": 4,
+    "cases": [
+      {
+        "id": "0",
+        "input": [
+          "ka",
+          "mi",
+          "tu",
+          "xe"
+        ],
+        "encoded": [
+          "NT4",
+          "xe"
+        ],
+        "covered_by_learned_rules": true,
+        "compression_ratio": 0.5
+      },
+      {
+        "id": "1",
+        "input": [
+          "so",
+          "mi",
+          "tu",
+          "xe"
+        ],
+        "encoded": [
+          "NT2",
+          "xe"
+        ],
+        "covered_by_learned_rules": true,
+        "compression_ratio": 0.5
+      },
+      {
+        "id": "2",
+        "input": [
+          "ka",
+          "na",
+          "tu",
+          "xe"
+        ],
+        "encoded": [
+          "ka",
+          "NT3",
+          "xe"
+        ],
+        "covered_by_learned_rules": true,
+        "compression_ratio": 0.75
+      },
+      {
+        "id": "3",
+        "input": [
+          "so",
+          "na",
+          "tu",
+          "xe"
+        ],
+        "encoded": [
+          "so",
+          "NT3",
+          "xe"
+        ],
+        "covered_by_learned_rules": true,
+        "compression_ratio": 0.75
+      },
+      {
+        "id": "4",
+        "input": [
+          "unknown",
+          "token",
+          "sequence"
+        ],
+        "encoded": [
+          "unknown",
+          "token",
+          "sequence"
+        ],
+        "covered_by_learned_rules": false,
+        "compression_ratio": 1.0
+      }
+    ]
+  },
+  "assurance": "Unsupervised repeated-chunk induction over token sequences; no gold spans, parse trees, or semantic labels. MDL uses an explicit unit-cost coding approximation and greedy search, not globally optimal grammar inference. Holdout is never used to induce rules. Repeated chunks are distributional regularities, not proven syntactic constituents or meanings."
+}

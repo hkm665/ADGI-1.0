@@ -1,0 +1,59 @@
+{
+  "variables": [
+    "s"
+  ],
+  "observations": [
+    {
+      "id": "a1",
+      "state": {
+        "s": 1
+      },
+      "value": 6,
+      "source": "synthetic-control"
+    },
+    {
+      "id": "a2",
+      "state": {
+        "s": 2
+      },
+      "value": 24,
+      "source": "synthetic-control"
+    },
+    {
+      "id": "a3",
+      "state": {
+        "s": 3
+      },
+      "value": 54,
+      "source": "synthetic-control"
+    },
+    {
+      "id": "a4",
+      "state": {
+        "s": 4
+      },
+      "value": 96,
+      "source": "synthetic-control"
+    },
+    {
+      "id": "a5",
+      "state": {
+        "s": 5
+      },
+      "value": 150,
+      "source": "synthetic-control"
+    },
+    {
+      "id": "a6",
+      "state": {
+        "s": 6
+      },
+      "value": 216,
+      "source": "synthetic-control"
+    }
+  ],
+  "holdout_ids": [
+    "a5",
+    "a6"
+  ]
+}

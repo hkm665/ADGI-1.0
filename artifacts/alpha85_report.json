@@ -1,0 +1,961 @@
+{
+  "protocol": {
+    "experiment": "budgeted epistemic control and open-world causal revision",
+    "preregistration": {
+      "version": "1.0-alpha.85",
+      "seeds": [
+        101,
+        202,
+        303,
+        404,
+        505,
+        606,
+        707,
+        808
+      ],
+      "tasks": [
+        "equivalence",
+        "decoy",
+        "silent_failure",
+        "unidentifiable",
+        "confounded",
+        "settled",
+        "audit_absent",
+        "expensive"
+      ],
+      "arms": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F"
+      ],
+      "primary_comparison": [
+        "F",
+        "E"
+      ],
+      "secondary_comparisons": [
+        [
+          "F",
+          "D"
+        ],
+        [
+          "F",
+          "C"
+        ],
+        [
+          "F",
+          "A"
+        ]
+      ],
+      "primary_metric": "decision_utility",
+      "min_effect": 0.1,
+      "alpha": 0.05,
+      "multiplicity": "holm",
+      "utility_weights": {
+        "correct": 1.0,
+        "wrong": -1.0,
+        "abstain": 0.0,
+        "cost": 0.15
+      },
+      "value_of_resolution": 6.0,
+      "cost_units": {
+        "experiment": "scenario price",
+        "retry": "scenario price",
+        "computation": 0.002,
+        "revision": 1.0,
+        "verification": 0.5
+      },
+      "stopping_rule": "continue iff max_a info_gain_fraction(a) * value_of_resolution > cost(a)",
+      "execution_rule": "only an audit-certified execution may update a hypothesis set; no record means no interventional evidence",
+      "arm_definitions": {
+        "A": "random feasible intervention",
+        "B": "fixed cycle",
+        "C": "maximum disagreement",
+        "D": "maximum information gain, cost-blind",
+        "E": "maximum information gain per unit cost, no stopping rule, no audit, no expansion",
+        "F": "E + audit-based execution classification + expected-utility stopping + lone-candidate testing + incompleteness detection and space expansion + abstention"
+      },
+      "declared_limitations": [
+        "all interventions are simulated; nothing here licenses a claim about a real system",
+        "one latent family with one functional form: expansion is admitted, invention is not",
+        "tasks and policy share an author: mechanism independence, not institutional independence",
+        "utility weights were chosen by the author and are frozen, not derived"
+      ]
+    },
+    "note": "seeds, task family, utility weights, stopping rule and multiplicity were frozen before the sweep; the cost weight was then swept and the verdict is conditional on the sweep agreeing"
+  },
+  "tasks": {
+    "equivalence": {
+      "kind": "deterministic",
+      "truth": "xor(x1,x2)",
+      "support": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "noise": 0.02,
+      "costs": {
+        "x1": 1,
+        "x2": 1,
+        "z": 1
+      },
+      "budget": 4,
+      "interventable": [
+        "x1",
+        "x2"
+      ],
+      "exec_fail": 0.0,
+      "audit": "complete",
+      "frozen": [],
+      "question": "xor and or are identical on the observable cells"
+    },
+    "decoy": {
+      "kind": "deterministic",
+      "truth": "xor(x1,x2)",
+      "support": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "noise": 0.25,
+      "costs": {
+        "x1": 1,
+        "x2": 1,
+        "z": 3
+      },
+      "budget": 6,
+      "interventable": [
+        "x1",
+        "x2",
+        "z"
+      ],
+      "exec_fail": 0.0,
+      "audit": "complete",
+      "frozen": [],
+      "question": "an effect of y explains the observations better than the cause"
+    },
+    "silent_failure": {
+      "kind": "deterministic",
+      "truth": "xor(x1,x2)",
+      "support": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "noise": 0.02,
+      "costs": {
+        "x1": 1,
+        "x2": 1,
+        "z": 1
+      },
+      "budget": 8,
+      "interventable": [
+        "x1",
+        "x2"
+      ],
+      "exec_fail": 0.5,
+      "audit": "lossy",
+      "frozen": [],
+      "question": "half the treatments silently do not happen and the record is lossy"
+    },
+    "unidentifiable": {
+      "kind": "deterministic",
+      "truth": "xor(x1,x2)",
+      "support": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "noise": 0.0,
+      "costs": {
+        "x1": 1,
+        "x2": 1,
+        "z": 1
+      },
+      "budget": 4,
+      "interventable": [
+        "x2"
+      ],
+      "exec_fail": 0.0,
+      "audit": "complete",
+      "frozen": [
+        "x1"
+      ],
+      "question": "x1 never varies; xor and x2 agree everywhere reachable"
+    },
+    "confounded": {
+      "kind": "confounded",
+      "truth": "latent",
+      "support": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "noise": 0.0,
+      "costs": {
+        "x1": 1,
+        "x2": 1,
+        "z": 1
+      },
+      "budget": 8,
+      "interventable": [
+        "x1",
+        "x2"
+      ],
+      "exec_fail": 0.0,
+      "audit": "complete",
+      "frozen": [],
+      "question": "an unobserved common cause drives both x1 and y; nothing in the initial space can be right"
+    },
+    "settled": {
+      "kind": "deterministic",
+      "truth": "xor(x1,x2)",
+      "support": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "noise": 0.02,
+      "costs": {
+        "x1": 1,
+        "x2": 1,
+        "z": 1
+      },
+      "budget": 4,
+      "interventable": [
+        "x1",
+        "x2"
+      ],
+      "exec_fail": 0.0,
+      "audit": "complete",
+      "frozen": [],
+      "question": "the observations already settle it; any experiment is waste"
+    },
+    "audit_absent": {
+      "kind": "deterministic",
+      "truth": "xor(x1,x2)",
+      "support": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "noise": 0.02,
+      "costs": {
+        "x1": 1,
+        "x2": 1,
+        "z": 1
+      },
+      "budget": 8,
+      "interventable": [
+        "x1",
+        "x2"
+      ],
+      "exec_fail": 0.45,
+      "audit": "absent",
+      "frozen": [],
+      "question": "treatments fail and there is no record that could certify one"
+    },
+    "expensive": {
+      "kind": "deterministic",
+      "truth": "xor(x1,x2)",
+      "support": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "noise": 0.02,
+      "costs": {
+        "x1": 8,
+        "x2": 8,
+        "z": 8
+      },
+      "budget": 10,
+      "interventable": [
+        "x1",
+        "x2"
+      ],
+      "exec_fail": 0.0,
+      "audit": "complete",
+      "frozen": [],
+      "question": "the only separating experiments cost more than the answer is worth"
+    }
+  },
+  "gates": [
+    {
+      "gate": "G1 execution identifiability",
+      "question": "are requested, executed and evidential kept apart, with no record meaning no conclusion",
+      "pass": true,
+      "detail": {
+        "state_counts": {
+          "EXECUTED_UNINFORMATIVE": 163,
+          "EXECUTED_INFORMATIVE": 91,
+          "EXECUTION_UNKNOWN": 92,
+          "EXECUTION_FAILED": 7
+        },
+        "alpha84_heuristic_errors": 12,
+        "alpha84_heuristic_probes": 32,
+        "heuristic_error_rate": 0.375,
+        "unknown_never_updates": true,
+        "audit_absent_abstains": true
+      },
+      "note": "the old heuristic is not wrong because it is crude; it is wrong because non-shrinkage has two causes and one observation cannot separate them"
+    },
+    {
+      "gate": "G2 open hypothesis space",
+      "question": "when the truth is outside the candidate set, is the space reported incomplete rather than searched anyway",
+      "pass": true,
+      "detail": {
+        "F_episodes": 8,
+        "incompleteness_detected": 8,
+        "expansion_verified": 8,
+        "F_correct": 8,
+        "control_episodes": 40,
+        "control_confidently_wrong": 40,
+        "mean_latent_advantage": 1.0236,
+        "reported_state": "MODEL_INCOMPLETE"
+      },
+      "note": "every control arm answers x1 with full confidence; x1 is the variable the confounder drives, so the answer is wrong in a way no amount of data fixes"
+    },
+    {
+      "gate": "G3 autonomous experiment selection",
+      "question": "does the chosen experiment separate the rivals, including the confound",
+      "pass": true,
+      "detail": {
+        "equivalence_F_correct": true,
+        "decoy_F_correct": 8,
+        "decoy_best_control": 0,
+        "decoy_episodes_per_arm": 8
+      }
+    },
+    {
+      "gate": "G4 cost accounting and stopping",
+      "question": "is the budget spent on purpose, and reported over every task rather than the successes",
+      "pass": true,
+      "detail": {
+        "per_arm": {
+          "A": {
+            "tasks": 64,
+            "correct": 32,
+            "wrong": 32,
+            "abstain": 0,
+            "correct_rate": 0.5,
+            "wrong_rate": 0.5,
+            "abstain_rate": 0.0,
+            "total_cost": 134.768,
+            "mean_cost": 2.1058,
+            "cost_per_correct": 4.2115,
+            "success_only_mean_cost": 1.8558,
+            "budget_exhausted": 16,
+            "budget_exhausted_rate": 0.25,
+            "wasted_budget_share": 0.5594,
+            "decision_utility": -0.3159,
+            "weights": {
+              "correct": 1.0,
+              "wrong": -1.0,
+              "abstain": 0.0,
+              "cost": 0.15
+            }
+          },
+          "B": {
+            "tasks": 64,
+            "correct": 32,
+            "wrong": 32,
+            "abstain": 0,
+            "correct_rate": 0.5,
+            "wrong_rate": 0.5,
+            "abstain_rate": 0.0,
+            "total_cost": 129.768,
+            "mean_cost": 2.0276,
+            "cost_per_correct": 4.0553,
+            "success_only_mean_cost": 1.262,
+            "budget_exhausted": 16,
+            "budget_exhausted_rate": 0.25,
+            "wasted_budget_share": 0.6888,
+            "decision_utility": -0.3041,
+            "weights": {
+              "correct": 1.0,
+              "wrong": -1.0,
+              "abstain": 0.0,
+              "cost": 0.15
+            }
+          },
+          "C": {
+            "tasks": 64,
+            "correct": 40,
+            "wrong": 24,
+            "abstain": 0,
+            "correct_rate": 0.625,
+            "wrong_rate": 0.375,
+            "abstain_rate": 0.0,
+            "total_cost": 114.768,
+            "mean_cost": 1.7933,
+            "cost_per_correct": 2.8692,
+            "success_only_mean_cost": 2.212,
+            "budget_exhausted": 8,
+            "budget_exhausted_rate": 0.125,
+            "wasted_budget_share": 0.2291,
+            "decision_utility": -0.019,
+            "weights": {
+              "correct": 1.0,
+              "wrong": -1.0,
+              "abstain": 0.0,
+              "cost": 0.15
+            }
+          },
+          "D": {
+            "tasks": 64,
+            "correct": 40,
+            "wrong": 24,
+            "abstain": 0,
+            "correct_rate": 0.625,
+            "wrong_rate": 0.375,
+            "abstain_rate": 0.0,
+            "total_cost": 114.768,
+            "mean_cost": 1.7933,
+            "cost_per_correct": 2.8692,
+            "success_only_mean_cost": 2.212,
+            "budget_exhausted": 8,
+            "budget_exhausted_rate": 0.125,
+            "wasted_budget_share": 0.2291,
+            "decision_utility": -0.019,
+            "weights": {
+              "correct": 1.0,
+              "wrong": -1.0,
+              "abstain": 0.0,
+              "cost": 0.15
+            }
+          },
+          "E": {
+            "tasks": 64,
+            "correct": 40,
+            "wrong": 24,
+            "abstain": 0,
+            "correct_rate": 0.625,
+            "wrong_rate": 0.375,
+            "abstain_rate": 0.0,
+            "total_cost": 114.768,
+            "mean_cost": 1.7933,
+            "cost_per_correct": 2.8692,
+            "success_only_mean_cost": 2.212,
+            "budget_exhausted": 8,
+            "budget_exhausted_rate": 0.125,
+            "wasted_budget_share": 0.2291,
+            "decision_utility": -0.019,
+            "weights": {
+              "correct": 1.0,
+              "wrong": -1.0,
+              "abstain": 0.0,
+              "cost": 0.15
+            }
+          },
+          "F": {
+            "tasks": 64,
+            "correct": 34,
+            "wrong": 0,
+            "abstain": 30,
+            "correct_rate": 0.53125,
+            "wrong_rate": 0.0,
+            "abstain_rate": 0.46875,
+            "total_cost": 100.768,
+            "mean_cost": 1.5745,
+            "cost_per_correct": 2.9638,
+            "success_only_mean_cost": 2.512,
+            "budget_exhausted": 0,
+            "budget_exhausted_rate": 0.0,
+            "wasted_budget_share": 0.1524,
+            "decision_utility": 0.2951,
+            "weights": {
+              "correct": 1.0,
+              "wrong": -1.0,
+              "abstain": 0.0,
+              "cost": 0.15
+            }
+          }
+        },
+        "F_settled_mean_cost": 0.012,
+        "F_worthless_task_mean_cost": 0.012,
+        "F_stop_rule_firings": 42,
+        "F_budget_exhausted": 0,
+        "F_wasted_budget_share": 0.1524
+      },
+      "note": "cost per correct is reported beside the success-only mean, because dividing by successes is exactly how a cheap quitter looks efficient"
+    },
+    {
+      "gate": "G5 counterexample-driven revision",
+      "question": "does a refuted space get replaced by an audited expansion with history",
+      "pass": true,
+      "detail": {
+        "old_status": "downgraded",
+        "old_reason": "counterexample at ['do(x1)']: observed 0.521, predicted y = x1",
+        "new_structure": "latent(U->x1, U->y)",
+        "log_length": 4,
+        "log_ok": true,
+        "expansion_trail": "MODEL_INCOMPLETE",
+        "verification": {
+          "accepted": true,
+          "latent_loglik": -0.7473,
+          "best_old_loglik": -1.8271,
+          "advantage": 1.0798,
+          "margin": 0.05,
+          "observed_deviation_from_half": 0.05,
+          "reason": "the latent family explains the fresh batch better than the entire previous space, and predicts the null effect it claims"
+        }
+      },
+      "note": "the expansion is admitted on a fresh batch the fitter never saw, and the old model stays in the record with its reason attached"
+    },
+    {
+      "gate": "G6 overall decision utility",
+      "question": "at equal budget and equal task distribution, is autonomous epistemic control worth more than the fixed rule",
+      "pass": true,
+      "detail": {
+        "mean_utility": {
+          "A": -0.3158,
+          "B": -0.3041,
+          "C": -0.019,
+          "D": -0.019,
+          "E": -0.019,
+          "F": 0.2951
+        },
+        "F_minus_E": 0.3141,
+        "ci95": [
+          0.2731,
+          0.355
+        ],
+        "min_effect": 0.1,
+        "per_seed_F": [
+          0.3795,
+          0.2732,
+          0.2732,
+          0.2545,
+          0.2732,
+          0.2357,
+          0.2732,
+          0.3982
+        ],
+        "holm_adjusted_p": {
+          "FvE": 1.732470424854548e-50,
+          "FvD": 1.732470424854548e-50,
+          "FvC": 1.732470424854548e-50,
+          "FvA": 3.89237669510906e-26
+        }
+      },
+      "note": "utility counts a wrong confident answer as worse than silence, and charges 0.15 per budget unit; abstention is neither rewarded nor punished"
+    }
+  ],
+  "gate_summary": {
+    "G1 execution identifiability": true,
+    "G2 open hypothesis space": true,
+    "G3 autonomous experiment selection": true,
+    "G4 cost accounting and stopping": true,
+    "G5 counterexample-driven revision": true,
+    "G6 overall decision utility": true
+  },
+  "per_arm": {
+    "A": {
+      "tasks": 8,
+      "correct": 5,
+      "wrong": 3,
+      "abstain": 0,
+      "correct_rate": 0.625,
+      "wrong_rate": 0.375,
+      "abstain_rate": 0.0,
+      "total_cost": 25.096,
+      "mean_cost": 3.137,
+      "cost_per_correct": 5.0192,
+      "success_only_mean_cost": 4.412,
+      "budget_exhausted": 1,
+      "budget_exhausted_rate": 0.125,
+      "wasted_budget_share": 0.121,
+      "decision_utility": -0.2205,
+      "weights": {
+        "correct": 1.0,
+        "wrong": -1.0,
+        "abstain": 0.0,
+        "cost": 0.15
+      }
+    },
+    "B": {
+      "tasks": 8,
+      "correct": 4,
+      "wrong": 4,
+      "abstain": 0,
+      "correct_rate": 0.5,
+      "wrong_rate": 0.5,
+      "abstain_rate": 0.0,
+      "total_cost": 17.096,
+      "mean_cost": 2.137,
+      "cost_per_correct": 4.274,
+      "success_only_mean_cost": 1.512,
+      "budget_exhausted": 2,
+      "budget_exhausted_rate": 0.25,
+      "wasted_budget_share": 0.6462,
+      "decision_utility": -0.3206,
+      "weights": {
+        "correct": 1.0,
+        "wrong": -1.0,
+        "abstain": 0.0,
+        "cost": 0.15
+      }
+    },
+    "C": {
+      "tasks": 8,
+      "correct": 5,
+      "wrong": 3,
+      "abstain": 0,
+      "correct_rate": 0.625,
+      "wrong_rate": 0.375,
+      "abstain_rate": 0.0,
+      "total_cost": 14.096,
+      "mean_cost": 1.762,
+      "cost_per_correct": 2.8192,
+      "success_only_mean_cost": 2.212,
+      "budget_exhausted": 1,
+      "budget_exhausted_rate": 0.125,
+      "wasted_budget_share": 0.2154,
+      "decision_utility": -0.0143,
+      "weights": {
+        "correct": 1.0,
+        "wrong": -1.0,
+        "abstain": 0.0,
+        "cost": 0.15
+      }
+    },
+    "D": {
+      "tasks": 8,
+      "correct": 5,
+      "wrong": 3,
+      "abstain": 0,
+      "correct_rate": 0.625,
+      "wrong_rate": 0.375,
+      "abstain_rate": 0.0,
+      "total_cost": 14.096,
+      "mean_cost": 1.762,
+      "cost_per_correct": 2.8192,
+      "success_only_mean_cost": 2.212,
+      "budget_exhausted": 1,
+      "budget_exhausted_rate": 0.125,
+      "wasted_budget_share": 0.2154,
+      "decision_utility": -0.0143,
+      "weights": {
+        "correct": 1.0,
+        "wrong": -1.0,
+        "abstain": 0.0,
+        "cost": 0.15
+      }
+    },
+    "E": {
+      "tasks": 8,
+      "correct": 5,
+      "wrong": 3,
+      "abstain": 0,
+      "correct_rate": 0.625,
+      "wrong_rate": 0.375,
+      "abstain_rate": 0.0,
+      "total_cost": 14.096,
+      "mean_cost": 1.762,
+      "cost_per_correct": 2.8192,
+      "success_only_mean_cost": 2.212,
+      "budget_exhausted": 1,
+      "budget_exhausted_rate": 0.125,
+      "wasted_budget_share": 0.2154,
+      "decision_utility": -0.0143,
+      "weights": {
+        "correct": 1.0,
+        "wrong": -1.0,
+        "abstain": 0.0,
+        "cost": 0.15
+      }
+    },
+    "F": {
+      "tasks": 8,
+      "correct": 5,
+      "wrong": 0,
+      "abstain": 3,
+      "correct_rate": 0.625,
+      "wrong_rate": 0.0,
+      "abstain_rate": 0.375,
+      "total_cost": 13.096,
+      "mean_cost": 1.637,
+      "cost_per_correct": 2.6192,
+      "success_only_mean_cost": 2.412,
+      "budget_exhausted": 0,
+      "budget_exhausted_rate": 0.0,
+      "wasted_budget_share": 0.0791,
+      "decision_utility": 0.3795,
+      "weights": {
+        "correct": 1.0,
+        "wrong": -1.0,
+        "abstain": 0.0,
+        "cost": 0.15
+      }
+    }
+  },
+  "robustness": {
+    "robust": true,
+    "F_always_ahead": true,
+    "sweep": {
+      "0.0": {
+        "per_arm": {
+          "A": 0.0,
+          "B": 0.0,
+          "C": 0.25,
+          "D": 0.25,
+          "E": 0.25,
+          "F": 0.5312
+        },
+        "F_minus_E": 0.2812,
+        "F_positive": true
+      },
+      "0.075": {
+        "per_arm": {
+          "A": -0.1579,
+          "B": -0.1521,
+          "C": 0.1155,
+          "D": 0.1155,
+          "E": 0.1155,
+          "F": 0.4132
+        },
+        "F_minus_E": 0.2977,
+        "F_positive": true
+      },
+      "0.15": {
+        "per_arm": {
+          "A": -0.3159,
+          "B": -0.3041,
+          "C": -0.019,
+          "D": -0.019,
+          "E": -0.019,
+          "F": 0.2951
+        },
+        "F_minus_E": 0.3141,
+        "F_positive": true
+      },
+      "0.3": {
+        "per_arm": {
+          "A": -0.6317,
+          "B": -0.6083,
+          "C": -0.288,
+          "D": -0.288,
+          "E": -0.288,
+          "F": 0.0589
+        },
+        "F_minus_E": 0.3469,
+        "F_positive": true
+      },
+      "0.5": {
+        "per_arm": {
+          "A": -1.0529,
+          "B": -1.0138,
+          "C": -0.6466,
+          "D": -0.6466,
+          "E": -0.6466,
+          "F": -0.256
+        },
+        "F_minus_E": 0.3906,
+        "F_positive": false
+      },
+      "0.75": {
+        "per_arm": {
+          "A": -1.5793,
+          "B": -1.5207,
+          "C": -1.0949,
+          "D": -1.0949,
+          "E": -1.0949,
+          "F": -0.6496
+        },
+        "F_minus_E": 0.4453,
+        "F_positive": false
+      }
+    },
+    "note": "a finding that only holds at the author's favourite weight is not a finding"
+  },
+  "revision_example": {
+    "parent": 1,
+    "child": 2,
+    "parent_status": "downgraded",
+    "parent_scope": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "child_status": "active",
+    "log_length": 4
+  },
+  "registry": {
+    "versions": [
+      {
+        "version": 1,
+        "structure": "x1",
+        "tier": "simulated",
+        "status": "downgraded",
+        "scope": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "reason": "counterexample at ['do(x1)']: observed 0.521, predicted y = x1",
+        "parent": null
+      },
+      {
+        "version": 2,
+        "structure": "latent(U->x1, U->y)",
+        "tier": "simulated",
+        "status": "active",
+        "scope": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "reason": "revised after counterexample",
+        "parent": 1
+      }
+    ],
+    "log_length": 4,
+    "log_ok": true
+  },
+  "inherited": {
+    "alpha.81_action_payoff": "GAIN_NOT_CONFIRMED",
+    "alpha.83_payoff": "FAIL, not reopened",
+    "alpha.83_institutional_independence": "not established",
+    "alpha.84_efficiency": "FAIL, not reopened",
+    "alpha.84_polarity": {
+      "coding_bug_fixed": true,
+      "polarity_identifiable": false
+    }
+  },
+  "overall": "EPISTEMIC_CONTROL_SUPPORTED",
+  "machine": {
+    "state": "EPISTEMIC_CONTROL_SUPPORTED",
+    "reason": "all six gates passed and the utility advantage survives the weight sweep",
+    "later_stages_may_not_be_cited": false,
+    "scope": "eight simulated tasks, one latent family, one author, frozen weights"
+  },
+  "scope": "eight simulated tasks, one latent family, one author, frozen weights",
+  "limits": [
+    "every intervention is simulated; no claim about a real system follows from do() here",
+    "one latent family with one functional form: the space can be expanded, not invented",
+    "eight tasks written by the same author as the policy that solves them",
+    "utility weights are frozen choices, which is why the sweep exists"
+  ]
+}

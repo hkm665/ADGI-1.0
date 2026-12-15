@@ -1,0 +1,113 @@
+{
+  "formulation": {
+    "tax_year": 2026,
+    "taxpayer_scope": "resident_individual_comprehensive_income",
+    "bonus_mode": "compare",
+    "bonus_separate_eligibility_confirmed": true,
+    "inputs": {
+      "salary": "120000.00",
+      "labor": "20000.00",
+      "manuscript": "0.00",
+      "royalty": "0.00",
+      "special_deductions": "18000.00",
+      "additional_deductions": "24000.00",
+      "other_deductions": "0.00",
+      "donation_deduction": "0.00",
+      "tax_reduction": "0.00",
+      "tax_prepaid": "5000.00",
+      "bonus": "30000.00"
+    },
+    "input_presence": [
+      "additional_deductions",
+      "bonus",
+      "labor",
+      "salary",
+      "special_deductions",
+      "tax_prepaid"
+    ],
+    "compiler": {
+      "name": "PRC-IIT Chinese business statement compiler",
+      "status": "parsed_within_domain_grammar",
+      "unknown_fields_defaulted_to_zero": [
+        "donation_deduction",
+        "manuscript",
+        "other_deductions",
+        "royalty",
+        "tax_reduction"
+      ],
+      "requires_user_verified_deduction_amounts": true
+    }
+  },
+  "calculation": {
+    "status": "calculated_conditionally",
+    "tax_year": 2026,
+    "rule_set": "PRC-IIT-RESIDENT-COMPREHENSIVE-2019-2027-v1",
+    "income_components": {
+      "salary_income_amount": "120000.00",
+      "labor_income_amount": "16000.00",
+      "manuscript_income_amount": "0.00",
+      "royalty_income_amount": "0.00"
+    },
+    "comprehensive_income_amount": "136000.00",
+    "deductions": {
+      "standard": "60000.00",
+      "special": "18000.00",
+      "special_additional": "24000.00",
+      "other": "0.00",
+      "qualified_donation_user_confirmed": "0.00"
+    },
+    "total_deductions": "102000.00",
+    "taxable_income_without_bonus": "34000.00",
+    "taxable_income_with_bonus": "64000.00",
+    "comprehensive_tax_without_bonus": "1020.00",
+    "comprehensive_tax_with_bonus": "3880.00",
+    "bonus_separate_tax": "900.00",
+    "bonus_separate_policy_configured": true,
+    "bonus_separate_eligibility_confirmed": true,
+    "bonus_separate_eligible_and_available": true,
+    "selected_bonus_mode": "separate",
+    "tax_before_reduction": "1920.00",
+    "tax_reduction": "0.00",
+    "tax_after_reduction": "1920.00",
+    "tax_before_prepaid": "1920.00",
+    "tax_prepaid": "5000.00",
+    "settlement_amount": "-3080.00",
+    "settlement_interpretation": "refund_candidate",
+    "bracket_diagnostics": {
+      "comprehensive_without_bonus": {
+        "rate": "0.03",
+        "quick_deduction": "0",
+        "upper": "36000"
+      },
+      "comprehensive_with_bonus": {
+        "rate": "0.10",
+        "quick_deduction": "2520",
+        "upper": "144000"
+      },
+      "bonus_separate": {
+        "rate": "0.03",
+        "quick_deduction": "0",
+        "upper": "3000"
+      }
+    },
+    "explanation": [
+      "居民个人综合所得按年度合并计算；工资薪金按收入额计入。",
+      "劳务报酬、特许权使用费按收入减除20%费用后的余额计入；稿酬在此基础上再减按70%计入。",
+      "年度费用减除额按60000元计算；其余扣除金额由用户明确提供并负责核实资格与额度。",
+      "年终奖分别测算单独计税与并入综合所得；单独计税仅在本规则集配置的2027年及以前提供。",
+      "结果是基于输入事实和规则版本的条件性计算，不判断居民身份、扣除资格、申报义务或特殊政策适用。"
+    ],
+    "assurance": {
+      "policy_sources": [
+        "https://fgk.chinatax.gov.cn/zcfgk/c100011/c5238560/content.html",
+        "https://fgk.chinatax.gov.cn/zcfgk/c102416/c5211524/content.html",
+        "https://fgk.chinatax.gov.cn/zcfgk/c102440/c5213594/content.html",
+        "https://www.chinatax.gov.cn/chinatax/n810219/n810744/n3752930/n3752974/c3970366/content.html",
+        "https://zhejiang.chinatax.gov.cn/module/download/down.jsp?colID=23215&i_ID=493307"
+      ],
+      "deduction_eligibility_verified_by_engine": false,
+      "tax_filing_ready": false,
+      "legal_advice": false
+    }
+  }
+}

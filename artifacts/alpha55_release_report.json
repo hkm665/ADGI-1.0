@@ -1,0 +1,24 @@
+{
+  "version": "1.0-alpha.55",
+  "unit_tests": 394,
+  "unit_test_status": "passed",
+  "integrated_validation": {
+    "passed": 25,
+    "failed": 0
+  },
+  "compileall": "passed",
+  "chinese_nl_cli": "passed",
+  "operator_validate_cli": "passed",
+  "operator_execute_cli": "passed",
+  "architecture": {
+    "modules": 60,
+    "runtime_reachable": 57,
+    "unreachable": 3,
+    "main_functions": 37
+  },
+  "scope_limitations": [
+    "Chinese parser is a bounded mathematical/constraint grammar, not open-domain Chinese understanding",
+    "User-defined operators run in a safe expression interpreter and are not yet planner transition operators",
+    "Natural-language free-form operator synthesis is not implemented"
+  ]
+}

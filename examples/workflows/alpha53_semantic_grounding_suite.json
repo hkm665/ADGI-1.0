@@ -1,0 +1,1950 @@
+{
+  "schema_version": 1,
+  "name": "ADGI alpha53 integrated semantic and grounding research suite",
+  "tasks": [
+    {
+      "id": "lexical_grounding",
+      "type": "lexical_semantic_formation",
+      "claim": "Run bounded lexical_semantic_formation capability against the supplied controlled dataset.",
+      "input": {
+        "dataset": {
+          "experiment": "ADGI-SF opaque-token grounding and compositional holdout",
+          "design_note": "The learner receives no token dictionary. Opaque tokens are grounded by intersecting facts across varied paired world contexts. Holdout combinations do not occur in training.",
+          "training": [
+            {
+              "utterance": "ka",
+              "world_facts": [
+                "color:red",
+                "shape:circle",
+                "place:left"
+              ]
+            },
+            {
+              "utterance": "ka",
+              "world_facts": [
+                "color:red",
+                "shape:square",
+                "place:right"
+              ]
+            },
+            {
+              "utterance": "zu",
+              "world_facts": [
+                "shape:circle",
+                "color:blue",
+                "place:right"
+              ]
+            },
+            {
+              "utterance": "zu",
+              "world_facts": [
+                "shape:circle",
+                "color:green",
+                "place:left"
+              ]
+            },
+            {
+              "utterance": "mi",
+              "world_facts": [
+                "place:left",
+                "color:blue",
+                "shape:triangle"
+              ]
+            },
+            {
+              "utterance": "mi",
+              "world_facts": [
+                "place:left",
+                "color:yellow",
+                "shape:square"
+              ]
+            }
+          ],
+          "compositional_holdout": [
+            {
+              "utterance": "ka zu",
+              "expected_facts": [
+                "color:red",
+                "shape:circle"
+              ]
+            },
+            {
+              "utterance": "ka mi",
+              "expected_facts": [
+                "color:red",
+                "place:left"
+              ]
+            },
+            {
+              "utterance": "zu mi",
+              "expected_facts": [
+                "shape:circle",
+                "place:left"
+              ]
+            },
+            {
+              "utterance": "ka unknown",
+              "expected_facts": [
+                "color:red"
+              ],
+              "expected_status": "unknown"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "relational_grammar",
+      "type": "relational_semantic_evaluation",
+      "claim": "Run bounded relational_semantic_evaluation capability against the supplied controlled dataset.",
+      "input": {
+        "dataset": {
+          "experiment": "ADGI-SF role-order and relational-composition induction",
+          "design_note": "Opaque words are paired with grounded transitive events. The learner must infer which token position expresses agent, action and patient, and infer each token's grounded value. Holdout combinations include role reversal and unseen combinations.",
+          "training": [
+            {
+              "utterance": "ka dax mi",
+              "event": {
+                "agent": "cat",
+                "action": "chase",
+                "patient": "dog"
+              }
+            },
+            {
+              "utterance": "mi dax ka",
+              "event": {
+                "agent": "dog",
+                "action": "chase",
+                "patient": "cat"
+              }
+            },
+            {
+              "utterance": "su dax mi",
+              "event": {
+                "agent": "fox",
+                "action": "chase",
+                "patient": "dog"
+              }
+            },
+            {
+              "utterance": "mi dax su",
+              "event": {
+                "agent": "dog",
+                "action": "chase",
+                "patient": "fox"
+              }
+            },
+            {
+              "utterance": "ka lom su",
+              "event": {
+                "agent": "cat",
+                "action": "help",
+                "patient": "fox"
+              }
+            },
+            {
+              "utterance": "su lom ka",
+              "event": {
+                "agent": "fox",
+                "action": "help",
+                "patient": "cat"
+              }
+            }
+          ],
+          "holdout": [
+            {
+              "utterance": "su dax ka",
+              "expected_event": {
+                "agent": "fox",
+                "action": "chase",
+                "patient": "cat"
+              }
+            },
+            {
+              "utterance": "ka lom mi",
+              "expected_event": {
+                "agent": "cat",
+                "action": "help",
+                "patient": "dog"
+              }
+            },
+            {
+              "utterance": "mi lom su",
+              "expected_event": {
+                "agent": "dog",
+                "action": "help",
+                "patient": "fox"
+              }
+            },
+            {
+              "utterance": "ka dax unknown",
+              "expected_status": "unknown"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "negation_operator",
+      "type": "semantic_operator_evaluation",
+      "claim": "Run bounded semantic_operator_evaluation capability against the supplied controlled dataset.",
+      "input": {
+        "dataset": {
+          "experiment": "ADGI-SF contrastive negation-marker induction",
+          "design_note": "The learner receives paired grounded events and polarity labels. It must infer an opaque prefix marker that changes proposition polarity, then interpret unseen combinations. The marker is not named or described as negation in the data.",
+          "base_grammar": {
+            "training": [
+              {
+                "utterance": "ka dax mi",
+                "event": {
+                  "agent": "cat",
+                  "action": "chase",
+                  "patient": "dog"
+                }
+              },
+              {
+                "utterance": "mi dax ka",
+                "event": {
+                  "agent": "dog",
+                  "action": "chase",
+                  "patient": "cat"
+                }
+              },
+              {
+                "utterance": "su dax mi",
+                "event": {
+                  "agent": "fox",
+                  "action": "chase",
+                  "patient": "dog"
+                }
+              },
+              {
+                "utterance": "mi dax su",
+                "event": {
+                  "agent": "dog",
+                  "action": "chase",
+                  "patient": "fox"
+                }
+              },
+              {
+                "utterance": "ka lom su",
+                "event": {
+                  "agent": "cat",
+                  "action": "help",
+                  "patient": "fox"
+                }
+              },
+              {
+                "utterance": "su lom ka",
+                "event": {
+                  "agent": "fox",
+                  "action": "help",
+                  "patient": "cat"
+                }
+              }
+            ]
+          },
+          "training": [
+            {
+              "utterance": "ka dax mi",
+              "event": {
+                "agent": "cat",
+                "action": "chase",
+                "patient": "dog"
+              },
+              "polarity": true
+            },
+            {
+              "utterance": "nu ka dax mi",
+              "event": {
+                "agent": "cat",
+                "action": "chase",
+                "patient": "dog"
+              },
+              "polarity": false
+            },
+            {
+              "utterance": "mi dax ka",
+              "event": {
+                "agent": "dog",
+                "action": "chase",
+                "patient": "cat"
+              },
+              "polarity": true
+            },
+            {
+              "utterance": "nu mi dax ka",
+              "event": {
+                "agent": "dog",
+                "action": "chase",
+                "patient": "cat"
+              },
+              "polarity": false
+            },
+            {
+              "utterance": "su dax mi",
+              "event": {
+                "agent": "fox",
+                "action": "chase",
+                "patient": "dog"
+              },
+              "polarity": true
+            },
+            {
+              "utterance": "nu su dax mi",
+              "event": {
+                "agent": "fox",
+                "action": "chase",
+                "patient": "dog"
+              },
+              "polarity": false
+            },
+            {
+              "utterance": "ka lom su",
+              "event": {
+                "agent": "cat",
+                "action": "help",
+                "patient": "fox"
+              },
+              "polarity": true
+            }
+          ],
+          "holdout": [
+            {
+              "utterance": "nu ka lom mi",
+              "expected": {
+                "event": {
+                  "agent": "cat",
+                  "action": "help",
+                  "patient": "dog"
+                },
+                "polarity": false,
+                "truth_condition": "event_does_not_hold"
+              }
+            },
+            {
+              "utterance": "su lom mi",
+              "expected": {
+                "event": {
+                  "agent": "fox",
+                  "action": "help",
+                  "patient": "dog"
+                },
+                "polarity": true,
+                "truth_condition": "event_holds"
+              }
+            },
+            {
+              "utterance": "nu mi lom su",
+              "expected": {
+                "event": {
+                  "agent": "dog",
+                  "action": "help",
+                  "patient": "fox"
+                },
+                "polarity": false,
+                "truth_condition": "event_does_not_hold"
+              }
+            },
+            {
+              "utterance": "ka dax blorp",
+              "expected_status": "unknown",
+              "expected": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "binary_composition",
+      "type": "semantic_composition_evaluation",
+      "claim": "Run bounded semantic_composition_evaluation capability against the supplied controlled dataset.",
+      "input": {
+        "dataset": {
+          "experiment": "ADGI alpha46 opaque binary connective induction",
+          "design_note": "Learner sees an opaque connective between two grounded event clauses and labeled component/composite truth values. It must infer the connective truth table from all four Boolean input combinations and transfer it to unseen clause combinations. This is truth-functional induction with externally supplied truth values, not natural-language understanding or real-world truth verification.",
+          "base_grammar": {
+            "experiment": "ADGI-SF role-order and relational-composition induction",
+            "design_note": "Opaque words are paired with grounded transitive events. The learner must infer which token position expresses agent, action and patient, and infer each token's grounded value. Holdout combinations include role reversal and unseen combinations.",
+            "training": [
+              {
+                "utterance": "ka dax mi",
+                "event": {
+                  "agent": "cat",
+                  "action": "chase",
+                  "patient": "dog"
+                }
+              },
+              {
+                "utterance": "mi dax ka",
+                "event": {
+                  "agent": "dog",
+                  "action": "chase",
+                  "patient": "cat"
+                }
+              },
+              {
+                "utterance": "su dax mi",
+                "event": {
+                  "agent": "fox",
+                  "action": "chase",
+                  "patient": "dog"
+                }
+              },
+              {
+                "utterance": "mi dax su",
+                "event": {
+                  "agent": "dog",
+                  "action": "chase",
+                  "patient": "fox"
+                }
+              },
+              {
+                "utterance": "ka lom su",
+                "event": {
+                  "agent": "cat",
+                  "action": "help",
+                  "patient": "fox"
+                }
+              },
+              {
+                "utterance": "su lom ka",
+                "event": {
+                  "agent": "fox",
+                  "action": "help",
+                  "patient": "cat"
+                }
+              }
+            ],
+            "holdout": [
+              {
+                "utterance": "su dax ka",
+                "expected_event": {
+                  "agent": "fox",
+                  "action": "chase",
+                  "patient": "cat"
+                }
+              },
+              {
+                "utterance": "ka lom mi",
+                "expected_event": {
+                  "agent": "cat",
+                  "action": "help",
+                  "patient": "dog"
+                }
+              },
+              {
+                "utterance": "mi lom su",
+                "expected_event": {
+                  "agent": "dog",
+                  "action": "help",
+                  "patient": "fox"
+                }
+              },
+              {
+                "utterance": "ka dax unknown",
+                "expected_status": "unknown"
+              }
+            ]
+          },
+          "training": [
+            {
+              "utterance": "ka dax mi za su lom ka",
+              "left_event": {
+                "agent": "cat",
+                "action": "chase",
+                "patient": "dog"
+              },
+              "right_event": {
+                "agent": "fox",
+                "action": "help",
+                "patient": "cat"
+              },
+              "left_truth": false,
+              "right_truth": false,
+              "result_truth": true
+            },
+            {
+              "utterance": "ka dax mi za su lom ka",
+              "left_event": {
+                "agent": "cat",
+                "action": "chase",
+                "patient": "dog"
+              },
+              "right_event": {
+                "agent": "fox",
+                "action": "help",
+                "patient": "cat"
+              },
+              "left_truth": false,
+              "right_truth": true,
+              "result_truth": true
+            },
+            {
+              "utterance": "ka dax mi za su lom ka",
+              "left_event": {
+                "agent": "cat",
+                "action": "chase",
+                "patient": "dog"
+              },
+              "right_event": {
+                "agent": "fox",
+                "action": "help",
+                "patient": "cat"
+              },
+              "left_truth": true,
+              "right_truth": false,
+              "result_truth": false
+            },
+            {
+              "utterance": "ka dax mi za su lom ka",
+              "left_event": {
+                "agent": "cat",
+                "action": "chase",
+                "patient": "dog"
+              },
+              "right_event": {
+                "agent": "fox",
+                "action": "help",
+                "patient": "cat"
+              },
+              "left_truth": true,
+              "right_truth": true,
+              "result_truth": true
+            }
+          ],
+          "holdout": [
+            {
+              "utterance": "mi dax su za su lom ka",
+              "left_truth": true,
+              "right_truth": false,
+              "expected_result_truth": false
+            },
+            {
+              "utterance": "mi dax su za ka dax mi",
+              "left_truth": false,
+              "right_truth": true,
+              "expected_result_truth": true
+            },
+            {
+              "utterance": "ka lom su za su lom ka",
+              "left_truth": true,
+              "right_truth": false,
+              "expected_result_truth": false
+            },
+            {
+              "utterance": "ka lom su za ka dax mi",
+              "left_truth": false,
+              "right_truth": true,
+              "expected_result_truth": true
+            },
+            {
+              "utterance": "ka dax mi za su lom ka",
+              "left_truth": true,
+              "right_truth": false,
+              "expected_result_truth": false
+            },
+            {
+              "utterance": "su lom ka za ka dax mi",
+              "left_truth": false,
+              "right_truth": true,
+              "expected_result_truth": true
+            },
+            {
+              "utterance": "ka dax blorp za su lom ka",
+              "left_truth": true,
+              "right_truth": false,
+              "expected_status": "unknown"
+            },
+            {
+              "utterance": "ka dax mi xx su lom ka",
+              "left_truth": true,
+              "right_truth": false,
+              "expected_status": "unknown"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "recursive_scope",
+      "type": "semantic_scope_evaluation",
+      "claim": "Run bounded semantic_scope_evaluation capability against the supplied controlled dataset.",
+      "input": {
+        "dataset": {
+          "experiment": "ADGI alpha47 recursive semantic scope and nested composition",
+          "design_note": "Reuses independently induced opaque negation and binary connective markers from alpha45/46; tests recursive scope and nested generalization under an explicit fully-parenthesized grammar. Atom truth values are supplied externally.",
+          "atoms": [
+            "p",
+            "q",
+            "r"
+          ],
+          "negation_training": {
+            "experiment": "ADGI-SF contrastive negation-marker induction",
+            "design_note": "The learner receives paired grounded events and polarity labels. It must infer an opaque prefix marker that changes proposition polarity, then interpret unseen combinations. The marker is not named or described as negation in the data.",
+            "base_grammar": {
+              "training": [
+                {
+                  "utterance": "ka dax mi",
+                  "event": {
+                    "agent": "cat",
+                    "action": "chase",
+                    "patient": "dog"
+                  }
+                },
+                {
+                  "utterance": "mi dax ka",
+                  "event": {
+                    "agent": "dog",
+                    "action": "chase",
+                    "patient": "cat"
+                  }
+                },
+                {
+                  "utterance": "su dax mi",
+                  "event": {
+                    "agent": "fox",
+                    "action": "chase",
+                    "patient": "dog"
+                  }
+                },
+                {
+                  "utterance": "mi dax su",
+                  "event": {
+                    "agent": "dog",
+                    "action": "chase",
+                    "patient": "fox"
+                  }
+                },
+                {
+                  "utterance": "ka lom su",
+                  "event": {
+                    "agent": "cat",
+                    "action": "help",
+                    "patient": "fox"
+                  }
+                },
+                {
+                  "utterance": "su lom ka",
+                  "event": {
+                    "agent": "fox",
+                    "action": "help",
+                    "patient": "cat"
+                  }
+                }
+              ]
+            },
+            "training": [
+              {
+                "utterance": "ka dax mi",
+                "event": {
+                  "agent": "cat",
+                  "action": "chase",
+                  "patient": "dog"
+                },
+                "polarity": true
+              },
+              {
+                "utterance": "nu ka dax mi",
+                "event": {
+                  "agent": "cat",
+                  "action": "chase",
+                  "patient": "dog"
+                },
+                "polarity": false
+              },
+              {
+                "utterance": "mi dax ka",
+                "event": {
+                  "agent": "dog",
+                  "action": "chase",
+                  "patient": "cat"
+                },
+                "polarity": true
+              },
+              {
+                "utterance": "nu mi dax ka",
+                "event": {
+                  "agent": "dog",
+                  "action": "chase",
+                  "patient": "cat"
+                },
+                "polarity": false
+              },
+              {
+                "utterance": "su dax mi",
+                "event": {
+                  "agent": "fox",
+                  "action": "chase",
+                  "patient": "dog"
+                },
+                "polarity": true
+              },
+              {
+                "utterance": "nu su dax mi",
+                "event": {
+                  "agent": "fox",
+                  "action": "chase",
+                  "patient": "dog"
+                },
+                "polarity": false
+              },
+              {
+                "utterance": "ka lom su",
+                "event": {
+                  "agent": "cat",
+                  "action": "help",
+                  "patient": "fox"
+                },
+                "polarity": true
+              }
+            ],
+            "holdout": [
+              {
+                "utterance": "nu ka lom mi",
+                "expected": {
+                  "event": {
+                    "agent": "cat",
+                    "action": "help",
+                    "patient": "dog"
+                  },
+                  "polarity": false,
+                  "truth_condition": "event_does_not_hold"
+                }
+              },
+              {
+                "utterance": "su lom mi",
+                "expected": {
+                  "event": {
+                    "agent": "fox",
+                    "action": "help",
+                    "patient": "dog"
+                  },
+                  "polarity": true,
+                  "truth_condition": "event_holds"
+                }
+              },
+              {
+                "utterance": "nu mi lom su",
+                "expected": {
+                  "event": {
+                    "agent": "dog",
+                    "action": "help",
+                    "patient": "fox"
+                  },
+                  "polarity": false,
+                  "truth_condition": "event_does_not_hold"
+                }
+              },
+              {
+                "utterance": "ka dax blorp",
+                "expected_status": "unknown",
+                "expected": null
+              }
+            ]
+          },
+          "connective_training": {
+            "experiment": "ADGI alpha46 opaque binary connective induction",
+            "design_note": "Learner sees an opaque connective between two grounded event clauses and labeled component/composite truth values. It must infer the connective truth table from all four Boolean input combinations and transfer it to unseen clause combinations. This is truth-functional induction with externally supplied truth values, not natural-language understanding or real-world truth verification.",
+            "base_grammar": {
+              "experiment": "ADGI-SF role-order and relational-composition induction",
+              "design_note": "Opaque words are paired with grounded transitive events. The learner must infer which token position expresses agent, action and patient, and infer each token's grounded value. Holdout combinations include role reversal and unseen combinations.",
+              "training": [
+                {
+                  "utterance": "ka dax mi",
+                  "event": {
+                    "agent": "cat",
+                    "action": "chase",
+                    "patient": "dog"
+                  }
+                },
+                {
+                  "utterance": "mi dax ka",
+                  "event": {
+                    "agent": "dog",
+                    "action": "chase",
+                    "patient": "cat"
+                  }
+                },
+                {
+                  "utterance": "su dax mi",
+                  "event": {
+                    "agent": "fox",
+                    "action": "chase",
+                    "patient": "dog"
+                  }
+                },
+                {
+                  "utterance": "mi dax su",
+                  "event": {
+                    "agent": "dog",
+                    "action": "chase",
+                    "patient": "fox"
+                  }
+                },
+                {
+                  "utterance": "ka lom su",
+                  "event": {
+                    "agent": "cat",
+                    "action": "help",
+                    "patient": "fox"
+                  }
+                },
+                {
+                  "utterance": "su lom ka",
+                  "event": {
+                    "agent": "fox",
+                    "action": "help",
+                    "patient": "cat"
+                  }
+                }
+              ],
+              "holdout": [
+                {
+                  "utterance": "su dax ka",
+                  "expected_event": {
+                    "agent": "fox",
+                    "action": "chase",
+                    "patient": "cat"
+                  }
+                },
+                {
+                  "utterance": "ka lom mi",
+                  "expected_event": {
+                    "agent": "cat",
+                    "action": "help",
+                    "patient": "dog"
+                  }
+                },
+                {
+                  "utterance": "mi lom su",
+                  "expected_event": {
+                    "agent": "dog",
+                    "action": "help",
+                    "patient": "fox"
+                  }
+                },
+                {
+                  "utterance": "ka dax unknown",
+                  "expected_status": "unknown"
+                }
+              ]
+            },
+            "training": [
+              {
+                "utterance": "ka dax mi za su lom ka",
+                "left_event": {
+                  "agent": "cat",
+                  "action": "chase",
+                  "patient": "dog"
+                },
+                "right_event": {
+                  "agent": "fox",
+                  "action": "help",
+                  "patient": "cat"
+                },
+                "left_truth": false,
+                "right_truth": false,
+                "result_truth": true
+              },
+              {
+                "utterance": "ka dax mi za su lom ka",
+                "left_event": {
+                  "agent": "cat",
+                  "action": "chase",
+                  "patient": "dog"
+                },
+                "right_event": {
+                  "agent": "fox",
+                  "action": "help",
+                  "patient": "cat"
+                },
+                "left_truth": false,
+                "right_truth": true,
+                "result_truth": true
+              },
+              {
+                "utterance": "ka dax mi za su lom ka",
+                "left_event": {
+                  "agent": "cat",
+                  "action": "chase",
+                  "patient": "dog"
+                },
+                "right_event": {
+                  "agent": "fox",
+                  "action": "help",
+                  "patient": "cat"
+                },
+                "left_truth": true,
+                "right_truth": false,
+                "result_truth": false
+              },
+              {
+                "utterance": "ka dax mi za su lom ka",
+                "left_event": {
+                  "agent": "cat",
+                  "action": "chase",
+                  "patient": "dog"
+                },
+                "right_event": {
+                  "agent": "fox",
+                  "action": "help",
+                  "patient": "cat"
+                },
+                "left_truth": true,
+                "right_truth": true,
+                "result_truth": true
+              }
+            ],
+            "holdout": [
+              {
+                "utterance": "mi dax su za su lom ka",
+                "left_truth": true,
+                "right_truth": false,
+                "expected_result_truth": false
+              },
+              {
+                "utterance": "mi dax su za ka dax mi",
+                "left_truth": false,
+                "right_truth": true,
+                "expected_result_truth": true
+              },
+              {
+                "utterance": "ka lom su za su lom ka",
+                "left_truth": true,
+                "right_truth": false,
+                "expected_result_truth": false
+              },
+              {
+                "utterance": "ka lom su za ka dax mi",
+                "left_truth": false,
+                "right_truth": true,
+                "expected_result_truth": true
+              },
+              {
+                "utterance": "ka dax mi za su lom ka",
+                "left_truth": true,
+                "right_truth": false,
+                "expected_result_truth": false
+              },
+              {
+                "utterance": "su lom ka za ka dax mi",
+                "left_truth": false,
+                "right_truth": true,
+                "expected_result_truth": true
+              },
+              {
+                "utterance": "ka dax blorp za su lom ka",
+                "left_truth": true,
+                "right_truth": false,
+                "expected_status": "unknown"
+              },
+              {
+                "utterance": "ka dax mi xx su lom ka",
+                "left_truth": true,
+                "right_truth": false,
+                "expected_status": "unknown"
+              }
+            ]
+          },
+          "training": [
+            {
+              "expression": "( p za q )",
+              "atom_truths": {
+                "p": true,
+                "q": false
+              },
+              "expected_truth": false
+            },
+            {
+              "expression": "nu ( p za q )",
+              "atom_truths": {
+                "p": true,
+                "q": false
+              },
+              "expected_truth": true
+            },
+            {
+              "expression": "( p za nu q )",
+              "atom_truths": {
+                "p": true,
+                "q": false
+              },
+              "expected_truth": true
+            },
+            {
+              "expression": "( nu p za q )",
+              "atom_truths": {
+                "p": true,
+                "q": false
+              },
+              "expected_truth": true
+            },
+            {
+              "expression": "( p za ( q za r ) )",
+              "atom_truths": {
+                "p": false,
+                "q": true,
+                "r": false
+              },
+              "expected_truth": true
+            },
+            {
+              "expression": "( ( p za q ) za r )",
+              "atom_truths": {
+                "p": false,
+                "q": true,
+                "r": false
+              },
+              "expected_truth": false
+            }
+          ],
+          "holdout": [
+            {
+              "expression": "nu ( p za q )",
+              "atom_truths": {
+                "p": true,
+                "q": false
+              },
+              "expected_truth": true
+            },
+            {
+              "expression": "( p za nu q )",
+              "atom_truths": {
+                "p": true,
+                "q": false
+              },
+              "expected_truth": true
+            },
+            {
+              "expression": "( p za ( q za r ) )",
+              "atom_truths": {
+                "p": false,
+                "q": true,
+                "r": false
+              },
+              "expected_truth": true
+            },
+            {
+              "expression": "( ( p za q ) za r )",
+              "atom_truths": {
+                "p": false,
+                "q": true,
+                "r": false
+              },
+              "expected_truth": false
+            },
+            {
+              "expression": "nu ( p za ( q za r ) )",
+              "atom_truths": {
+                "p": false,
+                "q": true,
+                "r": false
+              },
+              "expected_truth": false
+            },
+            {
+              "expression": "( p za nu ( q za r ) )",
+              "atom_truths": {
+                "p": false,
+                "q": true,
+                "r": false
+              },
+              "expected_truth": true
+            },
+            {
+              "expression": "( p za ( q za r )",
+              "atom_truths": {
+                "p": true,
+                "q": false,
+                "r": false
+              },
+              "expected_status": "unknown"
+            },
+            {
+              "expression": "( p za ( q za s ) )",
+              "atom_truths": {
+                "p": true,
+                "q": false,
+                "r": false
+              },
+              "expected_status": "unknown"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "unparenthesized_structure",
+      "type": "unparenthesized_structure_discovery",
+      "claim": "Run bounded unparenthesized_structure_discovery capability against the supplied controlled dataset.",
+      "input": {
+        "dataset": {
+          "experiment": "ADGI alpha48 unparenthesized structure discovery",
+          "design_note": "No parentheses or gold parse trees are supplied. Repeated truth-condition observations constrain all order-preserving binary parse trees. Training and holdout use distinct atom triples; an underdetermined example must remain ambiguous. This is bounded parse-forest induction over a fixed finite grammar, not unrestricted syntax induction.",
+          "atoms": [
+            "p",
+            "q",
+            "r",
+            "s"
+          ],
+          "negation_training": {
+            "experiment": "ADGI-SF contrastive negation-marker induction",
+            "design_note": "The learner receives paired grounded events and polarity labels. It must infer an opaque prefix marker that changes proposition polarity, then interpret unseen combinations. The marker is not named or described as negation in the data.",
+            "base_grammar": {
+              "training": [
+                {
+                  "utterance": "ka dax mi",
+                  "event": {
+                    "agent": "cat",
+                    "action": "chase",
+                    "patient": "dog"
+                  }
+                },
+                {
+                  "utterance": "mi dax ka",
+                  "event": {
+                    "agent": "dog",
+                    "action": "chase",
+                    "patient": "cat"
+                  }
+                },
+                {
+                  "utterance": "su dax mi",
+                  "event": {
+                    "agent": "fox",
+                    "action": "chase",
+                    "patient": "dog"
+                  }
+                },
+                {
+                  "utterance": "mi dax su",
+                  "event": {
+                    "agent": "dog",
+                    "action": "chase",
+                    "patient": "fox"
+                  }
+                },
+                {
+                  "utterance": "ka lom su",
+                  "event": {
+                    "agent": "cat",
+                    "action": "help",
+                    "patient": "fox"
+                  }
+                },
+                {
+                  "utterance": "su lom ka",
+                  "event": {
+                    "agent": "fox",
+                    "action": "help",
+                    "patient": "cat"
+                  }
+                }
+              ]
+            },
+            "training": [
+              {
+                "utterance": "ka dax mi",
+                "event": {
+                  "agent": "cat",
+                  "action": "chase",
+                  "patient": "dog"
+                },
+                "polarity": true
+              },
+              {
+                "utterance": "nu ka dax mi",
+                "event": {
+                  "agent": "cat",
+                  "action": "chase",
+                  "patient": "dog"
+                },
+                "polarity": false
+              },
+              {
+                "utterance": "mi dax ka",
+                "event": {
+                  "agent": "dog",
+                  "action": "chase",
+                  "patient": "cat"
+                },
+                "polarity": true
+              },
+              {
+                "utterance": "nu mi dax ka",
+                "event": {
+                  "agent": "dog",
+                  "action": "chase",
+                  "patient": "cat"
+                },
+                "polarity": false
+              },
+              {
+                "utterance": "su dax mi",
+                "event": {
+                  "agent": "fox",
+                  "action": "chase",
+                  "patient": "dog"
+                },
+                "polarity": true
+              },
+              {
+                "utterance": "nu su dax mi",
+                "event": {
+                  "agent": "fox",
+                  "action": "chase",
+                  "patient": "dog"
+                },
+                "polarity": false
+              },
+              {
+                "utterance": "ka lom su",
+                "event": {
+                  "agent": "cat",
+                  "action": "help",
+                  "patient": "fox"
+                },
+                "polarity": true
+              }
+            ],
+            "holdout": [
+              {
+                "utterance": "nu ka lom mi",
+                "expected": {
+                  "event": {
+                    "agent": "cat",
+                    "action": "help",
+                    "patient": "dog"
+                  },
+                  "polarity": false,
+                  "truth_condition": "event_does_not_hold"
+                }
+              },
+              {
+                "utterance": "su lom mi",
+                "expected": {
+                  "event": {
+                    "agent": "fox",
+                    "action": "help",
+                    "patient": "dog"
+                  },
+                  "polarity": true,
+                  "truth_condition": "event_holds"
+                }
+              },
+              {
+                "utterance": "nu mi lom su",
+                "expected": {
+                  "event": {
+                    "agent": "dog",
+                    "action": "help",
+                    "patient": "fox"
+                  },
+                  "polarity": false,
+                  "truth_condition": "event_does_not_hold"
+                }
+              },
+              {
+                "utterance": "ka dax blorp",
+                "expected_status": "unknown",
+                "expected": null
+              }
+            ]
+          },
+          "connective_training": {
+            "experiment": "ADGI alpha46 opaque binary connective induction",
+            "design_note": "Learner sees an opaque connective between two grounded event clauses and labeled component/composite truth values. It must infer the connective truth table from all four Boolean input combinations and transfer it to unseen clause combinations. This is truth-functional induction with externally supplied truth values, not natural-language understanding or real-world truth verification.",
+            "base_grammar": {
+              "experiment": "ADGI-SF role-order and relational-composition induction",
+              "design_note": "Opaque words are paired with grounded transitive events. The learner must infer which token position expresses agent, action and patient, and infer each token's grounded value. Holdout combinations include role reversal and unseen combinations.",
+              "training": [
+                {
+                  "utterance": "ka dax mi",
+                  "event": {
+                    "agent": "cat",
+                    "action": "chase",
+                    "patient": "dog"
+                  }
+                },
+                {
+                  "utterance": "mi dax ka",
+                  "event": {
+                    "agent": "dog",
+                    "action": "chase",
+                    "patient": "cat"
+                  }
+                },
+                {
+                  "utterance": "su dax mi",
+                  "event": {
+                    "agent": "fox",
+                    "action": "chase",
+                    "patient": "dog"
+                  }
+                },
+                {
+                  "utterance": "mi dax su",
+                  "event": {
+                    "agent": "dog",
+                    "action": "chase",
+                    "patient": "fox"
+                  }
+                },
+                {
+                  "utterance": "ka lom su",
+                  "event": {
+                    "agent": "cat",
+                    "action": "help",
+                    "patient": "fox"
+                  }
+                },
+                {
+                  "utterance": "su lom ka",
+                  "event": {
+                    "agent": "fox",
+                    "action": "help",
+                    "patient": "cat"
+                  }
+                }
+              ],
+              "holdout": [
+                {
+                  "utterance": "su dax ka",
+                  "expected_event": {
+                    "agent": "fox",
+                    "action": "chase",
+                    "patient": "cat"
+                  }
+                },
+                {
+                  "utterance": "ka lom mi",
+                  "expected_event": {
+                    "agent": "cat",
+                    "action": "help",
+                    "patient": "dog"
+                  }
+                },
+                {
+                  "utterance": "mi lom su",
+                  "expected_event": {
+                    "agent": "dog",
+                    "action": "help",
+                    "patient": "fox"
+                  }
+                },
+                {
+                  "utterance": "ka dax unknown",
+                  "expected_status": "unknown"
+                }
+              ]
+            },
+            "training": [
+              {
+                "utterance": "ka dax mi za su lom ka",
+                "left_event": {
+                  "agent": "cat",
+                  "action": "chase",
+                  "patient": "dog"
+                },
+                "right_event": {
+                  "agent": "fox",
+                  "action": "help",
+                  "patient": "cat"
+                },
+                "left_truth": false,
+                "right_truth": false,
+                "result_truth": true
+              },
+              {
+                "utterance": "ka dax mi za su lom ka",
+                "left_event": {
+                  "agent": "cat",
+                  "action": "chase",
+                  "patient": "dog"
+                },
+                "right_event": {
+                  "agent": "fox",
+                  "action": "help",
+                  "patient": "cat"
+                },
+                "left_truth": false,
+                "right_truth": true,
+                "result_truth": true
+              },
+              {
+                "utterance": "ka dax mi za su lom ka",
+                "left_event": {
+                  "agent": "cat",
+                  "action": "chase",
+                  "patient": "dog"
+                },
+                "right_event": {
+                  "agent": "fox",
+                  "action": "help",
+                  "patient": "cat"
+                },
+                "left_truth": true,
+                "right_truth": false,
+                "result_truth": false
+              },
+              {
+                "utterance": "ka dax mi za su lom ka",
+                "left_event": {
+                  "agent": "cat",
+                  "action": "chase",
+                  "patient": "dog"
+                },
+                "right_event": {
+                  "agent": "fox",
+                  "action": "help",
+                  "patient": "cat"
+                },
+                "left_truth": true,
+                "right_truth": true,
+                "result_truth": true
+              }
+            ],
+            "holdout": [
+              {
+                "utterance": "mi dax su za su lom ka",
+                "left_truth": true,
+                "right_truth": false,
+                "expected_result_truth": false
+              },
+              {
+                "utterance": "mi dax su za ka dax mi",
+                "left_truth": false,
+                "right_truth": true,
+                "expected_result_truth": true
+              },
+              {
+                "utterance": "ka lom su za su lom ka",
+                "left_truth": true,
+                "right_truth": false,
+                "expected_result_truth": false
+              },
+              {
+                "utterance": "ka lom su za ka dax mi",
+                "left_truth": false,
+                "right_truth": true,
+                "expected_result_truth": true
+              },
+              {
+                "utterance": "ka dax mi za su lom ka",
+                "left_truth": true,
+                "right_truth": false,
+                "expected_result_truth": false
+              },
+              {
+                "utterance": "su lom ka za ka dax mi",
+                "left_truth": false,
+                "right_truth": true,
+                "expected_result_truth": true
+              },
+              {
+                "utterance": "ka dax blorp za su lom ka",
+                "left_truth": true,
+                "right_truth": false,
+                "expected_status": "unknown"
+              },
+              {
+                "utterance": "ka dax mi xx su lom ka",
+                "left_truth": true,
+                "right_truth": false,
+                "expected_status": "unknown"
+              }
+            ]
+          },
+          "training": [
+            {
+              "expression": "p za q za r",
+              "observations": [
+                {
+                  "atom_truths": {
+                    "p": false,
+                    "q": false,
+                    "r": false
+                  },
+                  "result": true
+                },
+                {
+                  "atom_truths": {
+                    "p": false,
+                    "q": false,
+                    "r": true
+                  },
+                  "result": true
+                },
+                {
+                  "atom_truths": {
+                    "p": false,
+                    "q": true,
+                    "r": false
+                  },
+                  "result": true
+                },
+                {
+                  "atom_truths": {
+                    "p": false,
+                    "q": true,
+                    "r": true
+                  },
+                  "result": true
+                },
+                {
+                  "atom_truths": {
+                    "p": true,
+                    "q": false,
+                    "r": false
+                  },
+                  "result": true
+                },
+                {
+                  "atom_truths": {
+                    "p": true,
+                    "q": false,
+                    "r": true
+                  },
+                  "result": true
+                },
+                {
+                  "atom_truths": {
+                    "p": true,
+                    "q": true,
+                    "r": false
+                  },
+                  "result": false
+                },
+                {
+                  "atom_truths": {
+                    "p": true,
+                    "q": true,
+                    "r": true
+                  },
+                  "result": true
+                }
+              ],
+              "expected_status": "unique_structure"
+            }
+          ],
+          "holdout": [
+            {
+              "expression": "s za p za q",
+              "observations": [
+                {
+                  "atom_truths": {
+                    "s": false,
+                    "p": false,
+                    "q": false
+                  },
+                  "result": true
+                },
+                {
+                  "atom_truths": {
+                    "s": false,
+                    "p": false,
+                    "q": true
+                  },
+                  "result": true
+                },
+                {
+                  "atom_truths": {
+                    "s": false,
+                    "p": true,
+                    "q": false
+                  },
+                  "result": true
+                },
+                {
+                  "atom_truths": {
+                    "s": false,
+                    "p": true,
+                    "q": true
+                  },
+                  "result": true
+                },
+                {
+                  "atom_truths": {
+                    "s": true,
+                    "p": false,
+                    "q": false
+                  },
+                  "result": true
+                },
+                {
+                  "atom_truths": {
+                    "s": true,
+                    "p": false,
+                    "q": true
+                  },
+                  "result": true
+                },
+                {
+                  "atom_truths": {
+                    "s": true,
+                    "p": true,
+                    "q": false
+                  },
+                  "result": false
+                },
+                {
+                  "atom_truths": {
+                    "s": true,
+                    "p": true,
+                    "q": true
+                  },
+                  "result": true
+                }
+              ],
+              "expected_status": "unique_structure"
+            },
+            {
+              "expression": "p za q za r",
+              "observations": [
+                {
+                  "atom_truths": {
+                    "p": true,
+                    "q": false,
+                    "r": false
+                  },
+                  "result": true
+                }
+              ],
+              "expected_status": "ambiguous_structure"
+            },
+            {
+              "expression": "p za blorp za q",
+              "observations": [
+                {
+                  "atom_truths": {
+                    "p": true,
+                    "q": false
+                  },
+                  "result": true
+                }
+              ],
+              "expected_status": "unknown"
+            },
+            {
+              "expression": "p za q za",
+              "observations": [
+                {
+                  "atom_truths": {
+                    "p": true,
+                    "q": false
+                  },
+                  "result": true
+                }
+              ],
+              "expected_status": "unknown"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sequence_grammar",
+      "type": "sequence_grammar_induction",
+      "claim": "Run bounded sequence_grammar_induction capability against the supplied controlled dataset.",
+      "input": {
+        "dataset": {
+          "max_phrase_length": 4,
+          "max_rules": 16,
+          "training": [
+            "ka mi tu lo",
+            "ka mi tu re",
+            "so mi tu lo",
+            "so mi tu re",
+            "ka na tu lo",
+            "so na tu re",
+            "ka mi tu ve",
+            "so mi tu ve",
+            "ka mi tu lo",
+            "so mi tu lo",
+            "ka na tu re",
+            "so na tu lo"
+          ],
+          "holdout": [
+            "ka mi tu xe",
+            "so mi tu xe",
+            "ka na tu xe",
+            "so na tu xe",
+            "unknown token sequence"
+          ]
+        }
+      }
+    },
+    {
+      "id": "interventional_grounding",
+      "type": "causal_intervention_grounding",
+      "claim": "Run bounded causal_intervention_grounding capability against the supplied controlled dataset.",
+      "input": {
+        "dataset": {
+          "assignment_protocol": "declared_randomized_factorial",
+          "protocol_evidence": "Synthetic fixture: each block assigns all four token-presence combinations in randomized order; order is not independently audited.",
+          "max_interaction_order": 2,
+          "training": [
+            {
+              "id": "train-A-0",
+              "block": "train-A",
+              "utterance": "",
+              "before": {
+                "signal": 10
+              },
+              "after": {
+                "signal": 10
+              },
+              "randomized": true
+            },
+            {
+              "id": "train-A-1",
+              "block": "train-A",
+              "utterance": "luma",
+              "before": {
+                "signal": 11
+              },
+              "after": {
+                "signal": 13
+              },
+              "randomized": true
+            },
+            {
+              "id": "train-A-2",
+              "block": "train-A",
+              "utterance": "nori",
+              "before": {
+                "signal": 12
+              },
+              "after": {
+                "signal": 15
+              },
+              "randomized": true
+            },
+            {
+              "id": "train-A-3",
+              "block": "train-A",
+              "utterance": "luma nori",
+              "before": {
+                "signal": 13
+              },
+              "after": {
+                "signal": 22
+              },
+              "randomized": true
+            },
+            {
+              "id": "train-B-0",
+              "block": "train-B",
+              "utterance": "",
+              "before": {
+                "signal": 20
+              },
+              "after": {
+                "signal": 20
+              },
+              "randomized": true
+            },
+            {
+              "id": "train-B-1",
+              "block": "train-B",
+              "utterance": "luma",
+              "before": {
+                "signal": 21
+              },
+              "after": {
+                "signal": 23
+              },
+              "randomized": true
+            },
+            {
+              "id": "train-B-2",
+              "block": "train-B",
+              "utterance": "nori",
+              "before": {
+                "signal": 22
+              },
+              "after": {
+                "signal": 25
+              },
+              "randomized": true
+            },
+            {
+              "id": "train-B-3",
+              "block": "train-B",
+              "utterance": "luma nori",
+              "before": {
+                "signal": 23
+              },
+              "after": {
+                "signal": 32
+              },
+              "randomized": true
+            }
+          ],
+          "holdout": [
+            {
+              "id": "holdout-C-0",
+              "block": "holdout-C",
+              "utterance": "",
+              "before": {
+                "signal": 30
+              },
+              "after": {
+                "signal": 30
+              },
+              "randomized": true
+            },
+            {
+              "id": "holdout-C-1",
+              "block": "holdout-C",
+              "utterance": "luma",
+              "before": {
+                "signal": 31
+              },
+              "after": {
+                "signal": 33
+              },
+              "randomized": true
+            },
+            {
+              "id": "holdout-C-2",
+              "block": "holdout-C",
+              "utterance": "nori",
+              "before": {
+                "signal": 32
+              },
+              "after": {
+                "signal": 35
+              },
+              "randomized": true
+            },
+            {
+              "id": "holdout-C-3",
+              "block": "holdout-C",
+              "utterance": "luma nori",
+              "before": {
+                "signal": 33
+              },
+              "after": {
+                "signal": 42
+              },
+              "randomized": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "grounded_events",
+      "type": "grounded_event_learning",
+      "claim": "Run bounded grounded_event_learning capability against the supplied controlled dataset.",
+      "input": {
+        "dataset": {
+          "min_support": 2,
+          "association_threshold": 0.5,
+          "training": [
+            {
+              "id": "tr-1",
+              "utterance": "luma dax",
+              "before": {
+                "lamp": "off",
+                "door": "closed"
+              },
+              "after": {
+                "lamp": "on",
+                "door": "closed"
+              }
+            },
+            {
+              "id": "tr-2",
+              "utterance": "luma wug",
+              "before": {
+                "lamp": "off",
+                "door": "closed"
+              },
+              "after": {
+                "lamp": "on",
+                "door": "closed"
+              }
+            },
+            {
+              "id": "tr-3",
+              "utterance": "nori dax",
+              "before": {
+                "lamp": "off",
+                "door": "closed"
+              },
+              "after": {
+                "lamp": "off",
+                "door": "open"
+              }
+            },
+            {
+              "id": "tr-4",
+              "utterance": "nori wug",
+              "before": {
+                "lamp": "off",
+                "door": "closed"
+              },
+              "after": {
+                "lamp": "off",
+                "door": "open"
+              }
+            }
+          ],
+          "holdout": [
+            {
+              "id": "ho-1",
+              "utterance": "luma nori",
+              "before": {
+                "lamp": "off",
+                "door": "closed"
+              },
+              "after": {
+                "lamp": "on",
+                "door": "open"
+              }
+            },
+            {
+              "id": "ho-2",
+              "utterance": "luma dax",
+              "before": {
+                "lamp": "off",
+                "door": "closed"
+              },
+              "after": {
+                "lamp": "on",
+                "door": "closed"
+              }
+            },
+            {
+              "id": "ho-3",
+              "utterance": "nori wug",
+              "before": {
+                "lamp": "off",
+                "door": "closed"
+              },
+              "after": {
+                "lamp": "off",
+                "door": "open"
+              }
+            },
+            {
+              "id": "ho-4",
+              "utterance": "unknown dax",
+              "before": {
+                "lamp": "off",
+                "door": "closed"
+              },
+              "after": {
+                "lamp": "off",
+                "door": "closed"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

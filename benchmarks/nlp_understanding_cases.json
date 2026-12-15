@@ -1,0 +1,257 @@
+{
+  "schema_version": "adgi-nlp-benchmark-v1",
+  "description": "Chinese language-understanding benchmark for production model evaluation. Assertions are semantic acceptance checks, not training labels.",
+  "cases": [
+    {
+      "id": "entity_lookup",
+      "category": "entity_extraction",
+      "turns": [
+        "查询员工 E-100 的当前部门。"
+      ],
+      "must_contain": [
+        "E-100",
+        "部门"
+      ],
+      "must_have_keys": [
+        "operation_hint",
+        "entities",
+        "arguments"
+      ]
+    },
+    {
+      "id": "negated_action",
+      "category": "negation_scope",
+      "turns": [
+        "不要删除员工 E-200，只查询他的在职状态。"
+      ],
+      "must_contain": [
+        "E-200",
+        "查询"
+      ],
+      "must_have_keys": [
+        "speech_act",
+        "constraints"
+      ],
+      "must_match": [
+        {
+          "path": "entities.*",
+          "contains": [
+            "E-200"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "contains": [
+            "不要",
+            "删除"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "multi_turn_coreference",
+      "category": "coreference",
+      "turns": [
+        "员工 E-300 原来属于销售部。",
+        "他现在调到市场部了吗？"
+      ],
+      "must_contain": [
+        "E-300",
+        "市场部"
+      ],
+      "must_have_keys": [
+        "coreferences",
+        "entities"
+      ],
+      "must_match": [
+        {
+          "path": "entities.*",
+          "contains": [
+            "E-300"
+          ]
+        },
+        {
+          "path": "coreferences.*",
+          "contains": [
+            "E-300"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "explicit_correction",
+      "category": "correction",
+      "turns": [
+        "员工 E-401 属于销售部。",
+        "更正：不是销售部，是华东区市场部。"
+      ],
+      "must_contain": [
+        "E-401",
+        "华东区市场部"
+      ],
+      "must_have_keys": [
+        "speech_act",
+        "constraints"
+      ],
+      "must_match": [
+        {
+          "path": "entities.*",
+          "contains": [
+            "E-401"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "contains": [
+            "更正",
+            "不是"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "temporal_constraint",
+      "category": "temporal_reasoning",
+      "turns": [
+        "帮我安排明天上午十点之后、下午三点之前的会议。"
+      ],
+      "must_contain": [
+        "明天",
+        "10",
+        "15"
+      ],
+      "must_have_keys": [
+        "temporal_context",
+        "constraints"
+      ],
+      "must_match": [
+        {
+          "path": "temporal_context",
+          "contains": [
+            "明天"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "contains": [
+            "10",
+            "15"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compound_constraints",
+      "category": "constraint_extraction",
+      "turns": [
+        "找出上海门店本周工时超过四十小时、但加班审批缺失的员工，先列名单，不要修改数据。"
+      ],
+      "must_contain": [
+        "上海",
+        "本周",
+        "40",
+        "审批",
+        "不要修改"
+      ],
+      "must_have_keys": [
+        "constraints",
+        "entities"
+      ],
+      "must_match": [
+        {
+          "path": "entities.*",
+          "contains": [
+            "上海"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "contains": [
+            "40",
+            "审批",
+            "不要修改"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ambiguity_preservation",
+      "category": "ambiguity",
+      "turns": [
+        "把张伟的合同发给我。"
+      ],
+      "must_contain": [
+        "张伟"
+      ],
+      "must_have_keys": [
+        "ambiguities",
+        "clarification_questions"
+      ],
+      "expected_status": "needs_clarification"
+    },
+    {
+      "id": "multiple_intents",
+      "category": "multi_intent",
+      "turns": [
+        "先统计本月离职人数，再按部门拆分，最后比较上个月的变化。"
+      ],
+      "must_contain": [
+        "本月",
+        "上个月",
+        "部门"
+      ],
+      "must_have_keys": [
+        "user_goal",
+        "constraints"
+      ]
+    },
+    {
+      "id": "unsupported_premise",
+      "category": "uncertainty",
+      "turns": [
+        "既然所有兼职员工都已经转正了，统计一下他们的正式员工工龄。"
+      ],
+      "must_contain": [
+        "兼职",
+        "转正"
+      ],
+      "must_have_keys": [
+        "ambiguities",
+        "constraints"
+      ]
+    },
+    {
+      "id": "contextual_revision",
+      "category": "cross_turn_revision",
+      "turns": [
+        "给我做一份北京门店的排班分析。",
+        "范围改成华北区所有门店，时间只看最近四周。"
+      ],
+      "must_contain": [
+        "华北",
+        "四周"
+      ],
+      "must_not_contain": [
+        "仅北京门店"
+      ],
+      "must_have_keys": [
+        "constraints",
+        "entities"
+      ],
+      "must_match": [
+        {
+          "path": "entities.*",
+          "contains": [
+            "华北"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "contains": [
+            "四周"
+          ]
+        }
+      ]
+    }
+  ]
+}

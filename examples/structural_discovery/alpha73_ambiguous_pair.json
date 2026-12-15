@@ -1,0 +1,617 @@
+{
+ "schema_version": 1,
+ "provenance": "alpha.73 ambiguity pair: every holdout sentence carries two gold bracketings over the same token string",
+ "design": {
+  "operator": "pek",
+  "training_depths": [
+   1,
+   2
+  ],
+  "holdout_depths": [
+   2,
+   3
+  ],
+  "note": "gold_brackets and alt_brackets are different trees with identical leaves in identical order, so no function of the tokens can separate them"
+ },
+ "training": [
+  {
+   "id": "tr-0000",
+   "tokens": [
+    "bravo",
+    "pek",
+    "cedar"
+   ],
+   "gold_brackets": [
+    "bravo",
+    "cedar"
+   ],
+   "gold_depth": 1
+  },
+  {
+   "id": "tr-0001",
+   "tokens": [
+    "cedar",
+    "pek",
+    "delta"
+   ],
+   "gold_brackets": [
+    "cedar",
+    "delta"
+   ],
+   "gold_depth": 1
+  },
+  {
+   "id": "tr-0002",
+   "tokens": [
+    "delta",
+    "pek",
+    "ember"
+   ],
+   "gold_brackets": [
+    "delta",
+    "ember"
+   ],
+   "gold_depth": 1
+  },
+  {
+   "id": "tr-0003",
+   "tokens": [
+    "ember",
+    "pek",
+    "flint"
+   ],
+   "gold_brackets": [
+    "ember",
+    "flint"
+   ],
+   "gold_depth": 1
+  },
+  {
+   "id": "tr-0004",
+   "tokens": [
+    "flint",
+    "pek",
+    "alpha"
+   ],
+   "gold_brackets": [
+    "flint",
+    "alpha"
+   ],
+   "gold_depth": 1
+  },
+  {
+   "id": "tr-0005",
+   "tokens": [
+    "alpha",
+    "pek",
+    "bravo"
+   ],
+   "gold_brackets": [
+    "alpha",
+    "bravo"
+   ],
+   "gold_depth": 1
+  },
+  {
+   "id": "tr-0006",
+   "tokens": [
+    "bravo",
+    "pek",
+    "cedar"
+   ],
+   "gold_brackets": [
+    "bravo",
+    "cedar"
+   ],
+   "gold_depth": 1
+  },
+  {
+   "id": "tr-0007",
+   "tokens": [
+    "cedar",
+    "pek",
+    "delta"
+   ],
+   "gold_brackets": [
+    "cedar",
+    "delta"
+   ],
+   "gold_depth": 1
+  },
+  {
+   "id": "tr-0008",
+   "tokens": [
+    "cedar",
+    "pek",
+    "delta",
+    "pek",
+    "ember"
+   ],
+   "gold_brackets": [
+    "cedar",
+    [
+     "delta",
+     "ember"
+    ]
+   ],
+   "gold_depth": 2
+  },
+  {
+   "id": "tr-0009",
+   "tokens": [
+    "delta",
+    "pek",
+    "ember",
+    "pek",
+    "flint"
+   ],
+   "gold_brackets": [
+    "delta",
+    [
+     "ember",
+     "flint"
+    ]
+   ],
+   "gold_depth": 2
+  },
+  {
+   "id": "tr-0010",
+   "tokens": [
+    "ember",
+    "pek",
+    "flint",
+    "pek",
+    "alpha"
+   ],
+   "gold_brackets": [
+    "ember",
+    [
+     "flint",
+     "alpha"
+    ]
+   ],
+   "gold_depth": 2
+  },
+  {
+   "id": "tr-0011",
+   "tokens": [
+    "flint",
+    "pek",
+    "alpha",
+    "pek",
+    "bravo"
+   ],
+   "gold_brackets": [
+    "flint",
+    [
+     "alpha",
+     "bravo"
+    ]
+   ],
+   "gold_depth": 2
+  },
+  {
+   "id": "tr-0012",
+   "tokens": [
+    "alpha",
+    "pek",
+    "bravo",
+    "pek",
+    "cedar"
+   ],
+   "gold_brackets": [
+    "alpha",
+    [
+     "bravo",
+     "cedar"
+    ]
+   ],
+   "gold_depth": 2
+  },
+  {
+   "id": "tr-0013",
+   "tokens": [
+    "bravo",
+    "pek",
+    "cedar",
+    "pek",
+    "delta"
+   ],
+   "gold_brackets": [
+    "bravo",
+    [
+     "cedar",
+     "delta"
+    ]
+   ],
+   "gold_depth": 2
+  },
+  {
+   "id": "tr-0014",
+   "tokens": [
+    "cedar",
+    "pek",
+    "delta",
+    "pek",
+    "ember"
+   ],
+   "gold_brackets": [
+    "cedar",
+    [
+     "delta",
+     "ember"
+    ]
+   ],
+   "gold_depth": 2
+  },
+  {
+   "id": "tr-0015",
+   "tokens": [
+    "delta",
+    "pek",
+    "ember",
+    "pek",
+    "flint"
+   ],
+   "gold_brackets": [
+    "delta",
+    [
+     "ember",
+     "flint"
+    ]
+   ],
+   "gold_depth": 2
+  }
+ ],
+ "holdout": [
+  {
+   "id": "ho-0000",
+   "tokens": [
+    "ember",
+    "pek",
+    "flint",
+    "pek",
+    "alpha"
+   ],
+   "gold_brackets": [
+    "ember",
+    [
+     "flint",
+     "alpha"
+    ]
+   ],
+   "alt_brackets": [
+    [
+     "ember",
+     "flint"
+    ],
+    "alpha"
+   ],
+   "gold_depth": 2
+  },
+  {
+   "id": "ho-0001",
+   "tokens": [
+    "flint",
+    "pek",
+    "alpha",
+    "pek",
+    "bravo"
+   ],
+   "gold_brackets": [
+    "flint",
+    [
+     "alpha",
+     "bravo"
+    ]
+   ],
+   "alt_brackets": [
+    [
+     "flint",
+     "alpha"
+    ],
+    "bravo"
+   ],
+   "gold_depth": 2
+  },
+  {
+   "id": "ho-0002",
+   "tokens": [
+    "alpha",
+    "pek",
+    "bravo",
+    "pek",
+    "cedar"
+   ],
+   "gold_brackets": [
+    "alpha",
+    [
+     "bravo",
+     "cedar"
+    ]
+   ],
+   "alt_brackets": [
+    [
+     "alpha",
+     "bravo"
+    ],
+    "cedar"
+   ],
+   "gold_depth": 2
+  },
+  {
+   "id": "ho-0003",
+   "tokens": [
+    "bravo",
+    "pek",
+    "cedar",
+    "pek",
+    "delta"
+   ],
+   "gold_brackets": [
+    "bravo",
+    [
+     "cedar",
+     "delta"
+    ]
+   ],
+   "alt_brackets": [
+    [
+     "bravo",
+     "cedar"
+    ],
+    "delta"
+   ],
+   "gold_depth": 2
+  },
+  {
+   "id": "ho-0004",
+   "tokens": [
+    "cedar",
+    "pek",
+    "delta",
+    "pek",
+    "ember"
+   ],
+   "gold_brackets": [
+    "cedar",
+    [
+     "delta",
+     "ember"
+    ]
+   ],
+   "alt_brackets": [
+    [
+     "cedar",
+     "delta"
+    ],
+    "ember"
+   ],
+   "gold_depth": 2
+  },
+  {
+   "id": "ho-0005",
+   "tokens": [
+    "delta",
+    "pek",
+    "ember",
+    "pek",
+    "flint"
+   ],
+   "gold_brackets": [
+    "delta",
+    [
+     "ember",
+     "flint"
+    ]
+   ],
+   "alt_brackets": [
+    [
+     "delta",
+     "ember"
+    ],
+    "flint"
+   ],
+   "gold_depth": 2
+  },
+  {
+   "id": "ho-0006",
+   "tokens": [
+    "alpha",
+    "pek",
+    "bravo",
+    "pek",
+    "cedar",
+    "pek",
+    "delta"
+   ],
+   "gold_brackets": [
+    "alpha",
+    [
+     "bravo",
+     [
+      "cedar",
+      "delta"
+     ]
+    ]
+   ],
+   "alt_brackets": [
+    [
+     [
+      "alpha",
+      "bravo"
+     ],
+     "cedar"
+    ],
+    "delta"
+   ],
+   "gold_depth": 3
+  },
+  {
+   "id": "ho-0007",
+   "tokens": [
+    "bravo",
+    "pek",
+    "cedar",
+    "pek",
+    "delta",
+    "pek",
+    "ember"
+   ],
+   "gold_brackets": [
+    "bravo",
+    [
+     "cedar",
+     [
+      "delta",
+      "ember"
+     ]
+    ]
+   ],
+   "alt_brackets": [
+    [
+     [
+      "bravo",
+      "cedar"
+     ],
+     "delta"
+    ],
+    "ember"
+   ],
+   "gold_depth": 3
+  },
+  {
+   "id": "ho-0008",
+   "tokens": [
+    "cedar",
+    "pek",
+    "delta",
+    "pek",
+    "ember",
+    "pek",
+    "flint"
+   ],
+   "gold_brackets": [
+    "cedar",
+    [
+     "delta",
+     [
+      "ember",
+      "flint"
+     ]
+    ]
+   ],
+   "alt_brackets": [
+    [
+     [
+      "cedar",
+      "delta"
+     ],
+     "ember"
+    ],
+    "flint"
+   ],
+   "gold_depth": 3
+  },
+  {
+   "id": "ho-0009",
+   "tokens": [
+    "delta",
+    "pek",
+    "ember",
+    "pek",
+    "flint",
+    "pek",
+    "alpha"
+   ],
+   "gold_brackets": [
+    "delta",
+    [
+     "ember",
+     [
+      "flint",
+      "alpha"
+     ]
+    ]
+   ],
+   "alt_brackets": [
+    [
+     [
+      "delta",
+      "ember"
+     ],
+     "flint"
+    ],
+    "alpha"
+   ],
+   "gold_depth": 3
+  },
+  {
+   "id": "ho-0010",
+   "tokens": [
+    "ember",
+    "pek",
+    "flint",
+    "pek",
+    "alpha",
+    "pek",
+    "bravo"
+   ],
+   "gold_brackets": [
+    "ember",
+    [
+     "flint",
+     [
+      "alpha",
+      "bravo"
+     ]
+    ]
+   ],
+   "alt_brackets": [
+    [
+     [
+      "ember",
+      "flint"
+     ],
+     "alpha"
+    ],
+    "bravo"
+   ],
+   "gold_depth": 3
+  },
+  {
+   "id": "ho-0011",
+   "tokens": [
+    "flint",
+    "pek",
+    "alpha",
+    "pek",
+    "bravo",
+    "pek",
+    "cedar"
+   ],
+   "gold_brackets": [
+    "flint",
+    [
+     "alpha",
+     [
+      "bravo",
+      "cedar"
+     ]
+    ]
+   ],
+   "alt_brackets": [
+    [
+     [
+      "flint",
+      "alpha"
+     ],
+     "bravo"
+    ],
+    "cedar"
+   ],
+   "gold_depth": 3
+  }
+ ],
+ "annotation_policy": "both bracketings come from the generator, never from a parser"
+}

@@ -1,0 +1,6 @@
+{
+  "problem_id": "chinese-two-equations",
+  "title": "中文自然语言二元一次约束",
+  "domains": {"x": [0, 1, 2, 3, 4, 5, 6], "y": [0, 1, 2, 3, 4, 5, 6]},
+  "text": "求两个整数x和y，使得x加y等于五，并且x减y等于一"
+}
