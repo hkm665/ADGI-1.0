@@ -28,6 +28,12 @@ def _sha256(value: Any, field: str) -> str:
     return value
 
 
+def _git_revision(value: Any) -> str:
+    if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{40}", value) is None:
+        raise ValueError("code_revision must be a 40-character lowercase Git commit SHA")
+    return value
+
+
 def _positive_int(value: Any, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ValueError(f"{field} must be a positive integer")
@@ -79,7 +85,7 @@ def validate_run_manifest(
         raise ValueError("seed must be a non-negative integer")
     _sha256(manifest.get("base_checkpoint_sha256"), "base_checkpoint_sha256")
     _sha256(manifest.get("tokenizer_fingerprint"), "tokenizer_fingerprint")
-    _sha256(manifest.get("code_revision_sha256"), "code_revision_sha256")
+    _git_revision(manifest.get("code_revision"))
 
     splits = manifest.get("split_fingerprints")
     if not isinstance(splits, Mapping) or set(splits) != {"train", "validation", "sealed_test"}:
@@ -188,7 +194,7 @@ def validate_experiment_matrix(
 
     reference = rows[0]
     shared_fields = (
-        "base_checkpoint_sha256", "tokenizer_fingerprint", "code_revision_sha256",
+        "base_checkpoint_sha256", "tokenizer_fingerprint", "code_revision",
         "metrics_version", "split_fingerprints", "optimizer_budget", "optimizer_config",
         "training_corpus_excludes_sealed_test", "sealed_test_labels_loaded_during_training",
     )
