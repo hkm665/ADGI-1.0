@@ -1,7 +1,14 @@
+import io
+import json
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
 from types import SimpleNamespace
 
-from adgi.native_pretrain import _build_model_config, build_parser
+import torch
+
+from adgi.native_pretrain import _build_model_config, build_parser, main
 from adgi.native_transformer import NativeTransformerConfig
 
 
@@ -46,6 +53,41 @@ class NativePretrainArchitectureTests(unittest.TestCase):
             moe_max_routed_tokens=4096).to_dict()
         config = _build_model_config(self.parse(), self.tokenizer, {"model_config": saved})
         self.assertEqual(config.to_dict(), saved)
+
+    def test_cli_executes_real_moe_training_step_and_saves_architecture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            corpus = root / "corpus.jsonl"
+            rows = [
+                {"id": f"doc-{i}", "text": f"ADGI training document number {i} contains useful language tokens."}
+                for i in range(8)
+            ]
+            corpus.write_text(
+                "".join(json.dumps(row) + "\n" for row in rows),
+                encoding="utf-8",
+            )
+            checkpoint = root / "moe-native.pt"
+            output = io.StringIO()
+            with redirect_stdout(output):
+                status = main([
+                    "--data", str(corpus), "--output", str(checkpoint),
+                    "--epochs", "1", "--max-steps", "1",
+                    "--batch-size", "1", "--max-seq-len", "16",
+                    "--validation-fraction", "0.25",
+                    "--d-model", "16", "--layers", "1",
+                    "--heads", "2", "--kv-heads", "1", "--d-ff", "32",
+                    "--tokenizer-vocab-size", "64", "--tokenizer-sample-bytes", "4096",
+                    "--ffn-type", "moe", "--moe-num-experts", "3",
+                    "--moe-top-k", "2", "--device", "cpu",
+                ])
+            self.assertEqual(status, 0)
+            self.assertTrue(checkpoint.exists())
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            self.assertEqual(payload["model_config"]["ffn_type"], "moe")
+            self.assertTrue(any("feed_forward.router.weight" in key for key in payload["model_state"]))
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["model_config"]["ffn_type"], "moe")
+            self.assertEqual(report["status"], "training_completed")
 
     def test_resume_rejects_explicit_architecture_mismatch(self):
         saved = NativeTransformerConfig(vocab_size=128, d_model=32, n_layers=2,
