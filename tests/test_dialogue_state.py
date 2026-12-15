@@ -33,6 +33,16 @@ class DialogueStateProposalTests(unittest.TestCase):
                          ["superseded_candidate", "candidate_pending_review"])
 
 
+    def test_missing_or_empty_scope_remains_unresolved(self):
+        for scope in (None, "", {}):
+            with self.subTest(scope=scope):
+                result = build_dialogue_state_proposal([
+                    event(new="市场部", scope=scope),
+                ])
+                self.assertEqual(len(result["items"]), 1)
+                self.assertEqual(result["items"][0]["status"], "needs_clarification")
+                self.assertEqual(result["summary"]["unresolved_count"], 1)
+
     def test_updates_in_different_scopes_are_not_reconciled_as_revisions(self):
         result = build_dialogue_state_proposal([
             event(new="市场部", scope="current_department"),
