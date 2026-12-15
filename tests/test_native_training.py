@@ -56,7 +56,8 @@ class NativeTrainingTests(unittest.TestCase):
         model = build_model(self.config())
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "legacy-model.pt"
-            save_native_checkpoint(path, model)
+            legacy_optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+            save_native_checkpoint(path, model, optimizer=legacy_optimizer)
             payload = torch.load(path, map_location="cpu", weights_only=True)
             legacy_state = dict(payload["model_state"])
             lcsi_keys = [
@@ -70,8 +71,9 @@ class NativeTrainingTests(unittest.TestCase):
             torch.save(payload, path)
 
             restored = build_model(self.config())
-            metadata = load_native_checkpoint(path, restored)
-            self.assertIsNone(metadata["continual_learning_state"])
+            restored_optimizer = torch.optim.AdamW(restored.parameters(), lr=1e-3)
+            metadata = load_native_checkpoint(path, restored, optimizer=restored_optimizer)
+            self.assertFalse(metadata["optimizer_state_restored"])
             self.assertTrue(all(
                 torch.count_nonzero(parameter).item() == 0
                 for name, parameter in restored.named_parameters()
