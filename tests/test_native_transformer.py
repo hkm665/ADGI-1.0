@@ -124,6 +124,14 @@ class NativeTransformerTests(unittest.TestCase):
   types=torch.tensor([[0,0,3,3]])
   with self.assertRaisesRegex(ValueError,"leave room"):
    m.generate(x,max_new_tokens=1,context_input_ids=context,context_type_ids=types)
+ def test_generate_rejects_invalid_eos_token_id(self):
+  m=build_model(self.config()).eval()
+  x=torch.tensor([[1,10]])
+  for value in (-1, m.config.vocab_size, True, 1.5):
+   with self.subTest(eos_token_id=value):
+    with self.assertRaisesRegex(ValueError,"eos_token_id"):
+     m.generate(x,max_new_tokens=1,eos_token_id=value)
+
  def test_generate_keeps_finished_batch_rows_at_eos(self):
   m=build_model(self.config()).eval()
   x=torch.tensor([[1,10],[1,11]])
