@@ -58,8 +58,16 @@ class T3ExperimentComparisonTests(unittest.TestCase):
         self.assertEqual(paired["positive_seed_count"], 2)
         self.assertEqual(paired["tie_seed_count"], 1)
         self.assertEqual(paired["interpretation"], "descriptive_only_not_a_significance_test")
+        self.assertAlmostEqual(paired["standard_error"], paired["sample_std"] / (3 ** 0.5))
         self.assertEqual(result["example_count"], 120)
         self.assertEqual(result["promotion_decision"], "NOT_AUTOMATIC")
+
+    def test_paired_statistics_are_invariant_to_report_input_order(self):
+        self.paths["A1"] = list(reversed(self.paths["A1"]))
+        self.write_bundle()
+        result = compare_experiments(self.bundle)
+        paired = result["arms"]["A1"]["paired_delta_vs_baseline"]["exact_semantic_match_accuracy"]
+        self.assertEqual(paired["per_seed"], {"11": 0.10, "17": 0.0, "23": 0.20})
 
     def test_rejects_seed_set_mismatch_between_arms(self):
         path = self.root / self.paths["A1"][0]
@@ -74,7 +82,7 @@ class T3ExperimentComparisonTests(unittest.TestCase):
         report = json.loads(path.read_text(encoding="utf-8"))
         report["split_sha256"] = "e" * 64
         path.write_text(json.dumps(report), encoding="utf-8")
-        with self.assertRaisesRegex(DatasetValidationError, "exact evaluation denominator"):
+        with self.assertRaisesRegex(DatasetValidationError, "share dataset, split digest"):
             compare_experiments(self.bundle)
 
     def test_rejects_denominator_mismatch_between_arms(self):
@@ -82,7 +90,7 @@ class T3ExperimentComparisonTests(unittest.TestCase):
         report = json.loads(path.read_text(encoding="utf-8"))
         report["example_count"] = 121
         path.write_text(json.dumps(report), encoding="utf-8")
-        with self.assertRaisesRegex(DatasetValidationError, "share dataset, split digest"):
+        with self.assertRaisesRegex(DatasetValidationError, "exact evaluation denominator"):
             compare_experiments(self.bundle)
 
     def test_rejects_path_traversal(self):
