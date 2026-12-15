@@ -113,7 +113,14 @@ def score_predictions(
         raise DatasetValidationError("selected split became invalid after validation") from exc
     if not isinstance(records, list) or not records:
         raise DatasetValidationError("selected split must remain a non-empty JSON array")
-    payload = _read_json(Path(predictions_path).resolve())
+    prediction_path = Path(predictions_path).resolve()
+    try:
+        prediction_bytes = prediction_path.read_bytes()
+        payload = json.loads(prediction_bytes.decode("utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise DatasetValidationError(
+            f"cannot read prediction artifact: {type(exc).__name__}"
+        ) from exc
     if not isinstance(payload, dict) or payload.get("schema") != PREDICTION_SCHEMA:
         raise DatasetValidationError(f"predictions schema must be {PREDICTION_SCHEMA}")
     run_metadata = _validate_run_metadata(payload.get("run_metadata"))
@@ -183,6 +190,7 @@ def score_predictions(
         "dataset_id": manifest["dataset_id"],
         "split": split,
         "split_sha256": split_entry["sha256"],
+        "prediction_artifact_sha256": hashlib.sha256(prediction_bytes).hexdigest(),
         "example_count": count,
         "run_metadata": dict(run_metadata),
         "exact_semantic_match_accuracy": exact_correct / count,
