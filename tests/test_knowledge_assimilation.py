@@ -32,6 +32,10 @@ class SelectiveKnowledgeRoutingTests(unittest.TestCase):
         self.assertEqual(decision.destination, KnowledgeDestination.PARAMETER_CANDIDATE.value)
         self.assertTrue(decision.eligible_for_parameter_learning)
 
+    def test_verified_semantic_foundation_can_be_absorbed(self):
+        decision = route_knowledge_atom(atom(knowledge_kind="semantic_foundation"))
+        self.assertEqual(decision.destination, KnowledgeDestination.PARAMETER_CANDIDATE.value)
+
     def test_versioned_fact_is_externalized(self):
         decision = route_knowledge_atom(atom(
             knowledge_kind="versioned_fact", version="v3"
