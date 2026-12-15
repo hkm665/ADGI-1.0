@@ -271,6 +271,26 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(tokenizer.calls, ["ab"])
         self.assertEqual(result["token_count"], 1)
 
+    def test_compute_estimate_accounts_for_padded_final_chunk(self):
+        config = NativeTransformerConfig.adgi_80l_profile(n_layers=2)
+        estimate = estimate_full_context_compute(
+            config, token_count=10, chunk_size=8, latent_count=4,
+        )
+        self.assertEqual(estimate["chunk_count"], 2)
+        self.assertEqual(estimate["executed_token_slots_per_layer"], 16)
+        self.assertEqual(estimate["padding_token_slots_per_layer"], 6)
+        self.assertEqual(
+            estimate["estimated_attention_score_value_macs"],
+            2 * config.n_layers * (8 * 8 + 8 * 8) * config.d_model,
+        )
+        self.assertEqual(
+            estimate["estimated_attention_projection_macs"],
+            16 * config.n_layers * (
+                2 * config.d_model * config.d_model
+                + 2 * config.d_model * config.n_kv_heads * (config.d_model // config.n_heads)
+            ),
+        )
+
     def test_manifest_compute_rejects_tokenizer_vocabulary_mismatch(self):
         class BadTokenizer:
             vocab_size = 259
