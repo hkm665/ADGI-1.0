@@ -86,6 +86,52 @@ class NativeLCSIEvaluationTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(torch.tensor(report["with_state_mean_nll"])))
         self.assertTrue(torch.isfinite(torch.tensor(report["without_state_mean_nll"])))
 
+    def test_paired_free_generation_runs_on_native_transformer(self):
+        from adgi.native_transformer import NativeTransformerConfig, build_model, ByteTokenizer
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=16, n_layers=1, n_heads=2,
+            n_kv_heads=1, d_ff=32, max_seq_len=16,
+            context_types=6, enable_lcsi=True,
+        ))
+        model.train()
+        model.layers[0].attention.eval()
+        before = [module.training for module in model.modules()]
+        report = evaluate_lcsi_generation(
+            model,
+            [{
+                "id": "heldout-1",
+                "prompt": "Answer:",
+                "expected": "yes",
+                "records": [{"type_id": 0, "text": "The answer is yes."}],
+            }],
+            tokenizer=ByteTokenizer(),
+            max_new_tokens=2,
+            cognitive_state_mode="cross_attention",
+            device="cpu",
+        )
+        self.assertEqual(report["schema"], "adgi-lcsi-generation-ablation-v1")
+        self.assertEqual(report["evaluation_type"], "paired_greedy_free_generation")
+        self.assertTrue(report["weights_identical"])
+        self.assertEqual(report["examples"], 1)
+        self.assertIn("with_state_exact_match", report)
+        self.assertIn("without_state_exact_match", report)
+        self.assertEqual(before, [module.training for module in model.modules()])
+
+    def test_generation_evaluation_rejects_context_budget_overflow(self):
+        from adgi.native_transformer import NativeTransformerConfig, build_model, ByteTokenizer
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=16, n_layers=1, n_heads=2,
+            n_kv_heads=1, d_ff=32, max_seq_len=4,
+            context_types=6, enable_lcsi=True,
+        ))
+        with self.assertRaisesRegex(ValueError, "context budget"):
+            evaluate_lcsi_generation(
+                model,
+                [{"id": "too-long", "prompt": "long prompt", "expected": "x",
+                  "records": [{"type_id": 0, "text": "fact"}]}],
+                tokenizer=ByteTokenizer(), max_new_tokens=2, device="cpu",
+            )
+
     def test_rejects_batch_without_typed_state_records(self):
         model = _StateSensitiveToyModel()
         batch = _batch()
