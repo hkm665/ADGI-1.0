@@ -14,6 +14,7 @@ from adgi.native_training import (
     load_native_checkpoint,
     save_native_checkpoint,
     train_native_transformer,
+    configure_native_lcsi_trainability,
 )
 
 
@@ -30,6 +31,79 @@ class NativeTrainingTests(unittest.TestCase):
             {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])},
             {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])},
         ]
+
+    def test_typed_lcsi_records_train_reload_and_cached_generation_end_to_end(self):
+        torch.manual_seed(71)
+        config = NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+            enable_lcsi=True,
+        )
+        model = build_model(config)
+        policy = configure_native_lcsi_trainability(model)
+        self.assertGreater(policy["reader_parameters"], 0)
+        self.assertGreater(policy["frozen_parameters"], 0)
+        self.assertTrue(all(
+            parameter.requires_grad
+            for name, parameter in model.named_parameters()
+            if ".cognitive_state_" in name
+        ))
+        self.assertTrue(all(
+            not parameter.requires_grad
+            for name, parameter in model.named_parameters()
+            if ".cognitive_state_" not in name
+        ))
+        base_before = {
+            name: value.detach().clone()
+            for name, value in model.state_dict().items()
+            if ".cognitive_state_" not in name
+        }
+        records = {
+            "cognitive_state_input_ids": torch.tensor([[[1, 31, 32], [1, 41, 42]]]),
+            "cognitive_state_type_ids": torch.tensor([[[0, 1, 1], [0, 2, 2]]]),
+            "cognitive_state_attention_mask": torch.tensor([[[1, 1, 1], [1, 1, 0]]]),
+            "cognitive_state_mode": "cross_attention",
+        }
+        batch = {"input_ids": torch.tensor([[1, 10, 11, 12]]), **records}
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "typed-lcsi.pt"
+            result = train_native_transformer(
+                model, [batch, batch],
+                config=NativeTrainingConfig(
+                    epochs=1, learning_rate=5e-2, weight_decay=0.0, seed=71,
+                ),
+                validation_batches=[batch],
+                checkpoint_path=checkpoint,
+            )
+            self.assertEqual(result["global_step"], 2)
+            self.assertTrue(any(
+                not torch.equal(value, model.state_dict()[name])
+                for name, value in base_before.items()
+            ) is False)
+            reader_before_reload = {
+                name: value.detach().clone()
+                for name, value in model.state_dict().items()
+                if ".cognitive_state_" in name
+            }
+            self.assertTrue(any(
+                torch.count_nonzero(value).item() > 0
+                for name, value in reader_before_reload.items()
+                if name.endswith("_gate")
+            ))
+            restored = build_model(config)
+            load_native_checkpoint(checkpoint, restored)
+            for name, value in reader_before_reload.items():
+                self.assertTrue(torch.equal(value, restored.state_dict()[name]))
+            generated = restored.generate(
+                torch.tensor([[1, 10, 11]]),
+                max_new_tokens=2,
+                cognitive_state_input_ids=records["cognitive_state_input_ids"],
+                cognitive_state_type_ids=records["cognitive_state_type_ids"],
+                cognitive_state_attention_mask=records["cognitive_state_attention_mask"],
+                cognitive_state_mode="cross_attention",
+            )
+            self.assertEqual(generated.shape[0], 1)
+            self.assertEqual(generated.shape[1], 5)
 
     def test_checkpoint_round_trip_restores_model_and_optimizer(self):
         model = build_model(self.config())
