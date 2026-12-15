@@ -22,7 +22,7 @@ class EvidenceRecord:
     source_ref: str
     domain: str
     verification_status: str
-    observed_at: str
+    observed_at: Optional[str] = None
     version: Optional[str] = None
     valid_from: Optional[str] = None
     valid_until: Optional[str] = None
@@ -95,12 +95,12 @@ def build_evidence_context(
             raise ValueError("unsupported evidence verification_status")
         if record.verification_status == "contradicted":
             raise ValueError(f"contradicted evidence cannot enter model context: {record.record_id}")
-        observed = _parse_time(record.observed_at, "observed_at")
+        observed = _parse_time(record.observed_at, "observed_at") if record.observed_at is not None else None
         valid_from = _parse_date(record.valid_from, "valid_from")
         valid_until = _parse_date(record.valid_until, "valid_until")
-        if observed > now:
+        if observed is not None and observed > now:
             continue
-        if max_age_seconds is not None and (now - observed).total_seconds() > max_age_seconds:
+        if max_age_seconds is not None and (observed is None or (now - observed).total_seconds() > max_age_seconds):
             continue
         if valid_from and now_date < valid_from:
             continue
@@ -115,7 +115,7 @@ def build_evidence_context(
         selected.append((record, observed))
     selected.sort(key=lambda pair: (
         0 if pair[0].verification_status == "verified" else 1,
-        -pair[1].timestamp(),
+        -(pair[1].timestamp()) if pair[1] is not None else float("inf"),
         pair[0].record_id,
     ))
     items = []
@@ -125,7 +125,7 @@ def build_evidence_context(
             f"record_id={record.record_id}",
             f"domain={record.domain}",
             f"verification={record.verification_status}",
-            f"observed_at={record.observed_at}",
+            "observed_at=" + (record.observed_at or "unknown"),
             f"version={record.version or 'unspecified'}",
             f"valid_from={record.valid_from or 'unspecified'}",
             f"valid_until={record.valid_until or 'unspecified'}",
