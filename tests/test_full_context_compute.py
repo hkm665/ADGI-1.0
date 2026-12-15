@@ -169,9 +169,7 @@ class FullContextComputeTests(unittest.TestCase):
 
     def test_cost_estimate_exposes_attention_reduction_and_dense_ffn_work(self):
         config = NativeTransformerConfig.adgi_80l_profile()
-        estimate = __import__(
-            "adgi.full_context_compute", fromlist=["estimate_full_context_compute"]
-        ).estimate_full_context_compute(
+        estimate = estimate_full_context_compute(
             config, token_count=614400, chunk_size=2048, latent_count=32,
         )
         self.assertEqual(estimate["chunk_count"], 300)
@@ -225,6 +223,7 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(result["source_byte_length"], len("完整请求中的事实：项目代号 ADGI。".encode("utf-8")))
         self.assertEqual(result["token_count"], result["source_byte_length"])
         self.assertTrue(result["all_tokens_processed"])
+        self.assertGreater(result["compute_estimate"]["reasoning_cross_attention_score_positions"], 0)
         self.assertEqual(result["cognitive_state_vectors"].shape, (1, 4, 32))
 
     def test_rejects_model_without_lcsi_and_empty_rows(self):
