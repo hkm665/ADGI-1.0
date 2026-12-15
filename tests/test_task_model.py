@@ -98,6 +98,62 @@ class TaskModelCandidateTests(unittest.TestCase):
         self.assertEqual(update["scope"], "department only")
         self.assertEqual(candidate["review_status"], "awaiting_user_confirmation")
 
+    def test_discourse_update_cannot_target_model_generated_assistant_turn(self):
+        class AssistantTargetProvider:
+            def generate_intent_draft(self, request):
+                from adgi.language_provider import ProviderResponse
+                if request.text == "员工 E-100 属于销售部":
+                    frame = {
+                        "operation_hint": "record_claim",
+                        "arguments": {},
+                        "user_goal": "记录员工部门",
+                        "response_draft": "我记录到员工属于销售部。",
+                        "speech_act": "assertion",
+                        "entities": [], "relations": [], "constraints": [],
+                        "temporal_context": [], "coreferences": [],
+                        "ambiguities": [], "clarification_questions": [],
+                        "discourse_updates": [],
+                    }
+                else:
+                    assistant_turn = request.context["recent_turns"][-1]
+                    frame = {
+                        "operation_hint": "correct_claim",
+                        "arguments": {},
+                        "user_goal": "更正员工部门",
+                        "speech_act": "correction",
+                        "entities": [], "relations": [], "constraints": [],
+                        "temporal_context": [], "coreferences": [],
+                        "ambiguities": [], "clarification_questions": [],
+                        "discourse_updates": [{
+                            "update_type": "correct",
+                            "status": "resolved",
+                            "target_turn_id": assistant_turn["turn_id"],
+                            "target_field": "department",
+                            "previous_value": "销售部",
+                            "new_value": "市场部",
+                            "scope": "department only",
+                        }],
+                    }
+                return ProviderResponse(
+                    provider="test", model="assistant-target-test", model_version="1",
+                    intent_draft=frame,
+                )
+
+        store = InMemoryConversationStore()
+        nlp = NLPSystem(provider=AssistantTargetProvider(), store=store)
+        nlp.process("assistant-target", "员工 E-100 属于销售部")
+        corrected = nlp.process("assistant-target", "不对，只改部门，是市场部")
+        candidate = prepare_task_model_candidate(
+            store, conversation_id="assistant-target",
+            turn_id=corrected["turn_id"],
+            interpretation_id=corrected["interpretation_id"],
+        )
+        self.assertEqual(candidate["review_status"], "needs_clarification")
+        self.assertEqual(candidate["unresolved_slots"][0]["kind"],
+                         "unresolved_discourse_update")
+        self.assertEqual(candidate["unresolved_slots"][0]["reason"],
+                         "target_turn_is_not_user_input")
+
     def test_exact_persisted_turn_becomes_non_executable_candidate(self):
         store, result = self._make()
         candidate = prepare_task_model_candidate(
