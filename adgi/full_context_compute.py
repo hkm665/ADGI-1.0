@@ -21,15 +21,13 @@ from adgi.inter_chunk_exchange import RequestLocalLatentReducer
 class FullContextComputer(nn.Module):
     """Encode every token in a long request with bounded per-pass attention.
 
-    The wrapped model must have enable_lcsi=True. Each chunk is processed
-    by the same complete model stack (including all configured layers). A
-    learned latent bank attends over every valid chunk summary. Pass the
-    returned vectors to the model's normal forward/generate call using
+    The wrapped model must have enable_lcsi=True. Every valid token is
+    processed by the same complete shared model stack. The default path
+    compresses each chunk into multiple learned local latents and fuses them
+    into a global latent bank. With exchange_interval>0, PICE exchanges
+    request-local global latents between layer ranges. Pass the returned
+    vectors to normal forward/generate calls using
     cognitive_state_mode="cross_attention".
-
-    This first implementation performs global chunk fusion after chunk
-    encoding. It is an explicit, differentiable baseline for later periodic
-    inter-chunk exchange at intermediate layers.
     """
 
     def __init__(
