@@ -28,6 +28,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_native_evidence.py' -v
       - name: Native retrieval planning and supervised learning
         run: python -m unittest discover -s tests -p 'test_native_retrieval.py' -v
+      - name: Approved foundation corpus retrieval provider
+        run: python -m unittest discover -s tests -p 'test_foundation_retrieval.py' -v
       - name: Native retrieval SFT CLI contract
         run: python scripts/train_native_retrieval.py --help
       - name: Native text corpus, leakage-safe split and training pipeline
