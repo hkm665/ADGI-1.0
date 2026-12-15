@@ -116,18 +116,30 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
                 field_totals[field]["total"] += 1
                 expected_value = turn["expected_semantic_frame"][field]
                 actual_value = actual.get(field) if isinstance(actual, Mapping) else None
+                try:
+                    actual_canonical = _canonical(actual_value)
+                except (TypeError, ValueError):
+                    # A malformed provider value (for example NaN/Infinity) is
+                    # an evaluation mismatch, not a reason to abort the report.
+                    actual_canonical = None
                 correct = (
                     isinstance(actual, Mapping)
-                    and _canonical(actual_value) == _canonical(expected_value)
+                    and actual_canonical is not None
+                    and actual_canonical == _canonical(expected_value)
                 )
                 if correct:
                     field_totals[field]["correct"] += 1
                 else:
                     case_exact = False
+                    try:
+                        _canonical(actual_value)
+                        report_actual = actual_value
+                    except (TypeError, ValueError):
+                        report_actual = repr(actual_value)
                     mismatches.append({
                         "field": field,
                         "expected": expected_value,
-                        "actual": actual_value,
+                        "actual": report_actual,
                     })
             total_turns += 1
             turn_exact = not mismatches
