@@ -49,6 +49,8 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
         raise DatasetValidationError("unsupported T3 manifest schema")
     if not isinstance(manifest.get("dataset_id"), str) or not manifest["dataset_id"].strip():
         raise DatasetValidationError("dataset_id must be non-empty")
+    if not isinstance(manifest.get("annotation_guide_version"), str) or not manifest["annotation_guide_version"].strip():
+        raise DatasetValidationError("annotation_guide_version must be non-empty")
     if manifest.get("sealed_test_access") != "evaluation_only":
         raise DatasetValidationError("sealed_test_access must be evaluation_only")
 
@@ -77,6 +79,7 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
         )
 
     seen_case_ids: set[str] = set()
+    seen_source_items: set[tuple[str, str]] = set()
     seen_text: dict[str, str] = {}
     family_by_split: dict[str, set[str]] = {split: set() for split in REQUIRED_SPLITS}
     counts: dict[str, int] = {}
@@ -118,6 +121,10 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
             seen_case_ids.add(case_id)
             if source_id not in source_ids:
                 raise DatasetValidationError(f"{split} references an unknown source_id")
+            source_item_key = (source_id, source_item_id)
+            if source_item_key in seen_source_items:
+                raise DatasetValidationError("source item is duplicated across splits")
+            seen_source_items.add(source_item_key)
             normalized = _normalized_text(text)
             if not normalized:
                 raise DatasetValidationError(f"{split} contains empty normalized text")
