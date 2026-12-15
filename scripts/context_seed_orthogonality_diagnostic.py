@@ -164,6 +164,90 @@ def run_cell(init_seed: int, data_seed: int, *, steps: int = STEPS, capture_trac
     }
 
 
+
+def summarize_factorial_outcomes(rows, canonical_order_rows, *, threshold=0.95):
+    """Separate initialization, data-order and canonical row-order effects."""
+    if not rows:
+        raise ValueError("factorial rows must not be empty")
+    by_initialization = {}
+    for init_seed in sorted({int(row["init_seed"]) for row in rows}):
+        cells = [row for row in rows if int(row["init_seed"]) == init_seed]
+        outcomes = {
+            str(int(row["data_seed"])): bool(
+                float(row["evaluation"]["accuracy"]) >= threshold
+            )
+            for row in cells
+        }
+        by_initialization[str(init_seed)] = {
+            "data_order_passes": outcomes,
+            "all_data_orders_pass": all(outcomes.values()),
+            "all_data_orders_fail": not any(outcomes.values()),
+        }
+
+    data_order_effect = any(
+        len(set(item["data_order_passes"].values())) > 1
+        for item in by_initialization.values()
+    )
+    canonical_order_outcomes = {}
+    for order_name, order_rows in canonical_order_rows.items():
+        canonical_order_outcomes[order_name] = {
+            str(int(row["data_seed"])): bool(
+                float(row["evaluation"]["accuracy"]) >= threshold
+            )
+            for row in order_rows
+        }
+    canonical_order_effect = False
+    data_seeds = sorted({
+        data_seed
+        for outcomes in canonical_order_outcomes.values()
+        for data_seed in outcomes
+    })
+    for data_seed in data_seeds:
+        values = {
+            outcomes[str(data_seed)]
+            for outcomes in canonical_order_outcomes.values()
+            if str(data_seed) in outcomes
+        }
+        if len(values) > 1:
+            canonical_order_effect = True
+            break
+
+    stalled = [
+        int(seed) for seed, outcome in by_initialization.items()
+        if outcome["all_data_orders_fail"]
+    ]
+    robust = [
+        int(seed) for seed, outcome in by_initialization.items()
+        if outcome["all_data_orders_pass"]
+    ]
+    initialization_specific_stall = bool(stalled and robust)
+    canonical_rescue = any(
+        passed
+        for outcomes in canonical_order_outcomes.values()
+        for passed in outcomes.values()
+    ) if stalled else False
+    return {
+        "accuracy_threshold": threshold,
+        "by_initialization": by_initialization,
+        "initialization_stalled_seeds": stalled,
+        "initialization_robust_seeds": robust,
+        "initialization_specific_stall": initialization_specific_stall,
+        "data_order_changes_outcome": data_order_effect,
+        "canonical_batch_order_changes_outcome": canonical_order_effect,
+        "canonical_batch_order_rescues_any_stalled_cell": canonical_rescue,
+        "interpretation": (
+            "Initialization-specific stall across tested data orders; "
+            "canonical batch row-order permutations did not rescue it."
+            if initialization_specific_stall and not data_order_effect
+               and not canonical_order_effect and not canonical_rescue
+            else "Mixed or inconclusive seed interaction; inspect per-cell outcomes."
+        ),
+        "scope": (
+            "Descriptive evidence for this synthetic task and tested seeds only; "
+            "not a universal initialization diagnosis or an NLP capability result."
+        ),
+    }
+
 def main():
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
@@ -227,6 +311,7 @@ def main():
         "interleaved_per_cell": interleaved_rows,
         "canonical_order_sweep": canonical_order_rows,
         "by_initialization": grouped,
+        "factorial_outcome_summary": summarize_factorial_outcomes(rows, canonical_order_rows),
         "interpretation_limits": [
             "This is a synthetic optimization diagnostic, not an NLP capability benchmark.",
             "No model architecture, optimizer, learning rate, training step count, or acceptance gate is changed.",
