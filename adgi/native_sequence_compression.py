@@ -201,7 +201,7 @@ if torch is not None:
                         ),
                     ),
                     dim=-1,
-                ),
+                ).unsqueeze(0).expand(batch, -1, -1).contiguous(),
                 "causal_contract": "slot_is_safe_only_for_targets_after_its_source_block",
             }
             if token_byte_offsets is not None:
