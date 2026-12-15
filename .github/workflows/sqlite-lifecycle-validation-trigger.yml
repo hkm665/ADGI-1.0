@@ -1,0 +1,12 @@
+name: Temporary SQLite lifecycle validation trigger
+on:
+  push:
+    branches:
+      - chatgpt/sqlite-lifecycle-validation-20261215
+permissions:
+  contents: read
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Validation branch is based on 0e185953f2f211bd4317d25242698ee78594aa35"
