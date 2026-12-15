@@ -59,6 +59,10 @@ if torch is not None:
         ):
             if input_ids.ndim != 3:
                 raise ValueError("cognitive_state_input_ids must be [batch, records, tokens]")
+            if input_ids.dtype not in (torch.int32, torch.int64):
+                raise ValueError("cognitive_state_input_ids must be integer")
+            if token_embedding.num_embeddings != self.vocab_size or token_embedding.embedding_dim != self.d_model:
+                raise ValueError("shared token embedding does not match the LCSI encoder")
             batch, records, token_count = input_ids.shape
             if records == 0 or records > self.max_state_records:
                 raise ValueError("cognitive state record count is outside the configured budget")
@@ -209,10 +213,11 @@ def inject_lcsi(
         layers = (len(model.layers) - 1,)
     if not isinstance(layers, (tuple, list)) or not layers:
         raise ValueError("layers must select at least one Transformer block")
+    if any(isinstance(index, bool) or not isinstance(index, int) for index in layers):
+        raise ValueError("LCSI layer indices must be integers")
     normalized = tuple(sorted(set(layers)))
     if len(normalized) != len(layers) or any(
-        isinstance(index, bool) or not isinstance(index, int)
-        or index < 0 or index >= len(model.layers) for index in normalized
+        index < 0 or index >= len(model.layers) for index in normalized
     ):
         raise ValueError("LCSI layer selection contains duplicate or out-of-range indices")
     if isinstance(n_heads, bool) or not isinstance(n_heads, int) or n_heads <= 0:
@@ -239,6 +244,26 @@ def inject_lcsi(
     }
 
 
+def _validate_metadata(value: Any, path: str) -> None:
+    if value is None or isinstance(value, (str, bool, int)):
+        return
+    if isinstance(value, float):
+        if not torch.isfinite(torch.tensor(value)).item():
+            raise ValueError(f"{path} contains a non-finite number")
+        return
+    if isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            _validate_metadata(item, f"{path}[{index}]")
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise TypeError(f"{path} keys must be strings")
+            _validate_metadata(item, f"{path}.{key}")
+        return
+    raise TypeError(f"{path} contains unsupported metadata type {type(value).__name__}")
+
+
 def save_lcsi_adapter(
     path: str | os.PathLike[str],
     model: Any,
@@ -257,6 +282,7 @@ def save_lcsi_adapter(
         raise ValueError("model_config must match the host model configuration")
     if not isinstance(tokenizer_metadata, dict):
         raise TypeError("tokenizer_metadata must be a dictionary")
+    _validate_metadata(tokenizer_metadata, "tokenizer_metadata")
     tensors = {key: value.detach().cpu().clone() for key, value in model.lcsi.state_dict().items()}
     if any(not torch.isfinite(value).all().item() for value in tensors.values()):
         raise ValueError("LCSI adapter contains non-finite parameters")
@@ -299,6 +325,13 @@ def load_lcsi_adapter(
     _require_torch()
     if getattr(model, "lcsi", None) is None:
         raise ValueError("install LCSI after loading the base checkpoint before loading its adapter")
+    if not isinstance(expected_base_checkpoint_sha256, str) or re.fullmatch(
+        r"[0-9a-fA-F]{64}", expected_base_checkpoint_sha256
+    ) is None:
+        raise ValueError("expected_base_checkpoint_sha256 must be a SHA-256 hex digest")
+    if not isinstance(expected_model_config, dict) or not isinstance(expected_tokenizer_metadata, dict):
+        raise TypeError("expected model config and tokenizer metadata must be dictionaries")
+    _validate_metadata(expected_tokenizer_metadata, "expected_tokenizer_metadata")
     payload = torch.load(path, map_location="cpu", weights_only=True)
     if not isinstance(payload, dict) or payload.get("schema") != "adgi-native-lcsi-adapter-v1":
         raise ValueError("unsupported LCSI adapter schema")
