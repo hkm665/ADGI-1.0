@@ -20,7 +20,10 @@ from adgi.native_sft_data import (
 from adgi.native_training import CHECKPOINT_SCHEMA, NativeTrainingConfig, load_native_checkpoint, train_native_transformer
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from adgi.native_tokenizer import ByteBPETokenizer
-from adgi.native_semantic_prompt import SEMANTIC_FRAME_PROMPT_V2
+from adgi.native_semantic_prompt import (
+    SEMANTIC_FRAME_PROMPT_V2,
+    build_semantic_frame_prompt,
+)
 
 
 def parse_args():
@@ -91,9 +94,10 @@ def main():
         tokenizer_corpus = []
         for item in train_examples:
             tokenizer_corpus.extend([
-                item.text,
+                build_semantic_frame_prompt(
+                    item.text, item.context, version=SEMANTIC_FRAME_PROMPT_V2
+                ),
                 json.dumps(dict(item.target), ensure_ascii=False, sort_keys=True),
-                json.dumps(dict(item.context), ensure_ascii=False, sort_keys=True),
             ])
         tokenizer = ByteBPETokenizer.train(
             tokenizer_corpus,
@@ -195,6 +199,7 @@ def main():
             for row in result["history"]
         ],
         "initialization_mode": initialization_mode,
+        "prompt_contract_version": SEMANTIC_FRAME_PROMPT_V2,
         "pretrained_checkpoint_sha256": pretrained_digest,
         "warning": (
             "Random initialization is only a pipeline smoke path; prefer --pretrained from a broad licensed Chinese corpus. "
