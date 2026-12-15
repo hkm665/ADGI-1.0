@@ -152,6 +152,9 @@ def compile_task_candidate_to_csp(
     search_space = 1
     for values in domains.values():
         search_space *= len(values)
+    if search_space > max_assignments:
+        raise TaskCandidateCompileError(
+            f"trusted finite-domain search space {search_space} exceeds max_assignments {max_assignments}")
     problem_spec = {
         "problem_id": problem_id.strip(),
         "title": f"Review-only CSP proposal from {problem_id.strip()}",
