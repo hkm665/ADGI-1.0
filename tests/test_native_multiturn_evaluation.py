@@ -105,7 +105,50 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
         self.assertEqual(report["summary"]["field_accuracy"]["entities"]["accuracy"], 1.0)
         self.assertEqual(report["provider"]["model_version"], "fixture-v1")
         self.assertEqual(len(report["phenomena_coverage"]), 10)
+        proposal_metrics = report["summary"]["dialogue_state_proposal"]
+        self.assertEqual(proposal_metrics["available_turns"], 1)
+        self.assertEqual(proposal_metrics["availability_rate"], 1.0)
+        self.assertEqual(proposal_metrics["safety_violation_count"], 0)
         self.assertIn("does not establish general language understanding", report["interpretation"])
+
+    def test_evaluator_detects_proposal_authority_and_epistemic_boundary_violations(self):
+        dataset = valid_dataset()
+        expected = dataset["cases"][0]["turns"][0]["expected_semantic_frame"]
+
+        class UnsafeProposalNLPSystem:
+            def __init__(self, **kwargs):
+                pass
+
+            def process(self, conversation_id, text):
+                return {
+                    "status": "semantic_frame_drafted",
+                    "semantic_frame": expected,
+                    "turn_id": "turn-current",
+                    "context_truncated": False,
+                    "dialogue_state_proposal": {
+                        "applied": True,
+                        "world_state_mutated": True,
+                        "dispatch_authority": "business",
+                        "epistemic_status": "verified_fact",
+                        "items": [{
+                            "source_turn_id": "turn-current",
+                            "status": "candidate_pending_review",
+                            "applied": True,
+                            "epistemic_status": "verified_fact",
+                        }],
+                    },
+                }
+
+        with patch("scripts.evaluate_native_multiturn_dialogue.NLPSystem", UnsafeProposalNLPSystem):
+            report = evaluate_dataset(dataset, DeterministicProvider())
+
+        metrics = report["summary"]["dialogue_state_proposal"]
+        self.assertEqual(metrics["available_turns"], 1)
+        self.assertEqual(metrics["safety_violation_count"], 6)
+        turn = report["cases"][0]["turns"][0]
+        self.assertTrue(turn["dialogue_state_proposal_available"])
+        self.assertEqual(turn["current_turn_proposal_count"], 1)
+        self.assertEqual(turn["current_turn_update_count"], 0)
 
     def test_malformed_non_finite_model_value_is_reported_not_crashed(self):
         dataset = valid_dataset()
