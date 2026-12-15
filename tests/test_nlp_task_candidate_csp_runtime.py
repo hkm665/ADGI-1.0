@@ -43,7 +43,9 @@ class NlpTaskCandidateCspRuntimeTests(unittest.TestCase):
         self.original_store = registry._NLP_RUNTIME_STORE
         self.store = InMemoryConversationStore()
         registry._NLP_RUNTIME_STORE = self.store
-        self.handler = registry.handlers()["nlp_task_candidate_csp_proposal"]
+        from adgi.runtime import _HANDLERS
+        self.handler = _HANDLERS["nlp_task_candidate_csp_proposal"]
+        self.assertIs(self.handler, registry.handlers()["nlp_task_candidate_csp_proposal"])
 
     def tearDown(self):
         registry._NLP_RUNTIME_STORE = self.original_store
@@ -108,6 +110,33 @@ class NlpTaskCandidateCspRuntimeTests(unittest.TestCase):
         self.assertFalse(proposal["executable"])
         self.assertEqual(proposal["dispatch_authority"], "none")
         self.assertFalse(proposal["world_state_mutated"])
+
+    def test_runtime_handler_rejects_unknown_variable_and_mixed_domain_types(self):
+        result = self._process()
+        with self.assertRaisesRegex(ValueError, "not declared"):
+            self.handler(self._payload(result, trusted_domains={"other": [6, 8, 10]}))
+        with self.assertRaisesRegex(ValueError, "one consistent primitive type"):
+            self.handler(self._payload(result, trusted_domains={"hours": [6, 8.0, 10]}))
+
+    def test_runtime_capability_schema_accepts_shape_but_compiler_owns_domain_semantics(self):
+        from adgi.capability_schemas import (
+            CAPABILITY_INPUT_SCHEMAS,
+            validate_json_schema_subset,
+        )
+        payload = self._payload(self._process())
+        schema = CAPABILITY_INPUT_SCHEMAS["nlp_task_candidate_csp_proposal"]
+        self.assertTrue(validate_json_schema_subset(payload, schema))
+        # The capability schema intentionally validates the outer object only;
+        # the domain compiler remains the authoritative homogeneous-primitive gate.
+        malformed = self._payload(self._process(), trusted_domains={"hours": [6, "8"]})
+        self.assertTrue(validate_json_schema_subset(malformed, schema))
+        with self.assertRaisesRegex(ValueError, "one consistent primitive type"):
+            self.handler(malformed)
+
+    def test_runtime_handler_rejects_non_finite_domain_values(self):
+        result = self._process()
+        with self.assertRaisesRegex(ValueError, "non-finite"):
+            self.handler(self._payload(result, trusted_domains={"hours": [6.0, float("inf")]}))
 
 
 if __name__ == "__main__":
