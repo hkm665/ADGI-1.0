@@ -144,6 +144,57 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertIsNotNone(projection.grad)
   self.assertGreater(projection.grad.abs().sum().item(),0.0)
 
+ def test_typed_context_encodes_to_masked_channel_vectors(self):
+  m=build_model(self.config())
+  ids=torch.tensor([[10,11,12,13,14]])
+  types=torch.tensor([[0,0,2,2,2]])
+  mask=torch.tensor([[True,True,True,False,True]])
+  vectors,channel_mask=m.encode_cognitive_state(ids,types,state_attention_mask=mask)
+  self.assertEqual(tuple(vectors.shape),(1,self.config().context_types,self.config().d_model))
+  self.assertEqual(channel_mask.tolist(),[[True,False,True,False,False,False]])
+  with self.assertRaisesRegex(ValueError,"must be boolean"):
+   m.encode_cognitive_state(ids,types,state_attention_mask=mask.long())
+ def test_typed_context_drives_lcsi_and_cached_generation(self):
+  torch.manual_seed(131); m=build_model(self.config()).eval()
+  for layer in m.layers:
+   with torch.no_grad():
+    layer.cognitive_state_gate.fill_(0.4)
+  tokens=torch.tensor([[1,10,11,12]])
+  state_ids=torch.tensor([[40,41,42]])
+  state_types=torch.tensor([[0,2,2]])
+  state_mask=torch.tensor([[True,True,True]])
+  with torch.no_grad():
+   baseline=m(tokens)["logits"]
+   conditioned=m(tokens,cognitive_state_input_ids=state_ids,
+                 cognitive_state_type_ids=state_types,
+                 cognitive_state_attention_mask=state_mask)["logits"]
+   prefill=m(tokens[:,:3],cognitive_state_input_ids=state_ids,
+             cognitive_state_type_ids=state_types,
+             cognitive_state_attention_mask=state_mask,use_cache=True)
+   step=m(tokens[:,3:],past_key_values=prefill["past_key_values"],
+          cognitive_state_input_ids=state_ids,cognitive_state_type_ids=state_types,
+          cognitive_state_attention_mask=state_mask,use_cache=True)
+   generated=m.generate(tokens[:,:2],max_new_tokens=2,
+                        cognitive_state_input_ids=state_ids,
+                        cognitive_state_type_ids=state_types,
+                        cognitive_state_attention_mask=state_mask)
+  self.assertFalse(torch.allclose(baseline,conditioned))
+  self.assertTrue(torch.allclose(conditioned[:,-1],step["logits"][:,-1],atol=1e-5,rtol=1e-5))
+  self.assertEqual(tuple(generated.shape),(1,4))
+ def test_typed_context_empty_channels_are_exactly_inert(self):
+  torch.manual_seed(137); m=build_model(self.config()).eval()
+  for layer in m.layers:
+   with torch.no_grad(): layer.cognitive_state_gate.fill_(0.8)
+  tokens=torch.tensor([[1,10,11]])
+  empty_ids=torch.tensor([[10,11]])
+  empty_types=torch.tensor([[0,2]])
+  empty_mask=torch.tensor([[False,False]])
+  with torch.no_grad():
+   baseline=m(tokens)["logits"]
+   actual=m(tokens,cognitive_state_input_ids=empty_ids,
+            cognitive_state_type_ids=empty_types,
+            cognitive_state_attention_mask=empty_mask)["logits"]
+  self.assertTrue(torch.equal(baseline,actual))
  def test_lcsi_cached_generation_matches_full_logits(self):
   torch.manual_seed(103); m=build_model(self.config()).eval()
   tokens=torch.tensor([[1,10,11,12]])
