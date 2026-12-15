@@ -346,20 +346,20 @@ class NativeTransformerLanguageProvider:
             device=self.device,
         )
         self.model.eval()
-        cognitive_state_vectors, cognitive_state_mask, cognitive_state_manifest = (
-            self._encode_cognitive_state_context(fitted_context)
-        )
         generation_kwargs = {
             "max_new_tokens": max_new_tokens,
             "eos_token_id": ByteTokenizer.EOS,
         }
-        if cognitive_state_vectors is not None:
-            generation_kwargs.update({
-                "cognitive_state_vectors": cognitive_state_vectors,
-                "cognitive_state_mask": cognitive_state_mask,
-                "cognitive_state_mode": self.cognitive_state_mode,
-            })
         with torch.inference_mode():
+            cognitive_state_vectors, cognitive_state_mask, cognitive_state_manifest = (
+                self._encode_cognitive_state_context(fitted_context)
+            )
+            if cognitive_state_vectors is not None:
+                generation_kwargs.update({
+                    "cognitive_state_vectors": cognitive_state_vectors,
+                    "cognitive_state_mask": cognitive_state_mask,
+                    "cognitive_state_mode": self.cognitive_state_mode,
+                })
             generated = self.model.generate(input_ids, **generation_kwargs)
         new_tokens = generated[0, input_ids.shape[1]:].detach().cpu().tolist()
         generated_text = self.tokenizer.decode(new_tokens).strip()
