@@ -1,4 +1,4 @@
-"""Shared prompt contract for native semantic-frame SFT and inference."""
+"""Versioned shared prompt contracts for native semantic-frame SFT and inference."""
 from __future__ import annotations
 
 import json
@@ -18,16 +18,47 @@ SEMANTIC_FRAME_FIELDS = (
     "clarification_questions",
 )
 
+SEMANTIC_FRAME_PROMPT_V1 = "adgi-semantic-frame-prompt-v1"
+SEMANTIC_FRAME_PROMPT_V2 = "adgi-semantic-frame-prompt-v2"
+SUPPORTED_SEMANTIC_FRAME_PROMPTS = frozenset({
+    SEMANTIC_FRAME_PROMPT_V1,
+    SEMANTIC_FRAME_PROMPT_V2,
+})
 
-def build_semantic_frame_prompt(text: str, context: Mapping[str, Any]) -> str:
-    """Build the exact same compact prompt for training and live inference."""
+
+def _payload(text: str, context: Mapping[str, Any]) -> str:
     if not isinstance(text, str) or not text.strip():
         raise ValueError("semantic prompt text must be non-empty")
     if not isinstance(context, Mapping):
         raise ValueError("semantic prompt context must be an object")
-    payload = {"text": text, "context": dict(context)}
-    fields = ",".join(SEMANTIC_FRAME_FIELDS)
-    return (
-        f"JSON frame fields: {fields}. No invented facts. Input="
-        + json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    return json.dumps(
+        {"text": text, "context": dict(context)},
+        ensure_ascii=False, separators=(",", ":"), allow_nan=False,
     )
+
+
+def build_semantic_frame_prompt(
+    text: str, context: Mapping[str, Any],
+    *, version: str = SEMANTIC_FRAME_PROMPT_V1,
+) -> str:
+    """Build the exact versioned prompt used by both SFT and live inference.
+
+    v1 is retained byte-for-byte for checkpoints created before prompt versioning.
+    New SFT datasets use v2; their checkpoints record the version in metadata.
+    """
+    if version not in SUPPORTED_SEMANTIC_FRAME_PROMPTS:
+        raise ValueError(f"unsupported semantic prompt contract: {version!r}")
+    fields = ",".join(SEMANTIC_FRAME_FIELDS)
+    payload = _payload(text, context)
+    if version == SEMANTIC_FRAME_PROMPT_V1:
+        return f"JSON frame fields: {fields}. No invented facts. Input=" + payload
+    instructions = (
+        "Parse the current user turn using only text and supplied context. "
+        "Preserve entities, relations, negation scope, conditions, comparisons, "
+        "time, coreference, and separate intents. A correction replaces only "
+        "its stated scope. Mark unresolved references or ambiguity; ask instead "
+        "of guessing. Never invent facts, identities, units, dates, or domains. "
+        "operation_hint is descriptive, never authorization. Return one JSON "
+        "object only; unknown information stays unresolved. "
+    )
+    return instructions + f"Frame fields: {fields}. Input=" + payload
