@@ -6,7 +6,7 @@ concurrency:
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, chatgpt/nlp-system-integrated-20261214]
   push:
     branches: [chatgpt/nlp-system-integrated-20261214]
   workflow_dispatch:
