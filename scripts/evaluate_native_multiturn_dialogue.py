@@ -6,6 +6,7 @@ import argparse
 import copy
 import hashlib
 import json
+from collections import Counter
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -16,13 +17,14 @@ from adgi.nlp_system import InMemoryConversationStore, NLPSystem
 
 DATASET_SCHEMA_V1 = "adgi-native-multiturn-eval-v1"
 DATASET_SCHEMA_V2 = "adgi-native-multiturn-eval-v2"
-DATASET_SCHEMA = DATASET_SCHEMA_V2
+DATASET_SCHEMA_V3 = "adgi-native-multiturn-eval-v3"
+DATASET_SCHEMA = DATASET_SCHEMA_V3
 
 
 def _fields_for_schema(schema: str) -> tuple[str, ...]:
     if schema == DATASET_SCHEMA_V1:
         return SEMANTIC_FRAME_FIELDS
-    if schema == DATASET_SCHEMA_V2:
+    if schema in {DATASET_SCHEMA_V2, DATASET_SCHEMA_V3}:
         return SEMANTIC_FRAME_FIELDS_V2
     raise ValueError(f"unsupported dataset schema: {schema}")
 REQUIRED_PHENOMENA = frozenset({
@@ -104,8 +106,77 @@ def validate_dataset(dataset: Any) -> dict[str, Any]:
                 raise ValueError(f"{label}.expected_semantic_frame must be an object")
             # V2 treats an omitted discourse_updates label as an explicitly
             # empty update list, matching the SFT source-data compatibility rule.
-            if dataset.get("schema") == DATASET_SCHEMA_V2:
+            if dataset.get("schema") in {DATASET_SCHEMA_V2, DATASET_SCHEMA_V3}:
                 expected.setdefault("discourse_updates", [])
+            if dataset.get("schema") == DATASET_SCHEMA_V3:
+                dialogue_gold = turn.get("expected_dialogue_state")
+                if not isinstance(dialogue_gold, dict):
+                    raise ValueError(f"{label}.expected_dialogue_state must be an object")
+                if not isinstance(dialogue_gold.get("context_complete"), bool):
+                    raise ValueError(f"{label}.expected_dialogue_state.context_complete must be boolean")
+                if dialogue_gold.get("proposal_status") not in {
+                    "no_proposals", "needs_review", "incomplete_requires_clarification"
+                }:
+                    raise ValueError(f"{label}.expected_dialogue_state.proposal_status is unsupported")
+                items = dialogue_gold.get("items")
+                if not isinstance(items, list):
+                    raise ValueError(f"{label}.expected_dialogue_state.items must be a list")
+                expected_proposal_status = (
+                    "incomplete_requires_clarification" if not dialogue_gold["context_complete"]
+                    else ("needs_review" if items else "no_proposals")
+                )
+                if dialogue_gold["proposal_status"] != expected_proposal_status:
+                    raise ValueError(
+                        f"{label}.expected_dialogue_state proposal_status is inconsistent with "
+                        "context_complete and item count"
+                    )
+                seen_items = set()
+                allowed_statuses = {
+                    "candidate_pending_review", "superseded_candidate", "duplicate_candidate",
+                    "conflicted", "retracted_candidate", "needs_clarification",
+                }
+                allowed_target_statuses = {
+                    "resolved_user_turn", "target_not_specified", "unknown_target_turn",
+                    "target_is_not_user_input", "target_not_prior_user_turn",
+                    "unknown_target_validation",
+                }
+                for item_index, item in enumerate(items):
+                    item_where = f"{label}.expected_dialogue_state.items[{item_index}]"
+                    if not isinstance(item, dict):
+                        raise ValueError(f"{item_where} must be an object")
+                    source_index = item.get("source_turn_index")
+                    target_index = item.get("target_turn_index")
+                    if (isinstance(source_index, bool) or not isinstance(source_index, int)
+                            or source_index < 0 or source_index > turn_index):
+                        raise ValueError(f"{item_where}.source_turn_index is invalid")
+                    if target_index is not None and (
+                        isinstance(target_index, bool) or not isinstance(target_index, int)
+                        or target_index < 0 or target_index >= source_index
+                    ):
+                        raise ValueError(f"{item_where}.target_turn_index must refer to an earlier user turn or null")
+                    if item.get("update_type") not in {
+                        "supplement", "correct", "retract", "clarify", "contradict"
+                    }:
+                        raise ValueError(f"{item_where}.update_type is unsupported")
+                    if not isinstance(item.get("target_field"), str) or not item["target_field"].strip():
+                        raise ValueError(f"{item_where}.target_field must be non-empty")
+                    if item.get("status") not in allowed_statuses:
+                        raise ValueError(f"{item_where}.status is unsupported")
+                    if item.get("target_validation_status") not in allowed_target_statuses:
+                        raise ValueError(f"{item_where}.target_validation_status is unsupported")
+                    if not isinstance(item.get("blocked_by_prior_conflict"), bool):
+                        raise ValueError(f"{item_where}.blocked_by_prior_conflict must be boolean")
+                    for value_key in ("previous_value", "new_value", "scope"):
+                        _canonical(item.get(value_key))
+                    identity = _canonical({
+                        key: item.get(key) for key in (
+                            "source_turn_index", "target_turn_index", "update_type",
+                            "target_field", "previous_value", "new_value", "scope",
+                        )
+                    })
+                    if identity in seen_items:
+                        raise ValueError(f"{item_where} duplicates a dialogue-state item")
+                    seen_items.add(identity)
             missing = sorted(set(fields) - set(expected))
             extra = sorted(set(expected) - set(fields))
             if missing or extra:
@@ -145,7 +216,7 @@ def _safe_json_value(value: Any) -> Any:
 def evaluate_dataset(
     dataset: Mapping[str, Any], provider: Any, *, include_review_content: bool = False
 ) -> dict[str, Any]:
-    """Run the real NLPSystem path; redact raw review content unless explicitly enabled."""
+    """Run NLPSystem and produce transition metrics plus privacy-safe review packets."""
     if not isinstance(include_review_content, bool):
         raise ValueError("include_review_content must be a boolean")
     # Callers may pass raw fixtures directly instead of using load_dataset().
@@ -161,19 +232,180 @@ def evaluate_dataset(
     total_turns = 0
     exact_turns = 0
     exact_cases = 0
+    proposal_turns = 0
+    proposal_available_turns = 0
+    proposal_current_turn_count_matches = 0
+    proposal_safety_violations = 0
+    proposal_status_counts: dict[str, int] = {}
+    v3 = dataset["schema"] == DATASET_SCHEMA_V3
+    transition_totals = {
+        "item_tp": 0, "item_fp": 0, "item_fn": 0,
+        "item_status_correct": 0, "target_validation_correct": 0,
+        "blocked_conflict_correct": 0,
+        "proposal_status_correct": 0, "context_complete_correct": 0,
+        "exact_turns": 0, "total_turns": 0,
+    }
     for case in dataset["cases"]:
         nlp = NLPSystem(provider=provider, store=InMemoryConversationStore())
         conversation_id = "eval-" + hashlib.sha256(case["id"].encode("utf-8")).hexdigest()[:24]
         turn_reports = []
         case_exact = True
+        case_transition_exact = True
+        turn_id_to_index: dict[str, int] = {}
         for index, turn in enumerate(case["turns"]):
             result = nlp.process(conversation_id, turn["text"])
+            current_turn_id = result.get("turn_id")
+            if isinstance(current_turn_id, str):
+                turn_id_to_index[current_turn_id] = index
             actual = result.get("semantic_frame")
+            actual_for_compare = actual
+            if v3 and isinstance(actual, Mapping):
+                actual_for_compare = copy.deepcopy(dict(actual))
+                updates_for_compare = actual_for_compare.get("discourse_updates", [])
+                if isinstance(updates_for_compare, list):
+                    for update in updates_for_compare:
+                        if isinstance(update, dict):
+                            target_id = update.pop("target_turn_id", None)
+                            update["target_turn_index"] = (
+                                turn_id_to_index.get(target_id)
+                                if isinstance(target_id, str) else None
+                            )
+            proposal_turns += 1
+            proposal = result.get("dialogue_state_proposal")
+            if isinstance(proposal, Mapping):
+                proposal_available_turns += 1
+                items = proposal.get("items")
+                items = items if isinstance(items, list) else []
+                current_items = [
+                    item for item in items
+                    if isinstance(item, Mapping)
+                    and item.get("source_turn_id") == result.get("turn_id")
+                ]
+                actual_updates = (
+                    actual.get("discourse_updates", [])
+                    if isinstance(actual, Mapping) else []
+                )
+                actual_updates = actual_updates if isinstance(actual_updates, list) else []
+                if len(current_items) == len(actual_updates):
+                    proposal_current_turn_count_matches += 1
+                if (
+                    proposal.get("applied") is not False
+                    or proposal.get("world_state_mutated") is not False
+                    or proposal.get("dispatch_authority") != "none"
+                    or proposal.get("epistemic_status") != "candidate_not_verified_fact"
+                ):
+                    proposal_safety_violations += 1
+                for item in items:
+                    if not isinstance(item, Mapping):
+                        proposal_safety_violations += 1
+                        continue
+                    status = item.get("status", "missing_status")
+                    proposal_status_counts[status] = proposal_status_counts.get(status, 0) + 1
+                    if (
+                        item.get("applied") is not False
+                        or item.get("epistemic_status") != "candidate_not_verified_fact"
+                    ):
+                        proposal_safety_violations += 1
+            transition_report = None
+            if v3:
+                gold_transition = turn["expected_dialogue_state"]
+                actual_proposal = proposal if isinstance(proposal, Mapping) else {}
+                raw_actual_items = actual_proposal.get("items", [])
+                raw_actual_items = raw_actual_items if isinstance(raw_actual_items, list) else []
+                actual_items = []
+                for item in raw_actual_items:
+                    if not isinstance(item, Mapping):
+                        continue
+                    source_id = item.get("source_turn_id")
+                    target_id = item.get("target_turn_id")
+                    actual_items.append({
+                        "source_turn_index": turn_id_to_index.get(source_id) if isinstance(source_id, str) else None,
+                        "target_turn_index": turn_id_to_index.get(target_id) if isinstance(target_id, str) else None,
+                        "update_type": item.get("update_type"),
+                        "target_field": item.get("target_field"),
+                        "previous_value": item.get("previous_value"),
+                        "new_value": item.get("new_value"),
+                        "scope": item.get("scope"),
+                        "status": item.get("status"),
+                        "target_validation_status": item.get("target_validation_status"),
+                        "blocked_by_prior_conflict": item.get("blocked_by_prior_conflict", False),
+                    })
+                identity_fields = (
+                    "source_turn_index", "target_turn_index", "update_type",
+                    "target_field", "previous_value", "new_value", "scope",
+                )
+                expected_by_identity: dict[str, list[Mapping[str, Any]]] = {}
+                actual_by_identity: dict[str, list[Mapping[str, Any]]] = {}
+                for item in gold_transition["items"]:
+                    identity = _canonical({key: item.get(key) for key in identity_fields})
+                    expected_by_identity.setdefault(identity, []).append(item)
+                for item in actual_items:
+                    try:
+                        identity = _canonical({key: item.get(key) for key in identity_fields})
+                    except (TypeError, ValueError):
+                        identity = "__malformed_actual_item__"
+                    actual_by_identity.setdefault(identity, []).append(item)
+                expected_counts = Counter({key: len(value) for key, value in expected_by_identity.items()})
+                actual_counts = Counter({key: len(value) for key, value in actual_by_identity.items()})
+                item_tp = sum((expected_counts & actual_counts).values())
+                item_fp = sum((actual_counts - expected_counts).values())
+                item_fn = sum((expected_counts - actual_counts).values())
+                status_correct = 0
+                target_validation_correct = 0
+                blocked_conflict_correct = 0
+                for identity in expected_by_identity.keys() & actual_by_identity.keys():
+                    for expected_item, actual_item in zip(
+                        expected_by_identity[identity], actual_by_identity[identity]
+                    ):
+                        status_correct += int(expected_item.get("status") == actual_item.get("status"))
+                        target_validation_correct += int(
+                            expected_item.get("target_validation_status")
+                            == actual_item.get("target_validation_status")
+                        )
+                        blocked_conflict_correct += int(
+                            expected_item.get("blocked_by_prior_conflict")
+                            == actual_item.get("blocked_by_prior_conflict")
+                        )
+                proposal_status_correct = int(
+                    actual_proposal.get("status") == gold_transition["proposal_status"]
+                )
+                context_complete_correct = int(
+                    actual_proposal.get("context_complete") is gold_transition["context_complete"]
+                )
+                transition_exact = (
+                    item_fp == 0 and item_fn == 0
+                    and status_correct == item_tp
+                    and target_validation_correct == item_tp
+                    and blocked_conflict_correct == item_tp
+                    and proposal_status_correct == 1
+                    and context_complete_correct == 1
+                )
+                transition_totals["item_tp"] += item_tp
+                transition_totals["item_fp"] += item_fp
+                transition_totals["item_fn"] += item_fn
+                transition_totals["item_status_correct"] += status_correct
+                transition_totals["target_validation_correct"] += target_validation_correct
+                transition_totals["blocked_conflict_correct"] += blocked_conflict_correct
+                transition_totals["proposal_status_correct"] += proposal_status_correct
+                transition_totals["context_complete_correct"] += context_complete_correct
+                transition_totals["exact_turns"] += int(transition_exact)
+                transition_totals["total_turns"] += 1
+                case_transition_exact = case_transition_exact and transition_exact
+                transition_report = {
+                    "item_tp": item_tp, "item_fp": item_fp, "item_fn": item_fn,
+                    "item_status_correct": status_correct,
+                    "target_validation_correct": target_validation_correct,
+                    "blocked_conflict_correct": blocked_conflict_correct,
+                    "proposal_status_correct": bool(proposal_status_correct),
+                    "context_complete_correct": bool(context_complete_correct),
+                    "exact_match": transition_exact,
+                }
+
             mismatches = []
             for field in fields:
                 field_totals[field]["total"] += 1
                 expected_value = turn["expected_semantic_frame"][field]
-                actual_value = actual.get(field) if isinstance(actual, Mapping) else None
+                actual_value = actual_for_compare.get(field) if isinstance(actual_for_compare, Mapping) else None
                 try:
                     actual_canonical = _canonical(actual_value)
                 except (TypeError, ValueError):
@@ -203,15 +435,18 @@ def evaluate_dataset(
             turn_exact = not mismatches
             if turn_exact:
                 exact_turns += 1
-            if mismatches:
-                # Holdout failures become review evidence, never automatic SFT rows.
-                # Gold labels are deliberately excluded from this queue.
+            transition_failed = transition_report is not None and not transition_report["exact_match"]
+            if mismatches or transition_failed:
                 safe_prediction = _safe_json_value(actual)
+                safe_proposal = _safe_json_value(proposal)
                 review_identity = _canonical({
                     "dataset_sha256": dataset_digest,
                     "case_id": case["id"], "turn_index": index,
                 })
                 prefix_texts = [item["text"] for item in case["turns"][:index]]
+                mismatch_fields = [item["field"] for item in mismatches]
+                if transition_failed:
+                    mismatch_fields.append("dialogue_state_transition")
                 review_item = {
                     "review_id": hashlib.sha256(review_identity.encode("utf-8")).hexdigest(),
                     "source_dataset_sha256": dataset_digest,
@@ -226,8 +461,11 @@ def evaluate_dataset(
                     "predicted_semantic_frame_sha256": hashlib.sha256(
                         _canonical(safe_prediction).encode("utf-8")
                     ).hexdigest(),
+                    "predicted_dialogue_state_proposal_sha256": hashlib.sha256(
+                        _canonical(safe_proposal).encode("utf-8")
+                    ).hexdigest(),
                     "review_content_included": include_review_content,
-                    "mismatch_fields": [item["field"] for item in mismatches],
+                    "mismatch_fields": mismatch_fields,
                     "provider": {
                         "name": getattr(provider, "provider_name", type(provider).__name__),
                         "model_version": getattr(provider, "model_version", "unknown"),
@@ -244,6 +482,7 @@ def evaluate_dataset(
                         "dialogue_prefix": prefix_texts,
                         "source_text": turn["text"],
                         "predicted_semantic_frame": safe_prediction,
+                        "predicted_dialogue_state_proposal": safe_proposal,
                     })
                 error_review_queue.append(review_item)
             turn_reports.append({
@@ -251,6 +490,10 @@ def evaluate_dataset(
                 "status": result.get("status"),
                 "turn_exact_match": turn_exact,
                 "context_truncated": bool(result.get("context_truncated", False)),
+                "dialogue_state_proposal_available": isinstance(proposal, Mapping),
+                "current_turn_proposal_count": len(current_items) if isinstance(proposal, Mapping) else None,
+                "current_turn_update_count": len(actual_updates) if isinstance(proposal, Mapping) else None,
+                "dialogue_state_transition": transition_report,
                 "mismatches": mismatches,
             })
         if case_exact:
@@ -258,6 +501,7 @@ def evaluate_dataset(
         case_reports.append({
             "case_id": case["id"],
             "exact_match": case_exact,
+            "dialogue_state_transition_exact_match": case_transition_exact if v3 else None,
             "turn_count": len(turn_reports),
             "turns": turn_reports,
         })
@@ -269,8 +513,76 @@ def evaluate_dataset(
         }
         for name, values in field_totals.items()
     }
+    summary = {
+        "case_count": len(case_reports),
+        "exact_cases": exact_cases,
+        "case_exact_match_rate": exact_cases / len(case_reports),
+        "turn_count": total_turns,
+        "exact_turns": exact_turns,
+        "turn_exact_match_rate": exact_turns / total_turns if total_turns else 0.0,
+        "field_accuracy": field_accuracy,
+        "dialogue_state_proposal": {
+            "available_turns": proposal_available_turns,
+            "total_turns": proposal_turns,
+            "availability_rate": proposal_available_turns / proposal_turns if proposal_turns else None,
+            "current_turn_update_count_matches": proposal_current_turn_count_matches,
+            "current_turn_update_count_match_rate": (
+                proposal_current_turn_count_matches / proposal_available_turns
+                if proposal_available_turns else None
+            ),
+            "safety_violation_count": proposal_safety_violations,
+            "status_observation_counts": proposal_status_counts,
+        },
+    }
+    if v3:
+        summary["dialogue_state_transition"] = {
+            **transition_totals,
+            "item_precision": (
+                transition_totals["item_tp"] / (transition_totals["item_tp"] + transition_totals["item_fp"])
+                if transition_totals["item_tp"] + transition_totals["item_fp"] else 0.0
+            ),
+            "item_recall": (
+                transition_totals["item_tp"] / (transition_totals["item_tp"] + transition_totals["item_fn"])
+                if transition_totals["item_tp"] + transition_totals["item_fn"] else 0.0
+            ),
+            "item_status_accuracy": (
+                transition_totals["item_status_correct"] / transition_totals["item_tp"]
+                if transition_totals["item_tp"] else 0.0
+            ),
+            "target_validation_accuracy": (
+                transition_totals["target_validation_correct"] / transition_totals["item_tp"]
+                if transition_totals["item_tp"] else 0.0
+            ),
+            "blocked_conflict_accuracy": (
+                transition_totals["blocked_conflict_correct"] / transition_totals["item_tp"]
+                if transition_totals["item_tp"] else 0.0
+            ),
+            "proposal_status_accuracy": (
+                transition_totals["proposal_status_correct"] / transition_totals["total_turns"]
+                if transition_totals["total_turns"] else 0.0
+            ),
+            "context_complete_accuracy": (
+                transition_totals["context_complete_correct"] / transition_totals["total_turns"]
+                if transition_totals["total_turns"] else 0.0
+            ),
+            "exact_transition_turn_rate": (
+                transition_totals["exact_turns"] / transition_totals["total_turns"]
+                if transition_totals["total_turns"] else 0.0
+            ),
+        }
+    interpretation = (
+        "V3 scores semantic frames and dialogue-state proposal transitions against human-adjudicated labels. "
+        "It measures proposal correctness, target validation, reducer status and conflict-latch behavior; "
+        "it does not establish that a proposed state is true or should be applied."
+        if v3 else
+        "Exact-match and proposal-boundary diagnostics only. Proposal availability/count and safety checks "
+        "do not establish semantic update correctness."
+    ) + " This report does not establish general language understanding, causal reasoning, truth grounding, safety, or deployment readiness."
     return {
-        "schema": "adgi-native-multiturn-eval-report-v1",
+        "schema": (
+            "adgi-native-multiturn-eval-report-v2" if v3
+            else "adgi-native-multiturn-eval-report-v1"
+        ),
         "dataset": {
             "version": metadata["dataset_version"],
             "sha256": dataset_digest,
@@ -289,15 +601,7 @@ def evaluate_dataset(
         "phenomena_coverage": sorted({
             phenomenon for case in dataset["cases"] for phenomenon in case["phenomena"]
         }),
-        "summary": {
-            "case_count": len(case_reports),
-            "exact_cases": exact_cases,
-            "case_exact_match_rate": exact_cases / len(case_reports),
-            "turn_count": total_turns,
-            "exact_turns": exact_turns,
-            "turn_exact_match_rate": exact_turns / total_turns if total_turns else 0.0,
-            "field_accuracy": field_accuracy,
-        },
+        "summary": summary,
         "cases": case_reports,
         "error_review_queue": error_review_queue,
         "error_review_content_policy": (
@@ -309,10 +613,7 @@ def evaluate_dataset(
             "automatically promoted into training data. Independent adjudication must "
             "create a new versioned training split, while sealed test data remains sealed."
         ),
-        "interpretation": (
-            "Exact-match diagnostic only. This report does not establish general language "
-            "understanding, causal reasoning, truth grounding, or deployment readiness."
-        ),
+        "interpretation": interpretation + " Review packets are not training examples and remain ineligible until independently adjudicated into a new authorized training dataset.",
     }
 
 
@@ -324,7 +625,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--device", default="cpu")
     parser.add_argument(
         "--include-review-content", action="store_true",
-        help="Include raw dialogue and predicted frame in review packets (sensitive; opt in only).",
+        help="Include raw dialogue and predicted outputs in review packets (sensitive; opt in only).",
     )
     args = parser.parse_args(argv)
     dataset = load_dataset(args.dataset)

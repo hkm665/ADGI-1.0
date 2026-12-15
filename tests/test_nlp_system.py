@@ -73,6 +73,12 @@ class NLPSystemTests(unittest.TestCase):
             second["semantic_frame"]["discourse_updates"][0]["target_turn_id"],
             first["turn_id"])
         self.assertFalse(second["world_state_mutated"])
+        proposal = second["dialogue_state_proposal"]
+        self.assertEqual(proposal["schema_version"], "adgi-dialogue-state-proposal-v1")
+        self.assertEqual(proposal["items"][0]["status"], "candidate_pending_review")
+        self.assertFalse(proposal["applied"])
+        self.assertFalse(proposal["world_state_mutated"])
+        self.assertEqual(proposal["dispatch_authority"], "none")
 
     def test_prior_correction_events_remain_visible_as_unapplied_candidates(self):
         first = self.nlp.process("c-correction", "员工 E-100 属于销售部")
@@ -344,6 +350,29 @@ class NLPSystemTests(unittest.TestCase):
         self.assertIsNone(result["semantic_frame"])
         self.assertTrue(result["requires_clarification"])
         self.assertEqual(result["dispatch_authority"], "none")
+
+
+    def test_response_reports_next_turn_context_truncation_before_persisting(self):
+        provider = self.provider
+        nlp = NLPSystem(
+            provider=provider,
+            store=InMemoryConversationStore(),
+            config=NLPConfig(context_turn_limit=20, context_char_limit=700),
+        )
+        result = nlp.process("next-context-loss", "第一轮" * 100)
+        self.assertFalse(provider.requests[-1].context["context_truncated"])
+        self.assertTrue(result["context_truncated"])
+        self.assertTrue(result["requires_clarification"])
+        self.assertTrue(result["context_digest"])
+        self.assertTrue(result["next_context_digest"])
+        self.assertNotEqual(result["context_digest"], result["next_context_digest"])
+        self.assertEqual(
+            result["context_continuity_status"], "incomplete_requires_clarification"
+        )
+        self.assertFalse(result["dialogue_state_proposal"]["context_complete"])
+        self.assertGreater(
+            result["context_loss_manifest"]["character_budget"]["dropped_turn_count"], 0
+        )
 
     def test_context_limit_is_reported(self):
         nlp = NLPSystem(
