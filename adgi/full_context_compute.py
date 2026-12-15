@@ -610,18 +610,20 @@ def estimate_full_context_compute(
     pice_reader_score_value_macs = (
         2 * batch_size * layers * executed_token_slots * latent_count * width
     ) if exchange_interval > 0 else 0
-    # PICE currently reduces one masked mean summary per chunk at each
-    # exchange boundary; it does not invoke the post-encoding local MHA bank.
-    pice_chunk_fusion_macs = 0
+    # The current PICE path recompresses each chunk to chunk_latent_count
+    # local latents at every boundary, then reduces all M*Kc vectors globally.
+    pice_chunk_fusion_macs = (
+        local_chunk_fusion_macs * pice_exchange_count
+    ) if exchange_interval > 0 else 0
     pice_reducer_projection_macs = (
         pice_exchange_count * batch_size * (
             2 * latent_count * width * width
-            + 2 * chunks * width * width
+            + 2 * chunk_latent_tokens * width * width
         )
     ) if exchange_interval > 0 else 0
     pice_reducer_score_value_macs = (
         pice_exchange_count * 2 * batch_size
-        * latent_count * chunks * width
+        * latent_count * chunk_latent_tokens * width
     ) if exchange_interval > 0 else 0
     pice_reader_macs = pice_reader_projection_macs + pice_reader_score_value_macs
     pice_reducer_macs = pice_reducer_projection_macs + pice_reducer_score_value_macs
