@@ -47,6 +47,7 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
     reports_by_arm: dict[str, list[dict[str, Any]]] = {}
     reference = None
     reference_seeds = None
+    reference_example_count = None
     for arm, paths in sorted(arms.items()):
         if not isinstance(arm, str) or not re.fullmatch(r"A[0-9]", arm):
             raise DatasetValidationError("arm names must use the A0-A9 experiment identifiers")
@@ -67,6 +68,12 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
             count = report.get("example_count")
             if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
                 raise DatasetValidationError(f"{arm} contains an invalid evaluation denominator")
+            if reference_example_count is None:
+                reference_example_count = count
+            elif count != reference_example_count:
+                raise DatasetValidationError(
+                    "all experiment reports must share the exact evaluation denominator"
+                )
             for key, pattern in (
                 ("checkpoint_sha256", r"[0-9a-f]{64}"),
                 ("model_config_sha256", r"[0-9a-f]{64}"),
@@ -112,26 +119,48 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
         reports_by_arm[arm] = reports
 
     summary: dict[str, Any] = {}
-    baseline_values = {
-        metric: [report[metric] for report in reports_by_arm[baseline]]
-        for metric in METRICS
+    baseline_by_seed = {
+        report["run_metadata"]["seed"]: report
+        for report in reports_by_arm[baseline]
     }
     for arm, reports in reports_by_arm.items():
         metrics = {}
         deltas = {}
+        paired_deltas = {}
         for metric in METRICS:
-            values = [float(report[metric]) for report in reports]
+            values_by_seed = {
+                report["run_metadata"]["seed"]: float(report[metric])
+                for report in reports
+            }
+            values = [values_by_seed[seed] for seed in sorted(values_by_seed)]
             metrics[metric] = {
                 "mean": mean(values),
                 "sample_std": stdev(values),
                 "per_seed": values,
             }
-            deltas[metric] = mean(values) - mean(baseline_values[metric])
+            seed_deltas = {
+                seed: values_by_seed[seed] - float(baseline_by_seed[seed][metric])
+                for seed in sorted(values_by_seed)
+            }
+            paired_values = list(seed_deltas.values())
+            deltas[metric] = mean(values) - mean(
+                float(report[metric]) for report in baseline_by_seed.values()
+            )
+            paired_deltas[metric] = {
+                "mean": mean(paired_values),
+                "sample_std": stdev(paired_values),
+                "per_seed": {str(seed): delta for seed, delta in seed_deltas.items()},
+                "positive_seed_count": sum(delta > 0 for delta in paired_values),
+                "negative_seed_count": sum(delta < 0 for delta in paired_values),
+                "tie_seed_count": sum(delta == 0 for delta in paired_values),
+                "interpretation": "descriptive_only_not_a_significance_test",
+            }
         summary[arm] = {
             "seed_count": len(reports),
             "seeds": sorted(report["run_metadata"]["seed"] for report in reports),
             "metrics": metrics,
             "delta_vs_baseline": deltas,
+            "paired_delta_vs_baseline": paired_deltas,
             "checkpoint_sha256_by_seed": {
                 str(report["run_metadata"]["seed"]): report["run_metadata"]["checkpoint_sha256"]
                 for report in reports
