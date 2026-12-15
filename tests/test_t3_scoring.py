@@ -67,6 +67,8 @@ class T3ScoringTests(unittest.TestCase):
             "model_config_sha256": "b" * 64,
             "tokenizer_sha256": "c" * 64,
             "code_revision": "d" * 40,
+            "training_protocol_sha256": "e" * 64,
+            "execution_environment_sha256": "f" * 64,
             "seed": 17,
         }
         self.predictions = self.root / "predictions.json"
@@ -129,6 +131,13 @@ class T3ScoringTests(unittest.TestCase):
         prediction["raw_text_dump"] = "not-allowed"
         self.predictions.write_text(json.dumps(prediction), encoding="utf-8")
         with self.assertRaisesRegex(DatasetValidationError, "unsupported fields"):
+            score_predictions(self.manifest, self.predictions)
+
+    def test_rejects_malformed_training_protocol_digest(self):
+        prediction = json.loads(self.predictions.read_text(encoding="utf-8"))
+        prediction["run_metadata"]["training_protocol_sha256"] = "not-a-digest"
+        self.predictions.write_text(json.dumps(prediction), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "training_protocol_sha256"):
             score_predictions(self.manifest, self.predictions)
 
     def test_rejects_unknown_run_metadata_fields(self):
