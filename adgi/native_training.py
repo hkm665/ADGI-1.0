@@ -687,8 +687,11 @@ def train_native_transformer(
                     key: tensor.unsqueeze(0)
                     for key, tensor in sample["example"].items()
                 })
-        replay_batch_count = len(replay_batches)
-        for batch in chain(train_batches, replay_batches):
+        replay_batch_count = 0
+        for is_replay_batch, batch in chain(
+            ((False, item) for item in train_batches),
+            ((True, item) for item in replay_batches),
+        ):
             prepared = _prepare_batch(batch, device)
             has_state = any(key in prepared for key in (
                 "cognitive_state_vectors", "cognitive_state_input_ids",
@@ -712,7 +715,9 @@ def train_native_transformer(
             (loss / config.gradient_accumulation_steps).backward()
             pending += 1
             batch_count += 1
-            if current_batch_count < batch_count - replay_batch_count:
+            if is_replay_batch:
+                replay_batch_count += 1
+            else:
                 current_batch_count += 1
             epoch_loss += float(loss.detach().item())
             epoch_language_model_loss += float(language_model_loss.detach().item())
