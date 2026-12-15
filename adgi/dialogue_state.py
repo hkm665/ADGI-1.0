@@ -1,10 +1,13 @@
 """Conservative, non-mutating projection of dialogue update proposals."""
 from __future__ import annotations
+
 from collections import defaultdict
 from typing import Any, Mapping
 
 
-def build_dialogue_state_proposal(events: list[Mapping[str, Any]], *, context_complete: bool = True) -> dict[str, Any]:
+def build_dialogue_state_proposal(
+    events: list[Mapping[str, Any]], *, context_complete: bool = True
+) -> dict[str, Any]:
     """Reconcile only provenance-checked, explicitly resolved candidate updates."""
     if not isinstance(events, list):
         raise ValueError("dialogue update events must be a list")
@@ -39,6 +42,7 @@ def build_dialogue_state_proposal(events: list[Mapping[str, Any]], *, context_co
             "applied": False, "epistemic_status": "candidate_not_verified_fact",
         }
         (grouped[(target, field)] if eligible else unresolved).append(item)
+
     reconciled, conflicts, superseded, retracted = [], 0, 0, 0
     for records in grouped.values():
         current = None
@@ -72,21 +76,29 @@ def build_dialogue_state_proposal(events: list[Mapping[str, Any]], *, context_co
                 conflicts += 1
                 current = None
             reconciled.append(item)
+
     items = reconciled + unresolved
     if not context_complete:
+        # A visible event subset cannot establish a complete reconciliation.
         for item in items:
-            if item["status"] in {"candidate_pending_review", "duplicate_candidate"}:
-                item["status"] = "needs_clarification"
+            item["pre_incomplete_status"] = item["status"]
+            item["status"] = "needs_clarification"
+        conflicts = superseded = retracted = 0
+
     return {
         "schema_version": "adgi-dialogue-state-proposal-v1",
         "status": "incomplete_requires_clarification" if not context_complete
                  else ("needs_review" if items else "no_proposals"),
         "items": items,
-        "summary": {"proposal_count": len(items),
-                    "unresolved_count": sum(x["status"] == "needs_clarification" for x in items),
-                    "conflict_count": conflicts, "superseded_candidate_count": superseded,
-                    "retracted_candidate_count": retracted},
+        "summary": {
+            "proposal_count": len(items),
+            "unresolved_count": sum(x["status"] == "needs_clarification" for x in items),
+            "conflict_count": conflicts,
+            "superseded_candidate_count": superseded,
+            "retracted_candidate_count": retracted,
+        },
         "context_complete": bool(context_complete),
+        "reconciliation_suppressed": not context_complete,
         "applied": False, "world_state_mutated": False, "dispatch_authority": "none",
         "epistemic_status": "candidate_not_verified_fact",
     }
