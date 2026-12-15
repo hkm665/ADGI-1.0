@@ -119,6 +119,13 @@ if torch is not None:
                     raise ValueError(f"example {index} contains an invalid hard negative")
                 if negative["document_id"] == item["positive_document_id"]:
                     raise ValueError(f"example {index} repeats its positive as a hard negative")
+                for field in ("source_ref", "license_ref"):
+                    if not isinstance(negative.get(field), str) or not negative[field].strip():
+                        raise ValueError(f"example {index} hard negative requires {field}")
+                if negative.get("license_status") not in {"public_domain", "cc0", "cc_by", "permissive", "proprietary_authorized"}:
+                    raise PermissionError(f"example {index} hard negative has no approved license")
+                if negative.get("review_status") != "approved" or negative.get("verification_status") != "passed" or negative.get("training_approved") is not True:
+                    raise PermissionError(f"example {index} hard negative is not approved and independently verified")
                 clean_negatives.append(negative["text"])
             rows.append((
                 item["query"].strip(), item["positive_document"].strip(),
