@@ -183,7 +183,31 @@ class ApprovedReplayBuffer:
             if token_count <= 0:
                 raise ValueError("example must contain at least one unmasked input or context token")
             rows.append((clean, approved))
-        return [self.add(example, provenance=approved) for example, approved in rows]
+        # Apply the complete batch to an isolated candidate state. Even a
+        # late duplicate, over-budget row, or unexpected fingerprint failure
+        # must not leave a partially committed prefix in the live buffer.
+        candidate = ApprovedReplayBuffer(
+            max_examples=self.max_examples,
+            max_tokens=self.max_tokens,
+        )
+        candidate._items = deque(self._items)
+        candidate._fingerprints = set(self._fingerprints)
+        candidate._token_count = self._token_count
+        results = [
+            candidate.add(example, provenance=approved)
+            for example, approved in rows
+        ]
+        rejected = next((result for result in results if not result["accepted"]), None)
+        if rejected is not None:
+            return [
+                {"accepted": False, "reason": "batch_rejected",
+                 "detail": rejected["reason"]}
+                for _ in results
+            ]
+        self._items = candidate._items
+        self._fingerprints = candidate._fingerprints
+        self._token_count = candidate._token_count
+        return results
 
     def sample(self, count, *, seed=0):
         _require_torch()
