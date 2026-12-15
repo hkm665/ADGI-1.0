@@ -28,6 +28,7 @@ class NativeTrainingConfig:
     gradient_accumulation_steps: int = 1
     max_steps: Optional[int] = None
     seed: int = 17
+    cognitive_state_mode: str = "pooled"
 
     def validate(self) -> None:
         if self.epochs <= 0:
@@ -42,6 +43,8 @@ class NativeTrainingConfig:
             raise ValueError("gradient_accumulation_steps must be positive")
         if self.max_steps is not None and self.max_steps <= 0:
             raise ValueError("max_steps must be positive when supplied")
+        if self.cognitive_state_mode not in ("pooled", "cross_attention"):
+            raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
 
 
 def _require_torch() -> None:
@@ -261,11 +264,14 @@ def evaluate_native_transformer(
     batches: Iterable[Mapping[str, Any]],
     *,
     device: Any = None,
+    cognitive_state_mode: Optional[str] = None,
 ) -> dict[str, float | int]:
     """Evaluate mean next-token loss without changing the caller's train/eval mode."""
     _require_torch()
     if device is None:
         device = next(model.parameters()).device
+    if cognitive_state_mode is not None and cognitive_state_mode not in ("pooled", "cross_attention"):
+        raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
     was_training = model.training
     model.eval()
     total_loss = 0.0
@@ -273,7 +279,16 @@ def evaluate_native_transformer(
     try:
         with torch.no_grad():
             for batch in batches:
-                output = model(**_prepare_batch(batch, device))
+                prepared = _prepare_batch(batch, device)
+                has_state = any(key in prepared for key in (
+                    "cognitive_state_vectors", "cognitive_state_input_ids",
+                ))
+                if has_state and cognitive_state_mode is not None:
+                    batch_mode = prepared.get("cognitive_state_mode", cognitive_state_mode)
+                    if batch_mode != cognitive_state_mode:
+                        raise ValueError("evaluation batch LCSI mode does not match requested mode")
+                    prepared["cognitive_state_mode"] = cognitive_state_mode
+                output = model(**prepared)
                 loss = output.get("loss")
                 if loss is None or not torch.isfinite(loss).item():
                     raise FloatingPointError("evaluation produced a missing or non-finite loss")
@@ -321,6 +336,11 @@ def train_native_transformer(
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
         prior_state = restored["training_state"]
+        saved_training_config = prior_state.get("training_config", {})
+        if isinstance(saved_training_config, Mapping) and saved_training_config:
+            saved_mode = saved_training_config.get("cognitive_state_mode", "pooled")
+            if saved_mode != config.cognitive_state_mode:
+                raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
@@ -343,6 +363,14 @@ def train_native_transformer(
         batch_count = 0
         for batch in train_batches:
             prepared = _prepare_batch(batch, device)
+            has_state = any(key in prepared for key in (
+                "cognitive_state_vectors", "cognitive_state_input_ids",
+            ))
+            if has_state:
+                batch_mode = prepared.get("cognitive_state_mode", config.cognitive_state_mode)
+                if batch_mode != config.cognitive_state_mode:
+                    raise ValueError("training batch LCSI mode does not match NativeTrainingConfig")
+                prepared["cognitive_state_mode"] = config.cognitive_state_mode
             output = model(**prepared)
             loss = output.get("loss")
             if loss is None or not torch.isfinite(loss).item():
@@ -379,7 +407,8 @@ def train_native_transformer(
         }
         if validation_batches is not None:
             record["validation"] = evaluate_native_transformer(
-                model, validation_batches, device=device
+                model, validation_batches, device=device,
+                cognitive_state_mode=config.cognitive_state_mode,
             )
             model.train()
         history.append(record)
