@@ -85,7 +85,7 @@ def _named_tensor_sha256(items: Mapping[str, Any]) -> str:
         digest.update(name.encode("utf-8"))
         digest.update(str(value.dtype).encode("ascii"))
         digest.update(str(tuple(value.shape)).encode("ascii"))
-        digest.update(tensor.view(torch.uint8).numpy().tobytes())
+        digest.update(bytes(tensor.view(torch.uint8).untyped_storage()))
     return digest.hexdigest()
 
 
