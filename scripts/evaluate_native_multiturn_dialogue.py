@@ -141,6 +141,11 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
     total_turns = 0
     exact_turns = 0
     exact_cases = 0
+    proposal_turns = 0
+    proposal_available_turns = 0
+    proposal_current_turn_count_matches = 0
+    proposal_safety_violations = 0
+    proposal_status_counts: dict[str, int] = {}
     for case in dataset["cases"]:
         nlp = NLPSystem(provider=provider, store=InMemoryConversationStore())
         conversation_id = "eval-" + hashlib.sha256(case["id"].encode("utf-8")).hexdigest()[:24]
@@ -149,6 +154,42 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
         for index, turn in enumerate(case["turns"]):
             result = nlp.process(conversation_id, turn["text"])
             actual = result.get("semantic_frame")
+            proposal_turns += 1
+            proposal = result.get("dialogue_state_proposal")
+            if isinstance(proposal, Mapping):
+                proposal_available_turns += 1
+                items = proposal.get("items")
+                items = items if isinstance(items, list) else []
+                current_items = [
+                    item for item in items
+                    if isinstance(item, Mapping)
+                    and item.get("source_turn_id") == result.get("turn_id")
+                ]
+                actual_updates = (
+                    actual.get("discourse_updates", [])
+                    if isinstance(actual, Mapping) else []
+                )
+                actual_updates = actual_updates if isinstance(actual_updates, list) else []
+                if len(current_items) == len(actual_updates):
+                    proposal_current_turn_count_matches += 1
+                if (
+                    proposal.get("applied") is not False
+                    or proposal.get("world_state_mutated") is not False
+                    or proposal.get("dispatch_authority") != "none"
+                    or proposal.get("epistemic_status") != "candidate_not_verified_fact"
+                ):
+                    proposal_safety_violations += 1
+                for item in items:
+                    if not isinstance(item, Mapping):
+                        proposal_safety_violations += 1
+                        continue
+                    status = item.get("status", "missing_status")
+                    proposal_status_counts[status] = proposal_status_counts.get(status, 0) + 1
+                    if (
+                        item.get("applied") is not False
+                        or item.get("epistemic_status") != "candidate_not_verified_fact"
+                    ):
+                        proposal_safety_violations += 1
             mismatches = []
             for field in fields:
                 field_totals[field]["total"] += 1
@@ -188,6 +229,9 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
                 "status": result.get("status"),
                 "turn_exact_match": turn_exact,
                 "context_truncated": bool(result.get("context_truncated", False)),
+                "dialogue_state_proposal_available": isinstance(proposal, Mapping),
+                "current_turn_proposal_count": len(current_items) if isinstance(proposal, Mapping) else None,
+                "current_turn_update_count": len(actual_updates) if isinstance(proposal, Mapping) else None,
                 "mismatches": mismatches,
             })
         if case_exact:
@@ -234,6 +278,18 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
             "exact_turns": exact_turns,
             "turn_exact_match_rate": exact_turns / total_turns if total_turns else 0.0,
             "field_accuracy": field_accuracy,
+            "dialogue_state_proposal": {
+                "available_turns": proposal_available_turns,
+                "total_turns": proposal_turns,
+                "availability_rate": proposal_available_turns / proposal_turns if proposal_turns else None,
+                "current_turn_update_count_matches": proposal_current_turn_count_matches,
+                "current_turn_update_count_match_rate": (
+                    proposal_current_turn_count_matches / proposal_available_turns
+                    if proposal_available_turns else None
+                ),
+                "safety_violation_count": proposal_safety_violations,
+                "status_counts": proposal_status_counts,
+            },
         },
         "cases": case_reports,
         "interpretation": (
