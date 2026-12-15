@@ -8,7 +8,8 @@ from torch import nn
 
 from adgi.context_intake import MIN_REQUEST_CAPACITY_BYTES, ingest_request_context
 from adgi.full_context_compute import (
-    FullContextComputer, compute_manifest_context, generate_with_manifest_context,
+    FullContextComputer, compute_manifest_context, estimate_full_context_compute,
+    generate_with_manifest_context,
 )
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 
