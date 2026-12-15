@@ -35,6 +35,7 @@ from .nlp_memory_bridge import (record_nlp_candidate_from_path,
                                retrieve_nlp_memory_candidates_from_path)
 from .nlp_task_pipeline import run_nlp_task_pipeline
 from .task_model import prepare_task_model_candidate
+from .task_candidate_compiler import compile_task_candidate_to_csp
 from .capability_binding import prepare_capability_binding_candidate
 from .capability_schemas import CAPABILITY_INPUT_SCHEMAS
 from .expert_routing import propose_expert_routes
@@ -419,6 +420,28 @@ def _nlp_task_model_candidate(p: dict[str, Any]) -> dict[str, Any]:
     return _prepare_task_candidate_from_payload(p)
 
 
+def _nlp_task_candidate_csp_proposal(p: dict[str, Any]) -> dict[str, Any]:
+    """Compile the latest persisted user-turn candidate against caller-trusted domains.
+
+    This is a review-only semantic consumer. Trusted domains and problem identity
+    are supplied by the caller; model text cannot create either.
+    """
+    candidate = _prepare_task_candidate_from_payload(p)
+    proposal = compile_task_candidate_to_csp(
+        candidate,
+        problem_id=_required(p, "problem_id"),
+        trusted_domains=_required(p, "trusted_domains"),
+        max_assignments=p.get("max_assignments", 1_000_000),
+    )
+    proposal["conversation_store_scope"] = candidate["conversation_store_scope"]
+    proposal["trusted_contract"] = {
+        "problem_id": p["problem_id"],
+        "schema": "adgi-csp-trusted-domain-contract-v1",
+        "caller_supplied": True,
+    }
+    return proposal
+
+
 def _nlp_expert_route_proposal(p: dict[str, Any]) -> dict[str, Any]:
     """Propose domain experts from a caller-supplied, provenance-bound candidate."""
     return propose_expert_routes(_required(p, "task_candidate"))
@@ -705,6 +728,8 @@ CAPABILITIES: dict[str, tuple[Callable[[dict[str, Any]], dict[str, Any]], str, s
         "conversation_id,task_id,run_id,user_text,problem,run_history_path[,semantic_candidate,cognitive_state_path,scope,candidate_limit,experience_limit]", "planning"),
     "nlp_task_model_candidate": (_nlp_task_model_candidate, "task_model",
         "conversation_id,turn_id,interpretation_id[,conversation_db_path]", "language"),
+    "nlp_task_candidate_csp_proposal": (_nlp_task_candidate_csp_proposal, "task_candidate_compiler",
+        "conversation_id,turn_id,interpretation_id,problem_id,trusted_domains[,conversation_db_path,max_assignments]", "planning"),
     "nlp_capability_binding_candidate": (_nlp_capability_binding_candidate, "capability_binding",
         "task_candidate,capability_id,arguments", "planning"),
     "nlp_expert_route_proposal": (_nlp_expert_route_proposal, "expert_routing",
