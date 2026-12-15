@@ -268,11 +268,9 @@ class FullContextComputer(nn.Module):
         if aux_numerator is None:
             context_moe_aux_loss = latents.sum() * 0.0
         else:
-            # Each range contributes its own token-weighted mean. Normalize by
-            # valid tokens times number of ranges to avoid over-weighting depth.
-            context_moe_aux_loss = aux_numerator / max(
-                aux_denominator * len(ranges), 1
-            )
+            # aux_denominator already accumulates valid-token counts across
+            # every range and microbatch, so divide exactly once.
+            context_moe_aux_loss = aux_numerator / max(aux_denominator, 1)
         return {
             "moe_aux_loss": context_moe_aux_loss,
             "moe_aux_loss_scope": "token-weighted mean across layer ranges and chunk microbatches",
