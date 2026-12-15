@@ -66,6 +66,7 @@ def _resolve_data_config(args, resume_payload=None):
         saved_corpus = metadata.get("corpus") or {}
         if not isinstance(saved_corpus, dict):
             raise ValueError("resume checkpoint corpus metadata must be an object")
+    explicit_context_budget = args.max_context_tokens is not None
     defaults = {
         "max_seq_len": 768,
         "max_context_tokens": 256,
@@ -81,6 +82,8 @@ def _resolve_data_config(args, resume_payload=None):
             setattr(args, name, saved_corpus.get(saved_names[name], default))
     if args.max_seq_len <= 0 or args.max_context_tokens < 0:
         raise ValueError("sequence and context token limits must be positive/non-negative")
+    if explicit_context_budget and not args.use_cognitive_context and args.max_context_tokens > 0:
+        raise ValueError("--max-context-tokens requires cognitive context to be enabled")
     return args
 
 
