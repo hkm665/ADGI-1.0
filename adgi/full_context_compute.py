@@ -249,29 +249,36 @@ def estimate_full_context_compute(
         for start in range(0, token_count, chunk_size)
     ]
     chunks = len(lengths)
+    # The current FullContextComputer pads every final partial window to
+    # chunk_size before calling the shared Transformer stack.
+    execution_lengths = [chunk_size] * chunks
+    executed_token_slots = batch_size * sum(execution_lengths)
+    padding_token_slots = executed_token_slots - batch_size * token_count
     layers = config.n_layers
     width = config.d_model
     heads = config.n_heads
     head_dim = width // heads
-    local_pair_positions = batch_size * heads * sum(length * length for length in lengths)
+    local_pair_positions = batch_size * heads * sum(length * length for length in execution_lengths)
     dense_pair_positions = batch_size * heads * token_count * token_count
-    ffn_multiplier = 1 if config.ffn_type == "swiglu" else config.moe_top_k
+    is_moe = config.ffn_type == "moe"
+    ffn_multiplier = 1 if not is_moe else config.moe_top_k
+    # Dense FFN computes padded positions too; MoE dispatch masks invalid tokens.
+    ffn_active_tokens = sum(execution_lengths) if not is_moe else token_count
     ffn_macs = (
-        batch_size * layers * token_count * 3 * width * config.d_ff * ffn_multiplier
+        batch_size * layers * ffn_active_tokens * 3 * width * config.d_ff * ffn_multiplier
     )
-    # Q/O projections use d_model outputs; K/V use the grouped-query KV width.
     kv_width = config.n_kv_heads * head_dim
     attention_projection_macs = (
-        batch_size * layers * token_count
+        executed_token_slots * layers
         * (2 * width * width + 2 * width * kv_width)
     )
-    # One QK^T score product and one probability-weighted V product per pair.
     attention_score_value_macs = (
-        2 * batch_size * layers * sum(length * length for length in lengths) * width
+        2 * batch_size * layers
+        * sum(length * length for length in execution_lengths) * width
     )
     router_macs = (
         batch_size * layers * token_count * width * config.moe_num_experts
-        if config.ffn_type == "moe" else 0
+        if is_moe else 0
     )
     global_fusion_pairs = batch_size * heads * latent_count * chunks
     reasoning_cross_pairs = batch_size * layers * heads * target_tokens * latent_count
@@ -283,6 +290,8 @@ def estimate_full_context_compute(
         "chunk_count": chunks,
         "layer_count": layers,
         "token_layer_evaluations": batch_size * token_count * layers,
+        "executed_token_slots_per_layer": executed_token_slots,
+        "padding_token_slots_per_layer": padding_token_slots,
         "local_attention_score_positions_per_layer": local_pair_positions,
         "dense_attention_score_positions_per_layer": dense_pair_positions,
         "local_to_dense_attention_ratio": (
