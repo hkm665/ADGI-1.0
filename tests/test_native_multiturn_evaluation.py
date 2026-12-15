@@ -18,7 +18,8 @@ class DeterministicProvider:
         from adgi.language_provider import ProviderResponse
         return ProviderResponse(
             provider="test", model="fixture", model_version="1",
-            intent_draft={field: None for field in SEMANTIC_FRAME_FIELDS_V2}
+            intent_draft={field: ([] if field == "discourse_updates" else None)
+                          for field in SEMANTIC_FRAME_FIELDS_V2}
             | {"operation_hint": "fixture", "arguments": {}},
         )
 
