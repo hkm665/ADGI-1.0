@@ -278,6 +278,8 @@ def evaluate_lcsi_generation(
         "evaluation_type": "paired_greedy_free_generation",
         "weights_identical": True,
         "prompts_and_decoding_budget_identical": True,
+        "evaluation_data_provenance": "caller_supplied_unverified",
+        "split_membership_verified": False,
         "cognitive_state_mode": cognitive_state_mode,
         "examples": count,
         "with_state_exact_match": sum(row["with_state_exact_match"] for row in rows) / count,
