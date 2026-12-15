@@ -77,6 +77,22 @@ class NativeLCSIEvaluationTests(unittest.TestCase):
         self.assertIsNotNone(independent["paired_document_delta_standard_error"])
 
 
+    def test_rejects_partial_document_id_traceability_across_batches(self):
+        model = _StateSensitiveToyModel()
+        with_ids = _batch()
+        with_ids["document_ids"] = ["doc-a"]
+        without_ids = _batch()
+        with self.assertRaisesRegex(ValueError, "document_ids must be supplied for every batch or none"):
+            evaluate_lcsi_ablation(model, [with_ids, without_ids], device="cpu")
+
+    def test_rejects_invalid_document_ids_for_uncertainty_grouping(self):
+        model = _StateSensitiveToyModel()
+        batch = _batch()
+        batch["document_ids"] = [None]
+        with self.assertRaisesRegex(ValueError, "one non-empty string ID"):
+            evaluate_lcsi_ablation(model, [batch], device="cpu")
+
+
     def test_evaluation_restores_mixed_modes_after_forward_exception(self):
         model = _StateSensitiveToyModel(fail=True)
         model.train()
