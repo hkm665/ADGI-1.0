@@ -20,6 +20,19 @@ except ImportError as exc:
     _TORCH_IMPORT_ERROR = exc
 
 
+LCSI_STATE_TYPES = (
+    "task_objective",
+    "dialogue_constraint",
+    "entity_reference",
+    "evidence_status",
+    "temporal_scope",
+    "uncertainty",
+    "user_preference",
+    "other_validated_state",
+)
+LCSI_STATE_TYPE_IDS = {name: index for index, name in enumerate(LCSI_STATE_TYPES)}
+
+
 def _require_torch() -> None:
     if torch is None:
         raise RuntimeError("PyTorch is required for Native LCSI") from _TORCH_IMPORT_ERROR
@@ -47,6 +60,10 @@ if torch is not None:
             self.max_state_records = int(max_state_records)
             self.max_state_tokens = int(max_state_tokens)
             self.type_embedding = nn.Embedding(num_state_types, d_model)
+            self.position_embedding = nn.Embedding(max_state_tokens, d_model)
+            self.pool_key = nn.Linear(d_model, d_model, bias=False)
+            self.pool_query = nn.Parameter(torch.empty(d_model))
+            nn.init.normal_(self.pool_query, mean=0.0, std=d_model ** -0.5)
             self.norm = nn.LayerNorm(d_model)
 
         def forward(
@@ -86,9 +103,17 @@ if torch is not None:
             if state_mask.any() and not token_mask.any(dim=-1)[state_mask].all().item():
                 raise ValueError("active cognitive state records require at least one valid token")
             safe_ids = input_ids.masked_fill(~token_mask, 0)
-            embedded = token_embedding(safe_ids)
-            weights = token_mask.unsqueeze(-1).to(embedded.dtype)
-            pooled = (embedded * weights).sum(dim=2) / weights.sum(dim=2).clamp_min(1.0)
+            positions = torch.arange(token_count, device=input_ids.device)
+            embedded = (
+                token_embedding(safe_ids)
+                + self.position_embedding(positions)[None, None, :, :]
+            )
+            scores = torch.einsum(
+                "bnld,d->bnl", self.pool_key(embedded), self.pool_query
+            ) / (self.d_model ** 0.5)
+            scores = scores.masked_fill(~token_mask, float("-inf"))
+            weights = torch.softmax(scores.float(), dim=-1).to(embedded.dtype)
+            pooled = torch.sum(embedded * weights.unsqueeze(-1), dim=2)
             vectors = self.norm(pooled + self.type_embedding(type_ids))
             vectors = vectors * state_mask.unsqueeze(-1).to(vectors.dtype)
             return vectors
