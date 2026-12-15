@@ -39,6 +39,11 @@ class RetrievalPlan:
     reason: str = ""
 
     def validate(self) -> None:
+        if not isinstance(self.action, str):
+            raise ValueError("action must be a string")
+        for name in ("query", "domain", "knowledge_kind"):
+            if not isinstance(getattr(self, name), str):
+                raise ValueError(f"{name} must be a string")
         if self.action not in {"retrieve", "no_retrieval", "clarify"}:
             raise ValueError("unsupported retrieval action")
         if self.action == "retrieve":
@@ -124,6 +129,8 @@ def propose_retrieval_plan(
     cognitive_context: Iterable[CognitiveContextItem] = (),
 ) -> RetrievalPlan:
     """Ask the Native Transformer for a plan; malformed output fails closed."""
+    if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or not 1 <= max_new_tokens <= 2048:
+        raise ValueError("max_new_tokens must be an integer from 1 to 2048")
     tokenizer = tokenizer or ByteTokenizer()
     prompt = retrieval_plan_prompt(user_request)
     prompt_ids = tokenizer.encode(prompt, add_bos=True)
@@ -280,8 +287,7 @@ if torch is not None:
         owners = {}
         for i, (request, target, family) in enumerate(normalized):
             request_hash = hashlib.sha256(" ".join(request.split()).casefold().encode()).hexdigest()
-            target_hash = hashlib.sha256(target.encode()).hexdigest()
-            keys = ["request:" + request_hash, "target:" + target_hash]
+            keys = ["request:" + request_hash]
             if family:
                 keys.append("family:" + family)
             for key in keys:
