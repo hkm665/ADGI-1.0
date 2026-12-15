@@ -139,6 +139,10 @@ if torch is not None:
    if cognitive_state_vectors is not None:
     if cognitive_state_vectors.ndim!=3 or cognitive_state_vectors.shape[0]!=x.shape[0] or cognitive_state_vectors.shape[2]!=x.shape[2]:
      raise ValueError("cognitive_state_vectors must be [batch, state_sequence, d_model]")
+    if cognitive_state_vectors.device!=x.device:
+     raise ValueError("cognitive_state_vectors must be on the model input device")
+    if cognitive_state_vectors.dtype!=x.dtype or not torch.is_floating_point(cognitive_state_vectors):
+     raise ValueError("cognitive_state_vectors dtype must match model hidden-state dtype")
     if cognitive_state_mask is None:
      state_mask=torch.ones(cognitive_state_vectors.shape[:2],device=x.device,dtype=torch.bool)
     else:
@@ -146,6 +150,8 @@ if torch is not None:
       raise ValueError("cognitive_state_mask must match cognitive state sequence")
      if cognitive_state_mask.device!=x.device:
       raise ValueError("cognitive_state_mask must be on the model input device")
+     if not torch.all((cognitive_state_mask == 0) | (cognitive_state_mask == 1)):
+      raise ValueError("cognitive_state_mask values must be boolean-like 0 or 1")
      state_mask=cognitive_state_mask.bool()
     if not torch.isfinite(cognitive_state_vectors).all():
      raise ValueError("cognitive_state_vectors must be finite")
@@ -159,22 +165,24 @@ if torch is not None:
      b,t,d=x.shape
      state_len=cognitive_state_vectors.shape[1]
      if state_len == 0:
-      raise ValueError("cognitive state sequence must not be empty")
-     heads=self.cognitive_state_heads
-     head_dim=d//heads
-     q=self.cognitive_state_cross_q(x).view(b,t,heads,head_dim).transpose(1,2)
-     k=self.cognitive_state_cross_k(cognitive_state_vectors).view(b,state_len,heads,head_dim).transpose(1,2)
-     v=self.cognitive_state_cross_v(cognitive_state_vectors).view(b,state_len,heads,head_dim).transpose(1,2)
-     empty=~state_mask.bool().any(dim=1)
-     safe_mask=state_mask.bool().clone()
-     if empty.any():
-      safe_mask[empty,0]=True
-      v=v.clone()
-      v[empty,:,0,:]=0
-     attended=F.scaled_dot_product_attention(q,k,v,attn_mask=safe_mask[:,None,None,:],dropout_p=0.0)
-     attended=attended.transpose(1,2).contiguous().view(b,t,d)
-     attended=self.cognitive_state_cross_o(attended)
-     attended=attended.masked_fill(empty[:,None,None],0.0)
+      # Empty memory is equivalent to absent memory, not a malformed request.
+      attended=torch.zeros_like(x)
+     else:
+      heads=self.cognitive_state_heads
+      head_dim=d//heads
+      q=self.cognitive_state_cross_q(x).view(b,t,heads,head_dim).transpose(1,2)
+      k=self.cognitive_state_cross_k(cognitive_state_vectors).view(b,state_len,heads,head_dim).transpose(1,2)
+      v=self.cognitive_state_cross_v(cognitive_state_vectors).view(b,state_len,heads,head_dim).transpose(1,2)
+      empty=~state_mask.bool().any(dim=1)
+      safe_mask=state_mask.bool().clone()
+      if empty.any():
+       safe_mask[empty,0]=True
+       v=v.clone()
+       v[empty,:,0,:]=0
+      attended=F.scaled_dot_product_attention(q,k,v,attn_mask=safe_mask[:,None,None,:],dropout_p=0.0)
+      attended=attended.transpose(1,2).contiguous().view(b,t,d)
+      attended=self.cognitive_state_cross_o(attended)
+      attended=attended.masked_fill(empty[:,None,None],0.0)
      x=x+torch.tanh(self.cognitive_state_cross_gate)*attended
     else:
      raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
@@ -217,10 +225,14 @@ if torch is not None:
      raise ValueError("cognitive_state_vectors must be [batch, state_sequence, d_model]")
     if cognitive_state_vectors.device!=input_ids.device:
      raise ValueError("cognitive_state_vectors must be on the input device")
+    if cognitive_state_vectors.dtype!=self.token_embedding.weight.dtype or not torch.is_floating_point(cognitive_state_vectors):
+     raise ValueError("cognitive_state_vectors dtype must match model hidden-state dtype")
     if cognitive_state_mask is not None and cognitive_state_mask.shape!=cognitive_state_vectors.shape[:2]:
      raise ValueError("cognitive_state_mask must match cognitive state sequence")
     if cognitive_state_mask is not None and cognitive_state_mask.device!=input_ids.device:
      raise ValueError("cognitive_state_mask must be on the input device")
+    if cognitive_state_mask is not None and not torch.all((cognitive_state_mask == 0) | (cognitive_state_mask == 1)):
+     raise ValueError("cognitive_state_mask values must be boolean-like 0 or 1")
    elif cognitive_state_mask is not None:
     raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
    if context_input_ids is not None:
