@@ -62,6 +62,28 @@ automatically validated.
 - Context is bounded by turn and character limits; truncation is surfaced in the response.
 - Missing provider, provider failure, ambiguity and clarification remain explicit outcomes.
 
+## Coreference provenance contract
+
+The provider emits each coreference as a structured candidate with
+`mention`, `resolution_status` (`resolved`, `ambiguous`, or `unresolved`),
+and `evidence_text`. A resolved candidate must also include `referent_id`
+and `source_turn_id`. An ambiguous candidate must omit `referent_id` and
+list at least two `candidate_referent_ids`.
+
+Before the semantic graph is built, ADGI checks resolved references against
+the actual context supplied to that request. Only earlier turns with
+`role=user` and `source=user_input` can ground a referent. A model-generated
+assistant turn, tool observation, future turn, or ungrounded identifier cannot
+establish identity. If the source turn or referent cannot be verified, ADGI
+removes the asserted winner, downgrades the record to `unresolved`, and adds
+a clarification request. Ambiguous candidates are retained only when at least
+two candidate identifiers are grounded in prior user input.
+
+This is provenance validation, not proof that the semantic identity is
+correct. It prevents unsupported source attribution and unsafe automatic
+resolution; the live benchmark separately measures whether the configured
+model selects the right referent.
+
 ## Security and execution boundary
 
 The NLP subsystem may identify a semantic operation hint and candidate arguments. It cannot choose a registered capability, authorize it, assert user confirmation, mutate world state, promote memory, or execute a tool. ADGI Runtime, policy checks, capability schema validation and any required user confirmation remain mandatory downstream gates.
