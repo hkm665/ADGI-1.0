@@ -613,8 +613,8 @@ def train_native_transformer(
             "sample", "state_dict", "load_state_dict", "max_examples", "max_tokens",
         )):
             raise ValueError("replay_buffer is required when replay_count is positive")
-        if len(replay_buffer) == 0:
-            raise ValueError("replay_buffer must contain approved examples when replay_count is positive")
+        if len(replay_buffer) == 0 and resume_from is None:
+            raise ValueError("replay_buffer must contain approved examples when starting replay training")
     if device is None:
         device = next(model.parameters()).device
     model.to(device)
