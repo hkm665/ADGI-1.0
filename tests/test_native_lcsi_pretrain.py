@@ -61,6 +61,30 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
         self.assertLessEqual(sum(len(item.encode("utf-8")) for item in first),160)
         self.assertTrue(set(first_ids).issubset({item["id"] for item in docs}))
 
+    def test_tokenizer_sampling_is_document_balanced_not_record_count_weighted(self):
+        docs = [
+            {"id": "many", "text": "M" * 100,
+             "records": [{"type_id": 0, "text": "m" * 100} for _ in range(20)]},
+            {"id": "plain-a", "text": "A" * 100, "records": []},
+            {"id": "plain-b", "text": "B" * 100, "records": []},
+        ]
+        samples, sampled_ids = _build_tokenizer_samples(docs, max_bytes=300, seed=19)
+        self.assertEqual(set(sampled_ids), {"many", "plain-a", "plain-b"})
+        self.assertLessEqual(sum(len(value.encode("utf-8")) for value in samples), 300)
+        # Equal document quotas prevent the record-heavy document taking most of
+        # the tokenizer sample merely because it contains many typed records.
+        self.assertEqual([len(value.encode("utf-8")) for value in samples], [100, 100, 100])
+
+    def test_tokenizer_sampling_keeps_utf8_codepoints_and_rejects_tiny_unicode_budget(self):
+        docs = [
+            {"id": "zh-a", "text": "中文内容" * 20, "records": []},
+            {"id": "zh-b", "text": "认知状态" * 20, "records": []},
+        ]
+        samples, ids = _build_tokenizer_samples(docs, max_bytes=24, seed=3)
+        self.assertEqual(set(ids), {"zh-a", "zh-b"})
+        self.assertLessEqual(sum(len(value.encode("utf-8")) for value in samples), 24)
+        self.assertTrue(all(value for sample in samples for value in sample))
+
     def test_tokenizer_samples_use_training_partition_only(self):
         docs = [
             {"id":"a","text":"train target alpha","records":[{"type_id":0,"text":"train state alpha"}]},
