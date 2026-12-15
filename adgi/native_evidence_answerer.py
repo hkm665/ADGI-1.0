@@ -31,6 +31,8 @@ class NativeTransformerEvidenceAnswerer:
         tokenizer: Any = None,
         max_new_tokens: int = 192,
         as_of: str | None = None,
+        checkpoint_sha256: str | None = None,
+        model_version: str = "in_memory",
     ):
         if torch is None:
             raise RuntimeError("PyTorch is required for Native evidence generation") from _TORCH_IMPORT_ERROR
@@ -42,6 +44,29 @@ class NativeTransformerEvidenceAnswerer:
         self.tokenizer = tokenizer or ByteTokenizer()
         self.max_new_tokens = max_new_tokens
         self.as_of = as_of or datetime.now(timezone.utc).isoformat()
+        self.checkpoint_sha256 = checkpoint_sha256
+        self.model_version = str(model_version)
+
+    @classmethod
+    def from_checkpoint(
+        cls,
+        path: str,
+        *,
+        device: str = "cpu",
+        max_new_tokens: int = 192,
+        as_of: str | None = None,
+    ):
+        """Load the exact Native checkpoint and its recorded tokenizer contract."""
+        from .native_language_provider import NativeTransformerLanguageProvider
+        provider = NativeTransformerLanguageProvider.from_checkpoint(path, device=device)
+        return cls(
+            provider.model,
+            tokenizer=provider.tokenizer,
+            max_new_tokens=max_new_tokens,
+            as_of=as_of,
+            checkpoint_sha256=provider.checkpoint_digest,
+            model_version=provider.model_version,
+        )
 
     @staticmethod
     def _records(evidence: Sequence[Any]) -> list[EvidenceRecord]:
@@ -118,4 +143,11 @@ class NativeTransformerEvidenceAnswerer:
             "prompt_token_count": len(prompt_ids),
             "evidence_record_ids": context["selected_record_ids"],
             "generation_tokens_allowed": generation_budget,
+            "checkpoint_sha256": self.checkpoint_sha256,
+            "model_version": self.model_version,
+            "tokenizer": getattr(self.tokenizer, "tokenizer_id", type(self.tokenizer).__name__),
+            "model_config": (
+                self.model.config.to_dict()
+                if callable(getattr(self.model.config, "to_dict", None)) else None
+            ),
         }
