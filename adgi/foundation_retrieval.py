@@ -117,7 +117,8 @@ class FoundationCorpusRetriever:
                 or not isinstance(license_info.get("spdx"), str)
                 or not license_info["spdx"].strip()
                 or not isinstance(license_info.get("evidence_url"), str)
-                or not license_info["evidence_url"].startswith("https://")):
+                or not license_info["evidence_url"].startswith("https://")
+                or license_info["evidence_url"].rstrip("/") == "https://creativecommons.org/publicdomain/zero/1.0"):
             raise ValueError(f"corpus line {line_number} lacks approved license evidence")
         provenance = row.get("provenance")
         if not isinstance(provenance, dict) or any(
