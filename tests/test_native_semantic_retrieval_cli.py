@@ -81,6 +81,13 @@ class NativeSemanticRetrievalCliTests(unittest.TestCase):
                 expected_tokenizer_metadata=metadata["tokenizer_metadata"],
             )
             self.assertEqual(loaded["base_checkpoint_sha256"], base_sha)
+            wrong_base = root / "wrong-base.pt"
+            wrong_base.write_bytes(b"not-the-trained-base")
+            with self.assertRaisesRegex(ValueError, "different base checkpoint"):
+                load_native_semantic_retrieval_checkpoint(
+                    output, restored_head, base_checkpoint_path=wrong_base,
+                    expected_tokenizer_metadata=metadata["tokenizer_metadata"],
+                )
             self.assertGreater(artifact["sealed_test_metrics"]["query_count"], 0)
             report_value = json.loads(report.read_text(encoding="utf-8"))
             self.assertEqual(
