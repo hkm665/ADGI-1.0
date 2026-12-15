@@ -40,7 +40,14 @@ if torch is not None:
 
 
     class FixedBlockSequenceCompressor(nn.Module):
-        """Map X consecutive token embeddings to one mask-aware super-embedding."""
+        """Map X consecutive token embeddings to one mask-aware super-embedding.
+
+        IMPORTANT: this operation is bidirectional *within each block*. A slot
+        includes every valid token in its source block, so it must only condition
+        targets strictly after that block (or be paired with a separately trained
+        partial-block causal state). Using it to predict a token inside its own
+        block leaks future-token information.
+        """
 
         def __init__(self, d_model: int, compression_factor: int = 2, eps: float = 1e-6):
             super().__init__()
@@ -161,6 +168,17 @@ if torch is not None:
                 "source_token_count": valid.sum(dim=1),
                 "compressed_slot_count": slot_mask.sum(dim=1),
                 "compression_factor": factor,
+                "slot_source_token_ranges": torch.stack(
+                    (
+                        torch.arange(slots, device=token_embeddings.device) * factor,
+                        torch.clamp(
+                            (torch.arange(slots, device=token_embeddings.device) + 1) * factor,
+                            max=sequence,
+                        ),
+                    ),
+                    dim=-1,
+                ),
+                "causal_contract": "slot_is_safe_only_for_targets_after_its_source_block",
             }
             if token_byte_offsets is not None:
                 spans = torch.zeros(
