@@ -1,3 +1,5 @@
+import hashlib
+import json
 import unittest
 
 import adgi.capability_registry as registry
@@ -185,6 +187,17 @@ class NlpTaskCandidateCspRuntimeTests(unittest.TestCase):
         self.assertEqual(contract["version"], "2026-12")
         self.assertEqual(contract["variables"]["hours"]["meaning"], "营业时长")
         self.assertEqual(contract["variables"]["hours"]["unit"], "hours_per_day")
+        self.assertEqual(contract["variables"]["hours"]["domain"], [6, 8, 10, 12])
+        digest_payload = {
+            "schema": contract["schema"],
+            "contract_id": contract["contract_id"],
+            "version": contract["version"],
+            "variables": contract["variables"],
+        }
+        expected_digest = hashlib.sha256(json.dumps(
+            digest_payload, ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+        self.assertEqual(contract["digest"], expected_digest)
         self.assertEqual(len(contract["digest"]), 64)
         self.assertEqual(contract["semantic_status"], "caller_asserted_not_independently_verified")
         self.assertEqual(proposal["problem_spec"]["variables"], {"hours": [6, 8, 10, 12]})
@@ -210,6 +223,17 @@ class NlpTaskCandidateCspRuntimeTests(unittest.TestCase):
         contract["unexpected"] = True
         payload["trusted_domain_contract"] = contract
         with self.assertRaisesRegex(ValueError, "exactly schema"):
+            _HANDLERS["nlp_task_candidate_csp_proposal_v2"](payload)
+
+    def test_v2_contract_rejects_untrimmed_variable_names(self):
+        from adgi.runtime import _HANDLERS
+        result = self._process()
+        payload = self._payload(result)
+        payload.pop("trusted_domains")
+        contract = self._trusted_contract()
+        contract["variables"][" hours "] = contract["variables"].pop("hours")
+        payload["trusted_domain_contract"] = contract
+        with self.assertRaisesRegex(ValueError, "trimmed strings"):
             _HANDLERS["nlp_task_candidate_csp_proposal_v2"](payload)
 
 
