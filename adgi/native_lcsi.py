@@ -272,6 +272,38 @@ def inject_lcsi(
     }
 
 
+def configure_lcsi_trainability(model: Any, *, train_base: bool = False) -> dict[str, int]:
+    """Set an explicit optimization boundary for LCSI experiments.
+
+    By default only the separately versioned LCSI adapter is trainable; the
+    shared Native token embeddings and Transformer checkpoint remain frozen.
+    Set train_base=True only for an explicitly planned joint fine-tuning run.
+    """
+    _require_torch()
+    if getattr(model, "lcsi", None) is None:
+        raise ValueError("install LCSI before configuring its trainability")
+    if not isinstance(train_base, bool):
+        raise TypeError("train_base must be a boolean")
+    adapter_parameter_ids = {id(parameter) for parameter in model.lcsi.parameters()}
+    adapter_count = 0
+    base_count = 0
+    for parameter in model.parameters():
+        is_adapter = id(parameter) in adapter_parameter_ids
+        parameter.requires_grad_(is_adapter or train_base)
+        if is_adapter:
+            adapter_count += parameter.numel()
+        else:
+            base_count += parameter.numel()
+    if adapter_count == 0:
+        raise ValueError("LCSI adapter has no trainable parameters")
+    return {
+        "adapter_parameters": adapter_count,
+        "base_parameters": base_count,
+        "trainable_parameters": adapter_count + (base_count if train_base else 0),
+        "base_frozen": int(not train_base),
+    }
+
+
 def _validate_metadata(value: Any, path: str) -> None:
     if value is None or isinstance(value, (str, bool, int)):
         return
