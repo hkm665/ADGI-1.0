@@ -170,5 +170,26 @@ class NativeTrainingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "parameter names"):
             ewc_penalty(other, state)
 
+
+    def test_native_training_accepts_opt_in_ewc_state(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        model = build_model(self.config())
+        state = build_ewc_state(model, estimate_diagonal_fisher(model, self.batches(), max_batches=1))
+        result = train_native_transformer(
+            model, self.batches(),
+            config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=9),
+            ewc_state=state, ewc_strength=0.1,
+        )
+        self.assertEqual(result["global_step"], 2)
+
+    def test_native_training_rejects_ewc_strength_without_state(self):
+        model = build_model(self.config())
+        with self.assertRaisesRegex(ValueError, "ewc_state is required"):
+            train_native_transformer(
+                model, self.batches(),
+                config=NativeTrainingConfig(epochs=1),
+                ewc_strength=0.1,
+            )
+
 if __name__ == "__main__":
     unittest.main()
