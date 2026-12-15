@@ -164,6 +164,7 @@ def save_lora_adapter(
             "B": module.lora_B.detach().cpu().clone(),
             "rank": module.rank,
             "alpha": module.alpha,
+            "dropout": module.dropout.p,
         }
         for name, module in model.named_modules() if isinstance(module, LoRALinear)
     }
