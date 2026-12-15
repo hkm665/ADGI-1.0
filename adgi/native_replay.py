@@ -111,8 +111,16 @@ class ApprovedReplayBuffer:
         approved = _provenance(provenance)
         mask = clean.get("attention_mask", torch.ones_like(clean["input_ids"]))
         tokens = int(mask.bool().sum().item())
+        # Cognitive context is a distinct token sequence, but it still consumes
+        # model context and replay capacity. Count it under its own mask.
+        if "context_input_ids" in clean:
+            context_mask = clean.get(
+                "context_attention_mask",
+                torch.ones_like(clean["context_input_ids"]),
+            )
+            tokens += int(context_mask.bool().sum().item())
         if tokens <= 0:
-            raise ValueError("example must contain at least one unmasked token")
+            raise ValueError("example must contain at least one unmasked input or context token")
         if tokens > self.max_tokens:
             return {"accepted": False, "reason": "example_exceeds_token_budget"}
         fingerprint = _fingerprint(clean, approved)
