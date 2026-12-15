@@ -63,7 +63,7 @@ def _validate_run_metadata(value: Any) -> dict[str, Any]:
         "checkpoint_sha256", "model_config_sha256",
         "tokenizer_sha256", "code_revision", "seed",
     }
-    optional = {"training_protocol_sha256", "execution_environment_sha256"}
+    optional = {"training_protocol_sha256", "execution_environment_sha256", "inference_protocol_sha256"}
     missing = required - set(value)
     unexpected = set(value) - required - optional
     if unexpected:
