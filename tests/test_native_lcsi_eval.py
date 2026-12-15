@@ -34,6 +34,7 @@ def _batch():
         "cognitive_state_type_ids": torch.tensor([[[0]]], dtype=torch.long),
         "cognitive_state_attention_mask": torch.ones((1, 1, 1), dtype=torch.long),
         "cognitive_state_mode": "cross_attention",
+        "document_ids": ["doc-1"],
     }
 
 
@@ -54,6 +55,16 @@ class NativeLCSIEvaluationTests(unittest.TestCase):
         self.assertGreater(report["without_state_mean_nll"], report["with_state_mean_nll"])
         self.assertEqual(report["examples_with_lower_nll_when_state_supplied"], 1)
         self.assertEqual(len(report["paired_examples"]), 1)
+        self.assertEqual(report["paired_examples"][0]["document_id"], "doc-1")
+        self.assertIsNone(report["paired_delta_sample_std"])
+        self.assertIsNone(report["paired_delta_standard_error"])
+
+    def test_reports_sample_standard_error_for_multiple_paired_examples(self):
+        model = _StateSensitiveToyModel()
+        report = evaluate_lcsi_ablation(model, [_batch(), _batch()], device="cpu")
+        self.assertEqual(report["examples"], 2)
+        self.assertEqual(report["paired_delta_sample_std"], 0.0)
+        self.assertEqual(report["paired_delta_standard_error"], 0.0)
 
     def test_evaluation_restores_mixed_modes_after_forward_exception(self):
         model = _StateSensitiveToyModel(fail=True)
