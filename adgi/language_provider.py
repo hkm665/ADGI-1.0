@@ -151,7 +151,7 @@ def validate_intent_draft(draft: Mapping[str, Any]) -> dict[str, Any]:
                 clean[key] = json.loads(json.dumps(draft[key], ensure_ascii=False, allow_nan=False))
             except (TypeError, ValueError) as exc:
                 raise LanguageProviderContractError(f"intent_draft.{key} must be finite JSON: {exc}") from exc
-    if "speech_act" in clean and clean["speech_act"] not in {
+    if clean.get("speech_act") is not None and clean["speech_act"] not in {
         "question", "request", "instruction", "assertion", "correction", "clarification", "other"
     }:
         raise LanguageProviderContractError("intent_draft.speech_act is unsupported")
