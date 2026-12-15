@@ -521,6 +521,10 @@ def configure_native_lcsi_trainability(
             moe_parameters.append(parameter)
     if not reader_parameters and not encoder_parameters:
         raise ValueError("enabled Native LCSI model has no recognized reader or encoder parameters")
+    if train_lora_adapters and not lora_parameters:
+        raise ValueError("train_lora_adapters was requested but no LoRA parameters were found")
+    if train_moe_parameters and not moe_parameters:
+        raise ValueError("train_moe_parameters was requested but no MoE router/expert parameters were found")
     return {
         "reader_parameters": sum(parameter.numel() for parameter in reader_parameters),
         "private_encoder_parameters": sum(parameter.numel() for parameter in encoder_parameters),
