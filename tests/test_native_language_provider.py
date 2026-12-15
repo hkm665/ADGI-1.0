@@ -120,7 +120,7 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertTrue(torch.equal(mask.bool().any(dim=2), torch.ones((1, 4), dtype=torch.bool)))
 
     def test_lcsi_budget_fairly_preserves_user_interpretation_and_update_channels(self):
-        model = FakeLCSINativeModel(valid_frame())
+        model = FakeLCSINativeModel(valid_frame(), max_seq_len=20000)
         provider = NativeTransformerLanguageProvider(model)
         turns = [
             {"turn_id": f"u{index}", "role": "user", "source": "user_input",
