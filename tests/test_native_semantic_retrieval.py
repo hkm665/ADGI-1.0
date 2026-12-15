@@ -102,6 +102,12 @@ class NativeSemanticRetrievalHeadTests(unittest.TestCase):
                 item["hard_negatives"] = [{
                     "document_id": f"negative-{i}",
                     "text": f"Unrelated hard negative document {i}.",
+                    "source_ref": f"negative-source-{i}",
+                    "license_status": "cc0",
+                    "license_ref": "https://example.org/negative-license",
+                    "review_status": "approved",
+                    "verification_status": "passed",
+                    "training_approved": True,
                 }]
             rows.append(item)
         return rows
