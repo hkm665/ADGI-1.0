@@ -922,6 +922,32 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertTrue(all(torch.equal(value, target.state_dict()[name])
                                 for name, value in before.items()))
 
+    def test_expected_ewc_state_rejects_checkpoint_without_ewc_state_before_model_mutation(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+
+        source = build_model(self.config())
+        expected_state = build_ewc_state(
+            source, estimate_diagonal_fisher(source, self.batches(), max_batches=1)
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "missing-ewc.pt"
+            save_native_checkpoint(path, source)
+            target = build_model(self.config())
+            before = {
+                name: value.detach().clone()
+                for name, value in target.state_dict().items()
+            }
+            with self.assertRaisesRegex(
+                ValueError, "missing EWC consolidation state required for comparison"
+            ):
+                load_native_checkpoint(path, target, expected_ewc_state=expected_state)
+            self.assertTrue(
+                all(
+                    torch.equal(value, target.state_dict()[name])
+                    for name, value in before.items()
+                )
+            )
+
     def test_native_training_rejects_ewc_strength_without_state(self):
         model = build_model(self.config())
         with self.assertRaisesRegex(ValueError, "ewc_state is required"):
