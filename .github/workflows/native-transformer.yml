@@ -52,6 +52,16 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/context_seed_orthogonality_diagnostic.py
+      - name: Component-wise initialization transplant diagnostic
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_init_component_transplant.py
+      - name: Component transplant diagnostic unit tests
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests -p 'test_context_init_component_transplant.py' -v
       - name: Development-seed optimizer sensitivity diagnostic
         if: always()
         env:
@@ -78,6 +88,7 @@ jobs:
             artifacts/context_optimizer_sweep.json
             artifacts/context_uncertainty_experiment.json
             artifacts/context_seed_orthogonality_diagnostic.json
+            artifacts/context_init_component_transplant.json
           if-no-files-found: warn
   cpu-dispatch-diagnostic:
     runs-on: ubuntu-latest
