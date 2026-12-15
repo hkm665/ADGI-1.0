@@ -64,7 +64,7 @@ class FoundationCorpusRetriever:
         if not callable(authorize):
             raise TypeError("authorize callback is required for per-record ACL checks")
         self.authorize = authorize
-        self.records = []
+        records = []
         seen = set()
         for line_number, line in enumerate(self.path.read_text(encoding="utf-8").splitlines(), 1):
             if not line.strip():
@@ -81,14 +81,15 @@ class FoundationCorpusRetriever:
                 "domain", "topic", "task_type", "scenario", "prompt", "reference_answer"
             ))
             tokens = _tokens(document)
-            self.records.append((row, tokens, Counter(tokens)))
-        if not self.records:
+            records.append((json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":")), tokens, Counter(tokens)))
+        if not records:
             raise ValueError("training corpus contains no eligible records")
-        self.avgdl = sum(len(tokens) for _, tokens, _ in self.records) / len(self.records)
+        self._records = tuple(records)
+        self.avgdl = sum(len(tokens) for _, tokens, _ in self._records) / len(self._records)
         self.document_frequency = Counter()
-        for _, tokens, _ in self.records:
+        for _, tokens, _ in self._records:
             self.document_frequency.update(set(tokens))
-        self.document_count = len(self.records)
+        self.document_count = len(self._records)
 
     @staticmethod
     def _validate_row(row: Any, line_number: int) -> None:
@@ -187,7 +188,8 @@ class FoundationCorpusRetriever:
         if not query_terms:
             return []
         scored = []
-        for row, tokens, frequencies in self.records:
+        for serialized_row, tokens, frequencies in self._records:
+            row = json.loads(serialized_row)
             # Authorization is recomputed for every record on every retrieval.
             if self.authorize(dict(trusted_scope), copy.deepcopy(row)) is not True:
                 continue
