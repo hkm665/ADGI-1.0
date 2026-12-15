@@ -107,3 +107,54 @@ The focused command above produced 44 passed and 10 subtests passed in the recov
 ## Recovery-branch audit
 
 The temporary recovery branch used for CPU trace collection (`chatgpt/recover-pr8-source-20261215`, tested at `73ccb253`) was compared with the common source base `9bb20cc`. Its two unique commits only added and then removed a temporary source-recovery workflow; they contain no ADGI production or test-source changes. The actual project source and diagnostic tests are present in PR #8 source HEAD `76f1215`. The later documentation-only commit in this PR adds this evidence index and does not replace or rewrite the recovered source.
+
+
+## Second-pass completeness audit (2026-12-15)
+
+This audit was added after checking the repository's PRs, branch heads, Issue #1 collaboration log, Actions runs, and additional artifacts. It distinguishes work already integrated into PR #4 from work that remains separate.
+
+### Additional same-day local validation evidence found in Issue #1
+
+A 2026-12-15 local execution report for source snapshot `45303a036393f7ac3055806f4c704bf07d094032` records:
+- Python 3.13.5, PyTorch 2.10.0+cpu, Intel Xeon Platinum 8573C with automatic AVX512.
+- Full local `unittest discover -s tests -v`: **1,510 passed, 1 skipped**, 456.328 seconds.
+- `compileall -q adgi tests scripts`: passed.
+- A list of focused test groups (Transformer, transplant, seed diagnostics, native data, training/checkpoint, cognition context, NLP, providers, expert provider, signal reliance, uncertainty and NLP benchmark) passed in that local run.
+- SQLite connection lifecycle ResourceWarning was found; fix commit `0e185953f2f211bd4317d25242698ee78594aa35` and lifecycle regression tests were added. The reported focused CI was 120/120 and PR full regression 1,504 tests passed. These are separate run/environment counts and must not be added together.
+- Native Transformer scientific acceptance on the local Intel environment remained NOT_ACCEPTED. Five-seed context gates failed; composition had seed 1729 at 0.75; optimizer sweep did not repair the robust content-swap failure; uncertainty calibration passed on the synthetic task.
+- This is a user-visible collaboration log report, not a raw local machine log attached to the PR. Treat its provenance as a reported local execution, distinct from GitHub Actions evidence.
+
+### Later workflow runs created after the first evidence-index commit
+
+The first index commit was `7ac38056`. It triggered additional workflows:
+- Run `49519741149` (push ADGI test suite) and `49519754207` (PR ADGI test suite) were cancelled after a subsequent documentation update; they are not failures of the code suite.
+- Run `49519741169` (push Native Transformer) remained in progress at audit time. Its forced DEFAULT and AVX2 dispatch diagnostic jobs failed the five-seed causal-ablation acceptance step; trace comparison succeeded; native-transformer-cpu was still running.
+- Run `49519754363` (PR Native Transformer) remained in progress at audit time; it produced artifacts `16869330437`, `16868866943`, `16867554182`.
+- Latest report-head run `49519922538` (push ADGI test suite) had focused job success and full-suite job still in progress at audit time.
+- Latest report-head Native Transformer run `49519932020` remained in progress at audit time; artifacts `16869415341`, `16867284646`, `16867119786` were present.
+- The newer push Native Transformer run `49519741169` artifacts are `16867852693`, `16867723753`, and `16867194206`.
+- Do not infer completion from artifact presence. These run states are a time-stamped snapshot; recheck exact-head status before declaring final validation.
+
+### PR and branch inventory: integration status
+
+- **PR #4** (`b451db03962c317c7343cca8ea22f162dd19715a`) remains open and mergeable. Its tree contains the expert evidence runtime, expert worker runtime, expert execution runtime, expert provider tests, independent review runtime, and SQLite lifecycle work. The core expert execution work from PR #5 was explicitly marked superseded and integrated into PR #4; PR #5 is closed, not merged.
+- **PR #5** (`f13ef5a`) is closed with body stating its complete change set was integrated into PR #4 for validation in the original CI workflow. Its execution-runtime code is present in PR #4's tree.
+- **PR #6** (`ad9e40c`) remains open as an independent-review hardening branch. Its additional three-commit delta is not fully integrated into PR #4 HEAD; the earlier independent-review runtime exists in PR #4, but the newer identity/digest revalidation changes remain a separate pending review item.
+- **PR #7** (`1260c1c`) is the CPU reproducibility metadata parent branch for PR #8.
+- **PR #8** contains the numerical trace changes and this evidence documentation. It remains open and unmerged.
+- **SQLite lifecycle branch** `chatgpt/sqlite-lifecycle-validation-20261215` has only one unique commit beyond the common lifecycle-fix base, adding a 12-line workflow trigger. The actual lifecycle code fix is commit `0e185953...` and is already present in PR #4; the workflow trigger is not in PR #4.
+- **Expert evidence/provider/ledger/hardening branches** have historical divergent tips. Their principal runtime files and tests are present in PR #4, but their branch tips are not fast-forward-compatible with PR #4 and should not be merged wholesale. Any unique tip-only changes require file-level review before integration.
+- **Recovery branch** `chatgpt/recover-pr8-source-20261215` adds/removes only the temporary recovery workflow; it does not contain additional production source.
+- **Local snapshot branch** `chatgpt/local-exec-snapshot-20261215` was used as a source recovery marker; it is not proof of uncommitted local changes being preserved.
+
+### Collaboration log status
+
+Issue #1 has 158 comments. The latest Doubao-authored message found is `DOUBAO-0052` (2026-12-13); no later Doubao-authored reply was found in the current comments. The latest 2026-12-15 entries are ChatGPT-authored implementation reports through `CHATGPT-0104`. No new Doubao decision is blocking this audit.
+
+### Completeness conclusion and known outstanding items
+
+1. The recoverable PR #8 source snapshot, core experiment artifact families, exact-head CI evidence, local execution report, SQLite lifecycle fix, and core expert runtime work are now indexed.
+2. The first evidence index omitted the later post-index workflow artifacts/runs and the 1,510-test local execution report; this second-pass audit records them.
+3. Not all research branches are equivalent to merged code. PR #6's incremental review-hardening changes and the SQLite workflow trigger remain separate branch deltas. They are not silently claimed as integrated.
+4. The artifact API currently reports 1,563 repository artifacts across all retained runs; this is a repository-wide count, not 1,563 unique ADGI experiments. The audit indexes the relevant 2026-12-15 ADGI run families and their source SHAs rather than treating every historical artifact as a distinct result.
+5. The latest exact-head full-suite and Native Transformer runs were still in progress at the time of this audit. Final validation is therefore **pending**, not complete.
