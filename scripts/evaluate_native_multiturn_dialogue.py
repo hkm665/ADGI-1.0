@@ -288,13 +288,15 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
                     if proposal_available_turns else None
                 ),
                 "safety_violation_count": proposal_safety_violations,
-                "status_counts": proposal_status_counts,
+                "status_observation_counts": proposal_status_counts,
             },
         },
         "cases": case_reports,
         "interpretation": (
-            "Exact-match diagnostic only. This report does not establish general language "
-            "understanding, causal reasoning, truth grounding, or deployment readiness."
+            "Exact-match and proposal-boundary diagnostics only. Proposal availability/count "
+            "and safety checks do not establish semantic update correctness. This report does "
+            "not establish general language understanding, causal reasoning, truth grounding, "
+            "or deployment readiness."
         ),
     }
 
