@@ -310,16 +310,33 @@ class NativeTransformerLanguageProvider:
                     "status": "unapplied_candidate",
                 }, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
                 records.append((2, "UNAPPLIED_DIALOGUE_UPDATE_PROPOSAL: " + encoded))
+        # Keep the newest records per channel, then allocate the bounded
+        # state budget fairly. Without interleaving, 16 long user turns can
+        # consume all 2,048 ByteTokenizer tokens before any interpretation or
+        # unapplied correction reaches the model.
         records = records[-32:]
+        by_channel = {
+            channel_id: [item for item in records if item[0] == channel_id][::-1]
+            for channel_id in (0, 1, 2)
+        }
+        channel_weights = ((0, 2), (1, 1), (2, 1))
+        scheduled: list[tuple[int, str]] = []
+        while any(by_channel.values()):
+            for channel_id, weight in channel_weights:
+                for _ in range(weight):
+                    if by_channel[channel_id]:
+                        scheduled.append(by_channel[channel_id].pop(0))
         token_rows: list[tuple[int, list[int]]] = []
         total_tokens = 0
-        for channel_id, text in records:
-            token_ids = self.tokenizer.encode(text, add_bos=False)
-            token_ids = token_ids[:128]
+        for channel_id, text in scheduled:
+            token_ids = self.tokenizer.encode(text, add_bos=False)[:128]
             if not token_ids:
                 continue
-            if total_tokens + len(token_ids) > 2048:
+            remaining = 2048 - total_tokens
+            if remaining <= 0:
                 break
+            if len(token_ids) > remaining:
+                token_ids = token_ids[:remaining]
             token_rows.append((channel_id, token_ids))
             total_tokens += len(token_ids)
         if not token_rows:
