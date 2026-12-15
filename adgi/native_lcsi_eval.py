@@ -47,7 +47,9 @@ def evaluate_lcsi_ablation(model, batches: Iterable[Mapping], *, device=None):
 
     Each batch must contain input_ids, labels, attention_mask and all three
     cognitive_state_* record tensors plus cognitive_state_mode. Both conditions
-    use identical model weights and identical target positions.
+    use identical model weights and identical target positions. This helper does
+    not authenticate split membership or data provenance; the caller must ensure
+    the supplied batches are from the intended evaluation partition.
     """
     if device is None:
         device = next(model.parameters()).device
@@ -112,6 +114,8 @@ def evaluate_lcsi_ablation(model, batches: Iterable[Mapping], *, device=None):
         "evaluation_type": "teacher_forced_next_token",
         "weights_identical": True,
         "tokenizer_and_targets_identical": True,
+        "evaluation_data_provenance": "caller_supplied_unverified",
+        "split_membership_verified": False,
         "examples": n,
         "target_tokens": totals["target_tokens"],
         "with_state_mean_nll": totals["with_state_nll_sum"] / totals["target_tokens"],
