@@ -38,6 +38,29 @@ swapped, noisy training retains useful clean-context performance, and context
 reduces loss. Failed gates remain visible; thresholds are not relaxed to make
 CI green.
 
+## Seed interaction diagnosis and component transplant controls
+
+The orthogonal initialization/data-order diagnostic separates the model
+initialization seed from the minibatch-order seed. The previously failing
+cell is the specific pair `init_seed=65537`, `data_seed=65537`: the same
+initialization succeeds under data seeds 1729 and 42424, while the other tested
+initializations succeed under data seed 65537. The evidence therefore indicates
+an initialization-by-data-order interaction in this synthetic task, not a
+general failure attributable to either seed independently.
+
+The component-wise transplant diagnostic must reproduce that exact failing
+cell before interpreting any rescue. Its fixed data-order seed is therefore
+65537 (the training generator uses seed 65538), its bad initialization is 65537,
+and its reference donor initialization is 1729. An earlier diagnostic version
+used data-order seed 1729; its baseline already learned successfully, so those
+transplant results were not a controlled explanation of the failing cell and
+must not be used as evidence of a causal rescue. The corrected diagnostic
+records this comparison contract explicitly and has a unit test guarding it.
+
+No single-component transplant is assumed to identify a universal cause.
+Results remain synthetic, seed-specific evidence until reproduced across
+additional initialization/data-order pairs and the full five-seed gates.
+
 ## Limits
 This is a synthetic mechanism test, not a Chinese NLP benchmark. It cannot
 establish semantic understanding, factuality, retrieval quality, long-term
