@@ -365,6 +365,50 @@ def compute_manifest_context(
     return result
 
 
+def forward_with_manifest_context(
+    manifest: dict[str, Any],
+    *,
+    tokenizer: Any,
+    computer: FullContextComputer,
+    input_ids: torch.Tensor,
+    labels: torch.Tensor | None = None,
+    attention_mask: torch.Tensor | None = None,
+) -> dict[str, Any]:
+    """Training/evaluation forward that conditions target tokens on the full request.
+
+    The model's target-side loss already includes any target-token MoE balance
+    term. This helper adds the separately computed context-side MoE auxiliary
+    loss exactly once when a supervised loss is present.
+    """
+    model = computer.model
+    if input_ids.device != model.token_embedding.weight.device:
+        raise ValueError("input_ids must be on the model device")
+    if labels is not None and labels.device != input_ids.device:
+        raise ValueError("labels must be on the input device")
+    if attention_mask is not None and attention_mask.device != input_ids.device:
+        raise ValueError("attention_mask must be on the input device")
+    context = compute_manifest_context(
+        manifest, tokenizer=tokenizer, computer=computer, device=input_ids.device,
+    )
+    output = model(
+        input_ids,
+        labels=labels,
+        attention_mask=attention_mask,
+        cognitive_state_vectors=context["cognitive_state_vectors"],
+        cognitive_state_mask=context["cognitive_state_mask"],
+        cognitive_state_mode="cross_attention",
+    )
+    output["context_moe_aux_loss"] = context["moe_aux_loss"]
+    if "loss" in output:
+        output["target_loss"] = output["loss"]
+        output["loss"] = output["loss"] + context["moe_aux_loss"]
+    output["context_source_sha256"] = context["source_sha256"]
+    output["context_token_count"] = context["token_count"]
+    output["context_processed_tokens"] = context["processed_tokens"]
+    output["context_processed_chunks"] = context["processed_chunks"]
+    return output
+
+
 def generate_with_manifest_context(
     manifest: dict[str, Any],
     *,
