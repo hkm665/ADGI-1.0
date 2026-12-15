@@ -117,10 +117,13 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
                     "--max-seq-len","24","--max-state-records","2","--max-state-tokens","16",
                     "--validation-fraction","0.2","--tokenizer-vocab-size","260",
                     "--d-model","16","--layers","1","--heads","2","--kv-heads","1",
-                    "--d-ff","32","--device","cpu"])
+                    "--d-ff","32","--ffn-type","moe","--moe-num-experts","3","--moe-top-k","2","--device","cpu"])
             self.assertEqual(status,0); self.assertTrue(checkpoint.exists())
             payload=torch.load(checkpoint,map_location="cpu",weights_only=True)
             self.assertTrue(payload["model_config"]["enable_lcsi"])
+            self.assertEqual(payload["model_config"]["ffn_type"],"moe")
+            self.assertEqual(payload["model_config"]["moe_num_experts"],3)
+            self.assertTrue(any("feed_forward.router.weight" in key for key in payload["model_state"]))
             self.assertEqual(payload["training_state"]["training_config"]["cognitive_state_mode"],"cross_attention")
             self.assertEqual(payload["tokenizer_metadata"]["tokenizer_training_split"],"train_only")
             report=json.loads(output.getvalue())
@@ -132,6 +135,7 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
             )
             self.assertEqual(report["status"],"training_completed")
             self.assertEqual(report["global_step"],1)
+            self.assertGreater(report["history"][-1]["moe_aux_loss"],0.0)
 
 
 if __name__=="__main__": unittest.main()
