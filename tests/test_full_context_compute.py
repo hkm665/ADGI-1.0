@@ -164,6 +164,26 @@ class FullContextComputeTests(unittest.TestCase):
             // computer.chunk_batch_size,
         )
 
+    def test_context_moe_auxiliary_loss_reaches_router_parameters(self):
+        torch.manual_seed(31)
+        model = build_model(NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=2, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=8, enable_lcsi=True,
+            ffn_type="moe", moe_num_experts=4, moe_top_k=2,
+            moe_aux_loss_coefficient=0.1, moe_max_routed_tokens=64,
+        ))
+        computer = FullContextComputer(
+            model, chunk_size=8, chunk_batch_size=2, latent_count=4,
+        )
+        result = computer(torch.tensor([[4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]]))
+        self.assertGreater(float(result["moe_aux_loss"].detach()), 0.0)
+        self.assertIn("token-weighted", result["moe_aux_loss_scope"])
+        result["moe_aux_loss"].backward()
+        for layer in model.layers:
+            grad = layer.feed_forward.router.weight.grad
+            self.assertIsNotNone(grad)
+            self.assertGreater(float(grad.abs().sum()), 0.0)
+
     def test_cost_estimate_exposes_attention_reduction_and_dense_ffn_work(self):
         config = NativeTransformerConfig.adgi_80l_profile()
         estimate = estimate_full_context_compute(config, token_count=614400, chunk_size=2048, latent_count=32)
