@@ -144,6 +144,18 @@ class NativeTrainingTests(unittest.TestCase):
             report = evaluate_native_transformer(model, [batch])
             self.assertEqual(report["batch_count"], 1)
 
+    def test_training_rejects_unimplemented_token_level_cognitive_state_fields(self):
+        model = build_model(self.config())
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 11]]),
+            "cognitive_state_input_ids": torch.tensor([[1, 20]]),
+        }
+        with self.assertRaisesRegex(ValueError, "unsupported batch fields"):
+            train_native_transformer(
+                model, [batch],
+                config=NativeTrainingConfig(epochs=1, max_steps=1),
+            )
+
     def test_training_updates_weights_and_writes_checkpoint(self):
         torch.manual_seed(4)
         model = build_model(self.config())
