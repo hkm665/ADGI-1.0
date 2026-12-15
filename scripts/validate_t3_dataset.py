@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Validate provenance, annotation, split, and leakage gates for an ADGI T3 corpus."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+import unicodedata
+from pathlib import Path
+from typing import Any
+
+
+class DatasetValidationError(ValueError):
+    pass
+
+
+REQUIRED_SPLITS = {"train", "validation", "public_regression", "sealed_test"}
+APPROVED_PERMISSION = {"approved", "public_license"}
+
+
+def _normalized_text(value: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", value).split()).casefold()
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _read_json(path: Path) -> Any:
+    try:
+        with path.open("r", encoding="utf-8") as stream:
+            return json.load(stream)
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise DatasetValidationError(
+            f"cannot read JSON file {path.name}: {type(exc).__name__}"
+        ) from exc
+
+
+def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
+    manifest_path = Path(manifest_path).resolve()
+    manifest = _read_json(manifest_path)
+    if not isinstance(manifest, dict) or manifest.get("schema_version") != "adgi-t3-dataset-v1":
+        raise DatasetValidationError("unsupported T3 manifest schema")
+    if not isinstance(manifest.get("dataset_id"), str) or not manifest["dataset_id"].strip():
+        raise DatasetValidationError("dataset_id must be non-empty")
+    if manifest.get("sealed_test_access") != "evaluation_only":
+        raise DatasetValidationError("sealed_test_access must be evaluation_only")
+
+    sources = manifest.get("sources")
+    if not isinstance(sources, list) or not sources:
+        raise DatasetValidationError("sources must be a non-empty list")
+    source_ids: set[str] = set()
+    for source in sources:
+        if not isinstance(source, dict):
+            raise DatasetValidationError("each source must be an object")
+        source_id = source.get("source_id")
+        if not isinstance(source_id, str) or not source_id.strip() or source_id in source_ids:
+            raise DatasetValidationError("source_id values must be non-empty and unique")
+        source_ids.add(source_id)
+        if source.get("permission_status") not in APPROVED_PERMISSION:
+            raise DatasetValidationError(f"source {source_id} lacks approved permission")
+        if source.get("privacy_status") != "reviewed":
+            raise DatasetValidationError(f"source {source_id} lacks privacy review")
+        if not isinstance(source.get("provenance_note"), str) or not source["provenance_note"].strip():
+            raise DatasetValidationError(f"source {source_id} lacks provenance_note")
+
+    split_files = manifest.get("split_files")
+    if not isinstance(split_files, dict) or set(split_files) != REQUIRED_SPLITS:
+        raise DatasetValidationError(
+            "split_files must define exactly train, validation, public_regression, sealed_test"
+        )
+
+    seen_case_ids: set[str] = set()
+    seen_text: dict[str, str] = {}
+    family_by_split: dict[str, set[str]] = {split: set() for split in REQUIRED_SPLITS}
+    counts: dict[str, int] = {}
+    agreement = disagreement = adjudicated = 0
+    file_hashes: dict[str, str] = {}
+
+    for split in sorted(REQUIRED_SPLITS):
+        entry = split_files[split]
+        if not isinstance(entry, dict):
+            raise DatasetValidationError(f"{split} split entry must be an object")
+        relative_path, expected_hash = entry.get("path"), entry.get("sha256")
+        if not isinstance(relative_path, str) or not relative_path.strip():
+            raise DatasetValidationError(f"{split} path must be non-empty")
+        if not isinstance(expected_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_hash):
+            raise DatasetValidationError(f"{split} sha256 must be a lowercase 64-character digest")
+        split_path = (manifest_path.parent / relative_path).resolve()
+        if manifest_path.parent not in split_path.parents:
+            raise DatasetValidationError(f"{split} path escapes the dataset directory")
+        actual_hash = _sha256(split_path)
+        if actual_hash != expected_hash:
+            raise DatasetValidationError(f"{split} file SHA-256 does not match manifest")
+        file_hashes[split] = actual_hash
+
+        records = _read_json(split_path)
+        if not isinstance(records, list) or not records:
+            raise DatasetValidationError(f"{split} must contain a non-empty JSON array")
+        counts[split] = len(records)
+        for record in records:
+            if not isinstance(record, dict):
+                raise DatasetValidationError(f"{split} contains a non-object record")
+            case_id, text = record.get("case_id"), record.get("text")
+            source_id, family = record.get("source_id"), record.get("template_family")
+            source_item_id = record.get("source_item_id")
+            if not all(isinstance(v, str) and v.strip() for v in
+                       (case_id, text, source_id, family, source_item_id)):
+                raise DatasetValidationError(f"{split} record lacks required provenance/text fields")
+            if case_id in seen_case_ids:
+                raise DatasetValidationError("case_id is duplicated across splits")
+            seen_case_ids.add(case_id)
+            if source_id not in source_ids:
+                raise DatasetValidationError(f"{split} references an unknown source_id")
+            normalized = _normalized_text(text)
+            if not normalized:
+                raise DatasetValidationError(f"{split} contains empty normalized text")
+            if normalized in seen_text:
+                raise DatasetValidationError(
+                    f"normalized text overlaps {seen_text[normalized]} and {split}"
+                )
+            seen_text[normalized] = split
+            family_by_split[split].add(family)
+
+            a, b = record.get("annotation_a"), record.get("annotation_b")
+            for annotation in (a, b):
+                if not isinstance(annotation, dict):
+                    raise DatasetValidationError(f"{case_id} requires two independent annotations")
+                if not isinstance(annotation.get("annotator_id"), str) or not annotation["annotator_id"].strip():
+                    raise DatasetValidationError(f"{case_id} annotation has no annotator_id")
+                if not isinstance(annotation.get("labels"), dict) or not annotation["labels"]:
+                    raise DatasetValidationError(f"{case_id} annotation labels must be non-empty")
+            if a["annotator_id"] == b["annotator_id"]:
+                raise DatasetValidationError(f"{case_id} annotations must come from distinct annotators")
+            if a["labels"] == b["labels"]:
+                agreement += 1
+            else:
+                disagreement += 1
+                adj = record.get("adjudication")
+                if not isinstance(adj, dict):
+                    raise DatasetValidationError(f"{case_id} disagreement requires adjudication")
+                adjudicator = adj.get("adjudicator_id")
+                if (
+                    not isinstance(adjudicator, str) or not adjudicator.strip()
+                    or adjudicator in {a["annotator_id"], b["annotator_id"]}
+                    or adj.get("status") != "resolved"
+                    or not isinstance(adj.get("labels"), dict) or not adj["labels"]
+                ):
+                    raise DatasetValidationError(
+                        f"{case_id} requires a resolved third-party adjudication"
+                    )
+                adjudicated += 1
+
+    if family_by_split["train"] & family_by_split["sealed_test"]:
+        raise DatasetValidationError("template-family leakage between train and sealed_test")
+
+    return {
+        "status": "VALID",
+        "dataset_id": manifest["dataset_id"],
+        "manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
+        "split_counts": counts,
+        "total_examples": sum(counts.values()),
+        "annotation_agreement_count": agreement,
+        "annotation_disagreement_count": disagreement,
+        "adjudicated_disagreement_count": adjudicated,
+        "split_file_sha256": file_hashes,
+        "sealed_test_access": "evaluation_only",
+        "raw_text_or_labels_emitted": False,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("manifest", type=Path, help="path to the T3 dataset manifest JSON")
+    args = parser.parse_args()
+    try:
+        report = validate_dataset(args.manifest)
+    except DatasetValidationError as exc:
+        print(json.dumps({"status": "INVALID", "reason": str(exc)}, ensure_ascii=False))
+        return 2
+    print(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
