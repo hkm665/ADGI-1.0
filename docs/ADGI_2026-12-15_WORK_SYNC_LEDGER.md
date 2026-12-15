@@ -97,3 +97,8 @@ At PR #12 HEAD `80a9f1e271f6e8008e619ed5d2325a208e9a8391`, both push and pull_re
 ### Diagnostic instrumentation correction
 
 The first diagnostic assertion edit on PR #12 (commit `670d9dd`) accidentally wrote literal backslash-n sequences and failed the compile step before tests ran. This was an implementation error in the diagnostic edit, not a product-code regression. It was corrected in `7a5fce2cbe842b0afb197d519baa41384eab655c`; the next exact-head CI must confirm compilation and expose the underlying semantic-frame mismatch. Do not treat the failed diagnostic-only run as a test of the underlying evaluator fix.
+
+
+### PR #4 CSP runtime checkpoint
+
+Commit `fb36f66c531cdac181ea87b16d37f2afff4ce26d` has an exact-head push run where Native Transformer completed successfully, while the ADGI test-suite run was cancelled. This is not a full PR #4 acceptance. The PR metadata endpoint still reports an older head than the latest branch commits discussed in Issue #1; treat the commit-level run above as a checkpoint, not proof that the PR as a whole is current or fully green.
