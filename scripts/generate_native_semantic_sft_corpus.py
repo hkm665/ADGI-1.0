@@ -124,8 +124,10 @@ def build_corpus(seed: int = 17):
 
     e = employee["explicit_correction"]
     context = {"recent_turns": [
-        {"role": "user", "text": f"员工 {e} 属于销售部。"},
-        {"role": "assistant", "text": "收到，等待核验。"},
+        {"turn_id": "t-user-1", "role": "user", "source": "user_input",
+         "text": f"员工 {e} 属于销售部。"},
+        {"turn_id": "t-assistant-1", "role": "assistant", "source": "model_candidate",
+         "text": "收到，等待核验。"},
     ]}
     add("explicit_correction", [
         "更正一下：不是销售部，是华南区市场部。",
