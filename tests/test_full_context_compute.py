@@ -236,6 +236,26 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertAlmostEqual(estimate["local_to_dense_attention_ratio"], 1 / 300)
         self.assertEqual(estimate["estimated_swiglu_ffn_macs"], 80 * 614400 * 3 * 256 * 704)
         self.assertIn("does not remove", estimate["important_boundary"])
+        self.assertEqual(
+            estimate["estimated_attention_projection_macs"],
+            614400 * 80 * (2 * 256 * 256 + 2 * 256 * 128),
+        )
+        self.assertEqual(
+            estimate["estimated_attention_score_value_macs"],
+            2 * 80 * 300 * 2048 * 2048 * 256,
+        )
+        self.assertGreater(estimate["estimated_global_latent_fusion_macs"], 0)
+        with_target = estimate_full_context_compute(
+            config, token_count=614400, chunk_size=2048,
+            latent_count=32, target_tokens=10,
+        )
+        self.assertGreater(with_target["estimated_reasoning_lcsi_macs"], 0)
+        self.assertEqual(
+            with_target["estimated_total_included_macs"],
+            with_target["estimated_context_encoder_macs"]
+            + with_target["estimated_global_latent_fusion_macs"]
+            + with_target["estimated_reasoning_lcsi_macs"],
+        )
         self.assertEqual(estimate["estimated_attention_score_value_macs"], 2 * 80 * 614400 * 2048 * 256)
         self.assertEqual(
             estimate["estimated_attention_projection_macs"],
