@@ -168,7 +168,10 @@ if torch is not None:
    moe_router_stats=None
    normalized=self.ffn_norm(x)
    if self.uses_moe:
-    moe_result=self.feed_forward(normalized,attention_mask=attention_mask)
+    # The self-attention mask spans cached keys; MoE dispatch sees only the
+    # current hidden-state positions.
+    moe_mask = attention_mask[:, -x.shape[1]:] if attention_mask is not None else None
+    moe_result=self.feed_forward(normalized,attention_mask=moe_mask)
     ffn_output=moe_result["hidden_states"]
     moe_aux_loss=moe_result["aux_loss"]
     moe_router_stats=moe_result["router_stats"]
