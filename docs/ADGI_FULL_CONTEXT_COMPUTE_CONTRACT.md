@@ -141,3 +141,15 @@ For the default 80-layer profile (`d_model=256`, `d_ff=704`, 8 query heads, 4 KV
 - combined: 87.78 trillion MACs (about 175.56 TFLOPs if one MAC is counted as two floating-point operations).
 
 These are mathematical operation-count estimates, not measured FLOPs/s or latency. They exclude embeddings, norms, residual/activation elementwise operations, LM head, optimizer, communication, kernel overhead and memory traffic. The attention count reflects the current explicit attention-mask implementation's mathematical score/value products; actual backend kernels and hardware may execute differently. Never treat this partial core estimate as a complete end-to-end operation count.
+
+
+## MoE training objective preservation
+
+Context-chunk execution uses the Native Transformer hidden-state-only path but
+must not discard its MoE auxiliary objective. `FullContextComputer` returns
+`moe_aux_loss`, formed as a valid-token-weighted mean of the per-microbatch
+router balance losses. Training callers should add this context-side term to
+the target-token language-model loss (whose own forward pass may also return a
+MoE auxiliary term). This is not a globally recomputed router-balance loss over
+all 600 KiB at once; the declared microbatch scope is explicit. Tests verify
+non-zero context-side auxiliary loss and gradient flow to every layer's router.
