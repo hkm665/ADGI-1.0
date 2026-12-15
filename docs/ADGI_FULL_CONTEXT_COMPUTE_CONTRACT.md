@@ -123,14 +123,11 @@ Passing item 3 is an integration test, not proof of item 4.
 
 ## 8. Known limitations and next experiments
 
-The current baseline exchanges information globally after each chunk has completed its local Transformer pass. It does not yet provide periodic inter-chunk communication between intermediate layers.
+Two full-context computation strategies are now available:
+- baseline `exchange_interval=0`: each chunk traverses the complete shared stack, produces multiple local latents, then global fusion runs once;
+- opt-in PICE `exchange_interval>0`: chunks exchange request-local global latents at layer-range boundaries while every valid token still traverses all configured layers.
 
-Compare:
-- post-encoding-only latent fusion;
-- periodic global exchange every 4 layers;
-- periodic global exchange every 8 layers.
-
-Keep chunk order, masking, gradients and exact source provenance invariant across variants. Compare quality and resource use at matched compute budgets. This extension remains proposed until implemented and independently tested.
+PICE is implemented and covered by unit/gradient tests, but its long-context quality, peak memory and accelerator throughput have not yet been established. Compare intervals 2/4/8 against the post-encoding control at matched compute. Keep chunk order, masking, gradients and exact source provenance invariant across variants. Do not promote PICE to the default until paired quality and resource evidence supports it.
 
 
 ## 9. Compute cost accounting beyond attention pair counts
