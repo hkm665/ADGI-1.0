@@ -129,7 +129,7 @@ def load_native_checkpoint(
     # state-dict keys provide an unambiguous architecture identity.
     if "enable_lcsi" not in saved_config:
         saved_has_lcsi = any(
-            ".cognitive_state_proj." in key or key.endswith(".cognitive_state_gate")
+            ".cognitive_state_" in key
             for key in model_state
         )
         # A true pre-LCSI checkpoint has neither the config flag nor LCSI
@@ -151,7 +151,7 @@ def load_native_checkpoint(
     # when the entire LCSI parameter set is absent; partial payloads are invalid.
     lcsi_keys = {
         key for key in expected_keys
-        if ".cognitive_state_proj." in key or key.endswith(".cognitive_state_gate")
+        if ".cognitive_state_" in key
     }
     legacy_lcsi_checkpoint = bool(lcsi_keys) and missing_keys == lcsi_keys
     if unexpected_keys or (missing_keys and not legacy_lcsi_checkpoint):
