@@ -128,16 +128,36 @@ def load_dataset(path: str | Path) -> dict[str, Any]:
     return validate_dataset(raw)
 
 
-def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any]:
-    """Run each dialogue through the real NLPSystem facade; compare every frame field."""
+def _safe_json_value(value: Any) -> Any:
+    """Convert malformed provider output into strict-JSON diagnostic evidence."""
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        import math
+        return value if math.isfinite(value) else repr(value)
+    if isinstance(value, Mapping):
+        return {str(key): _safe_json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_safe_json_value(item) for item in value]
+    return repr(value)
+
+
+def evaluate_dataset(
+    dataset: Mapping[str, Any], provider: Any, *, include_review_content: bool = False
+) -> dict[str, Any]:
+    """Run the real NLPSystem path; redact raw review content unless explicitly enabled."""
+    if not isinstance(include_review_content, bool):
+        raise ValueError("include_review_content must be a boolean")
     # Callers may pass raw fixtures directly instead of using load_dataset().
     # Validate a private copy so v2 compatibility defaults are applied without
     # mutating the caller's source data or its provenance hash.
     dataset = validate_dataset(copy.deepcopy(dict(dataset)))
     metadata = dataset["metadata"]
+    dataset_digest = hashlib.sha256(_canonical(dict(dataset)).encode("utf-8")).hexdigest()
     fields = _fields_for_schema(dataset["schema"])
     field_totals = {name: {"correct": 0, "total": 0} for name in fields}
     case_reports = []
+    error_review_queue = []
     total_turns = 0
     exact_turns = 0
     exact_cases = 0
@@ -183,6 +203,49 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
             turn_exact = not mismatches
             if turn_exact:
                 exact_turns += 1
+            if mismatches:
+                # Holdout failures become review evidence, never automatic SFT rows.
+                # Gold labels are deliberately excluded from this queue.
+                safe_prediction = _safe_json_value(actual)
+                review_identity = _canonical({
+                    "dataset_sha256": dataset_digest,
+                    "case_id": case["id"], "turn_index": index,
+                })
+                prefix_texts = [item["text"] for item in case["turns"][:index]]
+                review_item = {
+                    "review_id": hashlib.sha256(review_identity.encode("utf-8")).hexdigest(),
+                    "source_dataset_sha256": dataset_digest,
+                    "source_case_id": case["id"],
+                    "source_turn_index": index,
+                    "phenomena": list(case["phenomena"]),
+                    "source_text_sha256": hashlib.sha256(turn["text"].encode("utf-8")).hexdigest(),
+                    "dialogue_prefix_sha256": [
+                        hashlib.sha256(value.encode("utf-8")).hexdigest()
+                        for value in prefix_texts
+                    ],
+                    "predicted_semantic_frame_sha256": hashlib.sha256(
+                        _canonical(safe_prediction).encode("utf-8")
+                    ).hexdigest(),
+                    "review_content_included": include_review_content,
+                    "mismatch_fields": [item["field"] for item in mismatches],
+                    "provider": {
+                        "name": getattr(provider, "provider_name", type(provider).__name__),
+                        "model_version": getattr(provider, "model_version", "unknown"),
+                        "checkpoint_sha256": getattr(provider, "checkpoint_digest", None),
+                        "prompt_contract_version": getattr(provider, "prompt_contract_version", None),
+                    },
+                    "source_split": metadata["split"],
+                    "training_eligible": False,
+                    "review_status": "pending_independent_adjudication",
+                    "required_next_step": "adjudicate_into_a_new_training_dataset_version",
+                }
+                if include_review_content:
+                    review_item.update({
+                        "dialogue_prefix": prefix_texts,
+                        "source_text": turn["text"],
+                        "predicted_semantic_frame": safe_prediction,
+                    })
+                error_review_queue.append(review_item)
             turn_reports.append({
                 "turn_index": index,
                 "status": result.get("status"),
@@ -210,7 +273,7 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
         "schema": "adgi-native-multiturn-eval-report-v1",
         "dataset": {
             "version": metadata["dataset_version"],
-            "sha256": hashlib.sha256(_canonical(dict(dataset)).encode("utf-8")).hexdigest(),
+            "sha256": dataset_digest,
             "annotation_status": metadata["annotation_status"],
             "annotator_count": metadata["annotator_count"],
             "split": metadata["split"],
@@ -236,6 +299,16 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
             "field_accuracy": field_accuracy,
         },
         "cases": case_reports,
+        "error_review_queue": error_review_queue,
+        "error_review_content_policy": (
+            "Raw source/prediction content is redacted by default; hashes and dataset/case/turn "
+            "references permit authorized lookup. Include content only with explicit opt-in."
+        ),
+        "error_review_policy": (
+            "Review evidence only. Gold labels are excluded; heldout failures are never "
+            "automatically promoted into training data. Independent adjudication must "
+            "create a new versioned training split, while sealed test data remains sealed."
+        ),
         "interpretation": (
             "Exact-match diagnostic only. This report does not establish general language "
             "understanding, causal reasoning, truth grounding, or deployment readiness."
@@ -249,12 +322,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--checkpoint", required=True, help="Native ADGI checkpoint")
     parser.add_argument("--output", required=True, help="Evaluation report JSON path")
     parser.add_argument("--device", default="cpu")
+    parser.add_argument(
+        "--include-review-content", action="store_true",
+        help="Include raw dialogue and predicted frame in review packets (sensitive; opt in only).",
+    )
     args = parser.parse_args(argv)
     dataset = load_dataset(args.dataset)
     provider = NativeTransformerLanguageProvider.from_checkpoint(
         args.checkpoint, device=args.device
     )
-    report = evaluate_dataset(dataset, provider)
+    report = evaluate_dataset(dataset, provider, include_review_content=args.include_review_content)
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
