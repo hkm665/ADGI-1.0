@@ -72,6 +72,14 @@ carries a stable digest-based event ID, its source turn and interpretation IDs,
 the proposed update, the original epistemic status, and `applied=false`.
 
 The ledger is a replayable view of proposals, not an applied dialogue-state mutation.
+Each proposed `target_turn_id` is checked against persisted turn provenance and receives
+one of four validation statuses: `resolved_user_turn`, `unknown_target_turn`,
+`target_is_not_user_input`, or `target_not_specified`. Only an existing turn whose
+role is `user` and source is `user_input` is labelled as a resolved user target.
+This check validates provenance only; it does not prove that the proposed correction
+is semantically justified, and it never applies the update. The prompt tells the model
+not to supersede statements using unknown or non-user targets.
+
 It is passed separately from the eight most-recent detailed interpretation
 candidates so a correction can remain visible after its full interpretation leaves
 that short window. The prompt explicitly treats ledger entries as unverified
@@ -95,7 +103,7 @@ Run:
 python -m unittest tests.test_nlp_system tests.test_language_provider tests.test_language_understanding
 ```
 
-CI must also run the complete repository regression suite. Mock-provider tests validate contracts and orchestration only; a live-provider end-to-end test requires an explicitly configured model endpoint and must be reported separately.
+CI must also run the complete repository regression suite. Mock-provider tests validate contracts and orchestration only; a live-provider end-to-end test requires an explicitly configured model endpoint and must be reported separately. The live dialogue benchmark also fails a case if any turn reports truncated context or `incomplete_requires_clarification`; a model must not receive a continuity pass when the context needed to interpret the turn was discarded.
 
 
 ## Cognitive memory bridge
