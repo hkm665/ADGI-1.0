@@ -28,9 +28,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--resume", help="resume from an ADGI checkpoint with identical corpus/tokenizer metadata")
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
-    parser.add_argument("--max-seq-len", type=int, default=768)
-    parser.add_argument("--max-context-tokens", type=int, default=256)
-    parser.add_argument("--use-cognitive-context", action="store_true")
+    parser.add_argument("--max-seq-len", type=int, default=None)
+    parser.add_argument("--max-context-tokens", type=int, default=None)
+    context_group = parser.add_mutually_exclusive_group()
+    context_group.add_argument("--use-cognitive-context", dest="use_cognitive_context", action="store_true")
+    context_group.add_argument("--no-use-cognitive-context", dest="use_cognitive_context", action="store_false")
+    parser.set_defaults(use_cognitive_context=None)
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
@@ -52,6 +55,33 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--moe-max-routed-tokens", type=int, default=None)
     parser.add_argument("--device", default="cpu")
     return parser
+
+
+
+def _resolve_data_config(args, resume_payload=None):
+    """Resolve data-shape flags from a checkpoint unless explicitly overridden."""
+    saved_corpus = {}
+    if resume_payload is not None:
+        metadata = resume_payload.get("tokenizer_metadata") or {}
+        saved_corpus = metadata.get("corpus") or {}
+        if not isinstance(saved_corpus, dict):
+            raise ValueError("resume checkpoint corpus metadata must be an object")
+    defaults = {
+        "max_seq_len": 768,
+        "max_context_tokens": 256,
+        "use_cognitive_context": False,
+    }
+    saved_names = {
+        "max_seq_len": "max_seq_len",
+        "max_context_tokens": "max_context_tokens",
+        "use_cognitive_context": "cognitive_context_enabled",
+    }
+    for name, default in defaults.items():
+        if getattr(args, name, None) is None:
+            setattr(args, name, saved_corpus.get(saved_names[name], default))
+    if args.max_seq_len <= 0 or args.max_context_tokens < 0:
+        raise ValueError("sequence and context token limits must be positive/non-negative")
+    return args
 
 
 def _build_model_config(args, tokenizer, resume_payload=None):
@@ -103,7 +133,7 @@ def _build_model_config(args, tokenizer, resume_payload=None):
         n_heads=(4 if args.heads is None else args.heads),
         n_kv_heads=(2 if args.kv_heads is None else args.kv_heads),
         d_ff=(352 if args.d_ff is None else args.d_ff),
-        max_seq_len=args.max_seq_len + (
+        max_seq_len=(768 if args.max_seq_len is None else args.max_seq_len) + (
             args.max_context_tokens if args.use_cognitive_context else 0
         ),
         ffn_type=args.ffn_type or "swiglu",
@@ -189,6 +219,7 @@ def main(argv=None) -> int:
         include_cognitive_context=args.use_cognitive_context,
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
     )
+    args = _resolve_data_config(args, resume_payload)
     if resume_payload is not None:
         tokenizer_metadata = resume_payload.get("tokenizer_metadata") or {}
         if tokenizer_metadata.get("corpus") != manifest:
