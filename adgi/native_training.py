@@ -175,7 +175,7 @@ def load_native_checkpoint(
     # when the entire LCSI parameter set is absent; partial payloads are invalid.
     lcsi_keys = {
         key for key in expected_keys
-        if ".cognitive_state_" in key
+        if _is_native_lcsi_parameter_name(key)
     }
     legacy_lcsi_checkpoint = bool(lcsi_keys) and missing_keys == lcsi_keys
     if unexpected_keys or (missing_keys and not legacy_lcsi_checkpoint):
