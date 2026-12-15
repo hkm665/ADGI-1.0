@@ -24,7 +24,7 @@ def _build_tokenizer_samples(
     for document in training_documents:
         segments = [document.get("text", "")]
         segments.extend(record.get("text", "") for record in document.get("records", []))
-        pool = "\\n".join(value for value in segments if isinstance(value, str) and value)
+        pool = "\n".join(value for value in segments if isinstance(value, str) and value)
         if pool:
             document_pools.append((document["id"], pool))
     if not document_pools:
