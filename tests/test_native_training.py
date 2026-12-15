@@ -183,6 +183,26 @@ class NativeTrainingTests(unittest.TestCase):
         )
         self.assertEqual(result["global_step"], 2)
 
+    def test_ewc_state_is_persisted_and_restored_on_resume(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ewc-resume.pt"
+            model = build_model(self.config())
+            ewc_state = build_ewc_state(model, estimate_diagonal_fisher(model, self.batches(), max_batches=1))
+            train_native_transformer(
+                model, self.batches(),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=13),
+                checkpoint_path=path, ewc_state=ewc_state, ewc_strength=0.2,
+            )
+            restored_model = build_model(self.config())
+            result = train_native_transformer(
+                restored_model, self.batches(),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=13),
+                resume_from=path, checkpoint_path=path, ewc_strength=0.2,
+            )
+            self.assertEqual(result["completed_epochs"], 2)
+            self.assertEqual(result["history"][-1]["epoch"], 2)
+
     def test_native_training_rejects_ewc_strength_without_state(self):
         model = build_model(self.config())
         with self.assertRaisesRegex(ValueError, "ewc_state is required"):
