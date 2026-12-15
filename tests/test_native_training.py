@@ -102,6 +102,48 @@ class NativeTrainingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "configuration"):
                 load_native_checkpoint(path, other)
 
+    def test_standard_training_loop_learns_cross_attention_state_reader(self):
+        torch.manual_seed(31)
+        model = build_model(self.config())
+        for parameter in model.parameters():
+            parameter.requires_grad_(False)
+        for layer in model.layers:
+            for name in (
+                "cognitive_state_cross_q", "cognitive_state_cross_k",
+                "cognitive_state_cross_v", "cognitive_state_cross_o",
+            ):
+                for parameter in getattr(layer, name).parameters():
+                    parameter.requires_grad_(True)
+            layer.cognitive_state_cross_gate.requires_grad_(True)
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 11, 12, 13]]),
+            "cognitive_state_vectors": torch.randn(1, 3, self.config().d_model),
+            "cognitive_state_mask": torch.tensor([[True, True, False]]),
+            "cognitive_state_mode": "cross_attention",
+        }
+        before = {
+            name: parameter.detach().clone()
+            for name, parameter in model.named_parameters()
+            if "cognitive_state_cross_" in name
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            result = train_native_transformer(
+                model, [batch, batch],
+                config=NativeTrainingConfig(
+                    epochs=2, learning_rate=5e-2, weight_decay=0.0, seed=31,
+                ),
+                validation_batches=[batch],
+                checkpoint_path=Path(directory) / "cross-attention.pt",
+            )
+            self.assertEqual(result["global_step"], 4)
+            after = dict(model.named_parameters())
+            self.assertTrue(any(
+                not torch.equal(value, after[name].detach())
+                for name, value in before.items()
+            ))
+            report = evaluate_native_transformer(model, [batch])
+            self.assertEqual(report["batch_count"], 1)
+
     def test_training_updates_weights_and_writes_checkpoint(self):
         torch.manual_seed(4)
         model = build_model(self.config())
