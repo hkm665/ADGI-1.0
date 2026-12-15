@@ -62,8 +62,7 @@ class NativeTrainingTests(unittest.TestCase):
             payload = torch.load(path, map_location="cpu", weights_only=True)
             legacy_state = {
                 key: value for key, value in payload["model_state"].items()
-                if ".cognitive_state_proj." not in key
-                and not key.endswith(".cognitive_state_gate")
+                if ".cognitive_state_" not in key
             }
             payload["model_state"] = legacy_state
             torch.save(payload, path)
@@ -72,10 +71,11 @@ class NativeTrainingTests(unittest.TestCase):
             metadata = load_native_checkpoint(path, restored)
             self.assertEqual(metadata["schema"], payload["schema"])
             for key, value in model.state_dict().items():
-                if ".cognitive_state_proj." not in key and not key.endswith(".cognitive_state_gate"):
+                if ".cognitive_state_" not in key:
                     self.assertTrue(torch.equal(value, restored.state_dict()[key]))
             for layer in restored.layers:
                 self.assertEqual(float(layer.cognitive_state_gate.detach().item()), 0.0)
+                self.assertEqual(float(layer.cognitive_state_cross_gate.detach().item()), 0.0)
 
     def test_legacy_lcsi_checkpoint_does_not_restore_positional_optimizer_state(self):
         model = build_model(self.config())
