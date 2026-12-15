@@ -386,17 +386,21 @@ class NLPSystem:
             "epistemic_status": x.epistemic_status,
         } for x in selected_interpretations]
 
-        def loss_summary() -> dict[str, Any]:
-            def preview(values: list[str]) -> list[str]:
-                return values if len(values) <= 8 else values[:4] + values[-4:]
-            return {
+        def loss_summary(*, compact: bool = False) -> dict[str, Any]:
+            summary = {
                 "dropped_turn_count": len(dropped_turn_ids),
                 "dropped_interpretation_count": len(dropped_interpretation_ids),
-                "dropped_turn_ids_sha256": _digest(dropped_turn_ids),
-                "dropped_interpretation_ids_sha256": _digest(dropped_interpretation_ids),
-                "dropped_turn_ids_preview": preview(dropped_turn_ids),
-                "dropped_interpretation_ids_preview": preview(dropped_interpretation_ids),
+                "dropped_ids_sha256": _digest({
+                    "turn_ids": dropped_turn_ids,
+                    "interpretation_ids": dropped_interpretation_ids,
+                }),
             }
+            if not compact:
+                def preview(values: list[str]) -> list[str]:
+                    return values if len(values) <= 8 else values[:4] + values[-4:]
+                summary["dropped_turn_ids_preview"] = preview(dropped_turn_ids)
+                summary["dropped_interpretation_ids_preview"] = preview(dropped_interpretation_ids)
+            return summary
 
         payload = {
             "conversation_id": state.conversation_id,
@@ -426,9 +430,18 @@ class NLPSystem:
                 item = payload["recent_turns"].pop(0)
                 dropped_turn_ids.append(item["turn_id"])
             else:
-                raise NLPSystemError(
-                    "context_char_limit cannot preserve the bounded context-loss summary; refusing lossy context"
-                )
+                payload["context_rules"] = [
+                    "Context incomplete; ask when omitted context affects references or constraints.",
+                    "Candidate only; no facts or actions.",
+                ]
+                payload["context_loss_manifest"] = {
+                    "character_budget": loss_summary(compact=True),
+                }
+                if len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
+                    raise NLPSystemError(
+                        "context_char_limit cannot preserve the minimum safe context-loss summary"
+                    )
+                break
             payload["context_truncated"] = True
             payload["context_continuity_status"] = "incomplete_requires_clarification"
             payload["context_loss_manifest"]["character_budget"] = loss_summary()

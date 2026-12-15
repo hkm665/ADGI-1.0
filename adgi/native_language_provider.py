@@ -130,22 +130,23 @@ class NativeTransformerLanguageProvider:
             context["context_loss_manifest"] = manifest
         dropped_turn_ids: list[str] = []
         dropped_interpretation_ids: list[str] = []
+        compact_manifest = False
 
         def update_manifest() -> None:
-            def preview(values: list[str]) -> list[str]:
-                return values if len(values) <= 8 else values[:4] + values[-4:]
-            manifest["native_token_budget"] = {
+            summary = {
                 "dropped_turn_count": len(dropped_turn_ids),
                 "dropped_interpretation_count": len(dropped_interpretation_ids),
-                "dropped_turn_ids_sha256": hashlib.sha256(
-                    json.dumps(dropped_turn_ids, ensure_ascii=False).encode("utf-8")
-                ).hexdigest(),
-                "dropped_interpretation_ids_sha256": hashlib.sha256(
-                    json.dumps(dropped_interpretation_ids, ensure_ascii=False).encode("utf-8")
-                ).hexdigest(),
-                "dropped_turn_ids_preview": preview(dropped_turn_ids),
-                "dropped_interpretation_ids_preview": preview(dropped_interpretation_ids),
+                "dropped_ids_sha256": hashlib.sha256(json.dumps({
+                    "turn_ids": dropped_turn_ids,
+                    "interpretation_ids": dropped_interpretation_ids,
+                }, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest(),
             }
+            if not compact_manifest:
+                def preview(values: list[str]) -> list[str]:
+                    return values if len(values) <= 8 else values[:4] + values[-4:]
+                summary["dropped_turn_ids_preview"] = preview(dropped_turn_ids)
+                summary["dropped_interpretation_ids_preview"] = preview(dropped_interpretation_ids)
+            manifest["native_token_budget"] = summary
 
         context_truncated = bool(context.get("context_truncated", False))
         if context_truncated:
@@ -181,6 +182,13 @@ class NativeTransformerLanguageProvider:
                 item = turns.pop(0)
                 dropped_turn_ids.append(str(item.get("turn_id", "")))
             else:
+                if not compact_manifest:
+                    compact_manifest = True
+                    context["context_rules"] = [
+                        "Context incomplete; ask when omitted context affects references or constraints.",
+                        "Candidate only; no facts or actions.",
+                    ]
+                    continue
                 if available_output < 16:
                     raise NativeLanguageProviderError(
                         "current utterance exceeds native model context window"
