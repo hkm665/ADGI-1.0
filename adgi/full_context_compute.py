@@ -234,7 +234,13 @@ class FullContextComputer(nn.Module):
                         else aux_numerator + weighted_aux
                     )
                     aux_denominator += group_valid_tokens
-                stage_stats.append(router_stats)
+                stage_stats.append([
+                    {
+                        key: value.detach() if isinstance(value, torch.Tensor) else value
+                        for key, value in row.items()
+                    }
+                    for row in router_stats
+                ])
                 restored = hidden_out.reshape(
                     len(group_indices), batch_size, self.chunk_size, -1
                 )
@@ -670,11 +676,19 @@ def estimate_full_context_compute(
         "estimated_attention_projection_macs": attention_projection_macs,
         "estimated_swiglu_ffn_macs": ffn_macs,
         "estimated_moe_router_macs": router_macs,
-        "estimated_local_chunk_fusion_projection_macs": local_chunk_fusion_projection_macs,
-        "estimated_local_chunk_fusion_score_value_macs": local_chunk_fusion_score_value_macs,
+        "estimated_local_chunk_fusion_projection_macs": (
+            0 if exchange_interval > 0 else local_chunk_fusion_projection_macs
+        ),
+        "estimated_local_chunk_fusion_score_value_macs": (
+            0 if exchange_interval > 0 else local_chunk_fusion_score_value_macs
+        ),
         "estimated_local_chunk_fusion_macs": effective_local_chunk_fusion_macs,
-        "estimated_global_latent_fusion_projection_macs": global_fusion_projection_macs,
-        "estimated_global_latent_fusion_score_value_macs": global_fusion_score_value_macs,
+        "estimated_global_latent_fusion_projection_macs": (
+            0 if exchange_interval > 0 else global_fusion_projection_macs
+        ),
+        "estimated_global_latent_fusion_score_value_macs": (
+            0 if exchange_interval > 0 else global_fusion_score_value_macs
+        ),
         "estimated_global_latent_fusion_macs": effective_global_fusion_macs,
         "estimated_pice_reader_projection_macs": pice_reader_projection_macs,
         "estimated_pice_reader_score_value_macs": pice_reader_score_value_macs,
