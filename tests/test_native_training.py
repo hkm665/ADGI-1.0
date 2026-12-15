@@ -852,6 +852,39 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(result["completed_epochs"], 2)
             self.assertEqual(result["history"][-1]["epoch"], 2)
 
+    def test_missing_cognitive_mode_metadata_only_allows_legacy_pooled_expectation(self):
+        config = self.config(enable_lcsi=True)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-mode-metadata.pt"
+            save_native_checkpoint(path, build_model(config), training_state={})
+            pooled = load_native_checkpoint(
+                path, build_model(config), expected_cognitive_state_mode="pooled",
+            )
+            self.assertTrue(pooled["legacy_lcsi_checkpoint"] is False)
+            with self.assertRaisesRegex(ValueError, "cognitive_state_mode"):
+                load_native_checkpoint(
+                    path, build_model(config), expected_cognitive_state_mode="cross_attention",
+                )
+
+    def test_expected_ewc_state_rejects_checkpoint_without_consolidation_state_atomically(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        config = self.config()
+        source = build_model(config)
+        expected = build_ewc_state(
+            source, estimate_diagonal_fisher(source, self.batches(), max_batches=1),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "missing-ewc-state.pt"
+            save_native_checkpoint(path, source, training_state={})
+            target = build_model(config)
+            before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+            with self.assertRaisesRegex(ValueError, "missing EWC consolidation state"):
+                load_native_checkpoint(path, target, expected_ewc_state=expected)
+            self.assertTrue(all(
+                torch.equal(value, target.state_dict()[name])
+                for name, value in before.items()
+            ))
+
     def test_ewc_training_metadata_does_not_block_inference_checkpoint_load(self):
         from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
         config = self.config(enable_lcsi=True)
