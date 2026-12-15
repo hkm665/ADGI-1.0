@@ -15,11 +15,11 @@ Manifest schema: adgi-t3-dataset-v1.
 Required manifest fields:
 - dataset_id
 - annotation_guide_version
-- sources: source_id, permission_status (approved or public_license), privacy_status (reviewed), provenance_note
+- sources: source_id, permission_status (approved or public_license), privacy_status (reviewed), provenance_note, permission_evidence_ref, privacy_review_id, privacy_reviewer_id, privacy_reviewed_at; public_license sources also require license_id, while approved sources require permission_basis
 - split_files: train, validation, public_regression, sealed_test; each entry has path and SHA-256
 - sealed_test_access: evaluation_only
 
-Each record requires case_id, source_id, source_item_id, template_family, text, annotation_a, annotation_b. Each annotation has a distinct annotator_id and non-empty labels. If labels differ, adjudication must contain a third-party adjudicator_id, status resolved, and final labels.
+Each record requires case_id, source_id, source_item_id, template_family, text, annotation_a, annotation_b. Each annotation has a distinct annotator_id and a versioned semantic label contract: semantic_frame, intent, slots, negation_scope, temporal_qualifiers, coreferences, expected_action (answer/clarify/abstain), required_clarification, forbidden_completion, unresolved_slots, and provenance_requirements. If labels differ, adjudication must contain a third-party adjudicator_id, status resolved, and final labels following the same contract.
 
 Labels should capture semantic frame/intent/slots, negation and scope, temporal qualifiers, coreference, expected action (answer/clarify/abstain), required clarification, forbidden completion, unresolved slots, and provenance requirements.
 
