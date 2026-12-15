@@ -355,18 +355,28 @@ def generate_with_manifest_context(
         raise ValueError("prompt_input_ids must be a [batch, sequence] tensor")
     if prompt_input_ids.device != model.token_embedding.weight.device:
         raise ValueError("prompt_input_ids must be on the model device")
-    context = compute_manifest_context(
-        manifest, tokenizer=tokenizer, computer=computer,
-        device=prompt_input_ids.device,
-    )
-    generated = model.generate(
-        prompt_input_ids,
-        max_new_tokens=max_new_tokens,
-        eos_token_id=eos_token_id,
-        cognitive_state_vectors=context["cognitive_state_vectors"],
-        cognitive_state_mask=context["cognitive_state_mask"],
-        cognitive_state_mode="cross_attention",
-    )
+    module_modes = [(module, module.training) for module in computer.modules()]
+    try:
+        # Generation is an inference operation even if the caller's model is
+        # currently in training mode. Preserve mixed submodule modes exactly.
+        for module, _ in module_modes:
+            module.training = False
+        with torch.inference_mode():
+            context = compute_manifest_context(
+                manifest, tokenizer=tokenizer, computer=computer,
+                device=prompt_input_ids.device,
+            )
+            generated = model.generate(
+                prompt_input_ids,
+                max_new_tokens=max_new_tokens,
+                eos_token_id=eos_token_id,
+                cognitive_state_vectors=context["cognitive_state_vectors"],
+                cognitive_state_mask=context["cognitive_state_mask"],
+                cognitive_state_mode="cross_attention",
+            )
+    finally:
+        for module, was_training in module_modes:
+            module.train(was_training)
     cost_estimate = estimate_full_context_compute(
         model.config, token_count=context["token_count"],
         chunk_size=computer.chunk_size, batch_size=int(prompt_input_ids.shape[0]),
