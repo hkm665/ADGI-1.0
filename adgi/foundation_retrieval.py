@@ -6,6 +6,7 @@ The ranking is lexical BM25, not semantic/vector retrieval.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -95,8 +96,20 @@ class FoundationCorpusRetriever:
         for field in ("id", "domain", "topic", "task_type", "scenario", "prompt", "reference_answer"):
             if not isinstance(row.get(field), str) or not row[field].strip():
                 raise ValueError(f"corpus line {line_number} missing valid {field}")
+        if row.get("record_schema") != "adgi.foundation.record.v1":
+            raise ValueError(f"corpus line {line_number} has an unsupported record schema")
         if row.get("eligibility") != "training_eligible" or row.get("split") != "train":
             raise ValueError(f"corpus line {line_number} is not a training-eligible record")
+        if row.get("quarantine_reasons") != []:
+            raise ValueError(f"corpus line {line_number} carries quarantine reasons")
+        if not isinstance(row.get("split_family"), str) or not row["split_family"].strip():
+            raise ValueError(f"corpus line {line_number} is missing split-family lineage")
+        derived = {"record_schema", "content_sha256", "quarantine_reasons", "eligibility"}
+        raw_record = {key: value for key, value in row.items() if key not in derived}
+        canonical = json.dumps(raw_record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        expected_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        if row.get("content_sha256") != expected_hash:
+            raise ValueError(f"corpus line {line_number} content hash mismatch")
         license_info = row.get("license")
         if (not isinstance(license_info, dict)
                 or license_info.get("status") != "approved_reuse"
@@ -106,12 +119,27 @@ class FoundationCorpusRetriever:
                 or not isinstance(license_info.get("evidence_url"), str)
                 or not license_info["evidence_url"].startswith("https://")):
             raise ValueError(f"corpus line {line_number} lacks approved license evidence")
+        provenance = row.get("provenance")
+        if not isinstance(provenance, dict) or any(
+            not isinstance(provenance.get(field), str) or not provenance[field].strip()
+            for field in ("source_id", "source_url", "source_version", "content_hash")
+        ):
+            raise ValueError(f"corpus line {line_number} has incomplete source provenance")
         review = row.get("review")
         verification = row.get("verification")
         if not isinstance(review, dict) or review.get("status") != "approved":
             raise ValueError(f"corpus line {line_number} lacks expert approval")
         if not isinstance(verification, dict) or verification.get("status") != "passed":
             raise ValueError(f"corpus line {line_number} lacks independent verification")
+        negative_case = verification.get("negative_case")
+        if (not isinstance(negative_case, dict)
+                or not isinstance(negative_case.get("input"), dict)
+                or not isinstance(negative_case.get("expected_failure_kind"), str)
+                or not negative_case["expected_failure_kind"].strip()
+                or negative_case.get("status") != "passed"
+                or not isinstance(negative_case.get("evidence"), str)
+                or not negative_case["evidence"].strip()):
+            raise ValueError(f"corpus line {line_number} lacks a passed negative-case verification")
 
     def _score(self, query_terms: list[str], frequencies: Counter, document_length: int) -> float:
         score = 0.0
