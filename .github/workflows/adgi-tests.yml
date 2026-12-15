@@ -6,9 +6,9 @@ concurrency:
 
 on:
   pull_request:
-    branches: [main, chatgpt/nlp-system-integrated-20261214, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-legacy-checkpoint-compat-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215]
+    branches: [main, chatgpt/nlp-system-integrated-20261214, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-legacy-checkpoint-compat-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/ccl-v3-error-loop-integrated-20261215, chatgpt/native-core-integration-clean-20261215]
   push:
-    branches: [chatgpt/nlp-system-integrated-20261214, chatgpt/review-hardening-integrated-20261215, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215]
+    branches: [chatgpt/nlp-system-integrated-20261214, chatgpt/review-hardening-integrated-20261215, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/continual-learning-research-20261215, chatgpt/ewc-checkpoint-continuity-20261215, chatgpt/error-driven-review-queue-20261215, chatgpt/ccl-v3-error-loop-integrated-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/native-core-integration-clean-20261215]
   workflow_dispatch:
 
 permissions:
@@ -38,6 +38,8 @@ jobs:
         run: python -m unittest tests.test_native_training -v
       - name: Native LCSI provider provenance and state-budget contract
         run: python -m unittest tests.test_native_language_provider -v
+      - name: CCL V3 dialogue-state proposal and transition evaluation
+        run: python -m unittest tests.test_dialogue_state tests.test_nlp_system tests.test_native_multiturn_evaluation -v
       - name: Selective knowledge assimilation routing policy
         run: python -m unittest tests.test_knowledge_assimilation -v
       - name: Native evidence context and model consumption
