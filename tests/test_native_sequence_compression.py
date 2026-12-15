@@ -15,7 +15,8 @@ class FixedBlockSequenceCompressorTests(unittest.TestCase):
         values = torch.randn(2, 5, 8)
         mask = torch.tensor([[1, 1, 1, 1, 1], [1, 1, 0, 0, 0]])
         result = module(values, attention_mask=mask)
-        self.assertTrue(torch.equal(result["compressed_embeddings"], values))
+        expected = values * mask.bool().unsqueeze(-1)
+        self.assertTrue(torch.equal(result["compressed_embeddings"], expected))
         self.assertTrue(torch.equal(result["slot_mask"], mask.bool()))
         self.assertEqual(result["token_to_slot"].tolist(), [
             [0, 1, 2, 3, 4], [0, 1, -1, -1, -1]
@@ -60,7 +61,8 @@ class FixedBlockSequenceCompressorTests(unittest.TestCase):
         values = torch.randn(2, 9, 8, requires_grad=True)
         mask = torch.tensor([[1] * 9, [1, 1, 1, 1, 1, 0, 0, 0, 0]])
         result = module(values, attention_mask=mask)
-        weights = torch.randn_like(result["compressed_embeddings"])\n        (result["compressed_embeddings"] * weights).sum().backward()
+        weights = torch.randn_like(result["compressed_embeddings"])
+        (result["compressed_embeddings"] * weights).sum().backward()
         norms = values.grad.abs().sum(dim=-1)
         self.assertTrue(torch.all(norms[mask.bool()] > 0).item())
         self.assertTrue(torch.all(norms[~mask.bool()] == 0).item())
@@ -72,6 +74,24 @@ class FixedBlockSequenceCompressorTests(unittest.TestCase):
             module(values, attention_mask=torch.tensor([[1, 2, 1]]))
         with self.assertRaisesRegex(ValueError, "non-empty"):
             module(values, token_byte_offsets=torch.tensor([[[0, 1], [2, 2], [2, 3]]]))
+
+    def test_byte_spans_are_monotonic_non_overlapping_and_within_source(self):
+        module = FixedBlockSequenceCompressor(d_model=4, compression_factor=2)
+        values = torch.randn(1, 3, 4)
+        offsets = torch.tensor([[[0, 1], [1, 3], [3, 4]]])
+        result = module(values, token_byte_offsets=offsets, source_byte_length=4)
+        self.assertEqual(result["source_byte_length"], 4)
+        with self.assertRaisesRegex(ValueError, "monotonic and non-overlapping"):
+            module(
+                values,
+                token_byte_offsets=torch.tensor([[[0, 2], [1, 3], [3, 4]]]),
+            )
+        with self.assertRaisesRegex(ValueError, "exceed source_byte_length"):
+            module(
+                values,
+                token_byte_offsets=torch.tensor([[[0, 1], [1, 3], [3, 5]]]),
+                source_byte_length=4,
+            )
 
     def test_all_padding_is_safe_and_does_not_create_valid_slots(self):
         module = FixedBlockSequenceCompressor(d_model=4, compression_factor=2)
