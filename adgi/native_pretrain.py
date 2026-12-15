@@ -171,7 +171,7 @@ def _build_tokenizer_corpus(
         pieces = [document.text]
         if include_context:
             pieces.extend(item.text for item in document.context)
-        text = "\\n".join(value for value in pieces if isinstance(value, str) and value)
+        text = "\n".join(value for value in pieces if isinstance(value, str) and value)
         if text:
             groups.append(text)
     if not groups:
