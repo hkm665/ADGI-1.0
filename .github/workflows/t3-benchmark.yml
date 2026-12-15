@@ -1,18 +1,24 @@
 name: ADGI T3 Benchmark Quality Gate
+
 on:
   pull_request:
     paths:
-      - "scripts/validate_t3_dataset.py"\n      - "scripts/score_t3_predictions.py"\n      - "tests/test_t3_scoring.py"
+      - "scripts/validate_t3_dataset.py"
+      - "scripts/score_t3_predictions.py"
       - "tests/test_t3_dataset_validation.py"
+      - "tests/test_t3_scoring.py"
       - "docs/ADGI_T3_HUMAN_ANNOTATED_BENCHMARK_CONTRACT_20261215.md"
       - ".github/workflows/t3-benchmark.yml"
   push:
     branches: [main, "chatgpt/**"]
     paths:
       - "scripts/validate_t3_dataset.py"
+      - "scripts/score_t3_predictions.py"
       - "tests/test_t3_dataset_validation.py"
+      - "tests/test_t3_scoring.py"
       - "docs/ADGI_T3_HUMAN_ANNOTATED_BENCHMARK_CONTRACT_20261215.md"
       - ".github/workflows/t3-benchmark.yml"
+
 jobs:
   t3-dataset-quality:
     runs-on: ubuntu-latest
@@ -22,7 +28,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Compile T3 validator and tests
+      - name: Compile T3 validator, scorer, and tests
         run: python -m py_compile scripts/validate_t3_dataset.py scripts/score_t3_predictions.py tests/test_t3_dataset_validation.py tests/test_t3_scoring.py
       - name: Validate T3 provenance, annotation, and leakage contracts
         run: python -m unittest discover -s tests -p 'test_t3_dataset_validation.py' -v
+      - name: Score T3 semantic predictions and enforce sealed split access
+        run: python -m unittest discover -s tests -p 'test_t3_scoring.py' -v
