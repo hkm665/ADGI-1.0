@@ -308,7 +308,8 @@ class FullContextComputeTests(unittest.TestCase):
         )
         tokenizer = ByteTokenizer()
         manifest = ingest_request_context("完整上下文事实：库存为 17。", chunk_bytes=16)
-        target = torch.tensor([tokenizer.encode("Q", add_bos=True, add_eos=True)])
+        target_row = tokenizer.encode("Q", add_bos=True, add_eos=True)
+        target = torch.tensor([target_row, target_row])
         result = forward_with_manifest_context(
             manifest, tokenizer=tokenizer, computer=computer,
             input_ids=target, labels=target,
@@ -316,6 +317,7 @@ class FullContextComputeTests(unittest.TestCase):
         expected = result["target_loss"] + result["context_moe_aux_loss"]
         self.assertTrue(torch.allclose(result["loss"], expected))
         self.assertEqual(result["context_token_count"], len("完整上下文事实：库存为 17。".encode("utf-8")))
+        self.assertEqual(result["logits"].shape[0], 2)
         result["loss"].backward()
         self.assertGreater(
             float(model.layers[0].feed_forward.router.weight.grad.abs().sum()), 0.0
