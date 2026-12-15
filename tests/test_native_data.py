@@ -11,6 +11,7 @@ except ImportError:
 from adgi.native_data import (
     TextDocument,
     build_text_dataloaders,
+    build_knowledge_candidate_dataloaders,
     collate_token_blocks,
     corpus_fingerprint,
     load_text_documents,
