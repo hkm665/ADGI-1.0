@@ -2,9 +2,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-from adgi.native_semantic_prompt import SEMANTIC_FRAME_FIELDS_V2
+from adgi.native_semantic_prompt import SEMANTIC_FRAME_FIELDS, SEMANTIC_FRAME_FIELDS_V2
 from scripts.evaluate_native_multiturn_dialogue import (
-    DATASET_SCHEMA, evaluate_dataset, validate_dataset,
+    DATASET_SCHEMA, DATASET_SCHEMA_V1, evaluate_dataset, validate_dataset,
 )
 
 
@@ -72,6 +72,18 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
         dataset["cases"][0]["phenomena"] = ["coreference"]
         with self.assertRaisesRegex(ValueError, "lacks required phenomena"):
             validate_dataset(dataset)
+
+    def test_v1_dataset_remains_readable_without_v2_discourse_updates(self):
+        dataset = valid_dataset()
+        dataset["schema"] = DATASET_SCHEMA_V1
+        for turn in dataset["cases"][0]["turns"]:
+            turn["expected_semantic_frame"] = {
+                key: value for key, value in turn["expected_semantic_frame"].items()
+                if key in SEMANTIC_FRAME_FIELDS
+            }
+        self.assertIs(validate_dataset(dataset), dataset)
+        report = evaluate_dataset(dataset, DeterministicProvider())
+        self.assertNotIn("discourse_updates", report["summary"]["field_accuracy"])
 
     def test_dataset_requires_complete_semantic_frame_gold(self):
         dataset = valid_dataset()
