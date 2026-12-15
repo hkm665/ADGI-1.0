@@ -125,6 +125,54 @@ class NativeTrainingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "configuration"):
                 load_native_checkpoint(path, other)
 
+    def test_standard_training_loop_learns_to_read_cognitive_state(self):
+        torch.manual_seed(29)
+        model = build_model(self.config())
+        # Isolate the LCSI pathway so this test proves the standard trainer
+        # can consume cognitive state and update its internal read mechanism.
+        for parameter in model.parameters():
+            parameter.requires_grad_(False)
+        for layer in model.layers:
+            layer.cognitive_state_proj.weight.requires_grad_(True)
+            layer.cognitive_state_gate.requires_grad_(True)
+        state = torch.randn(1, 3, self.config().d_model)
+        mask = torch.tensor([[True, True, False]])
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 11, 12, 13]]),
+            "cognitive_state_vectors": state,
+            "cognitive_state_mask": mask,
+        }
+        projection_before = [
+            layer.cognitive_state_proj.weight.detach().clone()
+            for layer in model.layers
+        ]
+        gate_before = [
+            layer.cognitive_state_gate.detach().clone()
+            for layer in model.layers
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            result = train_native_transformer(
+                model, [batch, batch],
+                config=NativeTrainingConfig(
+                    epochs=2, learning_rate=5e-2, weight_decay=0.0, seed=29,
+                ),
+                validation_batches=[batch],
+                checkpoint_path=Path(directory) / "lcsi-trained.pt",
+            )
+            self.assertEqual(result["global_step"], 4)
+            self.assertTrue(any(
+                not torch.equal(before, layer.cognitive_state_gate.detach())
+                for before, layer in zip(gate_before, model.layers)
+            ))
+            self.assertTrue(any(
+                not torch.equal(before, layer.cognitive_state_proj.weight.detach())
+                for before, layer in zip(projection_before, model.layers)
+            ))
+            restored = build_model(self.config())
+            load_native_checkpoint(Path(directory) / "lcsi-trained.pt", restored)
+            for layer in restored.layers:
+                self.assertTrue(torch.isfinite(layer.cognitive_state_proj.weight).all())
+
     def test_training_updates_weights_and_writes_checkpoint(self):
         torch.manual_seed(4)
         model = build_model(self.config())
