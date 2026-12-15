@@ -86,6 +86,18 @@ class RequestContextIntakeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "indices and IDs"):
             verify_context_manifest(boolean_index)
 
+    def test_rejects_chunk_larger_than_declared_target_budget(self):
+        manifest = ingest_request_context("hello world" * 10, min_bytes=1, max_bytes=1000, chunk_bytes=32)
+        tampered = {**manifest, "chunks": [dict(item) for item in manifest["chunks"]]}
+        tampered["target_chunk_bytes"] = 4
+        unsigned = {key:value for key,value in tampered.items() if key != "manifest_sha256"}
+        tampered["manifest_sha256"] = hashlib.sha256(
+            json.dumps(unsigned, ensure_ascii=False, sort_keys=True,
+                       separators=(",", ":"), allow_nan=False).encode("utf-8")
+        ).hexdigest()
+        with self.assertRaisesRegex(ValueError, "exceeds the declared target_chunk_bytes"):
+            verify_context_manifest(tampered)
+
     def test_profile_reports_full_byte_coverage_without_claiming_tokens(self):
         manifest = ingest_request_context("hello\nworld" * 20, min_bytes=1, max_bytes=1000, chunk_bytes=32)
         report = profile_context_manifest(manifest)
