@@ -79,6 +79,8 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
                 ("model_config_sha256", r"[0-9a-f]{64}"),
                 ("tokenizer_sha256", r"[0-9a-f]{64}"),
                 ("code_revision", r"[0-9a-f]{40}"),
+                ("training_protocol_sha256", r"[0-9a-f]{64}"),
+                ("execution_environment_sha256", r"[0-9a-f]{64}"),
             ):
                 if not isinstance(metadata.get(key), str) or not re.fullmatch(pattern, metadata[key]):
                     raise DatasetValidationError(f"{arm} has invalid run_metadata.{key}")
@@ -101,13 +103,14 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
             identity = (
                 report.get("dataset_id"), report.get("split"), report.get("split_sha256"),
                 report.get("schema"), report.get("example_count"), metadata.get("tokenizer_sha256"),
-                metadata.get("code_revision"),
+                metadata.get("code_revision"), metadata.get("training_protocol_sha256"),
+                metadata.get("execution_environment_sha256"),
             )
             if reference is None:
                 reference = identity
             elif identity != reference:
                 raise DatasetValidationError(
-                    "all experiment reports must share dataset, split digest, evaluator, tokenizer, and code revision"
+                    "all experiment reports must share dataset, split digest, evaluator, tokenizer, code revision, training protocol, and execution environment"
                 )
         if len(set(seeds)) != len(seeds):
             raise DatasetValidationError(f"{arm} contains duplicate seeds")
