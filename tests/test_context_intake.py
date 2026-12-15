@@ -62,6 +62,19 @@ class RequestContextIntakeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "chunk byte length|chunk digest|manifest digest"):
             verify_context_manifest(tampered)
 
+    def test_rejects_noncanonical_chunk_ids_and_boolean_indices(self):
+        manifest = ingest_request_context("hello world" * 10, min_bytes=1, max_bytes=1000, chunk_bytes=32)
+        tampered = {**manifest, "chunks": [dict(item) for item in manifest["chunks"]]}
+        tampered["chunks"][0]["chunk_id"] = "forged"
+        tampered["manifest_sha256"] = __import__("hashlib").sha256(
+            __import__("json").dumps(
+                {key:value for key,value in tampered.items() if key != "manifest_sha256"},
+                ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+            ).encode("utf-8")
+        ).hexdigest()
+        with self.assertRaisesRegex(ValueError, "indices and IDs"):
+            verify_context_manifest(tampered)
+
     def test_profile_reports_full_byte_coverage_without_claiming_tokens(self):
         manifest = ingest_request_context("hello\nworld" * 20, min_bytes=1, max_bytes=1000, chunk_bytes=32)
         report = profile_context_manifest(manifest)
