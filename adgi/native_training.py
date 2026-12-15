@@ -104,7 +104,7 @@ _LCSI_READER_PARAMETER_SEGMENTS = frozenset({
 def _is_native_layer_lcsi_reader_name(name: str) -> bool:
     parts = name.split(".")
     return (
-        len(parts) >= 4
+        len(parts) >= 3
         and parts[0] == "layers"
         and parts[1].isdigit()
         and parts[2] in _LCSI_READER_PARAMETER_SEGMENTS
