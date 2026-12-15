@@ -153,6 +153,77 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(result["cognitive_state_vectors"]).all().item())
         self.assertEqual(result["processed_tokens"].tolist(), [8, 8])
 
+    def test_periodic_exchange_processes_all_tokens_and_keeps_request_rows_isolated(self):
+        torch.manual_seed(401)
+        model = self._model().eval()
+        computer = FullContextComputer(
+            model, chunk_size=8, chunk_batch_size=2, latent_count=4,
+            gradient_checkpointing=False, exchange_interval=1,
+        ).eval()
+        ids = torch.tensor([
+            [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+            [40, 41, 42, 43, 44, 45, 46, 47, 20, 21, 22, 23, 24, 25, 26, 27],
+        ])
+        mask = torch.tensor([
+            [1] * 16,
+            [0] * 8 + [1] * 8,
+        ], dtype=torch.bool)
+        with torch.no_grad():
+            together = computer(ids, attention_mask=mask)
+            first = computer(ids[:1], attention_mask=mask[:1])
+            second = computer(ids[1:], attention_mask=mask[1:])
+        self.assertEqual(together["processed_tokens"].tolist(), [16, 8])
+        self.assertEqual(together["executed_token_layer_evaluations"].tolist(), [32, 16])
+        self.assertEqual(together["exchange_count"], 2)
+        self.assertEqual(together["chunk_mask"].tolist(), [[True, True], [False, True]])
+        self.assertTrue(torch.isfinite(together["cognitive_state_vectors"]).all().item())
+        self.assertTrue(torch.allclose(together["cognitive_state_vectors"][:1], first["cognitive_state_vectors"], atol=1e-6, rtol=1e-6))
+        self.assertTrue(torch.allclose(together["cognitive_state_vectors"][1:], second["cognitive_state_vectors"], atol=1e-6, rtol=1e-6))
+
+    def test_periodic_exchange_checkpointed_and_plain_gradients_match(self):
+        torch.manual_seed(409)
+        model_checkpointed = self._model()
+        model_plain = self._model()
+        model_plain.load_state_dict(model_checkpointed.state_dict())
+        checkpointed = FullContextComputer(
+            model_checkpointed, chunk_size=8, chunk_batch_size=2,
+            latent_count=4, gradient_checkpointing=True, exchange_interval=1,
+        )
+        plain = FullContextComputer(
+            model_plain, chunk_size=8, chunk_batch_size=2,
+            latent_count=4, gradient_checkpointing=False, exchange_interval=1,
+        )
+        plain.load_state_dict(checkpointed.state_dict())
+        with torch.no_grad():
+            for layer in model_checkpointed.layers:
+                layer.cognitive_state_cross_gate.fill_(0.2)
+            for layer in model_plain.layers:
+                layer.cognitive_state_cross_gate.fill_(0.2)
+        ids = torch.tensor([[4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]])
+        out_checkpointed = checkpointed(ids)
+        out_plain = plain(ids)
+        self.assertTrue(torch.allclose(
+            out_checkpointed["cognitive_state_vectors"],
+            out_plain["cognitive_state_vectors"], atol=1e-6, rtol=1e-6,
+        ))
+        (out_checkpointed["cognitive_state_vectors"].square().mean() + out_checkpointed["moe_aux_loss"]).backward()
+        (out_plain["cognitive_state_vectors"].square().mean() + out_plain["moe_aux_loss"]).backward()
+        self.assertTrue(torch.allclose(
+            model_checkpointed.token_embedding.weight.grad,
+            model_plain.token_embedding.weight.grad, atol=1e-5, rtol=1e-5,
+        ))
+        self.assertTrue(torch.allclose(
+            checkpointed.inter_chunk_reducer.reducer.in_proj_weight.grad,
+            plain.inter_chunk_reducer.reducer.in_proj_weight.grad, atol=1e-5, rtol=1e-5,
+        ))
+
+    def test_periodic_exchange_interval_must_be_valid(self):
+        model = self._model()
+        with self.assertRaisesRegex(ValueError, "non-negative"):
+            FullContextComputer(model, exchange_interval=-1)
+        with self.assertRaisesRegex(ValueError, "cannot exceed"):
+            FullContextComputer(model, exchange_interval=3)
+
     def test_manifest_to_model_path_processes_all_600_kib_bytes(self):
         class CountingModel(nn.Module):
             def __init__(self):
