@@ -102,3 +102,8 @@ PYTHONPATH=. python -m compileall -q adgi scripts tests
 ```
 
 The focused command above produced 44 passed and 10 subtests passed in the recovered environment. The full local suite timed out in this environment; use the exact-head CI results above for the full-suite status.
+
+
+## Recovery-branch audit
+
+The temporary recovery branch used for CPU trace collection (`chatgpt/recover-pr8-source-20261215`, tested at `73ccb253`) was compared with the common source base `9bb20cc`. Its two unique commits only added and then removed a temporary source-recovery workflow; they contain no ADGI production or test-source changes. The actual project source and diagnostic tests are present in PR #8 source HEAD `76f1215`. The later documentation-only commit in this PR adds this evidence index and does not replace or rewrite the recovered source.
