@@ -50,7 +50,13 @@ def load_lcsi_documents(source, *, context_types: int):
 
 
 def split_lcsi_documents(documents, *, validation_fraction=0.1, seed=17):
-    """Split by connected duplicate groups across target text and typed state records."""
+    """Split duplicate target documents together; repeated state facts may be shared features.
+
+    Repeated generic state records (for example, a standing policy) are common in
+    real corpora. Treating each shared record as a union edge can connect an entire
+    corpus into one group and make validation impossible. Target-text duplicates
+    are grouped here; unseen-state generalization belongs in a separate benchmark.
+    """
     if len(documents) < 2:
         raise ValueError("at least two LCSI documents are required for a split")
     if not 0.0 < validation_fraction < 1.0:
@@ -71,17 +77,11 @@ def split_lcsi_documents(documents, *, validation_fraction=0.1, seed=17):
     owners = {}
     for index, document in enumerate(documents):
         target = " ".join(unicodedata.normalize("NFKC", document["text"]).split()).casefold()
-        # A duplicate is a duplicate regardless of whether the same text
-        # appears as a target or as a typed cognitive-state record.
-        keys = [hashlib.sha256(target.encode("utf-8")).hexdigest()]
-        for record in document["records"]:
-            normalized = " ".join(unicodedata.normalize("NFKC", record["text"]).split()).casefold()
-            keys.append(hashlib.sha256(normalized.encode("utf-8")).hexdigest())
-        for key in keys:
-            if key in owners:
-                union(index, owners[key])
-            else:
-                owners[key] = index
+        key = hashlib.sha256(target.encode("utf-8")).hexdigest()
+        if key in owners:
+            union(index, owners[key])
+        else:
+            owners[key] = index
 
     groups = {}
     for index, document in enumerate(documents):
