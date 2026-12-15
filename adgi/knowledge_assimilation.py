@@ -93,7 +93,7 @@ class RoutingDecision:
     reasons: tuple[str, ...]
 
 
-POLICY_VERSION = "selective-knowledge-routing-v1"
+POLICY_VERSION = "selective-knowledge-routing-v2"
 PARAMETER_CONFIDENCE_MIN = 0.95
 PARAMETER_GENERALIZABILITY_MIN = 0.80
 
