@@ -248,6 +248,8 @@ if torch is not None:
    cognitive_state_mode="pooled",
   ):
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
+   if cognitive_state_mode not in ("pooled","cross_attention"):
+    raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
    if input_ids.numel() and (input_ids.min()<0 or input_ids.max()>=self.config.vocab_size):
     raise ValueError("token ID outside vocabulary")
    past_len=0
