@@ -193,6 +193,28 @@ class NativeTransformerTests(unittest.TestCase):
           cognitive_state_mode="cross_attention",use_cache=True)
   self.assertTrue(torch.allclose(full[:,-1],step["logits"][:,-1],atol=1e-5,rtol=1e-5))
 
+ def test_lcsi_cross_attention_empty_state_is_baseline_identity(self):
+  torch.manual_seed(227); m=build_model(self.config()).eval()
+  tokens=torch.tensor([[1,10,11]])
+  empty_state=torch.empty((1,0,32))
+  with torch.no_grad():
+   baseline=m(tokens)["logits"]
+   pooled=m(tokens,cognitive_state_vectors=empty_state)["logits"]
+   cross=m(tokens,cognitive_state_vectors=empty_state,
+           cognitive_state_mode="cross_attention")["logits"]
+  self.assertTrue(torch.equal(baseline,pooled))
+  self.assertTrue(torch.equal(baseline,cross))
+
+ def test_lcsi_rejects_nonbinary_mask_and_mismatched_state_dtype(self):
+  m=build_model(self.config())
+  tokens=torch.tensor([[1,10,11]])
+  state=torch.randn(1,2,32)
+  with self.assertRaisesRegex(ValueError,"boolean-like"):
+   m(tokens,cognitive_state_vectors=state,
+     cognitive_state_mask=torch.tensor([[1,2]]))
+  with self.assertRaisesRegex(ValueError,"dtype"):
+   m(tokens,cognitive_state_vectors=state.to(torch.float64))
+
  def test_lcsi_rejects_unknown_read_mode(self):
   m=build_model(self.config())
   with self.assertRaisesRegex(ValueError,"cognitive_state_mode"):
