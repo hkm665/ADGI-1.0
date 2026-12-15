@@ -55,3 +55,8 @@ Assistant turns, verified-fact labels, unresolved update targets and applied/wor
 This is a typed bridge, not an authority validator or truth verifier. It does not convert user claims into facts, accept dialogue updates, or grant tool/business execution authority. It is intentionally the smallest defensible internal read path. It does not yet include per-channel routing, per-layer configuration, a dedicated adapter optimizer-state artifact, or capability evidence. Those should be layered on only after this mechanism passes exact-head CI and controlled CCL/evidence interventions.
 
 Required next experiment: compare vanilla, existing typed prefix, LCSI-only, and prefix+LCSI under matched token/compute budgets. Include state swap, state removal, irrelevant state, contradictory state, long-range constraints, correction/retraction, cached generation, and held-out paraphrases. Measure correct state use and wrong-state use separately. Do not infer semantic understanding from a logit change alone.
+
+
+## LCSI channel budget
+
+After prompt fitting, LCSI selects the newest eligible records and schedules them newest-first with a deterministic 2:1:1 token allocation across user statements, unverified model interpretations, and unapplied update proposals. This prevents long user statements from consuming the entire state budget before the two model-generated but explicitly unverified channels can be represented. Unused channel capacity is naturally reassigned when a channel has fewer records.
