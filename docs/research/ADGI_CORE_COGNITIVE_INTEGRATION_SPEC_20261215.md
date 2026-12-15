@@ -29,7 +29,7 @@ Keep the existing attention and FFN path intact. Conceptually, a block becomes:
 
 The LCSI path must be opt-in and independently configurable by layer. It must not alter attention masks, causal ordering, or KV-cache semantics of the baseline path. State vectors must carry channel/type IDs and explicit validity masks. Missing or invalid state must fail closed to the baseline behavior, not become fabricated context.
 
-Zero-initialized modulation gates are required so that, before training, enabling the module does not perturb logits beyond a strict numerical tolerance. The state encoder and LCSI parameters must be separately identifiable in checkpoints and optimizer groups.
+LCSI must be explicitly disabled by default; a baseline model must not carry LCSI parameters or optimizer overhead. In an enabled model, zero-initialized modulation gates are required so that, before training, supplying state does not perturb logits beyond a strict numerical tolerance. Keep the read projection normally initialized so the gate can learn on the first step and the projection can learn after the gate opens. The state encoder and LCSI parameters must be separately identifiable in checkpoints and optimizer groups.
 
 ## 4. Relationship to existing ADGI architecture
 
@@ -114,7 +114,7 @@ If a gate is not measured, it is unknown, not passed.
 1. Audit the current Native block and cognitive-context interfaces against this contract.
 2. Implement a standalone LCSI module with no runtime default activation.
 3. Add zero-init equivalence, mask, causal, and cache tests.
-4. Add optional block integration behind an explicit config flag.
+4. Add optional block integration behind an explicit config flag; disabled models must not instantiate LCSI parameters.
 5. Add checkpoint compatibility and optimizer-group tests.
 6. Run the five-arm controlled experiment on a small, sealed CCL development benchmark.
 7. Only then consider state-write proposals and broader training objectives.
