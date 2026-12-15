@@ -245,8 +245,18 @@ if torch is not None:
    self,input_ids,*,attention_mask=None,labels=None,context_input_ids=None,
    context_type_ids=None,context_attention_mask=None,past_key_values=None,use_cache=False,
    return_hidden_states=False,cognitive_state_vectors=None,cognitive_state_mask=None,
-   cognitive_state_mode="pooled",
+   cognitive_state_input_ids=None,cognitive_state_type_ids=None,
+   cognitive_state_attention_mask=None,cognitive_state_mode="pooled",
   ):
+   record_fields=(cognitive_state_input_ids,cognitive_state_type_ids,cognitive_state_attention_mask)
+   if any(value is not None for value in record_fields):
+    if not all(value is not None for value in record_fields):
+     raise ValueError("cognitive state token records require all three tensors")
+    if cognitive_state_vectors is not None or cognitive_state_mask is not None:
+     raise ValueError("cannot mix token records and pre-encoded vectors")
+    cognitive_state_vectors,cognitive_state_mask=self.encode_cognitive_state_records(*record_fields)
+   if cognitive_state_vectors is None and cognitive_state_mode != "pooled":
+    raise ValueError("non-default cognitive state mode requires state inputs")
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
    if cognitive_state_mode not in ("pooled","cross_attention"):
     raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
@@ -345,7 +355,9 @@ if torch is not None:
   def generate(
    self,input_ids,*,max_new_tokens,eos_token_id=None,
    context_input_ids=None,context_type_ids=None,context_attention_mask=None,
-   cognitive_state_vectors=None,cognitive_state_mask=None,cognitive_state_mode="pooled",
+   cognitive_state_vectors=None,cognitive_state_mask=None,
+   cognitive_state_input_ids=None,cognitive_state_type_ids=None,
+   cognitive_state_attention_mask=None,cognitive_state_mode="pooled",
   ):
    """Greedy generation with a bounded KV cache and optional cognitive prefix."""
    if max_new_tokens<0: raise ValueError("max_new_tokens must be non-negative")
@@ -357,6 +369,15 @@ if torch is not None:
     raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
    if cognitive_state_vectors is None and cognitive_state_mode != "pooled":
     raise ValueError("non-default cognitive_state_mode requires cognitive_state_vectors")
+   record_fields=(cognitive_state_input_ids,cognitive_state_type_ids,cognitive_state_attention_mask)
+   if any(value is not None for value in record_fields):
+    if not all(value is not None for value in record_fields):
+     raise ValueError("cognitive state token records require all three tensors")
+    if cognitive_state_vectors is not None or cognitive_state_mask is not None:
+     raise ValueError("cannot mix token records and pre-encoded vectors")
+    cognitive_state_vectors,cognitive_state_mask=self.encode_cognitive_state_records(*record_fields)
+   if cognitive_state_vectors is None and cognitive_state_mode != "pooled":
+    raise ValueError("non-default cognitive state mode requires state inputs")
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
    context_length=0
    if context_input_ids is not None:
