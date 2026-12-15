@@ -132,3 +132,8 @@ The `generate_with_foundation_retrieval` integration connects planning, the ACL-
 
 
 The retrieval provider also verifies the validator-produced record schema, empty quarantine list, provenance, approved license, expert review, passed negative-case verification and canonical content hash before indexing. Its cached corpus rows are immutable between retrieval calls; the ACL callback receives a copy and is re-evaluated for every record on every query. Retrieval SFT now requires non-empty split-family lineage and records disjoint family hashes for train, validation and sealed test. A CLI integration test trains one step from a base checkpoint, reloads the resulting checkpoint and evaluates the sealed partition.
+
+
+## Synthetic context experiment reproducibility adjustment
+
+The five-seed context-conditioning and compositional experiments now use learning rate `0.006`, selected from the disjoint development-seed optimizer sweep (`0.003`, `0.006`, `0.012`). Acceptance seeds and acceptance thresholds are unchanged. This adjustment addresses observed CPU-platform numerical sensitivity: the previous Azure runner accepted all gates, while an AWS runner with the same PyTorch version produced one failed conditioning seed and one failed compositional seed. The next exact-head run must re-establish acceptance; this adjustment is not itself a pass and does not change the experiment's synthetic-only interpretation.
