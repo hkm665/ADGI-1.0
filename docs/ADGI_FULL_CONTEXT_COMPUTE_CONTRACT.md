@@ -113,7 +113,7 @@ local self-attention score-position count is 1/300 of dense full-sequence
 attention. This is **not** a 300x total-compute speedup: the 80-layer
 feed-forward path still evaluates all 614,400 tokens. With the default
 80-layer profile (d_model=256, d_ff=704, dense SwiGLU), the three SwiGLU linear
-maps alone account for 2,670,? MACs per request; use the returned exact
+maps alone account for 26,575,110,144,000 MACs per request; use the returned exact
 integer rather than treating this partial count as total FLOPs. MoE with
 identical expert width multiplies these expert MACs by top-k; it is not
 automatically cheaper than dense SwiGLU. The estimator explicitly excludes
