@@ -129,6 +129,23 @@ class LanguageUnderstandingTests(unittest.TestCase):
         self.assertEqual(coref["provenance_status"], "verified_prior_user_input")
         self.assertEqual(result["status"], "semantic_frame_drafted")
 
+
+    def test_coreference_mention_must_exist_in_current_user_utterance(self):
+        request = LanguageRequest(
+            request_id="coref-phantom-mention", text="查询员工 E-300 的部门。",
+            context={"recent_turns": [{
+                "turn_id": "turn-1", "role": "user", "source": "user_input",
+                "content": "员工 E-300 原来属于销售部。",
+            }]},
+        )
+        result = understand_text(CoreferenceProvider([{
+            "mention": "他", "resolution_status": "resolved",
+            "referent_id": "E-300", "source_turn_id": "turn-1",
+            "evidence_text": "他",
+        }]), request)
+        self.assertEqual(result["semantic_frame"]["coreferences"], [])
+        self.assertEqual(result["status"], "semantic_frame_drafted")
+
     def test_assistant_candidate_turn_cannot_ground_coreference(self):
         request = LanguageRequest(
             request_id="coref-untrusted", text="他现在调到市场部了吗？",
