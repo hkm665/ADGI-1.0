@@ -25,6 +25,12 @@ The cases cover entity extraction, subject-predicate-object relation roles (with
 correction, temporal constraints, compound constraints, ambiguity preservation,
 multiple intents, unsupported premises, cross-turn revision, contrastive negation scope,
 conditional action gates, causal-versus-correlational reasoning, temporal precedence, and ambiguous pronoun/demonstrative resolution across multiple candidate entities.
+The correction scenario now checks the original positive relation, the corrected
+positive relation, and the negative polarity attached specifically to the superseded
+department. Multi-candidate coreference scenarios require all grounded candidates to
+remain in one ambiguous record and explicitly reject selecting either candidate as
+the resolved referent. These assertions test semantic structure, not just keyword
+presence.
 Relation records use explicit `subject`, `predicate`, and `object` roles. The prompt
 contract distinguishes `causes` from mere correlation and uses directed `precedes` /
 `follows` predicates for event ordering. The benchmark checks these exact directed
