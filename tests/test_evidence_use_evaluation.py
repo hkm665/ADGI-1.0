@@ -155,7 +155,7 @@ class EvidenceUseEvaluationTests(unittest.TestCase):
         from adgi.native_transformer import ByteTokenizer
         model = build_model(NativeTransformerConfig(
             vocab_size=260, d_model=32, n_layers=1, n_heads=4,
-            n_kv_heads=2, d_ff=64, max_seq_len=512, dropout=0.0,
+            n_kv_heads=2, d_ff=64, max_seq_len=1024, dropout=0.0,
         ))
         class RecordingModel:
             def __init__(self, inner):
