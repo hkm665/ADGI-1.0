@@ -24,6 +24,7 @@ class RequestContextIntakeTests(unittest.TestCase):
     def test_rejects_lone_unicode_surrogate_as_explicit_value_error(self):
         with self.assertRaisesRegex(ValueError, "surrogate"):
             ingest_request_context("\\ud800")
+
     def test_accepts_exact_600_kib_multibyte_payload_without_loss(self):
         text = "汉" * (MIN_REQUEST_BYTES // 3)
         self.assertEqual(len(text.encode("utf-8")), MIN_REQUEST_BYTES)
@@ -43,20 +44,29 @@ class RequestContextIntakeTests(unittest.TestCase):
 
     def test_rejects_invalid_utf8_and_non_text_payloads(self):
         with self.assertRaisesRegex(ValueError, "valid UTF-8"):
-            ingest_request_context(b"\xff\xfe", min_bytes=1)
+            ingest_request_context(b"\\xff\\xfe", min_bytes=1)
         with self.assertRaises(TypeError):
             ingest_request_context(123, min_bytes=1)
 
     def test_chunk_ranges_are_contiguous_and_prefer_paragraph_boundaries(self):
-        payload = ("alpha\n\nbeta\n\ngamma\n\n" * 20).encode("utf-8")
+        payload = ("alpha\\n\\nbeta\\n\\ngamma\\n\\n" * 20).encode("utf-8")
         manifest = ingest_request_context(payload, min_bytes=1, max_bytes=10000, chunk_bytes=32)
         chunks = manifest["chunks"]
-        self.assertTrue(chunks[0]["text"].endswith("\n\n"))
+        self.assertTrue(chunks[0]["text"].endswith("\\n\\n"))
         self.assertEqual(chunks[0]["start_byte"], 0)
         self.assertEqual(chunks[-1]["end_byte"], len(payload))
         for left, right in zip(chunks, chunks[1:]):
             self.assertEqual(left["end_byte"], right["start_byte"])
         self.assertEqual(b"".join(chunk["text"].encode("utf-8") for chunk in chunks), payload)
+
+    def test_paragraph_and_line_boundaries_never_exceed_chunk_budget(self):
+        payload = ("abcdefghij\\n\\n" + "klmnopqrst\\n" + "汉🙂" * 40).encode("utf-8")
+        target = 16
+        manifest = ingest_request_context(
+            payload, min_bytes=1, max_bytes=10000, chunk_bytes=target
+        )
+        self.assertTrue(all(chunk["byte_length"] <= target for chunk in manifest["chunks"]))
+        self.assertEqual(reconstruct_request_context(manifest), payload.decode("utf-8"))
 
     def test_retrieves_exact_original_span_and_rejects_mid_codepoint_offsets(self):
         payload = "A汉🙂C".encode("utf-8")
@@ -109,7 +119,7 @@ class RequestContextIntakeTests(unittest.TestCase):
             verify_context_manifest(tampered)
 
     def test_profile_reports_full_byte_coverage_without_claiming_tokens(self):
-        manifest = ingest_request_context("hello\nworld" * 20, min_bytes=1, max_bytes=1000, chunk_bytes=32)
+        manifest = ingest_request_context("hello\\nworld" * 20, min_bytes=1, max_bytes=1000, chunk_bytes=32)
         report = profile_context_manifest(manifest)
         self.assertTrue(report["source_coverage_complete"])
         self.assertEqual(report["retained_source_bytes"], report["source_byte_length"])
