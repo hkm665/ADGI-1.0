@@ -26,6 +26,7 @@ class NativeTransformerConfig:
  norm_eps:float=1e-5
  tie_embeddings:bool=True
  context_types:int=6
+ enable_lcsi:bool=False
  def validate(self):
   if self.vocab_size<4 or self.d_model<=0 or self.n_layers<=0 or self.n_heads<=0: raise ValueError("invalid model dimensions")
   if self.d_model%self.n_heads: raise ValueError("d_model must be divisible by n_heads")
@@ -34,6 +35,7 @@ class NativeTransformerConfig:
   if self.context_types<6: raise ValueError("context_types must cover all ADGI context channels")
   if self.d_ff<=0 or self.max_seq_len<=0 or self.rope_theta<=0: raise ValueError("invalid sequence or FFN configuration")
   if not 0<=self.dropout<1: raise ValueError("dropout must be in [0,1)")
+  if not isinstance(self.enable_lcsi,bool): raise ValueError("enable_lcsi must be a boolean")
  def to_dict(self): return asdict(self)
 
 class ByteTokenizer:
@@ -115,11 +117,12 @@ if torch is not None:
   def __init__(self,c):
    super().__init__(); self.attn_norm=RMSNorm(c.d_model,c.norm_eps); self.attention=GroupedQueryAttention(c)
    self.ffn_norm=RMSNorm(c.d_model,c.norm_eps); self.feed_forward=SwiGLU(c); self.dropout=nn.Dropout(c.dropout)
-   # Optional read-only ADGI cognitive pathway. Zero gate preserves exact baseline behavior.
-   self.cognitive_state_proj=nn.Linear(c.d_model,c.d_model,bias=False)
-   # Keep a trainable read projection; zero only the gate so baseline logits remain exact.
-   # Zeroing both would make the gate and projection gradients simultaneously zero.
-   self.cognitive_state_gate=nn.Parameter(torch.zeros(()))
+   # LCSI parameters exist only in explicitly enabled experimental models.
+   if c.enable_lcsi:
+    self.cognitive_state_proj=nn.Linear(c.d_model,c.d_model,bias=False)
+    # Zero only the gate: this preserves exact baseline logits while allowing
+    # the gate to learn on the first step and the projection on subsequent steps.
+    self.cognitive_state_gate=nn.Parameter(torch.zeros(()))
   def forward(self,x,attention_mask=None,*,past_key_value=None,position_offset=0,use_cache=False,
               cognitive_state_vectors=None,cognitive_state_mask=None):
    attention_result=self.attention(
@@ -133,6 +136,8 @@ if torch is not None:
    x=x+self.dropout(attention_output)
    x=x+self.dropout(self.feed_forward(self.ffn_norm(x)))
    if cognitive_state_vectors is not None:
+    if not hasattr(self,"cognitive_state_proj"):
+     raise ValueError("cognitive state vectors require enable_lcsi=True")
     if cognitive_state_vectors.ndim!=3 or cognitive_state_vectors.shape[0]!=x.shape[0] or cognitive_state_vectors.shape[2]!=x.shape[2]:
      raise ValueError("cognitive_state_vectors must be [batch, state_sequence, d_model]")
     if cognitive_state_mask is None:
@@ -184,6 +189,8 @@ if torch is not None:
      raise ValueError("cognitive context may only be supplied during cache prefill")
    x=self.token_embedding(input_ids)
    if cognitive_state_vectors is not None:
+    if not self.config.enable_lcsi:
+     raise ValueError("cognitive state vectors require enable_lcsi=True")
     if cognitive_state_vectors.ndim!=3 or cognitive_state_vectors.shape[0]!=input_ids.shape[0] or cognitive_state_vectors.shape[2]!=self.config.d_model:
      raise ValueError("cognitive_state_vectors must be [batch, state_sequence, d_model]")
     if cognitive_state_vectors.device!=input_ids.device:
