@@ -65,6 +65,53 @@ F. 自我改进：反馈采集、实验设计、能力评估、训练更新、�
 
 必须分别证明：输入完整性、token 覆盖、token×layer 执行、梯度可达、latent 对最终输出有真实影响。分别测试 40/60/80 层、PICE 开关/配置、不同 chunk 长度和不同上下文规模。600KB 是字节目标，不是 token 数或算力承诺。
 
+### 4.1 600KB+ 的计算下界与“真正参与计算”定义
+
+必须把“每个输入 token 参与 80 层计算”与“每个 token 对所有其他 token 做全局注意力”分开。前者可以作为覆盖验收要求；后者是一个代价极高的特定注意力实现，不应被默认成唯一实现。
+
+对长度为 T、隐藏宽度 d、层数 L 的因果 dense self-attention，忽略 batch、投影/MLP、norm、通信和反向传播，QK 与 AV 两次矩阵乘法的前向计算量可近似写为：
+
+\[
+F_{\text{causal-attn}} \approx 2 L T^2 d
+\]
+
+下面只展示 token 数情景，不把字节数直接当 token 数；600KiB 输入最终会产生多少 token，必须由冻结 tokenizer 实测。
+
+| 假设 token 数 T | d=512，80层 | d=1024，80层 |
+|---:|---:|---:|
+| 150,000 | 1.84 PFLOPs | 3.69 PFLOPs |
+| 300,000 | 7.37 PFLOPs | 14.75 PFLOPs |
+| 614,400 | 30.92 PFLOPs | 61.85 PFLOPs |
+
+这是 attention 前向估算，不是整模型成本；训练还要计入反向传播和激活，推理还要区分 prefill/decode。若 materialize 全局注意力分数矩阵，显存会远超常规单卡容量；FlashAttention 能避免完整分数矩阵落显存，但不会消除 dense attention 的二次计算复杂度。
+
+**建议首轮主线采用全分辨率分块主干作为对照候选：**
+- 所有有效 token 无损 tokenize，并保留 byte/token offsets；
+- 每个有效 token 在 80 层主干中都有可审计的本地计算路径；
+- 局部 attention 在 chunk 内做精确计算；
+- PICE 或其他跨块机制负责有限频率的远距离信息交换；
+- 关键事实、冲突和高风险结论可按需走 exact-span 回查；
+- 压缩 latent 不得替代原始输入或成为唯一证据。
+
+在 chunk 长度 C、无重叠分块的理想化局部因果 attention 下，attention 前向成本约为：
+
+\[
+F_{\text{local-attn}} \approx 2 L T C d
+\]
+
+例如 T=614,400、C=2,048、d=1,024、L=80 时，局部 attention 约 0.206 PFLOPs；这只是公式情景估算，不是 ADGI 实测，也未计入 PICE 跨块交互、重叠、padding、projection/MLP、物化或通信。它说明“全 token×80层本地计算 + 稀疏跨块交换”与“全局 dense attention”是不同的复杂度选择。
+
+**验收口径必须同时提供：**
+1. byte coverage：原始字节是否完整接收、保存和可回查；
+2. token coverage：有效 token 数、padding/特殊 token 口径；
+3. token×layer coverage：每层实际参与计算的有效 token 数，禁止用输入长度代替；
+4. gradient coverage：训练时每类 token 是否对目标损失有梯度路径；
+5. cross-chunk coverage：远距离依赖实际经过哪些通信层、读写了多少状态；
+6. fidelity：精确数字、否定、代码/JSON、冲突、跨段约束是否通过盲测；
+7. cost：实际 FLOPs/MACs、显存、HBM、通信、能耗和端到端延迟。
+
+不能把 600KB 可接收、600KB 被编码、600KB token 经过 80 层、600KB token 全局两两注意力这四种声明混为一谈。
+
 ## 5. 预训练内生压缩方案
 
 将压缩作为训练目标和架构机制研究，而不是只在推理端裁剪上下文。
