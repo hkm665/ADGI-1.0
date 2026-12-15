@@ -164,6 +164,17 @@ class NativeRetrievalPlanTests(unittest.TestCase):
         self.assertGreater(manifest["sealed_test_count"], 0)
         self.assertTrue(manifest["training_authorized_by_caller"])
         self.assertTrue(manifest["license_evidence"])
+        self.assertFalse(set(manifest["train_family_hashes"]) & set(manifest["validation_family_hashes"]))
+        self.assertFalse(set(manifest["train_family_hashes"]) & set(manifest["sealed_test_family_hashes"]))
+        self.assertFalse(set(manifest["validation_family_hashes"]) & set(manifest["sealed_test_family_hashes"]))
+        invalid_family = dict(examples[0])
+        invalid_family["split_family_id"] = ""
+        with self.assertRaisesRegex(ValueError, "split_family_id"):
+            build_retrieval_plan_dataloaders(
+                [invalid_family] + examples[1:],
+                batch_size=2, max_seq_len=2048, validation_fraction=0.2,
+                test_fraction=0.2, seed=13, authorize_training=True,
+            )
 
     def test_prompt_contract_explicitly_denies_authority(self):
         prompt = retrieval_plan_prompt("Find the latest policy.")
