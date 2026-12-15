@@ -172,6 +172,38 @@ if torch is not None:
   @staticmethod
   def _init_weights(m):
    if isinstance(m,(nn.Linear,nn.Embedding)): nn.init.normal_(m.weight,mean=0.0,std=0.02)
+  def encode_cognitive_state_records(self,input_ids,type_ids,attention_mask):
+   """Encode typed state records with the model's shared token/type embeddings.
+
+   Shapes are [batch, records, tokens]. Each record becomes one masked-mean
+   vector; an all-masked record is returned with a false record mask.
+   """
+   if not self.config.enable_lcsi:
+    raise ValueError("cognitive state encoding requires enable_lcsi=True")
+   if input_ids.ndim!=3 or type_ids.shape!=input_ids.shape or attention_mask.shape!=input_ids.shape:
+    raise ValueError("state input_ids, type_ids and attention_mask must share [batch, records, tokens] shape")
+   if input_ids.shape[0]<=0 or input_ids.shape[1]<=0 or input_ids.shape[2]<=0:
+    raise ValueError("cognitive state record dimensions must be non-empty")
+   if input_ids.device!=type_ids.device or input_ids.device!=attention_mask.device:
+    raise ValueError("cognitive state tensors must share a device")
+   if input_ids.is_floating_point() or input_ids.is_complex() or input_ids.dtype==torch.bool:
+    raise ValueError("cognitive state input_ids must use an integer dtype")
+   if type_ids.is_floating_point() or type_ids.is_complex() or type_ids.dtype==torch.bool:
+    raise ValueError("cognitive state type_ids must use an integer dtype")
+   if input_ids.numel() and (input_ids.min()<0 or input_ids.max()>=self.config.vocab_size):
+    raise ValueError("cognitive state token ID outside vocabulary")
+   if type_ids.numel() and (type_ids.min()<0 or type_ids.max()>=self.config.context_types):
+    raise ValueError("cognitive state type ID outside configured channels")
+   if attention_mask.is_floating_point() and not torch.isfinite(attention_mask).all().item():
+    raise ValueError("cognitive state attention mask must be finite")
+   if not torch.all((attention_mask==0)|(attention_mask==1)).item():
+    raise ValueError("cognitive state attention mask must contain only zero/one values")
+   valid=attention_mask.bool()
+   embedded=self.token_embedding(input_ids)+self.context_type_embedding(type_ids)
+   weights=valid.to(embedded.dtype).unsqueeze(-1)
+   denominator=weights.sum(dim=2).clamp_min(1.0)
+   vectors=(embedded*weights).sum(dim=2)/denominator
+   return vectors,valid.any(dim=2)
   def forward(
    self,input_ids,*,attention_mask=None,labels=None,context_input_ids=None,
    context_type_ids=None,context_attention_mask=None,past_key_values=None,use_cache=False,
