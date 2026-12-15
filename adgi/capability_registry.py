@@ -6,6 +6,7 @@ code or dynamic imports are executed.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -416,7 +417,15 @@ def _prepare_task_candidate_from_payload(p: dict[str, Any]) -> tuple[dict[str, A
 
 def _nlp_task_model_candidate(p: dict[str, Any]) -> dict[str, Any]:
     """Bind a semantic interpretation to its exact stored user turn; no dispatch."""
-    candidate, _scope = _prepare_task_candidate_from_payload(p)
+    candidate, scope = _prepare_task_candidate_from_payload(p)
+    # Scope is runtime envelope metadata. If exposed on this legacy candidate
+    # response, include it in a freshly computed envelope digest rather than
+    # silently invalidating the digest produced by task_model.
+    candidate["conversation_store_scope"] = scope
+    payload = {key: value for key, value in candidate.items() if key != "candidate_digest"}
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                         separators=(",", ":"), allow_nan=False)
+    candidate["candidate_digest"] = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
     return candidate
 
 
