@@ -117,7 +117,7 @@ GPU utilization percentage alone is not an objective. Maximize useful, correct w
 
 ## 9. Implementation sequencing
 
-- Phase 0: add layer-range execution support to the Native Transformer without changing the existing `forward` contract; test cache, masks, MoE loss and router stats.
+- Phase 0: add layer-range execution support to the Native Transformer without changing the existing `forward` contract; test cache, masks, MoE loss and router stats. **Initial primitive implemented** as `ADGINativeTransformer.forward_layer_range()`; it accepts already embedded hidden states, executes a half-open layer range, returns pre-final-norm states for intermediate ranges, and applies `final_norm` only when the range reaches `n_layers`. It does not expose KV cache or logits. Regression coverage compares sequential ranges against ordinary full forward and checks gradients, LCSI state reads, invalid bounds, and MoE auxiliary/router outputs. This completes the execution primitive only; PICE itself remains unimplemented.
 - Phase 1: add a small exchange adapter and reducer with request-batch isolation tests.
 - Phase 2: add PICE strategy A to `FullContextComputer`, behind an explicit `exchange_interval` option; default remains disabled.
 - Phase 3: add parity/gradient/checkpoint tests and benchmark arms A0/A1/A2.
