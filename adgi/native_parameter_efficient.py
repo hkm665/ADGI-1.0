@@ -174,7 +174,7 @@ def save_lora_adapter(
         if not torch.isfinite(row["A"]).all().item() or not torch.isfinite(row["B"]).all().item():
             raise ValueError(f"LoRA adapter contains non-finite values for {name}")
     payload = {
-        "schema": "adgi-native-lora-adapter-v1",
+        "schema": "adgi-native-lora-adapter-v2",
         "base_checkpoint_sha256": base_checkpoint_sha256,
         "model_config": model_config,
         "tokenizer_metadata": tokenizer_metadata,
@@ -204,7 +204,7 @@ def load_lora_adapter(
     """Load an adapter only onto its exact base checkpoint/config/tokenizer."""
     _require_torch()
     payload = torch.load(path, map_location="cpu", weights_only=True)
-    if not isinstance(payload, dict) or payload.get("schema") != "adgi-native-lora-adapter-v1":
+    if not isinstance(payload, dict) or payload.get("schema") != "adgi-native-lora-adapter-v2":
         raise ValueError("unsupported LoRA adapter schema")
     if not isinstance(expected_base_checkpoint_sha256, str) or re.fullmatch(r"[0-9a-fA-F]{64}", expected_base_checkpoint_sha256) is None:
         raise ValueError("expected_base_checkpoint_sha256 must be a 64-character SHA-256 hex digest")
