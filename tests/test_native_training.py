@@ -509,6 +509,13 @@ class NativeTrainingTests(unittest.TestCase):
         fisher = estimate_diagonal_fisher(model, [batch], max_batches=1)
         self.assertEqual(fisher["fisher_objective"], "language_model_loss")
         state = build_ewc_state(model, fisher)
+        named_parameters = dict(model.named_parameters())
+        penalized_name = next(
+            name for name, importance in state["fisher"].items()
+            if torch.count_nonzero(importance).item() > 0
+        )
+        with torch.no_grad():
+            named_parameters[penalized_name].add_(0.01)
 
         result = train_native_transformer(
             model, [batch],
@@ -518,7 +525,7 @@ class NativeTrainingTests(unittest.TestCase):
         )
         record = result["history"][-1]
         self.assertGreaterEqual(record["moe_aux_loss"], 0.0)
-        self.assertGreaterEqual(record["ewc_penalty"], 0.0)
+        self.assertGreater(record["ewc_penalty"], 0.0)
         self.assertAlmostEqual(
             record["train_loss"],
             record["language_model_loss"] + record["moe_aux_loss"] + record["ewc_penalty"],
