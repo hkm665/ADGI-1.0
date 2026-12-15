@@ -93,6 +93,64 @@ class NativeContinualLearningTests(unittest.TestCase):
                 "ewc-diagonal-fisher",
             )
 
+    def test_combined_lcsi_moe_ewc_training_and_resume(self):
+        torch.manual_seed(919)
+        config = NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
+            enable_lcsi=True, ffn_type="moe", moe_num_experts=3, moe_top_k=2,
+        )
+        model = build_model(config)
+        records = {
+            "cognitive_state_input_ids": torch.tensor([[[1, 31, 32], [1, 41, 42]]]),
+            "cognitive_state_type_ids": torch.tensor([[[0, 1, 1], [0, 2, 2]]]),
+            "cognitive_state_attention_mask": torch.tensor([[[1, 1, 1], [1, 1, 0]]]),
+            "cognitive_state_mode": "cross_attention",
+        }
+        batches = [
+            {"input_ids": torch.tensor([[1, 10, 11, 12, 13]]), **records},
+            {"input_ids": torch.tensor([[1, 10, 11, 12, 13]]), **records},
+        ]
+        initial_reader = {
+            name: value.detach().clone()
+            for name, value in model.state_dict().items()
+            if "cognitive_state_cross_q" in name
+        }
+        initial_router = {
+            name: value.detach().clone()
+            for name, value in model.state_dict().items()
+            if "feed_forward.router" in name
+        }
+        fisher = estimate_diagonal_fisher(model, batches)
+        state = build_ewc_state(model, fisher)
+        training_config = NativeTrainingConfig(
+            epochs=1, learning_rate=1e-3, seed=919,
+            cognitive_state_mode="cross_attention",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "lcsi-moe-ewc.pt"
+            trained = train_native_transformer(
+                model, batches, config=training_config,
+                checkpoint_path=checkpoint, ewc_state=state, ewc_strength=0.05,
+            )
+            metrics = trained["history"][-1]
+            self.assertGreater(metrics["moe_aux_loss"], 0.0)
+            self.assertGreaterEqual(metrics["ewc_penalty"], 0.0)
+            self.assertTrue(any(
+                not torch.equal(value, model.state_dict()[name])
+                for name, value in initial_reader.items()
+            ))
+            self.assertTrue(any(
+                not torch.equal(value, model.state_dict()[name])
+                for name, value in initial_router.items()
+            ))
+            resumed = train_native_transformer(
+                build_model(config), batches, config=training_config,
+                resume_from=checkpoint, checkpoint_path=checkpoint,
+                ewc_strength=0.05,
+            )
+            self.assertEqual(resumed["completed_epochs"], 2)
+
     def test_ewc_training_requires_state_and_rejects_strength_mismatch(self):
         model = self.make_model()
         with self.assertRaisesRegex(ValueError, "ewc_state is required"):
