@@ -15,13 +15,17 @@ def _build_tokenizer_samples(
     """Build a bounded deterministic BPE sample from training docs only."""
     if max_bytes <= 0:
         raise ValueError("tokenizer-sample-bytes must be positive")
-    candidates = [document["text"] for document in training_documents]
-    candidates.extend(
-        record["text"]
-        for document in training_documents
-        for record in document["records"]
-    )
-    candidates = [value for value in candidates if isinstance(value, str) and value]
+    candidates = []
+    for document in training_documents:
+        candidates.append((document["id"], document["text"]))
+        candidates.extend(
+            (document["id"], record["text"])
+            for record in document["records"]
+        )
+    candidates = [
+        (document_id, value) for document_id, value in candidates
+        if isinstance(value, str) and value
+    ]
     if not candidates:
         raise ValueError("training partition contains no tokenizer training text")
     rng = random.Random(seed)
@@ -30,7 +34,8 @@ def _build_tokenizer_samples(
     selected = candidates[:sample_count]
     base_quota, remainder = divmod(max_bytes, sample_count)
     samples = []
-    for index, candidate in enumerate(selected):
+    sampled_document_ids = set()
+    for index, (document_id, candidate) in enumerate(selected):
         quota = base_quota + (1 if index < remainder else 0)
         characters = list(candidate)
         start = rng.randrange(len(characters))
@@ -44,9 +49,10 @@ def _build_tokenizer_samples(
             used += width
         if window:
             samples.append("".join(window))
+            sampled_document_ids.add(document_id)
     if not samples:
         raise ValueError("tokenizer byte budget is too small for the training text")
-    return samples
+    return samples, sorted(sampled_document_ids)
 
 
 def build_parser():
@@ -89,7 +95,7 @@ def main(argv=None):
     train_docs,val_docs=split_lcsi_documents(
         docs,validation_fraction=args.validation_fraction,seed=args.seed
     )
-    samples=_build_tokenizer_samples(
+    samples,tokenizer_training_document_ids=_build_tokenizer_samples(
         train_docs,max_bytes=args.tokenizer_sample_bytes,seed=args.seed
     )
     tokenizer=ByteBPETokenizer.train(samples,vocab_size=args.tokenizer_vocab_size)
@@ -113,14 +119,14 @@ def main(argv=None):
             **tokenizer.to_metadata(),
             "corpus":manifest,
             "tokenizer_training_split":"train_only",
-            "tokenizer_training_document_ids":sorted(item["id"] for item in train_docs),
+            "tokenizer_training_document_ids":tokenizer_training_document_ids,
         },device=args.device)
     report={"status":"training_completed","checkpoint":args.output,
         "global_step":result["global_step"],"history":result["history"],
         "corpus":manifest,"model_config":config.to_dict(),
         "tokenizer":tokenizer.to_metadata(),
         "tokenizer_training_split":"train_only",
-        "tokenizer_training_document_ids":sorted(item["id"] for item in train_docs),
+        "tokenizer_training_document_ids":tokenizer_training_document_ids,
         "warning":"Training completion and loss do not establish LCSI task utility; use controlled ablations and held-out tasks."}
     print(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False))
     return 0
