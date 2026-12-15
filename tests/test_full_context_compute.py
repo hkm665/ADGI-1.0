@@ -188,6 +188,11 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(together["exchange_count"], 2)
         self.assertEqual(together["chunk_mask"].tolist(), [[True, True], [False, True]])
         self.assertEqual(together["chunk_latents"].shape, (2, 8, 32))
+        self.assertEqual(
+            together["chunk_latent_mask"].tolist(),
+            [[True] * 8, [False] * 4 + [True] * 4],
+        )
+        self.assertEqual(together["chunk_latents"].shape, (2, 8, 32))
         self.assertEqual(together["chunk_latent_mask"].shape, (2, 8))
         self.assertEqual(together["chunk_latent_count"], 4)
         self.assertTrue(torch.isfinite(together["cognitive_state_vectors"]).all().item())
@@ -229,6 +234,14 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertTrue(torch.allclose(
             checkpointed.inter_chunk_reducer.reducer.in_proj_weight.grad,
             plain.inter_chunk_reducer.reducer.in_proj_weight.grad, atol=1e-5, rtol=1e-5,
+        ))
+        self.assertTrue(torch.allclose(
+            checkpointed.chunk_fusion.in_proj_weight.grad,
+            plain.chunk_fusion.in_proj_weight.grad, atol=1e-5, rtol=1e-5,
+        ))
+        self.assertTrue(torch.allclose(
+            checkpointed.chunk_latent_queries.grad,
+            plain.chunk_latent_queries.grad, atol=1e-5, rtol=1e-5,
         ))
 
     def test_periodic_exchange_preserves_moe_auxiliary_gradients(self):
