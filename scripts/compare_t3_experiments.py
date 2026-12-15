@@ -177,6 +177,7 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
         "split": reference[1],
         "split_sha256": reference[2],
         "evaluator_version": reference[3],
+        "example_count": reference_example_count,
         "baseline_arm": baseline,
         "arms": summary,
         "promotion_decision": "NOT_AUTOMATIC",
