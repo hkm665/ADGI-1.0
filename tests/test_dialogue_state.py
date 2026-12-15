@@ -3,7 +3,7 @@ from adgi.dialogue_state import build_dialogue_state_proposal
 
 
 def event(kind="correct", previous=None, new="市场部", status="resolved",
-          target_status="resolved_user_turn", source="t2"):
+          target_status="resolved_user_turn", source="t2", scope="current_department"):
     return {"event_id": source, "source_turn_id": source,
             "source_interpretation_id": "i-" + source,
             "epistemic_status": "candidate_not_verified_fact",
@@ -31,6 +31,18 @@ class DialogueStateProposalTests(unittest.TestCase):
             event(new="市场部"), event(previous="市场部", new="研发部", source="t3")])
         self.assertEqual([x["status"] for x in result["items"]],
                          ["superseded_candidate", "candidate_pending_review"])
+
+
+    def test_updates_in_different_scopes_are_not_reconciled_as_revisions(self):
+        result = build_dialogue_state_proposal([
+            event(new="市场部", scope="current_department"),
+            event(previous="市场部", new="研发部", source="t3", scope="historical_department"),
+        ])
+        self.assertEqual(
+            [item["status"] for item in result["items"]],
+            ["candidate_pending_review", "candidate_pending_review"],
+        )
+        self.assertEqual(result["summary"]["superseded_candidate_count"], 0)
 
     def test_divergent_updates_are_conflicted(self):
         result = build_dialogue_state_proposal([
