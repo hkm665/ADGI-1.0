@@ -98,6 +98,26 @@ class NativeContinualLearningTests(unittest.TestCase):
             self.assertIs(parameter.grad, original[name])
             self.assertTrue(torch.equal(parameter.grad, torch.full_like(parameter, 0.25)))
 
+    def test_fisher_estimation_preserves_mixed_submodule_train_eval_modes(self):
+        model = self.make_model()
+        model.train()
+        model.layers[0].attention.eval()
+        model.layers[0].ffn_norm.train()
+        before = {name: module.training for name, module in model.named_modules()}
+        estimate_diagonal_fisher(model, self.batches(), max_batches=1)
+        after = {name: module.training for name, module in model.named_modules()}
+        self.assertEqual(after, before)
+
+    def test_fisher_failure_preserves_mixed_submodule_train_eval_modes(self):
+        model = self.make_model()
+        model.train()
+        model.layers[0].attention.eval()
+        before = {name: module.training for name, module in model.named_modules()}
+        with self.assertRaisesRegex(TypeError, "mapping containing input_ids"):
+            estimate_diagonal_fisher(model, [{"not_input_ids": torch.ones(1)}])
+        after = {name: module.training for name, module in model.named_modules()}
+        self.assertEqual(after, before)
+
     def test_fisher_setup_failure_does_not_change_model_mode(self):
         model = self.make_model()
         for parameter in model.parameters():
