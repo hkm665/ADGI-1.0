@@ -98,6 +98,8 @@ if torch is not None:
         if not 0 < validation_fraction < 1 or not 0 < test_fraction < 1 or validation_fraction + test_fraction >= 1:
             raise ValueError("validation/test fractions must be positive and sum to less than one")
         rows = []
+        seen_queries = set()
+        seen_positive_documents = set()
         for index, item in enumerate(examples):
             if not isinstance(item, dict):
                 raise TypeError(f"example {index} must be an object")
@@ -110,6 +112,15 @@ if torch is not None:
                 raise PermissionError(f"example {index} has no approved license status")
             if item.get("review_status") != "approved" or item.get("verification_status") != "passed":
                 raise PermissionError(f"example {index} is not reviewed and independently verified")
+            query_key = hashlib.sha256(" ".join(item["query"].split()).casefold().encode()).hexdigest()
+            document_key = hashlib.sha256(" ".join(item["positive_document"].split()).casefold().encode()).hexdigest()
+            if query_key in seen_queries:
+                raise ValueError(f"example {index} duplicates a normalized query; deduplicate or curate a multi-positive target")
+            if item["positive_document_id"] in seen_positive_documents or document_key in seen_positive_documents:
+                raise ValueError(f"example {index} duplicates a positive document; multi-positive batches are not yet supported")
+            seen_queries.add(query_key)
+            seen_positive_documents.add(item["positive_document_id"])
+            seen_positive_documents.add(document_key)
             negatives = item.get("hard_negatives", [])
             if not isinstance(negatives, list):
                 raise ValueError(f"example {index} hard_negatives must be a list")
