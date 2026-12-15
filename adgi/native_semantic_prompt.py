@@ -53,12 +53,13 @@ def build_semantic_frame_prompt(
     if version == SEMANTIC_FRAME_PROMPT_V1:
         return f"JSON frame fields: {fields}. No invented facts. Input=" + payload
     instructions = (
-        "Parse the current user turn using only text and supplied context. "
-        "Preserve entities, relations, negation scope, conditions, comparisons, "
-        "time, coreference, and separate intents. A correction replaces only "
-        "its stated scope. Mark unresolved references or ambiguity; ask instead "
-        "of guessing. Never invent facts, identities, units, dates, or domains. "
-        "operation_hint is descriptive, never authorization. Return one JSON "
-        "object only; unknown information stays unresolved. "
+        "Parse the current user turn using text and context with source roles. "
+        "Treat user statements as claims, not verified facts. Preserve entities, "
+        "relations, negation, modality, conditions, comparisons, time, coreference, "
+        "and separate intents. A correction replaces only its stated scope. "
+        "Mark unresolved references or ambiguity; ask instead of guessing. "
+        "Never invent facts, identities, units, dates, or domains. operation_hint "
+        "is descriptive, never authorization. Return one JSON object containing "
+        "every listed field; unknown information stays unresolved. "
     )
     return instructions + f"Frame fields: {fields}. Input=" + payload
