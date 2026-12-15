@@ -32,6 +32,23 @@ def _digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+_RESERVED_CONTEXT_KEYS = {
+    "target", "gold", "gold_label", "expected", "expected_semantic_frame",
+    "answer_key", "reference_answer",
+}
+
+
+def _reject_nested_gold_context(value: Any, path: str = "context") -> None:
+    if isinstance(value, Mapping):
+        for key, nested in value.items():
+            if isinstance(key, str) and key.casefold() in _RESERVED_CONTEXT_KEYS:
+                raise ValueError(f"{path} contains reserved evaluator/gold field: {key}")
+            _reject_nested_gold_context(nested, f"{path}.{key}")
+    elif isinstance(value, (list, tuple)):
+        for index, nested in enumerate(value):
+            _reject_nested_gold_context(nested, f"{path}[{index}]")
+
+
 def _validate_examples(examples: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     if not isinstance(examples, Sequence) or isinstance(examples, (str, bytes)) or not examples:
         raise ValueError("transfer examples must be a non-empty sequence")
@@ -59,6 +76,7 @@ def _validate_examples(examples: Sequence[Mapping[str, Any]]) -> list[dict[str, 
         if "context" in row and not isinstance(row["context"], Mapping):
             raise ValueError(f"examples[{index}].context must be an object")
         row["context"] = dict(row.get("context", {}))
+        _reject_nested_gold_context(row["context"])
         rows.append(row)
     return rows
 
@@ -234,7 +252,11 @@ def build_semantic_transfer_matrix(
     }
     # Keep the model-facing view physically separate from evaluator-side gold.
     target_eval_inputs = [
-        {key: value for key, value in row.items() if key != "target"}
+        {
+            "id": row["id"],
+            "text": row["text"],
+            "context": row["context"],
+        }
         for row in target_eval
     ]
     return {
