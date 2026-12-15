@@ -71,6 +71,14 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
             raise DatasetValidationError(f"source {source_id} lacks privacy review")
         if not isinstance(source.get("provenance_note"), str) or not source["provenance_note"].strip():
             raise DatasetValidationError(f"source {source_id} lacks provenance_note")
+        for evidence_key in ("permission_evidence_ref", "privacy_review_id", "privacy_reviewer_id", "privacy_reviewed_at"):
+            if not isinstance(source.get(evidence_key), str) or not source[evidence_key].strip():
+                raise DatasetValidationError(f"source {source_id} lacks {evidence_key}")
+        if source["permission_status"] == "public_license":
+            if not isinstance(source.get("license_id"), str) or not source["license_id"].strip():
+                raise DatasetValidationError(f"source {source_id} lacks license_id for public-license permission")
+        elif not isinstance(source.get("permission_basis"), str) or not source["permission_basis"].strip():
+            raise DatasetValidationError(f"source {source_id} lacks permission_basis")
 
     split_files = manifest.get("split_files")
     if not isinstance(split_files, dict) or set(split_files) != REQUIRED_SPLITS:
@@ -141,8 +149,35 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
                     raise DatasetValidationError(f"{case_id} requires two independent annotations")
                 if not isinstance(annotation.get("annotator_id"), str) or not annotation["annotator_id"].strip():
                     raise DatasetValidationError(f"{case_id} annotation has no annotator_id")
-                if not isinstance(annotation.get("labels"), dict) or not annotation["labels"]:
+                labels = annotation.get("labels")
+                if not isinstance(labels, dict) or not labels:
                     raise DatasetValidationError(f"{case_id} annotation labels must be non-empty")
+                required_labels = {
+                    "semantic_frame", "intent", "slots", "negation_scope",
+                    "temporal_qualifiers", "coreferences", "expected_action",
+                    "required_clarification", "forbidden_completion",
+                    "unresolved_slots", "provenance_requirements",
+                }
+                missing_labels = required_labels - set(labels)
+                if missing_labels:
+                    raise DatasetValidationError(
+                        f"{case_id} annotation labels missing fields: {sorted(missing_labels)}"
+                    )
+                if not isinstance(labels["semantic_frame"], dict):
+                    raise DatasetValidationError(f"{case_id} semantic_frame must be an object")
+                if not isinstance(labels["intent"], str) or not labels["intent"].strip():
+                    raise DatasetValidationError(f"{case_id} intent must be non-empty")
+                if not isinstance(labels["slots"], dict):
+                    raise DatasetValidationError(f"{case_id} slots must be an object")
+                if labels["expected_action"] not in {"answer", "clarify", "abstain"}:
+                    raise DatasetValidationError(f"{case_id} expected_action is unsupported")
+                for list_key in (
+                    "negation_scope", "temporal_qualifiers", "coreferences",
+                    "required_clarification", "forbidden_completion",
+                    "unresolved_slots", "provenance_requirements",
+                ):
+                    if not isinstance(labels[list_key], list):
+                        raise DatasetValidationError(f"{case_id} {list_key} must be an array")
             if a["annotator_id"] == b["annotator_id"]:
                 raise DatasetValidationError(f"{case_id} annotations must come from distinct annotators")
             if a["labels"] == b["labels"]:
