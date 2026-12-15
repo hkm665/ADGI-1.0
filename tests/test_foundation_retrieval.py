@@ -11,6 +11,7 @@ except ImportError:
 
 from adgi.foundation_retrieval import FoundationCorpusRetriever, generate_with_foundation_retrieval
 from adgi.native_evidence import build_evidence_context
+from adgi.cognitive_context import CognitiveContextItem
 from adgi.native_transformer import ByteTokenizer
 
 
@@ -133,11 +134,13 @@ class FoundationCorpusRetrieverTests(unittest.TestCase):
                 self.config = type("Config", (), {"max_seq_len": 4096})()
                 self.calls = 0
                 self.received_evidence = False
+                self.received_planning_context = False
             def parameters(self):
                 return iter([self.anchor])
             def generate(self, input_ids, **kwargs):
                 self.calls += 1
                 if self.calls == 1:
+                    self.received_planning_context = kwargs.get("context_input_ids") is not None
                     text = plan_json
                 else:
                     self.received_evidence = kwargs.get("context_input_ids") is not None
@@ -160,9 +163,15 @@ class FoundationCorpusRetrieverTests(unittest.TestCase):
                 trusted_scope={"tenant": "tenant-a"},
                 as_of="2026-12-15T12:00:00Z",
                 tokenizer=tokenizer,
+                cognitive_context=[CognitiveContextItem(
+                    channel="memory", text="Current project is ADGI.",
+                    source_ref="memory:session", trust="verified",
+                )],
             )
             self.assertEqual(model.calls, 2)
+            self.assertTrue(model.received_planning_context)
             self.assertTrue(model.received_evidence)
+            self.assertGreater(result["cognitive_context_token_count"], 0)
             self.assertEqual(result["plan"].action, "retrieve")
             self.assertEqual(result["evidence_context"]["selected_record_ids"], ["functions"])
             self.assertIn("supported by evidence", result["answer"])
