@@ -71,10 +71,12 @@ and `source_turn_id`. An ambiguous candidate must omit `referent_id` and
 list at least two `candidate_referent_ids`.
 
 Before the semantic graph is built, ADGI checks resolved references against
-the actual context supplied to that request. Only earlier turns with
-`role=user` and `source=user_input` can ground a referent. A model-generated
-assistant turn, tool observation, future turn, or ungrounded identifier cannot
-establish identity. If the source turn or referent cannot be verified, ADGI
+the actual raw text of the context supplied to that request. Only earlier turns
+with `role=user` and `source=user_input` can ground a referent. Prior model
+entity extractions are not themselves grounding evidence. Identifier matches use
+token boundaries, so a partial identifier such as `E-30` cannot be grounded by
+the longer identifier `E-301`. A model-generated assistant turn, tool observation,
+future turn, or ungrounded identifier cannot establish identity. If the source turn or referent cannot be verified, ADGI
 removes the asserted winner, downgrades the record to `unresolved`, and adds
 a clarification request. Ambiguous candidates are retained only when at least
 two candidate identifiers are grounded in prior user input.
