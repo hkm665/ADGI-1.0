@@ -48,3 +48,19 @@ The validator is a dataset-quality gate, not a model score. A passing dataset st
 ## Current status
 
 No T3 corpus is included by this change. The repository remains at controlled T1/T2 evidence until a permitted naturalistic corpus is collected, double-annotated, adjudicated, sealed, and evaluated with a named checkpoint.
+
+
+## Scoring contract
+
+Use `scripts/score_t3_predictions.py` to score a frozen model's prediction file against one permitted split. Predictions contain only `case_id` and the complete semantic `labels` object; source text is not copied into the prediction artifact. The scorer requires exact case-ID coverage (no missing, duplicate, or extra cases) and validates the prediction label schema before scoring.
+
+Gold labels are the shared labels when both annotators agree, otherwise the resolved third-party adjudication. The report includes:
+- exact semantic-match accuracy;
+- expected-action accuracy (answer / clarify / abstain);
+- per-field exact-match accuracy;
+- slot key/value micro precision, recall and F1;
+- exact-match and expected-action metrics by template family.
+
+The report emits aggregate counts and metrics only; it does not emit source text or gold labels. `sealed_test` scoring is rejected unless the evaluator explicitly passes `--allow-sealed-evaluation`. This is an operator guard, not cryptographic access control: repository permissions and physical separation remain necessary to protect sealed labels.
+
+These metrics are not a substitute for human agreement analysis. Before a capability claim, publish inter-annotator agreement, per-family confidence intervals, multi-seed results, and a named immutable checkpoint/code/data digest. Do not tune against sealed-test results.
