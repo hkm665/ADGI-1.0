@@ -131,6 +131,34 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
         self.assertEqual(mismatch["actual"], "nan")
         json.dumps(report, allow_nan=False)
 
+    def test_mismatch_creates_review_only_packet_without_gold_labels(self):
+        dataset = valid_dataset()
+        dataset["cases"][0]["turns"].append({
+            "text": "他呢？",
+            "expected_semantic_frame": dict(dataset["cases"][0]["turns"][0]["expected_semantic_frame"]),
+        })
+
+        class WrongProvider(DeterministicProvider):
+            def generate_intent_draft(self, request):
+                from adgi.language_provider import ProviderResponse
+                frame = {field: None for field in SEMANTIC_FRAME_FIELDS_V2}
+                frame.update({"operation_hint": "wrong", "arguments": {}, "discourse_updates": []})
+                return ProviderResponse(provider="test", model="wrong", model_version="2", intent_draft=frame)
+
+        report = evaluate_dataset(dataset, WrongProvider())
+        queue = report["error_review_queue"]
+        self.assertEqual(len(queue), 2)
+        item = queue[1]
+        self.assertEqual(item["source_text"], "他呢？")
+        self.assertEqual(item["dialogue_prefix"], ["测试"])
+        self.assertIn("operation_hint", item["mismatch_fields"])
+        self.assertFalse(item["training_eligible"])
+        self.assertEqual(item["review_status"], "pending_independent_adjudication")
+        self.assertNotIn("expected_semantic_frame", item)
+        self.assertNotIn("expected", json.dumps(item, ensure_ascii=False))
+        self.assertNotIn("fixture", json.dumps(item, ensure_ascii=False))
+        json.dumps(report, allow_nan=False)
+
 
 if __name__ == "__main__":
     unittest.main()
