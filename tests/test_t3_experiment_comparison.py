@@ -20,6 +20,7 @@ class T3ExperimentComparisonTests(unittest.TestCase):
                     "dataset_id": "t3-main",
                     "split": "sealed_test",
                     "split_sha256": "a" * 64,
+                    "prediction_artifact_sha256": str(seed % 10) * 64,
                     "example_count": 120,
                     "run_metadata": {
                         "checkpoint_sha256": (str(seed % 10) * 64),
