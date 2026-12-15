@@ -3,7 +3,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 import torch
 from adgi.native_lcsi_data import load_lcsi_documents, build_lcsi_dataloaders, split_lcsi_documents, collate_typed_lcsi
-from adgi.native_lcsi_pretrain import main, _build_tokenizer_samples, _resolve_moe_options, build_parser
+from adgi.native_lcsi_pretrain import main, _build_tokenizer_samples, _resolve_moe_options, _validate_corpus_snapshot, build_parser
 from adgi.native_tokenizer import ByteBPETokenizer
 
 
@@ -210,6 +210,17 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
             path.write_text("".join(json.dumps(x)+"\n" for x in rows),encoding="utf-8")
             with self.assertRaisesRegex(ValueError,"non-empty cognitive_state"):
                 load_lcsi_documents(path,context_types=8)
+
+    def test_corpus_snapshot_rejects_changed_source_between_tokenizer_and_loader(self):
+        docs = [{"id":"train-a"},{"id":"train-b"}]
+        manifest = {"corpus_fingerprint":"a"*64,"train_document_ids":["train-a","train-b"]}
+        _validate_corpus_snapshot("a"*64,docs,manifest)
+        with self.assertRaisesRegex(ValueError,"corpus changed"):
+            _validate_corpus_snapshot("b"*64,docs,manifest)
+        with self.assertRaisesRegex(ValueError,"training split changed"):
+            _validate_corpus_snapshot("a"*64,docs,{
+                "corpus_fingerprint":"a"*64,"train_document_ids":["train-a"]
+            })
 
     def test_cli_runs_one_real_lcsi_optimizer_step_and_saves_typed_model(self):
         with tempfile.TemporaryDirectory() as tmp:
