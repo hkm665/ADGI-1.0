@@ -56,8 +56,12 @@ def main() -> int:
     if not data_path.is_file() or not checkpoint_path.is_file():
         raise FileNotFoundError("both --data and --pretrained must name existing files")
     output_path = Path(args.output)
-    if output_path.resolve() in {data_path.resolve(), checkpoint_path.resolve()}:
+    report_path = Path(args.report) if args.report else Path(str(output_path) + ".retrieval-report.json")
+    protected_paths = {data_path.resolve(), checkpoint_path.resolve()}
+    if output_path.resolve() in protected_paths:
         raise ValueError("--output must not overwrite the source dataset or pretrained checkpoint")
+    if report_path.resolve() in protected_paths or report_path.resolve() == output_path.resolve():
+        raise ValueError("--report must not overwrite the dataset, source checkpoint or output checkpoint")
     raw_lines = [line for line in data_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     examples = [json.loads(line) for line in raw_lines]
     payload = torch.load(checkpoint_path, map_location=args.device, weights_only=True)
@@ -130,7 +134,6 @@ def main() -> int:
         "sealed_test": sealed,
         "capability_claim": "training_run_completed; retrieval_planning_quality_not_established_without_task_metrics",
     }
-    report_path = Path(args.report) if args.report else Path(str(output_path) + ".retrieval-report.json")
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps({
