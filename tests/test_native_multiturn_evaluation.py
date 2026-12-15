@@ -1,0 +1,80 @@
+import unittest
+
+from adgi.native_semantic_prompt import SEMANTIC_FRAME_FIELDS
+from scripts.evaluate_native_multiturn_dialogue import (
+    DATASET_SCHEMA, evaluate_dataset, validate_dataset,
+)
+
+
+class DeterministicProvider:
+    provider_name = "test-provider"
+    model_version = "fixture-v1"
+    checkpoint_digest = "test-digest"
+    prompt_contract_version = "test-prompt"
+
+    def generate_intent_draft(self, request):
+        from adgi.language_provider import ProviderResponse
+        return ProviderResponse(
+            provider="test", model="fixture", model_version="1",
+            intent_draft={field: None for field in SEMANTIC_FRAME_FIELDS}
+            | {"operation_hint": "fixture", "arguments": {}},
+        )
+
+
+def valid_dataset():
+    frame = {
+        field: ( "fixture" if field == "operation_hint" else {} if field == "arguments" else None)
+        for field in SEMANTIC_FRAME_FIELDS
+    }
+    return {
+        "schema": DATASET_SCHEMA,
+        "metadata": {
+            "annotation_status": "human_adjudicated",
+            "annotator_count": 2,
+            "split": "heldout",
+            "dataset_version": "fixture-only-v1",
+            "license": "test-fixture",
+            "source_manifest": "unit-test fixture; not a real benchmark",
+        },
+        "cases": [{
+            "id": "case-1",
+            "turns": [{"text": "测试", "expected_semantic_frame": frame}],
+        }],
+    }
+
+
+class NativeMultiTurnEvaluationTests(unittest.TestCase):
+    def test_dataset_rejects_synthetic_or_unreviewed_labels(self):
+        dataset = valid_dataset()
+        dataset["metadata"]["annotation_status"] = "synthetic_templates"
+        with self.assertRaisesRegex(ValueError, "human_adjudicated"):
+            validate_dataset(dataset)
+
+    def test_dataset_requires_independent_adjudication_and_holdout(self):
+        dataset = valid_dataset()
+        dataset["metadata"]["annotator_count"] = 1
+        with self.assertRaisesRegex(ValueError, "two annotators"):
+            validate_dataset(dataset)
+        dataset = valid_dataset()
+        dataset["metadata"]["split"] = "train"
+        with self.assertRaisesRegex(ValueError, "heldout"):
+            validate_dataset(dataset)
+
+    def test_dataset_requires_complete_semantic_frame_gold(self):
+        dataset = valid_dataset()
+        del dataset["cases"][0]["turns"][0]["expected_semantic_frame"]["entities"]
+        with self.assertRaisesRegex(ValueError, "fields mismatch"):
+            validate_dataset(dataset)
+
+    def test_evaluator_reports_per_field_and_per_turn_exact_match(self):
+        dataset = valid_dataset()
+        report = evaluate_dataset(dataset, DeterministicProvider())
+        self.assertEqual(report["summary"]["case_count"], 1)
+        self.assertEqual(report["summary"]["turn_exact_match_rate"], 1.0)
+        self.assertEqual(report["summary"]["field_accuracy"]["entities"]["accuracy"], 1.0)
+        self.assertEqual(report["provider"]["model_version"], "fixture-v1")
+        self.assertIn("does not establish general language understanding", report["interpretation"])
+
+
+if __name__ == "__main__":
+    unittest.main()
