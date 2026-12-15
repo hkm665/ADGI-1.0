@@ -149,6 +149,7 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
     # mutating the caller's source data or its provenance hash.
     dataset = validate_dataset(copy.deepcopy(dict(dataset)))
     metadata = dataset["metadata"]
+    dataset_digest = hashlib.sha256(_canonical(dict(dataset)).encode("utf-8")).hexdigest()
     fields = _fields_for_schema(dataset["schema"])
     field_totals = {name: {"correct": 0, "total": 0} for name in fields}
     case_reports = []
@@ -203,11 +204,12 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
                 # Gold labels are deliberately excluded from this queue.
                 safe_prediction = _safe_json_value(actual)
                 review_identity = _canonical({
-                    "dataset_sha256": hashlib.sha256(_canonical(dict(dataset)).encode("utf-8")).hexdigest(),
+                    "dataset_sha256": dataset_digest,
                     "case_id": case["id"], "turn_index": index,
                 })
                 error_review_queue.append({
                     "review_id": hashlib.sha256(review_identity.encode("utf-8")).hexdigest(),
+                    "source_dataset_sha256": dataset_digest,
                     "source_case_id": case["id"],
                     "source_turn_index": index,
                     "phenomena": list(case["phenomena"]),
@@ -253,7 +255,7 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
         "schema": "adgi-native-multiturn-eval-report-v1",
         "dataset": {
             "version": metadata["dataset_version"],
-            "sha256": hashlib.sha256(_canonical(dict(dataset)).encode("utf-8")).hexdigest(),
+            "sha256": dataset_digest,
             "annotation_status": metadata["annotation_status"],
             "annotator_count": metadata["annotator_count"],
             "split": metadata["split"],
