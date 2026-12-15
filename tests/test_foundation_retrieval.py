@@ -12,7 +12,9 @@ except ImportError:
 from adgi.foundation_retrieval import FoundationCorpusRetriever, generate_with_foundation_retrieval
 from adgi.native_evidence import build_evidence_context
 from adgi.cognitive_context import CognitiveContextItem
-from adgi.native_transformer import ByteTokenizer
+from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+from adgi.native_training import save_native_checkpoint, load_native_checkpoint
+from adgi.native_semantic_retrieval import NativeSemanticRetrievalHead, NativeDenseCorpusRetriever
 
 
 def row(record_id, prompt, answer, topic):
@@ -176,6 +178,62 @@ class FoundationCorpusRetrieverTests(unittest.TestCase):
             self.assertEqual(result["evidence_context"]["selected_record_ids"], ["functions"])
             self.assertIn("supported by evidence", result["answer"])
             self.assertEqual(result["model_capability_status"], "pipeline_integrated_not_quality_verified")
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_base_bound_dense_provider_rechecks_acl_for_every_record_each_call(self):
+        calls = []
+        def authorize(scope, record):
+            calls.append(record["id"])
+            return scope.get("tenant") == "tenant-a" and record["id"] != "denied"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            corpus = self._write(root, [
+                row("functions", "Explain Python functions and return values.", "A return statement sends a value to the caller.", "functions"),
+                row("exceptions", "Explain Python exception handling.", "Exceptions represent error paths.", "exceptions"),
+                row("denied", "Explain Python classes.", "Classes define object structure.", "classes"),
+            ])
+            base_path = root / "base.pt"
+            retrieval_path = root / "retrieval.pt"
+            model = build_model(NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=256, dropout=0.0,
+            ))
+            save_native_checkpoint(base_path, model, tokenizer_metadata={"kind": "byte-utf8-v1"})
+            base_meta = load_native_checkpoint(base_path, model)
+            base_sha = hashlib.sha256(base_path.read_bytes()).hexdigest()
+            head = NativeSemanticRetrievalHead(model, projection_dim=12)
+            torch.save({
+                "schema": "adgi-native-semantic-retrieval-checkpoint-v1",
+                "base_checkpoint_sha256": base_sha,
+                "model_config": model.config.to_dict(),
+                "tokenizer_metadata": base_meta["tokenizer_metadata"],
+                "projection_dim": 12,
+                "projection_state_dict": head.projection.state_dict(),
+                "corpus_fingerprint": "fixture-corpus",
+                "split_manifest": {},
+                "sealed_test_metrics": {},
+            }, retrieval_path)
+            foundation = FoundationCorpusRetriever(corpus, authorize=authorize)
+            dense = NativeDenseCorpusRetriever(
+                foundation, head, ByteTokenizer(), base_checkpoint_path=base_path,
+                retrieval_checkpoint_path=retrieval_path,
+                expected_tokenizer_metadata=base_meta["tokenizer_metadata"],
+            )
+            first = dense(
+                query="Python functions return values", domain="python",
+                knowledge_kind="procedural_skill", entities=["functions"], limit=5,
+                trusted_scope={"tenant": "tenant-a"}, authorization_required=True,
+            )
+            second = dense(
+                query="Python functions return values", domain="python",
+                knowledge_kind="procedural_skill", entities=["functions"], limit=5,
+                trusted_scope={"tenant": "tenant-a"}, authorization_required=True,
+            )
+            self.assertTrue(first)
+            self.assertEqual(len(first), 2)
+            self.assertNotIn("denied", [hit.evidence.record_id for hit in first])
+            self.assertEqual(len(calls), 6)
+            self.assertEqual({hit.evidence.verification_status for hit in second}, {"verified"})
 
     def test_rejects_non_training_file_and_ineligible_records(self):
         with tempfile.TemporaryDirectory() as directory:
