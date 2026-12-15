@@ -62,6 +62,25 @@ automatically validated.
 - Context is bounded by turn and character limits; truncation is surfaced in the response.
 - Missing provider, provider failure, ambiguity and clarification remain explicit outcomes.
 
+### Append-only dialogue update ledger
+
+Each persisted semantic interpretation may propose cross-turn updates through
+`discourse_updates` (supplement, correction, retraction, clarification, or
+contradiction). On subsequent turns, `NLPSystem._context` derives a compact
+`discourse_update_ledger` from the retained interpretation history. Each event
+carries a stable digest-based event ID, its source turn and interpretation IDs,
+the proposed update, the original epistemic status, and `applied=false`.
+
+The ledger is a replayable view of proposals, not an applied dialogue-state mutation.
+It is passed separately from the eight most-recent detailed interpretation
+candidates so a correction can remain visible after its full interpretation leaves
+that short window. The prompt explicitly treats ledger entries as unverified
+proposals. The context currently carries at most 32 events; additional events or
+events removed to satisfy the character budget are counted and hashed in the
+context-loss manifest, which forces the existing incomplete-context/clarification
+path. The source history remains bounded by `max_interpretations`; this ledger is
+not yet a replacement for an independently durable, tenant-scoped memory store.
+
 ## Security and execution boundary
 
 The NLP subsystem may identify a semantic operation hint and candidate arguments. It cannot choose a registered capability, authorize it, assert user confirmation, mutate world state, promote memory, or execute a tool. ADGI Runtime, policy checks, capability schema validation and any required user confirmation remain mandatory downstream gates.
