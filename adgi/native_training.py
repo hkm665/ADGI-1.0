@@ -353,6 +353,9 @@ def load_native_checkpoint(
         for key, expected_value in expected_replay_config.items():
             if saved_replay.get(key) != expected_value:
                 raise ValueError(f"checkpoint replay {key} does not match requested run")
+        if saved_replay.get("samples_per_epoch", 0) > 0:
+            if saved_replay.get("epoch_cursor") != training_metadata.get("completed_epochs"):
+                raise ValueError("checkpoint replay epoch cursor does not match completed training epochs")
     if require_replay_state and replay_buffer is None:
         raise ValueError("replay_buffer is required to resume replay training")
     if require_replay_state and replay_state is None:
