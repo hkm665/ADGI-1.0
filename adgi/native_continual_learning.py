@@ -29,7 +29,7 @@ def estimate_diagonal_fisher(
     max_batches: int | None = None,
     device: Any = None,
 ) -> dict[str, Any]:
-    """Estimate diagonal empirical Fisher from mean token loss per anchor batch."""
+    """Estimate diagonal empirical Fisher from per-example loss gradients."""
     _require_torch()
     if max_batches is not None and (
         isinstance(max_batches, bool) or not isinstance(max_batches, int) or max_batches <= 0
@@ -43,32 +43,45 @@ def estimate_diagonal_fisher(
         name: torch.zeros_like(parameter, device=device, dtype=torch.float32)
         for name, parameter in model.named_parameters() if parameter.requires_grad
     }
-    count = 0
+    example_count = 0
+    batch_count = 0
     try:
         for batch in anchor_batches:
-            if max_batches is not None and count >= max_batches:
+            if max_batches is not None and batch_count >= max_batches:
                 break
-            model.zero_grad(set_to_none=True)
-            output = model(**_prepare_batch(batch, device))
-            loss = output.get("loss")
-            if loss is None or not torch.isfinite(loss).item():
-                raise FloatingPointError("Fisher anchor loss is missing or non-finite")
-            loss.backward()
-            for name, parameter in model.named_parameters():
-                if name in fisher and parameter.grad is not None:
-                    fisher[name].add_(parameter.grad.detach().float().pow(2))
-            count += 1
+            prepared = _prepare_batch(batch, device)
+            batch_size = int(prepared["input_ids"].shape[0])
+            for index in range(batch_size):
+                sample = {
+                    key: value[index:index + 1] if value.ndim > 0 and value.shape[0] == batch_size else value
+                    for key, value in prepared.items()
+                }
+                model.zero_grad(set_to_none=True)
+                output = model(**sample)
+                loss = output.get("loss")
+                if loss is None or not torch.isfinite(loss).item():
+                    raise FloatingPointError("Fisher anchor loss is missing or non-finite")
+                loss.backward()
+                for name, parameter in model.named_parameters():
+                    if name in fisher and parameter.grad is not None:
+                        fisher[name].add_(parameter.grad.detach().float().pow(2))
+                example_count += 1
+            batch_count += 1
     finally:
         model.zero_grad(set_to_none=True)
         model.train(was_training)
-    if count == 0:
-        raise ValueError("Fisher anchor batches must not be empty")
+    if example_count == 0:
+        raise ValueError("Fisher anchor batches must contain at least one example")
     for value in fisher.values():
-        value.div_(count)
+        value.div_(example_count)
         if not torch.isfinite(value).all().item():
             raise FloatingPointError("Fisher estimate contains non-finite values")
-    return {"schema": "adgi-ewc-diagonal-fisher-v1", "batch_count": count, "fisher": fisher}
-
+    return {
+        "schema": "adgi-ewc-diagonal-fisher-v1",
+        "batch_count": batch_count,
+        "example_count": example_count,
+        "fisher": fisher,
+    }
 
 def capture_parameter_anchor(model: Any) -> dict[str, Any]:
     """Capture a detached FP32 parameter snapshot for a future consolidation task."""
