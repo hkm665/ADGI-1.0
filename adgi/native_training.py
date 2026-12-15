@@ -141,14 +141,22 @@ def load_native_checkpoint(
             f"(missing={sorted(missing_keys)}, unexpected={sorted(unexpected_keys)})"
         )
     model.load_state_dict(model_state, strict=False)
+    optimizer_state_restored = optimizer is None
     if optimizer is not None:
         optimizer_state = payload.get("optimizer_state")
         if not isinstance(optimizer_state, dict):
             raise ValueError("checkpoint does not contain optimizer state")
-        optimizer.load_state_dict(optimizer_state)
+        # A pre-LCSI optimizer has fewer parameters than the current model.
+        # Its positional parameter-group mapping cannot safely be reused.
+        # Preserve the loaded model and explicitly report that optimizer state
+        # was not restored; the caller continues with a fresh optimizer.
+        if not missing_keys:
+            optimizer.load_state_dict(optimizer_state)
+            optimizer_state_restored = True
     return {
         "training_state": payload.get("training_state", {}),
         "tokenizer_metadata": payload.get("tokenizer_metadata", {}),
+        "optimizer_state_restored": optimizer_state_restored,
         "schema": payload["schema"],
     }
 
