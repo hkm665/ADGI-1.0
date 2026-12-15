@@ -347,6 +347,14 @@ if torch is not None:
   ):
    """Greedy generation with a bounded KV cache and optional cognitive prefix."""
    if max_new_tokens<0: raise ValueError("max_new_tokens must be non-negative")
+   if cognitive_state_mode not in ("pooled", "cross_attention"):
+    raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
+   if cognitive_state_vectors is None and cognitive_state_mode != "pooled":
+    raise ValueError("non-default cognitive_state_mode requires cognitive_state_vectors")
+   if cognitive_state_mode not in ("pooled", "cross_attention"):
+    raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
+   if cognitive_state_vectors is None and cognitive_state_mode != "pooled":
+    raise ValueError("non-default cognitive_state_mode requires cognitive_state_vectors")
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
    context_length=0
    if context_input_ids is not None:
