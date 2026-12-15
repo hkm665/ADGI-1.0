@@ -45,7 +45,7 @@ def _features_for(chars: list[str], i: int, prev_label: str, profile: str) -> li
             f'cat_c={_char_class(c)}',f'cat_p={_char_class(p)}',f'cat_n={_char_class(n)}',
             f'cat_p2={_char_class(p2)}',f'cat_n2={_char_class(n2)}',
             f'is_digit={int(c.isdigit())}',f'is_latin={int(c.isascii() and c.isalpha())}',
-            f'is_cjk={int('\u4e00' <= c <= '\u9fff')}',f'prev2={chars[i-2] if i>1 else "<BOS2>"}|{prev_label}']
+            f'is_cjk={int(0x4e00 <= ord(c) <= 0x9fff)}',f'prev2={chars[i-2] if i>1 else "<BOS2>"}|{prev_label}']
     return base+extras
 
 def _valid_rows(rows: Any, name: str) -> list[dict[str,Any]]:
