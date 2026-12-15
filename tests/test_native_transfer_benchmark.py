@@ -60,6 +60,11 @@ class NativeTransferBenchmarkTests(unittest.TestCase):
         self.assertEqual(manifest["target_cells"]["new_structure_known_lexicon"], ["t-structure"])
         self.assertEqual(manifest["target_cells"]["new_structure_new_lexicon"], ["t-joint"])
         self.assertFalse(manifest["gold_labels_in_manifest"])
+        self.assertTrue(all("target" not in row for row in result["target_eval_inputs"]))
+        self.assertEqual(
+            {row["id"] for row in result["target_eval_inputs"]},
+            {row["id"] for row in result["target_eval"]},
+        )
 
     def test_split_is_deterministic_for_same_seed_and_dataset(self):
         first = build_semantic_transfer_matrix(
