@@ -21,12 +21,15 @@ The projection uses the normal Linear initializer and the scalar gate initialize
 
 The same state can be supplied on each cached decoding step. LCSI does not alter self-attention masks, RoPE positions, or KV-cache tensors.
 
+The standard Native training and evaluation batch contract accepts `cognitive_state_vectors`, optional `cognitive_state_mask`, and `cognitive_state_mode`. Both reader modes therefore pass through the same optimizer, validation, and checkpoint lifecycle as ordinary next-token training. The mechanism can be isolated by freezing the base Transformer and optimizing only parameters under the `cognitive_state_*` namespace. Token-level typed records are encoded with `encode_cognitive_state_records` before being passed as vectors; the current trainer does not silently accept raw record IDs as a separate batch field.
+
 ## Validation added
 
 - exact baseline equality with zero-initialized gates;
 - no LCSI parameters or compute path in the default configuration;
 - typed record encoding uses shared Native embeddings, honors channel IDs and excludes padded tokens;
 - gradients flow through the shared token/type embeddings when the encoder output is supervised;
+- standard Native trainer/evaluator accept both LCSI reader modes and update adapter parameters in controlled adapter-only tests;
 - strict checkpoint identity with explicit LCSI configuration and legacy config inference only when the old state-dict shape makes it unambiguous;
 - nonzero state intervention after controlled gate/projection activation;
 - masked-state invariance;
@@ -36,6 +39,6 @@ The same state can be supplied on each cached decoding step. LCSI does not alter
 
 ## Boundaries / next steps
 
-The pooled arm uses masked mean pooling across records and a gated projection. The cross-attention arm retains per-record distinctions at token read time. Neither has yet been shown to improve held-out CCL or general language capability. It is intentionally the smallest defensible internal read path. It does not yet include a typed-state encoder, per-channel routing, per-layer configuration, training lifecycle metadata, or capability evidence. Those should be layered on only after this mechanism passes exact-head CI and controlled CCL/evidence interventions.
+The pooled arm uses masked mean pooling across records and a gated projection. The cross-attention arm retains per-record distinctions at token read time. Neither has yet been shown to improve held-out CCL or general language capability. It is intentionally the smallest defensible internal read path. It does not yet include per-channel routing, per-layer configuration, a dedicated adapter optimizer-state artifact, or capability evidence. Those should be layered on only after this mechanism passes exact-head CI and controlled CCL/evidence interventions.
 
 Required next experiment: compare vanilla, existing typed prefix, LCSI-only, and prefix+LCSI under matched token/compute budgets. Include state swap, state removal, irrelevant state, contradictory state, long-range constraints, correction/retraction, cached generation, and held-out paraphrases. Measure correct state use and wrong-state use separately. Do not infer semantic understanding from a logit change alone.
