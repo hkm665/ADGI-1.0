@@ -1,0 +1,116 @@
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.validate_t3_dataset import DatasetValidationError, validate_dataset
+
+
+class T3DatasetValidationTests(unittest.TestCase):
+    def _fixture(self, root: Path):
+        source = {
+            "source_id": "src-1", "permission_status": "approved",
+            "privacy_status": "reviewed", "provenance_note": "consented collection",
+        }
+        def record(case_id, text, family):
+            labels = {"intent": "clarify", "expected_action": "clarify"}
+            return {
+                "case_id": case_id, "source_id": "src-1",
+                "source_item_id": "item-" + case_id,
+                "template_family": family, "text": text,
+                "annotation_a": {"annotator_id": "ann-a", "labels": labels},
+                "annotation_b": {"annotator_id": "ann-b", "labels": labels},
+            }
+        rows = {
+            "train": [record("tr-1", "请帮我查一下昨天的订单", "orders")],
+            "validation": [record("va-1", "我想修改上周提交的申请", "applications")],
+            "public_regression": [record("pu-1", "这个月的排班能调整吗？", "scheduling")],
+            "sealed_test": [record("te-1", "之前说的那个方案先不要执行", "retraction")],
+        }
+        split_files = {}
+        for split, data in rows.items():
+            path = root / (split + ".json")
+            path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            split_files[split] = {
+                "path": path.name,
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            }
+        manifest = {
+            "schema_version": "adgi-t3-dataset-v1", "dataset_id": "test-t3",
+            "sealed_test_access": "evaluation_only", "sources": [source],
+            "split_files": split_files,
+        }
+        path = root / "manifest.json"
+        path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        return path, rows, manifest
+
+    def _rewrite_split(self, root, path, rows, manifest, split):
+        split_path = root / (split + ".json")
+        split_path.write_text(json.dumps(rows[split], ensure_ascii=False), encoding="utf-8")
+        manifest["split_files"][split]["sha256"] = hashlib.sha256(split_path.read_bytes()).hexdigest()
+        path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+
+    def test_valid_dataset_reports_counts_without_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _, _ = self._fixture(Path(tmp))
+            report = validate_dataset(path)
+            self.assertEqual(report["status"], "VALID")
+            self.assertEqual(report["total_examples"], 4)
+            self.assertFalse(report["raw_text_or_labels_emitted"])
+
+    def test_rejects_train_sealed_template_family_leakage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, rows, manifest = self._fixture(root)
+            rows["sealed_test"][0]["template_family"] = "orders"
+            self._rewrite_split(root, path, rows, manifest, "sealed_test")
+            with self.assertRaisesRegex(DatasetValidationError, "template-family leakage"):
+                validate_dataset(path)
+
+    def test_rejects_normalized_text_overlap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, rows, manifest = self._fixture(root)
+            rows["sealed_test"][0]["text"] = "  请帮我查一下昨天的订单  "
+            self._rewrite_split(root, path, rows, manifest, "sealed_test")
+            with self.assertRaisesRegex(DatasetValidationError, "normalized text overlaps"):
+                validate_dataset(path)
+
+    def test_requires_third_party_adjudication_for_disagreement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, rows, manifest = self._fixture(root)
+            rows["train"][0]["annotation_b"]["labels"] = {"intent": "answer"}
+            self._rewrite_split(root, path, rows, manifest, "train")
+            with self.assertRaisesRegex(DatasetValidationError, "requires adjudication"):
+                validate_dataset(path)
+
+    def test_rejects_same_annotator_twice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, rows, manifest = self._fixture(root)
+            rows["train"][0]["annotation_b"]["annotator_id"] = "ann-a"
+            self._rewrite_split(root, path, rows, manifest, "train")
+            with self.assertRaisesRegex(DatasetValidationError, "distinct annotators"):
+                validate_dataset(path)
+
+    def test_rejects_tampered_split_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _, manifest = self._fixture(Path(tmp))
+            manifest["split_files"]["train"]["sha256"] = "0" * 64
+            path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+            with self.assertRaisesRegex(DatasetValidationError, "SHA-256"):
+                validate_dataset(path)
+
+    def test_rejects_source_without_permission(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _, manifest = self._fixture(Path(tmp))
+            manifest["sources"][0]["permission_status"] = "unknown"
+            path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+            with self.assertRaisesRegex(DatasetValidationError, "lacks approved permission"):
+                validate_dataset(path)
+
+
+if __name__ == "__main__":
+    unittest.main()
