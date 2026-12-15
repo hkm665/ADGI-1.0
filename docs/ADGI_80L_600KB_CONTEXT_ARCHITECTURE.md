@@ -104,24 +104,19 @@ Each chunk is encoded independently by the shared stack. A learned local query b
 
 Known limitation: multiple local latents reduce the one-vector-per-chunk bottleneck but do not remove lossy compression. A finite local/global latent budget can still lose rare names, exact numbers, code symbols, ordering details or low-frequency constraints. The source manifest remains authoritative for exact details.
 
-### 5.2 Research extension: periodic inter-chunk exchange
+### 5.2 Implemented opt-in experiment: periodic inter-chunk exchange (PICE)
 
-The next architecture experiment is to let chunks exchange compact global state during the deep stack, rather than waiting until all local chunk encoding is complete.
+`FullContextComputer(exchange_interval=S)` now provides an opt-in PICE path. The default `exchange_interval=0` retains post-encoding fusion as the control. For positive S:
 
-Candidate schedule:
-- exchange every 4 Transformer layers;
-- exchange every 8 Transformer layers;
-- compare with post-encoding-only fusion.
+1. Every chunk enters the same shared Transformer layer range.
+2. At each layer, chunk tokens can read the request-local global latent memory through LCSI cross-attention.
+3. At each range boundary, every chunk is compressed into `chunk_latent_count` learned local latents.
+4. A request-local reducer attends over the ordered valid local-latent bank and updates the global latent memory.
+5. The next layer range consumes the updated global memory.
 
-At an exchange point, each chunk should publish a bounded summary to a global communication state, then receive updated global information before continuing. The experiment must specify:
-- whether summaries are per-chunk or per-group;
-- whether communication is bidirectional;
-- how positional and chunk identity information is encoded;
-- how padding and variable chunk counts are masked;
-- whether gradients propagate through all exchange rounds;
-- the additional attention, activation and memory costs.
+The prototype currently supports exchange intervals 1/2/4/8 (bounded by model depth); benchmark sweeps include 0/4/8 by default. It keeps request rows isolated and preserves all valid tokens through all configured Transformer layers.
 
-This is a **proposed research extension**, not a claim about the current implementation.
+This is implemented and unit-tested as an opt-in research variant. It is **not** the production default: exact-head CI, target-hardware profiling, and long-context quality comparisons remain open. PICE must be compared with the post-encoding control at matched compute.
 
 ### 5.3 Preserve exact evidence separately
 
@@ -191,13 +186,13 @@ A valid benchmark must identify hardware, software versions, dtype, attention ba
 
 ## 9. Current implementation boundary
 
-PR #67 contains the 80-layer profile and full-context computation research path. PR #68 contains lossless request intake and exact byte-span retrieval. They are separate review units and must be integrated and tested together before an end-to-end capability claim is made.
+PR #71 consolidates the 80-layer profile, lossless request intake, exact byte-span retrieval, full-context computation, multi-latent chunk compression and opt-in PICE path into one review unit.
 
 The current baseline does **not** establish:
 - production feasibility for 600 KiB at 80 layers on unspecified hardware;
 - reasoning-quality improvement;
 - lossless preservation of every token in the finite latent representation;
-- periodic inter-chunk exchange;
+- production promotion of periodic inter-chunk exchange;
 - semantic retrieval recall or factual verification.
 
 The correct product claim is narrower: ADGI is building a lossless request-ingress path and a full-token chunked Transformer computation path, with exact evidence recovery as a separate safeguard. End-to-end capability requires passing all acceptance gates above.
