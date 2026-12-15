@@ -196,11 +196,17 @@ def evaluate_evidence_use(
             if not isinstance(abstained, bool) or not isinstance(conflict, bool):
                 raise ValueError("answerer must return boolean abstained and conflict_detected")
             predicted = set(claims)
-            predicted_refuted = set(response.get("refuted_claim_ids", [])) if answer_text is None else set(extracted.get("refuted_claim_ids", []))
-            if any(not isinstance(x, str) or not x.strip() for x in predicted_refuted):
-                raise ValueError("answerer refuted_claim_ids must contain non-empty strings")
-            if len(predicted_refuted) != len(set(predicted_refuted)) or predicted & predicted_refuted:
-                raise ValueError("supported and refuted claim predictions must be unique and disjoint")
+            raw_refuted = (
+                response.get("refuted_claim_ids", [])
+                if answer_text is None else extracted.get("refuted_claim_ids", [])
+            )
+            if (not isinstance(raw_refuted, (list, tuple))
+                    or any(not isinstance(x, str) or not x.strip() for x in raw_refuted)
+                    or len(set(raw_refuted)) != len(raw_refuted)):
+                raise ValueError("answerer refuted_claim_ids must be unique non-empty strings")
+            predicted_refuted = set(raw_refuted)
+            if predicted & predicted_refuted:
+                raise ValueError("supported and refuted claim predictions must be disjoint")
             gold = arm["gold"]
             refuted_gold = arm["refuted"]
             metric = totals[arm_name]
