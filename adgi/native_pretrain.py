@@ -126,6 +126,10 @@ def _build_model_config(args, tokenizer, resume_payload=None):
     )
     if any(value is not None for value in moe_options) and args.ffn_type != "moe":
         raise ValueError("MoE-specific options require --ffn-type moe")
+    effective_max_seq_len = 768 if args.max_seq_len is None else args.max_seq_len
+    effective_context_tokens = (
+        256 if args.max_context_tokens is None else args.max_context_tokens
+    )
     model_config = NativeTransformerConfig(
         vocab_size=tokenizer.vocab_size,
         d_model=(128 if args.d_model is None else args.d_model),
