@@ -90,6 +90,36 @@ class NativePretrainArchitectureTests(unittest.TestCase):
             self.assertEqual(report["status"], "training_completed")
             self.assertGreater(report["history"][-1]["moe_aux_loss"], 0.0)
 
+    def test_resume_rejects_explicit_dense_architecture_mismatches(self):
+        saved = NativeTransformerConfig(
+            vocab_size=128, d_model=32, n_layers=2, n_heads=4,
+            n_kv_heads=2, d_ff=64, ffn_type="moe",
+        ).to_dict()
+        for flag, value in (
+            ("--d-model", "64"),
+            ("--layers", "3"),
+            ("--heads", "2"),
+            ("--kv-heads", "1"),
+            ("--d-ff", "128"),
+        ):
+            with self.subTest(flag=flag):
+                args = self.parse(flag, value)
+                with self.assertRaisesRegex(ValueError, "does not match explicit"):
+                    _build_model_config(args, self.tokenizer, {"model_config": saved})
+
+    def test_resume_omitted_dense_architecture_flags_inherit_checkpoint(self):
+        saved = NativeTransformerConfig(
+            vocab_size=128, d_model=32, n_layers=2, n_heads=4,
+            n_kv_heads=2, d_ff=64, ffn_type="moe",
+        ).to_dict()
+        config = _build_model_config(
+            self.parse(), self.tokenizer, {"model_config": saved}
+        )
+        self.assertEqual(
+            (config.d_model, config.n_layers, config.n_heads, config.n_kv_heads, config.d_ff),
+            (32, 2, 4, 2, 64),
+        )
+
     def test_resume_rejects_explicit_architecture_mismatch(self):
         saved = NativeTransformerConfig(vocab_size=128, d_model=32, n_layers=2,
             n_heads=4, n_kv_heads=2, d_ff=64, ffn_type="moe").to_dict()
