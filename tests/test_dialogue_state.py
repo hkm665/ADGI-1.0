@@ -58,5 +58,34 @@ class DialogueStateProposalTests(unittest.TestCase):
         self.assertFalse(result["applied"])
 
 
+    def test_incomplete_context_downgrades_conflict_chain(self):
+        result = build_dialogue_state_proposal([
+            event(new="市场部"),
+            event(new="研发部", source="t3"),
+        ], context_complete=False)
+        self.assertEqual(
+            [item["status"] for item in result["items"]],
+            ["needs_clarification", "needs_clarification"],
+        )
+        self.assertEqual(
+            [item["pre_incomplete_status"] for item in result["items"]],
+            ["conflicted", "conflicted"],
+        )
+        self.assertEqual(result["summary"]["conflict_count"], 0)
+        self.assertTrue(result["reconciliation_suppressed"])
+
+    def test_incomplete_context_downgrades_retraction_chain(self):
+        result = build_dialogue_state_proposal([
+            event(new="市场部"),
+            event(kind="retract", previous="市场部", new=None, source="t3"),
+        ], context_complete=False)
+        self.assertEqual(
+            [item["status"] for item in result["items"]],
+            ["needs_clarification", "needs_clarification"],
+        )
+        self.assertEqual(result["summary"]["retracted_candidate_count"], 0)
+        self.assertEqual(result["summary"]["superseded_candidate_count"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
