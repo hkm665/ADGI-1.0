@@ -30,7 +30,11 @@ class NativeEvidenceSFTCliTests(unittest.TestCase):
                     "tokenizer": "utf8-byte-v1", "kind": "byte-utf8-v1",
                     "vocab_size": 260, "pad": 0, "bos": 1, "eos": 2, "unk": 3,
                 },
-                training_state={"model_version": "base-evidence-sft-test"},
+                training_state={
+                    "model_version": "base-evidence-sft-test",
+                    "global_step": 2,
+                    "completed_epochs": 1,
+                },
             )
             base_bytes = base_path.read_bytes()
             base_digest = hashlib.sha256(base_bytes).hexdigest()
@@ -86,6 +90,7 @@ class NativeEvidenceSFTCliTests(unittest.TestCase):
             metadata = payload["tokenizer_metadata"]
             self.assertEqual(metadata["objective"], "native-evidence-conditioned-answer-sft-v1")
             self.assertEqual(metadata["pretrained_checkpoint_sha256"], base_digest)
+            self.assertEqual(metadata["pretrained_global_step"], 2)
             self.assertEqual(len(metadata["train_group_ids"]) + len(metadata["validation_group_ids"]), 3)
             self.assertEqual(json.loads(completed.stdout)["global_step"], 1)
 
