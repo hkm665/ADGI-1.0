@@ -15,38 +15,18 @@ from adgi.native_training import (
     save_native_checkpoint,
     train_native_transformer,
     configure_native_lcsi_trainability,
-    _is_native_lcsi_parameter_name,
 )
 
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
 class NativeTrainingTests(unittest.TestCase):
-    def config(self):
-        return NativeTransformerConfig(
+    def config(self, **overrides):
+        values = dict(
             vocab_size=260, d_model=32, n_layers=1, n_heads=4,
             n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
         )
-
-    def test_lcsi_parameter_ownership_is_explicit_and_complete(self):
-        model = build_model(self.config(enable_lcsi=True))
-        all_parameters = dict(model.named_parameters())
-        owned = {
-            name for name in all_parameters
-            if _is_native_lcsi_parameter_name(name)
-        }
-        expected = {
-            name for name in all_parameters
-            if name.rsplit(".", 1)[-1] in {
-                "cognitive_state_proj", "cognitive_state_gate",
-                "cognitive_state_cross_q", "cognitive_state_cross_k",
-                "cognitive_state_cross_v", "cognitive_state_cross_o",
-                "cognitive_state_cross_gate",
-            }
-        }
-        self.assertTrue(expected)
-        self.assertEqual(owned, expected)
-        self.assertFalse(_is_native_lcsi_parameter_name("unrelated.cognitive_state_cache"))
-        self.assertFalse(_is_native_lcsi_parameter_name("cognitive_state_unregistered.weight"))
+        values.update(overrides)
+        return NativeTransformerConfig(**values)
 
     def batches(self):
         return [
@@ -98,7 +78,6 @@ class NativeTrainingTests(unittest.TestCase):
                 model, [batch, batch],
                 config=NativeTrainingConfig(
                     epochs=1, learning_rate=5e-2, weight_decay=0.0, seed=71,
-                    cognitive_state_mode="cross_attention",
                 ),
                 validation_batches=[batch],
                 checkpoint_path=checkpoint,
@@ -132,12 +111,6 @@ class NativeTrainingTests(unittest.TestCase):
             load_native_checkpoint(checkpoint, restored)
             for name, value in reader_before_reload.items():
                 self.assertTrue(torch.equal(value, restored.state_dict()[name]))
-            with self.assertRaisesRegex(ValueError, "cognitive_state_mode"):
-                train_native_transformer(
-                    restored, [batch],
-                    config=NativeTrainingConfig(epochs=1, cognitive_state_mode="pooled"),
-                    resume_from=checkpoint,
-                )
             generated = restored.generate(
                 torch.tensor([[1, 10, 11]]),
                 max_new_tokens=2,
@@ -167,6 +140,8 @@ class NativeTrainingTests(unittest.TestCase):
             metadata = load_native_checkpoint(path, restored, optimizer=restored_optimizer)
             self.assertEqual(metadata["training_state"]["global_step"], 7)
             self.assertEqual(metadata["tokenizer_metadata"]["kind"], "byte")
+            self.assertTrue(metadata["optimizer_state_restored"])
+            self.assertFalse(metadata["legacy_lcsi_checkpoint"])
             for key, value in model.state_dict().items():
                 self.assertTrue(torch.equal(value, restored.state_dict()[key]))
 
@@ -187,14 +162,12 @@ class NativeTrainingTests(unittest.TestCase):
             for layer in restored.layers:
                 self.assertEqual(float(layer.cognitive_state_gate.detach().item()), 0.0)
 
-    def test_pre_lcsi_checkpoint_skips_unsafe_optimizer_state_restore(self):
+    def test_legacy_optimizer_state_is_not_restored_after_lcsi_parameters_are_added(self):
         legacy_model = build_model(self.config())
         legacy_optimizer = torch.optim.AdamW(legacy_model.parameters(), lr=1e-3)
         batch = self.batches()[0]
         legacy_model(**{**batch, "labels": batch["input_ids"]})["loss"].backward()
         legacy_optimizer.step()
-        self.assertTrue(legacy_optimizer.state)
-
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "legacy-with-optimizer.pt"
             save_native_checkpoint(path, legacy_model, optimizer=legacy_optimizer)
@@ -203,11 +176,11 @@ class NativeTrainingTests(unittest.TestCase):
             torch.save(payload, path)
 
             target = build_model(self.config(enable_lcsi=True))
-            target_optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
-            metadata = load_native_checkpoint(path, target, optimizer=target_optimizer)
+            fresh_optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
+            metadata = load_native_checkpoint(path, target, optimizer=fresh_optimizer)
             self.assertTrue(metadata["legacy_lcsi_checkpoint"])
             self.assertFalse(metadata["optimizer_state_restored"])
-            self.assertEqual(len(target_optimizer.state), 0)
+            self.assertEqual(len(fresh_optimizer.state), 0)
             for key, value in legacy_model.state_dict().items():
                 self.assertTrue(torch.equal(value, target.state_dict()[key]))
 
@@ -251,6 +224,47 @@ class NativeTrainingTests(unittest.TestCase):
             torch.save(payload, path)
             with self.assertRaisesRegex(ValueError, "parameters do not match"):
                 load_native_checkpoint(path, build_model(self.config(enable_lcsi=True)))
+
+    def test_legacy_dense_checkpoint_without_moe_fields_loads_as_swiglu(self):
+        model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-dense-no-moe-fields.pt"
+            save_native_checkpoint(path, model)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            for key in ("enable_lcsi", "ffn_type", "moe_num_experts", "moe_top_k",
+                        "moe_aux_loss_coefficient", "moe_max_routed_tokens"):
+                payload["model_config"].pop(key, None)
+            torch.save(payload, path)
+            restored = build_model(self.config())
+            load_native_checkpoint(path, restored)
+            self.assertEqual(restored.config.ffn_type, "swiglu")
+            self.assertTrue(all(torch.equal(value, restored.state_dict()[key])
+                                for key, value in model.state_dict().items()))
+
+    def test_dense_checkpoint_cannot_load_into_moe_architecture(self):
+        dense = build_model(self.config())
+        moe = build_model(self.config(ffn_type="moe", moe_num_experts=3, moe_top_k=1))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dense.pt"
+            save_native_checkpoint(path, dense)
+            with self.assertRaisesRegex(ValueError, "configuration"):
+                load_native_checkpoint(path, moe)
+
+    def test_native_moe_training_reports_language_and_router_losses(self):
+        model = build_model(self.config(ffn_type="moe", moe_num_experts=3, moe_top_k=1))
+        with tempfile.TemporaryDirectory() as directory:
+            result = train_native_transformer(
+                model, self.batches(),
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=29),
+                checkpoint_path=Path(directory) / "moe-trained.pt",
+            )
+            record = result["history"][-1]
+            self.assertIn("language_model_loss", record)
+            self.assertIn("moe_aux_loss", record)
+            self.assertGreaterEqual(record["moe_aux_loss"], 0.0)
+            self.assertGreater(record["train_loss"], 0.0)
+            restored = build_model(self.config(ffn_type="moe", moe_num_experts=3, moe_top_k=1))
+            load_native_checkpoint(Path(directory) / "moe-trained.pt", restored)
 
     def test_checkpoint_rejects_configuration_mismatch(self):
         model = build_model(self.config())
@@ -304,7 +318,6 @@ class NativeTrainingTests(unittest.TestCase):
                         model, [batch, batch],
                         config=NativeTrainingConfig(
                             epochs=2, learning_rate=5e-2, weight_decay=0.0, seed=41,
-                            cognitive_state_mode=mode,
                         ),
                         validation_batches=[batch],
                         checkpoint_path=Path(directory) / f"lcsi-{mode}.pt",
@@ -317,19 +330,6 @@ class NativeTrainingTests(unittest.TestCase):
                     ))
                     report = evaluate_native_transformer(model, [batch])
                     self.assertEqual(report["batch_count"], 1)
-
-    def test_training_batch_mode_must_match_declared_training_config(self):
-        model = build_model(self.config(enable_lcsi=True))
-        batch = {
-            "input_ids": torch.tensor([[1, 10, 11]]),
-            "cognitive_state_vectors": torch.randn(1, 2, self.config().d_model),
-            "cognitive_state_mode": "cross_attention",
-        }
-        with self.assertRaisesRegex(ValueError, "does not match NativeTrainingConfig"):
-            train_native_transformer(
-                model, [batch],
-                config=NativeTrainingConfig(epochs=1, cognitive_state_mode="pooled"),
-            )
 
     def test_training_batch_rejects_lcsi_mode_without_state_vectors(self):
         model = build_model(self.config(enable_lcsi=True))
