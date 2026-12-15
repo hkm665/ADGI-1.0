@@ -23,6 +23,9 @@ TRAIN_POOL_FAMILIES = (
     "temporal_scope",
     "multi_turn_coreference",
     "explicit_correction",
+    "scoped_correction",
+    "retraction",
+    "conditional_constraint",
     "multi_intent",
     "compound_constraints",
 )
@@ -149,6 +152,64 @@ def build_corpus(seed: int = 17):
             "rationale": "用户明确撤回原部门并给出替代部门",
         }]), context)
 
+    e = employee["scoped_correction"]
+    project_id = "PRJ-" + e[-3:]
+    context = {"recent_turns": [
+        {"turn_id": "t-user-1", "role": "user", "source": "user_input",
+         "text": f"项目 {project_id} 的负责人是李华，截止日期是 2026-12-20。"},
+    ]}
+    add("scoped_correction", [
+        f"只把项目 {project_id} 的负责人改为王明，截止日期不变。",
+        f"更正 {project_id}：负责人应为王明，其他信息保持原样。",
+        f"{project_id} 的负责人不是李华了，改成王明；日期别动。",
+    ], _frame("修正项目负责人", {"project_id": project_id, "owner": "王明"},
+        speech_act="correction",
+        entities=[{"type": "project_id", "value": project_id}, {"type": "person", "value": "王明"}],
+        constraints=[{"type": "preserve_prior_field", "field": "deadline",
+                      "value": "2026-12-20"}],
+        discourse_updates=[{
+            "update_type": "correct", "status": "resolved",
+            "target_turn_id": "t-user-1", "target_field": "owner",
+            "scope": f"project_id:{project_id};field:owner",
+            "previous_value": "李华", "new_value": "王明",
+            "rationale": "用户明确限定只修改负责人，保留截止日期",
+        }]), context)
+
+    e = employee["retraction"]
+    context = {"recent_turns": [
+        {"turn_id": "t-user-1", "role": "user", "source": "user_input",
+         "text": f"员工 {e} 是兼职员工。"},
+    ]}
+    add("retraction", [
+        f"撤回刚才关于 {e} 是兼职的说法，我还没有确认他的用工类型。",
+        f"前面说 {e} 是兼职不准确，先不要把用工类型当成事实。",
+        f"我收回 {e} 属于兼职的判断，用工类型待核实。",
+    ], _frame("撤回员工用工类型描述", {"employee_id": e},
+        speech_act="correction",
+        entities=[{"type": "employee_id", "value": e}],
+        ambiguities=[{"field": "employment_type", "reason": "用户已撤回先前描述，真实类型未确认"}],
+        discourse_updates=[{
+            "update_type": "retract", "status": "resolved",
+            "target_turn_id": "t-user-1", "target_field": "employment_type",
+            "scope": f"employee_id:{e};field:employment_type",
+            "previous_value": "兼职", "new_value": None,
+            "rationale": "用户明确撤回先前陈述并声明尚未核实",
+        }]), context)
+
+    e = employee["conditional_constraint"]
+    add("conditional_constraint", [
+        f"如果员工 {e} 仍在职，就查询他的当前部门；如果已经离职，就查询离职日期。",
+        f"查 {e} 的情况：在职时返回部门，离职时返回离职日期。",
+        f"根据 {e} 的在职状态分支处理，在职查部门，离职查离职时间。",
+    ], _frame("按员工状态条件查询", {"employee_id": e},
+        entities=[{"type": "employee_id", "value": e}],
+        constraints=[{"type": "conditional_branches", "branches": [
+            {"if": {"field": "employment_status", "operator": "equals", "value": "在职"},
+             "then": {"operation_hint": "查询当前部门", "field": "department"}},
+            {"if": {"field": "employment_status", "operator": "equals", "value": "离职"},
+             "then": {"operation_hint": "查询离职日期", "field": "termination_date"}},
+        ]}]))
+    
     e = employee["multi_intent"]
     add("multi_intent", [
         f"查询员工 {e} 的部门，并统计研发部当前有多少人。",

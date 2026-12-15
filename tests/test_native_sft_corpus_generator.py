@@ -53,6 +53,31 @@ class NativeSemanticSFTCorpusGeneratorTests(unittest.TestCase):
             self.assertEqual(prior_user_turns[0]["role"], "user")
             self.assertEqual(prior_user_turns[0]["source"], "user_input")
 
+    def test_scoped_correction_retraction_and_conditional_branches_are_supervised(self):
+        train_pool, _, _ = build_corpus(seed=43)
+        by_family = {
+            family: [row for row in train_pool if row["group_id"] == family]
+            for family in ("scoped_correction", "retraction", "conditional_constraint")
+        }
+        self.assertEqual({key: len(rows) for key, rows in by_family.items()}, {
+            "scoped_correction": 3, "retraction": 3, "conditional_constraint": 3,
+        })
+        scoped = by_family["scoped_correction"][0]["target"]
+        update = scoped["discourse_updates"][0]
+        self.assertEqual(update["target_turn_id"], "t-user-1")
+        self.assertEqual(update["target_field"], "owner")
+        self.assertEqual(update["previous_value"], "李华")
+        self.assertEqual(update["new_value"], "王明")
+        self.assertIn("field:owner", update["scope"])
+        self.assertEqual(scoped["constraints"][0]["field"], "deadline")
+        retraction = by_family["retraction"][0]["target"]["discourse_updates"][0]
+        self.assertEqual(retraction["update_type"], "retract")
+        self.assertIsNone(retraction["new_value"])
+        branches = by_family["conditional_constraint"][0]["target"]["constraints"][0]["branches"]
+        self.assertEqual(len(branches), 2)
+        self.assertEqual(branches[0]["if"]["value"], "在职")
+        self.assertEqual(branches[1]["if"]["value"], "离职")
+
     def test_generated_train_pool_loads_and_can_be_split_by_scenario(self):
         train_pool, test_holdout, _ = build_corpus(seed=31)
         with tempfile.TemporaryDirectory() as temp:
@@ -132,7 +157,7 @@ class NativeSemanticSFTCorpusGeneratorTests(unittest.TestCase):
             self.assertTrue(train_path.is_file())
             self.assertTrue(test_path.is_file())
             self.assertEqual(saved_manifest, manifest)
-            self.assertEqual(manifest["files"]["train_validation_pool.jsonl"]["count"], 24)
+            self.assertEqual(manifest["files"]["train_validation_pool.jsonl"]["count"], 33)
             self.assertEqual(manifest["files"]["test_holdout.jsonl"]["count"], 6)
             self.assertEqual(len(manifest["files"]["train_validation_pool.jsonl"]["sha256"]), 64)
             self.assertEqual(len(manifest["files"]["test_holdout.jsonl"]["sha256"]), 64)

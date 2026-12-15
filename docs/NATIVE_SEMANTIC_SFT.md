@@ -39,13 +39,13 @@ python scripts/generate_native_semantic_sft_corpus.py \
 ```
 
 It writes:
-- `train_validation_pool.jsonl`: eight scenario families; the SFT trainer then splits these families into train and validation groups.
+- `train_validation_pool.jsonl`: eleven scenario families; the SFT trainer then splits these families into train and validation groups.
 - `test_holdout.jsonl`: two entirely separate scenario families (ambiguity clarification and unsupported premises). Never pass this file to the trainer or tokenizer fitting.
 - `manifest.json`: seed, family split, synthetic-label provenance, file SHA-256 digests, and explicit benchmark-separation/limitation statements.
 
 The fixture labels are generated from templates and are **not human annotated**. Use it to test the pipeline, not to claim language understanding. Replace or supplement it with independently reviewed semantic annotations before any capability claim.
 
-The fixture's explicit-correction family now includes a provenance-bound `discourse_updates` target that points to the exact prior `user_input` turn, field scope, previous value, and replacement value. This closes a train-target gap: correction examples must not teach the V2 prompt to emit an empty update ledger. These remain synthetic labels and do not establish correction accuracy.
+The fixture now includes field-scoped correction that preserves unrelated fields, retraction of an earlier claim, and conditional branch interpretation. The explicit-correction family includes a provenance-bound `discourse_updates` target that points to the exact prior `user_input` turn, field scope, previous value, and replacement value. This closes a train-target gap: correction examples must not teach the V2 prompt to emit an empty update ledger. These remain synthetic labels and do not establish correction accuracy.
 
 SFT and live inference now call the same shared prompt builder (`adgi/native_semantic_prompt.py`): identical serialized input envelope, field list, and instruction bytes. This prevents a training/inference prompt-format mismatch. The semantic-frame output contract is candidate-only; it does not authorize tool selection or execution.
 
