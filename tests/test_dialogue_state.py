@@ -10,7 +10,7 @@ def event(kind="correct", previous=None, new="市场部", status="resolved",
             "target_validation": {"status": target_status},
             "update": {"update_type": kind, "status": status, "target_turn_id": "t1",
                        "target_field": "department", "previous_value": previous,
-                       "new_value": new}}
+                       "new_value": new, "scope": scope}}
 
 
 class DialogueStateProposalTests(unittest.TestCase):
