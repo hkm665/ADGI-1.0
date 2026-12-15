@@ -235,6 +235,38 @@ class FoundationCorpusRetrieverTests(unittest.TestCase):
             self.assertEqual(len(calls), 6)
             self.assertEqual({hit.evidence.verification_status for hit in second}, {"verified"})
 
+            plan_text = json.dumps({
+                "schema": "adgi-native-retrieval-plan-v1",
+                "action": "retrieve",
+                "query": "Python functions return values",
+                "domain": "python",
+                "knowledge_kind": "procedural_skill",
+                "entities": ["functions"],
+                "max_results": 3,
+                "reason": "The answer needs reviewed technical evidence.",
+            }, separators=(",", ":"))
+            class StubModel:
+                def __init__(self):
+                    self.anchor = torch.nn.Parameter(torch.zeros(1))
+                    self.config = type("Config", (), {"max_seq_len": 4096})()
+                    self.calls = 0
+                def parameters(self):
+                    return iter([self.anchor])
+                def generate(self, input_ids, **kwargs):
+                    self.calls += 1
+                    text = plan_text if self.calls == 1 else "Dense evidence was consumed."
+                    suffix = torch.tensor([ByteTokenizer().encode(text, add_bos=False)], device=input_ids.device)
+                    return torch.cat((input_ids, suffix), dim=1)
+            native = StubModel()
+            response = generate_with_foundation_retrieval(
+                native, "Explain Python functions.", retriever=dense,
+                trusted_scope={"tenant": "tenant-a"},
+                as_of="2026-12-15T12:00:00Z", tokenizer=ByteTokenizer(),
+            )
+            self.assertEqual(native.calls, 2)
+            self.assertTrue(response["hits"])
+            self.assertIn("consumed", response["answer"])
+
     def test_rejects_non_training_file_and_ineligible_records(self):
         with tempfile.TemporaryDirectory() as directory:
             path = self._write(directory, [row("x", "prompt", "answer", "topic")],
