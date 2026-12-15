@@ -99,3 +99,6 @@ A0-A9 comparison requires the unhashed canonical records to be embedded in every
 The comparator canonicalizes each record as UTF-8 JSON with sorted keys, compact separators, `ensure_ascii=False`, and NaN disallowed, then recomputes SHA-256 and requires exact equality with the corresponding digest. It rejects missing records, incomplete required fields, and digest mismatches. This closes the previous gap where the comparator only checked digest syntax and equality, while the unhashed records were merely requested by documentation.
 
 This remains an integrity and consistency check, not proof that the declared settings were actually used by the training/inference process or that hardware/runtime attestations are truthful. Reproducible capability claims still require retained logs/artifacts and independent audit.
+
+
+Canonical protocol record validation also checks value shape, not just field presence: training counts/batch settings must be positive integers; optimizer/scheduler/sampler/replay records must be non-empty objects; environment records must contain non-empty accelerator/runtime/autocast/distributed settings and an explicit precision; inference controls must have valid numeric ranges and non-empty policy/stop/default fields. These checks validate structural completeness, not factual truth.
