@@ -103,6 +103,22 @@ def main():
             tokenizer_corpus,
             vocab_size=args.tokenizer_vocab_size,
         )
+        # Size scratch checkpoints to the longest encoded supervised example
+        # when the caller does not pin a context length. This avoids silently
+        # excluding valid long Chinese examples from the generated training corpus.
+        requested_seq_len = args.max_seq_len if args.max_seq_len is not None else 768
+        if args.max_seq_len is None:
+            longest_example = max(
+                len(tokenizer.encode(build_semantic_frame_prompt(
+                    item.text, item.context, version=SEMANTIC_FRAME_PROMPT_V2
+                ), add_bos=True))
+                + len(tokenizer.encode(json.dumps(
+                    dict(item.target), ensure_ascii=False,
+                    separators=(",", ":"), allow_nan=False,
+                ), add_bos=False, add_eos=True))
+                for item in examples
+            )
+            requested_seq_len = max(requested_seq_len, longest_example)
         model_config = NativeTransformerConfig(
             vocab_size=tokenizer.vocab_size,
             d_model=args.d_model,
@@ -110,7 +126,7 @@ def main():
             n_heads=args.heads,
             n_kv_heads=args.kv_heads,
             d_ff=args.ffn_dim,
-            max_seq_len=args.max_seq_len if args.max_seq_len is not None else 768,
+            max_seq_len=requested_seq_len,
         )
         model = build_model(model_config)
         effective_seq_len = model_config.max_seq_len
