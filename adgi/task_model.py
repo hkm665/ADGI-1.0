@@ -82,13 +82,14 @@ def _semantic_graph_projection(graph: Any) -> dict[str, list[Any]] | None:
                    if key not in {"id", "type", "epistemic_status"}},
         "entities": [], "relations": [], "constraints": [],
         "temporal_context": [], "coreferences": [], "ambiguities": [],
-        "clarification_questions": [],
+        "clarification_questions": [], "discourse_updates": [],
     }
     node_type_to_field = {
         "entity": "entities", "relation": "relations",
         "constraint": "constraints", "temporal_context": "temporal_context",
         "coreference": "coreferences", "ambiguity": "ambiguities",
         "clarification_question": "clarification_questions",
+        "discourse_update": "discourse_updates",
     }
     for node in nodes:
         field = node_type_to_field.get(node["type"])
@@ -202,6 +203,22 @@ def prepare_task_model_candidate(
         unresolved.append({"kind": "ambiguity", "index": index, "candidate": value})
     for index, value in enumerate(questions):
         unresolved.append({"kind": "clarification_question", "index": index, "candidate": value})
+    discourse_updates = (
+        graph_projection["discourse_updates"] if graph_projection is not None
+        else _list(frame.get("discourse_updates"), "discourse_updates")
+    )
+    for index, update in enumerate(discourse_updates):
+        if not isinstance(update, Mapping):
+            raise TaskModelCandidateError(
+                f"discourse_updates[{index}] must be an object")
+        if update.get("status") in {"ambiguous", "unresolved"} or update.get("update_type") in {
+            "contradict", "unknown"
+        }:
+            unresolved.append({
+                "kind": "unresolved_discourse_update",
+                "index": index,
+                "candidate": dict(update),
+            })
     if not user_goal:
         unresolved.append({"kind": "missing_user_goal"})
     if operation_hint == "unknown":
@@ -250,6 +267,8 @@ def prepare_task_model_candidate(
         "constraints": constraints,
         "temporal_context": temporal,
         "coreferences": coreferences,
+        "discourse_updates": discourse_updates,
+        "dialogue_update_policy": "append_only_proposal_not_applied",
         "unresolved_slots": unresolved,
         "review_status": "needs_clarification" if unresolved else "awaiting_user_confirmation",
         "required_next_step": (
