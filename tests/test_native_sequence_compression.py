@@ -30,6 +30,11 @@ class FixedBlockSequenceCompressorTests(unittest.TestCase):
         self.assertEqual(result["slot_token_counts"].tolist(), [[2, 2, 1]])
         self.assertEqual(result["slot_byte_spans"].tolist(), [[[0, 2], [2, 4], [4, 6]]])
         self.assertEqual(result["token_to_slot"].tolist(), [[0, 0, 1, 1, 2]])
+        self.assertEqual(result["slot_source_token_ranges"].tolist(), [[[0, 2], [2, 4], [4, 5]]])
+        self.assertEqual(
+            result["causal_contract"],
+            "slot_is_safe_only_for_targets_after_its_source_block",
+        )
 
     def test_padding_is_invariant_and_padding_only_slots_are_zero(self):
         module = FixedBlockSequenceCompressor(d_model=8, compression_factor=2)
