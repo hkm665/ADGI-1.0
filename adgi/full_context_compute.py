@@ -147,6 +147,15 @@ class FullContextComputer(nn.Module):
             # Flatten in [chunk, batch] order and restore after model execution.
             flat_ids = torch.cat(ids_group, dim=0)
             flat_mask = torch.cat(masks_group, dim=0)
+            valid_microbatch_tokens = int(flat_mask.sum().item())
+            if (
+                getattr(self.model.config, "ffn_type", "swiglu") == "moe"
+                and valid_microbatch_tokens > self.model.config.moe_max_routed_tokens
+            ):
+                raise ValueError(
+                    "chunk microbatch exceeds MoE max_routed_tokens; reduce "
+                    "chunk_size, chunk_batch_size, or request batch size"
+                )
             if self.gradient_checkpointing and self.training and torch.is_grad_enabled():
                 hidden, aux_loss = checkpoint(
                     self._encode_chunk, flat_ids, flat_mask, use_reentrant=False
