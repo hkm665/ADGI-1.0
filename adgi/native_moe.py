@@ -62,6 +62,8 @@ if torch is not None:
                 raise ValueError("hidden_states last dimension does not match d_model")
             if not hidden_states.is_floating_point():
                 raise TypeError("hidden_states must use a floating-point dtype")
+            if not torch.isfinite(hidden_states).all().item():
+                raise ValueError("hidden_states must contain only finite values")
             if attention_mask is None:
                 valid = torch.ones((batch_size, sequence_length), device=hidden_states.device, dtype=torch.bool)
             else:
