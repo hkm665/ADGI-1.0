@@ -1,0 +1,29 @@
+name: Temporary local execution source snapshot
+on:
+  push:
+    branches:
+      - chatgpt/local-exec-snapshot-20261215
+permissions:
+  contents: read
+jobs:
+  source-snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact snapshot branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Package parent source commit (PR #8 exact HEAD)
+        run: |
+          set -euo pipefail
+          SOURCE_SHA="$(git rev-parse HEAD^)"
+          test "$SOURCE_SHA" = "45303a036393f7ac3055806f4c704bf07d094032"
+          git archive --format=tar.gz --prefix=ADGI-1.0/ "$SOURCE_SHA" > adgi-source.tar.gz
+          sha256sum adgi-source.tar.gz
+      - name: Upload source snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-source-45303a0
+          path: adgi-source.tar.gz
+          if-no-files-found: error
+          retention-days: 1
