@@ -56,6 +56,26 @@ class NativeLCSIEvaluationTests(unittest.TestCase):
         self.assertEqual(report["examples_with_lower_nll_when_state_supplied"], 1)
         self.assertEqual(len(report["paired_examples"]), 1)
 
+    def test_uncertainty_uses_independent_documents_not_repeated_chunks(self):
+        model = _StateSensitiveToyModel()
+        first = _batch()
+        first["document_ids"] = ["doc-a"]
+        second = _batch()
+        second["document_ids"] = ["doc-a"]
+        repeated = evaluate_lcsi_ablation(model, [first, second], device="cpu")
+        self.assertEqual(repeated["examples"], 2)
+        self.assertEqual(repeated["independent_document_count"], 1)
+        self.assertIsNone(repeated["paired_document_delta_standard_error"])
+        self.assertEqual(repeated["uncertainty_unit"], "not_estimable")
+
+        third = _batch()
+        third["document_ids"] = ["doc-b"]
+        independent = evaluate_lcsi_ablation(model, [first, third], device="cpu")
+        self.assertEqual(independent["independent_document_count"], 2)
+        self.assertEqual(independent["uncertainty_unit"], "document")
+        self.assertIsNotNone(independent["paired_document_delta_standard_error"])
+
+
     def test_evaluation_restores_mixed_modes_after_forward_exception(self):
         model = _StateSensitiveToyModel(fail=True)
         model.train()
