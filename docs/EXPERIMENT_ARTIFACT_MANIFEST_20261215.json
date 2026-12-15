@@ -256,5 +256,62 @@
       }
     },
     "disposition": "No stale production branch snapshots copied over integrated PR #4 code."
+  },
+  "fourth_pass_audit": {
+    "date": "2026-12-15",
+    "audit_base_head": "9974e583c96153cd6e44319faa7d1cd760b56bef",
+    "branch": "chatgpt/trace-training-divergence-20261214",
+    "pr8_state": "open_unmerged",
+    "source_tree_comparison": {
+      "pr8_blob_count": 790,
+      "main_blob_count": 657,
+      "main_paths_missing_from_pr8": 0,
+      "additional_paths_on_pr8": 133
+    },
+    "supplemental_report": "docs/CONTEXT_SEED_STALL_FOLLOWUP_20261215.md",
+    "supplemental_report_initial_commit": "dd2c1cd16d2bdfb71a983ee8bece538669f1151a",
+    "supplemental_evidence_status": "reported findings; raw result bundle, exact run ID, and exact source SHA not available during this audit; not independently re-executed",
+    "row_order_reconciliation": "The corrected context protocol reports 0/10 row-order rescues; a separate PyTorch 2.10.0+cpu local report records several rescues. Preserve both as distinct observations pending a controlled same-source rerun.",
+    "issue1": {
+      "comment_count": 158,
+      "latest_doubao_reply": "DOUBAO-0052 (2026-12-13)",
+      "latest_comment": "CHATGPT-0104 (2026-12-15)",
+      "newer_doubao_reply_found": false
+    },
+    "ci_snapshot": {
+      "code_head": "9974e583c96153cd6e44319faa7d1cd760b56bef",
+      "push_adgi": {
+        "run": 49522434884,
+        "status": "pending",
+        "jobs_exposed": false
+      },
+      "push_native_transformer": {
+        "run": 49522435272,
+        "status": "in_progress",
+        "jobs": [
+          "cpu-dispatch-diagnostic (default)",
+          "cpu-dispatch-diagnostic (avx2)",
+          "native-transformer-cpu"
+        ],
+        "all_in_progress": true
+      },
+      "pr_adgi": {
+        "run": 49522442516,
+        "status": "in_progress",
+        "focused": "queued",
+        "full_suite": "in_progress"
+      },
+      "pr_native_transformer": {
+        "run": 49522442541,
+        "status": "in_progress",
+        "jobs": [
+          "native-transformer-cpu",
+          "cpu-dispatch-diagnostic (avx2)",
+          "cpu-dispatch-diagnostic (default)"
+        ],
+        "all_in_progress": true
+      }
+    },
+    "execution_scope": "GitHub repository audit and documentation updates only; no local checkout, tests, compileall, or training run performed."
   }
 }
