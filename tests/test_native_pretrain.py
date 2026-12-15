@@ -34,6 +34,11 @@ class NativePretrainArchitectureTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cannot exceed"):
             _build_model_config(args, self.tokenizer)
 
+    def test_moe_specific_flags_cannot_be_silently_ignored_by_dense_default(self):
+        args = self.parse("--moe-num-experts", "6")
+        with self.assertRaisesRegex(ValueError, "require --ffn-type moe"):
+            _build_model_config(args, self.tokenizer)
+
     def test_resume_inherits_saved_moe_architecture_when_flags_are_omitted(self):
         saved = NativeTransformerConfig(vocab_size=128, d_model=32, n_layers=2,
             n_heads=4, n_kv_heads=2, d_ff=64, ffn_type="moe",
