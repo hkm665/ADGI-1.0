@@ -165,6 +165,30 @@ class NativeTrainingTests(unittest.TestCase):
             for layer in restored.layers:
                 self.assertEqual(float(layer.cognitive_state_gate.detach().item()), 0.0)
 
+    def test_pre_lcsi_checkpoint_skips_unsafe_optimizer_state_restore(self):
+        legacy_model = build_model(self.config())
+        legacy_optimizer = torch.optim.AdamW(legacy_model.parameters(), lr=1e-3)
+        batch = self.batches()[0]
+        legacy_model(**{**batch, "labels": batch["input_ids"]})["loss"].backward()
+        legacy_optimizer.step()
+        self.assertTrue(legacy_optimizer.state)
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-with-optimizer.pt"
+            save_native_checkpoint(path, legacy_model, optimizer=legacy_optimizer)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            payload["model_config"].pop("enable_lcsi")
+            torch.save(payload, path)
+
+            target = build_model(self.config(enable_lcsi=True))
+            target_optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
+            metadata = load_native_checkpoint(path, target, optimizer=target_optimizer)
+            self.assertTrue(metadata["legacy_lcsi_checkpoint"])
+            self.assertFalse(metadata["optimizer_state_restored"])
+            self.assertEqual(len(target_optimizer.state), 0)
+            for key, value in legacy_model.state_dict().items():
+                self.assertTrue(torch.equal(value, target.state_dict()[key]))
+
     def test_legacy_config_without_lcsi_flag_loads_as_baseline(self):
         model = build_model(self.config())
         with tempfile.TemporaryDirectory() as directory:
