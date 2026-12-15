@@ -39,6 +39,9 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(first["chunk_latents"].shape, (1, 8, 32))
         self.assertEqual(first["chunk_latent_mask"].shape, (1, 8))
         self.assertEqual(first["chunk_latent_count"], 4)
+        self.assertFalse(torch.allclose(
+            first["chunk_latents"][:, 0], first["chunk_latents"][:, 1]
+        ))
         self.assertEqual(first["cognitive_state_vectors"].shape, (1, 4, 32))
         self.assertFalse(torch.allclose(first["cognitive_state_vectors"], second["cognitive_state_vectors"]))
 
