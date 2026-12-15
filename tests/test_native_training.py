@@ -753,6 +753,35 @@ class NativeTrainingTests(unittest.TestCase):
                 )
             self.assertTrue(torch.equal(before, first_module.lora_A))
 
+    def test_lcsi_trainability_can_compose_lora_without_unfreezing_backbone(self):
+        from adgi.native_parameter_efficient import inject_lora_adapters
+
+        model = build_model(self.config(enable_lcsi=True))
+        inject_lora_adapters(
+            model, rank=2, alpha=4.0, target_suffixes=("attention.q_proj",),
+        )
+        summary = configure_native_lcsi_trainability(
+            model, train_lora_adapters=True,
+        )
+        trainable = {
+            name for name, parameter in model.named_parameters()
+            if parameter.requires_grad
+        }
+        self.assertTrue(summary["lora_adapters_trainable"])
+        self.assertGreater(summary["lora_adapter_parameters"], 0)
+        self.assertTrue(all(name in trainable for name in summary["reader_parameter_names"]))
+        self.assertTrue(all(name in trainable for name in summary["lora_adapter_parameter_names"]))
+        self.assertTrue(all(
+            name in trainable or name in summary["reader_parameter_names"]
+            for name in summary["lora_adapter_parameter_names"]
+        ))
+        self.assertTrue(all(
+            parameter.requires_grad == (name in set(summary["reader_parameter_names"])
+                                         or name in set(summary["private_encoder_parameter_names"])
+                                         or name in set(summary["lora_adapter_parameter_names"]))
+            for name, parameter in model.named_parameters()
+        ))
+
     def test_lora_and_ewc_share_the_same_trainable_parameter_scope(self):
         from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
         from adgi.native_parameter_efficient import inject_lora_adapters
