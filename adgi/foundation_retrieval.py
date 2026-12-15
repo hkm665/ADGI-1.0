@@ -15,8 +15,9 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Iterable, Mapping, Optional
 
+from .cognitive_context import CognitiveContextItem, encode_cognitive_context
 from .native_evidence import EvidenceRecord
 
 
@@ -249,6 +250,7 @@ def generate_with_foundation_retrieval(
     max_answer_tokens: int = 256,
     max_context_tokens: Optional[int] = None,
     max_age_seconds: Optional[int] = None,
+    cognitive_context: Iterable[CognitiveContextItem] = (),
 ) -> dict[str, Any]:
     """Run model planning -> authorized lexical retrieval -> evidence-conditioned answer.
 
@@ -265,8 +267,10 @@ def generate_with_foundation_retrieval(
     if isinstance(max_answer_tokens, bool) or not isinstance(max_answer_tokens, int) or not 1 <= max_answer_tokens <= 2048:
         raise ValueError("max_answer_tokens must be an integer from 1 to 2048")
     tokenizer = tokenizer or ByteTokenizer()
+    context_items = tuple(cognitive_context)
     plan = propose_retrieval_plan(
-        model, user_request, tokenizer=tokenizer, max_new_tokens=max_plan_tokens
+        model, user_request, tokenizer=tokenizer, max_new_tokens=max_plan_tokens,
+        cognitive_context=context_items,
     )
     hits = execute_retrieval_plan(plan, retriever, trusted_scope=trusted_scope)
     evidence = build_evidence_context(
@@ -297,8 +301,15 @@ def generate_with_foundation_retrieval(
         + "\nAnswer:"
     )
     prompt_ids = tokenizer.encode(prompt, add_bos=True)
-    context_ids = evidence["input_ids"]
-    context_types = evidence["type_ids"]
+    if context_items:
+        prior_context = encode_cognitive_context(context_items, tokenizer)
+        context_ids = prior_context["input_ids"] + evidence["input_ids"]
+        context_types = prior_context["type_ids"] + evidence["type_ids"]
+    else:
+        context_ids = evidence["input_ids"]
+        context_types = evidence["type_ids"]
+    if max_context_tokens is not None and len(context_ids) > max_context_tokens:
+        raise ValueError("combined cognitive and evidence context exceeds max_context_tokens")
     if len(prompt_ids) + len(context_ids) >= model.config.max_seq_len:
         raise ValueError("answer prompt and evidence exceed Native Transformer context window")
     try:
@@ -322,5 +333,6 @@ def generate_with_foundation_retrieval(
         "evidence_context": evidence,
         "answer": answer,
         "generated_token_count": int(generated.shape[1] - len(prompt_ids)),
+        "cognitive_context_token_count": len(context_ids) - evidence["token_count"],
         "model_capability_status": "pipeline_integrated_not_quality_verified",
     }
