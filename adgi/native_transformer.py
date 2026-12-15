@@ -192,6 +192,10 @@ if torch is not None:
      raise ValueError("cognitive_state_mask must match cognitive state sequence")
     if cognitive_state_mask is not None and cognitive_state_mask.device!=input_ids.device:
      raise ValueError("cognitive_state_mask must be on the input device")
+    if cognitive_state_mask is not None and cognitive_state_mask.dtype!=torch.bool:
+     raise ValueError("cognitive_state_mask must be boolean")
+    if cognitive_state_vectors.dtype!=self.token_embedding.weight.dtype:
+     raise ValueError("cognitive_state_vectors dtype must match model embedding dtype")
    elif cognitive_state_mask is not None:
     raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
    if context_input_ids is not None:
