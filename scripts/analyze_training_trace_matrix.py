@@ -40,8 +40,16 @@ def compare_documents(named_documents: dict[str, dict[str, Any]]) -> dict[str, A
     """Report exact parameter-hash and scalar divergence at shared trace checkpoints."""
     if len(named_documents) < 2:
         raise ValueError("at least two named artifacts are required")
+    experiments = {doc.get("experiment") for doc in named_documents.values()}
+    if len(experiments) != 1 or None in experiments:
+        raise ValueError("artifacts must describe the same named experiment")
+    commits = {doc.get("environment", {}).get("github_sha") for doc in named_documents.values()}
+    if len(commits) != 1 or None in commits:
+        raise ValueError("artifacts must come from the same commit SHA")
     indexed = {name: _trace_index(doc) for name, doc in named_documents.items()}
     common_cells = set.intersection(*(set(value) for value in indexed.values()))
+    if not common_cells:
+        raise ValueError("artifacts have no shared (seed, mode) training traces")
     comparisons = []
     for seed, mode in sorted(common_cells):
         step_sets = [set(indexed[name][(seed, mode)]) for name in named_documents]
@@ -86,8 +94,13 @@ def compare_documents(named_documents: dict[str, dict[str, Any]]) -> dict[str, A
             "max_parameter_l2_norm_spread": max(row["parameter_l2_norm_spread"] for row in rows),
             "snapshots": rows,
         })
+    if not comparisons:
+        raise ValueError("artifacts have no shared training trace checkpoints")
     return {
         "schema_version": "adgi-training-trace-comparison-v1",
+        "experiment": next(iter(experiments)),
+        "github_sha": next(iter(commits)),
+        "shared_trace_cell_count": len(comparisons),
         "interpretation": (
             "Exact hashes can diverge before scalar metrics visibly separate. This report is "
             "descriptive only; it does not identify a causal kernel or prove general reproducibility."
