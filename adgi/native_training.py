@@ -419,6 +419,8 @@ def configure_native_lcsi_trainability(
     The typed record encoder has no private parameters: it uses the shared token
     and context-type embeddings. Those embeddings stay frozen in adapter-only
     mode unless train_shared_state_embeddings=True is explicitly requested.
+    If LoRA modules have already been injected, train_lora_adapters=True composes
+    their A/B parameters with the LCSI readers while keeping the base frozen.
     """
     _require_torch()
     if not all(isinstance(flag, bool) for flag in (
