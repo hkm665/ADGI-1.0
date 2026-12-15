@@ -205,20 +205,28 @@ class ApprovedReplayBuffer:
                  "detail": "duplicate"}
                 for _ in rows
             ]
-        batch_token_count = sum(
-            int(example.get("attention_mask", torch.ones_like(example["input_ids"])).bool().sum().item())
-            + (
-                int(example.get(
-                    "context_attention_mask", torch.ones_like(example["context_input_ids"])
-                ).bool().sum().item())
-                if "context_input_ids" in example else 0
+        row_token_counts = []
+        for example, _ in rows:
+            count = int(
+                example.get("attention_mask", torch.ones_like(example["input_ids"]))
+                .bool().sum().item()
             )
-            for example, _ in rows
-        )
-        if batch_token_count > self.max_tokens:
+            if "context_input_ids" in example:
+                count += int(
+                    example.get(
+                        "context_attention_mask", torch.ones_like(example["context_input_ids"])
+                    ).bool().sum().item()
+                )
+            row_token_counts.append(count)
+        if any(count > self.max_tokens for count in row_token_counts):
+            detail = "example_exceeds_token_budget"
+        elif sum(row_token_counts) > self.max_tokens:
+            detail = "batch_exceeds_token_capacity"
+        else:
+            detail = None
+        if detail is not None:
             return [
-                {"accepted": False, "reason": "batch_rejected",
-                 "detail": "batch_exceeds_token_capacity"}
+                {"accepted": False, "reason": "batch_rejected", "detail": detail}
                 for _ in rows
             ]
         # Apply the complete batch to an isolated candidate state. FIFO
