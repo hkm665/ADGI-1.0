@@ -117,6 +117,16 @@ class NativeTransformerTests(unittest.TestCase):
   with patch("torch.argmax",side_effect=scripted_next_tokens):
    m.generate(x,max_new_tokens=2,eos_token_id=ByteTokenizer.EOS)
   self.assertTrue(all(module.training==was_training for module,was_training in before))
+ def test_generate_restores_mixed_submodule_modes_after_exception(self):
+  m=build_model(self.config()).train(); x=torch.tensor([[1,5,6]])
+  m.layers[0].attention.eval()
+  m.layers[1].ffn_norm.eval()
+  before=[(module,module.training) for module in m.modules()]
+  with patch.object(m,"forward",side_effect=RuntimeError("injected generation failure")):
+   with self.assertRaisesRegex(RuntimeError,"injected generation failure"):
+    m.generate(x,max_new_tokens=1)
+  self.assertTrue(all(module.training==was_training for module,was_training in before))
+
 
  def test_generate_restores_mixed_modes_after_batched_generation_error(self):
   m=build_model(self.config()).train(); x=torch.tensor([[1,10],[1,11]])
