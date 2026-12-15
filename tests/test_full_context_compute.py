@@ -296,6 +296,24 @@ class FullContextComputeTests(unittest.TestCase):
             ),
         )
 
+    def test_moe_compute_estimate_counts_valid_tokens_not_padding(self):
+        config = NativeTransformerConfig.adgi_80l_profile(
+            n_layers=2, ffn_type="moe", moe_num_experts=4, moe_top_k=2,
+        )
+        estimate = estimate_full_context_compute(
+            config, token_count=10, chunk_size=8, latent_count=4,
+        )
+        expected_expert_macs = (
+            config.n_layers * 10 * 3 * config.d_model * config.d_ff * config.moe_top_k
+        )
+        expected_router_macs = (
+            config.n_layers * 10 * config.d_model * config.moe_num_experts
+        )
+        self.assertEqual(estimate["executed_token_slots_per_layer"], 16)
+        self.assertEqual(estimate["padding_token_slots_per_layer"], 6)
+        self.assertEqual(estimate["estimated_swiglu_ffn_macs"], expected_expert_macs)
+        self.assertEqual(estimate["estimated_moe_router_macs"], expected_router_macs)
+
     def test_manifest_compute_rejects_tokenizer_vocabulary_mismatch(self):
         class BadTokenizer:
             vocab_size = 259
