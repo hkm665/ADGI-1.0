@@ -200,6 +200,16 @@ class NativeTransformerTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,"enable_lcsi=True"):
    build_model(self.config()).encode_cognitive_state_records(ids,types,torch.ones_like(mask))
 
+ def test_lcsi_record_encoding_preserves_token_order(self):
+  m=build_model(self.config(enable_lcsi=True)).eval()
+  ids=torch.tensor([[[10,11,12]]])
+  types=torch.zeros_like(ids)
+  mask=torch.ones_like(ids)
+  reversed_ids=ids.flip(dims=[2])
+  first,_=m.encode_cognitive_state_records(ids,types,mask)
+  second,_=m.encode_cognitive_state_records(reversed_ids,types,mask)
+  self.assertFalse(torch.allclose(first,second,atol=1e-7,rtol=1e-7))
+
  def test_lcsi_zero_gate_preserves_baseline_and_state_is_causally_read(self):
   torch.manual_seed(101); m=build_model(self.config(enable_lcsi=True)).eval()
   tokens=torch.tensor([[1,10,11,12]])
