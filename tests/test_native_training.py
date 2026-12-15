@@ -12,6 +12,7 @@ from adgi.native_training import (
     NativeTrainingConfig,
     evaluate_native_transformer,
     load_native_checkpoint,
+    native_lcsi_parameter_manifest,
     save_native_checkpoint,
     train_native_transformer,
     configure_native_lcsi_trainability,
@@ -33,6 +34,38 @@ class NativeTrainingTests(unittest.TestCase):
             {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])},
             {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])},
         ]
+
+    def test_lcsi_manifest_uses_exact_parameter_allowlist_and_covers_all_reader_weights(self):
+        model = build_model(self.config(enable_lcsi=True))
+        manifest = native_lcsi_parameter_manifest(model)
+        expected_segments = {
+            "cognitive_state_proj", "cognitive_state_gate",
+            "cognitive_state_cross_q", "cognitive_state_cross_k",
+            "cognitive_state_cross_v", "cognitive_state_cross_o",
+            "cognitive_state_cross_gate",
+        }
+        expected = {
+            name for name, _ in model.named_parameters()
+            if any(part in expected_segments for part in name.split("."))
+        }
+        self.assertSetEqual(set(manifest["reader_parameter_names"]), expected)
+        self.assertTrue(expected)
+        self.assertSetEqual(
+            set(manifest["lcsi_state_dict_keys"]),
+            {
+                key for key in model.state_dict()
+                if any(part in expected_segments for part in key.split("."))
+            },
+        )
+        model.layers[0].register_parameter(
+            "unregistered_cognitive_state_probe",
+            torch.nn.Parameter(torch.ones(self.config().d_model)),
+        )
+        near_miss = native_lcsi_parameter_manifest(model)
+        self.assertNotIn(
+            "layers.0.unregistered_cognitive_state_probe",
+            near_miss["reader_parameter_names"],
+        )
 
     def test_typed_lcsi_records_train_reload_and_cached_generation_end_to_end(self):
         torch.manual_seed(71)
