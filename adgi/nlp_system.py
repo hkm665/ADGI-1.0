@@ -441,8 +441,8 @@ class NLPSystem:
             "context_rules": [
                 "Resolve references only when supported by the conversation evidence.",
                 "Preserve negation, scope, temporal qualifiers, corrections and constraints.",
-                "Treat prior discourse_updates as unverified proposals, never as already-applied state.",
-                "A correction supersedes only its explicitly targeted prior statement and declared scope.",
+                "Treat prior discourse_updates and discourse_update_ledger entries as append-only unverified proposals, never as already-applied state.",
+                "A correction supersedes only its explicitly targeted prior user statement and declared scope.",
                 "Keep supplement, correction, retraction and contradiction as distinct dialogue operations.",
                 "Distinguish user statements from model-generated candidate interpretations.",
                 "If references conflict or are underdetermined, ask a concise clarification.",
