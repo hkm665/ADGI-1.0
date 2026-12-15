@@ -9,7 +9,7 @@ from torch import nn
 from adgi.context_intake import MIN_REQUEST_CAPACITY_BYTES, ingest_request_context
 from adgi.full_context_compute import (
     FullContextComputer, compute_manifest_context, estimate_full_context_compute,
-    generate_with_manifest_context,
+    forward_with_manifest_context, generate_with_manifest_context,
 )
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 
@@ -224,6 +224,35 @@ class FullContextComputeTests(unittest.TestCase):
         computer = FullContextComputer(CountingModel(), chunk_size=8, latent_count=2)
         with self.assertRaisesRegex(ValueError, "tokenizer vocabulary"):
             compute_manifest_context(manifest, tokenizer=BadTokenizer(), computer=computer)
+
+    def test_supervised_forward_adds_context_moe_auxiliary_loss_once(self):
+        torch.manual_seed(37)
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=2, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=8, enable_lcsi=True,
+            ffn_type="moe", moe_num_experts=4, moe_top_k=2,
+            moe_aux_loss_coefficient=0.1, moe_max_routed_tokens=64,
+        ))
+        with torch.no_grad():
+            for layer in model.layers:
+                layer.cognitive_state_cross_gate.fill_(0.2)
+        computer = FullContextComputer(
+            model, chunk_size=8, chunk_batch_size=2, latent_count=4,
+        )
+        tokenizer = ByteTokenizer()
+        manifest = ingest_request_context("完整上下文事实：库存为 17。", chunk_bytes=16)
+        target = torch.tensor([tokenizer.encode("Q", add_bos=True, add_eos=True)])
+        result = forward_with_manifest_context(
+            manifest, tokenizer=tokenizer, computer=computer,
+            input_ids=target, labels=target,
+        )
+        expected = result["target_loss"] + result["context_moe_aux_loss"]
+        self.assertTrue(torch.allclose(result["loss"], expected))
+        self.assertEqual(result["context_token_count"], len("完整上下文事实：库存为 17。".encode("utf-8")))
+        result["loss"].backward()
+        self.assertGreater(
+            float(model.layers[0].feed_forward.router.weight.grad.abs().sum()), 0.0
+        )
 
     def test_manifest_context_is_passed_into_normal_native_generation(self):
         torch.manual_seed(23)
