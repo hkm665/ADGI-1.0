@@ -290,20 +290,22 @@ if torch is not None:
    # permutation of tokens yields the same result. Apply a nonlinear
    # position-conditioned transform before pooling to preserve token/position
    # interactions in each typed record.
-   positions=torch.arange(input_ids.shape[2],device=input_ids.device,dtype=torch.float32)
+   # Positions count valid tokens rather than tensor columns, so left/internal
+   # padding cannot shift the representation of the same record.
+   positions=(valid.to(torch.long).cumsum(dim=2)-1).clamp_min(0).to(torch.float32)
    half=(self.config.d_model+1)//2
    frequencies=torch.exp(
     torch.arange(half,device=input_ids.device,dtype=torch.float32)
     *(-torch.log(torch.tensor(10000.0,device=input_ids.device))/max(half-1,1))
    )
-   angles=positions[:,None]*frequencies[None,:]
+   angles=positions.unsqueeze(-1)*frequencies[None,None,None,:]
    positional=torch.zeros(
-    (input_ids.shape[2],self.config.d_model),device=input_ids.device,dtype=torch.float32
+    (*input_ids.shape,self.config.d_model),device=input_ids.device,dtype=torch.float32
    )
-   positional[:,0::2]=torch.sin(angles[:,:positional[:,0::2].shape[1]])
+   positional[...,0::2]=torch.sin(angles[...,:positional[...,0::2].shape[-1]])
    if self.config.d_model>1:
-    positional[:,1::2]=torch.cos(angles[:,:positional[:,1::2].shape[1]])
-   positioned=embedded+positional.to(dtype=embedded.dtype)[None,None,:,:]
+    positional[...,1::2]=torch.cos(angles[...,:positional[...,1::2].shape[-1]])
+   positioned=embedded+positional.to(dtype=embedded.dtype)
    encoded=self.cognitive_state_record_norm(
     positioned+self.cognitive_state_record_mlp(positioned)
    )
