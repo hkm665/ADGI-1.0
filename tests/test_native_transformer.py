@@ -204,6 +204,47 @@ class NativeTransformerTests(unittest.TestCase):
           cognitive_state_vectors=state,use_cache=True)
   self.assertTrue(torch.allclose(full[:,-1],step["logits"][:,-1],atol=1e-5,rtol=1e-5))
 
+ def test_lcsi_cross_attention_reads_records_and_ignores_masked_values(self):
+  torch.manual_seed(113); m=build_model(self.config(enable_lcsi=True)).eval()
+  tokens=torch.tensor([[1,10,11,12]])
+  state=torch.randn(1,3,32)
+  mask=torch.tensor([[1,0,1]])
+  with torch.no_grad():
+   for layer in m.layers:
+    layer.cognitive_state_cross_gate.fill_(0.35)
+   baseline=m(tokens)["logits"]
+   attended=m(tokens,cognitive_state_vectors=state,cognitive_state_mask=mask,
+              cognitive_state_mode="cross_attention")["logits"]
+   changed_state=state.clone(); changed_state[:,1,:]=torch.randn_like(changed_state[:,1,:])*100
+   masked_changed=m(tokens,cognitive_state_vectors=changed_state,cognitive_state_mask=mask,
+                    cognitive_state_mode="cross_attention")["logits"]
+   all_masked=m(tokens,cognitive_state_vectors=state,cognitive_state_mask=torch.zeros_like(mask),
+                cognitive_state_mode="cross_attention")["logits"]
+  self.assertFalse(torch.allclose(attended,baseline))
+  self.assertTrue(torch.allclose(attended,masked_changed,atol=1e-6,rtol=1e-6))
+  self.assertTrue(torch.allclose(baseline,all_masked,atol=1e-6,rtol=1e-6))
+
+ def test_lcsi_cross_attention_cached_logits_match_full_forward(self):
+  torch.manual_seed(127); m=build_model(self.config(enable_lcsi=True)).eval()
+  tokens=torch.tensor([[1,10,11,12]])
+  state=torch.randn(1,3,32)
+  mask=torch.tensor([[1,1,0]])
+  with torch.no_grad():
+   full=m(tokens,cognitive_state_vectors=state,cognitive_state_mask=mask,
+          cognitive_state_mode="cross_attention")["logits"]
+   prefill=m(tokens[:,:3],cognitive_state_vectors=state,cognitive_state_mask=mask,
+             cognitive_state_mode="cross_attention",use_cache=True)
+   step=m(tokens[:,3:],past_key_values=prefill["past_key_values"],
+          cognitive_state_vectors=state,cognitive_state_mask=mask,
+          cognitive_state_mode="cross_attention",use_cache=True)
+  self.assertTrue(torch.allclose(full[:,-1],step["logits"][:,-1],atol=1e-5,rtol=1e-5))
+
+ def test_lcsi_rejects_unknown_reader_mode(self):
+  m=build_model(self.config(enable_lcsi=True))
+  with self.assertRaisesRegex(ValueError,"pooled.*cross_attention"):
+   m(torch.tensor([[1,10,11]]),cognitive_state_vectors=torch.randn(1,2,32),
+     cognitive_state_mode="unknown")
+
  def test_lcsi_rejects_malformed_or_nonfinite_state(self):
   m=build_model(self.config(enable_lcsi=True))
   tokens=torch.tensor([[1,10,11]])
