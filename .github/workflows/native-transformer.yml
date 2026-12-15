@@ -28,6 +28,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_native_evidence.py' -v
       - name: Native retrieval planning and supervised learning
         run: python -m unittest discover -s tests -p 'test_native_retrieval.py' -v
+      - name: Native semantic retrieval projection and contrastive objective
+        run: python -m unittest discover -s tests -p 'test_native_semantic_retrieval.py' -v
       - name: Approved foundation corpus retrieval provider
         run: python -m unittest discover -s tests -p 'test_foundation_retrieval.py' -v
       - name: Native retrieval SFT CLI contract
