@@ -51,6 +51,13 @@ def prepare_capability_binding_candidate(
     provenance = task_candidate.get("provenance")
     if not isinstance(provenance, Mapping):
         raise CapabilityBindingError("task candidate provenance is missing")
+    if provenance.get("source") != "persisted_user_input":
+        raise CapabilityBindingError("task candidate must originate from persisted user input")
+    for field in ("conversation_id", "turn_id", "interpretation_id"):
+        if not isinstance(provenance.get(field), str) or not provenance[field].strip():
+            raise CapabilityBindingError(f"task candidate provenance {field} is required")
+    if provenance.get("context_truncated") is not False:
+        raise CapabilityBindingError("task candidate context must be complete before capability binding")
     source_text = task_candidate.get("source_text")
     source_digest = provenance.get("source_text_digest")
     if not isinstance(source_text, str) or not isinstance(source_digest, str):
