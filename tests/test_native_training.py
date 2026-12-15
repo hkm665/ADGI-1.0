@@ -867,6 +867,127 @@ class NativeTrainingTests(unittest.TestCase):
                 ewc_strength=0.1,
             )
 
+    def test_lcsi_moe_lora_ewc_and_approved_replay_resume_as_one_run(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        from adgi.native_parameter_efficient import inject_lora_adapters
+        from adgi.native_replay import ApprovedReplayBuffer
+
+        config = self.config(
+            enable_lcsi=True, ffn_type="moe", moe_num_experts=2, moe_top_k=1,
+        )
+        model = build_model(config)
+        inject_lora_adapters(
+            model, rank=2, alpha=4.0, target_suffixes=("attention.q_proj",),
+        )
+        trainability = configure_native_lcsi_trainability(
+            model, train_lora_adapters=True, train_moe_parameters=True,
+        )
+        self.assertGreater(trainability["reader_parameters"], 0)
+        self.assertGreater(trainability["lora_adapter_parameters"], 0)
+        self.assertGreater(trainability["moe_parameters"], 0)
+
+        replay_example = {
+            "input_ids": torch.tensor([1, 20, 21, 22]),
+            "attention_mask": torch.ones(4, dtype=torch.long),
+            "cognitive_state_input_ids": torch.tensor([[1, 10, 11], [1, 12, 13]]),
+            "cognitive_state_type_ids": torch.tensor([[0, 1, 1], [0, 2, 2]]),
+            "cognitive_state_attention_mask": torch.ones(2, 3, dtype=torch.long),
+            "cognitive_state_mode": "cross_attention",
+        }
+        provenance = {
+            "approval_id": "approval-lcsi-moe-run",
+            "source_id": "source-dialogue-001",
+            "source_dataset_sha256": "a" * 64,
+            "task_family": "multi_turn_dialogue",
+            "source_split": "train",
+            "training_eligible": True,
+        }
+        replay = ApprovedReplayBuffer(max_examples=8, max_tokens=64)
+        self.assertTrue(replay.add(replay_example, provenance=provenance)["accepted"])
+        replay_batch = {key: value.unsqueeze(0) if isinstance(value, torch.Tensor) else value
+                        for key, value in replay_example.items()}
+        fisher = estimate_diagonal_fisher(model, [replay_batch], max_batches=1)
+        state = build_ewc_state(model, fisher)
+
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "composite-native-core.pt"
+            first = train_native_transformer(
+                model, self.batches(),
+                config=NativeTrainingConfig(
+                    epochs=1, learning_rate=1e-3, seed=103,
+                    cognitive_state_mode="cross_attention",
+                ),
+                checkpoint_path=checkpoint,
+                ewc_state=state,
+                ewc_strength=0.05,
+                replay_buffer=replay,
+                replay_count=1,
+                replay_seed=41,
+            )
+            record = first["history"][-1]
+            self.assertEqual(record["current_batch_count"], 2)
+            self.assertEqual(record["replay_batch_count"], 1)
+            self.assertGreaterEqual(record["moe_aux_loss"], 0.0)
+            self.assertGreaterEqual(record["ewc_penalty"], 0.0)
+
+            payload = torch.load(checkpoint, weights_only=True)
+            self.assertIsNotNone(payload["continual_learning_state"])
+            self.assertEqual(payload["training_state"]["replay"]["epoch_cursor"], 1)
+            self.assertEqual(len(payload["replay_buffer_state"]["items"]), 1)
+
+            resumed = build_model(config)
+            inject_lora_adapters(
+                resumed, rank=2, alpha=4.0, target_suffixes=("attention.q_proj",),
+            )
+            configure_native_lcsi_trainability(
+                resumed, train_lora_adapters=True, train_moe_parameters=True,
+            )
+            restored_replay = ApprovedReplayBuffer(max_examples=8, max_tokens=64)
+            second = train_native_transformer(
+                resumed, self.batches(),
+                config=NativeTrainingConfig(
+                    epochs=1, learning_rate=1e-3, seed=103,
+                    cognitive_state_mode="cross_attention",
+                ),
+                resume_from=checkpoint,
+                checkpoint_path=checkpoint,
+                ewc_strength=0.05,
+                replay_buffer=restored_replay,
+                replay_count=1,
+                replay_seed=41,
+            )
+            self.assertEqual(second["completed_epochs"], 2)
+            self.assertEqual(second["history"][-1]["replay_batch_count"], 1)
+            self.assertEqual(len(restored_replay), 1)
+            resumed_payload = torch.load(checkpoint, weights_only=True)
+            self.assertEqual(resumed_payload["training_state"]["replay"]["epoch_cursor"], 2)
+
+            wrong_resume = build_model(config)
+            inject_lora_adapters(
+                wrong_resume, rank=2, alpha=4.0, target_suffixes=("attention.q_proj",),
+            )
+            configure_native_lcsi_trainability(
+                wrong_resume, train_lora_adapters=True, train_moe_parameters=True,
+            )
+            before = {name: value.detach().clone() for name, value in wrong_resume.state_dict().items()}
+            empty_buffer = ApprovedReplayBuffer(max_examples=8, max_tokens=64)
+            with self.assertRaisesRegex(ValueError, "replay seed"):
+                train_native_transformer(
+                    wrong_resume, self.batches(),
+                    config=NativeTrainingConfig(
+                        epochs=1, learning_rate=1e-3, seed=103,
+                        cognitive_state_mode="cross_attention",
+                    ),
+                    resume_from=checkpoint,
+                    ewc_strength=0.05,
+                    replay_buffer=empty_buffer,
+                    replay_count=1,
+                    replay_seed=42,
+                )
+            self.assertEqual(len(empty_buffer), 0)
+            self.assertTrue(all(torch.equal(value, wrong_resume.state_dict()[name])
+                                for name, value in before.items()))
+
     def test_native_training_reader_mode_is_checkpointed_and_enforced(self):
         model = build_model(self.config(enable_lcsi=True))
         batch = {
