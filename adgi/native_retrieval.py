@@ -10,6 +10,13 @@ import json
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Optional
 
+try:
+    import torch
+    from torch.utils.data import Dataset, DataLoader
+except ImportError:
+    torch = None
+    Dataset = DataLoader = None
+
 from .native_transformer import ByteTokenizer
 from .cognitive_context import CognitiveContextItem, encode_cognitive_context
 
@@ -214,10 +221,7 @@ def _canonical_plan(example: Mapping[str, Any]) -> tuple[str, str, str]:
     return request.strip(), json.dumps(target_obj, ensure_ascii=False, separators=(",", ":")), family
 
 
-if __import__("importlib").util.find_spec("torch") is not None:
-    import torch
-    from torch.utils.data import Dataset, DataLoader
-
+if torch is not None:
     class RetrievalPlanDataset(Dataset):
         """Prompt-masked causal examples: loss is applied only to plan tokens."""
         def __init__(self, examples, *, tokenizer, max_seq_len):
