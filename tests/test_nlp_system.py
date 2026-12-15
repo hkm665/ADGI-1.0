@@ -90,6 +90,29 @@ class NLPSystemTests(unittest.TestCase):
         self.assertEqual(third["conversation_version"], 3)
         self.assertFalse(third["world_state_mutated"])
 
+    def test_discourse_update_ledger_survives_interpretation_window_eviction(self):
+        first = self.nlp.process("c-ledger", "员工 E-100 属于销售部")
+        correction = self.nlp.process("c-ledger", "不对，他现在属于市场部")
+        for index in range(10):
+            self.nlp.process("c-ledger", f"继续补充普通对话内容 {index}")
+        context = self.provider.requests[-1].context
+        # The detailed interpretation window is intentionally limited to eight,
+        # but the compact update ledger preserves the correction event separately.
+        self.assertNotIn(
+            correction["turn_id"],
+            [item["turn_id"] for item in context["prior_interpretation_candidates"]],
+        )
+        events = context["discourse_update_ledger"]
+        event = next(
+            item for item in events
+            if item["source_turn_id"] == correction["turn_id"]
+        )
+        self.assertEqual(event["source_interpretation_id"], correction["interpretation_id"])
+        self.assertEqual(event["update"]["target_turn_id"], first["turn_id"])
+        self.assertEqual(event["update"]["new_value"], "市场部")
+        self.assertFalse(event["applied"])
+        self.assertEqual(event["epistemic_status"], "candidate_not_verified_fact")
+
     def test_prior_model_interpretations_are_labelled_candidates(self):
         self.nlp.process("c-2", "查询员工 E-100")
         self.nlp.process("c-2", "他在哪个部门？")
