@@ -48,6 +48,8 @@ class NativeSemanticRetrievalHeadTests(unittest.TestCase):
         docs, dmask = self.batch(["return sends a value to caller", "index speeds database lookup", "HTTP response carries status"])
         backbone_before = {name: value.detach().clone() for name, value in self.backbone.named_parameters()}
         head = NativeSemanticRetrievalHead(self.backbone, projection_dim=16, freeze_backbone=True)
+        head.train()
+        self.assertFalse(self.backbone.training)
         optimizer = torch.optim.AdamW([p for p in head.parameters() if p.requires_grad], lr=0.01)
         projection_before = head.projection.weight.detach().clone()
         optimizer.zero_grad()
