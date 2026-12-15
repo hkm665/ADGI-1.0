@@ -3,7 +3,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 import torch
 from adgi.native_lcsi_data import load_lcsi_documents, build_lcsi_dataloaders, split_lcsi_documents
-from adgi.native_lcsi_pretrain import main, _build_tokenizer_samples
+from adgi.native_lcsi_pretrain import main, _build_tokenizer_samples, _resolve_moe_options, build_parser
 from adgi.native_tokenizer import ByteBPETokenizer
 
 
@@ -65,6 +65,34 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
         self.assertTrue(train)
         self.assertTrue(validation)
         self.assertEqual(len(train) + len(validation), len(docs))
+
+    def test_tokenizer_sample_is_a_contiguous_utf8_window(self):
+        documents = [{"id":"one","text":"abcdefghij","records":[]}]
+        samples, ids = _build_tokenizer_samples(documents,max_bytes=4,seed=3)
+        self.assertEqual(ids,["one"])
+        self.assertEqual(len(samples),1)
+        self.assertEqual(len(samples[0].encode("utf-8")),4)
+        self.assertIn(samples[0],"abcdefghij")
+
+    def test_moe_options_distinguish_omitted_from_explicit_defaults(self):
+        parser = build_parser()
+        args = parser.parse_args(["--data","x.jsonl","--output","x.pt"])
+        self.assertEqual(_resolve_moe_options(args),{
+            "moe_num_experts":4,"moe_top_k":2,
+            "moe_aux_loss_coefficient":0.01,"moe_max_routed_tokens":16384,
+        })
+        explicit_default = parser.parse_args([
+            "--data","x.jsonl","--output","x.pt","--moe-num-experts","4"
+        ])
+        with self.assertRaisesRegex(ValueError,"require --ffn-type moe"):
+            _resolve_moe_options(explicit_default)
+        moe_defaults = parser.parse_args([
+            "--data","x.jsonl","--output","x.pt","--ffn-type","moe"
+        ])
+        self.assertEqual(_resolve_moe_options(moe_defaults),{
+            "moe_num_experts":4,"moe_top_k":2,
+            "moe_aux_loss_coefficient":0.01,"moe_max_routed_tokens":16384,
+        })
 
     def test_tokenizer_sample_is_seeded_and_respects_byte_budget(self):
         docs = [
