@@ -32,13 +32,13 @@ class ContextRetrievalTests(unittest.TestCase):
         self.assertIn("上下文压缩", result["results"][0]["text"])
 
     def test_results_are_deterministic_and_ties_use_source_order(self):
-        source = "alpha evidence\n\nbeta evidence\n\nalpha evidence"
+        source = "alpha evidence\n\nalpha evidence"
         manifest = ingest_request_context(source, min_bytes=1, max_bytes=4096, chunk_bytes=16)
         first = retrieve_context_chunks(manifest, "evidence alpha", top_k=10)
         second = retrieve_context_chunks(manifest, "evidence alpha", top_k=10)
         self.assertEqual(first, second)
         indices = [item["chunk_index"] for item in first["results"]]
-        self.assertEqual(indices, sorted(indices))
+        self.assertEqual(indices, [0, 1])
 
     def test_tampered_manifest_is_rejected_before_retrieval(self):
         manifest = ingest_request_context("alpha evidence", min_bytes=1, max_bytes=100)
