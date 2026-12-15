@@ -119,6 +119,39 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertIn("cognitive_state_vectors", model.generation_state)
         self.assertTrue(torch.equal(mask.bool().any(dim=2), torch.ones((1, 4), dtype=torch.bool)))
 
+    def test_lcsi_budget_fairly_preserves_user_interpretation_and_update_channels(self):
+        model = FakeLCSINativeModel(valid_frame(), max_seq_len=20000)
+        provider = NativeTransformerLanguageProvider(model)
+        turns = [
+            {"turn_id": f"u{index}", "role": "user", "source": "user_input",
+             "content": f"用户原始陈述 {index}：" + ("预算与时间约束" * 40)}
+            for index in range(16)
+        ]
+        context = {
+            "recent_turns": turns,
+            "prior_interpretation_candidates": [
+                {"epistemic_status": "candidate_not_verified_fact",
+                 "semantic_frame": {"interpretation": f"候选解释 {index}：" + ("推测" * 80)}}
+                for index in range(8)
+            ],
+            "discourse_update_ledger": [
+                {"target_turn_id": f"u{index}", "target_validation": {"status": "resolved_user_turn"},
+                 "epistemic_status": "candidate_not_verified_fact", "applied": False,
+                 "update": {"update_type": "correct", "new_value": f"修正值 {index}：" + ("更正" * 80)}}
+                for index in range(8)
+            ],
+        }
+        provider.generate_intent_draft(LanguageRequest(
+            request_id="native-lcsi-fair-budget",
+            text="请继续处理",
+            context=context,
+        ))
+        _, types, mask = model.encoded_state
+        valid_types = types[mask.bool()]
+        counts = {channel: int((valid_types == channel).sum().item()) for channel in (0, 1, 2)}
+        self.assertEqual(counts, {0: 1024, 1: 512, 2: 512})
+        self.assertEqual(int(mask.sum().item()), 2048)
+
     def test_lcsi_does_not_reintroduce_history_dropped_by_prompt_budget(self):
         model = FakeLCSINativeModel(valid_frame(), max_seq_len=256)
         provider = NativeTransformerLanguageProvider(model)
