@@ -200,17 +200,17 @@ class NativeTransformerTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,"enable_lcsi=True"):
    build_model(self.config()).encode_cognitive_state_records(ids,types,torch.ones_like(mask))
 
- def test_lcsi_record_encoding_supports_odd_model_width(self):
+ def test_lcsi_record_encoding_supports_odd_sine_channel_count(self):
   config=NativeTransformerConfig(
-   vocab_size=ByteTokenizer.VOCAB_SIZE,d_model=15,n_layers=1,
-   n_heads=3,n_kv_heads=1,d_ff=32,max_seq_len=16,
+   vocab_size=ByteTokenizer.vocab_size,d_model=18,n_layers=1,
+   n_heads=3,n_kv_heads=1,d_ff=36,max_seq_len=16,
    context_types=6,enable_lcsi=True,
   )
   m=build_model(config).eval()
   ids=torch.tensor([[[ByteTokenizer.BOS,19,ByteTokenizer.EOS]]])
   types=torch.zeros_like(ids); mask=torch.ones_like(ids)
   vectors,record_mask=m.encode_cognitive_state_records(ids,types,mask)
-  self.assertEqual(tuple(vectors.shape),(1,1,15))
+  self.assertEqual(tuple(vectors.shape),(1,1,18))
   self.assertTrue(torch.isfinite(vectors).all().item())
   self.assertTrue(record_mask.all().item())
 
