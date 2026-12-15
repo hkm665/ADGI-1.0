@@ -155,6 +155,8 @@ def validate_dataset(dataset: Any) -> dict[str, Any]:
                         raise ValueError(f"{item_where}.status is unsupported")
                     if item.get("target_validation_status") not in allowed_target_statuses:
                         raise ValueError(f"{item_where}.target_validation_status is unsupported")
+                    if not isinstance(item.get("blocked_by_prior_conflict"), bool):
+                        raise ValueError(f"{item_where}.blocked_by_prior_conflict must be boolean")
                     for value_key in ("previous_value", "new_value", "scope"):
                         _canonical(item.get(value_key))
                     identity = _canonical({
@@ -210,6 +212,7 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
     transition_totals = {
         "item_tp": 0, "item_fp": 0, "item_fn": 0,
         "item_status_correct": 0, "target_validation_correct": 0,
+        "blocked_conflict_correct": 0,
         "proposal_status_correct": 0, "context_complete_correct": 0,
         "exact_turns": 0, "total_turns": 0,
     }
@@ -296,6 +299,7 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
                         "scope": item.get("scope"),
                         "status": item.get("status"),
                         "target_validation_status": item.get("target_validation_status"),
+                        "blocked_by_prior_conflict": item.get("blocked_by_prior_conflict", False),
                     })
                 identity_fields = (
                     "source_turn_index", "target_turn_index", "update_type",
@@ -319,6 +323,7 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
                 item_fn = sum((expected_counts - actual_counts).values())
                 status_correct = 0
                 target_validation_correct = 0
+                blocked_conflict_correct = 0
                 for identity in expected_by_identity.keys() & actual_by_identity.keys():
                     for expected_item, actual_item in zip(
                         expected_by_identity[identity], actual_by_identity[identity]
@@ -327,6 +332,10 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
                         target_validation_correct += int(
                             expected_item.get("target_validation_status")
                             == actual_item.get("target_validation_status")
+                        )
+                        blocked_conflict_correct += int(
+                            expected_item.get("blocked_by_prior_conflict")
+                            == actual_item.get("blocked_by_prior_conflict")
                         )
                 proposal_status_correct = int(
                     actual_proposal.get("status") == gold_transition["proposal_status"]
@@ -338,6 +347,7 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
                     item_fp == 0 and item_fn == 0
                     and status_correct == item_tp
                     and target_validation_correct == item_tp
+                    and blocked_conflict_correct == item_tp
                     and proposal_status_correct == 1
                     and context_complete_correct == 1
                 )
@@ -346,6 +356,7 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
                 transition_totals["item_fn"] += item_fn
                 transition_totals["item_status_correct"] += status_correct
                 transition_totals["target_validation_correct"] += target_validation_correct
+                transition_totals["blocked_conflict_correct"] += blocked_conflict_correct
                 transition_totals["proposal_status_correct"] += proposal_status_correct
                 transition_totals["context_complete_correct"] += context_complete_correct
                 transition_totals["exact_turns"] += int(transition_exact)
@@ -355,6 +366,7 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
                     "item_tp": item_tp, "item_fp": item_fp, "item_fn": item_fn,
                     "item_status_correct": status_correct,
                     "target_validation_correct": target_validation_correct,
+                    "blocked_conflict_correct": blocked_conflict_correct,
                     "proposal_status_correct": bool(proposal_status_correct),
                     "context_complete_correct": bool(context_complete_correct),
                     "exact_match": transition_exact,
@@ -460,6 +472,10 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
             ),
             "target_validation_accuracy": (
                 transition_totals["target_validation_correct"] / transition_totals["item_tp"]
+                if transition_totals["item_tp"] else 0.0
+            ),
+            "blocked_conflict_accuracy": (
+                transition_totals["blocked_conflict_correct"] / transition_totals["item_tp"]
                 if transition_totals["item_tp"] else 0.0
             ),
             "proposal_status_accuracy": (
