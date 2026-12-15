@@ -90,6 +90,7 @@ class T3ScoringTests(unittest.TestCase):
         self.assertEqual(report["expected_action_accuracy"], 1.0)
         self.assertEqual(report["slot_value_micro"]["f1"], 1.0)
         self.assertEqual(len(report["split_sha256"]), 64)
+        self.assertEqual(len(report["prediction_artifact_sha256"]), 64)
         self.assertEqual(report["run_metadata"]["seed"], 17)
         self.assertFalse(report["raw_text_or_gold_labels_emitted"])
 
