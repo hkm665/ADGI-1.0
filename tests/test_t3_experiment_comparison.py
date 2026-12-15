@@ -70,6 +70,14 @@ class T3ExperimentComparisonTests(unittest.TestCase):
         with self.assertRaisesRegex(DatasetValidationError, "share dataset, split digest"):
             compare_experiments(self.bundle)
 
+    def test_rejects_denominator_mismatch_between_arms(self):
+        path = self.root / self.paths["A1"][0]
+        report = json.loads(path.read_text(encoding="utf-8"))
+        report["example_count"] = 121
+        path.write_text(json.dumps(report), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "share dataset, split digest"):
+            compare_experiments(self.bundle)
+
     def test_rejects_path_traversal(self):
         self.paths["A1"][0] = "../outside.json"
         self.write_bundle()
