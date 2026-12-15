@@ -187,6 +187,9 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(together["executed_token_layer_evaluations"].tolist(), [32, 16])
         self.assertEqual(together["exchange_count"], 2)
         self.assertEqual(together["chunk_mask"].tolist(), [[True, True], [False, True]])
+        self.assertEqual(together["chunk_latents"].shape, (2, 16, 32))
+        self.assertEqual(together["chunk_latent_mask"].shape, (2, 16))
+        self.assertEqual(together["chunk_latent_count"], 4)
         self.assertTrue(torch.isfinite(together["cognitive_state_vectors"]).all().item())
         self.assertTrue(torch.allclose(together["cognitive_state_vectors"][:1], first["cognitive_state_vectors"], atol=1e-6, rtol=1e-6))
         self.assertTrue(torch.allclose(together["cognitive_state_vectors"][1:], second["cognitive_state_vectors"], atol=1e-6, rtol=1e-6))
@@ -335,6 +338,36 @@ class FullContextComputeTests(unittest.TestCase):
             grad = layer.feed_forward.router.weight.grad
             self.assertIsNotNone(grad)
             self.assertGreater(float(grad.abs().sum()), 0.0)
+
+    def test_cost_estimate_accounts_for_periodic_exchange_compute(self):
+        config = NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=2, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=8, enable_lcsi=True,
+        )
+        estimate = estimate_full_context_compute(
+            config, token_count=10, chunk_size=8, latent_count=4,
+            chunk_latent_count=2, exchange_interval=1,
+        )
+        self.assertEqual(estimate["pice_exchange_count"], 2)
+        self.assertGreater(estimate["estimated_pice_reader_macs"], 0)
+        self.assertGreater(estimate["estimated_pice_chunk_fusion_macs"], 0)
+        self.assertGreater(estimate["estimated_pice_reducer_macs"], 0)
+        self.assertEqual(
+            estimate["estimated_pice_exchange_macs"],
+            estimate["estimated_pice_reader_macs"]
+            + estimate["estimated_pice_reducer_macs"],
+        )
+        self.assertEqual(
+            estimate["estimated_total_included_macs"],
+            estimate["estimated_context_encoder_macs"]
+            + estimate["estimated_pice_chunk_fusion_macs"]
+            + estimate["estimated_pice_exchange_macs"]
+            + estimate["estimated_reasoning_lcsi_macs"],
+        )
+        with self.assertRaisesRegex(ValueError, "cannot exceed"):
+            estimate_full_context_compute(
+                config, token_count=10, chunk_size=8, exchange_interval=3,
+            )
 
     def test_cost_estimate_exposes_attention_reduction_and_dense_ffn_work(self):
         config = NativeTransformerConfig.adgi_80l_profile()
