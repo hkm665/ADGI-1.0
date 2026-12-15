@@ -604,18 +604,18 @@ def estimate_full_context_compute(
     pice_reader_score_value_macs = (
         2 * batch_size * layers * executed_token_slots * latent_count * width
     ) if exchange_interval > 0 else 0
-    pice_chunk_fusion_macs = (
-        local_chunk_fusion_macs * pice_exchange_count
-    ) if exchange_interval > 0 else 0
+    # PICE currently reduces one masked mean summary per chunk at each
+    # exchange boundary; it does not invoke the post-encoding local MHA bank.
+    pice_chunk_fusion_macs = 0
     pice_reducer_projection_macs = (
         pice_exchange_count * batch_size * (
             2 * latent_count * width * width
-            + 2 * chunk_latent_tokens * width * width
+            + 2 * chunks * width * width
         )
     ) if exchange_interval > 0 else 0
     pice_reducer_score_value_macs = (
         pice_exchange_count * 2 * batch_size
-        * latent_count * chunk_latent_tokens * width
+        * latent_count * chunks * width
     ) if exchange_interval > 0 else 0
     pice_reader_macs = pice_reader_projection_macs + pice_reader_score_value_macs
     pice_reducer_macs = pice_reducer_projection_macs + pice_reducer_score_value_macs
@@ -628,6 +628,8 @@ def estimate_full_context_compute(
         local_encoder_macs + local_chunk_fusion_macs
         + global_fusion_macs + reasoning_lcsi_macs
     )
+    effective_local_chunk_fusion_macs = 0 if exchange_interval > 0 else local_chunk_fusion_macs
+    effective_global_fusion_macs = 0 if exchange_interval > 0 else global_fusion_macs
     return {
         "schema": "adgi-full-context-cost-estimate-v1",
         "batch_size": batch_size,
@@ -647,8 +649,20 @@ def estimate_full_context_compute(
         "attention_pair_reduction_factor": (
             dense_pair_positions / local_pair_positions if local_pair_positions else None
         ),
-        "local_chunk_fusion_score_positions": local_chunk_fusion_pairs,
-        "global_latent_fusion_score_positions": global_fusion_pairs,
+        "local_chunk_fusion_score_positions": (
+            0 if exchange_interval > 0 else local_chunk_fusion_pairs
+        ),
+        "global_latent_fusion_score_positions": (
+            0 if exchange_interval > 0 else global_fusion_pairs
+        ),
+        "pice_reader_score_positions": (
+            batch_size * layers * heads * executed_token_slots * latent_count
+            if exchange_interval > 0 else 0
+        ),
+        "pice_reducer_score_positions": (
+            pice_exchange_count * batch_size * heads * latent_count * chunks
+            if exchange_interval > 0 else 0
+        ),
         "reasoning_cross_attention_score_positions": reasoning_cross_pairs,
         "exchange_interval": exchange_interval,
         "pice_exchange_count": pice_exchange_count,
@@ -658,10 +672,10 @@ def estimate_full_context_compute(
         "estimated_moe_router_macs": router_macs,
         "estimated_local_chunk_fusion_projection_macs": local_chunk_fusion_projection_macs,
         "estimated_local_chunk_fusion_score_value_macs": local_chunk_fusion_score_value_macs,
-        "estimated_local_chunk_fusion_macs": local_chunk_fusion_macs,
+        "estimated_local_chunk_fusion_macs": effective_local_chunk_fusion_macs,
         "estimated_global_latent_fusion_projection_macs": global_fusion_projection_macs,
         "estimated_global_latent_fusion_score_value_macs": global_fusion_score_value_macs,
-        "estimated_global_latent_fusion_macs": global_fusion_macs,
+        "estimated_global_latent_fusion_macs": effective_global_fusion_macs,
         "estimated_pice_reader_projection_macs": pice_reader_projection_macs,
         "estimated_pice_reader_score_value_macs": pice_reader_score_value_macs,
         "estimated_pice_reader_macs": pice_reader_macs,
@@ -743,6 +757,7 @@ def compute_manifest_context(
             chunk_size=computer.chunk_size, batch_size=int(token_ids.shape[0]),
             latent_count=int(context_latent_count(computer)),
             chunk_latent_count=int(computer.chunk_latent_count),
+            exchange_interval=int(computer.exchange_interval),
         ),
         "context_compute_schema": "adgi-full-context-request-v1",
         "source_byte_length": len(raw),
@@ -805,6 +820,7 @@ def forward_with_manifest_context(
         target_batch_size=int(input_ids.shape[0]),
         latent_count=int(context["cognitive_state_vectors"].shape[1]),
         chunk_latent_count=int(computer.chunk_latent_count),
+        exchange_interval=int(computer.exchange_interval),
         target_tokens=int(input_ids.shape[1]),
     )
     output["context_source_sha256"] = context["source_sha256"]
@@ -874,6 +890,7 @@ def generate_with_manifest_context(
         target_batch_size=int(prompt_input_ids.shape[0]),
         latent_count=int(context["cognitive_state_vectors"].shape[1]),
         chunk_latent_count=int(computer.chunk_latent_count),
+        exchange_interval=int(computer.exchange_interval),
         target_tokens=int(prompt_input_ids.shape[1]) + max_new_tokens,
     )
     return {
