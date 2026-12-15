@@ -238,6 +238,9 @@ class NativeTransformerTests(unittest.TestCase):
           cognitive_state_vectors=state,cognitive_state_mask=mask,
           cognitive_state_mode="cross_attention",use_cache=True)
   self.assertTrue(torch.allclose(full[:,-1],step["logits"][:,-1],atol=1e-5,rtol=1e-5))
+  generated=m.generate(tokens[:,:2],max_new_tokens=2,cognitive_state_vectors=state,
+                       cognitive_state_mask=mask,cognitive_state_mode="cross_attention")
+  self.assertEqual(tuple(generated.shape),(1,4))
 
  def test_lcsi_rejects_unknown_reader_mode(self):
   m=build_model(self.config(enable_lcsi=True))
