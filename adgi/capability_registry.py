@@ -448,8 +448,8 @@ def _normalize_trusted_domain_contract(contract: Any) -> tuple[dict[str, list[An
     domains: dict[str, list[Any]] = {}
     normalized_variables: dict[str, dict[str, Any]] = {}
     for name, spec in variables.items():
-        if not isinstance(name, str) or not name.strip():
-            raise ValueError("trusted contract variable names must be non-empty strings")
+        if not isinstance(name, str) or not name.strip() or name != name.strip():
+            raise ValueError("trusted contract variable names must be non-empty, trimmed strings")
         if not isinstance(spec, dict) or set(spec) != {"meaning", "unit", "source", "domain"}:
             raise ValueError(f"trusted contract variable {name!r} must contain meaning, unit, source, domain")
         for field in ("meaning", "unit", "source"):
@@ -464,16 +464,23 @@ def _normalize_trusted_domain_contract(contract: Any) -> tuple[dict[str, list[An
             "meaning": spec["meaning"].strip(),
             "unit": spec["unit"].strip(),
             "source": spec["source"].strip(),
+            "domain": list(spec["domain"]),
         }
-    canonical = json.dumps(contract, ensure_ascii=False, sort_keys=True,
-                           separators=(",", ":"), allow_nan=False)
-    contract_digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-    return domains, {
+    # Hash the normalized contract that is actually returned to downstream
+    # consumers. Keeping domains inside the hashed envelope makes the digest
+    # independently reproducible and prevents a metadata/domain split-brain.
+    normalized_contract = {
         "schema": contract["schema"],
         "contract_id": contract["contract_id"].strip(),
         "version": contract["version"].strip(),
-        "digest": contract_digest,
         "variables": normalized_variables,
+    }
+    canonical = json.dumps(normalized_contract, ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":"), allow_nan=False)
+    contract_digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return domains, {
+        **normalized_contract,
+        "digest": contract_digest,
         "semantic_status": "caller_asserted_not_independently_verified",
     }
 
