@@ -253,6 +253,24 @@ class NativeTransformerTests(unittest.TestCase):
    m(torch.tensor([[1,10,11]]),cognitive_state_vectors=torch.randn(1,2,32),
      cognitive_state_mode="unknown")
 
+ def test_lcsi_cross_attention_zero_gate_has_staged_gradient_path(self):
+  torch.manual_seed(229); m=build_model(self.config())
+  tokens=torch.tensor([[1,10,11,12]])
+  state=torch.randn(1,3,32)
+  loss=m(tokens,labels=tokens,cognitive_state_vectors=state,
+         cognitive_state_mode="cross_attention")["loss"]
+  loss.backward()
+  layer=m.layers[0]
+  self.assertIsNotNone(layer.cognitive_state_cross_gate.grad)
+  self.assertGreater(layer.cognitive_state_cross_gate.grad.abs().sum().item(),0.0)
+  with torch.no_grad():
+   layer.cognitive_state_cross_gate.fill_(0.1)
+  m.zero_grad(set_to_none=True)
+  m(tokens,labels=tokens,cognitive_state_vectors=state,
+    cognitive_state_mode="cross_attention")["loss"].backward()
+  self.assertIsNotNone(layer.cognitive_state_cross_q.weight.grad)
+  self.assertGreater(layer.cognitive_state_cross_q.weight.grad.abs().sum().item(),0.0)
+
  def test_lcsi_rejects_non_boolean_mask_and_dtype_mismatch(self):
   m=build_model(self.config())
   tokens=torch.tensor([[1,10,11]])
