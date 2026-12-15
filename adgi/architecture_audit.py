@@ -80,7 +80,12 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
     runtime_only = sorted(reachable - set(roots))
     legacy_entrypoints = [name for name in ("adgi.cognition_cli", "adgi.demo", "adgi.induce", "adgi.language_world_state") if name in known]
     low_level_library_modules = [name for name in ("adgi.kernel", "adgi.native_semantic_evaluation") if name in known]
+    standalone_research_modules = [name for name in (
+        "adgi.knowledge_assimilation", "adgi.native_data",
+        "adgi.native_evidence", "adgi.native_semantic_retrieval",
+    ) if name in known]
     unreachable = sorted(known - reachable)
+    classified_unreachable = set(legacy_entrypoints) | set(low_level_library_modules) | set(standalone_research_modules)
     mains = []
     for name, path in module_paths.items():
         try:
@@ -101,14 +106,21 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
         "runtime_reachable_count": len(reachable),
         "runtime_reachable_modules": sorted(reachable),
         "unreachable_count": len(unreachable),
-        "unreachable_non_entrypoint_count": len(set(unreachable) - set(legacy_entrypoints) - set(low_level_library_modules)),
-        "unreachable_unclassified_modules": sorted(set(unreachable) - set(legacy_entrypoints) - set(low_level_library_modules)),
+        "unreachable_non_entrypoint_count": len(set(unreachable) - classified_unreachable),
+        "unreachable_unclassified_modules": sorted(set(unreachable) - classified_unreachable),
         "legacy_entrypoint_modules": legacy_entrypoints,
         "legacy_entrypoint_notes": {
             "adgi.cognition_cli": "独立认知账本维护 CLI；runtime 工作流已使用同一 CognitiveStateStore API。",
             "adgi.demo": "历史 demo 兼容入口；委托统一 CLI。",
             "adgi.induce": "历史常量增量归纳 CLI；归纳能力已注册为 constant_delta_operator_induction。",
             "adgi.language_world_state": "历史手写正则事件框架基线；已从默认 CLI/runtime 和包级导出中隔离，仅供回归对照。"
+        },
+        "standalone_research_modules": standalone_research_modules,
+        "standalone_research_module_notes": {
+            "adgi.knowledge_assimilation": "Reviewed-data classification and routing library; training authorization remains a separate explicit gate.",
+            "adgi.native_data": "Guarded native training dataset construction used by training workflows, not a Runtime capability handler.",
+            "adgi.native_evidence": "Evidence normalization and context adapter used by native retrieval/generation workflows.",
+            "adgi.native_semantic_retrieval": "Trainable dense retrieval head and provider used by explicit retrieval workflows, not a default Runtime handler.",
         },
         "low_level_library_modules": low_level_library_modules,
         "low_level_library_module_notes": {
