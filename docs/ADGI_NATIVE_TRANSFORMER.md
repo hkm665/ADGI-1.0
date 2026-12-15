@@ -126,3 +126,6 @@ The paired training loader masks prompt tokens from the causal loss and supervis
 ## Approved foundation corpus retrieval baseline
 
 `adgi.foundation_retrieval.FoundationCorpusRetriever` supplies an initial BM25 lexical provider over the foundation corpus validator's `training_eligible.jsonl` output only. It refuses evaluation partitions, validates approved license/review/verification metadata, and requires a caller-owned per-record authorization callback on every retrieval. Hits are normalized to evidence records; if the source observation timestamp is unknown, the model is told it is unknown, and any caller-specified freshness window excludes such records. This is a safe lexical baseline, not a semantic embedding retriever.
+
+
+The `generate_with_foundation_retrieval` integration connects planning, the ACL-checked foundation retriever, evidence normalization and a second Native Transformer generation call with evidence tokens in the cognitive prefix. Its result explicitly says `pipeline_integrated_not_quality_verified`; task-level accuracy and retrieval quality still require training and held-out evaluation.
