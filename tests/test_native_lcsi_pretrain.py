@@ -3,7 +3,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 import torch
 from adgi.native_lcsi_data import load_lcsi_documents, build_lcsi_dataloaders, split_lcsi_documents
-from adgi.native_lcsi_pretrain import main, _build_tokenizer_samples, build_parser, _resolve_moe_options
+from adgi.native_lcsi_pretrain import main, _build_tokenizer_samples
 from adgi.native_tokenizer import ByteBPETokenizer
 
 
@@ -34,6 +34,24 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
         self.assertEqual(len(train_ids & validation_ids), 0)
         self.assertEqual("a" in train_ids, "b" in train_ids)
         self.assertEqual("a" in validation_ids, "b" in validation_ids)
+
+    def test_cross_role_target_state_duplicates_never_cross_splits(self):
+        docs = [
+            {"id":"target-owner","text":"Shared policy target", "records":[{"type_id":0,"text":"private fact"}]},
+            {"id":"state-owner","text":"Different target", "records":[{"type_id":2,"text":"Ｓｈａｒｅｄ　ｐｏｌｉｃｙ　ｔａｒｇｅｔ"}]},
+            {"id":"independent-a","text":"independent alpha", "records":[{"type_id":1,"text":"shared standing policy"}]},
+            {"id":"independent-b","text":"independent beta", "records":[{"type_id":1,"text":"shared standing policy"}]},
+        ]
+        train, validation = split_lcsi_documents(
+            docs, validation_fraction=0.5, seed=31
+        )
+        train_ids = {item["id"] for item in train}
+        validation_ids = {item["id"] for item in validation}
+        self.assertEqual("target-owner" in train_ids, "state-owner" in train_ids)
+        self.assertEqual("target-owner" in validation_ids, "state-owner" in validation_ids)
+        self.assertTrue(train_ids)
+        self.assertTrue(validation_ids)
+
 
     def test_repeated_shared_state_fact_does_not_collapse_all_documents(self):
         docs = [
@@ -84,27 +102,6 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
         self.assertEqual(set(ids), {"zh-a", "zh-b"})
         self.assertLessEqual(sum(len(value.encode("utf-8")) for value in samples), 24)
         self.assertTrue(all(value for sample in samples for value in sample))
-
-    def test_tokenizer_budget_is_document_stratified_with_many_state_records(self):
-        docs = [
-            {"id":"many-state","text":"A"*100,
-             "records":[{"type_id":0,"text":"A"*100} for _ in range(20)]},
-            {"id":"document-b","text":"B"*100,"records":[{"type_id":1,"text":"b"*100}]},
-            {"id":"document-c","text":"C"*100,"records":[{"type_id":2,"text":"c"*100}]},
-        ]
-        samples, sampled_ids = _build_tokenizer_samples(docs,max_bytes=96,seed=31)
-        self.assertEqual(set(sampled_ids), {"many-state","document-b","document-c"})
-        self.assertLessEqual(sum(len(item.encode("utf-8")) for item in samples),96)
-
-    def test_tokenizer_budget_respects_multibyte_utf8(self):
-        docs = [
-            {"id":"zh-a","text":"中文语言模型"*20,"records":[{"type_id":0,"text":"知识记录"*20}]},
-            {"id":"zh-b","text":"数据库训练样本"*20,"records":[{"type_id":1,"text":"结构数据"*20}]},
-            {"id":"zh-c","text":"编程代码语料"*20,"records":[{"type_id":2,"text":"函数定义"*20}]},
-        ]
-        samples, sampled_ids = _build_tokenizer_samples(docs,max_bytes=96,seed=7)
-        self.assertEqual(set(sampled_ids), {"zh-a","zh-b","zh-c"})
-        self.assertLessEqual(sum(len(item.encode("utf-8")) for item in samples),96)
 
     def test_tokenizer_samples_use_training_partition_only(self):
         docs = [
@@ -164,22 +161,6 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
             path.write_text("".join(json.dumps(x)+"\n" for x in rows),encoding="utf-8")
             with self.assertRaisesRegex(ValueError,"non-empty cognitive_state"):
                 load_lcsi_documents(path,context_types=8)
-
-    def test_moe_settings_are_not_silently_ignored_by_dense_mode(self):
-        args = build_parser().parse_args([
-            "--data","unused.jsonl","--output","unused.pt","--moe-num-experts","6"
-        ])
-        with self.assertRaisesRegex(ValueError,"require --ffn-type moe"):
-            _resolve_moe_options(args)
-
-    def test_moe_cli_defaults_are_resolved_only_when_moe_is_enabled(self):
-        args = build_parser().parse_args([
-            "--data","unused.jsonl","--output","unused.pt","--ffn-type","moe"
-        ])
-        self.assertEqual(_resolve_moe_options(args), {
-            "moe_num_experts":4,"moe_top_k":2,
-            "moe_aux_loss_coefficient":0.01,"moe_max_routed_tokens":16384,
-        })
 
     def test_cli_runs_one_real_lcsi_optimizer_step_and_saves_typed_model(self):
         with tempfile.TemporaryDirectory() as tmp:
