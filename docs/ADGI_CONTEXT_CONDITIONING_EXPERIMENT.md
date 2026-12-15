@@ -61,6 +61,13 @@ No single-component transplant is assumed to identify a universal cause.
 Results remain synthetic, seed-specific evidence until reproduced across
 additional initialization/data-order pairs and the full five-seed gates.
 
+The native Transformer workflow now downloads the default and AVX2 matrix
+artifacts and compares their shared training checkpoints on the same commit.
+The report records the first exact parameter-hash divergence separately from
+the first visible loss divergence, plus gradient and parameter-norm spreads.
+This is a runtime reproducibility diagnostic, not a causal attribution; it does
+not compare separate push and pull-request runner invocations automatically.
+
 ## Limits
 This is a synthetic mechanism test, not a Chinese NLP benchmark. It cannot
 establish semantic understanding, factuality, retrieval quality, long-term
