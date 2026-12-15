@@ -163,8 +163,8 @@ def _build_tokenizer_corpus(
     documents, *, include_context: bool, max_bytes: int, seed: int = 17
 ):
     """Build a deterministic document-stratified BPE sample within a UTF-8 byte budget."""
-    if max_bytes <= 0:
-        raise ValueError("tokenizer-sample-bytes must be positive")
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0:
+        raise ValueError("tokenizer-sample-bytes must be a positive integer")
 
     groups = []
     for document in documents:
@@ -196,7 +196,10 @@ def _build_tokenizer_corpus(
         # Pick only a start position with enough remaining UTF-8 bytes to fill
         # the quota when the source is longer than the quota. This avoids
         # wasting most of the budget on a short random suffix.
-        required = min(quota, total_bytes)
+        if total_bytes <= quota:
+            samples.append(candidate)
+            continue
+        required = quota
         starts = []
         remaining = total_bytes
         for position, width in enumerate(widths):
