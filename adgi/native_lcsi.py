@@ -52,7 +52,10 @@ if torch is not None:
             max_state_tokens: int = 256,
         ):
             super().__init__()
-            if min(vocab_size, d_model, num_state_types, max_state_records, max_state_tokens) <= 0:
+            dimensions = (vocab_size, d_model, num_state_types, max_state_records, max_state_tokens)
+            if any(isinstance(value, bool) or not isinstance(value, int) for value in dimensions):
+                raise TypeError("LCSI encoder dimensions and budgets must be integers")
+            if min(dimensions) <= 0:
                 raise ValueError("LCSI encoder dimensions and budgets must be positive")
             self.vocab_size = int(vocab_size)
             self.d_model = int(d_model)
@@ -248,6 +251,11 @@ def inject_lcsi(
         index < 0 or index >= len(model.layers) for index in normalized
     ):
         raise ValueError("LCSI layer selection contains duplicate or out-of-range indices")
+    integer_options = (num_state_types, max_state_records, max_state_tokens)
+    if any(isinstance(value, bool) or not isinstance(value, int) for value in integer_options):
+        raise TypeError("LCSI state type count and budgets must be integers")
+    if any(value <= 0 for value in integer_options):
+        raise ValueError("LCSI state type count and budgets must be positive")
     if isinstance(n_heads, bool) or not isinstance(n_heads, int) or n_heads <= 0:
         raise ValueError("n_heads must be a positive integer")
     if model.config.d_model % n_heads:
