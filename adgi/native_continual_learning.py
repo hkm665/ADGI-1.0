@@ -38,7 +38,6 @@ def estimate_diagonal_fisher(
     if device is None:
         device = next(model.parameters()).device
     was_training = model.training
-    model.eval()
     trainable_parameters = {
         name: parameter for name, parameter in model.named_parameters() if parameter.requires_grad
     }
@@ -55,6 +54,7 @@ def estimate_diagonal_fisher(
         raise ValueError("Fisher estimation requires at least one trainable parameter")
     example_count = 0
     batch_count = 0
+    model.eval()
     try:
         for batch in anchor_batches:
             if max_batches is not None and batch_count >= max_batches:
