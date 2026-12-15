@@ -503,6 +503,11 @@ class NativeTrainingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             base_path = Path(directory) / "base.pt"
             adapter_path = Path(directory) / "adapter.pt"
+            provenance = {
+                "seed": 17, "optimizer": "AdamW",
+                "dataset_sha256": "b" * 64, "code_revision": "test-revision",
+                "training_steps": 1,
+            }
             base_model = build_model(self.config())
             save_native_checkpoint(base_path, base_model)
             reference = build_model(self.config())
@@ -541,6 +546,7 @@ class NativeTrainingTests(unittest.TestCase):
                 adapter_path, model, base_checkpoint_path=base_path,
                 model_config=self.config().to_dict(),
                 tokenizer_metadata={"tokenizer": "byte-v1"},
+                training_provenance=provenance,
             )
 
             restored = build_model(self.config())
@@ -592,6 +598,11 @@ class NativeTrainingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             base_path = Path(directory) / "base.pt"
             adapter_path = Path(directory) / "adapter.pt"
+            provenance = {
+                "seed": 19, "optimizer": "AdamW",
+                "dataset_sha256": "c" * 64, "code_revision": "test-revision",
+                "training_steps": 2,
+            }
             base = build_model(self.config())
             save_native_checkpoint(base_path, base)
             model = build_model(self.config())
@@ -603,6 +614,7 @@ class NativeTrainingTests(unittest.TestCase):
             save_lora_adapter(
                 adapter_path, model, base_checkpoint_path=base_path,
                 model_config=self.config().to_dict(), tokenizer_metadata={},
+                training_provenance=provenance,
             )
             payload = torch.load(adapter_path, weights_only=True)
             names = sorted(payload["adapters"])
