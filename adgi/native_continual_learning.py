@@ -31,7 +31,9 @@ def estimate_diagonal_fisher(
 ) -> dict[str, Any]:
     """Estimate diagonal empirical Fisher from mean token loss per anchor batch."""
     _require_torch()
-    if max_batches is not None and (isinstance(max_batches, bool) or max_batches <= 0):
+    if max_batches is not None and (
+        isinstance(max_batches, bool) or not isinstance(max_batches, int) or max_batches <= 0
+    ):
         raise ValueError("max_batches must be a positive integer when supplied")
     if device is None:
         device = next(model.parameters()).device
@@ -85,7 +87,8 @@ def ewc_penalty(
 ) -> Any:
     """Return sum(F_i * (theta_i - theta*_i)^2), scaled by strength."""
     _require_torch()
-    if isinstance(strength, bool) or not isinstance(strength, (int, float)) or strength < 0:
+    if (isinstance(strength, bool) or not isinstance(strength, (int, float))
+            or not torch.isfinite(torch.tensor(float(strength))).item() or strength < 0):
         raise ValueError("strength must be a non-negative number")
     if state.get("schema") != "adgi-ewc-state-v1":
         raise ValueError("unsupported EWC state schema")
