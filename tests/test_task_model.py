@@ -206,6 +206,12 @@ class TaskModelCandidateTests(unittest.TestCase):
             "constraints": [{"field": "status", "value": "active"}],
             "temporal_context": {"reference": "now", "resolved": False},
             "coreferences": [{"mention": "他", "referent": "E-100"}],
+            "discourse_updates": [{
+                "update_type": "correct", "status": "resolved",
+                "target_turn_id": "prior-turn-1", "target_field": "department",
+                "previous_value": "finance", "new_value": "sales",
+                "scope": "current_department",
+            }],
             "ambiguities": [], "clarification_questions": [],
         }
         store, result = self._make(frame)
@@ -217,8 +223,31 @@ class TaskModelCandidateTests(unittest.TestCase):
         self.assertEqual(candidate["constraints"][0]["field"], "status")
         self.assertEqual(candidate["temporal_context"][0]["reference"], "now")
         self.assertEqual(candidate["coreferences"][0]["referent"], "E-100")
+        self.assertEqual(candidate["discourse_updates"][0]["update_type"], "correct")
+        self.assertEqual(candidate["dialogue_update_policy"], "append_only_proposal_not_applied")
         self.assertEqual(candidate["semantic_graph"]["schema_version"], "adgi-semantic-graph-v1")
         self.assertEqual(len(candidate["provenance"]["semantic_graph_digest"]), 64)
+
+    def test_ambiguous_discourse_correction_blocks_candidate_confirmation(self):
+        frame = {
+            "operation_hint": "update", "user_goal": "更新员工部门",
+            "arguments": {}, "entities": [], "relations": [],
+            "constraints": [], "temporal_context": [], "coreferences": [],
+            "ambiguities": [], "clarification_questions": [],
+            "discourse_updates": [{
+                "update_type": "correct", "status": "ambiguous",
+                "target_field": "department", "new_value": "sales",
+                "scope": "current_department",
+            }],
+        }
+        store, result = self._make(frame, text="不是财务部，是销售部")
+        candidate = prepare_task_model_candidate(
+            store, conversation_id="conv-1", turn_id=result["turn_id"],
+            interpretation_id=result["interpretation_id"])
+        self.assertEqual(candidate["review_status"], "needs_clarification")
+        self.assertIn("unresolved_discourse_update",
+                      {item["kind"] for item in candidate["unresolved_slots"]})
+        self.assertFalse(candidate["executable"])
 
     def test_malformed_semantic_graph_edges_fail_closed(self):
         from dataclasses import replace
