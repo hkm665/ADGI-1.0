@@ -6,6 +6,51 @@ from adgi.native_transformer import ByteTokenizer,NativeTransformerConfig,build_
 class NativeTransformerTests(unittest.TestCase):
  def config(self,**kw):
   v=dict(vocab_size=260,d_model=32,n_layers=2,n_heads=4,n_kv_heads=2,d_ff=64,max_seq_len=32,dropout=0.0); v.update(kw); return NativeTransformerConfig(**v)
+ def test_moe_is_opt_in_and_default_ffn_remains_dense(self):
+  dense=build_model(self.config())
+  self.assertEqual(self.config().ffn_type,"swiglu")
+  self.assertFalse(any("experts." in name for name,_ in dense.named_parameters()))
+  moe=build_model(self.config(ffn_type="moe",moe_num_experts=3,moe_top_k=1))
+  self.assertTrue(any("feed_forward.experts." in name for name,_ in moe.named_parameters()))
+
+ def test_moe_native_forward_reports_separate_aux_loss_and_routes_only_valid_tokens(self):
+  torch.manual_seed(131)
+  m=build_model(self.config(ffn_type="moe",moe_num_experts=3,moe_top_k=1)).train()
+  tokens=torch.tensor([[1,10,11,12,13]])
+  mask=torch.tensor([[1,1,1,1,0]])
+  output=m(tokens,labels=tokens,attention_mask=mask)
+  self.assertTrue(torch.isfinite(output["loss"]).item())
+  self.assertTrue(torch.isfinite(output["language_model_loss"]).item())
+  self.assertTrue(torch.isfinite(output["moe_aux_loss"]).item())
+  self.assertGreater(output["moe_aux_loss"].item(),0.0)
+  self.assertEqual(len(output["moe_router_stats"]),len(m.layers))
+  self.assertTrue(all(item["routed_token_count"]==4 for item in output["moe_router_stats"]))
+  output["language_model_loss"].backward()
+  router_grad=m.layers[0].feed_forward.router.weight.grad
+  self.assertIsNotNone(router_grad)
+  self.assertGreater(router_grad.abs().sum().item(),0.0)
+
+ def test_moe_cached_generation_matches_full_forward_logits(self):
+  torch.manual_seed(137)
+  m=build_model(self.config(ffn_type="moe",moe_num_experts=3,moe_top_k=2)).eval()
+  tokens=torch.tensor([[1,10,11,12,13]])
+  with torch.no_grad():
+   full=m(tokens)["logits"]
+   prefill=m(tokens[:,:4],use_cache=True)
+   step=m(tokens[:,4:],past_key_values=prefill["past_key_values"],
+          attention_mask=torch.ones((1,5),dtype=torch.long),use_cache=True)
+  self.assertTrue(torch.allclose(full[:,-1],step["logits"][:,-1],atol=1e-5,rtol=1e-5))
+  generated=m.generate(tokens[:,:2],max_new_tokens=2)
+  self.assertEqual(tuple(generated.shape),(1,4))
+
+ def test_moe_config_rejects_invalid_expert_settings(self):
+  with self.assertRaisesRegex(ValueError,"ffn_type"):
+   self.config(ffn_type="dense").validate()
+  with self.assertRaisesRegex(ValueError,"cannot exceed"):
+   self.config(ffn_type="moe",moe_num_experts=2,moe_top_k=3).validate()
+  with self.assertRaisesRegex(ValueError,"finite and non-negative"):
+   self.config(ffn_type="moe",moe_aux_loss_coefficient=float("nan")).validate()
+
  def test_forward_and_parameter_count(self):
   m=build_model(self.config()); x=torch.tensor([[1,10,11,12],[1,20,21,22]])
   self.assertEqual(tuple(m(x)["logits"].shape),(2,4,260)); self.assertGreater(count_parameters(m),0)

@@ -125,21 +125,24 @@ def load_native_checkpoint(
         raise ValueError("checkpoint model_config must be a mapping")
     if not isinstance(model_state, dict):
         raise ValueError("checkpoint model_state must be a mapping")
-    # Earlier experimental checkpoints had no enable_lcsi config field. Their
-    # state-dict keys provide an unambiguous architecture identity.
+    # Older checkpoints predate the optional LCSI and MoE config fields.
+    # Infer architecture only from stable state-dict namespaces; fill numeric
+    # MoE defaults only after identifying the dense-vs-MoE FFN family.
+    defaults = type(model.config)().to_dict()
     if "enable_lcsi" not in saved_config:
-        saved_has_lcsi = any(
-            ".cognitive_state_" in key
-            for key in model_state
-        )
-        # A true pre-LCSI checkpoint has neither the config flag nor LCSI
-        # tensors. It may load into either the baseline or an explicitly
-        # enabled target; the latter initializes only the wholly absent LCSI
-        # parameter namespace below. Partial or mixed states remain invalid.
+        saved_has_lcsi = any(".cognitive_state_" in key for key in model_state)
         saved_config = {
             **saved_config,
             "enable_lcsi": True if saved_has_lcsi else expected_config.get("enable_lcsi", False),
         }
+    if "ffn_type" not in saved_config:
+        saved_config = {
+            **saved_config,
+            "ffn_type": "moe" if any(".feed_forward.experts." in key for key in model_state)
+            else "swiglu",
+        }
+    for key in ("moe_num_experts", "moe_top_k", "moe_aux_loss_coefficient", "moe_max_routed_tokens"):
+        saved_config.setdefault(key, defaults[key])
     if saved_config != expected_config:
         raise ValueError("checkpoint model configuration does not match target model")
     expected_state = model.state_dict()
@@ -162,15 +165,21 @@ def load_native_checkpoint(
     if legacy_lcsi_checkpoint:
         model_state = {**model_state, **{key: expected_state[key] for key in lcsi_keys}}
     model.load_state_dict(model_state, strict=True)
-    if optimizer is not None:
+    optimizer_state_restored = False
+    if optimizer is not None and not legacy_lcsi_checkpoint:
         optimizer_state = payload.get("optimizer_state")
         if not isinstance(optimizer_state, dict):
             raise ValueError("checkpoint does not contain optimizer state")
         optimizer.load_state_dict(optimizer_state)
+        optimizer_state_restored = True
+    # Adding LCSI changes optimizer parameter-group positions. A pre-LCSI
+    # optimizer state cannot be mapped safely; keep the caller's fresh optimizer.
     return {
         "training_state": payload.get("training_state", {}),
         "tokenizer_metadata": payload.get("tokenizer_metadata", {}),
         "schema": payload["schema"],
+        "optimizer_state_restored": optimizer_state_restored,
+        "legacy_lcsi_checkpoint": legacy_lcsi_checkpoint,
     }
 
 
@@ -340,6 +349,8 @@ def train_native_transformer(
         optimizer.zero_grad(set_to_none=True)
         pending = 0
         epoch_loss = 0.0
+        epoch_language_model_loss = 0.0
+        epoch_moe_aux_loss = 0.0
         batch_count = 0
         for batch in train_batches:
             prepared = _prepare_batch(batch, device)
@@ -351,6 +362,12 @@ def train_native_transformer(
             pending += 1
             batch_count += 1
             epoch_loss += float(loss.detach().item())
+            epoch_language_model_loss += float(
+                output.get("language_model_loss", loss).detach().item()
+            )
+            moe_aux = output.get("moe_aux_loss")
+            if moe_aux is not None:
+                epoch_moe_aux_loss += float(moe_aux.detach().item())
             if pending == config.gradient_accumulation_steps:
                 torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
                 optimizer.step()
@@ -374,6 +391,8 @@ def train_native_transformer(
         record: dict[str, Any] = {
             "epoch": epoch_index + 1,
             "train_loss": epoch_loss / batch_count,
+            "language_model_loss": epoch_language_model_loss / batch_count,
+            "moe_aux_loss": epoch_moe_aux_loss / batch_count,
             "batch_count": batch_count,
             "global_step": global_step,
         }
