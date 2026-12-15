@@ -96,7 +96,12 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
         dataset = valid_dataset()
         report = evaluate_dataset(dataset, DeterministicProvider())
         self.assertEqual(report["summary"]["case_count"], 1)
-        self.assertEqual(\n            report["summary"]["turn_exact_match_rate"], 1.0,\n            msg="turn mismatch diagnostics: " + json.dumps(\n                report["cases"][0]["turns"][0]["mismatches"], ensure_ascii=False, sort_keys=True\n            ),\n        )
+        self.assertEqual(
+            report["summary"]["turn_exact_match_rate"], 1.0,
+            msg="turn mismatch diagnostics: " + json.dumps(
+                report["cases"][0]["turns"][0]["mismatches"], ensure_ascii=False, sort_keys=True
+            ),
+        )
         self.assertEqual(report["summary"]["field_accuracy"]["entities"]["accuracy"], 1.0)
         self.assertEqual(report["provider"]["model_version"], "fixture-v1")
         self.assertEqual(len(report["phenomena_coverage"]), 10)
