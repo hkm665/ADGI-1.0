@@ -23,7 +23,7 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path=self.make_corpus(tmp)
             docs,_=load_lcsi_documents(path,context_types=8)
-            tok=ByteBPETokenizer.train([d["text"] for d in docs]+[r["text"] for d in docs for r in d["records"]],vocab_size=96)
+            tok=ByteBPETokenizer.train([d["text"] for d in docs]+[r["text"] for d in docs for r in d["records"]],vocab_size=260)
             train,_,manifest=build_lcsi_dataloaders(path,tokenizer=tok,batch_size=2,
                 max_seq_len=32,max_state_records=4,max_state_tokens=24,seed=7)
             batch=next(iter(train))
@@ -55,7 +55,7 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
                 status=main(["--data",str(path),"--output",str(checkpoint),
                     "--epochs","1","--max-steps","1","--batch-size","1",
                     "--max-seq-len","24","--max-state-records","2","--max-state-tokens","16",
-                    "--validation-fraction","0.2","--tokenizer-vocab-size","96",
+                    "--validation-fraction","0.2","--tokenizer-vocab-size","260",
                     "--d-model","16","--layers","1","--heads","2","--kv-heads","1",
                     "--d-ff","32","--device","cpu"])
             self.assertEqual(status,0); self.assertTrue(checkpoint.exists())
