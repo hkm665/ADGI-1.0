@@ -150,6 +150,24 @@ class NativeTopKMoETests(unittest.TestCase):
         self.assertIsNotNone(layer.router.weight.grad)
         self.assertTrue(torch.isfinite(layer.router.weight.grad).all().item())
 
+    def test_non_finite_router_and_expert_outputs_fail_closed(self):
+        router_model = self.make_layer()
+        with torch.no_grad():
+            router_model.router.weight[0, 0] = float("nan")
+        with self.assertRaisesRegex(FloatingPointError, "router produced non-finite logits"):
+            router_model(torch.randn(1, 2, 16))
+
+        expert_model = self.make_layer()
+        with torch.no_grad():
+            expert_model.experts[0].gate_proj.weight.fill_(float("nan"))
+            expert_model.router.weight.zero_()
+            expert_model.router.bias if expert_model.router.bias is not None else None
+        # Force every valid token through expert zero.
+        with torch.no_grad():
+            expert_model.router.weight[0].fill_(10.0)
+        with self.assertRaisesRegex(FloatingPointError, "expert .* non-finite outputs"):
+            expert_model(torch.randn(1, 2, 16))
+
     def test_hidden_states_with_unsupported_parameter_dtype_fail_early(self):
         layer = self.make_layer()
         with self.assertRaisesRegex(ValueError, "dtype must match"):
