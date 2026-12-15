@@ -8,6 +8,8 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import platform
+import statistics
 import time
 
 import torch
@@ -35,7 +37,7 @@ def main() -> None:
     parser.add_argument("--d-model", type=int, default=256)
     parser.add_argument("--d-ff", type=int, default=704)
     parser.add_argument("--warmup", type=int, default=1)
-    parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--gradient-checkpointing", action="store_true",
                         help="enable activation checkpointing in training mode")
     args = parser.parse_args()
@@ -109,7 +111,13 @@ def main() -> None:
                 if device.type == "cuda":
                     torch.cuda.synchronize()
                 elapsed.append(time.perf_counter() - start)
-            mean_seconds = sum(elapsed) / len(elapsed)
+            mean_seconds = statistics.mean(elapsed)
+            median_seconds = statistics.median(elapsed)
+            ordered = sorted(elapsed)
+            p95_index = 0.95 * (len(ordered) - 1)
+            lower = int(p95_index)
+            upper = min(lower + 1, len(ordered) - 1)
+            p95_seconds = ordered[lower] + (ordered[upper] - ordered[lower]) * (p95_index - lower)
             peak_memory = torch.cuda.max_memory_allocated(device) if device.type == "cuda" else None
             peak_reserved = torch.cuda.max_memory_reserved(device) if device.type == "cuda" else None
             row = {
@@ -125,10 +133,22 @@ def main() -> None:
                 "chunks": int(last["processed_chunks"][0].item()),
                 "parameters": count_parameters(model),
                 "mean_seconds": mean_seconds,
-                "tokens_per_second": args.tokens / mean_seconds,
+                "p50_seconds": median_seconds,
+                "p95_seconds": p95_seconds,
+                "mean_tokens_per_second": args.tokens / mean_seconds,
+                "median_tokens_per_second": args.tokens / median_seconds,
                 "peak_cuda_bytes": peak_memory,
                 "peak_cuda_reserved_bytes": peak_reserved,
                 "device": str(device),
+                "device_name": torch.cuda.get_device_name(device) if device.type == "cuda" else platform.processor(),
+                "device_capability": list(torch.cuda.get_device_capability(device)) if device.type == "cuda" else None,
+                "torch_version": torch.__version__,
+                "cuda_runtime_version": torch.version.cuda,
+                "python_version": platform.python_version(),
+                "platform": platform.platform(),
+                "attention_backend_policy": "PyTorch SDPA automatic dispatch; selected kernel not introspected",
+                "warmup_iterations": args.warmup,
+                "timed_repetitions": args.repeats,
             }
         except torch.cuda.OutOfMemoryError:
             if device.type == "cuda":
@@ -148,7 +168,7 @@ def main() -> None:
 
     successful = [row for row in results if not row.get("oom")]
     if successful:
-        best = max(successful, key=lambda row: row["tokens_per_second"])
+        best = max(successful, key=lambda row: row["mean_tokens_per_second"])
         print(json.dumps({"best_tokens_per_second": best}, sort_keys=True), flush=True)
 
 
