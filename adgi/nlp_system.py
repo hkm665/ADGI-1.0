@@ -386,13 +386,43 @@ class NLPSystem:
             "epistemic_status": x.epistemic_status,
         } for x in selected_interpretations]
 
+        # A compact append-only view of proposed dialogue updates, derived from
+        # persisted interpretations rather than from the model's latest answer.
+        # These events remain proposals: they never mutate prior turns or facts.
+        all_update_events: list[dict[str, Any]] = []
+        for item in all_interpretations:
+            frame = item.semantic_frame
+            updates = frame.get("discourse_updates", []) if isinstance(frame, Mapping) else []
+            if not isinstance(updates, list):
+                continue
+            for update_index, update in enumerate(updates):
+                if not isinstance(update, Mapping):
+                    continue
+                event_body = {
+                    "source_turn_id": item.turn_id,
+                    "source_interpretation_id": item.interpretation_id,
+                    "update_index": update_index,
+                    "update": dict(update),
+                }
+                all_update_events.append({
+                    "event_id": _digest(event_body),
+                    **event_body,
+                    "epistemic_status": item.epistemic_status,
+                    "applied": False,
+                })
+        dropped_update_events = all_update_events[:-32]
+        dropped_update_ids = [item["event_id"] for item in dropped_update_events]
+        update_ledger = all_update_events[-32:]
+
         def loss_summary(*, compact: bool = False) -> dict[str, Any]:
             summary = {
                 "dropped_turn_count": len(dropped_turn_ids),
                 "dropped_interpretation_count": len(dropped_interpretation_ids),
+                "dropped_discourse_update_count": len(dropped_update_ids),
                 "dropped_ids_sha256": _digest({
                     "turn_ids": dropped_turn_ids,
                     "interpretation_ids": dropped_interpretation_ids,
+                    "discourse_update_ids": dropped_update_ids,
                 }),
             }
             if not compact:
@@ -407,6 +437,7 @@ class NLPSystem:
             "conversation_version": state.version,
             "recent_turns": turns,
             "prior_interpretation_candidates": candidates,
+            "discourse_update_ledger": update_ledger,
             "context_rules": [
                 "Resolve references only when supported by the conversation evidence.",
                 "Preserve negation, scope, temporal qualifiers, corrections and constraints.",
@@ -418,15 +449,21 @@ class NLPSystem:
                 "Never treat prior model output as verified world truth.",
                 "Return a semantic draft only; do not select or execute tools or capabilities.",
             ],
-            "context_truncated": bool(dropped_turn_ids or dropped_interpretation_ids),
+            "context_truncated": bool(
+                dropped_turn_ids or dropped_interpretation_ids or dropped_update_ids
+            ),
             "context_continuity_status": (
                 "incomplete_requires_clarification"
-                if dropped_turn_ids or dropped_interpretation_ids else "complete"
+                if dropped_turn_ids or dropped_interpretation_ids or dropped_update_ids
+                else "complete"
             ),
             "context_loss_manifest": {"character_budget": loss_summary()},
         }
         while len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
-            if payload["prior_interpretation_candidates"]:
+            if payload["discourse_update_ledger"]:
+                item = payload["discourse_update_ledger"].pop(0)
+                dropped_update_ids.append(item["event_id"])
+            elif payload["prior_interpretation_candidates"]:
                 item = payload["prior_interpretation_candidates"].pop(0)
                 dropped_interpretation_ids.append(item["interpretation_id"])
             elif payload["recent_turns"]:
