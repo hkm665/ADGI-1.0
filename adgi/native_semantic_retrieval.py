@@ -33,7 +33,7 @@ if torch is not None:
                 p = tokenizer.encode(positive)[:max_seq_len]
                 if not q or not p:
                     raise ValueError("query and positive document must encode to non-empty sequences")
-                neg = [tokenizer.encode(item)[:max_seq_len] for item in negatives]
+                neg = [tokenizer.encode(item["text"] if isinstance(item, dict) else item)[:max_seq_len] for item in negatives]
                 self.rows.append((q, p, neg))
             if not self.rows:
                 raise ValueError("semantic retrieval dataset must not be empty")
@@ -126,7 +126,7 @@ if torch is not None:
                     raise PermissionError(f"example {index} hard negative has no approved license")
                 if negative.get("review_status") != "approved" or negative.get("verification_status") != "passed" or negative.get("training_approved") is not True:
                     raise PermissionError(f"example {index} hard negative is not approved and independently verified")
-                clean_negatives.append(negative["text"])
+                clean_negatives.append({key: negative[key] for key in ("document_id", "text", "source_ref", "license_status", "license_ref")})
             rows.append((
                 item["query"].strip(), item["positive_document"].strip(),
                 item["split_family_id"].strip(), item["positive_document_id"].strip(),
@@ -150,11 +150,14 @@ if torch is not None:
                 parent[b] = a
         owners = {}
         for i, row in enumerate(rows):
-            keys = (
+            keys = [
                 "family:" + row[2],
                 "query:" + hashlib.sha256(" ".join(row[0].split()).casefold().encode()).hexdigest(),
                 "document:" + row[3],
-            )
+            ]
+            for negative in row[4]:
+                keys.append("document:" + negative["document_id"])
+                keys.append("negative-content:" + hashlib.sha256(" ".join(negative["text"].split()).casefold().encode()).hexdigest())
             for key in keys:
                 if key in owners:
                     union(i, owners[key])
@@ -207,7 +210,7 @@ if torch is not None:
             "validation_family_hashes": sorted(hashlib.sha256(row[2].encode()).hexdigest() for row in partitions["validation"]),
             "sealed_test_family_hashes": sorted(hashlib.sha256(row[2].encode()).hexdigest() for row in partitions["test"]),
             "corpus_fingerprint": hashlib.sha256(json.dumps([
-                [row[0], row[1], row[2], row[3], row[5], row[6]] for row in rows
+                [row[0], row[1], row[2], row[3], row[4], row[5], row[6]] for row in rows
             ], ensure_ascii=False, separators=(",", ":")).encode()).hexdigest(),
             "training_authorized_by_caller": True,
         }
