@@ -46,6 +46,8 @@ class NativeTrainingConfig:
             raise ValueError("max_steps must be positive when supplied")
         if self.cognitive_state_mode not in ("pooled", "cross_attention"):
             raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
+        if self.cognitive_state_mode not in ("pooled", "cross_attention"):
+            raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
 
 
 def _require_torch() -> None:
@@ -436,11 +438,14 @@ def evaluate_native_transformer(
     batches: Iterable[Mapping[str, Any]],
     *,
     device: Any = None,
+    cognitive_state_mode: Optional[str] = None,
 ) -> dict[str, float | int]:
     """Evaluate mean next-token loss without changing the caller's train/eval mode."""
     _require_torch()
     if device is None:
         device = next(model.parameters()).device
+    if cognitive_state_mode is not None and cognitive_state_mode not in ("pooled", "cross_attention"):
+        raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
     was_training = model.training
     model.eval()
     total_loss = 0.0
@@ -448,7 +453,16 @@ def evaluate_native_transformer(
     try:
         with torch.no_grad():
             for batch in batches:
-                output = model(**_prepare_batch(batch, device))
+                prepared = _prepare_batch(batch, device)
+                has_state = any(key in prepared for key in (
+                    "cognitive_state_vectors", "cognitive_state_input_ids",
+                ))
+                if has_state and cognitive_state_mode is not None:
+                    batch_mode = prepared.get("cognitive_state_mode", cognitive_state_mode)
+                    if batch_mode != cognitive_state_mode:
+                        raise ValueError("evaluation batch LCSI mode does not match requested mode")
+                    prepared["cognitive_state_mode"] = cognitive_state_mode
+                output = model(**prepared)
                 loss = output.get("loss")
                 if loss is None or not torch.isfinite(loss).item():
                     raise FloatingPointError("evaluation produced a missing or non-finite loss")
@@ -472,6 +486,8 @@ def train_native_transformer(
     resume_from: Optional[str | os.PathLike[str]] = None,
     tokenizer_metadata: Optional[Mapping[str, Any]] = None,
     device: Any = None,
+    ewc_state: Optional[Mapping[str, Any]] = None,
+    ewc_strength: float = 0.0,
 ) -> dict[str, Any]:
     """Train with AdamW, accumulation, clipping, validation and resumable checkpoints.
 
@@ -480,6 +496,13 @@ def train_native_transformer(
     """
     _require_torch()
     config.validate()
+    if (
+        isinstance(ewc_strength, bool) or not isinstance(ewc_strength, (int, float))
+        or not math.isfinite(float(ewc_strength)) or ewc_strength < 0
+    ):
+        raise ValueError("ewc_strength must be a finite non-negative number")
+    if ewc_strength > 0 and ewc_state is None and resume_from is None:
+        raise ValueError("ewc_state is required when starting a new EWC run")
     if device is None:
         device = next(model.parameters()).device
     model.to(device)
@@ -491,11 +514,28 @@ def train_native_transformer(
         )
     if resume_from is not None:
         restored = load_native_checkpoint(
-            resume_from, model, optimizer=optimizer, map_location=device
+            resume_from, model, optimizer=optimizer, map_location=device,
+            expected_ewc_state=ewc_state if ewc_strength > 0 else None,
+            require_ewc_state=ewc_strength > 0,
         )
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
         prior_state = restored["training_state"]
+        prior_cl = prior_state.get("continual_learning", {})
+        expected_method = "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled"
+        if not isinstance(prior_cl, Mapping) or prior_cl.get("method", "disabled") != expected_method:
+            raise ValueError("checkpoint continual-learning method does not match requested run")
+        if ewc_strength > 0:
+            if float(prior_cl.get("strength", -1.0)) != float(ewc_strength):
+                raise ValueError("checkpoint EWC strength does not match requested run")
+            if ewc_state is None:
+                ewc_state = restored.get("continual_learning_state")
+                if ewc_state is None:
+                    raise ValueError("resume checkpoint is missing its EWC consolidation state")
+        saved_config = prior_state.get("training_config", {})
+        if isinstance(saved_config, Mapping) and saved_config:
+            if saved_config.get("cognitive_state_mode", "pooled") != config.cognitive_state_mode:
+                raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
@@ -517,23 +557,37 @@ def train_native_transformer(
         epoch_loss = 0.0
         epoch_language_model_loss = 0.0
         epoch_moe_aux_loss = 0.0
+        epoch_ewc_penalty = 0.0
         batch_count = 0
         for batch in train_batches:
             prepared = _prepare_batch(batch, device)
+            has_state = any(key in prepared for key in (
+                "cognitive_state_vectors", "cognitive_state_input_ids",
+            ))
+            if has_state:
+                batch_mode = prepared.get("cognitive_state_mode", config.cognitive_state_mode)
+                if batch_mode != config.cognitive_state_mode:
+                    raise ValueError("training batch LCSI mode does not match NativeTrainingConfig")
+                prepared["cognitive_state_mode"] = config.cognitive_state_mode
             output = model(**prepared)
             loss = output.get("loss")
             if loss is None or not torch.isfinite(loss).item():
                 raise FloatingPointError("training produced a missing or non-finite loss")
+            language_model_loss = output.get("language_model_loss", loss)
+            moe_aux_loss = output.get("moe_aux_loss")
+            penalty = torch.zeros((), device=loss.device, dtype=loss.dtype)
+            if ewc_strength > 0:
+                from .native_continual_learning import ewc_penalty
+                penalty = ewc_penalty(model, ewc_state, strength=ewc_strength)
+                loss = loss + penalty
             (loss / config.gradient_accumulation_steps).backward()
             pending += 1
             batch_count += 1
             epoch_loss += float(loss.detach().item())
-            epoch_language_model_loss += float(
-                output.get("language_model_loss", loss).detach().item()
-            )
-            moe_aux = output.get("moe_aux_loss")
-            if moe_aux is not None:
-                epoch_moe_aux_loss += float(moe_aux.detach().item())
+            epoch_language_model_loss += float(language_model_loss.detach().item())
+            if moe_aux_loss is not None:
+                epoch_moe_aux_loss += float(moe_aux_loss.detach().item())
+            epoch_ewc_penalty += float(penalty.detach().item())
             if pending == config.gradient_accumulation_steps:
                 torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
                 optimizer.step()
@@ -559,12 +613,14 @@ def train_native_transformer(
             "train_loss": epoch_loss / batch_count,
             "language_model_loss": epoch_language_model_loss / batch_count,
             "moe_aux_loss": epoch_moe_aux_loss / batch_count,
+            "ewc_penalty": epoch_ewc_penalty / batch_count,
             "batch_count": batch_count,
             "global_step": global_step,
         }
         if validation_batches is not None:
             record["validation"] = evaluate_native_transformer(
-                model, validation_batches, device=device
+                model, validation_batches, device=device,
+                cognitive_state_mode=config.cognitive_state_mode,
             )
             model.train()
         history.append(record)
@@ -578,8 +634,14 @@ def train_native_transformer(
                     "global_step": global_step,
                     "history": history,
                     "training_config": asdict(config),
+                    "continual_learning": {
+                        "method": "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled",
+                        "strength": float(ewc_strength),
+                        "state_schema": ewc_state.get("schema") if ewc_strength > 0 else None,
+                    },
                 },
                 tokenizer_metadata=tokenizer_metadata,
+                continual_learning_state=ewc_state if ewc_strength > 0 else None,
             )
         if stop:
             break
