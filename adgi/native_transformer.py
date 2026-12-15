@@ -357,6 +357,8 @@ if torch is not None:
    if attention_mask is not None and attention_mask.shape!=(input_ids.shape[0],total_len):
     raise ValueError("attention_mask must cover cached and current sequence")
    presents=[]
+   moe_aux_losses=[]
+   moe_router_stats=[]
    for index,layer in enumerate(self.layers):
     past=None if past_key_values is None else past_key_values[index]
     layer_result=layer(
@@ -367,13 +369,21 @@ if torch is not None:
      cognitive_state_mode=cognitive_state_mode,
     )
     if use_cache:
-     x,present=layer_result; presents.append(present)
+     x,present,aux_loss,router_stats=layer_result
+     presents.append(present)
     else:
-     x=layer_result
+     x,aux_loss,router_stats=layer_result
+    if aux_loss is not None:
+     moe_aux_losses.append(aux_loss)
+    if router_stats is not None:
+     moe_router_stats.append(router_stats)
    logits=self.lm_head(self.final_norm(x))
    result={"logits":logits}
    if return_hidden_states: result["hidden_states"]=self.final_norm(x)
    if use_cache: result["past_key_values"]=tuple(presents)
+   if moe_aux_losses:
+    result["moe_aux_loss"]=torch.stack(moe_aux_losses).mean()
+    result["moe_router_stats"]=moe_router_stats
    if labels is not None:
     if labels.shape!=logits.shape[:2]:
      raise ValueError("labels must match combined context/input sequence")
@@ -381,9 +391,13 @@ if torch is not None:
     shifted_labels=labels[:,1:].contiguous().view(-1)
     if shifted_labels.numel()==0 or not torch.any(shifted_labels!=-100):
      raise ValueError("labels must contain at least one next-token target")
-    result["loss"]=F.cross_entropy(
+    language_model_loss=F.cross_entropy(
      logits[:,:-1,:].contiguous().view(-1,logits.size(-1)),
      shifted_labels,ignore_index=-100,
+    )
+    result["language_model_loss"]=language_model_loss
+    result["loss"]=language_model_loss + result.get(
+     "moe_aux_loss",torch.zeros((),device=language_model_loss.device,dtype=language_model_loss.dtype)
     )
    if context_input_ids is not None: result["input_token_offset"]=context_input_ids.shape[1]
    return result
