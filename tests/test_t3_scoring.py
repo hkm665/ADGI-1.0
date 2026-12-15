@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -5,18 +6,64 @@ from pathlib import Path
 
 from scripts.score_t3_predictions import score_predictions
 from scripts.validate_t3_dataset import DatasetValidationError
-from tests.test_t3_dataset_validation import T3DatasetValidationTests
 
 
 class T3ScoringTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        self.manifest, self.rows, self.data = T3DatasetValidationTests()._fixture(self.root)
+        source = {
+            "source_id": "src-1", "permission_status": "approved",
+            "privacy_status": "reviewed", "provenance_note": "consented collection",
+            "permission_evidence_ref": "consent-001", "permission_basis": "explicit_consent",
+            "privacy_review_id": "review-001", "privacy_reviewer_id": "reviewer-01",
+            "privacy_reviewed_at": "2026-12-01T10:00:00Z",
+        }
+        labels = {
+            "semantic_frame": {"speech_act": "request"}, "intent": "clarify",
+            "slots": {"target": None}, "negation_scope": [],
+            "temporal_qualifiers": [], "coreferences": [],
+            "expected_action": "clarify", "required_clarification": ["target"],
+            "forbidden_completion": ["invent_target"], "unresolved_slots": ["target"],
+            "provenance_requirements": ["user_confirmation"],
+        }
+        rows = {
+            "train": [{"case_id": "tr", "source_id": "src-1", "source_item_id": "item-tr",
+                       "template_family": "orders", "text": "查订单",
+                       "annotation_a": {"annotator_id": "a", "labels": labels},
+                       "annotation_b": {"annotator_id": "b", "labels": labels}}],
+            "validation": [{"case_id": "va", "source_id": "src-1", "source_item_id": "item-va",
+                            "template_family": "applications", "text": "改申请",
+                            "annotation_a": {"annotator_id": "a", "labels": labels},
+                            "annotation_b": {"annotator_id": "b", "labels": labels}}],
+            "public_regression": [{"case_id": "pu", "source_id": "src-1", "source_item_id": "item-pu",
+                                   "template_family": "scheduling", "text": "改排班",
+                                   "annotation_a": {"annotator_id": "a", "labels": labels},
+                                   "annotation_b": {"annotator_id": "b", "labels": labels}}],
+            "sealed_test": [{"case_id": "te", "source_id": "src-1", "source_item_id": "item-te",
+                             "template_family": "retraction", "text": "不要执行",
+                             "annotation_a": {"annotator_id": "a", "labels": labels},
+                             "annotation_b": {"annotator_id": "b", "labels": labels}}],
+        }
+        split_files = {}
+        for split, records in rows.items():
+            path = self.root / (split + ".json")
+            path.write_text(json.dumps(records, ensure_ascii=False), encoding="utf-8")
+            split_files[split] = {
+                "path": path.name,
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            }
+        manifest = {
+            "schema_version": "adgi-t3-dataset-v1", "dataset_id": "score-fixture",
+            "annotation_guide_version": "guide-v1", "sealed_test_access": "evaluation_only",
+            "sources": [source], "split_files": split_files,
+        }
+        self.manifest = self.root / "manifest.json"
+        self.manifest.write_text(json.dumps(manifest), encoding="utf-8")
+        self.labels = labels
         self.predictions = self.root / "predictions.json"
-        labels = self.rows["public_regression"][0]["annotation_a"]["labels"]
         self.predictions.write_text(
-            json.dumps([{"case_id": "pu-1", "labels": labels}], ensure_ascii=False),
+            json.dumps([{"case_id": "pu", "labels": labels}], ensure_ascii=False),
             encoding="utf-8",
         )
 
@@ -42,8 +89,7 @@ class T3ScoringTests(unittest.TestCase):
 
     def test_sealed_test_requires_explicit_evaluation_permission(self):
         sealed = self.root / "sealed-predictions.json"
-        labels = self.rows["sealed_test"][0]["annotation_a"]["labels"]
-        sealed.write_text(json.dumps([{"case_id": "te-1", "labels": labels}]), encoding="utf-8")
+        sealed.write_text(json.dumps([{"case_id": "te", "labels": self.labels}]), encoding="utf-8")
         with self.assertRaisesRegex(DatasetValidationError, "explicit allow_sealed_evaluation"):
             score_predictions(self.manifest, sealed, split="sealed_test")
         report = score_predictions(
