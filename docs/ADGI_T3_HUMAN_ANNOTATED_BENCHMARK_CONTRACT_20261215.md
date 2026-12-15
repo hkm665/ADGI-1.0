@@ -49,7 +49,6 @@ The validator is a dataset-quality gate, not a model score. A passing dataset st
 
 No T3 corpus is included by this change. The repository remains at controlled T1/T2 evidence until a permitted naturalistic corpus is collected, double-annotated, adjudicated, sealed, and evaluated with a named checkpoint.
 
-
 ## Scoring contract
 
 Use `scripts/score_t3_predictions.py` to score a frozen model's prediction file against one permitted split. Predictions contain only `case_id` and the complete semantic `labels` object; source text is not copied into the prediction artifact. The prediction artifact uses schema `adgi-t3-predictions-v1` and must pin `checkpoint_sha256`, `model_config_sha256`, `tokenizer_sha256`, the 40-character `code_revision`, and the random `seed`. The score report also includes the exact split-file SHA-256, prediction-artifact SHA-256, and evaluator version, so every metric is traceable to the frozen model, exact prediction bytes, code, seed, and data split. The scorer requires exact case-ID coverage (no missing, duplicate, or extra cases) and validates the prediction label schema before scoring.
@@ -65,9 +64,8 @@ The report emits aggregate counts and metrics only; it does not emit source text
 
 These metrics are not a substitute for human agreement analysis. Before a capability claim, publish inter-annotator agreement, per-family confidence intervals, multi-seed results, and a named immutable checkpoint/code/data digest. Do not tune against sealed-test results.
 
-
 ## Matched-seed experiment comparison
 
 Use `scripts/compare_t3_experiments.py` with an `adgi-t3-experiment-bundle-v1` manifest to compare A0-A9 arms. Each arm must provide at least three score reports and use the same seed set. The comparator rejects mismatched dataset/split digests, evaluator versions, tokenizer digests, code revisions, malformed checkpoint provenance, duplicate seeds, and paths escaping the bundle directory. A0 is required as the frozen dense baseline.
 
-The report gives per-arm mean and sample standard deviation for exact semantic-match accuracy and expected-action accuracy, per-seed values, checkpoint digests, and deltas against A0. The comparator is descriptive only and never auto-promotes an architecture; continual-learning retention, safety, retrieval/evidence, and systems guardrails remain independent gates.
+The report gives per-arm mean and sample standard deviation for exact semantic-match accuracy and expected-action accuracy, per-seed values, checkpoint digests, and deltas against A0. It additionally aligns each seed to the same seed in A0 and reports the paired delta mean, paired sample standard deviation, standard error, and each seed-level delta. These are descriptive statistics, not a significance test; report confidence intervals or a preregistered paired test before making inferential claims. The comparator is descriptive only and never auto-promotes an architecture; continual-learning retention, safety, retrieval/evidence, and systems guardrails remain independent gates.
