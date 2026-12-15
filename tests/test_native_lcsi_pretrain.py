@@ -35,6 +35,21 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
         self.assertEqual("a" in train_ids, "b" in train_ids)
         self.assertEqual("a" in validation_ids, "b" in validation_ids)
 
+    def test_cross_role_duplicate_text_never_crosses_train_validation(self):
+        docs = [
+            {"id":"target-owner","text":"shared semantic content","records":[{"type_id":0,"text":"private fact"}]},
+            {"id":"state-owner","text":"different target","records":[{"type_id":2,"text":"shared semantic content"}]},
+            {"id":"independent-a","text":"independent alpha","records":[{"type_id":1,"text":"alpha fact"}]},
+            {"id":"independent-b","text":"independent beta","records":[{"type_id":1,"text":"beta fact"}]},
+        ]
+        train, validation = split_lcsi_documents(
+            docs, validation_fraction=0.5, seed=23
+        )
+        train_ids = {item["id"] for item in train}
+        validation_ids = {item["id"] for item in validation}
+        self.assertEqual("target-owner" in train_ids, "state-owner" in train_ids)
+        self.assertEqual("target-owner" in validation_ids, "state-owner" in validation_ids)
+
     def test_tokenizer_samples_use_training_partition_only(self):
         docs = [
             {"id":"a","text":"train target alpha","records":[{"type_id":0,"text":"train state alpha"}]},
