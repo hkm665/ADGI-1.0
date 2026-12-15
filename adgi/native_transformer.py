@@ -448,6 +448,7 @@ if torch is not None:
     cache=None
     cache_mask=None
     generated=0
+    finished=torch.zeros(input_ids.shape[0],device=input_ids.device,dtype=torch.bool)
     while generated<max_new_tokens:
      if cache is None:
       text_window_ids=result[:,-text_window:]
@@ -489,9 +490,14 @@ if torch is not None:
       cache=output["past_key_values"]
      logits=output["logits"][:,-1,:]
      nxt=torch.argmax(logits,dim=-1,keepdim=True)
+     if eos_token_id is not None:
+      # Finished batch rows must remain at EOS while other rows continue.
+      eos_column=torch.full_like(nxt,eos_token_id)
+      nxt=torch.where(finished[:,None],eos_column,nxt)
+      finished=finished | (nxt.squeeze(-1)==eos_token_id)
      result=torch.cat((result,nxt),dim=1)
      generated+=1
-     if eos_token_id is not None and torch.all(nxt==eos_token_id): break
+     if eos_token_id is not None and bool(finished.all().item()): break
     return result
    finally:
     # modules() is parent-first. Restoring each module in that order lets
