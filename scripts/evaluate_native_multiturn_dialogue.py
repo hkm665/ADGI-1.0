@@ -8,12 +8,22 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
-from adgi.native_semantic_prompt import SEMANTIC_FRAME_FIELDS_V2
+from adgi.native_semantic_prompt import SEMANTIC_FRAME_FIELDS, SEMANTIC_FRAME_FIELDS_V2
 from adgi.native_language_provider import NativeTransformerLanguageProvider
 from adgi.nlp_system import InMemoryConversationStore, NLPSystem
 
 
-DATASET_SCHEMA = "adgi-native-multiturn-eval-v2"
+DATASET_SCHEMA_V1 = "adgi-native-multiturn-eval-v1"
+DATASET_SCHEMA_V2 = "adgi-native-multiturn-eval-v2"
+DATASET_SCHEMA = DATASET_SCHEMA_V2
+
+
+def _fields_for_schema(schema: str) -> tuple[str, ...]:
+    if schema == DATASET_SCHEMA_V1:
+        return SEMANTIC_FRAME_FIELDS
+    if schema == DATASET_SCHEMA_V2:
+        return SEMANTIC_FRAME_FIELDS_V2
+    raise ValueError(f"unsupported dataset schema: {schema}")
 REQUIRED_PHENOMENA = frozenset({
     "coreference", "ellipsis", "correction", "negation",
     "persistent_constraints", "temporal_reference", "ambiguity",
@@ -27,8 +37,9 @@ def _canonical(value: Any) -> str:
 
 
 def validate_dataset(dataset: Any) -> dict[str, Any]:
-    if not isinstance(dataset, dict) or dataset.get("schema") != DATASET_SCHEMA:
-        raise ValueError(f"dataset schema must be {DATASET_SCHEMA}")
+    if not isinstance(dataset, dict):
+        raise ValueError("dataset must be an object")
+    fields = _fields_for_schema(dataset.get("schema"))
     metadata = dataset.get("metadata")
     if not isinstance(metadata, dict):
         raise ValueError("dataset metadata must be an object")
@@ -73,8 +84,8 @@ def validate_dataset(dataset: Any) -> dict[str, Any]:
             expected = turn.get("expected_semantic_frame")
             if not isinstance(expected, dict):
                 raise ValueError(f"{label}.expected_semantic_frame must be an object")
-            missing = sorted(set(SEMANTIC_FRAME_FIELDS_V2) - set(expected))
-            extra = sorted(set(expected) - set(SEMANTIC_FRAME_FIELDS_V2))
+            missing = sorted(set(fields) - set(expected))
+            extra = sorted(set(expected) - set(fields))
             if missing or extra:
                 raise ValueError(
                     f"{label} semantic-frame fields mismatch; missing={missing}, extra={extra}"
@@ -98,7 +109,8 @@ def load_dataset(path: str | Path) -> dict[str, Any]:
 def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any]:
     """Run each dialogue through the real NLPSystem facade; compare every frame field."""
     metadata = dataset["metadata"]
-    field_totals = {name: {"correct": 0, "total": 0} for name in SEMANTIC_FRAME_FIELDS_V2}
+    fields = _fields_for_schema(dataset["schema"])
+    field_totals = {name: {"correct": 0, "total": 0} for name in fields}
     case_reports = []
     total_turns = 0
     exact_turns = 0
@@ -112,7 +124,7 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
             result = nlp.process(conversation_id, turn["text"])
             actual = result.get("semantic_frame")
             mismatches = []
-            for field in SEMANTIC_FRAME_FIELDS_V2:
+            for field in fields:
                 field_totals[field]["total"] += 1
                 expected_value = turn["expected_semantic_frame"][field]
                 actual_value = actual.get(field) if isinstance(actual, Mapping) else None
