@@ -392,6 +392,7 @@ class NLPSystem:
         # Validate model-proposed target references against persisted turn
         # provenance. This is diagnostic only: it never applies a correction.
         turns_by_id = {turn.turn_id: turn for turn in all_turns}
+        turn_positions = {turn.turn_id: index for index, turn in enumerate(all_turns)}
         all_update_events: list[dict[str, Any]] = []
         for item in all_interpretations:
             frame = item.semantic_frame
@@ -412,6 +413,15 @@ class NLPSystem:
                         "status": "target_is_not_user_input",
                         "target_role": target_turn.role,
                         "target_source": target_turn.source,
+                    }
+                elif (
+                    item.turn_id not in turn_positions
+                    or turn_positions[target_turn_id] >= turn_positions[item.turn_id]
+                ):
+                    target_validation = {
+                        "status": "target_not_prior_user_turn",
+                        "source_turn_position": turn_positions.get(item.turn_id),
+                        "target_turn_position": turn_positions[target_turn_id],
                     }
                 else:
                     target_validation = {
@@ -466,7 +476,8 @@ class NLPSystem:
                 "Resolve references only when supported by the conversation evidence.",
                 "Preserve negation, scope, temporal qualifiers, corrections and constraints.",
                 "Treat prior discourse_updates and discourse_update_ledger entries as append-only unverified proposals, never as already-applied state.",
-                "Use only target_turn references validated as resolved_user_turn; unknown or non-user targets must not supersede prior statements.",
+                "Use only target_turn references validated as resolved_user_turn; unknown, non-user, or non-prior targets must not supersede statements.",
+                "A discourse update may target only a user turn that precedes the interpretation source turn.",
                 "A correction supersedes only its explicitly targeted prior user statement and declared scope.",
                 "Keep supplement, correction, retraction and contradiction as distinct dialogue operations.",
                 "Distinguish user statements from model-generated candidate interpretations.",
