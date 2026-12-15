@@ -55,6 +55,9 @@ def main() -> int:
     checkpoint_path = Path(args.pretrained)
     if not data_path.is_file() or not checkpoint_path.is_file():
         raise FileNotFoundError("both --data and --pretrained must name existing files")
+    output_path = Path(args.output)
+    if output_path.resolve() in {data_path.resolve(), checkpoint_path.resolve()}:
+        raise ValueError("--output must not overwrite the source dataset or pretrained checkpoint")
     raw_lines = [line for line in data_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     examples = [json.loads(line) for line in raw_lines]
     payload = torch.load(checkpoint_path, map_location=args.device, weights_only=True)
@@ -112,7 +115,6 @@ def main() -> int:
         device=args.device,
     )
     sealed = evaluate_native_transformer(result["model"], sealed_test_loader, device=args.device)
-    output_path = Path(args.output)
     checkpoint_sha = hashlib.sha256(output_path.read_bytes()).hexdigest()
     report = {
         "schema": "adgi-native-retrieval-sft-report-v1",
