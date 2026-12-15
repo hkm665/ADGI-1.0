@@ -347,7 +347,12 @@ def generate_with_manifest_context(
     max_new_tokens: int,
     eos_token_id: int | None = None,
 ) -> dict[str, Any]:
-    """Run normal Native Transformer generation conditioned on the full request."""
+    """Run normal Native Transformer generation conditioned on the full request.
+
+    A single verified request context may condition multiple prompt rows. The
+    same latent memory is expanded across those rows without recomputing the
+    expensive full-context encoder; incompatible batch dimensions fail closed.
+    """
     model = computer.model
     if not callable(getattr(model, "generate", None)):
         raise TypeError("context model must provide generate()")
@@ -366,12 +371,22 @@ def generate_with_manifest_context(
                 manifest, tokenizer=tokenizer, computer=computer,
                 device=prompt_input_ids.device,
             )
+            context_vectors = context["cognitive_state_vectors"]
+            context_mask = context["cognitive_state_mask"]
+            prompt_batch = prompt_input_ids.shape[0]
+            if context_vectors.shape[0] == 1 and prompt_batch > 1:
+                context_vectors = context_vectors.expand(prompt_batch, -1, -1)
+                context_mask = context_mask.expand(prompt_batch, -1)
+            elif context_vectors.shape[0] != prompt_batch:
+                raise ValueError(
+                    "full-context latent batch must be one or match prompt batch size"
+                )
             generated = model.generate(
                 prompt_input_ids,
                 max_new_tokens=max_new_tokens,
                 eos_token_id=eos_token_id,
-                cognitive_state_vectors=context["cognitive_state_vectors"],
-                cognitive_state_mask=context["cognitive_state_mask"],
+                cognitive_state_vectors=context_vectors,
+                cognitive_state_mask=context_mask,
                 cognitive_state_mode="cross_attention",
             )
     finally:
@@ -393,6 +408,6 @@ def generate_with_manifest_context(
         "processed_tokens": context["processed_tokens"],
         "processed_chunks": context["processed_chunks"],
         "all_tokens_processed": context["all_tokens_processed"],
-        "cognitive_state_vectors": context["cognitive_state_vectors"],
-        "cognitive_state_mask": context["cognitive_state_mask"],
+        "cognitive_state_vectors": context_vectors,
+        "cognitive_state_mask": context_mask,
     }
