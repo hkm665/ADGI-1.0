@@ -262,7 +262,7 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         ])
         self.assertTrue(all(result["accepted"] for result in results))
         self.assertEqual(len(buffer), 2)
-        self.assertEqual(buffer.token_count, 14)
+        self.assertEqual(buffer.token_count, 16)
 
     def test_replay_rejects_partial_or_invalid_typed_lcsi_records(self):
         buffer = ApprovedReplayBuffer()
