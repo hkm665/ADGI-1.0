@@ -208,7 +208,7 @@ def _character_f1(prediction, reference):
 @torch.no_grad()
 def evaluate_lcsi_generation(
     model, examples, *, tokenizer, max_new_tokens=64, cognitive_state_mode="cross_attention",
-    device=None,
+    device=None, include_text=False,
 ):
     """Paired free-generation evaluation on prompt/expected/typed-record examples.
 
@@ -217,6 +217,8 @@ def evaluate_lcsi_generation(
     enabled and disabled. This is task-level exact-match/character-F1 evidence,
     not a semantic judge or proof of broad generalization.
     """
+    if not isinstance(include_text, bool):
+        raise ValueError("include_text must be a boolean")
     if cognitive_state_mode not in ("pooled", "cross_attention"):
         raise ValueError("unsupported cognitive_state_mode")
     if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or max_new_tokens <= 0:
@@ -289,16 +291,20 @@ def evaluate_lcsi_generation(
             without_text = tokenizer.decode(without_output[0, len(prompt_ids):].tolist()).strip()
             expected_norm = _normalize_answer(expected)
             with_norm, without_norm = _normalize_answer(with_text), _normalize_answer(without_text)
-            rows.append({
+            row = {
                 "id": example_id,
-                "expected": expected,
-                "with_state": with_text,
-                "without_state": without_text,
                 "with_state_exact_match": with_norm == expected_norm,
                 "without_state_exact_match": without_norm == expected_norm,
                 "with_state_character_f1": _character_f1(with_norm, expected_norm),
                 "without_state_character_f1": _character_f1(without_norm, expected_norm),
-            })
+            }
+            if include_text:
+                row.update({
+                    "expected": expected,
+                    "with_state": with_text,
+                    "without_state": without_text,
+                })
+            rows.append(row)
     finally:
         _restore_training_flags(snapshot)
     count = len(rows)
@@ -309,6 +315,7 @@ def evaluate_lcsi_generation(
         "prompts_and_decoding_budget_identical": True,
         "evaluation_data_provenance": "caller_supplied_unverified",
         "split_membership_verified": False,
+        "raw_text_included": include_text,
         "cognitive_state_mode": cognitive_state_mode,
         "examples": count,
         "with_state_exact_match": sum(row["with_state_exact_match"] for row in rows) / count,
