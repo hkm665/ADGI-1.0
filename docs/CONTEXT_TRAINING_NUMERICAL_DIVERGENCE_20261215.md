@@ -85,3 +85,10 @@ No training threshold was relaxed, and no production training behavior was silen
 Before changing the default training pipeline, run a dedicated, versioned experiment that compares native random order with interleaved and block-4 ordering across the full initialization/data-order matrix on both AMD and Intel runners. Record exact parameter fingerprints, losses, gradient norms, per-seed outcomes, and the unchanged acceptance gates.
 
 If one canonical policy is selected, treat it as an explicit reproducibility policy with its own version and regression tests—not as evidence that the model has become more capable. Keep the original randomized-order results for comparison.
+
+
+## Cross-report reconciliation note (2026-12-15)
+
+A later follow-up is indexed in `docs/CONTEXT_SEED_STALL_FOLLOWUP_20261215.md`. The repository's corrected context protocol (commit `866422830e93717a6a999f062df216441b48df8a`) reports that none of ten deterministic row-order variants rescued initialization seed `65537`. This report separately records a PyTorch `2.10.0+cpu` local reproduction in which several row-order variants did rescue it.
+
+Do not combine these into one aggregate result or silently choose one as definitive. They are separate reported runs whose source revision, exact seed/generator setup, batch permutations, runtime/backend and raw artifacts have not yet been aligned. The additional follow-up note also records the reported gradient stall near loss `0.3466` after approximately step 20 and the component-transplant outcomes; raw logs and an exact run/source identity remain outstanding. Until a controlled same-source reproduction is available, row-order rescue and its relationship to CPU/runtime sensitivity remain unresolved.
