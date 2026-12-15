@@ -6,6 +6,7 @@ Ambiguity is preserved; no capability is selected or executed here.
 from __future__ import annotations
 
 from typing import Any, Mapping
+import re
 
 from .language_provider import LanguageProvider, LanguageRequest, invoke_language_provider
 
@@ -115,7 +116,6 @@ def validate_coreference_provenance(
     user_turns = {
         turn.get("turn_id"): {
             "content": turn.get("content", ""),
-            "tokens": set(),
         }
         for turn in turns
         if isinstance(turn, Mapping)
@@ -124,42 +124,22 @@ def validate_coreference_provenance(
         and isinstance(turn.get("turn_id"), str)
         and isinstance(turn.get("content"), str)
     }
-    prior_candidates = context.get("prior_interpretation_candidates", [])
-    if not isinstance(prior_candidates, list):
-        prior_candidates = []
-    for candidate in prior_candidates:
-        if not isinstance(candidate, Mapping):
-            continue
-        turn_id = candidate.get("turn_id")
-        if (
-            not isinstance(turn_id, str)
-            or turn_id not in user_turns
-            or candidate.get("epistemic_status") != "candidate_not_verified_fact"
-        ):
-            continue
-        semantic_frame = candidate.get("semantic_frame")
-        if not isinstance(semantic_frame, Mapping):
-            continue
-        entities = semantic_frame.get("entities", [])
-        if not isinstance(entities, list):
-            continue
-        for entity in entities:
-            if not isinstance(entity, Mapping):
-                continue
-            for key in ("id", "value", "name", "entity_id", "canonical_id"):
-                value = entity.get(key)
-                if isinstance(value, str) and value.strip():
-                    user_turns[turn_id]["tokens"].add(value.strip())
-
     def grounded(referent: str, turn_id: str | None = None) -> bool:
+        if not isinstance(referent, str) or not referent.strip():
+            return False
         sources = (
             [user_turns[turn_id]]
-            if turn_id in user_turns else []
+            if isinstance(turn_id, str) and turn_id in user_turns else []
         ) if turn_id is not None else list(user_turns.values())
-        return any(
-            referent in source["tokens"] or referent in source["content"]
-            for source in sources
-        )
+        for source in sources:
+            content = source["content"]
+            if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", referent):
+                pattern = r"(?<![A-Za-z0-9_-])" + re.escape(referent) + r"(?![A-Za-z0-9_-])"
+                if re.search(pattern, content):
+                    return True
+            elif referent in content:
+                return True
+        return False
 
     coreferences = []
     added_ambiguities = []
