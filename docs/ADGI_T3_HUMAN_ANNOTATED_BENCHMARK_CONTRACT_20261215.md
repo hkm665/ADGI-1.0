@@ -1,0 +1,49 @@
+# T3 Human-Annotated Natural Chinese Benchmark: Data Contract
+
+Status: implementation contract and validator. This does not claim that a T3 corpus has been collected.
+
+## Purpose
+
+Existing generated Chinese examples and small authored construction sets are useful T1/T2 controls, but are not a human-annotated naturalistic evaluation. T3 is the missing evidence tier between controlled algorithm tests and claims about a trained ADGI model.
+
+## Dataset layout
+
+A dataset is a manifest plus one JSON file per split. Keep sealed_test physically separate from training and prompt-building assets. Training code must never import the sealed-test directory.
+
+Manifest schema: adgi-t3-dataset-v1.
+
+Required manifest fields:
+- dataset_id
+- sources: source_id, permission_status (approved or public_license), privacy_status (reviewed), provenance_note
+- split_files: train, validation, public_regression, sealed_test; each entry has path and SHA-256
+- sealed_test_access: evaluation_only
+
+Each record requires case_id, source_id, source_item_id, template_family, text, annotation_a, annotation_b. Each annotation has a distinct annotator_id and non-empty labels. If labels differ, adjudication must contain a third-party adjudicator_id, status resolved, and final labels.
+
+Labels should capture semantic frame/intent/slots, negation and scope, temporal qualifiers, coreference, expected action (answer/clarify/abstain), required clarification, forbidden completion, unresolved slots, and provenance requirements.
+
+## Release gates
+
+1. Every source has explicit permission and privacy review.
+2. Every example has two independent annotators; disagreements require third-party adjudication.
+3. Case IDs and normalized text are unique across splits.
+4. Every record has a template-family ID.
+5. Train and sealed-test template families are disjoint to prevent scenario-skeleton leakage.
+6. Every split file matches the SHA-256 pinned in the manifest.
+7. Sealed-test access is explicitly evaluation-only.
+8. Validator output contains counts and digests, never raw example text or labels.
+
+The validator is a dataset-quality gate, not a model score. A passing dataset still needs a frozen checkpoint, preregistered metrics, and a sealed evaluation run before any T3/T4 capability claim.
+
+## Annotation protocol
+
+- Use a versioned guide with positive, negative, ambiguous, and counterexample cases.
+- Two annotators label independently and cannot see each other's labels.
+- A third adjudicator resolves disagreements; never silently choose the model's preferred interpretation.
+- Report raw and per-field agreement. Add Cohen's kappa or a suitable statistic when corpus size and label assumptions support it.
+- Preserve guide version, adjudication history, and source/license evidence outside model prompts.
+- Keep public regression separate from sealed test; do not tune prompts, thresholds, or checkpoints against sealed labels.
+
+## Current status
+
+No T3 corpus is included by this change. The repository remains at controlled T1/T2 evidence until a permitted naturalistic corpus is collected, double-annotated, adjudicated, sealed, and evaluated with a named checkpoint.
