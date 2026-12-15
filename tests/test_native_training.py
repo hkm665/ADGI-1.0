@@ -499,6 +499,59 @@ class NativeTrainingTests(unittest.TestCase):
         self.assertIn("moe_aux_loss", result["history"][-1])
         self.assertIn("ewc_penalty", result["history"][-1])
 
+    def test_ewc_checkpoint_resume_preserves_adapter_only_lcsi_parameter_scope(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+
+        torch.manual_seed(83)
+        config = self.config(enable_lcsi=True)
+        model = build_model(config)
+        policy = configure_native_lcsi_trainability(model)
+        self.assertGreater(policy["reader_parameters"], 0)
+        batch = {
+            "input_ids": torch.tensor([[1, 10, 11, 12, 13]]),
+            "cognitive_state_vectors": torch.randn(1, 3, config.d_model),
+            "cognitive_state_mask": torch.tensor([[True, True, False]]),
+            "cognitive_state_mode": "pooled",
+        }
+        fisher = estimate_diagonal_fisher(model, [batch], max_batches=1)
+        state = build_ewc_state(model, fisher)
+        self.assertTrue(all(name.startswith("layers.") for name in state["fisher"]))
+        self.assertTrue(all("cognitive_state_" in name for name in state["fisher"]))
+
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "lcsi-ewc-resume.pt"
+            first = train_native_transformer(
+                model, [batch],
+                config=NativeTrainingConfig(
+                    epochs=1, learning_rate=1e-3, seed=83,
+                    cognitive_state_mode="pooled",
+                ),
+                checkpoint_path=checkpoint,
+                ewc_state=state,
+                ewc_strength=0.1,
+            )
+            self.assertEqual(first["global_step"], 1)
+
+            resumed = build_model(config)
+            resumed_policy = configure_native_lcsi_trainability(resumed)
+            self.assertEqual(
+                resumed_policy["reader_parameter_names"],
+                policy["reader_parameter_names"],
+            )
+            second = train_native_transformer(
+                resumed, [batch],
+                config=NativeTrainingConfig(
+                    epochs=1, learning_rate=1e-3, seed=83,
+                    cognitive_state_mode="pooled",
+                ),
+                checkpoint_path=checkpoint,
+                resume_from=checkpoint,
+                ewc_strength=0.1,
+            )
+            self.assertEqual(second["global_step"], 2)
+            self.assertEqual(second["history"][-1]["epoch"], 2)
+            self.assertGreaterEqual(second["history"][-1]["ewc_penalty"], 0.0)
+
     def test_ewc_state_is_persisted_and_restored_on_resume(self):
         from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
         with tempfile.TemporaryDirectory() as directory:
