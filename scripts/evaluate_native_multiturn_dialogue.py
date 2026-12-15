@@ -121,6 +121,15 @@ def validate_dataset(dataset: Any) -> dict[str, Any]:
                 items = dialogue_gold.get("items")
                 if not isinstance(items, list):
                     raise ValueError(f"{label}.expected_dialogue_state.items must be a list")
+                expected_proposal_status = (
+                    "incomplete_requires_clarification" if not dialogue_gold["context_complete"]
+                    else ("needs_review" if items else "no_proposals")
+                )
+                if dialogue_gold["proposal_status"] != expected_proposal_status:
+                    raise ValueError(
+                        f"{label}.expected_dialogue_state proposal_status is inconsistent with "
+                        "context_complete and item count"
+                    )
                 seen_items = set()
                 allowed_statuses = {
                     "candidate_pending_review", "superseded_candidate", "duplicate_candidate",
