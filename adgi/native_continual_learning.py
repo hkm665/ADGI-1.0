@@ -14,7 +14,7 @@ except ImportError as exc:
     torch = None
     _TORCH_IMPORT_ERROR = exc
 
-from .native_training import _prepare_batch
+from .native_training import _named_tensor_sha256, _prepare_batch
 
 
 def _require_torch() -> None:
@@ -39,9 +39,17 @@ def estimate_diagonal_fisher(
         device = next(model.parameters()).device
     was_training = model.training
     model.eval()
+    trainable_parameters = {
+        name: parameter for name, parameter in model.named_parameters() if parameter.requires_grad
+    }
+    if not trainable_parameters:
+        raise ValueError("Fisher estimation requires at least one trainable parameter")
+    parameter_snapshot_sha256 = _named_tensor_sha256({
+        name: parameter.detach() for name, parameter in trainable_parameters.items()
+    })
     fisher = {
         name: torch.zeros_like(parameter, device=device, dtype=torch.float32)
-        for name, parameter in model.named_parameters() if parameter.requires_grad
+        for name, parameter in trainable_parameters.items()
     }
     if not fisher:
         raise ValueError("Fisher estimation requires at least one trainable parameter")
@@ -60,7 +68,9 @@ def estimate_diagonal_fisher(
                 }
                 model.zero_grad(set_to_none=True)
                 output = model(**sample)
-                loss = output.get("loss")
+                # Fisher importance should preserve task behavior, not the
+                # auxiliary MoE balancing regularizer.
+                loss = output.get("language_model_loss", output.get("loss"))
                 if loss is None or not torch.isfinite(loss).item():
                     raise FloatingPointError("Fisher anchor loss is missing or non-finite")
                 loss.backward()
@@ -82,6 +92,8 @@ def estimate_diagonal_fisher(
         "schema": "adgi-ewc-diagonal-fisher-v1",
         "batch_count": batch_count,
         "example_count": example_count,
+        "fisher_objective": "language_model_loss",
+        "parameter_snapshot_sha256": parameter_snapshot_sha256,
         "fisher": fisher,
     }
 
@@ -109,6 +121,9 @@ def ewc_penalty(
         raise ValueError("unsupported EWC state schema")
     fisher = state.get("fisher")
     anchor = state.get("anchor")
+    declared_anchor_digest = state.get("anchor_sha256")
+    if declared_anchor_digest is not None and declared_anchor_digest != _named_tensor_sha256(anchor):
+        raise ValueError("EWC anchor SHA-256 does not match stored parameter tensors")
     if not isinstance(fisher, Mapping) or not isinstance(anchor, Mapping):
         raise ValueError("EWC state requires fisher and anchor mappings")
     parameters = {name: p for name, p in model.named_parameters() if p.requires_grad}
@@ -141,6 +156,10 @@ def build_ewc_state(model: Any, fisher_result: Mapping[str, Any]) -> dict[str, A
     if not isinstance(fisher, Mapping):
         raise ValueError("Fisher result must contain a mapping")
     anchor = capture_parameter_anchor(model)
+    current_digest = _named_tensor_sha256(anchor)
+    fisher_digest = fisher_result.get("parameter_snapshot_sha256")
+    if fisher_digest is not None and fisher_digest != current_digest:
+        raise ValueError("Fisher result was estimated from a different parameter snapshot")
     if set(anchor) != set(fisher):
         raise ValueError("Fisher parameter names do not match current model")
     for name, value in fisher.items():
@@ -153,4 +172,6 @@ def build_ewc_state(model: Any, fisher_result: Mapping[str, Any]) -> dict[str, A
         "fisher": {name: value.detach().float().cpu().clone() for name, value in fisher.items()},
         "anchor": {name: value.detach().float().cpu().clone() for name, value in anchor.items()},
         "anchor_batch_count": int(fisher_result.get("batch_count", 0)),
+        "anchor_sha256": current_digest,
+        "fisher_objective": fisher_result.get("fisher_objective", "language_model_loss"),
     }
