@@ -42,6 +42,16 @@ def _read_json(path: Path) -> Any:
             f"cannot read JSON file {path.name}: {type(exc).__name__}"
         ) from exc
 
+def _read_json_bytes(path: Path) -> tuple[bytes, Any]:
+    try:
+        raw = path.read_bytes()
+        value = json.loads(raw.decode("utf-8"))
+        return raw, value
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise DatasetValidationError(
+            f"cannot read JSON file {path.name}: {type(exc).__name__}"
+        ) from exc
+
 
 def _validate_semantic_labels(labels: Any, case_id: str) -> None:
     if not isinstance(labels, dict) or not labels:
@@ -86,7 +96,7 @@ def _validate_semantic_labels(labels: Any, case_id: str) -> None:
 
 def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
     manifest_path = Path(manifest_path).resolve()
-    manifest = _read_json(manifest_path)
+    manifest_bytes, manifest = _read_json_bytes(manifest_path)
     if not isinstance(manifest, dict) or manifest.get("schema_version") != "adgi-t3-dataset-v1":
         raise DatasetValidationError("unsupported T3 manifest schema")
     if not isinstance(manifest.get("dataset_id"), str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", manifest["dataset_id"]):
@@ -160,12 +170,11 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
         split_path = (manifest_path.parent / relative_path).resolve()
         if manifest_path.parent not in split_path.parents:
             raise DatasetValidationError(f"{split} path escapes the dataset directory")
-        actual_hash = _sha256(split_path)
+        split_bytes, records = _read_json_bytes(split_path)
+        actual_hash = hashlib.sha256(split_bytes).hexdigest()
         if actual_hash != expected_hash:
             raise DatasetValidationError(f"{split} file SHA-256 does not match manifest")
         file_hashes[split] = actual_hash
-
-        records = _read_json(split_path)
         if not isinstance(records, list) or not records:
             raise DatasetValidationError(f"{split} must contain a non-empty JSON array")
         counts[split] = len(records)
@@ -235,7 +244,7 @@ def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
     return {
         "status": "VALID",
         "dataset_id": manifest["dataset_id"],
-        "manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
+        "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
         "split_counts": counts,
         "total_examples": sum(counts.values()),
         "annotation_agreement_count": agreement,
