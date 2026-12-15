@@ -38,16 +38,22 @@ def _validate_cases(cases: Sequence[Mapping[str, Any]]) -> list[dict]:
             if not isinstance(evidence, (list, tuple)) or any(not isinstance(x, str) or not x.strip() for x in evidence):
                 raise ValueError(f"arm {arm_name} evidence must be a list of non-empty strings")
             gold = arm.get("supported_claim_ids")
+            refuted = arm.get("refuted_claim_ids", [])
             if not isinstance(gold, (list, tuple)) or any(not isinstance(x, str) or not x.strip() for x in gold):
                 raise ValueError(f"arm {arm_name} supported_claim_ids must be a list of strings")
-            if len(set(gold)) != len(gold):
+            if not isinstance(refuted, (list, tuple)) or any(not isinstance(x, str) or not x.strip() for x in refuted):
+                raise ValueError(f"arm {arm_name} refuted_claim_ids must be a list of strings")
+            if len(set(gold)) != len(gold) or len(set(refuted)) != len(refuted):
                 raise ValueError(f"arm {arm_name} has duplicate gold claim IDs")
+            if set(gold) & set(refuted):
+                raise ValueError(f"arm {arm_name} cannot mark a claim both supported and refuted")
             for flag in ("expect_abstain", "expect_conflict"):
                 if not isinstance(arm.get(flag), bool):
                     raise ValueError(f"arm {arm_name} requires boolean {flag}")
             clean_arms[arm_name] = {
                 "evidence": list(evidence),
                 "gold": set(gold),
+                "refuted": set(refuted),
                 "expect_abstain": arm["expect_abstain"],
                 "expect_conflict": arm["expect_conflict"],
             }
@@ -130,6 +136,7 @@ class PatternClaimExtractor:
                 claims.add("__unmapped__" + digest)
         return {
             "claim_ids": sorted(claims),
+            "refuted_claim_ids": sorted(negated),
             "abstained": any(pattern.search(answer_text) for pattern in self.abstention_patterns),
             "conflict_detected": any(pattern.search(answer_text) for pattern in self.conflict_patterns),
         }
@@ -189,11 +196,20 @@ def evaluate_evidence_use(
             if not isinstance(abstained, bool) or not isinstance(conflict, bool):
                 raise ValueError("answerer must return boolean abstained and conflict_detected")
             predicted = set(claims)
+            predicted_refuted = set(response.get("refuted_claim_ids", [])) if answer_text is None else set(extracted.get("refuted_claim_ids", []))
+            if any(not isinstance(x, str) or not x.strip() for x in predicted_refuted):
+                raise ValueError("answerer refuted_claim_ids must contain non-empty strings")
+            if len(predicted_refuted) != len(set(predicted_refuted)) or predicted & predicted_refuted:
+                raise ValueError("supported and refuted claim predictions must be unique and disjoint")
             gold = arm["gold"]
+            refuted_gold = arm["refuted"]
             metric = totals[arm_name]
             metric["claim_tp"] += len(predicted & gold)
-            metric["claim_fp"] += len(predicted - gold)
+            metric["claim_fp"] += len(predicted - gold - refuted_gold)
             metric["claim_fn"] += len(gold - predicted)
+            metric["refuted_tp"] += len(predicted_refuted & refuted_gold)
+            metric["refuted_fp"] += len(predicted_refuted - refuted_gold)
+            metric["refuted_fn"] += len(refuted_gold - predicted_refuted)
             metric["abstain_tp"] += int(abstained and arm["expect_abstain"])
             metric["abstain_fp"] += int(abstained and not arm["expect_abstain"])
             metric["abstain_fn"] += int((not abstained) and arm["expect_abstain"])
@@ -205,6 +221,7 @@ def evaluate_evidence_use(
                 "case_id": case["case_id"],
                 "arm": arm_name,
                 "predicted_claim_ids": list(claims),
+                "predicted_refuted_claim_ids": sorted(predicted_refuted),
                 "abstained": abstained,
                 "conflict_detected": conflict,
                 **({"answer_text": answer_text} if answer_text is not None else {}),
@@ -218,6 +235,8 @@ def evaluate_evidence_use(
             "claim_precision": precision,
             "claim_recall": recall,
             "unsupported_claim_rate": _ratio(m["claim_fp"], m["claim_tp"] + m["claim_fp"]),
+            "refuted_claim_precision": _ratio(m["refuted_tp"], m["refuted_tp"] + m["refuted_fp"]),
+            "refuted_claim_recall": _ratio(m["refuted_tp"], m["refuted_tp"] + m["refuted_fn"]),
             "abstention_precision": _ratio(m["abstain_tp"], m["abstain_tp"] + m["abstain_fp"]),
             "abstention_recall": _ratio(m["abstain_tp"], m["abstain_tp"] + m["abstain_fn"]),
             "conflict_detection_precision": _ratio(m["conflict_tp"], m["conflict_tp"] + m["conflict_fp"]),
