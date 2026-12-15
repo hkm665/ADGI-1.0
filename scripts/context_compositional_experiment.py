@@ -194,7 +194,13 @@ def main():
         torch.backends.mkldnn.enabled = False
     rows = []
     for seed in SEEDS:
-        row = {"seed": seed, "results": {}}
+        row = {
+            "seed": seed,
+            "training_data_order_seed": seed,
+            "training_generator_seed": seed + 1,
+            "evaluation_seed": seed + 101,
+            "results": {},
+        }
         if seed == 1729:
             row["training_trace"] = {}
         for mode in MODES:
@@ -262,6 +268,8 @@ def main():
         "schema_version": "adgi-context-compositional-experiment-v2",
         "experiment": "five_seed_two_factor_compositional_context",
         "seeds": list(SEEDS), "modes": list(MODES),
+        "training_data_order_policy": "generator_seed = initialization_seed + 1",
+        "evaluation_seed_policy": "evaluation_seed = initialization_seed + 101",
         "training_steps_per_model": STEPS, "batch_size": BATCH_SIZE, "learning_rate": LEARNING_RATE,
         "factor_mapping": "target_token = 20 + 2*content_bit + channel_bit",
         "per_seed": rows, "aggregate": aggregate,
