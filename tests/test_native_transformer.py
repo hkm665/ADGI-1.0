@@ -119,6 +119,8 @@ class NativeTransformerTests(unittest.TestCase):
   first=m.forward_layer_range(hidden,layer_start=0,layer_end=1)["hidden_states"]
   # A differentiable request-local state read is injected at the stage boundary.
   state=torch.randn(1,3,self.config().d_model,requires_grad=True)
+  with torch.no_grad():
+   m.layers[1].cognitive_state_cross_gate.fill_(0.25)
   second=m.forward_layer_range(
    first,layer_start=1,layer_end=2,
    cognitive_state_vectors=state,cognitive_state_mode="cross_attention",
