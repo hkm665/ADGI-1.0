@@ -124,7 +124,8 @@ class NlpTaskCandidateCspRuntimeTests(unittest.TestCase):
             validate_json_schema_subset,
         )
         payload = self._payload(self._process())
-        schema = CAPABILITY_INPUT_SCHEMAS["nlp_task_candidate_csp_proposal"]
+        schema = dict(CAPABILITY_INPUT_SCHEMAS["nlp_task_candidate_csp_proposal"])
+        schema.pop("schema_version", None)  # Registry metadata is stripped by the runtime before JSON-schema validation.
         self.assertTrue(validate_json_schema_subset(payload, schema))
         # The capability schema intentionally validates the outer object only;
         # the domain compiler remains the authoritative homogeneous-primitive gate.
@@ -218,7 +219,8 @@ class NlpTaskCandidateCspRuntimeTests(unittest.TestCase):
         payload = self._payload(result)
         payload.pop("trusted_domains")
         payload["trusted_domain_contract"] = self._trusted_contract()
-        schema = CAPABILITY_INPUT_SCHEMAS["nlp_task_candidate_csp_proposal_v2"]
+        schema = dict(CAPABILITY_INPUT_SCHEMAS["nlp_task_candidate_csp_proposal_v2"])
+        schema.pop("schema_version", None)  # Registry metadata is stripped by the runtime before JSON-schema validation.
         self.assertTrue(validate_json_schema_subset(payload, schema))
         payload.pop("trusted_domain_contract")
         self.assertFalse(validate_json_schema_subset(payload, schema))
