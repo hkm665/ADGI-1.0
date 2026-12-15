@@ -293,6 +293,74 @@ if torch is not None:
    denominator=weights.sum(dim=2).clamp_min(1.0)
    vectors=(embedded*weights).sum(dim=2)/denominator
    return vectors,valid.any(dim=2)
+  def forward_layer_range(
+   self,hidden_states,*,layer_start,layer_end,attention_mask=None,
+   cognitive_state_vectors=None,cognitive_state_mask=None,
+   cognitive_state_mode="pooled",
+  ):
+   """Run an explicit half-open layer range over already embedded hidden states.
+
+   This is the execution primitive for staged context algorithms such as PICE.
+   It deliberately does not create/use KV cache or logits. Intermediate ranges
+   return pre-final-norm states; a range ending at n_layers applies final_norm.
+   """
+   if hidden_states.ndim!=3 or hidden_states.shape[0]<=0 or hidden_states.shape[1]<=0:
+    raise ValueError("hidden_states must be a non-empty [batch, sequence, d_model] tensor")
+   if hidden_states.shape[2]!=self.config.d_model:
+    raise ValueError("hidden_states width must match d_model")
+   if hidden_states.device!=self.token_embedding.weight.device:
+    raise ValueError("hidden_states must be on the model device")
+   if hidden_states.dtype!=self.token_embedding.weight.dtype or not torch.is_floating_point(hidden_states):
+    raise ValueError("hidden_states dtype must match model parameter dtype")
+   for name,value in (("layer_start",layer_start),("layer_end",layer_end)):
+    if isinstance(value,bool) or not isinstance(value,int):
+     raise ValueError(f"{name} must be an integer")
+   if layer_start<0 or layer_end>self.config.n_layers or layer_start>=layer_end:
+    raise ValueError("layer range must satisfy 0 <= layer_start < layer_end <= n_layers")
+   if attention_mask is not None:
+    if attention_mask.shape!=hidden_states.shape[:2] or attention_mask.device!=hidden_states.device:
+     raise ValueError("attention_mask must match hidden-state batch/sequence and device")
+    if not torch.all((attention_mask==0)|(attention_mask==1)).item():
+     raise ValueError("attention_mask must contain only zero/one values")
+   if cognitive_state_mode not in ("pooled","cross_attention"):
+    raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
+   if cognitive_state_vectors is not None:
+    if not self.config.enable_lcsi:
+     raise ValueError("cognitive state vectors require enable_lcsi=True")
+    if cognitive_state_vectors.ndim!=3 or cognitive_state_vectors.shape[0]!=hidden_states.shape[0] or cognitive_state_vectors.shape[2]!=self.config.d_model:
+     raise ValueError("cognitive_state_vectors must be [batch, state_sequence, d_model]")
+    if cognitive_state_vectors.device!=hidden_states.device or cognitive_state_vectors.dtype!=hidden_states.dtype:
+     raise ValueError("cognitive state vectors must match hidden-state device and dtype")
+    if cognitive_state_mask is not None:
+     if cognitive_state_mask.shape!=cognitive_state_vectors.shape[:2] or cognitive_state_mask.device!=hidden_states.device:
+      raise ValueError("cognitive_state_mask must match cognitive states and device")
+   elif cognitive_state_mask is not None:
+    raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
+   presents=[]
+   aux_losses=[]
+   router_stats=[]
+   x=hidden_states
+   for index in range(layer_start,layer_end):
+    x,aux_loss,stats=self.layers[index](
+     x,attention_mask=attention_mask,
+     cognitive_state_vectors=cognitive_state_vectors,
+     cognitive_state_mask=cognitive_state_mask,
+     cognitive_state_mode=cognitive_state_mode,
+    )
+    if aux_loss is not None: aux_losses.append(aux_loss)
+    if stats is not None: router_stats.append(stats)
+   if layer_end==self.config.n_layers:
+    x=self.final_norm(x)
+   result={
+    "hidden_states":x,
+    "layer_start":layer_start,
+    "layer_end":layer_end,
+    "executed_layers":layer_end-layer_start,
+    "is_final_range":layer_end==self.config.n_layers,
+   }
+   if aux_losses: result["moe_aux_loss"]=torch.stack(aux_losses).mean()
+   if router_stats: result["moe_router_stats"]=router_stats
+   return result
   def forward(
    self,input_ids,*,attention_mask=None,labels=None,context_input_ids=None,
    context_type_ids=None,context_attention_mask=None,past_key_values=None,use_cache=False,
