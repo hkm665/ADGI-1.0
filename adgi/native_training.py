@@ -217,6 +217,45 @@ def _prepare_batch(batch: Mapping[str, Any], device: Any) -> dict[str, Any]:
     return prepared
 
 
+
+def configure_native_lcsi_trainability(
+    model: Any,
+    *,
+    train_base: bool = False,
+    train_shared_state_embeddings: bool = False,
+) -> dict[str, int]:
+    """Freeze the Native backbone and expose the canonical in-block LCSI readers.
+
+    The typed record encoder has no private parameters: it uses the shared token
+    and context-type embeddings. Those embeddings stay frozen in adapter-only
+    mode unless train_shared_state_embeddings=True is explicitly requested.
+    """
+    _require_torch()
+    if not isinstance(train_base, bool) or not isinstance(train_shared_state_embeddings, bool):
+        raise TypeError("trainability flags must be booleans")
+    if not getattr(getattr(model, "config", None), "enable_lcsi", False):
+        raise ValueError("Native LCSI must be enabled in the model config")
+    reader_parameters = []
+    shared_embedding_parameters = []
+    for name, parameter in model.named_parameters():
+        is_reader = ".cognitive_state_" in name
+        is_shared_embedding = name.startswith("token_embedding.") or name.startswith("context_type_embedding.")
+        parameter.requires_grad_(train_base or is_reader or (train_shared_state_embeddings and is_shared_embedding))
+        if is_reader:
+            reader_parameters.append(parameter)
+        elif is_shared_embedding:
+            shared_embedding_parameters.append(parameter)
+    if not reader_parameters:
+        raise ValueError("enabled Native LCSI model has no recognized reader parameters")
+    return {
+        "reader_parameters": sum(parameter.numel() for parameter in reader_parameters),
+        "shared_embedding_parameters": sum(parameter.numel() for parameter in shared_embedding_parameters),
+        "trainable_parameters": sum(parameter.numel() for parameter in model.parameters() if parameter.requires_grad),
+        "frozen_parameters": sum(parameter.numel() for parameter in model.parameters() if not parameter.requires_grad),
+        "base_trainable": int(train_base),
+        "shared_state_embeddings_trainable": int(train_shared_state_embeddings),
+    }
+
 def evaluate_native_transformer(
     model: Any,
     batches: Iterable[Mapping[str, Any]],
