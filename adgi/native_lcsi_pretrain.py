@@ -32,7 +32,7 @@ def _build_tokenizer_samples(
 
     rng = random.Random(seed)
     rng.shuffle(document_pools)
-    selected_count = min(len(document_pools), max_bytes)
+    selected_count = min(len(document_pools), max(1, max_bytes // 4))
     selected = document_pools[:selected_count]
     base_quota, remainder = divmod(max_bytes, selected_count)
     samples = []
