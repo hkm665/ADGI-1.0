@@ -28,6 +28,17 @@ The output also includes per-layer router telemetry: expert assignment counts, l
 
 Top-1 routing retains its selected probability as the gate weight; renormalizing top-1 to 1 would sever the task-loss gradient to the router. Top-k greater than one normalizes selected weights.
 
+## Continual-learning composition
+
+The Native trainer can combine MoE task loss with optional EWC and approved replay:
+- `loss = language_model_loss + moe_aux_loss + ewc_penalty`;
+- Fisher estimation uses `language_model_loss` rather than the auxiliary router-balance term;
+- EWC is bound to the exact trainable parameter snapshot and stores Fisher/anchor tensors in the Native checkpoint;
+- approved replay examples may include typed LCSI records and are sampled deterministically by `replay_seed + epoch_index`;
+- replay buffer state and epoch cursor are saved with the model, optimizer and EWC state, and resume rejects changed replay count/seed or missing state.
+
+`configure_native_lcsi_trainability` has explicit opt-ins for LoRA adapter and MoE router/expert parameters. In a composite run, call it after LoRA injection so the intended trainable parameter set is exactly the LCSI reader + requested LoRA adapters + requested MoE router/experts. EWC Fisher must be estimated after this trainability policy is applied.
+
 ## Checkpoint contract
 
 The checkpoint model config binds dense-vs-MoE FFN family and all expert/router settings. Pre-MoE configs without these fields are interpreted as dense SwiGLU. A dense checkpoint cannot load into a MoE model, and a MoE checkpoint must match the exact expert count, top-k and routing configuration. Existing LCSI checkpoint migration remains separate and only permits the wholly absent LCSI parameter namespace.
