@@ -76,9 +76,10 @@ with `role=user` and `source=user_input` can ground a referent. Prior model
 entity extractions are not themselves grounding evidence. Identifier matches use
 token boundaries, so a partial identifier such as `E-30` cannot be grounded by
 the longer identifier `E-301`. A model-generated assistant turn, tool observation,
-future turn, or ungrounded identifier cannot establish identity. If the source turn or referent cannot be verified, ADGI
-removes the asserted winner, downgrades the record to `unresolved`, and adds
-a clarification request. Ambiguous candidates are retained only when at least
+future turn, or ungrounded identifier cannot establish identity. A coreference mention must also occur in the current user utterance;
+provider-invented mentions are discarded instead of being treated as user intent.
+If the source turn or referent cannot be verified, ADGI removes the asserted
+winner, downgrades the record to `unresolved`, and adds a clarification request. Ambiguous candidates are retained only when at least
 two candidate identifiers are grounded in prior user input.
 
 This is provenance validation, not proof that the semantic identity is
