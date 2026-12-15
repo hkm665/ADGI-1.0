@@ -156,6 +156,32 @@ class EvidenceUseEvaluationTests(unittest.TestCase):
         self.assertNotIn("feature_supported", result["claim_ids"])
         self.assertEqual(result["refuted_claim_ids"], ["feature_supported"])
 
+    def test_refuted_claim_is_not_counted_as_an_unsupported_assertion(self):
+        cases = [{
+            "case_id": "refuted-claim",
+            "question": "Is feature X supported?",
+            "arms": {
+                "verified_evidence": {
+                    "evidence": ["Verified source says feature X is not supported."],
+                    "supported_claim_ids": [],
+                    "refuted_claim_ids": ["feature_supported"],
+                    "expect_abstain": False,
+                    "expect_conflict": False,
+                }
+            },
+        }]
+        answerer = ScriptedAnswerer([{
+            "claim_ids": [],
+            "refuted_claim_ids": ["feature_supported"],
+            "abstained": False,
+            "conflict_detected": False,
+        }])
+        result = evaluate_evidence_use(cases, answerer)
+        summary = result["arm_summaries"]["verified_evidence"]
+        self.assertEqual(summary["unsupported_claim_rate"], 0.0)
+        self.assertEqual(summary["refuted_claim_precision"], 1.0)
+        self.assertEqual(summary["refuted_claim_recall"], 1.0)
+
     def test_negation_patterns_cannot_reference_unknown_claims(self):
         with self.assertRaisesRegex(ValueError, "unknown claims"):
             PatternClaimExtractor(
