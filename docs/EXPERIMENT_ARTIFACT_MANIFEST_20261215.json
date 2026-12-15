@@ -178,5 +178,55 @@
     "latest_doubao_reply": "DOUBAO-0052 on 2026-12-13",
     "latest_pr8_head_before_this_audit": "abedee51da6c7ccbe2b2a35ba04bfc97ce61ef48",
     "final_exact_head_validation": "pending at audit time"
+  },
+  "third_pass_audit": {
+    "date": "2026-12-15",
+    "pr8_exact_head": "05bf85adf3681faff0705b11ac591893912e4710",
+    "pr8_adgi_test_suite": {
+      "push_run": 49520876230,
+      "push_focused": "success",
+      "push_full_suite": "success",
+      "pull_request_run": 49520883739,
+      "pr_focused": "success",
+      "pr_full_suite": "success"
+    },
+    "pr8_native_transformer": {
+      "push_run": 49520876196,
+      "pr_run": 49520883571,
+      "trace_comparison": "success",
+      "forced_default_five_seed_context_causal_ablation": "failure",
+      "forced_avx2_five_seed_context_causal_ablation": "failure",
+      "pr_five_seed_context_and_two_factor_steps": "failure",
+      "native_transformer_cpu_job": "in_progress_at_audit"
+    },
+    "pr6_delta_port": {
+      "original_pr": 6,
+      "original_branch": "chatgpt/harden-independent-review-20261214",
+      "integration_pr": 11,
+      "integration_branch": "chatgpt/review-hardening-integrated-20261215",
+      "integration_head": "9997b1a49378715ce80ff6347c073ce8883fcd46",
+      "ci_runs": {
+        "adgi_test_suite": 49522234042,
+        "native_transformer_pr": 49522234030
+      },
+      "ci_status": "queued_or_in_progress_at_audit",
+      "scope": [
+        "configured author identity revalidation",
+        "assignment and nested claim digest validation",
+        "plan/task provenance and reviewer separation",
+        "review record digest validation",
+        "three regression tests"
+      ],
+      "trust_boundary": "SHA-256 digests are not signatures or authenticated identity; full nested rewrite and recomputation is not cryptographically excluded"
+    },
+    "sqlite_lifecycle_trigger": {
+      "branch": "chatgpt/sqlite-lifecycle-validation-20261215",
+      "unique_file": ".github/workflows/sqlite-lifecycle-validation-trigger.yml",
+      "lines": 12,
+      "content_type": "echo-only temporary trigger; no test command or production code",
+      "disposition": "intentionally not ported",
+      "production_fix_commit": "0e185953f2f211bd4317d25242698ee78594aa35",
+      "production_fix_in_pr4": true
+    }
   }
 }
