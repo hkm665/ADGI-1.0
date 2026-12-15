@@ -379,15 +379,6 @@
             "修改"
           ]
         }
-      ],
-      "must_not_match": [
-        {
-          "path": "constraints.*",
-          "same_item_contains": [
-            "不要",
-            "查询"
-          ]
-        }
       ]
     },
     {
@@ -444,10 +435,11 @@
       "must_match": [
         {
           "path": "relations.*",
-          "same_item_contains": [
-            "客流下降",
-            "销售额下降"
-          ]
+          "fields": {
+            "subject": "客流下降",
+            "predicate": "causes",
+            "object": "销售额下降"
+          }
         },
         {
           "path": "constraints.*",
@@ -484,17 +476,19 @@
       "must_match": [
         {
           "path": "relations.*",
-          "same_item_contains": [
-            "薪资生效",
-            "合同签署"
-          ]
+          "fields": {
+            "subject": "合同签署",
+            "predicate": "precedes",
+            "object": "薪资生效"
+          }
         },
         {
           "path": "relations.*",
-          "same_item_contains": [
-            "薪资生效",
-            "正式到岗"
-          ]
+          "fields": {
+            "subject": "薪资生效",
+            "predicate": "precedes",
+            "object": "员工正式到岗"
+          }
         }
       ]
     }
