@@ -628,8 +628,23 @@ class NLPSystem:
             interpretations=(state.interpretations + (interpretation,))[-self.config.max_interpretations:],
             created_at=state.created_at,
             updated_at=_utcnow())
+        # Expose the same conservative, non-mutating proposal projection that
+        # will be supplied to the next turn. This is diagnostic output only:
+        # it does not apply updates or grant world-state / dispatch authority.
+        next_context = self._context(next_state)
+        dialogue_state_proposal = next_context["dialogue_state_proposal"]
+        response_context_truncated = bool(
+            context["context_truncated"]
+            or interpreted.get("context_truncated", False)
+            or next_context.get("context_truncated", False)
+        )
+        response_context_loss_manifest = _merge_context_loss_manifests(
+            context_loss_manifest,
+            next_context.get("context_loss_manifest"),
+        )
         response = {
             "status": interpreted["status"],
+            "dialogue_state_proposal": dialogue_state_proposal,
             "conversation_id": conversation_id,
             "conversation_version": state.version + 1,
             "request_id": effective_request_id,
@@ -639,18 +654,17 @@ class NLPSystem:
             "semantic_graph": interpreted.get("semantic_graph"),
             "requires_clarification": bool(
                 interpreted.get("requires_clarification", True)
-                or context["context_truncated"]
-                or interpreted.get("context_truncated", False)
+                or response_context_truncated
             ),
             "context_continuity_status": (
                 "incomplete_requires_clarification"
-                if context["context_truncated"] or interpreted.get("context_truncated", False)
+                if response_context_truncated
                 else "complete"
             ),
-            "context_loss_manifest": context_loss_manifest,
+            "context_loss_manifest": response_context_loss_manifest,
             "audit": interpreted.get("audit"),
             "context_digest": _digest(context),
-            "context_truncated": bool(context["context_truncated"] or interpreted.get("context_truncated", False)),
+            "context_truncated": response_context_truncated,
             "epistemic_status": "candidate_not_verified_fact",
             "world_state_mutated": False,
             "memory_promoted": False,
