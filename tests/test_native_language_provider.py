@@ -81,7 +81,7 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         )
 
     def test_lcsi_provider_encodes_only_typed_non_authoritative_state(self):
-        model = FakeLCSINativeModel(valid_frame())
+        model = FakeLCSINativeModel(valid_frame(), max_seq_len=4096)
         provider = NativeTransformerLanguageProvider(
             model, cognitive_state_mode="cross_attention",
         )
@@ -123,7 +123,7 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertTrue(torch.equal(mask.bool().any(dim=2), torch.ones((1, 4), dtype=torch.bool)))
 
     def test_lcsi_budget_fairly_preserves_user_interpretation_and_update_channels(self):
-        model = FakeLCSINativeModel(valid_frame(), max_seq_len=20000)
+        model = FakeLCSINativeModel(valid_frame(), max_seq_len=50000)
         provider = NativeTransformerLanguageProvider(model)
         turns = [
             {"turn_id": f"u{index}", "role": "user", "source": "user_input",
@@ -156,7 +156,7 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertEqual(int(mask.sum().item()), 2048)
 
     def test_lcsi_does_not_reintroduce_history_dropped_by_prompt_budget(self):
-        model = FakeLCSINativeModel(valid_frame(), max_seq_len=256)
+        model = FakeLCSINativeModel(valid_frame(), max_seq_len=1024)
         provider = NativeTransformerLanguageProvider(model)
         context = {
             "recent_turns": [
