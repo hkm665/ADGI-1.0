@@ -28,7 +28,11 @@ from .language_provider import (
 from .native_training import CHECKPOINT_SCHEMA, load_native_checkpoint
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from .native_tokenizer import ByteBPETokenizer
-from .native_semantic_prompt import build_semantic_frame_prompt
+from .native_semantic_prompt import (
+    SEMANTIC_FRAME_PROMPT_V1,
+    SUPPORTED_SEMANTIC_FRAME_PROMPTS,
+    build_semantic_frame_prompt,
+)
 
 
 class NativeLanguageProviderError(RuntimeError):
@@ -48,6 +52,7 @@ class NativeTransformerLanguageProvider:
         device: str = "cpu",
         model_version: str = "unversioned",
         checkpoint_digest: str = "in-memory",
+        prompt_contract_version: str = SEMANTIC_FRAME_PROMPT_V1,
     ) -> None:
         if torch is None:
             raise RuntimeError("PyTorch is required for the native language provider") from _TORCH_IMPORT_ERROR
@@ -60,6 +65,9 @@ class NativeTransformerLanguageProvider:
         self.model.eval()
         self.model_version = str(model_version)
         self.checkpoint_digest = str(checkpoint_digest)
+        if prompt_contract_version not in SUPPORTED_SEMANTIC_FRAME_PROMPTS:
+            raise ValueError(f"unsupported checkpoint prompt contract: {prompt_contract_version!r}")
+        self.prompt_contract_version = prompt_contract_version
 
     @classmethod
     def from_checkpoint(cls, path: str | os.PathLike[str], *, device: str = "cpu"):
@@ -81,6 +89,13 @@ class NativeTransformerLanguageProvider:
             model = build_model(config)
             metadata = load_native_checkpoint(checkpoint, model, map_location=device)
             tokenizer_metadata = metadata.get("tokenizer_metadata") or {}
+            prompt_contract_version = tokenizer_metadata.get(
+                "prompt_contract_version", SEMANTIC_FRAME_PROMPT_V1
+            )
+            if prompt_contract_version not in SUPPORTED_SEMANTIC_FRAME_PROMPTS:
+                raise NativeLanguageProviderError(
+                    f"checkpoint prompt contract is incompatible: {prompt_contract_version}"
+                )
             tokenizer_name = tokenizer_metadata.get("tokenizer")
             if tokenizer_name in (None, "utf8-byte-v1"):
                 tokenizer = ByteTokenizer()
@@ -107,6 +122,7 @@ class NativeTransformerLanguageProvider:
             device=device,
             model_version=version,
             checkpoint_digest=digest,
+            prompt_contract_version=prompt_contract_version,
         )
 
     @classmethod
@@ -117,10 +133,11 @@ class NativeTransformerLanguageProvider:
         device = os.environ.get("ADGI_NATIVE_DEVICE", "cpu").strip() or "cpu"
         return cls.from_checkpoint(checkpoint, device=device)
 
-    @staticmethod
-    def _prompt(text: str, context: Mapping[str, Any]) -> str:
-        # Shared with SFT so training and serving use the same prompt contract.
-        return build_semantic_frame_prompt(text, context)
+    def _prompt(self, text: str, context: Mapping[str, Any]) -> str:
+        # The checkpoint pins the same prompt contract used to construct its SFT data.
+        return build_semantic_frame_prompt(
+            text, context, version=self.prompt_contract_version
+        )
 
     def _fit_prompt(self, request: LanguageRequest) -> tuple[str, bool, int, dict[str, Any]]:
         context = json.loads(json.dumps(dict(request.context), ensure_ascii=False))
