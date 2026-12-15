@@ -194,3 +194,18 @@ The unique commit on `chatgpt/sqlite-lifecycle-validation-20261215` adds only `.
 - SQLite lifecycle production fix is present in PR #4; the standalone echo-only workflow is intentionally excluded.
 - PR #8 exact-head ADGI focused and full regression suites passed on both push and PR runs; Native Transformer dispatch/causal acceptance remains partially failed and native CPU job results were still pending at the time checked.
 - No claim is made that the PR #11 integration is merged or validated until its own exact-head CI completes.
+
+
+## Fourth-pass branch delta review
+
+Compared historical expert-related branches against the current integrated NLP branch at the file level rather than relying on ahead/behind counts:
+
+- `chatgpt/expert-evidence-resolution-20261214`: `adgi/expert_evidence_runtime.py` and `tests/test_expert_evidence_runtime.py` are byte-identical to PR #4's current files. Its `expert_execution_runtime.py` and workflow/doc changes are branch-relative historical versions; no production delta was copied.
+- `chatgpt/expert-ledger-durable-20261214`: `adgi/expert_execution_runtime.py` and `tests/test_expert_execution_runtime.py` are byte-identical to PR #4. The branch's design document is an older variant, not a missing implementation.
+- `chatgpt/expert-execution-hardening-20261214` and `chatgpt/expert-execution-closed-loop-20261214`: their execution runtime and test files are older, materially shorter variants than the integrated PR #4 versions. They are not safe candidates for wholesale porting.
+- `chatgpt/expert-model-provider-20261214`: its execution runtime, execution tests and provider tests are byte-identical to PR #4. Its worker runtime is an older variant that lacks the integrated independent-review-specific system prompt; its `__init__.py` also drops the independent-review exports present in PR #4. Those files must not replace the integrated versions. The only apparent tip-only addition is a usage example in the design document, not a missing runtime feature.
+- All these branches are substantially behind and diverged from PR #4. Their branch-level ahead counts must not be interpreted as unintegrated production functionality.
+
+### Final disposition of reviewed expert branches
+
+The expert evidence resolver, durable attempt ledger, provider implementation, execution runtime, and their principal tests are present in PR #4. The remaining PR #6 review-hardening delta has been isolated and ported to PR #11. No stale branch snapshot was merged over newer integrated code.
