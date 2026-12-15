@@ -6,20 +6,22 @@ This increment implements the first read-only Layer-wise Cognitive State Interfa
 
 ## Mechanism
 
-Each existing Transformer block receives an optional `cognitive_state_vectors` tensor shaped `[batch, state_sequence, d_model]` and an optional boolean-like mask shaped `[batch, state_sequence]`.
+LCSI is disabled by default. Set `NativeTransformerConfig(enable_lcsi=True)` to create the LCSI parameters and permit state inputs; a default Native Transformer has no LCSI parameters and rejects cognitive-state vectors. Each enabled Transformer block receives an optional `cognitive_state_vectors` tensor shaped `[batch, state_sequence, d_model]` and an optional boolean-like mask shaped `[batch, state_sequence]`.
 
 The block:
 1. computes a masked mean of the supplied state vectors;
 2. projects the pooled vector to the model hidden dimension;
 3. adds it as a residual modulation scaled by a learned scalar gate (`tanh(gate)`).
 
-Both the projection weights and gate initialize to zero. Therefore, the initial LCSI-enabled forward path is exactly identical to the no-state baseline. The state path is read-only: it emits no state deltas and has no world/business/tool authority.
+The projection uses the normal Linear initializer and the scalar gate initializes to zero. This preserves exact baseline logits while allowing the gate to receive a learning signal on the first step; after the gate moves away from zero, the projection receives gradients. Zeroing both would block this staged gradient path. The state path is read-only: it emits no state deltas and has no world/business/tool authority.
 
 The same state can be supplied on each cached decoding step. LCSI does not alter self-attention masks, RoPE positions, or KV-cache tensors.
 
 ## Validation added
 
 - exact baseline equality with zero-initialized gates;
+- no LCSI parameters or compute path in the default configuration;
+- strict checkpoint identity with explicit LCSI configuration and legacy config inference only when the old state-dict shape makes it unambiguous;
 - nonzero state intervention after controlled gate/projection activation;
 - masked-state invariance;
 - cached vs full-sequence logit parity with LCSI state;
