@@ -260,6 +260,7 @@ if torch is not None:
   def generate(
    self,input_ids,*,max_new_tokens,eos_token_id=None,
    context_input_ids=None,context_type_ids=None,context_attention_mask=None,
+   cognitive_state_vectors=None,cognitive_state_mask=None,
   ):
    """Greedy generation with a bounded KV cache and optional cognitive prefix."""
    if max_new_tokens<0: raise ValueError("max_new_tokens must be non-negative")
@@ -289,6 +290,7 @@ if torch is not None:
       output=self(
        text_window_ids,context_input_ids=context_input_ids,
        context_type_ids=context_type_ids,context_attention_mask=context_attention_mask,
+       cognitive_state_vectors=cognitive_state_vectors,cognitive_state_mask=cognitive_state_mask,
        use_cache=True,
       )
       cache=output["past_key_values"]
@@ -317,6 +319,7 @@ if torch is not None:
       ),dim=1)
       output=self(
        new_token,past_key_values=cache,attention_mask=cache_mask,use_cache=True,
+       cognitive_state_vectors=cognitive_state_vectors,cognitive_state_mask=cognitive_state_mask,
       )
       cache=output["past_key_values"]
      logits=output["logits"][:,-1,:]
