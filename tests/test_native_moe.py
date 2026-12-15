@@ -104,12 +104,16 @@ class NativeTopKMoETests(unittest.TestCase):
             atol=1e-6,
         ))
         self.assertTrue(torch.isfinite(uniform["aux_loss"]).item())
+        self.assertEqual(int(stats["active_expert_count"]), 1)
+        self.assertAlmostEqual(float(stats["load_concentration"]), 4.0, places=5)
         with torch.no_grad():
             layer.router.weight[0].fill_(1.0)
         collapsed = layer(hidden)
         collapsed_stats = collapsed["router_stats"]
         self.assertEqual(int(collapsed_stats["expert_assignment_counts"][0]), 5)
         self.assertGreater(float(collapsed_stats["expert_importance"][0]), 0.9)
+        self.assertEqual(int(collapsed_stats["active_expert_count"]), 1)
+        self.assertAlmostEqual(float(collapsed_stats["load_concentration"]), 4.0, places=5)
         self.assertTrue(torch.isfinite(collapsed["aux_loss"]).item())
 
     def test_single_token_and_non_contiguous_input(self):
