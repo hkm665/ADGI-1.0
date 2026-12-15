@@ -19,6 +19,27 @@ else:
 CHECKPOINT_SCHEMA = "adgi-native-transformer-checkpoint-v1"
 
 
+# Explicit LCSI ownership contract. Keep this list aligned with the modules
+# instantiated by NativeTransformerBlock; do not infer ownership from a broad
+# substring that could accidentally classify unrelated future parameters.
+_NATIVE_LCSI_PARAMETER_SEGMENTS = frozenset({
+    "cognitive_state_proj",
+    "cognitive_state_gate",
+    "cognitive_state_cross_q",
+    "cognitive_state_cross_k",
+    "cognitive_state_cross_v",
+    "cognitive_state_cross_o",
+    "cognitive_state_cross_gate",
+})
+
+
+def _is_native_lcsi_parameter_name(name: str) -> bool:
+    """Return whether a fully-qualified parameter name belongs to Native LCSI."""
+    if not isinstance(name, str) or not name:
+        return False
+    return bool(_NATIVE_LCSI_PARAMETER_SEGMENTS.intersection(name.split(".")))
+
+
 @dataclass(frozen=True)
 class NativeTrainingConfig:
     epochs: int = 1
@@ -28,6 +49,7 @@ class NativeTrainingConfig:
     gradient_accumulation_steps: int = 1
     max_steps: Optional[int] = None
     seed: int = 17
+    cognitive_state_mode: str = "pooled"
 
     def validate(self) -> None:
         if self.epochs <= 0:
@@ -42,6 +64,8 @@ class NativeTrainingConfig:
             raise ValueError("gradient_accumulation_steps must be positive")
         if self.max_steps is not None and self.max_steps <= 0:
             raise ValueError("max_steps must be positive when supplied")
+        if self.cognitive_state_mode not in ("pooled", "cross_attention"):
+            raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
 
 
 def _require_torch() -> None:
@@ -119,21 +143,64 @@ def load_native_checkpoint(
     if not isinstance(payload, dict) or payload.get("schema") != CHECKPOINT_SCHEMA:
         raise ValueError("unsupported or invalid ADGI checkpoint schema")
     expected_config = model.config.to_dict()
-    if payload.get("model_config") != expected_config:
-        raise ValueError("checkpoint model configuration does not match target model")
+    saved_config = payload.get("model_config")
     model_state = payload.get("model_state")
+    if not isinstance(saved_config, dict):
+        raise ValueError("checkpoint model_config must be a mapping")
     if not isinstance(model_state, dict):
         raise ValueError("checkpoint model_state must be a mapping")
+    # Earlier experimental checkpoints had no enable_lcsi config field. Their
+    # state-dict keys provide an unambiguous architecture identity.
+    if "enable_lcsi" not in saved_config:
+        saved_has_lcsi = any(
+            _is_native_lcsi_parameter_name(key)
+            for key in model_state
+        )
+        # A true pre-LCSI checkpoint has neither the config flag nor LCSI
+        # tensors. It may load into either the baseline or an explicitly
+        # enabled target; the latter initializes only the wholly absent LCSI
+        # parameter namespace below. Partial or mixed states remain invalid.
+        saved_config = {
+            **saved_config,
+            "enable_lcsi": True if saved_has_lcsi else expected_config.get("enable_lcsi", False),
+        }
+    if saved_config != expected_config:
+        raise ValueError("checkpoint model configuration does not match target model")
+    expected_state = model.state_dict()
+    expected_keys = set(expected_state)
+    saved_keys = set(model_state)
+    missing_keys = expected_keys - saved_keys
+    unexpected_keys = saved_keys - expected_keys
+    # A pre-LCSI checkpoint may load into an explicitly LCSI-enabled model only
+    # when the entire LCSI parameter set is absent; partial payloads are invalid.
+    lcsi_keys = {
+        key for key in expected_keys
+        if _is_native_lcsi_parameter_name(key)
+    }
+    legacy_lcsi_checkpoint = bool(lcsi_keys) and missing_keys == lcsi_keys
+    if unexpected_keys or (missing_keys and not legacy_lcsi_checkpoint):
+        raise ValueError(
+            "checkpoint model parameters do not match target model "
+            f"(missing={sorted(missing_keys)}, unexpected={sorted(unexpected_keys)})"
+        )
+    if legacy_lcsi_checkpoint:
+        model_state = {**model_state, **{key: expected_state[key] for key in lcsi_keys}}
     model.load_state_dict(model_state, strict=True)
-    if optimizer is not None:
+    optimizer_state_restored = False
+    if optimizer is not None and not legacy_lcsi_checkpoint:
         optimizer_state = payload.get("optimizer_state")
         if not isinstance(optimizer_state, dict):
             raise ValueError("checkpoint does not contain optimizer state")
         optimizer.load_state_dict(optimizer_state)
+        optimizer_state_restored = True
+    # A legacy dense optimizer state is positional and cannot safely be mapped
+    # onto a target whose parameter list now contains LCSI reader parameters.
     return {
         "training_state": payload.get("training_state", {}),
         "tokenizer_metadata": payload.get("tokenizer_metadata", {}),
         "schema": payload["schema"],
+        "optimizer_state_restored": optimizer_state_restored,
+        "legacy_lcsi_checkpoint": legacy_lcsi_checkpoint,
     }
 
 
@@ -144,29 +211,94 @@ def _prepare_batch(batch: Mapping[str, Any], device: Any) -> dict[str, Any]:
     allowed = {
         "input_ids", "attention_mask", "labels",
         "context_input_ids", "context_type_ids", "context_attention_mask",
+        "cognitive_state_vectors", "cognitive_state_mask",
+        "cognitive_state_input_ids", "cognitive_state_type_ids",
+        "cognitive_state_attention_mask", "cognitive_state_mode",
     }
     unknown = set(batch) - allowed
     if unknown:
         raise ValueError(f"unsupported batch fields: {sorted(unknown)}")
     for key, value in batch.items():
+        if key == "cognitive_state_mode":
+            if not isinstance(value, str) or value not in ("pooled", "cross_attention"):
+                raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
+            prepared[key] = value
+            continue
         if not isinstance(value, torch.Tensor):
             raise TypeError(f"batch field {key} must be a torch.Tensor")
         prepared[key] = value.to(device)
+    record_keys = {
+        "cognitive_state_input_ids", "cognitive_state_type_ids",
+        "cognitive_state_attention_mask",
+    }
+    present_record_keys = record_keys.intersection(prepared)
+    has_vectors = "cognitive_state_vectors" in prepared
+    if present_record_keys and present_record_keys != record_keys:
+        raise ValueError("cognitive state token records require all three tensors")
+    if present_record_keys and has_vectors:
+        raise ValueError("cannot mix cognitive state token records and pre-encoded vectors")
+    has_state = bool(present_record_keys) or has_vectors
+    if "cognitive_state_mask" in prepared and not has_vectors:
+        raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
+    if "cognitive_state_mode" in prepared and not has_state:
+        raise ValueError("cognitive_state_mode requires cognitive state inputs")
     if "labels" not in prepared:
         prepared["labels"] = prepared["input_ids"]
     return prepared
 
+
+
+def configure_native_lcsi_trainability(
+    model: Any,
+    *,
+    train_base: bool = False,
+    train_shared_state_embeddings: bool = False,
+) -> dict[str, int]:
+    """Freeze the Native backbone and expose the canonical in-block LCSI readers.
+
+    The typed record encoder has no private parameters: it uses the shared token
+    and context-type embeddings. Those embeddings stay frozen in adapter-only
+    mode unless train_shared_state_embeddings=True is explicitly requested.
+    """
+    _require_torch()
+    if not isinstance(train_base, bool) or not isinstance(train_shared_state_embeddings, bool):
+        raise TypeError("trainability flags must be booleans")
+    if not getattr(getattr(model, "config", None), "enable_lcsi", False):
+        raise ValueError("Native LCSI must be enabled in the model config")
+    reader_parameters = []
+    shared_embedding_parameters = []
+    for name, parameter in model.named_parameters():
+        is_reader = _is_native_lcsi_parameter_name(name)
+        is_shared_embedding = name.startswith("token_embedding.") or name.startswith("context_type_embedding.")
+        parameter.requires_grad_(train_base or is_reader or (train_shared_state_embeddings and is_shared_embedding))
+        if is_reader:
+            reader_parameters.append(parameter)
+        elif is_shared_embedding:
+            shared_embedding_parameters.append(parameter)
+    if not reader_parameters:
+        raise ValueError("enabled Native LCSI model has no recognized reader parameters")
+    return {
+        "reader_parameters": sum(parameter.numel() for parameter in reader_parameters),
+        "shared_embedding_parameters": sum(parameter.numel() for parameter in shared_embedding_parameters),
+        "trainable_parameters": sum(parameter.numel() for parameter in model.parameters() if parameter.requires_grad),
+        "frozen_parameters": sum(parameter.numel() for parameter in model.parameters() if not parameter.requires_grad),
+        "base_trainable": int(train_base),
+        "shared_state_embeddings_trainable": int(train_shared_state_embeddings),
+    }
 
 def evaluate_native_transformer(
     model: Any,
     batches: Iterable[Mapping[str, Any]],
     *,
     device: Any = None,
+    cognitive_state_mode: Optional[str] = None,
 ) -> dict[str, float | int]:
     """Evaluate mean next-token loss without changing the caller's train/eval mode."""
     _require_torch()
     if device is None:
         device = next(model.parameters()).device
+    if cognitive_state_mode is not None and cognitive_state_mode not in ("pooled", "cross_attention"):
+        raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
     was_training = model.training
     model.eval()
     total_loss = 0.0
@@ -174,7 +306,16 @@ def evaluate_native_transformer(
     try:
         with torch.no_grad():
             for batch in batches:
-                output = model(**_prepare_batch(batch, device))
+                prepared = _prepare_batch(batch, device)
+                has_state = any(key in prepared for key in (
+                    "cognitive_state_vectors", "cognitive_state_input_ids",
+                ))
+                if has_state and cognitive_state_mode is not None:
+                    batch_mode = prepared.get("cognitive_state_mode", cognitive_state_mode)
+                    if batch_mode != cognitive_state_mode:
+                        raise ValueError("evaluation batch LCSI mode does not match requested mode")
+                    prepared["cognitive_state_mode"] = cognitive_state_mode
+                output = model(**prepared)
                 loss = output.get("loss")
                 if loss is None or not torch.isfinite(loss).item():
                     raise FloatingPointError("evaluation produced a missing or non-finite loss")
@@ -222,6 +363,11 @@ def train_native_transformer(
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
         prior_state = restored["training_state"]
+        saved_training_config = prior_state.get("training_config", {})
+        if isinstance(saved_training_config, Mapping) and saved_training_config:
+            saved_mode = saved_training_config.get("cognitive_state_mode", "pooled")
+            if saved_mode != config.cognitive_state_mode:
+                raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
@@ -244,6 +390,14 @@ def train_native_transformer(
         batch_count = 0
         for batch in train_batches:
             prepared = _prepare_batch(batch, device)
+            has_state = any(key in prepared for key in (
+                "cognitive_state_vectors", "cognitive_state_input_ids",
+            ))
+            if has_state:
+                batch_mode = prepared.get("cognitive_state_mode", config.cognitive_state_mode)
+                if batch_mode != config.cognitive_state_mode:
+                    raise ValueError("training batch LCSI mode does not match NativeTrainingConfig")
+                prepared["cognitive_state_mode"] = config.cognitive_state_mode
             output = model(**prepared)
             loss = output.get("loss")
             if loss is None or not torch.isfinite(loss).item():
@@ -280,7 +434,8 @@ def train_native_transformer(
         }
         if validation_batches is not None:
             record["validation"] = evaluate_native_transformer(
-                model, validation_batches, device=device
+                model, validation_batches, device=device,
+                cognitive_state_mode=config.cognitive_state_mode,
             )
             model.train()
         history.append(record)
