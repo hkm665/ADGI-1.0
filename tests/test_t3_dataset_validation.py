@@ -74,6 +74,13 @@ class T3DatasetValidationTests(unittest.TestCase):
             report = validate_dataset(path)
             self.assertEqual(report["status"], "VALID")
             self.assertEqual(report["total_examples"], 4)
+            self.assertEqual(
+                report["permission_evidence_assurance"],
+                "metadata_only_self_attestation",
+            )
+            self.assertFalse(report["permission_authenticity_verified"])
+            self.assertFalse(report["privacy_reviewer_identity_verified"])
+            self.assertEqual(len(report["limitations"]), 2)
             self.assertFalse(report["raw_text_or_labels_emitted"])
             self.assertEqual(report["annotation_field_agreement"]["intent"]["agreement_rate"], 1.0)
             self.assertIn("cohen_kappa", report["annotation_field_agreement"]["expected_action"])
