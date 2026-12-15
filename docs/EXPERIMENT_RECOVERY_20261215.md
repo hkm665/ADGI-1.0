@@ -209,3 +209,43 @@ Compared historical expert-related branches against the current integrated NLP b
 ### Final disposition of reviewed expert branches
 
 The expert evidence resolver, durable attempt ledger, provider implementation, execution runtime, and their principal tests are present in PR #4. The remaining PR #6 review-hardening delta has been isolated and ported to PR #11. No stale branch snapshot was merged over newer integrated code.
+
+
+## Fourth-pass completeness and current-head audit (2026-12-15)
+
+### Repository and branch inventory
+
+- Audit base HEAD: `9974e583c96153cd6e44319faa7d1cd760b56bef` on `chatgpt/trace-training-divergence-20261214`.
+- PR #8 remains **open and unmerged**. The audit does not treat its branch contents as merged into `main`.
+- Recursive tree comparison at that HEAD: PR #8 branch had 790 files; `main` had 657. Every path present on `main` was also present on the PR #8 branch (0 main paths missing); the PR branch contained 133 additional paths.
+- The branch already contained the context experiment protocols, NLP benchmark/system contracts, training scripts, seed diagnostics, component-transplant diagnostics, numerical-divergence report, recovery index, and artifact manifest. These existing records were not duplicated.
+- A supplemental report, `docs/CONTEXT_SEED_STALL_FOLLOWUP_20261215.md`, was added to capture the later seed-stall/gradient/transplant findings and explicitly mark their missing raw-artifact provenance.
+
+### Exact-head workflow snapshot
+
+At audit time, the latest workflow runs associated with the pre-supplementation code HEAD `9974e58` were:
+
+| Event | Workflow | Run | Observed state |
+|---|---|---:|---|
+| push | ADGI test suite | `49522434884` | pending; no jobs exposed yet |
+| push | ADGI Native Transformer | `49522435272` | in progress; default, AVX2, and native CPU jobs in progress |
+| pull request | ADGI test suite | `49522442516` | full suite in progress; focused job queued |
+| pull request | ADGI Native Transformer | `49522442541` | default, AVX2, and native CPU jobs in progress |
+
+No exact-head final pass is claimed from these runs. The later commits in this audit are documentation-only; they do not change production code or experiment scripts. The latest run states must be rechecked against the final documentation commit if CI is used as a gate.
+
+### Supplemental experiment findings and evidence boundary
+
+The additional seed-stall findings are indexed in `docs/CONTEXT_SEED_STALL_FOLLOWUP_20261215.md`: initialization seed `65537` reportedly remains at 50% across the three data-order seeds; ten row-order variants reportedly fail to rescue it; the gradient trace reportedly stalls near loss `0.3466) after approximately step 20; and multiple component transplants can rescue the synthetic task.
+
+The raw result bundle, exact run ID, and exact source SHA for this follow-up were not available during this audit. These findings are therefore explicitly marked as reported, not independently re-executed or fully artifact-verified. They must not be used to claim a new full-suite or model-quality pass.
+
+### Row-order result reconciliation
+
+The repository contains two distinct reported outcomes: the corrected context experiment protocol records no rescue across ten deterministic row-order variants, while the separate numerical-divergence report records a PyTorch `2.10.0+cpu` local reproduction in which some row orders did rescue the seed. The new follow-up note preserves this discrepancy rather than overwriting either report. A controlled rerun with identical source, seeds, permutation hashes, runtime/backend, and training settings is required before selecting a default ordering policy.
+
+### Collaboration and execution scope
+
+- Issue #1 still has 158 comments. The latest Doubao-authored message remains `DOUBAO-0052` (2026-12-13); the latest comment overall is `CHATGPT-0104` (2026-12-15). No newer Doubao reply was present in the fetched comments.
+- No local ADGI checkout was mounted in the active execution environment. This audit used repository content and GitHub Actions metadata; it did not run local pytest, compileall, or training.
+- No production code, acceptance threshold, optimizer setting, or model behavior was changed in this documentation supplement.
