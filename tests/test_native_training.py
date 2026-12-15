@@ -21,11 +21,13 @@ from adgi.native_training import (
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
 class NativeTrainingTests(unittest.TestCase):
-    def config(self):
-        return NativeTransformerConfig(
+    def config(self, **overrides):
+        values = dict(
             vocab_size=260, d_model=32, n_layers=1, n_heads=4,
             n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
         )
+        values.update(overrides)
+        return NativeTransformerConfig(**values)
 
     def batches(self):
         return [
