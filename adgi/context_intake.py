@@ -10,7 +10,9 @@ import json
 from typing import Any
 
 CONTEXT_INTAKE_SCHEMA = "adgi-request-context-manifest-v1"
-MIN_REQUEST_BYTES = 600 * 1024
+MIN_REQUEST_CAPACITY_BYTES = 600 * 1024
+# Backward-compatible name: this is a supported-capacity target, not a per-request minimum.
+MIN_REQUEST_BYTES = MIN_REQUEST_CAPACITY_BYTES
 DEFAULT_MAX_REQUEST_BYTES = 1024 * 1024
 DEFAULT_CHUNK_BYTES = 8 * 1024
 CHUNKING_POLICY = "paragraph-first-utf8-safe-contiguous-v1"
@@ -24,7 +26,10 @@ def _require_int(name: str, value: Any, *, minimum: int) -> int:
 
 def _payload_bytes(payload: str | bytes) -> bytes:
     if isinstance(payload, str):
-        raw = payload.encode("utf-8")
+        try:
+            raw = payload.encode("utf-8", errors="strict")
+        except UnicodeEncodeError as exc:
+            raise ValueError("context payload contains invalid Unicode surrogate data") from exc
     elif isinstance(payload, bytes):
         raw = payload
     else:
@@ -76,7 +81,7 @@ def _next_chunk_end(raw: bytes, start: int, chunk_bytes: int) -> int:
 def ingest_request_context(
     payload: str | bytes,
     *,
-    min_bytes: int = MIN_REQUEST_BYTES,
+    min_bytes: int = 1,
     max_bytes: int = DEFAULT_MAX_REQUEST_BYTES,
     chunk_bytes: int = DEFAULT_CHUNK_BYTES,
 ) -> dict[str, Any]:
