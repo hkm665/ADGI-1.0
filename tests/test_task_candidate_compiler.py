@@ -18,9 +18,10 @@ def make_candidate(constraints=None, **overrides):
             "turn_id": "turn-2",
             "interpretation_id": "interp-2",
             "source": "persisted_user_input",
-            "source_text_digest": "a" * 64,
+            "source_text_digest": hashlib.sha256("用户要求安排营业时长".encode("utf-8")).hexdigest(),
             "context_truncated": False,
         },
+        "source_text": "用户要求安排营业时长",
         "constraints": constraints if constraints is not None else [
             {"kind": "comparison", "variable": "hours", "operator": "ge", "value": 8},
             {"kind": "comparison", "variable": "hours", "operator": "le", "value": 8},
@@ -102,6 +103,16 @@ class TaskCandidateCompilerTests(unittest.TestCase):
         candidate = make_candidate()
         candidate["constraints"][0]["value"] = 12
         with self.assertRaisesRegex(TaskCandidateCompileError, "digest mismatch"):
+            self.compile_candidate(candidate)
+
+    def test_source_text_provenance_mismatch_is_rejected_even_with_recomputed_envelope_digest(self):
+        candidate = make_candidate()
+        candidate["source_text"] = "伪造的用户输入"
+        unsigned = {key: value for key, value in candidate.items() if key != "candidate_digest"}
+        canonical = json.dumps(unsigned, ensure_ascii=False, sort_keys=True,
+                               separators=(",", ":"), allow_nan=False)
+        candidate["candidate_digest"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        with self.assertRaisesRegex(TaskCandidateCompileError, "source_text does not match"):
             self.compile_candidate(candidate)
 
     def test_unknown_variable_is_not_inferred_or_created(self):
