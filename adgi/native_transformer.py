@@ -414,6 +414,11 @@ if torch is not None:
   ):
    """Greedy generation with a bounded KV cache and optional cognitive prefix."""
    if max_new_tokens<0: raise ValueError("max_new_tokens must be non-negative")
+   if eos_token_id is not None and (
+    isinstance(eos_token_id,bool) or not isinstance(eos_token_id,int)
+    or eos_token_id<0 or eos_token_id>=self.config.vocab_size
+   ):
+    raise ValueError("eos_token_id must be an integer token ID within the model vocabulary")
    if eos_token_id is not None:
     if isinstance(eos_token_id,bool) or not isinstance(eos_token_id,int):
      raise ValueError("eos_token_id must be a non-bool integer")
