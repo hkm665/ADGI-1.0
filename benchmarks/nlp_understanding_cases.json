@@ -343,6 +343,160 @@
           ]
         }
       ]
+    },
+    {
+      "id": "negation_scope_contrast",
+      "category": "negation_scope",
+      "turns": [
+        "不是不要查询员工 E-510，而是不要修改他的薪资；请先核对当前薪资。"
+      ],
+      "must_contain": [
+        "E-510",
+        "查询",
+        "修改",
+        "薪资"
+      ],
+      "must_have_keys": [
+        "speech_act",
+        "constraints",
+        "entities"
+      ],
+      "must_match": [
+        {
+          "path": "entities.*",
+          "contains": [
+            "E-510"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "same_item_contains": [
+            "不要",
+            "修改"
+          ],
+          "ordered_contains": [
+            "不要",
+            "修改"
+          ]
+        }
+      ],
+      "must_not_match": [
+        {
+          "path": "constraints.*",
+          "same_item_contains": [
+            "不要",
+            "查询"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "conditional_action_gate",
+      "category": "conditional_reasoning",
+      "turns": [
+        "只有当门店客流超过每小时八十人，并且至少两名收银员在岗时，才开放第二收银台；否则保持关闭。"
+      ],
+      "must_contain": [
+        "客流",
+        "80",
+        "两名",
+        "第二收银台",
+        "否则"
+      ],
+      "must_have_keys": [
+        "constraints",
+        "entities"
+      ],
+      "must_match": [
+        {
+          "path": "constraints.*",
+          "same_item_contains": [
+            "只有",
+            "才"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "same_item_contains": [
+            "否则",
+            "关闭"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "causal_vs_correlation",
+      "category": "causal_reasoning",
+      "turns": [
+        "本周客流下降导致销售额下降；但不能据此认定员工人数减少，也不要据此调整排班。"
+      ],
+      "must_contain": [
+        "客流下降",
+        "销售额下降",
+        "员工人数减少",
+        "不要",
+        "排班"
+      ],
+      "must_have_keys": [
+        "relations",
+        "constraints"
+      ],
+      "must_match": [
+        {
+          "path": "relations.*",
+          "same_item_contains": [
+            "客流下降",
+            "销售额下降"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "same_item_contains": [
+            "不能",
+            "员工人数减少"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "same_item_contains": [
+            "不要",
+            "调整排班"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "temporal_precedence",
+      "category": "temporal_reasoning",
+      "turns": [
+        "薪资生效必须晚于合同签署，且早于员工正式到岗；请检查这两个时间约束是否同时满足。"
+      ],
+      "must_contain": [
+        "薪资生效",
+        "合同签署",
+        "正式到岗"
+      ],
+      "must_have_keys": [
+        "relations",
+        "temporal_context",
+        "constraints"
+      ],
+      "must_match": [
+        {
+          "path": "relations.*",
+          "same_item_contains": [
+            "薪资生效",
+            "合同签署"
+          ]
+        },
+        {
+          "path": "relations.*",
+          "same_item_contains": [
+            "薪资生效",
+            "正式到岗"
+          ]
+        }
+      ]
     }
   ]
 }
