@@ -8,7 +8,7 @@ on:
   pull_request:
     branches: [main, chatgpt/reproducibility-metadata-20261214]
   push:
-    branches: [chatgpt/nlp-system-integrated-20261214, chatgpt/reproducibility-metadata-20261214]
+    branches: [chatgpt/nlp-system-integrated-20261214, chatgpt/reproducibility-metadata-20261214, chatgpt/trace-training-divergence-20261214]
   workflow_dispatch:
 
 permissions:
