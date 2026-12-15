@@ -203,6 +203,25 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(generated.shape[0], 1)
             self.assertEqual(generated.shape[1], 5)
 
+    def test_missing_optimizer_state_rejects_before_model_mutation(self):
+        source = build_model(self.config())
+        target = build_model(self.config())
+        with torch.no_grad():
+            for parameter in target.parameters():
+                parameter.add_(0.25)
+        before = {
+            name: value.detach().clone()
+            for name, value in target.state_dict().items()
+        }
+        optimizer = torch.optim.AdamW(target.parameters(), lr=1e-3)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "without-optimizer.pt"
+            save_native_checkpoint(path, source)
+            with self.assertRaisesRegex(ValueError, "does not contain optimizer state"):
+                load_native_checkpoint(path, target, optimizer=optimizer)
+        for name, value in target.state_dict().items():
+            self.assertTrue(torch.equal(value, before[name]))
+
     def test_checkpoint_round_trip_restores_model_and_optimizer(self):
         model = build_model(self.config())
         optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
