@@ -191,9 +191,20 @@ class NativeTrainingTests(unittest.TestCase):
             inject_lora_adapters, load_lora_adapter, save_lora_adapter,
         )
         model = build_model(self.config())
+        reference = build_model(self.config())
+        reference.load_state_dict(model.state_dict())
+        batch = self.batches()[0]
+        reference.eval()
+        with torch.no_grad():
+            reference_logits = reference(**batch)["logits"]
         summary = inject_lora_adapters(
             model, rank=2, alpha=4.0, target_suffixes=("attention.q_proj",),
         )
+        model.eval()
+        with torch.no_grad():
+            initial_lora_logits = model(**batch)["logits"]
+        self.assertTrue(torch.allclose(reference_logits, initial_lora_logits, atol=1e-7, rtol=1e-6))
+        model.train()
         self.assertGreater(summary["trainable_parameters"], 0)
         self.assertLess(summary["trainable_parameters"], summary["total_parameters"])
         base_parameters = {
@@ -208,7 +219,6 @@ class NativeTrainingTests(unittest.TestCase):
             for name, parameter in model.named_parameters()
             if parameter.requires_grad
         }
-        batch = self.batches()[0]
         optimizer.zero_grad(set_to_none=True)
         model(**{**batch, "labels": batch["input_ids"]})["loss"].backward()
         optimizer.step()
