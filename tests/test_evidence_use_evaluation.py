@@ -154,8 +154,7 @@ class EvidenceUseEvaluationTests(unittest.TestCase):
             evidence=["Feature X is not supported."],
         )
         self.assertNotIn("feature_supported", result["claim_ids"])
-        self.assertEqual(len(result["claim_ids"]), 1)
-        self.assertTrue(result["claim_ids"][0].startswith("__unmapped__"))
+        self.assertEqual(result["refuted_claim_ids"], ["feature_supported"])
 
     def test_negation_patterns_cannot_reference_unknown_claims(self):
         with self.assertRaisesRegex(ValueError, "unknown claims"):
