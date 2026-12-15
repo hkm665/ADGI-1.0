@@ -118,16 +118,33 @@ class NativeRetrievalPlanTests(unittest.TestCase):
                 "user_request": f"Need current policy fact number {i}",
                 "target_plan": payload(query=f"policy query {i}"),
                 "split_family_id": f"family-{i}",
+                "source_ref": f"reviewed-label:{i}",
+                "license_status": "cc0",
+                "license_ref": "https://example.org/adgi-original-cc0",
+                "review_status": "approved",
+                "verification_status": "passed",
+                "training_approved": True,
             })
         # A near-duplicate request and same family must stay with its source example.
         examples.append({
             "user_request": "Need current policy fact number 0",
             "target_plan": payload(query="policy query 0"),
             "split_family_id": "family-0",
+            "source_ref": "reviewed-label:0",
+            "license_status": "cc0",
+            "license_ref": "https://example.org/adgi-original-cc0",
+            "review_status": "approved",
+            "verification_status": "passed",
+            "training_approved": True,
         })
+        with self.assertRaises(PermissionError):
+            build_retrieval_plan_dataloaders(
+                examples, batch_size=2, max_seq_len=2048, validation_fraction=0.2,
+                test_fraction=0.2, seed=13,
+            )
         train, validation, sealed_test, manifest = build_retrieval_plan_dataloaders(
             examples, batch_size=2, max_seq_len=2048, validation_fraction=0.2,
-            test_fraction=0.2, seed=13,
+            test_fraction=0.2, seed=13, authorize_training=True,
         )
         self.assertEqual(manifest["example_count"], 9)
         self.assertEqual(
@@ -145,6 +162,8 @@ class NativeRetrievalPlanTests(unittest.TestCase):
         output = model(**train_batch)
         self.assertTrue(torch.isfinite(output["loss"]).item())
         self.assertGreater(manifest["sealed_test_count"], 0)
+        self.assertTrue(manifest["training_authorized_by_caller"])
+        self.assertTrue(manifest["license_evidence"])
 
     def test_prompt_contract_explicitly_denies_authority(self):
         prompt = retrieval_plan_prompt("Find the latest policy.")
