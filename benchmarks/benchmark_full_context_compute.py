@@ -26,6 +26,7 @@ def _ints(value: str) -> list[int]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", default="auto", choices=("auto", "cpu", "cuda"))
+    parser.add_argument("--mode", default="inference", choices=("inference", "training"))
     parser.add_argument("--dtype", default="auto", choices=("auto", "float32", "float16", "bfloat16"))
     parser.add_argument("--tokens", type=int, default=8192)
     parser.add_argument("--layers", type=_ints, default=[40, 60, 80])
@@ -35,7 +36,8 @@ def main() -> None:
     parser.add_argument("--d-ff", type=int, default=704)
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--gradient-checkpointing", action="store_true")
+    parser.add_argument("--gradient-checkpointing", action="store_true",
+                        help="enable activation checkpointing in training mode")
     args = parser.parse_args()
 
     if args.tokens <= 0 or args.warmup < 0 or args.repeats <= 0:
@@ -68,11 +70,27 @@ def main() -> None:
         computer = FullContextComputer(
             model, chunk_size=chunk_size, chunk_batch_size=chunk_batch_size,
             gradient_checkpointing=args.gradient_checkpointing,
-        ).to(device=device, dtype=dtype).eval()
+        ).to(device=device, dtype=dtype)
+        if args.mode == "inference":
+            computer.eval()
+            model.eval()
+            optimizer = None
+        else:
+            computer.train()
+            model.train()
+            optimizer = torch.optim.AdamW(computer.parameters(), lr=1e-4)
 
         def run_once():
-            with torch.inference_mode():
-                return computer(token_ids)
+            if optimizer is None:
+                with torch.inference_mode():
+                    return computer(token_ids)
+            optimizer.zero_grad(set_to_none=True)
+            output = computer(token_ids)
+            loss = output["cognitive_state_vectors"].float().square().mean()
+            loss.backward()
+            optimizer.step()
+            output["benchmark_loss"] = loss.detach()
+            return output
 
         try:
             for _ in range(args.warmup):
@@ -90,7 +108,10 @@ def main() -> None:
                 elapsed.append(time.perf_counter() - start)
             mean_seconds = sum(elapsed) / len(elapsed)
             peak_memory = torch.cuda.max_memory_allocated(device) if device.type == "cuda" else None
+            peak_reserved = torch.cuda.max_memory_reserved(device) if device.type == "cuda" else None
             row = {
+                "mode": args.mode,
+                "gradient_checkpointing": args.gradient_checkpointing if args.mode == "training" else False,
                 "layers": layers,
                 "d_model": args.d_model,
                 "dtype": str(dtype),
@@ -102,12 +123,14 @@ def main() -> None:
                 "mean_seconds": mean_seconds,
                 "tokens_per_second": args.tokens / mean_seconds,
                 "peak_cuda_bytes": peak_memory,
+                "peak_cuda_reserved_bytes": peak_reserved,
                 "device": str(device),
             }
         except torch.cuda.OutOfMemoryError:
             if device.type == "cuda":
                 torch.cuda.empty_cache()
             row = {
+                "mode": args.mode,
                 "layers": layers, "d_model": args.d_model, "dtype": str(dtype),
                 "tokens": args.tokens, "chunk_size": chunk_size,
                 "chunk_batch_size": chunk_batch_size, "device": str(device),
