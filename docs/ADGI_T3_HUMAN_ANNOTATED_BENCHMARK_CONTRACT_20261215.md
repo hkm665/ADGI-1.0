@@ -34,6 +34,8 @@ Labels should capture semantic frame/intent/slots, negation and scope, temporal 
 7. Sealed-test access is explicitly evaluation-only.
 8. Validator output contains counts and digests, never raw example text or labels.
 
+**Permission-evidence assurance boundary:** the current validator checks that permission/privacy evidence references and reviewer fields are present and syntactically valid. It does not dereference or authenticate evidence, verify that permission scope covers collection/training/evaluation, or authenticate reviewer identity/authority. A `VALID` result therefore means structural, split, annotation, and digest checks passed; it does **not** mean permission authenticity was independently verified. Reports expose this as `permission_evidence_assurance=metadata_only_self_attestation`, with `permission_authenticity_verified=false` and `privacy_reviewer_identity_verified=false`. Do not describe this gate as verified consent or verified licensing until a trusted evidence registry and reviewer authorization mechanism are implemented.
+
 The validator is a dataset-quality gate, not a model score. A passing dataset still needs a frozen checkpoint, preregistered metrics, and a sealed evaluation run before any T3/T4 capability claim.
 
 ## Annotation protocol
