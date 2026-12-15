@@ -20,6 +20,7 @@ from adgi.native_sft_data import (
 from adgi.native_training import CHECKPOINT_SCHEMA, NativeTrainingConfig, load_native_checkpoint, train_native_transformer
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from adgi.native_tokenizer import ByteBPETokenizer
+from adgi.native_semantic_prompt import SEMANTIC_FRAME_PROMPT_V2
 
 
 def parse_args():
@@ -31,7 +32,7 @@ def parse_args():
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--learning-rate", type=float, default=1e-4)
     parser.add_argument("--max-steps", type=int)
-    parser.add_argument("--max-seq-len", type=int, default=256)
+    parser.add_argument("--max-seq-len", type=int, default=768)
     parser.add_argument("--tokenizer-vocab-size", type=int, default=2048)
     parser.add_argument("--validation-fraction", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=17)
@@ -161,6 +162,7 @@ def main():
         "split_seed": args.seed,
         "max_seq_len": effective_seq_len,
         "target_loss_scope": "semantic-frame-completion-only",
+        "prompt_contract_version": SEMANTIC_FRAME_PROMPT_V2,
     }
     training_config = NativeTrainingConfig(
         epochs=args.epochs,
