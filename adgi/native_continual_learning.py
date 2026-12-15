@@ -43,8 +43,10 @@ def estimate_diagonal_fisher(
     }
     if not trainable_parameters:
         raise ValueError("Fisher estimation requires at least one trainable parameter")
+    # EWC anchors are stored in FP32; hash the same canonical representation
+    # so reduced-precision model parameters remain checkpoint-compatible.
     parameter_snapshot_sha256 = _named_tensor_sha256({
-        name: parameter.detach() for name, parameter in trainable_parameters.items()
+        name: parameter.detach().float() for name, parameter in trainable_parameters.items()
     })
     fisher = {
         name: torch.zeros_like(parameter, device=device, dtype=torch.float32)
