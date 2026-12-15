@@ -65,7 +65,7 @@ def build_semantic_frame_prompt(
         "relations, negation, modality, constraints, time. A correction replaces "
         "only its stated scope. discourse_updates:target_turn_id. Never claim a "
         "prior turn was changed. Mark unresolved references or ambiguity; ask, "
-        "don't guess. Never invent; operation_hint descriptive, never authorization. "
+        "don't guess. Never invent facts; operation_hint descriptive, never authorization. "
         "Return every listed field. "
     )
     # Avoid redundant prose around the schema: byte-level and small BPE
