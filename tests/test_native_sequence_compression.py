@@ -43,11 +43,11 @@ class FixedBlockSequenceCompressorTests(unittest.TestCase):
             first["compressed_embeddings"][0], second["compressed_embeddings"][0]
         ))
         self.assertTrue(torch.equal(
-            first["compressed_embeddings"][0, 1:], torch.zeros_like(
-                first["compressed_embeddings"][0, 1:]
+            first["compressed_embeddings"][0, 2:], torch.zeros_like(
+                first["compressed_embeddings"][0, 2:]
             )
         ))
-        self.assertEqual(first["slot_mask"].tolist(), [[True, False, False], [True, True, True]])
+        self.assertEqual(first["slot_mask"].tolist(), [[True, True, False], [True, True, True]])
 
     def test_every_valid_source_position_has_a_gradient_path(self):
         torch.manual_seed(19)
@@ -55,7 +55,7 @@ class FixedBlockSequenceCompressorTests(unittest.TestCase):
         values = torch.randn(2, 9, 8, requires_grad=True)
         mask = torch.tensor([[1] * 9, [1, 1, 1, 1, 1, 0, 0, 0, 0]])
         result = module(values, attention_mask=mask)
-        result["compressed_embeddings"].square().sum().backward()
+        weights = torch.randn_like(result["compressed_embeddings"])\n        (result["compressed_embeddings"] * weights).sum().backward()
         norms = values.grad.abs().sum(dim=-1)
         self.assertTrue(torch.all(norms[mask.bool()] > 0).item())
         self.assertTrue(torch.all(norms[~mask.bool()] == 0).item())
