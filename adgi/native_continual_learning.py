@@ -65,7 +65,11 @@ def estimate_diagonal_fisher(
             batch_size = int(prepared["input_ids"].shape[0])
             for index in range(batch_size):
                 sample = {
-                    key: value[index:index + 1] if value.ndim > 0 and value.shape[0] == batch_size else value
+                    key: (
+                        value[index:index + 1]
+                        if isinstance(value, torch.Tensor) and value.ndim > 0 and value.shape[0] == batch_size
+                        else value
+                    )
                     for key, value in prepared.items()
                 }
                 model.zero_grad(set_to_none=True)
