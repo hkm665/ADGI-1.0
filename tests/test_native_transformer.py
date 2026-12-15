@@ -105,6 +105,12 @@ class NativeTransformerTests(unittest.TestCase):
  def test_generate_is_bounded(self):
   m=build_model(self.config()).eval(); x=torch.tensor([[1,5,6]])
   self.assertEqual(tuple(m.generate(x,max_new_tokens=3).shape),(1,6))
+ def test_generate_rejects_invalid_eos_token_id(self):
+  m=build_model(self.config()).eval(); x=torch.tensor([[1,5,6]])
+  for eos_token_id in (-1, 260, True, 2.5):
+   with self.subTest(eos_token_id=eos_token_id):
+    with self.assertRaisesRegex(ValueError,"eos_token_id must be an integer"):
+     m.generate(x,max_new_tokens=1,eos_token_id=eos_token_id)
  def test_generate_preserves_mixed_submodule_modes_with_batched_eos(self):
   m=build_model(self.config()).train(); x=torch.tensor([[1,10],[1,11]])
   m.layers[0].attention.eval()
