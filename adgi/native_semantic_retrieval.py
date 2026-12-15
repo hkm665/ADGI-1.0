@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+from dataclasses import replace
 import json
 from typing import Optional
 
@@ -513,6 +514,43 @@ if torch is not None:
             hits.sort(key=lambda hit: (-hit.score, hit.evidence.record_id))
             return hits[:limit]
 
+
+    class HybridFoundationRetriever:
+        """Reciprocal-rank fusion over BM25 and Native dense providers on one corpus."""
+
+        def __init__(self, lexical_retriever, dense_retriever, *, rrf_constant: int = 60):
+            from .foundation_retrieval import FoundationCorpusRetriever
+            if not isinstance(lexical_retriever, FoundationCorpusRetriever):
+                raise TypeError("lexical_retriever must be FoundationCorpusRetriever")
+            if not isinstance(dense_retriever, NativeDenseCorpusRetriever):
+                raise TypeError("dense_retriever must be NativeDenseCorpusRetriever")
+            if dense_retriever.foundation is not lexical_retriever:
+                raise ValueError("BM25 and dense providers must share the exact validated corpus/ACL provider")
+            if isinstance(rrf_constant, bool) or not isinstance(rrf_constant, int) or rrf_constant < 1:
+                raise ValueError("rrf_constant must be a positive integer")
+            self.lexical = lexical_retriever
+            self.dense = dense_retriever
+            self.rrf_constant = rrf_constant
+
+        def __call__(self, **kwargs):
+            limit = kwargs.get("limit")
+            if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
+                raise ValueError("limit must be an integer from 1 to 20")
+            lexical_hits = self.lexical(**kwargs)
+            dense_hits = self.dense(**kwargs)
+            scores = {}
+            hit_by_id = {}
+            for hits in (lexical_hits, dense_hits):
+                for rank, hit in enumerate(hits, 1):
+                    record_id = hit.evidence.record_id
+                    scores[record_id] = scores.get(record_id, 0.0) + 1.0 / (self.rrf_constant + rank)
+                    hit_by_id[record_id] = hit
+            ordered = sorted(scores, key=lambda record_id: (-scores[record_id], record_id))
+            return [
+                replace(hit_by_id[record_id], score=scores[record_id])
+                for record_id in ordered[:limit]
+            ]
+
     @torch.no_grad()
     def retrieval_recall_at_k(query_embeddings, document_embeddings, positive_indices, *, k: int = 5):
         if query_embeddings.ndim != 2 or document_embeddings.ndim != 2:
@@ -551,5 +589,9 @@ else:
         _require_torch()
 
     class NativeDenseCorpusRetriever:
+        def __init__(self, *args, **kwargs):
+            _require_torch()
+
+    class HybridFoundationRetriever:
         def __init__(self, *args, **kwargs):
             _require_torch()
