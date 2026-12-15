@@ -279,6 +279,7 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
         dataset = transition_dataset()
         provider = DialogueTransitionProvider()
         report = evaluate_dataset(dataset, provider)
+        self.assertEqual(report["schema"], "adgi-native-multiturn-eval-report-v2")
         metrics = report["summary"]["dialogue_state_transition"]
         self.assertEqual(metrics["item_tp"], 1)
         self.assertEqual(metrics["item_fp"], 0)
