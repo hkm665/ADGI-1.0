@@ -101,3 +101,21 @@ the generated token IDs together with source digest, byte/token counts and
 processed chunk counts. This closes the API path from a verified request
 manifest to ordinary autoregressive generation; it does not claim that the
 untrained model has learned to use the context accurately.
+
+
+## Operation-count estimator
+
+`estimate_full_context_compute()` reports exact chunk counts and attention
+score-position counts for the selected chunking plan, plus a deliberately
+partial SwiGLU/MoE feed-forward MAC estimate. For a 614,400-token worst-case
+byte-tokenized request with 2,048-token chunks, there are 300 chunks and the
+local self-attention score-position count is 1/300 of dense full-sequence
+attention. This is **not** a 300x total-compute speedup: the 80-layer
+feed-forward path still evaluates all 614,400 tokens. With the default
+80-layer profile (d_model=256, d_ff=704, dense SwiGLU), the three SwiGLU linear
+maps alone account for 2,670,? MACs per request; use the returned exact
+integer rather than treating this partial count as total FLOPs. MoE with
+identical expert width multiplies these expert MACs by top-k; it is not
+automatically cheaper than dense SwiGLU. The estimator explicitly excludes
+attention projections, memory traffic, optimizer work and hardware/kernel
+costs, and must not be presented as measured latency.
