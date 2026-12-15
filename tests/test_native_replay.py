@@ -137,6 +137,39 @@ class ApprovedReplayBufferTests(unittest.TestCase):
             bfloat_example, provenance=self.provenance(source="bfloat-mask")
         )["accepted"])
 
+    def test_add_batch_rejects_late_duplicate_without_partial_commit(self):
+        buffer = ApprovedReplayBuffer()
+        repeated = self.example(4)
+        batch = {key: torch.stack([value, value]) for key, value in repeated.items()}
+        results = buffer.add_batch(batch, provenance=[
+            self.provenance(source="duplicate-in-batch"),
+            self.provenance(source="duplicate-in-batch"),
+        ])
+        self.assertEqual(len(buffer), 0)
+        self.assertEqual(buffer.token_count, 0)
+        self.assertEqual([item["reason"] for item in results],
+                         ["batch_rejected", "batch_rejected"])
+        self.assertEqual(results[0]["detail"], "duplicate")
+
+    def test_add_batch_rejects_late_over_budget_row_without_partial_commit(self):
+        buffer = ApprovedReplayBuffer(max_examples=4, max_tokens=5)
+        first = self.example(4, 2)
+        second = self.example(20, 6)
+        batch = {
+            "input_ids": torch.stack([first["input_ids"].new_tensor([4, 5, 0, 0, 0, 0]),
+                                      second["input_ids"]]),
+            "attention_mask": torch.stack([torch.tensor([1, 1, 0, 0, 0, 0]),
+                                           torch.ones(6, dtype=torch.long)]),
+        }
+        results = buffer.add_batch(batch, provenance=[
+            self.provenance(source="fits"),
+            self.provenance(source="too-large"),
+        ])
+        self.assertEqual(len(buffer), 0)
+        self.assertEqual(buffer.token_count, 0)
+        self.assertTrue(all(not item["accepted"] for item in results))
+        self.assertEqual(results[0]["detail"], "example_exceeds_token_budget")
+
     def test_add_batch_requires_per_example_provenance(self):
         buffer = ApprovedReplayBuffer()
         batch = {key: torch.stack([value, value]) for key, value in self.example().items()}
