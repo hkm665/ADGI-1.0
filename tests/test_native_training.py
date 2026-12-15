@@ -753,6 +753,35 @@ class NativeTrainingTests(unittest.TestCase):
                 )
             self.assertTrue(torch.equal(before, first_module.lora_A))
 
+    def test_lora_and_ewc_share_the_same_trainable_parameter_scope(self):
+        from adgi.native_continual_learning import build_ewc_state, estimate_diagonal_fisher
+        from adgi.native_parameter_efficient import inject_lora_adapters
+
+        torch.manual_seed(79)
+        model = build_model(self.config())
+        inject_lora_adapters(
+            model, rank=2, alpha=4.0, target_suffixes=("attention.q_proj",),
+        )
+        batch = self.batches()[0]
+        fisher = estimate_diagonal_fisher(model, [batch], max_batches=1)
+        ewc_state = build_ewc_state(model, fisher)
+        trainable_names = {
+            name for name, parameter in model.named_parameters()
+            if parameter.requires_grad
+        }
+        self.assertEqual(set(ewc_state["anchor"]), trainable_names)
+        with tempfile.TemporaryDirectory() as directory:
+            result = train_native_transformer(
+                model, [batch],
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-2, seed=79),
+                checkpoint_path=Path(directory) / "lora-ewc.pt",
+                ewc_state=ewc_state,
+                ewc_strength=0.1,
+            )
+            self.assertEqual(result["global_step"], 1)
+            self.assertIn("ewc_penalty", result["history"][-1])
+            self.assertTrue(torch.isfinite(torch.tensor(result["history"][-1]["ewc_penalty"])))
+
     def test_standard_native_trainer_updates_lora_without_mutating_base_weights(self):
         from adgi.native_parameter_efficient import inject_lora_adapters
 
