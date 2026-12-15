@@ -6,7 +6,7 @@ This increment implements the first read-only Layer-wise Cognitive State Interfa
 
 ## Mechanism
 
-Each existing Transformer block receives an optional `cognitive_state_vectors` tensor shaped `[batch, state_sequence, d_model]` and an optional boolean-like mask shaped `[batch, state_sequence]`.
+Each existing Transformer block receives an optional `cognitive_state_vectors` tensor shaped `[batch, state_sequence, d_model]` and an optional boolean mask shaped `[batch, state_sequence]`.
 
 The block:
 1. computes a masked mean of the supplied state vectors;
