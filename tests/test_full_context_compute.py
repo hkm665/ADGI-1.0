@@ -167,6 +167,22 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(model.seen_tokens, MIN_REQUEST_CAPACITY_BYTES)
         self.assertEqual(model.calls, (MIN_REQUEST_CAPACITY_BYTES + 2047) // 2048)
 
+    def test_cost_estimate_exposes_attention_reduction_and_dense_ffn_work(self):
+        config = NativeTransformerConfig.adgi_80l_profile()
+        estimate = __import__(
+            "adgi.full_context_compute", fromlist=["estimate_full_context_compute"]
+        ).estimate_full_context_compute(
+            config, token_count=614400, chunk_size=2048, latent_count=32,
+        )
+        self.assertEqual(estimate["chunk_count"], 300)
+        self.assertEqual(estimate["layer_count"], 80)
+        self.assertAlmostEqual(estimate["local_to_dense_attention_ratio"], 1 / 300)
+        self.assertEqual(
+            estimate["estimated_swiglu_ffn_macs"],
+            80 * 614400 * 3 * 256 * 704,
+        )
+        self.assertIn("does not remove", estimate["important_boundary"])
+
     def test_manifest_compute_rejects_tokenizer_vocabulary_mismatch(self):
         class BadTokenizer:
             vocab_size = 259
