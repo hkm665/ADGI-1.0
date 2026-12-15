@@ -133,7 +133,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
             "adgi.retrieval_evaluation": "Sealed-label ranking evaluator used by retrieval research workflows, not a Runtime capability handler.",
             "adgi.evidence_use_evaluation": "Sealed-label answer/evidence evaluator used by model research workflows, not a Runtime capability handler.",
             "adgi.native_parameter_efficient": "Opt-in Native LoRA adapter injection and artifact lifecycle research primitive; not a default Runtime handler.",
-            "adgi.native_moe": "Opt-in sparse Native MoE feed-forward research primitive; not yet integrated into the default Transformer path.",
+            "adgi.native_moe": "Opt-in sparse MoE feed-forward selected by NativeTransformerConfig.ffn_type='moe'; dense SwiGLU remains the default, and MoE is not a default Runtime handler.",
         },
         "low_level_library_modules": low_level_library_modules,
         "low_level_library_module_notes": {
