@@ -62,6 +62,8 @@ if torch is not None:
                 raise ValueError("hidden_states last dimension does not match d_model")
             if not hidden_states.is_floating_point():
                 raise TypeError("hidden_states must use a floating-point dtype")
+            if hidden_states.device != self.router.weight.device:
+                raise ValueError("hidden_states must be on the MoE parameter device")
             if not torch.isfinite(hidden_states).all().item():
                 raise ValueError("hidden_states must contain only finite values")
             if attention_mask is None:
@@ -86,6 +88,7 @@ if torch is not None:
                 return {"hidden_states": output.view(batch_size, sequence_length, width),
                         "aux_loss": zero_loss,
                         "router_stats": {"expert_token_counts": counts,
+                                         "expert_assignment_counts": counts,
                                          "expert_token_fraction": counts.float(),
                                          "expert_importance": importance,
                                          "router_entropy": entropy,
@@ -106,7 +109,10 @@ if torch is not None:
                     continue
                 expert_output = expert(routed_inputs.index_select(0, token_rows))
                 weights = top_weights[token_rows, route_slots].to(expert_output.dtype).unsqueeze(-1)
-                routed_output.index_add_(0, token_rows, expert_output * weights)
+                # Accumulate in the input dtype; autocast may produce expert
+                # outputs in a lower precision than the routing buffer.
+                weighted_output = (expert_output * weights).to(routed_output.dtype)
+                routed_output.index_add_(0, token_rows, weighted_output)
             output.index_copy_(0, token_indices, routed_output)
             counts = torch.bincount(top_indices.reshape(-1), minlength=self.num_experts)
             importance = probabilities.mean(dim=0)
@@ -117,6 +123,7 @@ if torch is not None:
             return {"hidden_states": output.view(batch_size, sequence_length, width),
                     "aux_loss": aux_loss,
                     "router_stats": {"expert_token_counts": counts,
+                                     "expert_assignment_counts": counts,
                                      "expert_token_fraction": load_fraction,
                                      "expert_importance": importance,
                                      "router_entropy": entropy,
