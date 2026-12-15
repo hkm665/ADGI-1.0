@@ -29,7 +29,10 @@ else:
 
 from .language_provider import LanguageProviderContractError, validate_intent_draft
 from .native_transformer import ByteTokenizer
-from .native_semantic_prompt import build_semantic_frame_prompt
+from .native_semantic_prompt import (
+    SEMANTIC_FRAME_PROMPT_V2,
+    build_semantic_frame_prompt,
+)
 
 
 @dataclass(frozen=True)
@@ -126,7 +129,9 @@ def split_semantic_sft_examples(
 
 
 def _prompt(example: SemanticSFTExample) -> str:
-    return build_semantic_frame_prompt(example.text, example.context)
+    return build_semantic_frame_prompt(
+        example.text, example.context, version=SEMANTIC_FRAME_PROMPT_V2
+    )
 
 
 if torch is not None:
