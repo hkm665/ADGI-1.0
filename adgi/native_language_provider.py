@@ -280,6 +280,14 @@ class NativeTransformerLanguageProvider:
                 encoded = json.dumps(dict(frame), ensure_ascii=False, sort_keys=True,
                                      separators=(",", ":"), allow_nan=False)
                 records.append((1, "UNVERIFIED_MODEL_INTERPRETATION: " + encoded))
+        valid_user_turn_ids = {
+            turn.get("turn_id")
+            for turn in turns
+            if isinstance(turn, Mapping)
+            and turn.get("role") == "user"
+            and turn.get("source") == "user_input"
+            and isinstance(turn.get("turn_id"), str)
+        } if isinstance(turns, list) else set()
         updates = context.get("discourse_update_ledger", [])
         if isinstance(updates, list):
             for item in updates[-8:]:
@@ -290,6 +298,7 @@ class NativeTransformerLanguageProvider:
                 if (
                     not isinstance(validation, Mapping)
                     or validation.get("status") != "resolved_user_turn"
+                    or item.get("target_turn_id") not in valid_user_turn_ids
                     or item.get("epistemic_status") != "candidate_not_verified_fact"
                     or item.get("applied") is not False
                     or not isinstance(update, Mapping)
