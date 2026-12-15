@@ -2,6 +2,7 @@ import hashlib
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from scripts.score_t3_predictions import score_predictions
@@ -103,10 +104,48 @@ class T3ScoringTests(unittest.TestCase):
 
     def test_ignores_non_semantic_prediction_metadata_for_exact_match(self):
         prediction = json.loads(self.predictions.read_text(encoding="utf-8"))
-        prediction["predictions"][0]["labels"]["model_confidence"] = 0.91
+        prediction["predictions"][0]["metadata"] = {"model_confidence": 0.91}
         self.predictions.write_text(json.dumps(prediction), encoding="utf-8")
         report = score_predictions(self.manifest, self.predictions)
         self.assertEqual(report["exact_semantic_match_accuracy"], 1.0)
+
+    def test_rejects_unknown_semantic_prediction_fields(self):
+        prediction = json.loads(self.predictions.read_text(encoding="utf-8"))
+        prediction["predictions"][0]["labels"]["model_confidence"] = 0.91
+        self.predictions.write_text(json.dumps(prediction), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "unknown fields"):
+            score_predictions(self.manifest, self.predictions)
+
+    def test_rejects_unknown_prediction_envelope_fields(self):
+        prediction = json.loads(self.predictions.read_text(encoding="utf-8"))
+        prediction["predictions"][0]["debug_dump"] = "not-allowed"
+        self.predictions.write_text(json.dumps(prediction), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "unsupported top-level fields"):
+            score_predictions(self.manifest, self.predictions)
+
+    def test_refuses_split_replacement_between_validation_and_scoring(self):
+        from scripts.score_t3_predictions import validate_dataset as real_validate
+        def validate_then_replace(path):
+            report = real_validate(path)
+            manifest = json.loads(Path(path).read_text(encoding="utf-8"))
+            split_path = Path(path).parent / manifest["split_files"]["public_regression"]["path"]
+            split_path.write_text("[]", encoding="utf-8")
+            return report
+        with patch("scripts.score_t3_predictions.validate_dataset", side_effect=validate_then_replace):
+            with self.assertRaisesRegex(DatasetValidationError, "selected split changed after validation"):
+                score_predictions(self.manifest, self.predictions)
+
+    def test_refuses_manifest_replacement_between_validation_and_scoring(self):
+        from scripts.score_t3_predictions import validate_dataset as real_validate
+        def validate_then_replace(path):
+            report = real_validate(path)
+            manifest = json.loads(Path(path).read_text(encoding="utf-8"))
+            manifest["dataset_id"] = "replaced"
+            Path(path).write_text(json.dumps(manifest), encoding="utf-8")
+            return report
+        with patch("scripts.score_t3_predictions.validate_dataset", side_effect=validate_then_replace):
+            with self.assertRaisesRegex(DatasetValidationError, "manifest changed after validation"):
+                score_predictions(self.manifest, self.predictions)
 
     def test_sealed_test_requires_explicit_evaluation_permission(self):
         sealed = self.root / "sealed-predictions.json"
