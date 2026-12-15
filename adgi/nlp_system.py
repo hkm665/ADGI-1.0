@@ -472,7 +472,6 @@ class NLPSystem:
             "recent_turns": turns,
             "prior_interpretation_candidates": candidates,
             "discourse_update_ledger": update_ledger,
-            "dialogue_state_proposal": build_dialogue_state_proposal(update_ledger),
             "interpretation_history_saturated": interpretation_history_saturated,
             "context_rules": [
                 "Resolve references only when supported by the conversation evidence.",
@@ -532,6 +531,10 @@ class NLPSystem:
             )
             if warning not in payload["context_rules"]:
                 payload["context_rules"].append(warning)
+        payload["dialogue_state_proposal"] = build_dialogue_state_proposal(
+            update_ledger,
+            context_complete=not bool(payload.get("context_truncated", False)),
+        )
         return _json_copy(payload)
 
     def process(self, conversation_id: str, text: str, *,
