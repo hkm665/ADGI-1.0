@@ -308,6 +308,13 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
         last_turn_items = report["cases"][0]["turns"][2]["dialogue_state_transition"]
         self.assertTrue(last_turn_items["exact_match"])
 
+
+    def test_v3_rejects_inconsistent_proposal_status_gold(self):
+        dataset = transition_dataset()
+        dataset["cases"][0]["turns"][0]["expected_dialogue_state"]["proposal_status"] = "needs_review"
+        with self.assertRaisesRegex(ValueError, "inconsistent"):
+            validate_dataset(dataset)
+
     def test_v3_rejects_future_or_self_target_turn_indices(self):
         dataset = transition_dataset()
         dataset["cases"][0]["turns"][1]["expected_dialogue_state"]["items"][0]["target_turn_index"] = 1
