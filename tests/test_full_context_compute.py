@@ -227,7 +227,10 @@ class FullContextComputeTests(unittest.TestCase):
         with torch.no_grad():
             for layer in model.layers:
                 layer.cognitive_state_cross_gate.fill_(0.2)
+        model.train()
+        model.layers[0].eval()
         computer = FullContextComputer(model, chunk_size=8, latent_count=4)
+        module_modes_before = [module.training for module in computer.modules()]
         manifest = ingest_request_context("完整请求中的事实：项目代号 ADGI。", chunk_bytes=16)
         prompt = torch.tensor([[1, ord("Q") + 4]], dtype=torch.long)
         result = generate_with_manifest_context(
@@ -240,6 +243,10 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertTrue(result["all_tokens_processed"])
         self.assertGreater(result["compute_estimate"]["reasoning_cross_attention_score_positions"], 0)
         self.assertEqual(result["cognitive_state_vectors"].shape, (1, 4, 32))
+        self.assertEqual(
+            [module.training for module in computer.modules()],
+            module_modes_before,
+        )
 
     def test_rejects_model_without_lcsi_and_empty_rows(self):
         base = build_model(NativeTransformerConfig(
