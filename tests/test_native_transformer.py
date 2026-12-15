@@ -105,4 +105,65 @@ class NativeTransformerTests(unittest.TestCase):
  def test_invalid_configuration_and_ids(self):
   with self.assertRaises(ValueError): self.config(d_model=31).validate()
   with self.assertRaises(ValueError): build_model(self.config())(torch.tensor([[1,999]]))
+
+ def test_lcsi_zero_gate_preserves_baseline_and_state_is_causally_read(self):
+  torch.manual_seed(101); m=build_model(self.config()).eval()
+  tokens=torch.tensor([[1,10,11,12]])
+  state=torch.randn(1,3,32)
+  mask=torch.tensor([[1,1,0]])
+  with torch.no_grad():
+   baseline=m(tokens)["logits"]
+   zero_gate=m(tokens,cognitive_state_vectors=state,cognitive_state_mask=mask)["logits"]
+  self.assertTrue(torch.equal(baseline,zero_gate))
+  with torch.no_grad():
+   for layer in m.layers:
+    layer.cognitive_state_proj.weight.normal_(mean=0.0,std=0.02)
+    layer.cognitive_state_gate.fill_(0.4)
+   changed=m(tokens,cognitive_state_vectors=state,cognitive_state_mask=mask)["logits"]
+   masked_change=m(tokens,cognitive_state_vectors=state*torch.tensor([[[1.0],[1.0],[999.0]]]),cognitive_state_mask=mask)["logits"]
+  self.assertFalse(torch.allclose(changed,baseline))
+  self.assertTrue(torch.allclose(changed,masked_change,atol=1e-6,rtol=1e-6))
+
+ def test_lcsi_zero_gate_has_gradient_path_into_gate_then_projection(self):
+  torch.manual_seed(107); m=build_model(self.config())
+  tokens=torch.tensor([[1,10,11,12]])
+  state=torch.randn(1,3,32)
+  loss=m(tokens,labels=tokens,cognitive_state_vectors=state)["loss"]
+  loss.backward()
+  gate=m.layers[0].cognitive_state_gate
+  projection=m.layers[0].cognitive_state_proj.weight
+  self.assertIsNotNone(gate.grad)
+  self.assertGreater(gate.grad.abs().sum().item(),0.0)
+  # At an identity-preserving zero gate, projection gradients are expected
+  # to be zero on the first step, but the gate itself must be learnable.
+  self.assertTrue(projection.grad is None or projection.grad.abs().sum().item()==0.0)
+  with torch.no_grad():
+   gate.fill_(0.1)
+  m.zero_grad(set_to_none=True)
+  m(tokens,labels=tokens,cognitive_state_vectors=state)["loss"].backward()
+  self.assertIsNotNone(projection.grad)
+  self.assertGreater(projection.grad.abs().sum().item(),0.0)
+
+ def test_lcsi_cached_generation_matches_full_logits(self):
+  torch.manual_seed(103); m=build_model(self.config()).eval()
+  tokens=torch.tensor([[1,10,11,12]])
+  state=torch.randn(1,2,32)
+  with torch.no_grad():
+   full=m(tokens,cognitive_state_vectors=state)["logits"]
+   prefill=m(tokens[:,:3],cognitive_state_vectors=state,use_cache=True)
+   step=m(tokens[:,3:],past_key_values=prefill["past_key_values"],
+          cognitive_state_vectors=state,use_cache=True)
+  self.assertTrue(torch.allclose(full[:,-1],step["logits"][:,-1],atol=1e-5,rtol=1e-5))
+
+ def test_lcsi_rejects_malformed_or_nonfinite_state(self):
+  m=build_model(self.config())
+  tokens=torch.tensor([[1,10,11]])
+  with self.assertRaisesRegex(ValueError,"d_model"):
+   m(tokens,cognitive_state_vectors=torch.zeros(1,2,31))
+  with self.assertRaisesRegex(ValueError,"finite"):
+   bad=torch.full((1,2,32),float("nan"))
+   with torch.no_grad():
+    m.layers[0].cognitive_state_gate.fill_(1.0)
+    m(tokens,cognitive_state_vectors=bad)
+
 if __name__=="__main__": unittest.main()

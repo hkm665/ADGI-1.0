@@ -52,6 +52,40 @@ class NativeTrainingTests(unittest.TestCase):
             for key, value in model.state_dict().items():
                 self.assertTrue(torch.equal(value, restored.state_dict()[key]))
 
+    def test_pre_lcsi_checkpoint_loads_with_identity_read_path(self):
+        model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-model.pt"
+            legacy_optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+            save_native_checkpoint(path, model, optimizer=legacy_optimizer)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            legacy_state = dict(payload["model_state"])
+            lcsi_keys = [
+                key for key in legacy_state
+                if ".cognitive_state_proj." in key or key.endswith(".cognitive_state_gate")
+            ]
+            self.assertTrue(lcsi_keys)
+            for key in lcsi_keys:
+                legacy_state.pop(key)
+            payload["model_state"] = legacy_state
+            torch.save(payload, path)
+
+            restored = build_model(self.config())
+            restored_optimizer = torch.optim.AdamW(restored.parameters(), lr=1e-3)
+            metadata = load_native_checkpoint(path, restored, optimizer=restored_optimizer)
+            self.assertFalse(metadata["optimizer_state_restored"])
+            self.assertTrue(all(
+                torch.count_nonzero(parameter).item() == 0
+                for name, parameter in restored.named_parameters()
+                if name.endswith(".cognitive_state_gate")
+            ))
+            tokens = torch.tensor([[1, 10, 11, 12]])
+            state = torch.randn(1, 2, self.config().d_model)
+            with torch.no_grad():
+                baseline = restored(tokens)["logits"]
+                with_state = restored(tokens, cognitive_state_vectors=state)["logits"]
+            self.assertTrue(torch.equal(baseline, with_state))
+
     def test_checkpoint_rejects_configuration_mismatch(self):
         model = build_model(self.config())
         with tempfile.TemporaryDirectory() as directory:

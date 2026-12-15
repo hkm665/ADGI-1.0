@@ -124,15 +124,39 @@ def load_native_checkpoint(
     model_state = payload.get("model_state")
     if not isinstance(model_state, dict):
         raise ValueError("checkpoint model_state must be a mapping")
-    model.load_state_dict(model_state, strict=True)
+    # Backward compatibility: checkpoints created before the optional LCSI
+    # read path have none of its parameters. Accept that all-absent case only;
+    # partial LCSI state or unrelated missing/unexpected keys remain errors.
+    target_keys = set(model.state_dict())
+    lcsi_keys = {
+        key for key in target_keys
+        if ".cognitive_state_proj." in key or key.endswith(".cognitive_state_gate")
+    }
+    source_keys = set(model_state)
+    missing_keys = target_keys - source_keys
+    unexpected_keys = source_keys - target_keys
+    if unexpected_keys or (missing_keys and missing_keys != lcsi_keys):
+        raise ValueError(
+            "checkpoint model parameters do not match target model "
+            f"(missing={sorted(missing_keys)}, unexpected={sorted(unexpected_keys)})"
+        )
+    model.load_state_dict(model_state, strict=False)
+    optimizer_state_restored = optimizer is None
     if optimizer is not None:
         optimizer_state = payload.get("optimizer_state")
         if not isinstance(optimizer_state, dict):
             raise ValueError("checkpoint does not contain optimizer state")
-        optimizer.load_state_dict(optimizer_state)
+        # A pre-LCSI optimizer has fewer parameters than the current model.
+        # Its positional parameter-group mapping cannot safely be reused.
+        # Preserve the loaded model and explicitly report that optimizer state
+        # was not restored; the caller continues with a fresh optimizer.
+        if not missing_keys:
+            optimizer.load_state_dict(optimizer_state)
+            optimizer_state_restored = True
     return {
         "training_state": payload.get("training_state", {}),
         "tokenizer_metadata": payload.get("tokenizer_metadata", {}),
+        "optimizer_state_restored": optimizer_state_restored,
         "schema": payload["schema"],
     }
 
