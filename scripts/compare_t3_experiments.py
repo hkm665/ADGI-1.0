@@ -93,7 +93,7 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
             reports.append(report)
             identity = (
                 report.get("dataset_id"), report.get("split"), report.get("split_sha256"),
-                report.get("schema"), metadata.get("tokenizer_sha256"),
+                report.get("schema"), report.get("example_count"), metadata.get("tokenizer_sha256"),
                 metadata.get("code_revision"),
             )
             if reference is None:
@@ -148,6 +148,7 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
         "split": reference[1],
         "split_sha256": reference[2],
         "evaluator_version": reference[3],
+        "example_count": reference[4],
         "baseline_arm": baseline,
         "arms": summary,
         "promotion_decision": "NOT_AUTOMATIC",
