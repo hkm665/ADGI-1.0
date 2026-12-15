@@ -53,6 +53,7 @@ class NativeTransformerLanguageProvider:
         model_version: str = "unversioned",
         checkpoint_digest: str = "in-memory",
         prompt_contract_version: str = SEMANTIC_FRAME_PROMPT_V1,
+        cognitive_state_mode: str = "pooled",
     ) -> None:
         if torch is None:
             raise RuntimeError("PyTorch is required for the native language provider") from _TORCH_IMPORT_ERROR
@@ -68,6 +69,13 @@ class NativeTransformerLanguageProvider:
         if prompt_contract_version not in SUPPORTED_SEMANTIC_FRAME_PROMPTS:
             raise ValueError(f"unsupported checkpoint prompt contract: {prompt_contract_version!r}")
         self.prompt_contract_version = prompt_contract_version
+        if cognitive_state_mode not in ("pooled", "cross_attention"):
+            raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
+        self.cognitive_state_mode = cognitive_state_mode
+        if getattr(self.model.config, "enable_lcsi", False) and not callable(
+            getattr(self.model, "encode_cognitive_state_records", None)
+        ):
+            raise TypeError("LCSI-enabled model must expose encode_cognitive_state_records()")
 
     @classmethod
     def from_checkpoint(cls, path: str | os.PathLike[str], *, device: str = "cpu"):
@@ -139,7 +147,7 @@ class NativeTransformerLanguageProvider:
             text, context, version=self.prompt_contract_version
         )
 
-    def _fit_prompt(self, request: LanguageRequest) -> tuple[str, bool, int, dict[str, Any]]:
+    def _fit_prompt(self, request: LanguageRequest) -> tuple[str, bool, int, dict[str, Any], dict[str, Any]]:
         context = json.loads(json.dumps(dict(request.context), ensure_ascii=False))
         manifest = context.get("context_loss_manifest", {})
         if not isinstance(manifest, dict):
@@ -200,7 +208,7 @@ class NativeTransformerLanguageProvider:
             if available_output >= desired_output:
                 return (
                     prompt, context_truncated, desired_output,
-                    json.loads(json.dumps(manifest, ensure_ascii=False)),
+                    json.loads(json.dumps(manifest, ensure_ascii=False)), context,
                 )
             update_ledger = context.get("discourse_update_ledger")
             candidates = context.get("prior_interpretation_candidates")
@@ -233,7 +241,7 @@ class NativeTransformerLanguageProvider:
                     )
                 return (
                     prompt, context_truncated, available_output,
-                    json.loads(json.dumps(manifest, ensure_ascii=False)),
+                    json.loads(json.dumps(manifest, ensure_ascii=False)), context,
                 )
             context_truncated = True
             context["context_truncated"] = True
@@ -246,22 +254,139 @@ class NativeTransformerLanguageProvider:
             if isinstance(rules, list) and warning not in rules:
                 rules.append(warning)
 
+    def _encode_cognitive_state_context(self, context: Mapping[str, Any]):
+        """Encode only provenance-typed, explicitly non-authoritative dialogue state."""
+        if not getattr(self.model.config, "enable_lcsi", False):
+            return None, None, {"enabled": False, "record_count": 0, "token_count": 0}
+        records: list[tuple[int, str]] = []
+        turns = context.get("recent_turns", [])
+        if isinstance(turns, list):
+            for turn in turns[-16:]:
+                if not isinstance(turn, Mapping):
+                    continue
+                if turn.get("role") != "user" or turn.get("source") != "user_input":
+                    continue
+                content = turn.get("content")
+                if isinstance(content, str) and content.strip():
+                    records.append((0, "USER_STATEMENT_UNVERIFIED: " + content.strip()))
+        candidates = context.get("prior_interpretation_candidates", [])
+        if isinstance(candidates, list):
+            for item in candidates[-8:]:
+                if not isinstance(item, Mapping):
+                    continue
+                frame = item.get("semantic_frame")
+                if item.get("epistemic_status") != "candidate_not_verified_fact" or not isinstance(frame, Mapping):
+                    continue
+                encoded = json.dumps(dict(frame), ensure_ascii=False, sort_keys=True,
+                                     separators=(",", ":"), allow_nan=False)
+                records.append((1, "UNVERIFIED_MODEL_INTERPRETATION: " + encoded))
+        valid_user_turn_ids = {
+            turn.get("turn_id")
+            for turn in turns
+            if isinstance(turn, Mapping)
+            and turn.get("role") == "user"
+            and turn.get("source") == "user_input"
+            and isinstance(turn.get("turn_id"), str)
+        } if isinstance(turns, list) else set()
+        updates = context.get("discourse_update_ledger", [])
+        if isinstance(updates, list):
+            for item in updates[-8:]:
+                if not isinstance(item, Mapping):
+                    continue
+                validation = item.get("target_validation")
+                update = item.get("update")
+                if (
+                    not isinstance(validation, Mapping)
+                    or validation.get("status") != "resolved_user_turn"
+                    or item.get("target_turn_id") not in valid_user_turn_ids
+                    or item.get("epistemic_status") != "candidate_not_verified_fact"
+                    or item.get("applied") is not False
+                    or not isinstance(update, Mapping)
+                ):
+                    continue
+                encoded = json.dumps({
+                    "target_turn_id": item.get("target_turn_id"),
+                    "update": dict(update),
+                    "status": "unapplied_candidate",
+                }, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+                records.append((2, "UNAPPLIED_DIALOGUE_UPDATE_PROPOSAL: " + encoded))
+        # Keep the newest records per channel, then allocate the bounded
+        # state budget fairly. Without interleaving, 16 long user turns can
+        # consume all 2,048 ByteTokenizer tokens before any interpretation or
+        # unapplied correction reaches the model.
+        records = records[-32:]
+        by_channel = {
+            channel_id: [item for item in records if item[0] == channel_id][::-1]
+            for channel_id in (0, 1, 2)
+        }
+        channel_weights = ((0, 2), (1, 1), (2, 1))
+        scheduled: list[tuple[int, str]] = []
+        while any(by_channel.values()):
+            for channel_id, weight in channel_weights:
+                for _ in range(weight):
+                    if by_channel[channel_id]:
+                        scheduled.append(by_channel[channel_id].pop(0))
+        token_rows: list[tuple[int, list[int]]] = []
+        total_tokens = 0
+        for channel_id, text in scheduled:
+            token_ids = self.tokenizer.encode(text, add_bos=False)[:128]
+            if not token_ids:
+                continue
+            remaining = 2048 - total_tokens
+            if remaining <= 0:
+                break
+            if len(token_ids) > remaining:
+                token_ids = token_ids[:remaining]
+            token_rows.append((channel_id, token_ids))
+            total_tokens += len(token_ids)
+        if not token_rows:
+            return None, None, {"enabled": True, "record_count": 0, "token_count": 0}
+        max_length = max(len(row[1]) for row in token_rows)
+        ids = torch.full((1, len(token_rows), max_length), ByteTokenizer.PAD,
+                         dtype=torch.long, device=self.device)
+        types = torch.zeros_like(ids)
+        mask = torch.zeros_like(ids)
+        channel_counts: dict[str, int] = {}
+        for index, (channel_id, token_ids) in enumerate(token_rows):
+            length = len(token_ids)
+            ids[0, index, :length] = torch.tensor(token_ids, dtype=torch.long, device=self.device)
+            types[0, index, :length] = channel_id
+            mask[0, index, :length] = 1
+            channel_counts[str(channel_id)] = channel_counts.get(str(channel_id), 0) + 1
+        vectors, record_mask = self.model.encode_cognitive_state_records(ids, types, mask)
+        return vectors, record_mask, {
+            "enabled": True,
+            "mode": self.cognitive_state_mode,
+            "record_count": len(token_rows),
+            "token_count": total_tokens,
+            "channel_counts": channel_counts,
+        }
+
     def generate_intent_draft(self, request: LanguageRequest) -> ProviderResponse:
         if not isinstance(request, LanguageRequest):
             raise TypeError("request must be LanguageRequest")
-        prompt, context_truncated, max_new_tokens, context_loss_manifest = self._fit_prompt(request)
+        prompt, context_truncated, max_new_tokens, context_loss_manifest, fitted_context = self._fit_prompt(request)
         input_ids = torch.tensor(
             [self.tokenizer.encode(prompt, add_bos=True)],
             dtype=torch.long,
             device=self.device,
         )
         self.model.eval()
+        generation_kwargs = {
+            "max_new_tokens": max_new_tokens,
+            "eos_token_id": ByteTokenizer.EOS,
+        }
         with torch.inference_mode():
-            generated = self.model.generate(
-                input_ids,
-                max_new_tokens=max_new_tokens,
-                eos_token_id=ByteTokenizer.EOS,
+            cognitive_state_vectors, cognitive_state_mask, cognitive_state_manifest = (
+                self._encode_cognitive_state_context(fitted_context)
             )
+            if cognitive_state_vectors is not None:
+                generation_kwargs.update({
+                    "cognitive_state_vectors": cognitive_state_vectors,
+                    "cognitive_state_mask": cognitive_state_mask,
+                    "cognitive_state_mode": self.cognitive_state_mode,
+                })
+            generated = self.model.generate(input_ids, **generation_kwargs)
         new_tokens = generated[0, input_ids.shape[1]:].detach().cpu().tolist()
         generated_text = self.tokenizer.decode(new_tokens).strip()
         if generated_text.startswith("```"):
@@ -292,5 +417,6 @@ class NativeTransformerLanguageProvider:
                     "incomplete_requires_clarification" if context_truncated else "complete"
                 ),
                 "context_loss_manifest": context_loss_manifest,
+                "cognitive_state": cognitive_state_manifest,
             },
         )
