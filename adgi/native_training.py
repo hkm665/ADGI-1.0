@@ -165,15 +165,21 @@ def load_native_checkpoint(
     if legacy_lcsi_checkpoint:
         model_state = {**model_state, **{key: expected_state[key] for key in lcsi_keys}}
     model.load_state_dict(model_state, strict=True)
-    if optimizer is not None:
+    optimizer_state_restored = False
+    if optimizer is not None and not legacy_lcsi_checkpoint:
         optimizer_state = payload.get("optimizer_state")
         if not isinstance(optimizer_state, dict):
             raise ValueError("checkpoint does not contain optimizer state")
         optimizer.load_state_dict(optimizer_state)
+        optimizer_state_restored = True
+    # A legacy dense optimizer state is positional and cannot safely be mapped
+    # onto a target whose parameter list now contains LCSI reader parameters.
     return {
         "training_state": payload.get("training_state", {}),
         "tokenizer_metadata": payload.get("tokenizer_metadata", {}),
         "schema": payload["schema"],
+        "optimizer_state_restored": optimizer_state_restored,
+        "legacy_lcsi_checkpoint": legacy_lcsi_checkpoint,
     }
 
 
