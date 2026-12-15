@@ -86,6 +86,7 @@ class FullContextComputer(nn.Module):
             token_ids,
             attention_mask=mask,
             return_hidden_states=True,
+            compute_logits=False,
         )["hidden_states"]
 
     def forward(
