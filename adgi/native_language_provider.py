@@ -124,10 +124,9 @@ class NativeTransformerLanguageProvider:
 
     def _fit_prompt(self, request: LanguageRequest) -> tuple[str, bool, int, dict[str, Any]]:
         context = json.loads(json.dumps(dict(request.context), ensure_ascii=False))
-        manifest = context.setdefault("context_loss_manifest", {})
+        manifest = context.get("context_loss_manifest", {})
         if not isinstance(manifest, dict):
             manifest = {}
-            context["context_loss_manifest"] = manifest
         dropped_turn_ids: list[str] = []
         dropped_interpretation_ids: list[str] = []
         compact_manifest = False
@@ -146,7 +145,9 @@ class NativeTransformerLanguageProvider:
                     return values if len(values) <= 8 else values[:4] + values[-4:]
                 summary["dropped_turn_ids_preview"] = preview(dropped_turn_ids)
                 summary["dropped_interpretation_ids_preview"] = preview(dropped_interpretation_ids)
-            manifest["native_token_budget"] = summary
+            if dropped_turn_ids or dropped_interpretation_ids:
+                manifest["native_token_budget"] = summary
+                context["context_loss_manifest"] = manifest
 
         context_truncated = bool(context.get("context_truncated", False))
         if context_truncated:
@@ -182,7 +183,7 @@ class NativeTransformerLanguageProvider:
                 item = turns.pop(0)
                 dropped_turn_ids.append(str(item.get("turn_id", "")))
             else:
-                if not compact_manifest:
+                if context_truncated and not compact_manifest:
                     compact_manifest = True
                     context["context_rules"] = [
                         "Context incomplete; ask when omitted context affects references or constraints.",
