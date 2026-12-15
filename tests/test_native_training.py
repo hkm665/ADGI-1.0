@@ -53,25 +53,19 @@ class NativeTrainingTests(unittest.TestCase):
                 self.assertTrue(torch.equal(value, restored.state_dict()[key]))
 
     def test_pre_lcsi_checkpoint_loads_into_explicit_lcsi_model(self):
-        model = build_model(self.config(enable_lcsi=True))
+        model = build_model(self.config())
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "legacy.pt"
+            path = Path(directory) / "legacy-pre-lcsi.pt"
             save_native_checkpoint(path, model)
             payload = torch.load(path, map_location="cpu", weights_only=True)
-            legacy_state = {
-                key: value for key, value in payload["model_state"].items()
-                if ".cognitive_state_proj." not in key
-                and not key.endswith(".cognitive_state_gate")
-            }
-            payload["model_state"] = legacy_state
+            payload["model_config"].pop("enable_lcsi")
             torch.save(payload, path)
 
             restored = build_model(self.config(enable_lcsi=True))
             metadata = load_native_checkpoint(path, restored)
             self.assertEqual(metadata["schema"], payload["schema"])
             for key, value in model.state_dict().items():
-                if ".cognitive_state_proj." not in key and not key.endswith(".cognitive_state_gate"):
-                    self.assertTrue(torch.equal(value, restored.state_dict()[key]))
+                self.assertTrue(torch.equal(value, restored.state_dict()[key]))
             for layer in restored.layers:
                 self.assertEqual(float(layer.cognitive_state_gate.detach().item()), 0.0)
 
