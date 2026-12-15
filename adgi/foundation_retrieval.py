@@ -203,3 +203,91 @@ class FoundationCorpusRetriever:
             scored.append(FoundationRetrievalHit(evidence, score, row["topic"], row["task_type"]))
         scored.sort(key=lambda hit: (-hit.score, hit.evidence.record_id))
         return scored[:limit]
+
+
+def generate_with_foundation_retrieval(
+    model: Any,
+    user_request: str,
+    *,
+    retriever: FoundationCorpusRetriever,
+    trusted_scope: Mapping[str, str],
+    as_of: str,
+    tokenizer: Any = None,
+    max_plan_tokens: int = 512,
+    max_answer_tokens: int = 256,
+    max_context_tokens: Optional[int] = None,
+    max_age_seconds: Optional[int] = None,
+) -> dict[str, Any]:
+    """Run model planning -> authorized lexical retrieval -> evidence-conditioned answer.
+
+    This end-to-end helper is deliberately restricted to FoundationCorpusRetriever,
+    whose required per-record authorizer is invoked on every retrieval. It does not
+    claim that an untrained checkpoint can plan well or use evidence accurately.
+    """
+    from .native_retrieval import propose_retrieval_plan, execute_retrieval_plan
+    from .native_evidence import build_evidence_context
+    from .native_transformer import ByteTokenizer
+
+    if not isinstance(retriever, FoundationCorpusRetriever):
+        raise TypeError("retriever must be a FoundationCorpusRetriever with per-record ACL checks")
+    if isinstance(max_answer_tokens, bool) or not isinstance(max_answer_tokens, int) or not 1 <= max_answer_tokens <= 2048:
+        raise ValueError("max_answer_tokens must be an integer from 1 to 2048")
+    tokenizer = tokenizer or ByteTokenizer()
+    plan = propose_retrieval_plan(
+        model, user_request, tokenizer=tokenizer, max_new_tokens=max_plan_tokens
+    )
+    hits = execute_retrieval_plan(plan, retriever, trusted_scope=trusted_scope)
+    evidence = build_evidence_context(
+        [hit.evidence for hit in hits],
+        as_of=as_of,
+        authorized=True,
+        tokenizer=tokenizer,
+        max_context_tokens=max_context_tokens,
+        max_age_seconds=max_age_seconds,
+    )
+    if plan.action == "clarify":
+        instruction = "Ask one concise clarification question. Do not invent missing details."
+    elif plan.action == "no_retrieval":
+        instruction = "Answer from the user request and available conversation only. Do not claim external verification."
+    elif hits:
+        instruction = (
+            "Answer using the supplied evidence only. Cite source_ref identifiers. "
+            "Distinguish verified content from unknown freshness. If evidence does not support the answer, say so."
+        )
+    else:
+        instruction = "No eligible evidence was retrieved. State what cannot be verified; do not guess."
+    prompt = (
+        "ADGI evidence-conditioned response. " + instruction
+        + "\nUser request: " + user_request
+        + "\nRetrieval action: " + plan.action
+        + "\nRetrieval reason: " + plan.reason
+        + "\nAnswer:"
+    )
+    prompt_ids = tokenizer.encode(prompt, add_bos=True)
+    context_ids = evidence["input_ids"]
+    context_types = evidence["type_ids"]
+    if len(prompt_ids) + len(context_ids) >= model.config.max_seq_len:
+        raise ValueError("answer prompt and evidence exceed Native Transformer context window")
+    try:
+        import torch
+    except ImportError as exc:
+        raise RuntimeError("PyTorch is required for evidence-conditioned generation") from exc
+    device = next(model.parameters()).device
+    generated = model.generate(
+        torch.tensor([prompt_ids], dtype=torch.long, device=device),
+        max_new_tokens=max_answer_tokens,
+        eos_token_id=tokenizer.EOS,
+        context_input_ids=(torch.tensor([context_ids], dtype=torch.long, device=device)
+                           if context_ids else None),
+        context_type_ids=(torch.tensor([context_types], dtype=torch.long, device=device)
+                          if context_types else None),
+    )
+    answer = tokenizer.decode(generated[0, len(prompt_ids):].tolist())
+    return {
+        "plan": plan,
+        "hits": hits,
+        "evidence_context": evidence,
+        "answer": answer,
+        "generated_token_count": int(generated.shape[1] - len(prompt_ids)),
+        "model_capability_status": "pipeline_integrated_not_quality_verified",
+    }
