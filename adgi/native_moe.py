@@ -104,7 +104,11 @@ if torch is not None:
 
             routed_inputs = flat.index_select(0, token_indices)
             router_logits = self.router(routed_inputs).float()
+            if not torch.isfinite(router_logits).all().item():
+                raise FloatingPointError("MoE router produced non-finite logits")
             probabilities = F.softmax(router_logits, dim=-1)
+            if not torch.isfinite(probabilities).all().item():
+                raise FloatingPointError("MoE router produced non-finite probabilities")
             top_weights, top_indices = torch.topk(probabilities, self.top_k, dim=-1)
             # Top-1 must retain its router probability as the gate weight.
             # Renormalizing a single selected weight to 1 would sever the task-loss
@@ -118,6 +122,8 @@ if torch is not None:
                 if token_rows.numel() == 0:
                     continue
                 expert_output = expert(routed_inputs.index_select(0, token_rows))
+                if not torch.isfinite(expert_output).all().item():
+                    raise FloatingPointError(f"MoE expert {expert_index} produced non-finite outputs")
                 weights = top_weights[token_rows, route_slots].to(expert_output.dtype).unsqueeze(-1)
                 # Accumulate in the input dtype; autocast may produce expert
                 # outputs in a lower precision than the routing buffer.
@@ -133,6 +139,8 @@ if torch is not None:
             active_expert_count = int((counts > 0).sum().item())
             balance_loss = self.num_experts * torch.sum(importance * load_fraction)
             aux_loss = balance_loss * self.aux_loss_coefficient
+            if not torch.isfinite(aux_loss).item():
+                raise FloatingPointError("MoE auxiliary loss is non-finite")
             entropy = -(probabilities * probabilities.clamp_min(1e-9).log()).sum(-1).mean()
             return {"hidden_states": output.view(batch_size, sequence_length, width),
                     "aux_loss": aux_loss,
