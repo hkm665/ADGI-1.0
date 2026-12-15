@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -126,8 +127,12 @@ def load_evidence_sft_jsonl(path: str | Path) -> list[EvidenceSFTExample]:
     return examples
 
 
+def _normalized_text(text: str) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text).casefold()).strip()
+
+
 def _normalized_question(text: str) -> str:
-    return re.sub(r"\s+", " ", text.casefold()).strip()
+    return _normalized_text(text)
 
 
 def _leakage_components(examples: Sequence[EvidenceSFTExample]) -> list[list[EvidenceSFTExample]]:
@@ -151,7 +156,7 @@ def _leakage_components(examples: Sequence[EvidenceSFTExample]) -> list[list[Evi
         for record in item.evidence:
             keys.append(("record", record.record_id))
             keys.append(("source", record.source_ref))
-            keys.append(("content", hashlib.sha256(record.content.casefold().encode("utf-8")).hexdigest()))
+            keys.append(("content", hashlib.sha256(_normalized_text(record.content).encode("utf-8")).hexdigest()))
         for key in keys:
             if key in owners:
                 union(index, owners[key])
@@ -191,7 +196,7 @@ def split_evidence_sft_examples(
             [("group", item.group_id), ("question", _normalized_question(item.question))]
             + [("record", e.record_id) for e in item.evidence]
             + [("source", e.source_ref) for e in item.evidence]
-            + [("content", hashlib.sha256(e.content.casefold().encode("utf-8")).hexdigest()) for e in item.evidence]
+            + [("content", hashlib.sha256(_normalized_text(e.content).encode("utf-8")).hexdigest()) for e in item.evidence]
         )
     }
     validation_keys = {
@@ -199,7 +204,7 @@ def split_evidence_sft_examples(
             [("group", item.group_id), ("question", _normalized_question(item.question))]
             + [("record", e.record_id) for e in item.evidence]
             + [("source", e.source_ref) for e in item.evidence]
-            + [("content", hashlib.sha256(e.content.casefold().encode("utf-8")).hexdigest()) for e in item.evidence]
+            + [("content", hashlib.sha256(_normalized_text(e.content).encode("utf-8")).hexdigest()) for e in item.evidence]
         )
     }
     if train_keys & validation_keys:
