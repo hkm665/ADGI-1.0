@@ -57,6 +57,11 @@ def _validate_semantic_labels(labels: Any, case_id: str) -> None:
         raise DatasetValidationError(
             f"{case_id} annotation labels missing fields: {sorted(missing)}"
         )
+    unexpected = set(labels) - required
+    if unexpected:
+        raise DatasetValidationError(
+            f"{case_id} annotation labels contain non-semantic/unknown fields: {sorted(unexpected)}"
+        )
     if not isinstance(labels["semantic_frame"], dict) or not labels["semantic_frame"]:
         raise DatasetValidationError(f"{case_id} semantic_frame must be a non-empty object")
     if not isinstance(labels["intent"], str) or not labels["intent"].strip():
