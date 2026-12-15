@@ -86,11 +86,16 @@ def _validated_ewc_checkpoint_state(value: Optional[Mapping[str, Any]]) -> Optio
         if f.shape != a.shape or not torch.isfinite(f).all().item() or (f < 0).any().item() or not torch.isfinite(a).all().item():
             raise ValueError(f"invalid EWC checkpoint tensors for {name}")
         clean_fisher[name], clean_anchor[name] = f, a
+    batch_count = value.get("anchor_batch_count", 0)
+    if isinstance(batch_count, bool) or not isinstance(batch_count, int) or batch_count <= 0:
+        raise ValueError("EWC anchor_batch_count must be a positive integer")
+    if not clean_fisher:
+        raise ValueError("EWC checkpoint state must contain at least one parameter tensor")
     return {
         "schema": "adgi-ewc-state-v1",
         "fisher": clean_fisher,
         "anchor": clean_anchor,
-        "anchor_batch_count": int(value.get("anchor_batch_count", 0)),
+        "anchor_batch_count": batch_count,
     }
 
 
@@ -165,6 +170,17 @@ def load_native_checkpoint(
             raise ValueError("resume checkpoint does not record an active EWC run")
         if continual_state is None:
             raise ValueError("resume checkpoint is missing its EWC consolidation state")
+    if continual_state is not None:
+        target_parameters = {
+            name: parameter for name, parameter in model.named_parameters()
+            if parameter.requires_grad
+        }
+        if set(target_parameters) != set(continual_state["fisher"]):
+            raise ValueError("EWC checkpoint parameter names do not match target model")
+        for name, parameter in target_parameters.items():
+            if (continual_state["fisher"][name].shape != parameter.shape
+                    or continual_state["anchor"][name].shape != parameter.shape):
+                raise ValueError(f"EWC checkpoint tensor shape does not match target model for {name}")
     if expected_ewc_state is not None and continual_state is not None:
         expected_clean = _validated_ewc_checkpoint_state(expected_ewc_state)
         if expected_clean is None or set(expected_clean["fisher"]) != set(continual_state["fisher"]):
@@ -262,10 +278,11 @@ def train_native_transformer(
     """
     _require_torch()
     config.validate()
-    if not math.isfinite(ewc_strength) or ewc_strength < 0:
-        raise ValueError("ewc_strength must be finite and non-negative")
-    if ewc_strength > 0 and ewc_state is None:
-        raise ValueError("ewc_state is required when ewc_strength is positive")
+    if (isinstance(ewc_strength, bool) or not isinstance(ewc_strength, (int, float))
+            or not math.isfinite(float(ewc_strength)) or ewc_strength < 0):
+        raise ValueError("ewc_strength must be a finite non-negative number")
+    if ewc_strength > 0 and ewc_state is None and resume_from is None:
+        raise ValueError("ewc_state is required when starting a new EWC run")
     if device is None:
         device = next(model.parameters()).device
     model.to(device)
@@ -311,6 +328,8 @@ def train_native_transformer(
         optimizer.zero_grad(set_to_none=True)
         pending = 0
         epoch_loss = 0.0
+        epoch_language_model_loss = 0.0
+        epoch_ewc_penalty = 0.0
         batch_count = 0
         for batch in train_batches:
             prepared = _prepare_batch(batch, device)
@@ -318,13 +337,18 @@ def train_native_transformer(
             loss = output.get("loss")
             if loss is None or not torch.isfinite(loss).item():
                 raise FloatingPointError("training produced a missing or non-finite loss")
+            language_model_loss = loss
+            penalty = torch.zeros((), device=loss.device, dtype=loss.dtype)
             if ewc_strength > 0:
                 from .native_continual_learning import ewc_penalty
-                loss = loss + ewc_penalty(model, ewc_state, strength=ewc_strength)
+                penalty = ewc_penalty(model, ewc_state, strength=ewc_strength)
+                loss = loss + penalty
             (loss / config.gradient_accumulation_steps).backward()
             pending += 1
             batch_count += 1
             epoch_loss += float(loss.detach().item())
+            epoch_language_model_loss += float(language_model_loss.detach().item())
+            epoch_ewc_penalty += float(penalty.detach().item())
             if pending == config.gradient_accumulation_steps:
                 torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
                 optimizer.step()
@@ -348,6 +372,8 @@ def train_native_transformer(
         record: dict[str, Any] = {
             "epoch": epoch_index + 1,
             "train_loss": epoch_loss / batch_count,
+            "language_model_loss": epoch_language_model_loss / batch_count,
+            "ewc_penalty": epoch_ewc_penalty / batch_count,
             "batch_count": batch_count,
             "global_step": global_step,
         }
