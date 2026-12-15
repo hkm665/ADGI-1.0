@@ -76,10 +76,10 @@ class NativeTrainingTests(unittest.TestCase):
                 checkpoint_path=checkpoint,
             )
             self.assertEqual(result["global_step"], 2)
-            self.assertTrue(any(
+            self.assertFalse(any(
                 not torch.equal(value, model.state_dict()[name])
                 for name, value in base_before.items()
-            ) is False)
+            ))
             reader_before_reload = {
                 name: value.detach().clone()
                 for name, value in model.state_dict().items()
@@ -89,6 +89,16 @@ class NativeTrainingTests(unittest.TestCase):
                 torch.count_nonzero(value).item() > 0
                 for name, value in reader_before_reload.items()
                 if name.endswith("_gate")
+            ))
+            self.assertTrue(any(
+                not torch.equal(value, model.state_dict()[name])
+                for name, value in {
+                    key: value for key, value in reader_before_reload.items()
+                    if any(part in key for part in (
+                        "cognitive_state_cross_q", "cognitive_state_cross_k",
+                        "cognitive_state_cross_v", "cognitive_state_cross_o",
+                    ))
+                }.items()
             ))
             restored = build_model(config)
             load_native_checkpoint(checkpoint, restored)
