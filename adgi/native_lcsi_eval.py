@@ -62,6 +62,7 @@ def evaluate_lcsi_ablation(model, batches: Iterable[Mapping], *, device=None):
     }
     paired = []
     observed_mode = None
+    observed_document_ids_present = None
     try:
         for batch_index, batch in enumerate(batches):
             if not isinstance(batch, Mapping):
@@ -93,12 +94,20 @@ def evaluate_lcsi_ablation(model, batches: Iterable[Mapping], *, device=None):
             off_nll, off_acc, off_counts, off_correct = _score_logits(without_state["logits"], tensors["labels"])
             if not torch.equal(counts, off_counts):
                 raise RuntimeError("LCSI on/off conditions scored different target-token counts")
+            has_document_ids = "document_ids" in batch
+            if observed_document_ids_present is None:
+                observed_document_ids_present = has_document_ids
+            elif has_document_ids != observed_document_ids_present:
+                raise ValueError("document_ids must be supplied for every batch or none")
             document_ids = batch.get("document_ids")
-            if document_ids is not None and (
+            if has_document_ids and (
                 not isinstance(document_ids, (list, tuple))
                 or len(document_ids) != counts.numel()
+                or any(not isinstance(value, str) or not value.strip() for value in document_ids)
             ):
-                raise ValueError("document_ids must contain one ID per batch row")
+                raise ValueError("document_ids must contain one non-empty string ID per batch row")
+            if document_ids is None:
+                document_ids = [None] * counts.numel()
             for row in range(counts.numel()):
                 paired.append({
                     "document_id": document_ids[row] if document_ids is not None else None,
