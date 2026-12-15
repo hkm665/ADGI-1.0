@@ -64,6 +64,7 @@ def build_evidence_context(
     domain: Optional[str] = None,
     spatial_scope: Optional[str] = None,
     subject_scope: Optional[str] = None,
+    max_age_seconds: Optional[int] = None,
 ) -> dict:
     """Normalize authorized retrieval hits into provenance-labelled model context.
 
@@ -75,6 +76,8 @@ def build_evidence_context(
         raise PermissionError("caller must complete current ACL/authorization checks before context assembly")
     now = _parse_time(as_of, "as_of")
     now_date = now.date()
+    if max_age_seconds is not None and (isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, int) or max_age_seconds <= 0):
+        raise ValueError("max_age_seconds must be a positive integer when supplied")
     tokenizer = tokenizer or ByteTokenizer()
     selected = []
     seen = set()
@@ -95,6 +98,10 @@ def build_evidence_context(
         observed = _parse_time(record.observed_at, "observed_at")
         valid_from = _parse_date(record.valid_from, "valid_from")
         valid_until = _parse_date(record.valid_until, "valid_until")
+        if observed > now:
+            continue
+        if max_age_seconds is not None and (now - observed).total_seconds() > max_age_seconds:
+            continue
         if valid_from and now_date < valid_from:
             continue
         if valid_until and now_date > valid_until:
