@@ -380,6 +380,8 @@ class FullContextComputeTests(unittest.TestCase):
         expected = result["target_loss"] + result["context_moe_aux_loss"]
         self.assertTrue(torch.allclose(result["loss"], expected))
         self.assertEqual(result["context_token_count"], len("完整上下文事实：库存为 17。".encode("utf-8")))
+        self.assertEqual(result["context_compute_estimate"]["batch_size"], 1)
+        self.assertEqual(result["context_compute_estimate"]["target_batch_size"], 2)
         self.assertEqual(result["logits"].shape[0], 2)
         result["loss"].backward()
         self.assertGreater(
@@ -409,7 +411,8 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(result["source_byte_length"], len("完整请求中的事实：项目代号 ADGI。".encode("utf-8")))
         self.assertEqual(result["token_count"], result["source_byte_length"])
         self.assertTrue(result["all_tokens_processed"])
-        self.assertEqual(result["compute_estimate"]["batch_size"], 2)
+        self.assertEqual(result["compute_estimate"]["batch_size"], 1)
+        self.assertEqual(result["compute_estimate"]["target_batch_size"], 2)
         self.assertGreater(result["compute_estimate"]["reasoning_cross_attention_score_positions"], 0)
         self.assertEqual(result["cognitive_state_vectors"].shape, (2, 4, 32))
         self.assertTrue(torch.equal(
