@@ -85,3 +85,15 @@ The scorer accepts these two digests as optional metadata for backwards-compatib
 - `run_metadata.inference_protocol_sha256`: SHA-256 of a canonical JSON record covering the prompt/semantic-frame contract version, context-fitting policy, decoding algorithm, temperature, top-p/top-k, repetition controls, maximum generated tokens, stop/EOS rules, and any provider-side generation defaults. Greedy decoding must still be recorded explicitly rather than assumed.
 
 The A0-A9 comparator requires this digest to match across all reports, in addition to the training and execution digests. This prevents a model arm from appearing better merely because it was evaluated under a more permissive prompt or decoding policy.
+
+
+## Canonical protocol record verification
+
+A0-A9 comparison requires the unhashed canonical records to be embedded in every score report's `run_metadata`, alongside their digest fields:
+- `training_protocol` with optimizer, scheduler, total training tokens/steps, effective batch, accumulation, sampler, sampling-order seed, and replay schedule;
+- `execution_environment` with accelerator, runtime/backend, precision/autocast, deterministic-kernel policy, and distributed settings;
+- `inference_protocol` with prompt contract, context-fitting, decoding and sampling controls, token limit, stop/EOS rules, and provider defaults.
+
+The comparator canonicalizes each record as UTF-8 JSON with sorted keys, compact separators, `ensure_ascii=False`, and NaN disallowed, then recomputes SHA-256 and requires exact equality with the corresponding digest. It rejects missing records, incomplete required fields, and digest mismatches. This closes the previous gap where the comparator only checked digest syntax and equality, while the unhashed records were merely requested by documentation.
+
+This remains an integrity and consistency check, not proof that the declared settings were actually used by the training/inference process or that hardware/runtime attestations are truthful. Reproducible capability claims still require retained logs/artifacts and independent audit.
