@@ -51,6 +51,8 @@ class RetrievalPlan:
                 value = getattr(self, name)
                 if not isinstance(value, str) or not value.strip():
                     raise ValueError(f"{name} is required for retrieve")
+            if len(self.query) > 2000 or len(self.domain) > 128:
+                raise ValueError("query/domain exceeds the supported length")
             if self.knowledge_kind not in KNOWLEDGE_KINDS:
                 raise ValueError("unsupported knowledge_kind")
             if isinstance(self.max_results, bool) or not isinstance(self.max_results, int) or not 1 <= self.max_results <= 20:
@@ -178,7 +180,7 @@ def execute_retrieval_plan(
         raise TypeError("provider must be callable")
     if not isinstance(trusted_scope, Mapping) or not trusted_scope:
         raise PermissionError("trusted caller scope is required")
-    if any(not isinstance(k, str) or not isinstance(v, str) or not v.strip()
+    if any(not isinstance(k, str) or not k.strip() or not isinstance(v, str) or not v.strip()
            for k, v in trusted_scope.items()):
         raise ValueError("trusted_scope must contain non-empty string keys and values")
     result = provider(
@@ -207,7 +209,7 @@ def _canonical_plan(example: Mapping[str, Any]) -> tuple[str, str, str, dict[str
         raise PermissionError("retrieval labels require explicit training_approved=True")
     if not isinstance(evidence["source_ref"], str) or not evidence["source_ref"].strip():
         raise ValueError("retrieval label source_ref is required")
-    if evidence["license_status"] not in {"public_domain", "cc0", "cc_by", "permissive", "proprietary_authorized"}:
+    if not isinstance(evidence["license_status"], str) or evidence["license_status"] not in {"public_domain", "cc0", "cc_by", "permissive", "proprietary_authorized"}:
         raise PermissionError("retrieval labels require an explicitly approved license status")
     if not isinstance(evidence["license_ref"], str) or not evidence["license_ref"].strip():
         raise PermissionError("retrieval labels require explicit license evidence")
