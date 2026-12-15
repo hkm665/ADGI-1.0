@@ -2,8 +2,13 @@ import unittest
 
 import torch
 
-from adgi.full_context_compute import FullContextComputer
-from adgi.native_transformer import NativeTransformerConfig, build_model
+from types import SimpleNamespace
+
+from torch import nn
+
+from adgi.context_intake import MIN_REQUEST_CAPACITY_BYTES, ingest_request_context
+from adgi.full_context_compute import FullContextComputer, compute_manifest_context
+from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 
 
 class FullContextComputeTests(unittest.TestCase):
@@ -109,6 +114,61 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(result["chunk_mask"].tolist(), [[True, False], [False, True]])
         self.assertTrue(torch.isfinite(result["cognitive_state_vectors"]).all().item())
         self.assertEqual(result["processed_tokens"].tolist(), [8, 8])
+
+    def test_manifest_to_model_path_processes_all_600_kib_bytes(self):
+        class CountingModel(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.config = SimpleNamespace(
+                    enable_lcsi=True, max_seq_len=2048, d_model=8,
+                    n_heads=2, vocab_size=260,
+                )
+                self.token_embedding = nn.Embedding(260, 8)
+                self.calls = 0
+                self.seen_tokens = 0
+
+            def forward(self, input_ids, *, attention_mask=None, return_hidden_states=False):
+                self.calls += 1
+                self.seen_tokens += int(attention_mask.sum().item())
+                hidden = self.token_embedding(input_ids)
+                return {"hidden_states": hidden}
+
+        payload = "a" * MIN_REQUEST_CAPACITY_BYTES
+        manifest = ingest_request_context(payload, chunk_bytes=8192)
+        model = CountingModel()
+        computer = FullContextComputer(model, chunk_size=2048, latent_count=4)
+        computer.eval()
+        result = compute_manifest_context(
+            manifest, tokenizer=ByteTokenizer(), computer=computer, device="cpu"
+        )
+        self.assertEqual(result["source_byte_length"], MIN_REQUEST_CAPACITY_BYTES)
+        self.assertEqual(result["token_count"], MIN_REQUEST_CAPACITY_BYTES)
+        self.assertTrue(result["all_tokens_processed"])
+        self.assertEqual(result["processed_tokens"].tolist(), [MIN_REQUEST_CAPACITY_BYTES])
+        self.assertEqual(model.seen_tokens, MIN_REQUEST_CAPACITY_BYTES)
+        self.assertEqual(model.calls, (MIN_REQUEST_CAPACITY_BYTES + 2047) // 2048)
+
+    def test_manifest_compute_rejects_tokenizer_vocabulary_mismatch(self):
+        class BadTokenizer:
+            vocab_size = 259
+            def encode(self, text, *, add_bos=False, add_eos=False):
+                return [4] * len(text)
+
+        class CountingModel(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.config = SimpleNamespace(
+                    enable_lcsi=True, max_seq_len=8, d_model=8,
+                    n_heads=2, vocab_size=260,
+                )
+                self.token_embedding = nn.Embedding(260, 8)
+            def forward(self, input_ids, *, attention_mask=None, return_hidden_states=False):
+                return {"hidden_states": self.token_embedding(input_ids)}
+
+        manifest = ingest_request_context("small", chunk_bytes=8)
+        computer = FullContextComputer(CountingModel(), chunk_size=8, latent_count=2)
+        with self.assertRaisesRegex(ValueError, "tokenizer vocabulary"):
+            compute_manifest_context(manifest, tokenizer=BadTokenizer(), computer=computer)
 
     def test_rejects_model_without_lcsi_and_empty_rows(self):
         base = build_model(NativeTransformerConfig(
