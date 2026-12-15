@@ -66,7 +66,7 @@ def _next_chunk_end(raw: bytes, start: int, chunk_bytes: int) -> int:
     # Prefer a paragraph or line boundary in the latter half of the chunk.
     search_start = start + max(1, chunk_bytes // 2)
     paragraph = raw.rfind(b"\n\n", search_start, limit)
-    if paragraph >= 0:
+    if paragraph >= 0 and paragraph + 2 <= limit:
         return paragraph + 2
     line = raw.rfind(b"\n", search_start, limit)
     if line >= 0:
