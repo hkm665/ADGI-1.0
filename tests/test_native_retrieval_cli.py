@@ -93,6 +93,14 @@ class NativeRetrievalTrainingCliTests(unittest.TestCase):
             ))
             metadata = load_native_checkpoint(output_path, restored)
             self.assertIn("retrieval_sft", metadata["tokenizer_metadata"])
+            training_state = metadata["training_state"]
+            self.assertEqual(training_state["completed_epochs"], 0)
+            self.assertEqual(training_state["global_step"], 1)
+            self.assertTrue(training_state["partial_epoch"])
+            self.assertEqual(
+                training_state["resume_policy"],
+                "restart_incomplete_epoch_from_start",
+            )
 
 
 if __name__ == "__main__":
