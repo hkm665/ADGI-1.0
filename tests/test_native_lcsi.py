@@ -130,6 +130,35 @@ class NativeLCSITests(unittest.TestCase):
         self.assertEqual(decoded["logits"].shape[:2], (1, 1))
         self.assertEqual(generated.shape, (1, inputs.shape[1] + 2))
 
+    def test_lcsi_learns_through_gate_then_read_parameters_without_base_updates(self):
+        torch.manual_seed(17)
+        model = build_model(self.config())
+        inject_lcsi(model, layers=(1,), n_heads=4)
+        base_before = {
+            key: value.detach().clone()
+            for key, value in model.state_dict().items()
+            if not key.startswith("lcsi.")
+        }
+        optimizer = torch.optim.AdamW(model.lcsi.parameters(), lr=1e-2, weight_decay=0.0)
+        inputs = torch.tensor([[1, 40, 41, 42]], dtype=torch.long)
+        batch = self.state()
+        for _ in range(2):
+            optimizer.zero_grad(set_to_none=True)
+            loss = model(input_ids=inputs, labels=inputs, **batch)["loss"]
+            loss.backward()
+            optimizer.step()
+        reader = model.lcsi.readers["1"]
+        self.assertNotEqual(float(reader.gate.detach().item()), 0.0)
+        self.assertTrue(any(
+            parameter.grad is not None and torch.isfinite(parameter.grad).all().item()
+            for name, parameter in reader.named_parameters()
+            if name != "gate"
+        ))
+        self.assertTrue(all(
+            torch.equal(value, model.state_dict()[key])
+            for key, value in base_before.items()
+        ))
+
     def test_lcsi_adapter_round_trip_is_separate_from_base_checkpoint(self):
         torch.manual_seed(16)
         model = build_model(self.config()).eval()
