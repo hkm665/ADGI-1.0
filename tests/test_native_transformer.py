@@ -6,6 +6,25 @@ from adgi.native_transformer import ByteTokenizer,NativeTransformerConfig,build_
 class NativeTransformerTests(unittest.TestCase):
  def config(self,**kw):
   v=dict(vocab_size=260,d_model=32,n_layers=2,n_heads=4,n_kv_heads=2,d_ff=64,max_seq_len=32,dropout=0.0); v.update(kw); return NativeTransformerConfig(**v)
+ def test_adgi_80_layer_profile_is_explicit_and_keeps_bounded_active_window(self):
+  config=NativeTransformerConfig.adgi_80l_profile()
+  self.assertEqual(config.n_layers,80)
+  self.assertEqual(config.max_seq_len,4096)
+  self.assertEqual(config.d_model,256)
+  self.assertEqual(config.ffn_type,"swiglu")
+  self.assertEqual(NativeTransformerConfig().n_layers,6)
+  custom=NativeTransformerConfig.adgi_80l_profile(max_seq_len=8192,n_layers=80)
+  self.assertEqual(custom.max_seq_len,8192)
+
+ def test_80_layer_profile_builds_an_actual_80_block_stack(self):
+  config=NativeTransformerConfig.adgi_80l_profile(
+   vocab_size=260,d_model=32,n_heads=4,n_kv_heads=2,d_ff=64,
+   max_seq_len=8,dropout=0.0
+  )
+  model=build_model(config)
+  self.assertEqual(len(model.layers),80)
+  self.assertEqual(model.config.n_layers,80)
+
  def test_moe_is_opt_in_and_default_ffn_remains_dense(self):
   dense=build_model(self.config())
   self.assertEqual(self.config().ffn_type,"swiglu")
@@ -50,6 +69,23 @@ class NativeTransformerTests(unittest.TestCase):
    self.config(ffn_type="moe",moe_num_experts=2,moe_top_k=3).validate()
   with self.assertRaisesRegex(ValueError,"finite and non-negative"):
    self.config(ffn_type="moe",moe_aux_loss_coefficient=float("nan")).validate()
+
+ def test_hidden_state_only_path_skips_vocabulary_projection(self):
+  torch.manual_seed(41); m=build_model(self.config()).eval()
+  tokens=torch.tensor([[1,10,11,12]])
+  calls=[]
+  handle=m.lm_head.register_forward_hook(lambda module,args,output: calls.append(tuple(output.shape)))
+  with torch.no_grad():
+   full=m(tokens,return_hidden_states=True)
+   hidden_only=m(tokens,return_hidden_states=True,compute_logits=False)
+  handle.remove()
+  self.assertIn("logits",full)
+  self.assertNotIn("logits",hidden_only)
+  self.assertIn("hidden_states",hidden_only)
+  self.assertTrue(torch.allclose(full["hidden_states"],hidden_only["hidden_states"],atol=0.0,rtol=0.0))
+  self.assertEqual(calls,[(1,4,260)])
+  with self.assertRaisesRegex(ValueError,"labels require compute_logits=True"):
+   m(tokens,labels=tokens,compute_logits=False)
 
  def test_forward_and_parameter_count(self):
   m=build_model(self.config()); x=torch.tensor([[1,10,11,12],[1,20,21,22]])
