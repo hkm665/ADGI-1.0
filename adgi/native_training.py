@@ -19,6 +19,27 @@ else:
 CHECKPOINT_SCHEMA = "adgi-native-transformer-checkpoint-v1"
 
 
+# Explicit LCSI ownership contract. Keep this list aligned with the modules
+# instantiated by NativeTransformerBlock; do not infer ownership from a broad
+# substring that could accidentally classify unrelated future parameters.
+_NATIVE_LCSI_PARAMETER_SEGMENTS = frozenset({
+    "cognitive_state_proj",
+    "cognitive_state_gate",
+    "cognitive_state_cross_q",
+    "cognitive_state_cross_k",
+    "cognitive_state_cross_v",
+    "cognitive_state_cross_o",
+    "cognitive_state_cross_gate",
+})
+
+
+def _is_native_lcsi_parameter_name(name: str) -> bool:
+    """Return whether a fully-qualified parameter name belongs to Native LCSI."""
+    if not isinstance(name, str) or not name:
+        return False
+    return bool(_NATIVE_LCSI_PARAMETER_SEGMENTS.intersection(name.split(".")))
+
+
 @dataclass(frozen=True)
 class NativeTrainingConfig:
     epochs: int = 1
@@ -132,7 +153,7 @@ def load_native_checkpoint(
     # state-dict keys provide an unambiguous architecture identity.
     if "enable_lcsi" not in saved_config:
         saved_has_lcsi = any(
-            ".cognitive_state_" in key
+            _is_native_lcsi_parameter_name(key)
             for key in model_state
         )
         # A true pre-LCSI checkpoint has neither the config flag nor LCSI
@@ -247,7 +268,7 @@ def configure_native_lcsi_trainability(
     reader_parameters = []
     shared_embedding_parameters = []
     for name, parameter in model.named_parameters():
-        is_reader = ".cognitive_state_" in name
+        is_reader = _is_native_lcsi_parameter_name(name)
         is_shared_embedding = name.startswith("token_embedding.") or name.startswith("context_type_embedding.")
         parameter.requires_grad_(train_base or is_reader or (train_shared_state_embeddings and is_shared_embedding))
         if is_reader:
