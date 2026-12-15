@@ -399,12 +399,20 @@ def forward_with_manifest_context(
     context = compute_manifest_context(
         manifest, tokenizer=tokenizer, computer=computer, device=input_ids.device,
     )
+    context_vectors = context["cognitive_state_vectors"]
+    context_mask = context["cognitive_state_mask"]
+    target_batch = input_ids.shape[0]
+    if context_vectors.shape[0] == 1 and target_batch > 1:
+        context_vectors = context_vectors.expand(target_batch, -1, -1)
+        context_mask = context_mask.expand(target_batch, -1)
+    elif context_vectors.shape[0] != target_batch:
+        raise ValueError("full-context latent batch must be one or match target batch size")
     output = model(
         input_ids,
         labels=labels,
         attention_mask=attention_mask,
-        cognitive_state_vectors=context["cognitive_state_vectors"],
-        cognitive_state_mask=context["cognitive_state_mask"],
+        cognitive_state_vectors=context_vectors,
+        cognitive_state_mask=context_mask,
         cognitive_state_mode="cross_attention",
     )
     output["context_moe_aux_loss"] = context["moe_aux_loss"]
