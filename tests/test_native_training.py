@@ -857,8 +857,13 @@ class NativeTrainingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "legacy-mode-metadata.pt"
             save_native_checkpoint(path, build_model(config), training_state={})
+            with self.assertRaisesRegex(ValueError, "missing training_config.cognitive_state_mode"):
+                load_native_checkpoint(
+                    path, build_model(config), expected_cognitive_state_mode="pooled",
+                )
             pooled = load_native_checkpoint(
                 path, build_model(config), expected_cognitive_state_mode="pooled",
+                allow_legacy_pooled_mode=True,
             )
             self.assertTrue(pooled["legacy_lcsi_checkpoint"] is False)
             with self.assertRaisesRegex(ValueError, "cognitive_state_mode"):
