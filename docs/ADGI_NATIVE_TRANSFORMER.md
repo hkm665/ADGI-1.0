@@ -104,3 +104,13 @@ At inference, the intended loop is: semantic parse → identify unknowns → for
 Three coupled channels are required: (1) parameter learning for reusable representations and reasoning operations; (2) contextual evidence use, where retrieved facts are processed by Native Transformer attention and hidden states; (3) continual consolidation, where verified reusable episodes become reviewed training candidates and are promoted only after held-out gains and regression gates.
 
 Coverage must be demonstrated by tests, not by corpus size or successful retrieval alone. Evaluate semantic coverage, query formulation, retrieval recall, evidence-use accuracy, contradiction handling, freshness, compositional transfer, abstention and consolidation benefit. Compare parameter-only, retrieval-only and combined conditions.
+
+
+## Selective knowledge data and evidence integration status
+
+The selective-knowledge work now has two concrete integration points in the existing Native Transformer path:
+
+- Reviewed parameter candidates can be passed through `adgi.native_data.build_knowledge_candidate_dataloaders`. It requires explicit caller authorization and source-license evidence, applies the deterministic knowledge router, prevents split-family and normalized-content leakage, and returns train/validation/sealed-test loaders compatible with `train_native_transformer`.
+- Authorized retrieved evidence can be normalized by `adgi.native_evidence.build_evidence_context` into the existing six-channel cognitive prefix, specifically the `evidence` channel. The resulting token IDs, channel type IDs and attention mask can be passed directly to `ADGINativeTransformer.forward`. Provenance and validity metadata remain in the evidence text and provenance map; freshness windows are caller-defined.
+
+The integration tests exercise a tiny controlled training run from reviewed atoms and a forward pass conditioned on retrieved evidence. They are pipeline integration tests only: they do not establish Chinese dialogue competence, retrieval query planning, answer correctness, or a trained production checkpoint. No existing pretraining corpus or model weights are changed automatically.
