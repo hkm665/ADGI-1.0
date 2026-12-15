@@ -1,0 +1,48 @@
+name: ADGI T3 Benchmark Quality Gate
+
+# Pull-request events cover feature branches; avoid duplicate push runs and
+# cancel stale queued T3 jobs when a newer commit arrives for the same PR.
+concurrency:
+  group: t3-benchmark-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - "scripts/validate_t3_dataset.py"
+      - "scripts/score_t3_predictions.py"
+      - "scripts/compare_t3_experiments.py"
+      - "tests/test_t3_dataset_validation.py"
+      - "tests/test_t3_scoring.py"
+      - "tests/test_t3_experiment_comparison.py"
+      - "docs/ADGI_T3_HUMAN_ANNOTATED_BENCHMARK_CONTRACT_20261215.md"
+      - ".github/workflows/t3-benchmark.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/validate_t3_dataset.py"
+      - "scripts/score_t3_predictions.py"
+      - "scripts/compare_t3_experiments.py"
+      - "tests/test_t3_dataset_validation.py"
+      - "tests/test_t3_scoring.py"
+      - "tests/test_t3_experiment_comparison.py"
+      - "docs/ADGI_T3_HUMAN_ANNOTATED_BENCHMARK_CONTRACT_20261215.md"
+      - ".github/workflows/t3-benchmark.yml"
+
+jobs:
+  t3-dataset-quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile T3 validators, scorers, comparator, and tests
+        run: python -m py_compile scripts/validate_t3_dataset.py scripts/score_t3_predictions.py scripts/compare_t3_experiments.py tests/test_t3_dataset_validation.py tests/test_t3_scoring.py tests/test_t3_experiment_comparison.py
+      - name: Validate T3 provenance, annotation, and leakage contracts
+        run: python -m unittest discover -s tests -p 'test_t3_dataset_validation.py' -v
+      - name: Score T3 semantic predictions and enforce sealed split access
+        run: python -m unittest discover -s tests -p 'test_t3_scoring.py' -v
+      - name: Compare matched-seed A0-A9 experiments
+        run: python -m unittest discover -s tests -p 'test_t3_experiment_comparison.py' -v
