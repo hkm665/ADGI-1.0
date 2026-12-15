@@ -161,12 +161,10 @@ class NativeTopKMoETests(unittest.TestCase):
         with torch.no_grad():
             expert_model.experts[0].gate_proj.weight.fill_(float("nan"))
             expert_model.router.weight.zero_()
-            expert_model.router.bias if expert_model.router.bias is not None else None
-        # Force every valid token through expert zero.
-        with torch.no_grad():
             expert_model.router.weight[0].fill_(10.0)
+        # Positive hidden states force every token through expert zero.
         with self.assertRaisesRegex(FloatingPointError, "expert .* non-finite outputs"):
-            expert_model(torch.randn(1, 2, 16))
+            expert_model(torch.ones(1, 2, 16))
 
     def test_hidden_states_with_unsupported_parameter_dtype_fail_early(self):
         layer = self.make_layer()
