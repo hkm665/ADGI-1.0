@@ -66,6 +66,22 @@ class NativeTransferBenchmarkTests(unittest.TestCase):
             {row["id"] for row in result["target_eval"]},
         )
 
+    def test_model_input_projection_whitelists_fields_and_rejects_nested_gold(self):
+        data = self.dataset()
+        data[-1]["expected_semantic_frame"] = {"operation_hint": "leak"}
+        result = build_semantic_transfer_matrix(
+            data, source_task_families=["source-task"], seed=11
+        )
+        self.assertTrue(all(set(row) == {"id", "text", "context"}
+                            for row in result["target_eval_inputs"]))
+
+        nested = self.dataset()
+        nested[-1]["context"] = {"conversation": [{"target": {"secret": "gold"}}]}
+        with self.assertRaisesRegex(ValueError, "reserved evaluator/gold field"):
+            build_semantic_transfer_matrix(
+                nested, source_task_families=["source-task"], seed=11
+            )
+
     def test_split_is_deterministic_for_same_seed_and_dataset(self):
         first = build_semantic_transfer_matrix(
             self.dataset(), source_task_families=["source-task"], seed=19
