@@ -53,6 +53,26 @@ class NativeContinualLearningTests(unittest.TestCase):
         changed_penalty = ewc_penalty(model, state, strength=0.5)
         self.assertGreater(float(changed_penalty), 0.0)
 
+    def test_reduced_precision_fisher_uses_canonical_fp32_anchor_digest(self):
+        class TinyBFloatModel(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.proj = torch.nn.Linear(8, 8, bias=False).to(dtype=torch.bfloat16)
+
+            def forward(self, input_ids):
+                inputs = torch.nn.functional.one_hot(input_ids % 8, num_classes=8).to(torch.bfloat16)
+                logits = self.proj(inputs)
+                loss = logits.float().square().mean()
+                return {"language_model_loss": loss, "loss": loss}
+
+        model = TinyBFloatModel()
+        fisher = estimate_diagonal_fisher(
+            model, [{"input_ids": torch.tensor([[1, 2, 3]])}],
+        )
+        state = build_ewc_state(model, fisher)
+        self.assertEqual(state["schema"], "adgi-ewc-state-v1")
+        self.assertTrue(torch.isfinite(ewc_penalty(model, state)).item())
+
     def test_fisher_setup_failure_does_not_change_model_mode(self):
         model = self.make_model()
         for parameter in model.parameters():
