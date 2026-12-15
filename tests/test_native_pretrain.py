@@ -107,6 +107,32 @@ class NativePretrainArchitectureTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "does not match explicit"):
                     _build_model_config(args, self.tokenizer, {"model_config": saved})
 
+
+    def test_resume_inherits_sequence_and_cognitive_context_flags(self):
+        args = self.parse()
+        payload = {"tokenizer_metadata": {"corpus": {
+            "max_seq_len": 1024,
+            "max_context_tokens": 192,
+            "cognitive_context_enabled": True,
+        }}}
+        from adgi.native_pretrain import _resolve_data_config
+        _resolve_data_config(args, payload)
+        self.assertEqual(args.max_seq_len, 1024)
+        self.assertEqual(args.max_context_tokens, 192)
+        self.assertTrue(args.use_cognitive_context)
+
+    def test_explicit_sequence_and_context_flags_are_preserved(self):
+        args = self.parse("--max-seq-len", "512", "--no-use-cognitive-context")
+        payload = {"tokenizer_metadata": {"corpus": {
+            "max_seq_len": 1024,
+            "max_context_tokens": 192,
+            "cognitive_context_enabled": True,
+        }}}
+        from adgi.native_pretrain import _resolve_data_config
+        _resolve_data_config(args, payload)
+        self.assertEqual(args.max_seq_len, 512)
+        self.assertFalse(args.use_cognitive_context)
+
     def test_resume_omitted_dense_architecture_flags_inherit_checkpoint(self):
         saved = NativeTransformerConfig(
             vocab_size=128, d_model=32, n_layers=2, n_heads=4,
