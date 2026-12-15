@@ -12,7 +12,7 @@ the backend setting in each artifact. Failed acceptance gates exit non-zero so
 CI cannot report a green step for a scientifically rejected run.
 
 ## Factorial design
-Five paired random seeds; identical model size, optimizer, batch size and 600
+Five paired random seeds; identical model size, optimizer, batch size and 1,200
 updates per condition:
 1. baseline: no context;
 2. content_only: context token distinguishes task A/B; channel is fixed;
@@ -40,26 +40,40 @@ CI green.
 
 ## Seed interaction diagnosis and component transplant controls
 
-The orthogonal initialization/data-order diagnostic separates the model
-initialization seed from the minibatch-order seed. The previously failing
-cell is the specific pair `init_seed=65537`, `data_seed=65537`: the same
-initialization succeeds under data seeds 1729 and 42424, while the other tested
-initializations succeed under data seed 65537. The evidence therefore indicates
-an initialization-by-data-order interaction in this synthetic task, not a
-general failure attributable to either seed independently.
+The orthogonal initialization/data-order diagnostic separates model
+initialization from minibatch order. The CI artifact for this revision shows
+that initialization seed `65537` remains at 50% accuracy for all three tested
+data-order seeds (`1729`, `42424`, `65537`). Each of the other four tested
+initializations reaches 100% for all three data-order seeds. Thus, this run
+does **not** support the earlier claim that changing data order rescues the
+failing initialization. The evidence instead identifies an
+initialization-specific optimization stall across the tested data orders.
 
-The component-wise transplant diagnostic must reproduce that exact failing
-cell before interpreting any rescue. Its fixed data-order seed is therefore
-65537 (the training generator uses seed 65538), its bad initialization is 65537,
-and its reference donor initialization is 1729. An earlier diagnostic version
-used data-order seed 1729; its baseline already learned successfully, so those
-transplant results were not a controlled explanation of the failing cell and
-must not be used as evidence of a causal rescue. The corrected diagnostic
-records this comparison contract explicitly and has a unit test guarding it.
+The follow-up canonical-batch-order sweep tested ten deterministic row orders
+(grouped, interleaved, reverse/interleaved and several block sizes). None
+rescued initialization `65537`; all remained at 50%. This weakens the
+hypothesis that the failure is caused merely by the order of examples within
+each balanced batch. It does not rule out other numerical or optimization
+interactions.
 
-No single-component transplant is assumed to identify a universal cause.
-Results remain synthetic, seed-specific evidence until reproduced across
-additional initialization/data-order pairs and the full five-seed gates.
+The component-wise transplant diagnostic reproduces the failed cell
+(`init_seed=65537`, `data_seed=65537`, generator seed `65538`). Copying
+content-token rows, the context-type row, attention, feed-forward, or the
+non-embedding stack from reference initialization `1729` each rescues this
+particular synthetic task. Copying target-token rows alone or normalization
+parameters alone does not. Multiple distinct interventions are sufficient;
+these results do not isolate one unique defective component or establish a
+general architectural cause.
+
+The workflow still fails its predeclared content-only and all-seed gates.
+Those gates have not been relaxed. The main native Transformer CPU test itself
+passes; the workflow failure is the scientifically rejected content-only
+training condition, not a syntax/import failure. The default and AVX2
+forced-dispatch runs reproduce the same failed seed. Cross-dispatch traces
+show exact parameter hashes diverging at step 1, while initial loss values
+remain equal until step 2 and observed loss/gradient spreads are initially
+small. This is evidence of floating-point/runtime sensitivity, but does not
+prove that CPU dispatch alone causes the seed-specific stall.
 
 The native Transformer workflow now downloads the default and AVX2 matrix
 artifacts and compares their shared training checkpoints on the same commit.
