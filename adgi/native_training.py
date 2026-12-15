@@ -322,11 +322,21 @@ def load_native_checkpoint(
     if expected_cognitive_state_mode is not None:
         if expected_cognitive_state_mode not in ("pooled", "cross_attention"):
             raise ValueError("expected_cognitive_state_mode is invalid")
-        saved_training_config = training_metadata.get("training_config", {})
-        if isinstance(saved_training_config, Mapping) and saved_training_config:
-            saved_mode = saved_training_config.get("cognitive_state_mode", "pooled")
-            if saved_mode != expected_cognitive_state_mode:
-                raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
+        saved_training_config = training_metadata.get("training_config")
+        if saved_training_config is not None and not isinstance(saved_training_config, Mapping):
+            raise ValueError("checkpoint training_config must be a mapping to verify cognitive_state_mode")
+        # Checkpoints predating explicit mode metadata used the pooled reader.
+        # That legacy inference is safe only for an explicit pooled expectation;
+        # cross-attention must never be accepted without positive checkpoint evidence.
+        saved_mode = (
+            saved_training_config.get("cognitive_state_mode", "pooled")
+            if isinstance(saved_training_config, Mapping)
+            else "pooled"
+        )
+        if saved_mode not in ("pooled", "cross_attention"):
+            raise ValueError("checkpoint cognitive_state_mode is invalid")
+        if saved_mode != expected_cognitive_state_mode:
+            raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
     if expected_ewc_strength is not None:
         if (
             isinstance(expected_ewc_strength, bool)
@@ -389,7 +399,9 @@ def load_native_checkpoint(
                 or continual_state["anchor"][name].shape != parameter.shape
             ):
                 raise ValueError(f"EWC checkpoint tensor shape does not match target model for {name}")
-    if expected_ewc_state is not None and continual_state is not None:
+    if expected_ewc_state is not None and continual_state is None:
+        raise ValueError("resume checkpoint is missing EWC consolidation state required by expected_ewc_state")
+    if expected_ewc_state is not None:
         expected_clean = _validated_ewc_checkpoint_state(expected_ewc_state)
         if expected_clean is None or set(expected_clean["fisher"]) != set(continual_state["fisher"]):
             raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
