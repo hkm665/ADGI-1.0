@@ -181,6 +181,27 @@ class FoundationCorpusRetrieverTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not a training-eligible"):
                 FoundationCorpusRetriever(path, authorize=lambda scope, record: True)
 
+
+    def test_tampered_content_and_unapproved_license_evidence_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            altered = row("tampered", "Original prompt", "Original answer", "topic")
+            altered["prompt"] = "Changed after corpus validation"
+            path = self._write(directory, [altered])
+            with self.assertRaisesRegex(ValueError, "content hash mismatch"):
+                FoundationCorpusRetriever(path, authorize=lambda scope, record: True)
+        with tempfile.TemporaryDirectory() as directory:
+            invalid = row("bad-license", "prompt", "answer", "topic")
+            invalid["license"]["evidence_url"] = "https://creativecommons.org/publicdomain/zero/1.0"
+            # Recompute the corpus row hash to isolate the license-policy failure.
+            derived = {"record_schema", "content_sha256", "quarantine_reasons", "eligibility"}
+            raw = {key: value for key, value in invalid.items() if key not in derived}
+            invalid["content_sha256"] = hashlib.sha256(
+                json.dumps(raw, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+            path = self._write(directory, [invalid])
+            with self.assertRaisesRegex(ValueError, "approved license evidence"):
+                FoundationCorpusRetriever(path, authorize=lambda scope, record: True)
+
     def test_authorization_and_result_bounds_are_mandatory(self):
         with tempfile.TemporaryDirectory() as directory:
             path = self._write(directory, [row("x", "Python prompt", "Python answer", "topic")])
