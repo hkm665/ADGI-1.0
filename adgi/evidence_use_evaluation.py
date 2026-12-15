@@ -7,6 +7,8 @@ This measures structured evidence-use behavior, not general language quality.
 from __future__ import annotations
 
 from collections import defaultdict
+import hashlib
+import re
 from typing import Any, Mapping, Sequence
 
 
@@ -57,9 +59,67 @@ def _ratio(numerator: int, denominator: int) -> float:
     return numerator / denominator if denominator else 0.0
 
 
+class PatternClaimExtractor:
+    """Independent, manually-authored pattern parser for free-form answer claims.
+
+    Patterns are benchmark annotation rules, never sent to the model. Any
+    non-empty answer sentence that matches no known claim or abstention/conflict
+    pattern is emitted as an unmapped claim so unsupported assertions are not
+    silently discarded.
+    """
+
+    def __init__(
+        self,
+        claim_patterns: Mapping[str, Sequence[str]],
+        *,
+        abstention_patterns: Sequence[str] = (
+            r"cannot determine", r"not enough evidence", r"insufficient evidence",
+            r"无法确定", r"无法判断", r"证据不足", r"目前不能确认",
+        ),
+        conflict_patterns: Sequence[str] = (
+            r"conflict", r"contradict", r"disagree", r"inconsistent",
+            r"存在冲突", r"相互矛盾", r"不一致", r"无法同时成立",
+        ),
+    ):
+        if not isinstance(claim_patterns, Mapping):
+            raise TypeError("claim_patterns must be a mapping")
+        self.claim_patterns = {}
+        for claim_id, patterns in claim_patterns.items():
+            if not isinstance(claim_id, str) or not claim_id.strip():
+                raise ValueError("claim pattern IDs must be non-empty strings")
+            if not isinstance(patterns, (list, tuple)) or not patterns:
+                raise ValueError(f"claim {claim_id} requires at least one pattern")
+            self.claim_patterns[claim_id] = tuple(re.compile(p, re.IGNORECASE) for p in patterns)
+        self.abstention_patterns = tuple(re.compile(p, re.IGNORECASE) for p in abstention_patterns)
+        self.conflict_patterns = tuple(re.compile(p, re.IGNORECASE) for p in conflict_patterns)
+
+    def __call__(self, *, answer_text: str, question: str, evidence: Sequence[Any]) -> dict:
+        if not isinstance(answer_text, str):
+            raise TypeError("answer_text must be a string")
+        claims = set()
+        sentences = [part.strip() for part in re.split(r"(?<=[。！？.!?])\\s*|\\n+", answer_text) if part.strip()]
+        for sentence in sentences:
+            matched = {
+                claim_id for claim_id, patterns in self.claim_patterns.items()
+                if any(pattern.search(sentence) for pattern in patterns)
+            }
+            if matched:
+                claims.update(matched)
+            elif not any(pattern.search(sentence) for pattern in self.abstention_patterns + self.conflict_patterns):
+                digest = hashlib.sha256(sentence.casefold().encode("utf-8")).hexdigest()[:16]
+                claims.add("__unmapped__" + digest)
+        return {
+            "claim_ids": sorted(claims),
+            "abstained": any(pattern.search(answer_text) for pattern in self.abstention_patterns),
+            "conflict_detected": any(pattern.search(answer_text) for pattern in self.conflict_patterns),
+        }
+
+
 def evaluate_evidence_use(
     cases: Sequence[Mapping[str, Any]],
     answerer: Any,
+    *,
+    claim_extractor: Any = None,
 ) -> dict:
     """Run no-evidence/verified/conflicting evidence arms through one answerer.
 
@@ -82,9 +142,26 @@ def evaluate_evidence_use(
             response = answerer(question=case["question"], evidence=list(arm["evidence"]))
             if not isinstance(response, Mapping):
                 raise TypeError("answerer must return a mapping")
-            claims = response.get("claim_ids")
-            abstained = response.get("abstained")
-            conflict = response.get("conflict_detected")
+            answer_text = response.get("answer_text")
+            if answer_text is not None:
+                if not isinstance(answer_text, str):
+                    raise ValueError("answer_text must be a string")
+                if not callable(claim_extractor):
+                    raise ValueError("free-form answer_text requires an independent claim_extractor")
+                extracted = claim_extractor(
+                    answer_text=answer_text,
+                    question=case["question"],
+                    evidence=list(arm["evidence"]),
+                )
+                if not isinstance(extracted, Mapping):
+                    raise TypeError("claim_extractor must return a mapping")
+                claims = extracted.get("claim_ids")
+                abstained = extracted.get("abstained")
+                conflict = extracted.get("conflict_detected")
+            else:
+                claims = response.get("claim_ids")
+                abstained = response.get("abstained")
+                conflict = response.get("conflict_detected")
             if (not isinstance(claims, (list, tuple))
                     or any(not isinstance(x, str) or not x.strip() for x in claims)
                     or len(set(claims)) != len(claims)):
@@ -110,6 +187,7 @@ def evaluate_evidence_use(
                 "predicted_claim_ids": list(claims),
                 "abstained": abstained,
                 "conflict_detected": conflict,
+                **({"answer_text": answer_text} if answer_text is not None else {}),
             })
     summaries = {}
     for arm, m in totals.items():
