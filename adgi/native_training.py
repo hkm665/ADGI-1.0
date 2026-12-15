@@ -119,19 +119,31 @@ def load_native_checkpoint(
     if not isinstance(payload, dict) or payload.get("schema") != CHECKPOINT_SCHEMA:
         raise ValueError("unsupported or invalid ADGI checkpoint schema")
     expected_config = model.config.to_dict()
-    if payload.get("model_config") != expected_config:
-        raise ValueError("checkpoint model configuration does not match target model")
+    saved_config = payload.get("model_config")
     model_state = payload.get("model_state")
+    if not isinstance(saved_config, dict):
+        raise ValueError("checkpoint model_config must be a mapping")
     if not isinstance(model_state, dict):
         raise ValueError("checkpoint model_state must be a mapping")
+    # Earlier experimental checkpoints had no enable_lcsi config field. Their
+    # state-dict keys provide an unambiguous architecture identity.
+    if "enable_lcsi" not in saved_config:
+        saved_config = {
+            **saved_config,
+            "enable_lcsi": any(
+                ".cognitive_state_proj." in key or key.endswith(".cognitive_state_gate")
+                for key in model_state
+            ),
+        }
+    if saved_config != expected_config:
+        raise ValueError("checkpoint model configuration does not match target model")
     expected_state = model.state_dict()
     expected_keys = set(expected_state)
     saved_keys = set(model_state)
     missing_keys = expected_keys - saved_keys
     unexpected_keys = saved_keys - expected_keys
-    # LCSI was added without changing the model config schema. Permit a
-    # pre-LCSI checkpoint only when every LCSI parameter is absent; partial
-    # LCSI payloads remain invalid. Zero gates preserve the legacy computation.
+    # A pre-LCSI checkpoint may load into an explicitly LCSI-enabled model only
+    # when the entire LCSI parameter set is absent; partial payloads are invalid.
     lcsi_keys = {
         key for key in expected_keys
         if ".cognitive_state_proj." in key or key.endswith(".cognitive_state_gate")
