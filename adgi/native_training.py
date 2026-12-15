@@ -375,7 +375,7 @@ def load_native_checkpoint(
             raise ValueError("resume checkpoint does not record an active EWC run")
         if continual_state is None:
             raise ValueError("resume checkpoint is missing its EWC consolidation state")
-    if continual_state is not None:
+    if continual_state is not None and (require_ewc_state or expected_ewc_state is not None):
         target_parameters = {
             name: parameter for name, parameter in model.named_parameters()
             if parameter.requires_grad
