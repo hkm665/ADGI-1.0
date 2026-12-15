@@ -74,3 +74,21 @@ Uncertainty-calibration experiment 16872400157 passes 5/5 for its synthetic info
 ## 8. Latest PR #12 CI state (rechecked 2026-12-15)
 
 At HEAD `80a9f1e271f6e8008e619ed5d2325a208e9a8391`, both push and pull_request runs were still in progress at the latest check. Focused jobs passed on both events; full-suite jobs and Native Transformer CPU jobs remained in progress. Do not mark the full suite or scientific acceptance as passed until completed logs are available.
+
+
+## 9. PR #12 exact-head CI completed: two distinct failures (2026-12-15)
+
+At PR #12 HEAD `80a9f1e271f6e8008e619ed5d2325a208e9a8391`, both push and pull_request workflows completed with failure.
+
+### ADGI test suite
+- Focused job passed.
+- Full-suite job failed: `Ran 1602 tests`, `failures=1`.
+- Sole failure: `test_evaluator_reports_per_field_and_per_turn_exact_match` in `tests/test_native_multiturn_evaluation.py:99`; actual `turn_exact_match_rate=0.0`, expected 1.0.
+- The previous three regressions (ledger audit previews, prompt contract wording, V2 fixture default) did not appear in the final failure list.
+- Follow-up diagnostic commit `670d9dd46ced5851b95056090adb93fb545934fe` modifies the assertion to print per-field mismatches on the next run. This is diagnostic instrumentation, **not a claimed fix**.
+
+### Native Transformer job
+- Job failed because the first context-conditioning causal experiment reported `SCIENTIFIC_ACCEPTANCE=NOT_ACCEPTED` and exited code 2.
+- Its robust-combined clean accuracy was 5/5, but content-swap accuracy was 0/5 and both-swap accuracy was 0/5; the causal acceptance gate failed. Later compositional and uncertainty runs reported acceptance, but cannot erase the earlier failed experiment.
+- The subsequent context-compositional and uncertainty experiment outputs accepted their own synthetic gates. They do not prove general language understanding.
+- Preserve the failed conditioning run and investigate why content-swap/both-swap accuracy collapsed despite high robust-combined clean accuracy. Do not remove the experiment, downgrade its gate, or treat later unrelated runs as a rerun of the failed condition.
