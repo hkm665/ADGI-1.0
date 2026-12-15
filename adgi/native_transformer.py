@@ -1,6 +1,7 @@
 """ADGI-native decoder-only Transformer research implementation."""
 from __future__ import annotations
 from dataclasses import asdict, dataclass
+import math
 from typing import Optional
 try:
  import torch
@@ -27,6 +28,11 @@ class NativeTransformerConfig:
  tie_embeddings:bool=True
  context_types:int=6
  enable_lcsi:bool=False
+ ffn_type:str="swiglu"
+ moe_num_experts:int=4
+ moe_top_k:int=2
+ moe_aux_loss_coefficient:float=0.01
+ moe_max_routed_tokens:int=16384
  def validate(self):
   if self.vocab_size<4 or self.d_model<=0 or self.n_layers<=0 or self.n_heads<=0: raise ValueError("invalid model dimensions")
   if self.d_model%self.n_heads: raise ValueError("d_model must be divisible by n_heads")
@@ -36,6 +42,13 @@ class NativeTransformerConfig:
   if self.d_ff<=0 or self.max_seq_len<=0 or self.rope_theta<=0: raise ValueError("invalid sequence or FFN configuration")
   if not 0<=self.dropout<1: raise ValueError("dropout must be in [0,1)")
   if not isinstance(self.enable_lcsi,bool): raise ValueError("enable_lcsi must be a boolean")
+  if self.ffn_type not in ("swiglu","moe"): raise ValueError("ffn_type must be 'swiglu' or 'moe'")
+  for name,value in (("moe_num_experts",self.moe_num_experts),("moe_top_k",self.moe_top_k),("moe_max_routed_tokens",self.moe_max_routed_tokens)):
+   if isinstance(value,bool) or not isinstance(value,int) or value<=0: raise ValueError(f"{name} must be a positive integer")
+  if self.moe_top_k>self.moe_num_experts: raise ValueError("moe_top_k cannot exceed moe_num_experts")
+  if (isinstance(self.moe_aux_loss_coefficient,bool) or not isinstance(self.moe_aux_loss_coefficient,(int,float))
+      or not math.isfinite(float(self.moe_aux_loss_coefficient)) or self.moe_aux_loss_coefficient<0):
+   raise ValueError("moe_aux_loss_coefficient must be finite and non-negative")
  def to_dict(self): return asdict(self)
 
 class ByteTokenizer:
@@ -116,7 +129,18 @@ if torch is not None:
  class TransformerBlock(nn.Module):
   def __init__(self,c):
    super().__init__(); self.attn_norm=RMSNorm(c.d_model,c.norm_eps); self.attention=GroupedQueryAttention(c)
-   self.ffn_norm=RMSNorm(c.d_model,c.norm_eps); self.feed_forward=SwiGLU(c); self.dropout=nn.Dropout(c.dropout)
+   self.ffn_norm=RMSNorm(c.d_model,c.norm_eps)
+   if c.ffn_type=="swiglu":
+    self.feed_forward=SwiGLU(c); self.uses_moe=False
+   else:
+    from .native_moe import NativeTopKMoE
+    self.feed_forward=NativeTopKMoE(
+     c.d_model,c.d_ff,num_experts=c.moe_num_experts,top_k=c.moe_top_k,
+     aux_loss_coefficient=c.moe_aux_loss_coefficient,
+     max_routed_tokens=c.moe_max_routed_tokens,
+    )
+    self.uses_moe=True
+   self.dropout=nn.Dropout(c.dropout)
    # LCSI parameters exist only in explicitly enabled experimental models.
    if c.enable_lcsi:
     self.cognitive_state_proj=nn.Linear(c.d_model,c.d_model,bias=False)
@@ -140,7 +164,20 @@ if torch is not None:
    else:
     attention_output=attention_result; present=None
    x=x+self.dropout(attention_output)
-   x=x+self.dropout(self.feed_forward(self.ffn_norm(x)))
+   moe_aux_loss=None
+   moe_router_stats=None
+   normalized=self.ffn_norm(x)
+   if self.uses_moe:
+    # The self-attention mask spans cached keys; MoE dispatch sees only the
+    # current hidden-state positions.
+    moe_mask = attention_mask[:, -x.shape[1]:] if attention_mask is not None else None
+    moe_result=self.feed_forward(normalized,attention_mask=moe_mask)
+    ffn_output=moe_result["hidden_states"]
+    moe_aux_loss=moe_result["aux_loss"]
+    moe_router_stats=moe_result["router_stats"]
+   else:
+    ffn_output=self.feed_forward(normalized)
+   x=x+self.dropout(ffn_output)
    if cognitive_state_vectors is not None:
     if not hasattr(self,"cognitive_state_proj"):
      raise ValueError("cognitive state vectors require enable_lcsi=True")
@@ -194,7 +231,9 @@ if torch is not None:
      raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
    elif cognitive_state_mask is not None:
     raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
-   return (x,present) if use_cache else x
+   if use_cache:
+    return x,present,moe_aux_loss,moe_router_stats
+   return x,moe_aux_loss,moe_router_stats
  class ADGINativeTransformer(nn.Module):
   def __init__(self,config):
    super().__init__(); config.validate(); self.config=config
@@ -321,6 +360,8 @@ if torch is not None:
    if attention_mask is not None and attention_mask.shape!=(input_ids.shape[0],total_len):
     raise ValueError("attention_mask must cover cached and current sequence")
    presents=[]
+   moe_aux_losses=[]
+   moe_router_stats=[]
    for index,layer in enumerate(self.layers):
     past=None if past_key_values is None else past_key_values[index]
     layer_result=layer(
@@ -331,13 +372,21 @@ if torch is not None:
      cognitive_state_mode=cognitive_state_mode,
     )
     if use_cache:
-     x,present=layer_result; presents.append(present)
+     x,present,aux_loss,router_stats=layer_result
+     presents.append(present)
     else:
-     x=layer_result
+     x,aux_loss,router_stats=layer_result
+    if aux_loss is not None:
+     moe_aux_losses.append(aux_loss)
+    if router_stats is not None:
+     moe_router_stats.append(router_stats)
    logits=self.lm_head(self.final_norm(x))
    result={"logits":logits}
    if return_hidden_states: result["hidden_states"]=self.final_norm(x)
    if use_cache: result["past_key_values"]=tuple(presents)
+   if moe_aux_losses:
+    result["moe_aux_loss"]=torch.stack(moe_aux_losses).mean()
+    result["moe_router_stats"]=moe_router_stats
    if labels is not None:
     if labels.shape!=logits.shape[:2]:
      raise ValueError("labels must match combined context/input sequence")
@@ -345,9 +394,13 @@ if torch is not None:
     shifted_labels=labels[:,1:].contiguous().view(-1)
     if shifted_labels.numel()==0 or not torch.any(shifted_labels!=-100):
      raise ValueError("labels must contain at least one next-token target")
-    result["loss"]=F.cross_entropy(
+    language_model_loss=F.cross_entropy(
      logits[:,:-1,:].contiguous().view(-1,logits.size(-1)),
      shifted_labels,ignore_index=-100,
+    )
+    result["language_model_loss"]=language_model_loss
+    result["loss"]=language_model_loss + result.get(
+     "moe_aux_loss",torch.zeros((),device=language_model_loss.device,dtype=language_model_loss.dtype)
     )
    if context_input_ids is not None: result["input_token_offset"]=context_input_ids.shape[1]
    return result
