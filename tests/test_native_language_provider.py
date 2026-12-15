@@ -41,6 +41,27 @@ class FakeNativeModel:
         return torch.cat((input_ids, suffix), dim=1)
 
 
+class FakeLCSINativeModel(FakeNativeModel):
+    def __init__(self, response, max_seq_len=1024):
+        super().__init__(response, max_seq_len=max_seq_len)
+        self.config = NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=max_seq_len, enable_lcsi=True,
+        )
+        self.encoded_state = None
+        self.generation_state = None
+
+    def encode_cognitive_state_records(self, input_ids, type_ids, attention_mask):
+        self.encoded_state = (input_ids.detach().clone(), type_ids.detach().clone(),
+                              attention_mask.detach().clone())
+        return torch.ones((input_ids.shape[0], input_ids.shape[1], 32),
+                          device=input_ids.device), attention_mask.bool().any(dim=2)
+
+    def generate(self, input_ids, *, max_new_tokens, eos_token_id, **kwargs):
+        self.generation_state = kwargs
+        return super().generate(input_ids, max_new_tokens=max_new_tokens, eos_token_id=eos_token_id)
+
+
 def valid_frame():
     return {
         "operation_hint": "查询",
@@ -55,6 +76,48 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
             model_version="test-checkpoint-v1",
             checkpoint_digest="a" * 64,
         )
+
+    def test_lcsi_provider_encodes_only_typed_non_authoritative_state(self):
+        model = FakeLCSINativeModel(valid_frame())
+        provider = NativeTransformerLanguageProvider(
+            model, cognitive_state_mode="cross_attention",
+        )
+        context = {
+            "recent_turns": [
+                {"turn_id": "u1", "role": "user", "source": "user_input", "content": "我需要北京的酒店"},
+                {"turn_id": "a1", "role": "assistant", "source": "model", "content": "你想住在北京"},
+                {"turn_id": "u2", "role": "user", "source": "user_input", "content": "预算每晚一千元以内"},
+            ],
+            "prior_interpretation_candidates": [
+                {"epistemic_status": "candidate_not_verified_fact",
+                 "semantic_frame": {"constraints": [{"field": "city", "value": "北京"}]}},
+                {"epistemic_status": "verified_fact",
+                 "semantic_frame": {"constraints": [{"field": "budget", "value": 1000}]}},
+            ],
+            "discourse_update_ledger": [
+                {"target_turn_id": "u1", "target_validation": {"status": "resolved_user_turn"},
+                 "epistemic_status": "candidate_not_verified_fact", "applied": False,
+                 "update": {"update_type": "supplement", "new_value": "北京"}},
+                {"target_turn_id": "missing", "target_validation": {"status": "unknown_target_turn"},
+                 "epistemic_status": "candidate_not_verified_fact", "applied": False,
+                 "update": {"update_type": "correct", "new_value": "上海"}},
+            ],
+        }
+        result = provider.generate_intent_draft(LanguageRequest(
+            request_id="native-lcsi-state",
+            text="帮我找酒店",
+            context=context,
+        ))
+        self.assertEqual(result.intent_draft["operation_hint"], "查询")
+        self.assertEqual(result.raw_response["cognitive_state"]["record_count"], 4)
+        self.assertEqual(result.raw_response["cognitive_state"]["mode"], "cross_attention")
+        ids, types, mask = model.encoded_state
+        self.assertEqual(tuple(ids.shape[:2]), (1, 4))
+        channel_ids = [int(types[0, index, 0].item()) for index in range(4)]
+        self.assertEqual(channel_ids, [0, 0, 1, 2])
+        self.assertEqual(model.generation_state["cognitive_state_mode"], "cross_attention")
+        self.assertIn("cognitive_state_vectors", model.generation_state)
+        self.assertTrue(torch.equal(mask.bool().any(dim=2), torch.ones((1, 4), dtype=torch.bool)))
 
     def test_native_model_emits_validated_semantic_candidate(self):
         provider = self.make_provider()
