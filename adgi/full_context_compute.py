@@ -238,6 +238,7 @@ def estimate_full_context_compute(
     batch_size: int = 1,
     latent_count: int = 32,
     target_tokens: int = 0,
+    target_batch_size: int | None = None,
 ) -> dict[str, Any]:
     """Return transparent operation-count estimates, never a latency prediction.
 
@@ -245,10 +246,12 @@ def estimate_full_context_compute(
     matrices. FFN MACs count the three SwiGLU linear maps; MoE multiplies this
     by top-k because each selected expert has the same configured width.
     """
+    if target_batch_size is None:
+        target_batch_size = batch_size
     values = {
         "token_count": token_count, "chunk_size": chunk_size,
-        "batch_size": batch_size, "latent_count": latent_count,
-        "target_tokens": target_tokens,
+        "batch_size": batch_size, "target_batch_size": target_batch_size,
+        "latent_count": latent_count, "target_tokens": target_tokens,
     }
     for name, value in values.items():
         minimum = 0 if name == "target_tokens" else 1
@@ -299,13 +302,13 @@ def estimate_full_context_compute(
     global_fusion_score_value_macs = (
         2 * batch_size * latent_count * chunks * width
     )
-    reasoning_cross_pairs = batch_size * layers * heads * target_tokens * latent_count
+    reasoning_cross_pairs = target_batch_size * layers * heads * target_tokens * latent_count
     if getattr(config, "enable_lcsi", False):
         reasoning_lcsi_projection_macs = (
-            batch_size * layers * (2 * target_tokens + 2 * latent_count) * width * width
+            target_batch_size * layers * (2 * target_tokens + 2 * latent_count) * width * width
         )
         reasoning_lcsi_score_value_macs = (
-            2 * batch_size * layers * target_tokens * latent_count * width
+            2 * target_batch_size * layers * target_tokens * latent_count * width
         )
     else:
         reasoning_lcsi_projection_macs = 0
@@ -316,6 +319,7 @@ def estimate_full_context_compute(
     return {
         "schema": "adgi-full-context-cost-estimate-v1",
         "batch_size": batch_size,
+        "target_batch_size": target_batch_size,
         "token_count": token_count,
         "chunk_size": chunk_size,
         "chunk_count": chunks,
@@ -467,7 +471,8 @@ def forward_with_manifest_context(
         output["loss"] = output["loss"] + context["moe_aux_loss"]
     output["context_compute_estimate"] = estimate_full_context_compute(
         model.config, token_count=context["token_count"],
-        chunk_size=computer.chunk_size, batch_size=int(input_ids.shape[0]),
+        chunk_size=computer.chunk_size, batch_size=int(context["cognitive_state_vectors"].shape[0]),
+        target_batch_size=int(input_ids.shape[0]),
         latent_count=int(context["cognitive_state_vectors"].shape[1]),
         target_tokens=int(input_ids.shape[1]),
     )
@@ -534,7 +539,8 @@ def generate_with_manifest_context(
             module.train(was_training)
     cost_estimate = estimate_full_context_compute(
         model.config, token_count=context["token_count"],
-        chunk_size=computer.chunk_size, batch_size=int(prompt_input_ids.shape[0]),
+        chunk_size=computer.chunk_size, batch_size=int(context["cognitive_state_vectors"].shape[0]),
+        target_batch_size=int(prompt_input_ids.shape[0]),
         latent_count=int(context["cognitive_state_vectors"].shape[1]),
         target_tokens=int(prompt_input_ids.shape[1]) + max_new_tokens,
     )
