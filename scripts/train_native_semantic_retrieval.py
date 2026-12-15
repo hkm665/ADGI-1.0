@@ -119,6 +119,9 @@ def main(argv=None):
     if not isinstance(payload, dict) or not isinstance(payload.get("model_config"), dict):
         raise ValueError("invalid Native Transformer base checkpoint")
     config = NativeTransformerConfig(**payload["model_config"])
+    config.validate()
+    if args.max_seq_len > config.max_seq_len:
+        raise ValueError("--max-seq-len cannot exceed the base checkpoint context window")
     backbone = build_model(config)
     base_metadata = load_native_checkpoint(base_path, backbone, map_location="cpu")
     tokenizer_metadata = base_metadata.get("tokenizer_metadata", {})
