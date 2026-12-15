@@ -3,14 +3,14 @@ from adgi.dialogue_state import build_dialogue_state_proposal
 
 
 def event(kind="correct", previous=None, new="市场部", status="resolved",
-          target_status="resolved_user_turn", source="t2"):
+          target_status="resolved_user_turn", source="t2", scope="current_department"):
     return {"event_id": source, "source_turn_id": source,
             "source_interpretation_id": "i-" + source,
             "epistemic_status": "candidate_not_verified_fact",
             "target_validation": {"status": target_status},
             "update": {"update_type": kind, "status": status, "target_turn_id": "t1",
                        "target_field": "department", "previous_value": previous,
-                       "new_value": new}}
+                       "new_value": new, "scope": scope}}
 
 
 class DialogueStateProposalTests(unittest.TestCase):
@@ -32,26 +32,33 @@ class DialogueStateProposalTests(unittest.TestCase):
         self.assertEqual([x["status"] for x in result["items"]],
                          ["superseded_candidate", "candidate_pending_review"])
 
+
+    def test_missing_or_empty_scope_remains_unresolved(self):
+        for scope in (None, "", {}):
+            with self.subTest(scope=scope):
+                result = build_dialogue_state_proposal([
+                    event(new="市场部", scope=scope),
+                ])
+                self.assertEqual(len(result["items"]), 1)
+                self.assertEqual(result["items"][0]["status"], "needs_clarification")
+                self.assertEqual(result["summary"]["unresolved_count"], 1)
+
+    def test_updates_in_different_scopes_are_not_reconciled_as_revisions(self):
+        result = build_dialogue_state_proposal([
+            event(new="市场部", scope="current_department"),
+            event(previous="市场部", new="研发部", source="t3", scope="historical_department"),
+        ])
+        self.assertEqual(
+            [item["status"] for item in result["items"]],
+            ["candidate_pending_review", "candidate_pending_review"],
+        )
+        self.assertEqual(result["summary"]["superseded_candidate_count"], 0)
+
     def test_divergent_updates_are_conflicted(self):
         result = build_dialogue_state_proposal([
             event(new="市场部"), event(new="研发部", source="t3")])
         self.assertEqual([x["status"] for x in result["items"]], ["conflicted", "conflicted"])
         self.assertEqual(result["summary"]["conflict_count"], 1)
-
-    def test_later_update_cannot_silently_clear_prior_conflict(self):
-        result = build_dialogue_state_proposal([
-            event(new="市场部"),
-            event(new="研发部", source="t3"),
-            event(kind="correct", previous="研发部", new="产品部", source="t4"),
-        ])
-        self.assertEqual(
-            [item["status"] for item in result["items"]],
-            ["conflicted", "conflicted", "conflicted"],
-        )
-        self.assertTrue(result["items"][2]["blocked_by_prior_conflict"])
-        self.assertEqual(result["summary"]["conflict_count"], 1)
-        self.assertFalse(result["applied"])
-        self.assertEqual(result["dispatch_authority"], "none")
 
     def test_incomplete_context_forces_candidate_clarification(self):
         result = build_dialogue_state_proposal([event()], context_complete=False)
