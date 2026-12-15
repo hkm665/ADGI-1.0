@@ -128,6 +128,20 @@ def load_dataset(path: str | Path) -> dict[str, Any]:
     return validate_dataset(raw)
 
 
+def _safe_json_value(value: Any) -> Any:
+    """Convert malformed provider output into strict-JSON diagnostic evidence."""
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        import math
+        return value if math.isfinite(value) else repr(value)
+    if isinstance(value, Mapping):
+        return {str(key): _safe_json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_safe_json_value(item) for item in value]
+    return repr(value)
+
+
 def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any]:
     """Run each dialogue through the real NLPSystem facade; compare every frame field."""
     # Callers may pass raw fixtures directly instead of using load_dataset().
@@ -138,6 +152,7 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
     fields = _fields_for_schema(dataset["schema"])
     field_totals = {name: {"correct": 0, "total": 0} for name in fields}
     case_reports = []
+    error_review_queue = []
     total_turns = 0
     exact_turns = 0
     exact_cases = 0
@@ -183,6 +198,34 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
             turn_exact = not mismatches
             if turn_exact:
                 exact_turns += 1
+            if mismatches:
+                # Holdout failures become review evidence, never automatic SFT rows.
+                # Gold labels are deliberately excluded from this queue.
+                safe_prediction = _safe_json_value(actual)
+                review_identity = _canonical({
+                    "dataset_sha256": hashlib.sha256(_canonical(dict(dataset)).encode("utf-8")).hexdigest(),
+                    "case_id": case["id"], "turn_index": index,
+                })
+                error_review_queue.append({
+                    "review_id": hashlib.sha256(review_identity.encode("utf-8")).hexdigest(),
+                    "source_case_id": case["id"],
+                    "source_turn_index": index,
+                    "phenomena": list(case["phenomena"]),
+                    "dialogue_prefix": [item["text"] for item in case["turns"][:index]],
+                    "source_text": turn["text"],
+                    "predicted_semantic_frame": safe_prediction,
+                    "mismatch_fields": [item["field"] for item in mismatches],
+                    "provider": {
+                        "name": getattr(provider, "provider_name", type(provider).__name__),
+                        "model_version": getattr(provider, "model_version", "unknown"),
+                        "checkpoint_sha256": getattr(provider, "checkpoint_digest", None),
+                        "prompt_contract_version": getattr(provider, "prompt_contract_version", None),
+                    },
+                    "source_split": metadata["split"],
+                    "training_eligible": False,
+                    "review_status": "pending_independent_adjudication",
+                    "required_next_step": "adjudicate_into_a_new_training_dataset_version",
+                })
             turn_reports.append({
                 "turn_index": index,
                 "status": result.get("status"),
@@ -236,6 +279,12 @@ def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any
             "field_accuracy": field_accuracy,
         },
         "cases": case_reports,
+        "error_review_queue": error_review_queue,
+        "error_review_policy": (
+            "Review evidence only. Gold labels are excluded; heldout failures are never "
+            "automatically promoted into training data. Independent adjudication must "
+            "create a new versioned training split, while sealed test data remains sealed."
+        ),
         "interpretation": (
             "Exact-match diagnostic only. This report does not establish general language "
             "understanding, causal reasoning, truth grounding, or deployment readiness."
