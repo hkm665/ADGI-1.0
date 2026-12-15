@@ -73,6 +73,12 @@ class NLPSystemTests(unittest.TestCase):
             second["semantic_frame"]["discourse_updates"][0]["target_turn_id"],
             first["turn_id"])
         self.assertFalse(second["world_state_mutated"])
+        proposal = second["dialogue_state_proposal"]
+        self.assertEqual(proposal["schema_version"], "adgi-dialogue-state-proposal-v1")
+        self.assertEqual(proposal["items"][0]["status"], "candidate_pending_review")
+        self.assertFalse(proposal["applied"])
+        self.assertFalse(proposal["world_state_mutated"])
+        self.assertEqual(proposal["dispatch_authority"], "none")
 
     def test_prior_correction_events_remain_visible_as_unapplied_candidates(self):
         first = self.nlp.process("c-correction", "员工 E-100 属于销售部")
