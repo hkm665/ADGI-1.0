@@ -14,7 +14,7 @@ from adgi.native_evidence import build_evidence_context
 from adgi.cognitive_context import CognitiveContextItem
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from adgi.native_training import save_native_checkpoint, load_native_checkpoint
-from adgi.native_semantic_retrieval import NativeSemanticRetrievalHead, NativeDenseCorpusRetriever
+from adgi.native_semantic_retrieval import NativeSemanticRetrievalHead, NativeDenseCorpusRetriever, HybridFoundationRetriever
 
 
 def row(record_id, prompt, answer, topic):
@@ -266,6 +266,17 @@ class FoundationCorpusRetrieverTests(unittest.TestCase):
             self.assertEqual(native.calls, 2)
             self.assertTrue(response["hits"])
             self.assertIn("consumed", response["answer"])
+            hybrid = HybridFoundationRetriever(retriever, dense, rrf_constant=10)
+            combined = hybrid(
+                query="Python functions return values", domain="python",
+                knowledge_kind="procedural_skill", entities=["functions"], limit=5,
+                trusted_scope={"tenant": "tenant-a"}, authorization_required=True,
+            )
+            combined_ids = [hit.evidence.record_id for hit in combined]
+            self.assertEqual(len(combined_ids), len(set(combined_ids)))
+            self.assertTrue(combined)
+            self.assertTrue(all(hit.score > 0 for hit in combined))
+            self.assertEqual(len(calls), 15)
 
     def test_rejects_non_training_file_and_ineligible_records(self):
         with tempfile.TemporaryDirectory() as directory:
