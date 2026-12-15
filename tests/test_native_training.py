@@ -753,6 +753,50 @@ class NativeTrainingTests(unittest.TestCase):
                 )
             self.assertTrue(torch.equal(before, first_module.lora_A))
 
+    def test_standard_native_trainer_updates_lora_without_mutating_base_weights(self):
+        from adgi.native_parameter_efficient import inject_lora_adapters
+
+        torch.manual_seed(73)
+        model = build_model(self.config())
+        inject_lora_adapters(
+            model, rank=2, alpha=4.0, target_suffixes=("attention.q_proj",),
+        )
+        base_before = {
+            name: parameter.detach().clone()
+            for name, parameter in model.named_parameters()
+            if not parameter.requires_grad
+        }
+        adapter_before = {
+            name: parameter.detach().clone()
+            for name, parameter in model.named_parameters()
+            if parameter.requires_grad
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "lora-native-trainer.pt"
+            result = train_native_transformer(
+                model, [self.batches()[0]],
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-2, seed=73),
+                checkpoint_path=checkpoint,
+            )
+            self.assertEqual(result["global_step"], 1)
+            self.assertTrue(any(
+                not torch.equal(adapter_before[name], parameter.detach())
+                for name, parameter in model.named_parameters()
+                if name in adapter_before
+            ))
+            self.assertTrue(all(
+                torch.equal(base_before[name], parameter.detach())
+                for name, parameter in model.named_parameters()
+                if name in base_before
+            ))
+            restored = build_model(self.config())
+            inject_lora_adapters(
+                restored, rank=2, alpha=4.0, target_suffixes=("attention.q_proj",),
+            )
+            load_native_checkpoint(checkpoint, restored)
+            for name, value in model.state_dict().items():
+                self.assertTrue(torch.equal(value, restored.state_dict()[name]))
+
     def test_lora_adapters_train_separately_and_bind_to_base_checkpoint(self):
         import hashlib
         from adgi.native_parameter_efficient import (
