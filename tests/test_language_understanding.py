@@ -189,6 +189,24 @@ class LanguageUnderstandingTests(unittest.TestCase):
         self.assertNotIn("referent_id", coref)
         self.assertEqual(result["status"], "needs_clarification")
 
+
+    def test_identifier_prefix_is_not_mistaken_for_a_grounded_referent(self):
+        request = LanguageRequest(
+            request_id="coref-id-boundary", text="他现在调到市场部了吗？",
+            context={"recent_turns": [{
+                "turn_id": "turn-1", "role": "user", "source": "user_input",
+                "content": "员工 E-301 在销售部。",
+            }]},
+        )
+        result = understand_text(CoreferenceProvider([{
+            "mention": "他", "resolution_status": "resolved",
+            "referent_id": "E-30", "source_turn_id": "turn-1",
+            "evidence_text": "他现在调到市场部了吗？",
+        }]), request)
+        coref = result["semantic_frame"]["coreferences"][0]
+        self.assertEqual(coref["resolution_status"], "unresolved")
+        self.assertNotIn("referent_id", coref)
+
     def test_ambiguous_coreference_drops_ungrounded_candidates(self):
         request = LanguageRequest(
             request_id="coref-partial", text="他现在调到市场部了吗？",
