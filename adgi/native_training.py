@@ -341,6 +341,17 @@ def load_native_checkpoint(
             raise ValueError("checkpoint EWC strength does not match requested run")
     if not isinstance(require_replay_state, bool):
         raise TypeError("require_replay_state must be a boolean")
+    if expected_replay_config is not None:
+        if not isinstance(expected_replay_config, Mapping):
+            raise TypeError("expected_replay_config must be a mapping")
+        saved_replay = training_metadata.get(
+            "replay", {"samples_per_epoch": 0, "seed": 0}
+        )
+        if not isinstance(saved_replay, Mapping):
+            raise ValueError("checkpoint replay metadata must be a mapping")
+        for key, expected_value in expected_replay_config.items():
+            if saved_replay.get(key) != expected_value:
+                raise ValueError(f"checkpoint replay {key} does not match requested run")
     if require_replay_state and replay_buffer is None:
         raise ValueError("replay_buffer is required to resume replay training")
     if require_replay_state and replay_state is None:
@@ -351,15 +362,6 @@ def load_native_checkpoint(
             or replay_buffer.max_tokens != replay_state["max_tokens"]
         ):
             raise ValueError("replay buffer capacity does not match checkpoint state")
-    if expected_replay_config is not None:
-        if not isinstance(expected_replay_config, Mapping):
-            raise TypeError("expected_replay_config must be a mapping")
-        saved_replay = training_metadata.get("replay", {})
-        if not isinstance(saved_replay, Mapping):
-            raise ValueError("checkpoint replay metadata must be a mapping")
-        for key, expected_value in expected_replay_config.items():
-            if saved_replay.get(key) != expected_value:
-                raise ValueError(f"checkpoint replay {key} does not match requested run")
     if require_ewc_state:
         continual_metadata = training_metadata.get("continual_learning", {})
         if (
