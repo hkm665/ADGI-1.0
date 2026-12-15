@@ -16,6 +16,7 @@ class NativeTopKMoETests(unittest.TestCase):
         stats = result["router_stats"]
         self.assertEqual(stats["routed_token_count"], 10)
         self.assertEqual(int(stats["expert_token_counts"].sum()), 20)
+        self.assertTrue(torch.equal(stats["expert_token_counts"], stats["expert_assignment_counts"]))
         self.assertAlmostEqual(float(stats["expert_token_fraction"].sum()), 1.0, places=6)
         self.assertTrue(torch.isfinite(result["aux_loss"]).item())
 
@@ -73,6 +74,73 @@ class NativeTopKMoETests(unittest.TestCase):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, "finite values"):
                     layer(x)
+
+    def test_top1_and_top2_router_gradients_are_finite_and_nonzero(self):
+        for top_k in (1, 2):
+            torch.manual_seed(101 + top_k)
+            layer = NativeTopKMoE(16, 32, num_experts=4, top_k=top_k)
+            hidden = torch.randn(2, 4, 16, requires_grad=True)
+            result = layer(hidden)
+            task_loss = result["hidden_states"].square().mean()
+            (task_loss + result["aux_loss"]).backward()
+            gradient = layer.router.weight.grad
+            self.assertIsNotNone(gradient)
+            self.assertTrue(torch.isfinite(gradient).all().item())
+            self.assertGreater(float(gradient.abs().sum()), 0.0)
+
+    def test_extreme_router_collapse_and_uniform_tie_telemetry(self):
+        layer = NativeTopKMoE(16, 32, num_experts=4, top_k=1)
+        hidden = torch.ones(1, 5, 16)
+        with torch.no_grad():
+            layer.router.weight.zero_()
+        uniform = layer(hidden)
+        stats = uniform["router_stats"]
+        self.assertEqual(stats["routed_token_count"], 5)
+        self.assertEqual(int(stats["expert_assignment_counts"].sum()), 5)
+        self.assertEqual(int((stats["expert_assignment_counts"] > 0).sum()), 1)
+        self.assertTrue(torch.allclose(
+            stats["expert_importance"],
+            torch.full((4,), 0.25),
+            atol=1e-6,
+        ))
+        self.assertTrue(torch.isfinite(uniform["aux_loss"]).item())
+        with torch.no_grad():
+            layer.router.weight[0].fill_(1.0)
+        collapsed = layer(hidden)
+        collapsed_stats = collapsed["router_stats"]
+        self.assertEqual(int(collapsed_stats["expert_assignment_counts"][0]), 5)
+        self.assertGreater(float(collapsed_stats["expert_importance"][0]), 0.9)
+        self.assertTrue(torch.isfinite(collapsed["aux_loss"]).item())
+
+    def test_single_token_and_non_contiguous_input(self):
+        layer = self.make_layer()
+        single = layer(torch.randn(1, 1, 16))
+        self.assertEqual(single["router_stats"]["routed_token_count"], 1)
+        self.assertEqual(int(single["router_stats"]["expert_assignment_counts"].sum()), 2)
+        non_contiguous = torch.randn(2, 16, 5).transpose(1, 2)
+        self.assertFalse(non_contiguous.is_contiguous())
+        result = layer(non_contiguous)
+        self.assertEqual(tuple(result["hidden_states"].shape), (2, 5, 16))
+        self.assertTrue(torch.isfinite(result["hidden_states"]).all().item())
+
+    def test_cpu_bfloat16_autocast_accumulates_safely(self):
+        layer = self.make_layer()
+        hidden = torch.randn(1, 3, 16)
+        with torch.autocast(device_type="cpu", dtype=torch.bfloat16):
+            result = layer(hidden)
+            loss = result["hidden_states"].float().square().mean() + result["aux_loss"]
+        self.assertTrue(torch.isfinite(result["hidden_states"]).all().item())
+        self.assertTrue(torch.isfinite(loss).item())
+        loss.backward()
+        self.assertIsNotNone(layer.router.weight.grad)
+        self.assertTrue(torch.isfinite(layer.router.weight.grad).all().item())
+
+    def test_hidden_states_on_wrong_device_fail_before_linear(self):
+        layer = self.make_layer()
+        if hasattr(torch, "device"):
+            meta_hidden = torch.empty((1, 2, 16), device="meta")
+            with self.assertRaisesRegex(ValueError, "parameter device"):
+                layer(meta_hidden)
 
     def test_auxiliary_coefficient_validation(self):
         for value in (float("nan"), float("inf"), -0.1, True):
