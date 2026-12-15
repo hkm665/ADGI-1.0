@@ -117,11 +117,15 @@ if torch is not None:
    self.ffn_norm=RMSNorm(c.d_model,c.norm_eps); self.feed_forward=SwiGLU(c); self.dropout=nn.Dropout(c.dropout)
    # Optional read-only ADGI cognitive pathway. Zero gate preserves exact baseline behavior.
    self.cognitive_state_proj=nn.Linear(c.d_model,c.d_model,bias=False)
-   # Keep a trainable read projection; zero only the gate so baseline logits remain exact.
-   # Zeroing both would make the gate and projection gradients simultaneously zero.
    self.cognitive_state_gate=nn.Parameter(torch.zeros(()))
+   self.cognitive_state_cross_q=nn.Linear(c.d_model,c.d_model,bias=False)
+   self.cognitive_state_cross_k=nn.Linear(c.d_model,c.d_model,bias=False)
+   self.cognitive_state_cross_v=nn.Linear(c.d_model,c.d_model,bias=False)
+   self.cognitive_state_cross_o=nn.Linear(c.d_model,c.d_model,bias=False)
+   self.cognitive_state_cross_gate=nn.Parameter(torch.zeros(()))
+   self.cognitive_state_heads=c.n_heads
   def forward(self,x,attention_mask=None,*,past_key_value=None,position_offset=0,use_cache=False,
-              cognitive_state_vectors=None,cognitive_state_mask=None):
+              cognitive_state_vectors=None,cognitive_state_mask=None,cognitive_state_mode="pooled"):
    attention_result=self.attention(
     self.attn_norm(x),attention_mask=attention_mask,past_key_value=past_key_value,
     position_offset=position_offset,use_cache=use_cache,
@@ -145,11 +149,35 @@ if torch is not None:
      state_mask=cognitive_state_mask.bool()
     if not torch.isfinite(cognitive_state_vectors).all():
      raise ValueError("cognitive_state_vectors must be finite")
-    weights=state_mask.to(cognitive_state_vectors.dtype).unsqueeze(-1)
-    denominator=weights.sum(dim=1).clamp_min(1.0)
-    pooled=(cognitive_state_vectors*weights).sum(dim=1)/denominator
-    state_delta=self.cognitive_state_proj(pooled).unsqueeze(1)
-    x=x+torch.tanh(self.cognitive_state_gate)*state_delta
+    if cognitive_state_mode == "pooled":
+     weights=state_mask.to(cognitive_state_vectors.dtype).unsqueeze(-1)
+     denominator=weights.sum(dim=1).clamp_min(1.0)
+     pooled=(cognitive_state_vectors*weights).sum(dim=1)/denominator
+     state_delta=self.cognitive_state_proj(pooled).unsqueeze(1)
+     x=x+torch.tanh(self.cognitive_state_gate)*state_delta
+    elif cognitive_state_mode == "cross_attention":
+     b,t,d=x.shape
+     state_len=cognitive_state_vectors.shape[1]
+     if state_len == 0:
+      raise ValueError("cognitive state sequence must not be empty")
+     heads=self.cognitive_state_heads
+     head_dim=d//heads
+     q=self.cognitive_state_cross_q(x).view(b,t,heads,head_dim).transpose(1,2)
+     k=self.cognitive_state_cross_k(cognitive_state_vectors).view(b,state_len,heads,head_dim).transpose(1,2)
+     v=self.cognitive_state_cross_v(cognitive_state_vectors).view(b,state_len,heads,head_dim).transpose(1,2)
+     empty=~state_mask.bool().any(dim=1)
+     safe_mask=state_mask.bool().clone()
+     if empty.any():
+      safe_mask[empty,0]=True
+      v=v.clone()
+      v[empty,:,0,:]=0
+     attended=F.scaled_dot_product_attention(q,k,v,attn_mask=safe_mask[:,None,None,:],dropout_p=0.0)
+     attended=attended.transpose(1,2).contiguous().view(b,t,d)
+     attended=self.cognitive_state_cross_o(attended)
+     attended=attended.masked_fill(empty[:,None,None],0.0)
+     x=x+torch.tanh(self.cognitive_state_cross_gate)*attended
+    else:
+     raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
    elif cognitive_state_mask is not None:
     raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
    return (x,present) if use_cache else x
@@ -171,6 +199,7 @@ if torch is not None:
    self,input_ids,*,attention_mask=None,labels=None,context_input_ids=None,
    context_type_ids=None,context_attention_mask=None,past_key_values=None,use_cache=False,
    return_hidden_states=False,cognitive_state_vectors=None,cognitive_state_mask=None,
+   cognitive_state_mode="pooled",
   ):
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
    if input_ids.numel() and (input_ids.min()<0 or input_ids.max()>=self.config.vocab_size):
@@ -239,6 +268,7 @@ if torch is not None:
      position_offset=past_len,use_cache=use_cache,
      cognitive_state_vectors=cognitive_state_vectors,
      cognitive_state_mask=cognitive_state_mask,
+     cognitive_state_mode=cognitive_state_mode,
     )
     if use_cache:
      x,present=layer_result; presents.append(present)
@@ -265,7 +295,7 @@ if torch is not None:
   def generate(
    self,input_ids,*,max_new_tokens,eos_token_id=None,
    context_input_ids=None,context_type_ids=None,context_attention_mask=None,
-   cognitive_state_vectors=None,cognitive_state_mask=None,
+   cognitive_state_vectors=None,cognitive_state_mask=None,cognitive_state_mode="pooled",
   ):
    """Greedy generation with a bounded KV cache and optional cognitive prefix."""
    if max_new_tokens<0: raise ValueError("max_new_tokens must be non-negative")
@@ -296,7 +326,7 @@ if torch is not None:
        text_window_ids,context_input_ids=context_input_ids,
        context_type_ids=context_type_ids,context_attention_mask=context_attention_mask,
        cognitive_state_vectors=cognitive_state_vectors,cognitive_state_mask=cognitive_state_mask,
-       use_cache=True,
+       cognitive_state_mode=cognitive_state_mode,use_cache=True,
       )
       cache=output["past_key_values"]
       if context_length:
@@ -325,6 +355,7 @@ if torch is not None:
       output=self(
        new_token,past_key_values=cache,attention_mask=cache_mask,use_cache=True,
        cognitive_state_vectors=cognitive_state_vectors,cognitive_state_mask=cognitive_state_mask,
+       cognitive_state_mode=cognitive_state_mode,
       )
       cache=output["past_key_values"]
      logits=output["logits"][:,-1,:]
