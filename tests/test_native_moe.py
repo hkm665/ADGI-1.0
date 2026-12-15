@@ -65,6 +65,15 @@ class NativeTopKMoETests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "max_routed_tokens"):
             layer(x)
 
+    def test_non_finite_hidden_states_are_rejected_before_routing(self):
+        layer = self.make_layer()
+        for value in (float("nan"), float("inf"), float("-inf")):
+            x = torch.zeros(1, 2, 16)
+            x[0, 0, 0] = value
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "finite values"):
+                    layer(x)
+
     def test_auxiliary_coefficient_validation(self):
         for value in (float("nan"), float("inf"), -0.1, True):
             with self.assertRaises(ValueError):
