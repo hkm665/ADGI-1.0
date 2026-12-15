@@ -21,7 +21,7 @@ The projection uses the normal Linear initializer and the scalar gate initialize
 
 The same state can be supplied on each cached decoding step. LCSI does not alter self-attention masks, RoPE positions, or KV-cache tensors.
 
-The standard Native training and evaluation batch contract accepts `cognitive_state_vectors`, optional `cognitive_state_mask`, and `cognitive_state_mode`. Both reader modes therefore pass through the same optimizer, validation, and checkpoint lifecycle as ordinary next-token training. The mechanism can be isolated by freezing the base Transformer and optimizing only parameters under the `cognitive_state_*` namespace. Token-level typed records are encoded with `encode_cognitive_state_records` before being passed as vectors; the current trainer does not silently accept raw record IDs as a separate batch field.
+The standard Native training and evaluation batch contract accepts either the complete typed-record triplet `cognitive_state_input_ids`, `cognitive_state_type_ids`, `cognitive_state_attention_mask`, or lower-level pre-encoded `cognitive_state_vectors` with an optional `cognitive_state_mask`; the two forms cannot be mixed. `cognitive_state_mode` selects `pooled` or `cross_attention`. Typed records are encoded inside the model during training/evaluation and once before generation prefill; cached decoding reuses the same encoded vectors and mask. `configure_native_lcsi_trainability` freezes the base Transformer by default and exposes the in-block reader namespace, while shared embeddings remain frozen unless explicitly enabled. The mechanism can therefore be isolated without silently changing base parameters.
 
 ## Validation added
 
@@ -29,7 +29,8 @@ The standard Native training and evaluation batch contract accepts `cognitive_st
 - no LCSI parameters or compute path in the default configuration;
 - typed record encoding uses shared Native embeddings, honors channel IDs and excludes padded tokens;
 - gradients flow through the shared token/type embeddings when the encoder output is supervised;
-- standard Native trainer/evaluator accept both LCSI reader modes and update adapter parameters in controlled adapter-only tests;
+- standard Native trainer/evaluator accept typed-record and pre-encoded LCSI inputs, both reader modes, and update reader parameters in controlled adapter-only tests;
+- typed records → standard trainer update → checkpoint reload → cached generation end-to-end path, with byte-identical frozen base parameters;
 - strict checkpoint identity with explicit LCSI configuration and legacy config inference only when the old state-dict shape makes it unambiguous;
 - nonzero state intervention after controlled gate/projection activation;
 - masked-state invariance;
