@@ -174,7 +174,10 @@ class FullContextComputeTests(unittest.TestCase):
 
     def test_manifest_context_is_passed_into_normal_native_generation(self):
         torch.manual_seed(23)
-        model = self._model()
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=2, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=8, enable_lcsi=True,
+        ))
         with torch.no_grad():
             for layer in model.layers:
                 layer.cognitive_state_cross_gate.fill_(0.2)
