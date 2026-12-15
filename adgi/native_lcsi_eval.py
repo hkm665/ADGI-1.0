@@ -120,11 +120,35 @@ def evaluate_lcsi_ablation(model, batches: Iterable[Mapping], *, device=None):
     mean_delta = sum(deltas) / n
     if n > 1:
         sample_variance = sum((value - mean_delta) ** 2 for value in deltas) / (n - 1)
-        sample_std = math.sqrt(sample_variance)
-        standard_error = sample_std / math.sqrt(n)
+        example_sample_std = math.sqrt(sample_variance)
+        example_standard_error = example_sample_std / math.sqrt(n)
     else:
-        sample_std = None
-        standard_error = None
+        example_sample_std = None
+        example_standard_error = None
+
+    # Multiple chunks from one source document are correlated observations.
+    # Estimate document-level uncertainty only when IDs are supplied.
+    deltas_by_document = {}
+    for row in paired:
+        document_id = row["document_id"]
+        if isinstance(document_id, str) and document_id.strip():
+            deltas_by_document.setdefault(document_id, []).append(
+                row["delta_nll_without_minus_with"]
+            )
+    document_means = [
+        sum(values) / len(values) for values in deltas_by_document.values()
+    ]
+    if len(document_means) > 1:
+        document_mean_delta = sum(document_means) / len(document_means)
+        document_variance = sum(
+            (value - document_mean_delta) ** 2 for value in document_means
+        ) / (len(document_means) - 1)
+        document_sample_std = math.sqrt(document_variance)
+        document_standard_error = document_sample_std / math.sqrt(len(document_means))
+    else:
+        document_mean_delta = None
+        document_sample_std = None
+        document_standard_error = None
     return {
         "schema": "adgi-lcsi-matched-ablation-v1",
         "evaluation_type": "teacher_forced_next_token",
@@ -139,8 +163,13 @@ def evaluate_lcsi_ablation(model, batches: Iterable[Mapping], *, device=None):
         "with_state_token_accuracy": totals["with_state_correct"] / totals["target_tokens"],
         "without_state_token_accuracy": totals["without_state_correct"] / totals["target_tokens"],
         "mean_paired_example_nll_delta_without_minus_with": mean_delta,
-        "paired_delta_sample_std": sample_std,
-        "paired_delta_standard_error": standard_error,
+        "paired_example_delta_sample_std": example_sample_std,
+        "paired_example_delta_standard_error": example_standard_error,
+        "paired_document_mean_nll_delta_without_minus_with": document_mean_delta,
+        "paired_document_delta_sample_std": document_sample_std,
+        "paired_document_delta_standard_error": document_standard_error,
+        "independent_document_count": len(document_means),
+        "uncertainty_unit": "document" if len(document_means) > 1 else "not_estimable",
         "examples_with_lower_nll_when_state_supplied": sum(
             row["delta_nll_without_minus_with"] > 0 for row in paired
         ),
