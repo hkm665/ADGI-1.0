@@ -57,6 +57,23 @@ def validate_dataset(dataset: Any) -> dict[str, Any]:
     cases = dataset.get("cases")
     if not isinstance(cases, list) or not cases:
         raise ValueError("dataset must contain non-empty cases")
+    # Check benchmark coverage before per-turn schema details so a dataset
+    # missing whole dialogue phenomena reports the primary acceptance failure.
+    preflight_coverage: set[str] = set()
+    for case_index, case in enumerate(cases):
+        if not isinstance(case, dict):
+            raise ValueError(f"cases[{case_index}] must be an object")
+        phenomena = case.get("phenomena")
+        if not isinstance(phenomena, list) or not phenomena or any(
+            not isinstance(item, str) or item not in REQUIRED_PHENOMENA
+            for item in phenomena
+        ):
+            raise ValueError(f"cases[{case_index}].phenomena must list supported benchmark categories")
+        preflight_coverage.update(phenomena)
+    preflight_missing = sorted(REQUIRED_PHENOMENA - preflight_coverage)
+    if preflight_missing:
+        raise ValueError(f"heldout dataset lacks required phenomena: {preflight_missing}")
+
     seen = set()
     covered_phenomena: set[str] = set()
     for case_index, case in enumerate(cases):
@@ -84,6 +101,10 @@ def validate_dataset(dataset: Any) -> dict[str, Any]:
             expected = turn.get("expected_semantic_frame")
             if not isinstance(expected, dict):
                 raise ValueError(f"{label}.expected_semantic_frame must be an object")
+            # V2 treats an omitted discourse_updates label as an explicitly
+            # empty update list, matching the SFT source-data compatibility rule.
+            if dataset.get("schema") == DATASET_SCHEMA_V2:
+                expected.setdefault("discourse_updates", [])
             missing = sorted(set(fields) - set(expected))
             extra = sorted(set(expected) - set(fields))
             if missing or extra:
