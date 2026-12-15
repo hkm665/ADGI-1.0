@@ -181,6 +181,20 @@ class FullContextComputeTests(unittest.TestCase):
             80 * 614400 * 3 * 256 * 704,
         )
         self.assertIn("does not remove", estimate["important_boundary"])
+        self.assertEqual(
+            estimate["estimated_attention_score_value_macs"],
+            2 * 80 * 614400 * 2048 * 256,
+        )
+        self.assertEqual(
+            estimate["estimated_attention_projection_macs"],
+            80 * 614400 * (2 * 256 * 256 + 2 * 256 * 128),
+        )
+        self.assertEqual(
+            estimate["estimated_core_transformer_macs"],
+            estimate["estimated_attention_score_value_macs"]
+            + estimate["estimated_attention_projection_macs"]
+            + estimate["estimated_swiglu_ffn_macs"],
+        )
 
     def test_manifest_compute_rejects_tokenizer_vocabulary_mismatch(self):
         class BadTokenizer:
