@@ -458,14 +458,15 @@ if torch is not None:
                 for key, value in trusted_scope.items()
             ):
                 raise PermissionError("trusted caller scope is required")
-            if not isinstance(query, str) or not query.strip():
-                raise ValueError("query must be non-empty")
-            if not isinstance(domain, str) or not domain.strip():
-                raise ValueError("domain must be non-empty")
-            if knowledge_kind not in KNOWLEDGE_KINDS:
+            if not isinstance(query, str) or not query.strip() or len(query) > 2000:
+                raise ValueError("query must be non-empty and at most 2000 characters")
+            if not isinstance(domain, str) or not domain.strip() or len(domain) > 128:
+                raise ValueError("domain must be non-empty and at most 128 characters")
+            if not isinstance(knowledge_kind, str) or knowledge_kind not in KNOWLEDGE_KINDS:
                 raise ValueError("unsupported knowledge_kind")
-            if not isinstance(entities, list) or any(not isinstance(item, str) or not item.strip() for item in entities):
-                raise ValueError("entities must be a list of non-empty strings")
+            if (not isinstance(entities, list) or len(entities) > 20
+                    or any(not isinstance(item, str) or not item.strip() or len(item) > 200 for item in entities)):
+                raise ValueError("entities must be a list of at most 20 non-empty strings of at most 200 characters")
             if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
                 raise ValueError("limit must be an integer from 1 to 20")
             query_text = " ".join([query, domain, knowledge_kind, *entities])
