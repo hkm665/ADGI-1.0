@@ -171,7 +171,7 @@ class NativeTrainingTests(unittest.TestCase):
             vocab_size=260, d_model=64, n_layers=1, n_heads=4,
             n_kv_heads=2, d_ff=128, max_seq_len=16, dropout=0.0,
         ))
-        with self.assertRaisesRegex(ValueError, "parameter names"):
+        with self.assertRaisesRegex(ValueError, "shape mismatch"):
             ewc_penalty(other, state)
 
 
