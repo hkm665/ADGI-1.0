@@ -34,6 +34,7 @@ def main() -> None:
     parser.add_argument("--layers", type=_ints, default=[40, 60, 80])
     parser.add_argument("--chunk-sizes", type=_ints, default=[512, 1024, 2048])
     parser.add_argument("--chunk-batch-sizes", type=_ints, default=[1, 2, 4, 8])
+    parser.add_argument("--chunk-latent-counts", type=_ints, default=[2, 4, 8])
     parser.add_argument("--d-model", type=int, default=256)
     parser.add_argument("--d-ff", type=int, default=704)
     parser.add_argument("--warmup", type=int, default=1)
@@ -62,8 +63,8 @@ def main() -> None:
 
     token_ids = torch.randint(4, 260, (1, args.tokens), device=device)
     results = []
-    for layers, chunk_size, chunk_batch_size in itertools.product(
-        args.layers, args.chunk_sizes, args.chunk_batch_sizes
+    for layers, chunk_size, chunk_batch_size, chunk_latent_count in itertools.product(
+        args.layers, args.chunk_sizes, args.chunk_batch_sizes, args.chunk_latent_counts
     ):
         if chunk_size > 4096:
             parser.error("chunk size cannot exceed this benchmark profile's 4096-token active window")
@@ -74,6 +75,7 @@ def main() -> None:
         model = build_model(config).to(device=device, dtype=dtype).eval()
         computer = FullContextComputer(
             model, chunk_size=chunk_size, chunk_batch_size=chunk_batch_size,
+            chunk_latent_count=chunk_latent_count,
             gradient_checkpointing=args.gradient_checkpointing,
         ).to(device=device, dtype=dtype)
         if args.mode == "inference":
@@ -130,6 +132,7 @@ def main() -> None:
                 "tokens": args.tokens,
                 "chunk_size": chunk_size,
                 "chunk_batch_size": chunk_batch_size,
+                "chunk_latent_count": chunk_latent_count,
                 "chunks": int(last["processed_chunks"][0].item()),
                 "parameters": count_parameters(model),
                 "mean_seconds": mean_seconds,
@@ -157,7 +160,8 @@ def main() -> None:
                 "mode": args.mode,
                 "layers": layers, "d_model": args.d_model, "dtype": str(dtype),
                 "tokens": args.tokens, "chunk_size": chunk_size,
-                "chunk_batch_size": chunk_batch_size, "device": str(device),
+                "chunk_batch_size": chunk_batch_size,
+                "chunk_latent_count": chunk_latent_count, "device": str(device),
                 "oom": True,
             }
         results.append(row)
