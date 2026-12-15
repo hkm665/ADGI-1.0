@@ -243,20 +243,47 @@ class FullContextComputer(nn.Module):
 
             summaries: list[torch.Tensor] = []
             valid_chunks: list[torch.Tensor] = []
+            local_latents_by_chunk: list[torch.Tensor] = []
             for chunk_index, (hidden, mask) in enumerate(zip(hidden_chunks, mask_chunks)):
                 weights = mask.to(hidden.dtype).unsqueeze(-1)
                 counts = weights.sum(dim=1)
                 summary = (hidden * weights).sum(dim=1) / counts.clamp_min(1.0)
-                summary = summary + self._chunk_position_encoding(
+                chunk_valid = mask.any(dim=1)
+                chunk_queries = self.chunk_latent_queries.expand(batch_size, -1, -1)
+                safe_mask = mask.clone()
+                empty_rows = ~safe_mask.any(dim=1)
+                safe_hidden = hidden
+                if empty_rows.any():
+                    safe_mask[empty_rows, 0] = True
+                    safe_hidden = hidden.clone()
+                    safe_hidden[empty_rows, 0, :] = 0.0
+                local_latents, _ = self.chunk_fusion(
+                    chunk_queries,
+                    safe_hidden,
+                    safe_hidden,
+                    key_padding_mask=~safe_mask,
+                    need_weights=False,
+                )
+                local_latents = self.chunk_fusion_norm(chunk_queries + local_latents)
+                if empty_rows.any():
+                    local_latents = local_latents.masked_fill(empty_rows[:, None, None], 0.0)
+                position = self._chunk_position_encoding(
                     chunk_index, hidden.shape[-1],
                     device=hidden.device, dtype=hidden.dtype,
                 )
-                summaries.append(summary)
-                valid_chunks.append(mask.any(dim=1))
+                local_latents = local_latents + position
+                local_latents_by_chunk.append(local_latents)
+                summaries.append(summary + position)
+                valid_chunks.append(chunk_valid)
             chunk_states = torch.stack(summaries, dim=1)
             chunk_mask = torch.stack(valid_chunks, dim=1)
+            chunk_latents = torch.stack(local_latents_by_chunk, dim=1)
+            chunk_latent_mask = chunk_mask.repeat_interleave(self.chunk_latent_count, dim=1)
+            flat_chunk_latents = chunk_latents.reshape(
+                batch_size, len(chunk_starts) * self.chunk_latent_count, -1
+            )
             latents = reducer(
-                chunk_states, chunk_mask, previous_latents=latents,
+                flat_chunk_latents, chunk_latent_mask, previous_latents=latents,
             )
             router_stats_by_stage.append(stage_stats)
 
@@ -277,6 +304,9 @@ class FullContextComputer(nn.Module):
             "cognitive_state_mask": latent_mask,
             "chunk_states": chunk_states,
             "chunk_mask": chunk_mask,
+            "chunk_latents": flat_chunk_latents,
+            "chunk_latent_mask": chunk_latent_mask,
+            "chunk_latent_count": self.chunk_latent_count,
             "processed_tokens": valid_tokens.sum(dim=1),
             "processed_chunks": chunk_mask.sum(dim=1),
             "chunk_token_counts": torch.stack(
