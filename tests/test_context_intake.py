@@ -1,3 +1,5 @@
+import hashlib
+import json
 import unittest
 
 from adgi.context_intake import (
@@ -64,16 +66,25 @@ class RequestContextIntakeTests(unittest.TestCase):
 
     def test_rejects_noncanonical_chunk_ids_and_boolean_indices(self):
         manifest = ingest_request_context("hello world" * 10, min_bytes=1, max_bytes=1000, chunk_bytes=32)
-        tampered = {**manifest, "chunks": [dict(item) for item in manifest["chunks"]]}
-        tampered["chunks"][0]["chunk_id"] = "forged"
-        tampered["manifest_sha256"] = __import__("hashlib").sha256(
-            __import__("json").dumps(
-                {key:value for key,value in tampered.items() if key != "manifest_sha256"},
-                ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
-            ).encode("utf-8")
-        ).hexdigest()
+
+        def resign(value):
+            unsigned = {key:value for key,value in value.items() if key != "manifest_sha256"}
+            value["manifest_sha256"] = hashlib.sha256(
+                json.dumps(unsigned, ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":"), allow_nan=False).encode("utf-8")
+            ).hexdigest()
+
+        forged_id = {**manifest, "chunks": [dict(item) for item in manifest["chunks"]]}
+        forged_id["chunks"][0]["chunk_id"] = "forged"
+        resign(forged_id)
         with self.assertRaisesRegex(ValueError, "indices and IDs"):
-            verify_context_manifest(tampered)
+            verify_context_manifest(forged_id)
+
+        boolean_index = {**manifest, "chunks": [dict(item) for item in manifest["chunks"]]}
+        boolean_index["chunks"][0]["index"] = True
+        resign(boolean_index)
+        with self.assertRaisesRegex(ValueError, "indices and IDs"):
+            verify_context_manifest(boolean_index)
 
     def test_profile_reports_full_byte_coverage_without_claiming_tokens(self):
         manifest = ingest_request_context("hello\nworld" * 20, min_bytes=1, max_bytes=1000, chunk_bytes=32)
