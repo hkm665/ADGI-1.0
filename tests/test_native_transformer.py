@@ -124,6 +124,26 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertFalse(torch.allclose(changed,baseline))
   self.assertTrue(torch.allclose(changed,masked_change,atol=1e-6,rtol=1e-6))
 
+ def test_lcsi_zero_gate_has_gradient_path_into_gate_then_projection(self):
+  torch.manual_seed(107); m=build_model(self.config())
+  tokens=torch.tensor([[1,10,11,12]])
+  state=torch.randn(1,3,32)
+  loss=m(tokens,labels=tokens,cognitive_state_vectors=state)["loss"]
+  loss.backward()
+  gate=m.layers[0].cognitive_state_gate
+  projection=m.layers[0].cognitive_state_proj.weight
+  self.assertIsNotNone(gate.grad)
+  self.assertGreater(gate.grad.abs().sum().item(),0.0)
+  # At an identity-preserving zero gate, projection gradients are expected
+  # to be zero on the first step, but the gate itself must be learnable.
+  self.assertTrue(projection.grad is None or projection.grad.abs().sum().item()==0.0)
+  with torch.no_grad():
+   gate.fill_(0.1)
+  m.zero_grad(set_to_none=True)
+  m(tokens,labels=tokens,cognitive_state_vectors=state)["loss"].backward()
+  self.assertIsNotNone(projection.grad)
+  self.assertGreater(projection.grad.abs().sum().item(),0.0)
+
  def test_lcsi_cached_generation_matches_full_logits(self):
   torch.manual_seed(103); m=build_model(self.config()).eval()
   tokens=torch.tensor([[1,10,11,12]])
