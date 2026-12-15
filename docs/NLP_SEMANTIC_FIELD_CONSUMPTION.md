@@ -1,8 +1,8 @@
 # NLP semantic-field consumption audit
 
 - Contract reviewed: `adgi-task-model-candidate-v1`
-- Scope: current PR #4 implementation at `a1dabeb0023499b77a1b282ea70352baa5493f96`
-- Status: code-path audit; this document does not claim that candidate semantics are verified facts or executable task inputs.
+- Scope: current PR #4 implementation on `chatgpt/nlp-system-integrated-20261214`
+- Status: code-path audit; semantic-graph projection is now consumed by task-candidate preparation, but no model-produced field is thereby verified as a world fact or made executable.
 
 ## Field-by-field map
 
@@ -16,23 +16,25 @@
 | `relations` | `relations` | Candidate display/review only | Retained, not converted into verified predicates or planner constraints. |
 | `constraints` | `constraints` | Candidate display/review only | Not yet compiled into Problem DSL constraints. |
 | `temporal_context` | `temporal_context` | Candidate display/review only | Not yet normalized against a trusted clock/calendar or planner domain. |
-| `coreferences` | `coreferences` | Candidate display/review only | Not yet committed into a provenance-preserving active-context ledger. |
+| `coreferences` | `coreferences` | Candidate display/review only | Still not committed into a provenance-preserving active-context ledger. |
 | `ambiguities` | `unresolved_slots[]` | `review_status` gate | Any unresolved ambiguity keeps the candidate at `needs_clarification`. |
 | `clarification_questions` | `unresolved_slots[]` | `review_status` gate | Any question keeps the candidate at `needs_clarification`. |
+| `discourse_updates` | `discourse_updates[]` via `semantic_graph.nodes[type=discourse_update]` | Unresolved/ambiguous/contradictory updates add `unresolved_slots[]` and block confirmation | Typed, provenance-bearing proposal only; even `resolved` corrections are not applied to dialogue or world state. |
 | Context truncation metadata | `provenance.context_truncated` and `context_loss_manifest`; `unresolved_slots[].kind=context_incomplete` | `review_status` gate | Fail-closed: incomplete context cannot become confirmation-ready. |
 | Original user utterance | `source_text` and SHA-256 provenance | Candidate digest and capability-binding provenance | User source is retained; model-generated fields remain candidates. |
 
 ## Actual call path
 
 1. `NLPSystem.process()` stores the user turn and `CandidateInterpretation`; provider output is explicitly candidate-only.
-2. `prepare_task_model_candidate()` reloads the exact persisted user turn and interpretation, checks turn/conversation provenance, and copies semantic fields into a non-executable `adgi-task-model-candidate-v1` object.
+2. `prepare_task_model_candidate()` reloads the exact persisted user turn and interpretation, checks turn/conversation provenance, validates the semantic graph, recomputes it from the persisted source turn and frame to detect drift, then projects typed graph nodes into a non-executable `adgi-task-model-candidate-v1` object. Legacy frame-only interpretations remain supported.
 3. `prepare_capability_binding_candidate()` accepts an explicit caller-supplied `capability_id` and explicit caller-supplied `arguments`. It validates those arguments against a trusted versioned schema. It does not read `intent.operation_hint` or `candidate_arguments` to select or populate a binding.
 4. `run_nlp_task_pipeline()` requires a caller-supplied declarative Problem DSL. It stores only the digest/provenance of `semantic_candidate`; the candidate cannot mutate the Problem. Planning and verification operate on that explicit Problem. `execute_plan()` is deterministic state-model simulation, not external dispatch.
 
 ## Gaps that remain real
 
-- The semantic graph is a review/audit representation; its nodes and edges are not currently planner/verifier inputs.
-- `entities`, `relations`, `constraints`, `temporal_context`, and `coreferences` are preserved but do not yet have trusted domain consumers.
+- The semantic graph is now consumed by task-candidate preparation as the canonical typed projection and integrity boundary; its nodes and edges are still not planner/verifier inputs.
+- `entities`, `relations`, `constraints`, `temporal_context`, and `coreferences` are projected into task candidates but do not yet have trusted domain consumers or change planner/verifier decisions.
+- `discourse_updates` are schema-validated and carried as append-only proposals. There is not yet a dialogue-state reducer that checks target existence/order/scope and computes superseded versus active candidate assertions.
 - There is no general, safe `TaskCandidate -> Problem DSL` compiler. Do not invent one by forwarding model fields. A future compiler must be domain-specific, schema-versioned, provenance-aware, and independently validated; unsupported or conflicting fields must remain unresolved.
 - The current context-loss mechanism detects truncation and blocks confirmation, but it does not yet summarize and preserve all active user constraints across arbitrarily long conversations.
 - Capability binding is a proposal boundary, not identity authentication, authorization, policy approval, explicit confirmation, or dispatch.
