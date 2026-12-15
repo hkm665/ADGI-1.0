@@ -52,10 +52,10 @@ def row(record_id, prompt, answer, topic):
             },
         },
     }
-    value["record_schema"] = "adgi.foundation.record.v1"
     value["content_sha256"] = hashlib.sha256(
         json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
+    value["record_schema"] = "adgi.foundation.record.v1"
     value["quarantine_reasons"] = []
     value["eligibility"] = "training_eligible"
     return value
