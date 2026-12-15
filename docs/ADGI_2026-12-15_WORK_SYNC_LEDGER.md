@@ -92,3 +92,8 @@ At PR #12 HEAD `80a9f1e271f6e8008e619ed5d2325a208e9a8391`, both push and pull_re
 - Its robust-combined clean accuracy was 5/5, but content-swap accuracy was 0/5 and both-swap accuracy was 0/5; the causal acceptance gate failed. Later compositional and uncertainty runs reported acceptance, but cannot erase the earlier failed experiment.
 - The subsequent context-compositional and uncertainty experiment outputs accepted their own synthetic gates. They do not prove general language understanding.
 - Preserve the failed conditioning run and investigate why content-swap/both-swap accuracy collapsed despite high robust-combined clean accuracy. Do not remove the experiment, downgrade its gate, or treat later unrelated runs as a rerun of the failed condition.
+
+
+### Diagnostic instrumentation correction
+
+The first diagnostic assertion edit on PR #12 (commit `670d9dd`) accidentally wrote literal backslash-n sequences and failed the compile step before tests ran. This was an implementation error in the diagnostic edit, not a product-code regression. It was corrected in `7a5fce2cbe842b0afb197d519baa41384eab655c`; the next exact-head CI must confirm compilation and expose the underlying semantic-frame mismatch. Do not treat the failed diagnostic-only run as a test of the underlying evaluator fix.
