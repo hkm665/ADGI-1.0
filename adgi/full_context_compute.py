@@ -15,6 +15,7 @@ from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 
 from adgi.context_intake import verify_context_manifest
+from adgi.inter_chunk_exchange import RequestLocalLatentReducer
 
 
 class FullContextComputer(nn.Module):
@@ -40,6 +41,7 @@ class FullContextComputer(nn.Module):
         chunk_latent_count: int = 4,
         latent_count: int = 32,
         gradient_checkpointing: bool = True,
+        exchange_interval: int = 0,
     ) -> None:
         super().__init__()
         if isinstance(chunk_size, bool) or not isinstance(chunk_size, int) or chunk_size <= 0:
@@ -50,6 +52,10 @@ class FullContextComputer(nn.Module):
             raise ValueError("chunk_latent_count must be a positive integer")
         if isinstance(latent_count, bool) or not isinstance(latent_count, int) or latent_count <= 0:
             raise ValueError("latent_count must be a positive integer")
+        if isinstance(exchange_interval, bool) or not isinstance(exchange_interval, int) or exchange_interval < 0:
+            raise ValueError("exchange_interval must be a non-negative integer")
+        if exchange_interval > config.n_layers:
+            raise ValueError("exchange_interval cannot exceed model layer count")
         config = getattr(model, "config", None)
         if config is None or not getattr(config, "enable_lcsi", False):
             raise ValueError("full-context computation requires a model configured with enable_lcsi=True")
@@ -60,6 +66,7 @@ class FullContextComputer(nn.Module):
         self.chunk_batch_size = chunk_batch_size
         self.chunk_latent_count = chunk_latent_count
         self.gradient_checkpointing = bool(gradient_checkpointing)
+        self.exchange_interval = exchange_interval
         device = model.token_embedding.weight.device
         dtype = model.token_embedding.weight.dtype
         self.latent_queries = nn.Parameter(
@@ -88,6 +95,12 @@ class FullContextComputer(nn.Module):
             dtype=dtype,
         )
         self.fusion_norm = nn.LayerNorm(config.d_model, device=device, dtype=dtype)
+        self.inter_chunk_reducer = (
+            RequestLocalLatentReducer(
+                config.d_model, config.n_heads, latent_count,
+            ).to(device=device, dtype=dtype)
+            if exchange_interval > 0 else None
+        )
 
     @staticmethod
     def _chunk_position_encoding(index: int, width: int, *, device, dtype) -> torch.Tensor:
@@ -123,6 +136,160 @@ class FullContextComputer(nn.Module):
             for row in output.get("moe_router_stats", [])
         ]
         return hidden, aux_loss, router_stats
+
+    def _forward_periodic_exchange(
+        self,
+        input_ids: torch.Tensor,
+        valid_tokens: torch.Tensor,
+    ) -> dict[str, Any]:
+        """Retain chunk hidden states and exchange request-local latents by layer range."""
+        batch_size, sequence_length = input_ids.shape
+        if self.exchange_interval > 0:
+            return self._forward_periodic_exchange(input_ids, valid_tokens)
+        chunk_starts = list(range(0, sequence_length, self.chunk_size))
+        hidden_chunks: list[torch.Tensor] = []
+        mask_chunks: list[torch.Tensor] = []
+        for start in chunk_starts:
+            end = min(start + self.chunk_size, sequence_length)
+            ids = input_ids[:, start:end]
+            mask = valid_tokens[:, start:end]
+            padding = self.chunk_size - ids.shape[1]
+            if padding:
+                ids = F.pad(ids, (0, padding), value=0)
+                mask = F.pad(mask, (0, padding), value=False)
+            hidden_chunks.append(self.model.token_embedding(ids))
+            mask_chunks.append(mask)
+
+        reducer = self.inter_chunk_reducer
+        if reducer is None or self.exchange_interval <= 0:
+            raise RuntimeError("periodic exchange path requires an enabled latent reducer")
+        latents = reducer.latent_queries.expand(batch_size, -1, -1)
+        latent_mask = torch.ones(
+            latents.shape[:2], device=input_ids.device, dtype=torch.bool,
+        )
+        ranges = [
+            (start, min(start + self.exchange_interval, self.model.config.n_layers))
+            for start in range(0, self.model.config.n_layers, self.exchange_interval)
+        ]
+        aux_numerator: torch.Tensor | None = None
+        aux_denominator = 0
+        router_stats_by_stage: list[list[list[dict[str, Any]]]] = []
+
+        for layer_start, layer_end in ranges:
+            stage_stats: list[list[dict[str, Any]]] = []
+            for group_start in range(0, len(chunk_starts), self.chunk_batch_size):
+                group_indices = list(range(
+                    group_start,
+                    min(group_start + self.chunk_batch_size, len(chunk_starts)),
+                ))
+                flat_hidden = torch.cat(
+                    [hidden_chunks[index] for index in group_indices], dim=0
+                )
+                flat_mask = torch.cat(
+                    [mask_chunks[index] for index in group_indices], dim=0
+                )
+                group_valid_tokens = int(flat_mask.sum().item())
+                if (
+                    getattr(self.model.config, "ffn_type", "swiglu") == "moe"
+                    and group_valid_tokens > self.model.config.moe_max_routed_tokens
+                ):
+                    raise ValueError(
+                        "periodic exchange chunk microbatch exceeds MoE max_routed_tokens; "
+                        "reduce chunk_size, chunk_batch_size, or request batch size"
+                    )
+                group_latents = latents.unsqueeze(0).expand(
+                    len(group_indices), -1, -1, -1
+                ).reshape(len(group_indices) * batch_size, latents.shape[1], latents.shape[2])
+                group_latent_mask = latent_mask.unsqueeze(0).expand(
+                    len(group_indices), -1, -1
+                ).reshape(len(group_indices) * batch_size, latent_mask.shape[1])
+                def run_range(hidden, mask, state, state_mask):
+                    result = self.model.forward_layer_range(
+                        hidden,
+                        layer_start=layer_start,
+                        layer_end=layer_end,
+                        attention_mask=mask,
+                        cognitive_state_vectors=state,
+                        cognitive_state_mask=state_mask,
+                        cognitive_state_mode="cross_attention",
+                    )
+                    aux = result.get("moe_aux_loss")
+                    if aux is None:
+                        aux = result["hidden_states"].sum() * 0.0
+                    return result["hidden_states"], aux, result.get("moe_router_stats", [])
+                if self.gradient_checkpointing and self.training and torch.is_grad_enabled():
+                    hidden_out, aux_loss, router_stats = checkpoint(
+                        run_range, flat_hidden, flat_mask, group_latents,
+                        group_latent_mask, use_reentrant=False,
+                    )
+                else:
+                    hidden_out, aux_loss, router_stats = run_range(
+                        flat_hidden, flat_mask, group_latents, group_latent_mask,
+                    )
+                if group_valid_tokens:
+                    weighted_aux = aux_loss * group_valid_tokens
+                    aux_numerator = (
+                        weighted_aux if aux_numerator is None
+                        else aux_numerator + weighted_aux
+                    )
+                    aux_denominator += group_valid_tokens
+                stage_stats.append(router_stats)
+                restored = hidden_out.reshape(
+                    len(group_indices), batch_size, self.chunk_size, -1
+                )
+                for local_index, chunk_index in enumerate(group_indices):
+                    hidden_chunks[chunk_index] = restored[local_index]
+
+            summaries: list[torch.Tensor] = []
+            valid_chunks: list[torch.Tensor] = []
+            for chunk_index, (hidden, mask) in enumerate(zip(hidden_chunks, mask_chunks)):
+                weights = mask.to(hidden.dtype).unsqueeze(-1)
+                counts = weights.sum(dim=1)
+                summary = (hidden * weights).sum(dim=1) / counts.clamp_min(1.0)
+                summary = summary + self._chunk_position_encoding(
+                    chunk_index, hidden.shape[-1],
+                    device=hidden.device, dtype=hidden.dtype,
+                )
+                summaries.append(summary)
+                valid_chunks.append(mask.any(dim=1))
+            chunk_states = torch.stack(summaries, dim=1)
+            chunk_mask = torch.stack(valid_chunks, dim=1)
+            latents = reducer(
+                chunk_states, chunk_mask, previous_latents=latents,
+            )
+            router_stats_by_stage.append(stage_stats)
+
+        latent_mask = torch.ones(
+            latents.shape[:2], device=input_ids.device, dtype=torch.bool,
+        )
+        if aux_numerator is None:
+            context_moe_aux_loss = latents.sum() * 0.0
+        else:
+            # Each range contributes its own token-weighted mean. Normalize by
+            # valid tokens times number of ranges to avoid over-weighting depth.
+            context_moe_aux_loss = aux_numerator / max(
+                aux_denominator * len(ranges), 1
+            )
+        return {
+            "moe_aux_loss": context_moe_aux_loss,
+            "moe_aux_loss_scope": "token-weighted mean across layer ranges and chunk microbatches",
+            "moe_router_stats_by_stage": router_stats_by_stage,
+            "cognitive_state_vectors": latents,
+            "cognitive_state_mask": latent_mask,
+            "chunk_states": chunk_states,
+            "chunk_mask": chunk_mask,
+            "processed_tokens": valid_tokens.sum(dim=1),
+            "processed_chunks": chunk_mask.sum(dim=1),
+            "chunk_token_counts": torch.stack(
+                [mask.sum(dim=1) for mask in mask_chunks], dim=1
+            ),
+            "chunk_batch_size": self.chunk_batch_size,
+            "exchange_interval": self.exchange_interval,
+            "exchange_count": len(ranges),
+            "executed_token_layer_evaluations": (
+                valid_tokens.sum(dim=1) * self.model.config.n_layers
+            ),
+        }
 
     def forward(
         self,
