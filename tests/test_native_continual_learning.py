@@ -73,6 +73,17 @@ class NativeContinualLearningTests(unittest.TestCase):
         self.assertEqual(state["schema"], "adgi-ewc-state-v1")
         self.assertTrue(torch.isfinite(ewc_penalty(model, state)).item())
 
+    def test_fisher_estimation_preserves_preexisting_parameter_gradients(self):
+        model = self.make_model()
+        original = {}
+        for name, parameter in model.named_parameters():
+            parameter.grad = torch.full_like(parameter, 0.125)
+            original[name] = parameter.grad
+        estimate_diagonal_fisher(model, self.batches(), max_batches=1)
+        for name, parameter in model.named_parameters():
+            self.assertIs(parameter.grad, original[name])
+            self.assertTrue(torch.equal(parameter.grad, torch.full_like(parameter, 0.125)))
+
     def test_fisher_setup_failure_does_not_change_model_mode(self):
         model = self.make_model()
         for parameter in model.parameters():
