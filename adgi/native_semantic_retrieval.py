@@ -358,6 +358,40 @@ if torch is not None:
             raise ValueError("semantic retrieval epoch received no batches")
         return {"steps": steps, "mean_loss": sum(losses) / len(losses), "losses": losses}
 
+
+    def load_native_semantic_retrieval_checkpoint(
+        path,
+        head,
+        *,
+        base_checkpoint_path,
+        expected_tokenizer_metadata,
+        map_location="cpu",
+    ):
+        """Load a projection only when its base checkpoint and tokenizer match exactly."""
+        _require_torch()
+        digest = hashlib.sha256(open(base_checkpoint_path, "rb").read()).hexdigest()
+        payload = torch.load(path, map_location=map_location, weights_only=True)
+        if not isinstance(payload, dict) or payload.get("schema") != "adgi-native-semantic-retrieval-checkpoint-v1":
+            raise ValueError("unsupported semantic retrieval checkpoint schema")
+        if payload.get("base_checkpoint_sha256") != digest:
+            raise ValueError("semantic retrieval head was trained against a different base checkpoint")
+        if payload.get("model_config") != head.config.to_dict():
+            raise ValueError("semantic retrieval head model configuration mismatch")
+        if payload.get("tokenizer_metadata") != dict(expected_tokenizer_metadata):
+            raise ValueError("semantic retrieval head tokenizer metadata mismatch")
+        if payload.get("projection_dim") != head.projection.out_features:
+            raise ValueError("semantic retrieval projection dimension mismatch")
+        state = payload.get("projection_state_dict")
+        if not isinstance(state, dict):
+            raise ValueError("semantic retrieval checkpoint has no projection state")
+        head.projection.load_state_dict(state, strict=True)
+        return {
+            "base_checkpoint_sha256": digest,
+            "corpus_fingerprint": payload.get("corpus_fingerprint"),
+            "split_manifest": payload.get("split_manifest"),
+            "sealed_test_metrics": payload.get("sealed_test_metrics"),
+        }
+
     @torch.no_grad()
     def retrieval_recall_at_k(query_embeddings, document_embeddings, positive_indices, *, k: int = 5):
         if query_embeddings.ndim != 2 or document_embeddings.ndim != 2:
@@ -390,4 +424,7 @@ else:
         _require_torch()
 
     def build_semantic_retrieval_dataloaders(*args, **kwargs):
+        _require_torch()
+
+    def load_native_semantic_retrieval_checkpoint(*args, **kwargs):
         _require_torch()
