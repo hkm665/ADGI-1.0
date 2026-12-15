@@ -100,9 +100,9 @@ These are operation-count comparisons, not measured FLOPs, speedups, memory use 
 
 ### 5.1 Current baseline: post-encoding latent fusion
 
-Each chunk is encoded independently by the shared stack. A latent bank then attends over the chunk states. This creates a global conditioning representation while keeping token-level attention local.
+Each chunk is encoded independently by the shared stack. A learned local query bank (four slots by default) cross-attends over all token hidden states in that chunk. The ordered local latents are then read by the global latent bank. This creates a higher-bandwidth global conditioning representation while keeping token-level attention local.
 
-Known limitation: a chunk summary and a finite latent bank can lose rare names, exact numbers, code symbols, ordering details or low-frequency constraints. The source manifest remains authoritative for exact details.
+Known limitation: multiple local latents reduce the one-vector-per-chunk bottleneck but do not remove lossy compression. A finite local/global latent budget can still lose rare names, exact numbers, code symbols, ordering details or low-frequency constraints. The source manifest remains authoritative for exact details.
 
 ### 5.2 Research extension: periodic inter-chunk exchange
 
