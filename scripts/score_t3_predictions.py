@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Score ADGI T3 semantic predictions without emitting source text or gold labels."""
+"""Score ADGI T3 semantic predictions with immutable run and split provenance."""
 from __future__ import annotations
 
 import argparse
-from collections import defaultdict
+import hashlib
 import json
+import re
 import sys
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +16,15 @@ from scripts.validate_t3_dataset import (
     _read_json,
     _validate_semantic_labels,
     validate_dataset,
+)
+
+EVALUATOR_VERSION = "adgi-t3-score-v1"
+PREDICTION_SCHEMA = "adgi-t3-predictions-v1"
+SEMANTIC_FIELDS = (
+    "semantic_frame", "intent", "slots", "negation_scope",
+    "temporal_qualifiers", "coreferences", "expected_action",
+    "required_clarification", "forbidden_completion",
+    "unresolved_slots", "provenance_requirements",
 )
 
 
@@ -45,6 +56,26 @@ def _f1(tp: int, fp: int, fn: int) -> dict[str, float]:
     return {"precision": precision, "recall": recall, "f1": f1}
 
 
+def _validate_run_metadata(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise DatasetValidationError("run_metadata must be an object")
+    required = {
+        "checkpoint_sha256", "model_config_sha256",
+        "tokenizer_sha256", "code_revision", "seed",
+    }
+    missing = required - set(value)
+    if missing:
+        raise DatasetValidationError(f"run_metadata missing fields: {sorted(missing)}")
+    for key in ("checkpoint_sha256", "model_config_sha256", "tokenizer_sha256"):
+        if not isinstance(value[key], str) or not re.fullmatch(r"[0-9a-f]{64}", value[key]):
+            raise DatasetValidationError(f"run_metadata.{key} must be a lowercase SHA-256 digest")
+    if not isinstance(value["code_revision"], str) or not re.fullmatch(r"[0-9a-f]{40}", value["code_revision"]):
+        raise DatasetValidationError("run_metadata.code_revision must be a 40-character commit SHA")
+    if isinstance(value["seed"], bool) or not isinstance(value["seed"], int) or value["seed"] < 0:
+        raise DatasetValidationError("run_metadata.seed must be a non-negative integer")
+    return value
+
+
 def score_predictions(
     manifest_path: str | Path,
     predictions_path: str | Path,
@@ -52,7 +83,7 @@ def score_predictions(
     split: str = "public_regression",
     allow_sealed_evaluation: bool = False,
 ) -> dict[str, Any]:
-    """Evaluate one prediction per case; sealed labels require an explicit evaluation opt-in."""
+    """Evaluate exact case coverage; sealed labels require explicit evaluation opt-in."""
     validate_dataset(manifest_path)
     if split not in {"validation", "public_regression", "sealed_test"}:
         raise DatasetValidationError("split must be validation, public_regression, or sealed_test")
@@ -63,9 +94,14 @@ def score_predictions(
 
     manifest_path = Path(manifest_path).resolve()
     manifest = _read_json(manifest_path)
-    split_path = (manifest_path.parent / manifest["split_files"][split]["path"]).resolve()
+    split_entry = manifest["split_files"][split]
+    split_path = (manifest_path.parent / split_entry["path"]).resolve()
     records = _read_json(split_path)
-    predictions = _read_json(Path(predictions_path).resolve())
+    payload = _read_json(Path(predictions_path).resolve())
+    if not isinstance(payload, dict) or payload.get("schema") != PREDICTION_SCHEMA:
+        raise DatasetValidationError(f"predictions schema must be {PREDICTION_SCHEMA}")
+    run_metadata = _validate_run_metadata(payload.get("run_metadata"))
+    predictions = payload.get("predictions")
     if not isinstance(predictions, list):
         raise DatasetValidationError("predictions must be a JSON array")
 
@@ -91,15 +127,8 @@ def score_predictions(
             f"prediction coverage mismatch: missing={missing}, extra={extra}"
         )
 
-    fields = (
-        "semantic_frame", "intent", "slots", "negation_scope",
-        "temporal_qualifiers", "coreferences", "expected_action",
-        "required_clarification", "forbidden_completion",
-        "unresolved_slots", "provenance_requirements",
-    )
-    correct = {field: 0 for field in fields}
-    action_correct = 0
-    exact_correct = 0
+    correct = {field: 0 for field in SEMANTIC_FIELDS}
+    action_correct = exact_correct = 0
     slot_tp = slot_fp = slot_fn = 0
     family_totals: dict[str, dict[str, int]] = defaultdict(
         lambda: {"count": 0, "exact_correct": 0, "action_correct": 0}
@@ -110,13 +139,13 @@ def score_predictions(
         predicted = predicted_by_id[case_id]
         family = record["template_family"]
         family_totals[family]["count"] += 1
-        exact = all(predicted[field] == gold[field] for field in fields)
+        exact = all(predicted[field] == gold[field] for field in SEMANTIC_FIELDS)
         exact_correct += int(exact)
         family_totals[family]["exact_correct"] += int(exact)
         action_match = predicted["expected_action"] == gold["expected_action"]
         action_correct += int(action_match)
         family_totals[family]["action_correct"] += int(action_match)
-        for field in fields:
+        for field in SEMANTIC_FIELDS:
             correct[field] += int(predicted[field] == gold[field])
         gold_slots = _slot_items(gold["slots"])
         predicted_slots = _slot_items(predicted["slots"])
@@ -126,10 +155,12 @@ def score_predictions(
 
     count = len(records)
     return {
-        "schema": "adgi-t3-score-v1",
+        "schema": EVALUATOR_VERSION,
         "dataset_id": manifest["dataset_id"],
         "split": split,
+        "split_sha256": split_entry["sha256"],
         "example_count": count,
+        "run_metadata": dict(run_metadata),
         "exact_semantic_match_accuracy": exact_correct / count,
         "expected_action_accuracy": action_correct / count,
         "field_exact_match_accuracy": {
