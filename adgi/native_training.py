@@ -69,6 +69,31 @@ def _safe_metadata(value: Any, path: str = "metadata") -> None:
     raise TypeError(f"{path} contains unsupported value type: {type(value).__name__}")
 
 
+def _validated_ewc_checkpoint_state(value: Optional[Mapping[str, Any]]) -> Optional[dict[str, Any]]:
+    """Validate and detach tensor-only EWC state for weights-only checkpoint IO."""
+    if value is None:
+        return None
+    if not isinstance(value, Mapping) or value.get("schema") != "adgi-ewc-state-v1":
+        raise ValueError("unsupported continual-learning checkpoint state")
+    fisher, anchor = value.get("fisher"), value.get("anchor")
+    if not isinstance(fisher, Mapping) or not isinstance(anchor, Mapping) or set(fisher) != set(anchor):
+        raise ValueError("EWC checkpoint state requires matching fisher and anchor mappings")
+    clean_fisher, clean_anchor = {}, {}
+    for name in fisher:
+        if not isinstance(name, str) or not isinstance(fisher[name], torch.Tensor) or not isinstance(anchor[name], torch.Tensor):
+            raise TypeError("EWC checkpoint entries must be named tensors")
+        f, a = fisher[name].detach().float().cpu().clone(), anchor[name].detach().float().cpu().clone()
+        if f.shape != a.shape or not torch.isfinite(f).all().item() or (f < 0).any().item() or not torch.isfinite(a).all().item():
+            raise ValueError(f"invalid EWC checkpoint tensors for {name}")
+        clean_fisher[name], clean_anchor[name] = f, a
+    return {
+        "schema": "adgi-ewc-state-v1",
+        "fisher": clean_fisher,
+        "anchor": clean_anchor,
+        "anchor_batch_count": int(value.get("anchor_batch_count", 0)),
+    }
+
+
 def save_native_checkpoint(
     path: str | os.PathLike[str],
     model: Any,
@@ -76,11 +101,13 @@ def save_native_checkpoint(
     optimizer: Any = None,
     training_state: Optional[Mapping[str, Any]] = None,
     tokenizer_metadata: Optional[Mapping[str, Any]] = None,
+    continual_learning_state: Optional[Mapping[str, Any]] = None,
 ) -> Path:
     """Atomically save model/optimizer state and safe, versioned metadata."""
     _require_torch()
     state = dict(training_state or {})
     tokenizer = dict(tokenizer_metadata or {})
+    continual_state = _validated_ewc_checkpoint_state(continual_learning_state)
     _safe_metadata(state, "training_state")
     _safe_metadata(tokenizer, "tokenizer_metadata")
     payload = {
@@ -90,6 +117,7 @@ def save_native_checkpoint(
         "optimizer_state": optimizer.state_dict() if optimizer is not None else None,
         "training_state": state,
         "tokenizer_metadata": tokenizer,
+        "continual_learning_state": continual_state,
     }
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -133,6 +161,7 @@ def load_native_checkpoint(
     return {
         "training_state": payload.get("training_state", {}),
         "tokenizer_metadata": payload.get("tokenizer_metadata", {}),
+        "continual_learning_state": _validated_ewc_checkpoint_state(payload.get("continual_learning_state")),
         "schema": payload["schema"],
     }
 
@@ -228,6 +257,13 @@ def train_native_transformer(
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
         prior_state = restored["training_state"]
+        if ewc_strength > 0 and ewc_state is None:
+            prior_cl = prior_state.get("continual_learning", {})
+            if prior_cl.get("method") != "ewc-diagonal-fisher":
+                raise ValueError("resume checkpoint does not record an active EWC run")
+            ewc_state = restored.get("continual_learning_state")
+            if ewc_state is None:
+                raise ValueError("resume checkpoint is missing its EWC consolidation state")
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
@@ -310,6 +346,7 @@ def train_native_transformer(
                     },
                 },
                 tokenizer_metadata=tokenizer_metadata,
+                continual_learning_state=ewc_state if ewc_strength > 0 else None,
             )
         if stop:
             break
