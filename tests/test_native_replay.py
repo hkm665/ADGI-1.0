@@ -217,6 +217,64 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         )
         self.assertEqual(buffer.token_count, 4)
 
+    def test_typed_lcsi_records_round_trip_and_count_toward_replay_budget(self):
+        buffer = ApprovedReplayBuffer(max_examples=4, max_tokens=16)
+        example = self.example(length=4)
+        example["cognitive_state_input_ids"] = torch.tensor([[1, 20, 21], [1, 30, 0]])
+        example["cognitive_state_type_ids"] = torch.tensor([[0, 1, 1], [0, 2, 0]])
+        example["cognitive_state_attention_mask"] = torch.tensor([[1, 1, 1], [1, 1, 0]])
+        example["cognitive_state_mode"] = "cross_attention"
+        result = buffer.add(example, provenance=self.provenance(source="typed-lcsi"))
+        self.assertTrue(result["accepted"])
+        self.assertEqual(buffer.token_count, 9)
+
+        restored = ApprovedReplayBuffer(max_examples=4, max_tokens=16)
+        restored.load_state_dict(buffer.state_dict())
+        item = restored.sample(1)[0]["example"]
+        self.assertEqual(item["cognitive_state_input_ids"].shape, (2, 3))
+        self.assertEqual(item["cognitive_state_type_ids"].shape, (2, 3))
+        self.assertEqual(item["cognitive_state_mode"], "cross_attention")
+        self.assertEqual(restored.token_count, 9)
+
+    def test_add_batch_accepts_batched_typed_lcsi_records(self):
+        buffer = ApprovedReplayBuffer(max_examples=4, max_tokens=32)
+        example = self.example(length=3)
+        batch = {
+            "input_ids": torch.stack([example["input_ids"], example["input_ids"] + 10]),
+            "attention_mask": torch.ones(2, 3, dtype=torch.long),
+            "cognitive_state_input_ids": torch.tensor([
+                [[1, 20, 21], [1, 22, 0]],
+                [[1, 30, 31], [1, 32, 0]],
+            ]),
+            "cognitive_state_type_ids": torch.tensor([
+                [[0, 1, 1], [0, 1, 0]],
+                [[0, 2, 2], [0, 2, 0]],
+            ]),
+            "cognitive_state_attention_mask": torch.tensor([
+                [[1, 1, 1], [1, 1, 0]],
+                [[1, 1, 1], [1, 1, 0]],
+            ]),
+            "cognitive_state_mode": "pooled",
+        }
+        results = buffer.add_batch(batch, provenance=[
+            self.provenance(source="typed-batch-a"),
+            self.provenance(source="typed-batch-b"),
+        ])
+        self.assertTrue(all(result["accepted"] for result in results))
+        self.assertEqual(len(buffer), 2)
+        self.assertEqual(buffer.token_count, 14)
+
+    def test_replay_rejects_partial_or_invalid_typed_lcsi_records(self):
+        buffer = ApprovedReplayBuffer()
+        example = self.example()
+        example["cognitive_state_input_ids"] = torch.tensor([[1, 20]])
+        with self.assertRaisesRegex(ValueError, "require all three"):
+            buffer.add(example, provenance=self.provenance(source="partial-state"))
+        example["cognitive_state_type_ids"] = torch.tensor([[0, 1]])
+        example["cognitive_state_attention_mask"] = torch.tensor([[1, 2]])
+        with self.assertRaisesRegex(ValueError, "zero/one"):
+            buffer.add(example, provenance=self.provenance(source="bad-state-mask"))
+
     def test_add_batch_requires_per_example_provenance(self):
         buffer = ApprovedReplayBuffer()
         batch = {key: torch.stack([value, value]) for key, value in self.example().items()}
