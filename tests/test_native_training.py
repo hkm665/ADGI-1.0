@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 try:
@@ -474,6 +475,25 @@ class NativeTrainingTests(unittest.TestCase):
         self.assertTrue(model.training)
         with self.assertRaisesRegex(ValueError, "empty"):
             evaluate_native_transformer(model, [])
+    def test_evaluation_preserves_mixed_submodule_modes(self):
+        model = build_model(self.config()).train()
+        model.layers[0].attention.eval()
+        model.layers[1].ffn_norm.eval()
+        before = [(module, module.training) for module in model.modules()]
+        report = evaluate_native_transformer(model, self.batches())
+        self.assertEqual(report["batch_count"], 2)
+        self.assertTrue(all(module.training == was_training for module, was_training in before))
+
+    def test_evaluation_preserves_mixed_submodule_modes_after_exception(self):
+        model = build_model(self.config()).train()
+        model.layers[0].attention.eval()
+        model.layers[1].ffn_norm.eval()
+        before = [(module, module.training) for module in model.modules()]
+        with patch.object(model, "forward", side_effect=RuntimeError("injected evaluation failure")):
+            with self.assertRaisesRegex(RuntimeError, "injected evaluation failure"):
+                evaluate_native_transformer(model, self.batches())
+        self.assertTrue(all(module.training == was_training for module, was_training in before))
+
 
     def test_resume_restores_progress_and_rejects_changed_corpus_metadata(self):
         with tempfile.TemporaryDirectory() as directory:
