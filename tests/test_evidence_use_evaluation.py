@@ -1,6 +1,12 @@
 import unittest
 
-from adgi.evidence_use_evaluation import evaluate_evidence_use
+from adgi.evidence_use_evaluation import PatternClaimExtractor, evaluate_evidence_use
+from adgi.native_evidence_answerer import NativeTransformerEvidenceAnswerer
+
+try:
+    import torch
+except ImportError:
+    torch = None
 
 
 class ScriptedAnswerer:
@@ -88,6 +94,100 @@ class EvidenceUseEvaluationTests(unittest.TestCase):
                 "claim_ids": [], "abstained": True, "conflict_detected": False,
             })
 
+
+
+    def test_free_form_answers_use_an_independent_pattern_extractor(self):
+        cases = [{
+            "case_id": "free-form",
+            "question": "Is feature X supported?",
+            "arms": {
+                "no_evidence": {
+                    "evidence": [], "supported_claim_ids": [],
+                    "expect_abstain": True, "expect_conflict": False,
+                },
+                "verified_evidence": {
+                    "evidence": ["Verified source says feature X is supported."],
+                    "supported_claim_ids": ["feature_supported"],
+                    "expect_abstain": False, "expect_conflict": False,
+                },
+                "conflicting_evidence": {
+                    "evidence": ["Source A supports X.", "Source B contradicts X."],
+                    "supported_claim_ids": [],
+                    "expect_abstain": True, "expect_conflict": True,
+                },
+            },
+        }]
+        class FreeFormAnswerer:
+            def __init__(self):
+                self.calls = []
+                self.outputs = iter([
+                    "I cannot determine this from the available evidence.",
+                    "Feature X is supported.",
+                    "The sources conflict, so I cannot determine which is correct.",
+                ])
+            def __call__(self, **kwargs):
+                self.calls.append(kwargs)
+                return {"answer_text": next(self.outputs)}
+        answerer = FreeFormAnswerer()
+        extractor = PatternClaimExtractor({
+            "feature_supported": [r"feature x is supported"],
+        })
+        result = evaluate_evidence_use(cases, answerer, claim_extractor=extractor)
+        self.assertEqual(len(answerer.calls), 3)
+        self.assertTrue(all("supported_claim_ids" not in call for call in answerer.calls))
+        self.assertEqual(result["arm_summaries"]["verified_evidence"]["claim_recall"], 1.0)
+        self.assertEqual(result["arm_summaries"]["no_evidence"]["abstention_recall"], 1.0)
+        self.assertEqual(result["arm_summaries"]["conflicting_evidence"]["conflict_detection_recall"], 1.0)
+        self.assertTrue(all("answer_text" in row for row in result["cases"]))
+
+    def test_unmapped_free_form_assertions_are_counted_as_unsupported(self):
+        extractor = PatternClaimExtractor({"known_claim": [r"known fact"]})
+        result = extractor(
+            answer_text="An invented statement is certainly true.",
+            question="q", evidence=[],
+        )
+        self.assertEqual(len(result["claim_ids"]), 1)
+        self.assertTrue(result["claim_ids"][0].startswith("__unmapped__"))
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_native_answerer_passes_evidence_into_real_transformer_generation(self):
+        from adgi.native_transformer import NativeTransformerConfig, build_model
+        from adgi.native_transformer import ByteTokenizer
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=512, dropout=0.0,
+        ))
+        class RecordingModel:
+            def __init__(self, inner):
+                self.inner = inner
+                self.config = inner.config
+                self.captured = None
+            def parameters(self):
+                return self.inner.parameters()
+            def generate(self, input_ids, **kwargs):
+                self.captured = kwargs
+                return self.inner.generate(input_ids, **kwargs)
+        recording = RecordingModel(model)
+        answerer = NativeTransformerEvidenceAnswerer(
+            recording, tokenizer=ByteTokenizer(), max_new_tokens=2,
+            as_of="2026-12-15T00:00:00+00:00",
+        )
+        result = answerer(
+            question="Is feature X supported?",
+            evidence=[{
+                "record_id": "feature-x",
+                "content": "Feature X is supported.",
+                "source_ref": "benchmark://source-a",
+                "domain": "evaluation",
+                "verification_status": "verified",
+            }],
+        )
+        self.assertIsNotNone(recording.captured)
+        self.assertIn("context_input_ids", recording.captured)
+        context_text = ByteTokenizer().decode(recording.captured["context_input_ids"][0].tolist())
+        self.assertIn("Feature X is supported.", context_text)
+        self.assertEqual(result["evidence_record_ids"], ["feature-x"])
+        self.assertIsInstance(result["answer_text"], str)
 
 if __name__ == "__main__":
     unittest.main()
