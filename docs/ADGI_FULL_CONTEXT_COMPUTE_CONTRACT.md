@@ -119,3 +119,47 @@ identical expert width multiplies these expert MACs by top-k; it is not
 automatically cheaper than dense SwiGLU. The estimator explicitly excludes
 attention projections, memory traffic, optimizer work and hardware/kernel
 costs, and must not be presented as measured latency.
+
+
+## Accelerator utilization and tuning
+
+The current implementation packs multiple independent windows into the model
+batch dimension using `chunk_batch_size` (default 4). This reduces the number
+of sequential model invocations from one per chunk to approximately
+`ceil(chunk_count / chunk_batch_size)`, while preserving per-chunk outputs
+and the same shared model weights. The final partial window is padded with a
+false attention mask and excluded from masked pooling. The tuning parameter
+must be swept against peak memory; larger is not always faster once memory
+pressure or bandwidth contention rises.
+
+Use `benchmarks/benchmark_full_context_compute.py` to sweep layer counts,
+chunk sizes and chunk micro-batch sizes on the actual target device. Run
+separate inference and training profiles. Record at minimum:
+- tokens/second and end-to-end latency;
+- peak allocated and reserved device memory;
+- achieved device utilization, memory bandwidth and power from vendor tools;
+- kernel time breakdown and launch count;
+- exact processed-token/chunk counts;
+- output quality against a fixed held-out suite.
+
+Optimization order:
+1. Establish a reproducible baseline and hardware inventory.
+2. Sweep chunk size and chunk micro-batch size to find the throughput/memory
+   frontier rather than guessing a universal setting.
+3. Use BF16 where the accelerator supports it; validate numerical stability
+   against FP32. Do not silently cast unsupported hardware.
+4. Keep PyTorch scaled-dot-product attention on its fused backend where the
+   hardware and mask shape support it; verify the selected kernel rather than
+   assuming FlashAttention is active.
+5. Profile `torch.compile` and fused linear/normalization/MLP kernels after
+   shapes are stable; keep eager fallback and compare quality.
+6. For training, benchmark activation checkpoint policies, optimizer-state
+   sharding, gradient accumulation and fused optimizers separately from
+   inference. For multi-GPU, test tensor/pipeline/context parallelism only
+   after single-device bottlenecks are measured.
+7. Overlap CPU tokenization, pinned-memory transfer and GPU execution with
+   bounded queues; avoid oversubscribing CPU threads or duplicating full
+   request buffers.
+
+Never optimize only for nominal GPU utilization. A valid configuration must
+maximize useful tokens/second subject to memory, latency and quality limits.
