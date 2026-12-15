@@ -146,6 +146,38 @@ class NativeTrainingTests(unittest.TestCase):
             )
         self.assertTrue(all(parameter.requires_grad for parameter in model.parameters()))
 
+    def test_lora_artifact_config_must_match_actual_host_model(self):
+        import hashlib
+        from adgi.native_parameter_efficient import (
+            inject_lora_adapters, load_lora_adapter, save_lora_adapter,
+        )
+        model = build_model(self.config())
+        inject_lora_adapters(model, rank=2, target_suffixes=("attention.q_proj",))
+        config = self.config().to_dict()
+        wrong_config = dict(config)
+        wrong_config["vocab_size"] += 1
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "adapter.pt"
+            with self.assertRaisesRegex(ValueError, "host model configuration"):
+                save_lora_adapter(
+                    path, model, base_checkpoint_sha256=hashlib.sha256(b"base").hexdigest(),
+                    model_config=wrong_config, tokenizer_metadata={},
+                )
+            save_lora_adapter(
+                path, model, base_checkpoint_sha256=hashlib.sha256(b"base").hexdigest(),
+                model_config=config, tokenizer_metadata={},
+            )
+            other = build_model(NativeTransformerConfig(
+                vocab_size=260, d_model=64, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=128, max_seq_len=16, dropout=0.0,
+            ))
+            inject_lora_adapters(other, rank=2, target_suffixes=("attention.q_proj",))
+            with self.assertRaisesRegex(ValueError, "host model configuration"):
+                load_lora_adapter(
+                    path, other, expected_base_checkpoint_sha256=hashlib.sha256(b"base").hexdigest(),
+                    expected_model_config=config, expected_tokenizer_metadata={},
+                )
+
     def test_lora_loading_is_atomic_when_later_entry_is_invalid(self):
         import hashlib
         from adgi.native_parameter_efficient import (
