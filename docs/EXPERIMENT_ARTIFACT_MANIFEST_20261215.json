@@ -228,5 +228,33 @@
       "production_fix_commit": "0e185953f2f211bd4317d25242698ee78594aa35",
       "production_fix_in_pr4": true
     }
+  },
+  "fourth_pass_branch_review": {
+    "date": "2026-12-15",
+    "base_branch": "chatgpt/nlp-system-integrated-20261214",
+    "branches": {
+      "chatgpt/expert-evidence-resolution-20261214": {
+        "evidence_runtime_and_tests": "identical_to_integrated_base",
+        "execution_runtime": "historical_branch_variant_not_ported"
+      },
+      "chatgpt/expert-ledger-durable-20261214": {
+        "execution_runtime_and_tests": "identical_to_integrated_base",
+        "design_doc": "older_variant_not_ported"
+      },
+      "chatgpt/expert-execution-hardening-20261214": {
+        "execution_runtime_and_tests": "older_shorter_variants_not_ported"
+      },
+      "chatgpt/expert-execution-closed-loop-20261214": {
+        "execution_runtime": "older_shorter_variant_not_ported"
+      },
+      "chatgpt/expert-model-provider-20261214": {
+        "execution_runtime_and_tests": "identical_to_integrated_base",
+        "provider_tests": "identical_to_integrated_base",
+        "worker_runtime": "older_variant_lacks_integrated_independent_review_prompt",
+        "package_exports": "older_variant_drops_independent_review_exports",
+        "docs": "only apparent extra is usage example"
+      }
+    },
+    "disposition": "No stale production branch snapshots copied over integrated PR #4 code."
   }
 }
