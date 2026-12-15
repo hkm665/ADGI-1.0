@@ -57,12 +57,14 @@ def _validate_semantic_labels(labels: Any, case_id: str) -> None:
         raise DatasetValidationError(
             f"{case_id} annotation labels missing fields: {sorted(missing)}"
         )
-    if not isinstance(labels["semantic_frame"], dict):
-        raise DatasetValidationError(f"{case_id} semantic_frame must be an object")
+    if not isinstance(labels["semantic_frame"], dict) or not labels["semantic_frame"]:
+        raise DatasetValidationError(f"{case_id} semantic_frame must be a non-empty object")
     if not isinstance(labels["intent"], str) or not labels["intent"].strip():
         raise DatasetValidationError(f"{case_id} intent must be non-empty")
     if not isinstance(labels["slots"], dict):
         raise DatasetValidationError(f"{case_id} slots must be an object")
+    if any(not isinstance(key, str) or not key.strip() for key in labels["slots"]):
+        raise DatasetValidationError(f"{case_id} slot names must be non-empty strings")
     if not isinstance(labels["expected_action"], str) or labels["expected_action"] not in {"answer", "clarify", "abstain"}:
         raise DatasetValidationError(f"{case_id} expected_action is unsupported")
     for key in (
@@ -70,8 +72,11 @@ def _validate_semantic_labels(labels: Any, case_id: str) -> None:
         "required_clarification", "forbidden_completion",
         "unresolved_slots", "provenance_requirements",
     ):
-        if not isinstance(labels[key], list):
+        value = labels[key]
+        if not isinstance(value, list):
             raise DatasetValidationError(f"{case_id} {key} must be an array")
+        if any(not isinstance(item, str) or not item.strip() for item in value):
+            raise DatasetValidationError(f"{case_id} {key} entries must be non-empty strings")
 
 
 def validate_dataset(manifest_path: str | Path) -> dict[str, Any]:
