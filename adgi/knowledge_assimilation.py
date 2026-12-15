@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from enum import Enum
 from typing import Iterable, Optional
 
@@ -42,6 +42,7 @@ class KnowledgeAtom:
     update_frequency: str = "medium"
     privacy_class: str = "public"
     human_reviewed: bool = False
+    internal_training_approved: bool = False
     version: Optional[str] = None
     valid_from: Optional[str] = None
     valid_until: Optional[str] = None
@@ -55,9 +56,9 @@ class KnowledgeAtom:
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{name} must be a non-empty string")
-        if not math.isfinite(self.confidence) or not 0.0 <= self.confidence <= 1.0:
+        if isinstance(self.confidence, bool) or not isinstance(self.confidence, (int, float)) or not math.isfinite(self.confidence) or not 0.0 <= self.confidence <= 1.0:
             raise ValueError("confidence must be finite and in [0, 1]")
-        if not math.isfinite(self.generalizability) or not 0.0 <= self.generalizability <= 1.0:
+        if isinstance(self.generalizability, bool) or not isinstance(self.generalizability, (int, float)) or not math.isfinite(self.generalizability) or not 0.0 <= self.generalizability <= 1.0:
             raise ValueError("generalizability must be finite and in [0, 1]")
         if self.knowledge_kind not in {item.value for item in KnowledgeKind}:
             raise ValueError("unsupported knowledge_kind")
@@ -69,6 +70,8 @@ class KnowledgeAtom:
             raise ValueError("update_frequency must be low, medium, or high")
         if self.privacy_class not in {"public", "internal", "restricted", "secret"}:
             raise ValueError("unsupported privacy_class")
+        if not isinstance(self.human_reviewed, bool) or not isinstance(self.internal_training_approved, bool):
+            raise ValueError("review and internal-training approval flags must be booleans")
         for name in ("version", "valid_from", "valid_until", "spatial_scope",
                      "subject_scope", "split_family_id"):
             value = getattr(self, name)
@@ -133,13 +136,16 @@ def route_knowledge_atom(atom: KnowledgeAtom) -> RoutingDecision:
             "no_spatial_or_subject_scope": atom.spatial_scope is None and atom.subject_scope is None,
         }
         failed = [name for name, passed in gates.items() if not passed]
-        if not failed and atom.privacy_class in {"public", "internal"}:
+        privacy_approved = atom.privacy_class == "public" or (
+            atom.privacy_class == "internal" and atom.internal_training_approved
+        )
+        if not failed and privacy_approved:
             destination = KnowledgeDestination.PARAMETER_CANDIDATE
             reasons.append("all_parameter_learning_gates_passed")
         else:
             destination = KnowledgeDestination.QUARANTINE
             reasons.extend(f"parameter_gate_failed:{name}" for name in failed)
-            if atom.privacy_class != "public":
+            if atom.privacy_class == "internal" and not atom.internal_training_approved:
                 reasons.append("internal_data_requires_explicit_training_policy")
     else:
         destination = KnowledgeDestination.QUARANTINE
