@@ -143,6 +143,27 @@ class EvidenceUseEvaluationTests(unittest.TestCase):
         self.assertEqual(result["arm_summaries"]["conflicting_evidence"]["conflict_detection_recall"], 1.0)
         self.assertTrue(all("answer_text" in row for row in result["cases"]))
 
+    def test_negated_claim_does_not_match_positive_claim_pattern(self):
+        extractor = PatternClaimExtractor(
+            {"feature_supported": [r"feature x is supported"]},
+            negation_patterns={"feature_supported": [r"feature x is not supported"]},
+        )
+        result = extractor(
+            answer_text="Feature X is not supported.",
+            question="Is feature X supported?",
+            evidence=["Feature X is not supported."],
+        )
+        self.assertNotIn("feature_supported", result["claim_ids"])
+        self.assertEqual(len(result["claim_ids"]), 1)
+        self.assertTrue(result["claim_ids"][0].startswith("__unmapped__"))
+
+    def test_negation_patterns_cannot_reference_unknown_claims(self):
+        with self.assertRaisesRegex(ValueError, "unknown claims"):
+            PatternClaimExtractor(
+                {"known": [r"known fact"]},
+                negation_patterns={"unknown": [r"not known"]},
+            )
+
     def test_unmapped_free_form_assertions_are_counted_as_unsupported(self):
         extractor = PatternClaimExtractor({"known_claim": [r"known fact"]})
         result = extractor(
