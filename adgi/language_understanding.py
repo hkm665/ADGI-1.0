@@ -100,7 +100,7 @@ def build_semantic_graph(text: str, frame: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def validate_coreference_provenance(
-    frame: Mapping[str, Any], context: Mapping[str, Any]
+    frame: Mapping[str, Any], context: Mapping[str, Any], current_text: str
 ) -> dict[str, Any]:
     """Downgrade references not grounded in earlier, explicit user-input turns."""
     result = dict(frame)
@@ -149,6 +149,8 @@ def validate_coreference_provenance(
             raise ValueError("semantic frame coreferences must contain objects")
         item = dict(raw)
         mention = item.get("mention", "该指代")
+        if not isinstance(mention, str) or not mention.strip() or mention not in current_text:
+            continue
         status = item.get("resolution_status")
         if status == "resolved":
             referent = item.get("referent_id")
@@ -228,7 +230,7 @@ def understand_text(provider: LanguageProvider | None,
             "dispatch_authority": "none", "audit": result["audit"],
         }
     grounded_frame = validate_coreference_provenance(
-        result["intent_draft"], request.context
+        result["intent_draft"], request.context, request.text
     )
     graph = build_semantic_graph(request.text, grounded_frame)
     return {**graph, "audit": result["audit"], "provider_status": result["status"]}
