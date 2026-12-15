@@ -155,10 +155,20 @@ class NativeTrainingTests(unittest.TestCase):
         optimizer = torch.optim.AdamW(
             [p for p in model.parameters() if p.requires_grad], lr=1e-2,
         )
+        trainable_before = {
+            name: parameter.detach().clone()
+            for name, parameter in model.named_parameters()
+            if parameter.requires_grad
+        }
         batch = self.batches()[0]
         optimizer.zero_grad(set_to_none=True)
-        model(**batch)["loss"].backward()
+        model(**{**batch, "labels": batch["input_ids"]})["loss"].backward()
         optimizer.step()
+        self.assertTrue(any(
+            not torch.equal(trainable_before[name], parameter)
+            for name, parameter in model.named_parameters()
+            if name in trainable_before
+        ))
         self.assertTrue(all(torch.equal(base_parameters[n], p) for n, p in model.named_parameters() if n in base_parameters))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "adapter.pt"
