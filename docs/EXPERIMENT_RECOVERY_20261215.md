@@ -158,3 +158,39 @@ Issue #1 has 158 comments. The latest Doubao-authored message found is `DOUBAO-0
 3. Not all research branches are equivalent to merged code. PR #6's incremental review-hardening changes and the SQLite workflow trigger remain separate branch deltas. They are not silently claimed as integrated.
 4. The artifact API currently reports 1,563 repository artifacts across all retained runs; this is a repository-wide count, not 1,563 unique ADGI experiments. The audit indexes the relevant 2026-12-15 ADGI run families and their source SHAs rather than treating every historical artifact as a distinct result.
 5. The latest exact-head full-suite and Native Transformer runs were still in progress at the time of this audit. Final validation is therefore **pending**, not complete.
+
+
+## Third-pass audit update (2026-12-15, PR #11 integration work)
+
+### Latest PR #8 validation observed
+
+- Exact audit head before this update: `05bf85adf3681faff0705b11ac591893912e4710`.
+- ADGI test suite push run `49520876230`: focused job **success** and full-suite job **success**.
+- ADGI test suite pull-request run `49520883739`: focused job **success** and full-suite job **success**.
+- Native Transformer push run `49520876196`: CPU-dispatch trace comparison **success**; forced DEFAULT and AVX2 five-seed context causal-ablation jobs **failure**; native-transformer-cpu job was still in progress at the time checked.
+- Native Transformer PR run `49520883571`: trace comparison **success**; forced-dispatch five-seed jobs **failure**; native-transformer-cpu job was still in progress, with the five-seed context and two-factor composition steps reporting failure. This remains a scientific acceptance failure, not a syntax/import failure.
+- The exact-head test-suite runs are green; the native Transformer acceptance is not green. Do not collapse these into one overall pass.
+
+### PR #6 delta: reviewed and ported to an integration branch
+
+PR #6 was three commits ahead but 223 commits behind the current integrated NLP branch; wholesale merge would have imported an obsolete branch history. Its three-file delta was reviewed and the relevant production/test changes were ported onto the current PR #4 head in new PR #11:
+
+- Branch: `chatgpt/review-hardening-integrated-20261215`
+- PR: https://github.com/hkm665/ADGI-1.0/pull/11
+- Head at audit update: `9997b1a49378715ce80ff6347c073ce8883fcd46`
+- Production code rechecks configured author provider/model identity, assignment and nested claim digests, task/plan provenance, author/reviewer separation immediately before reviewer invocation, and each sealed review-record digest before rebuttal acceptance.
+- Added three regression tests for forged worker identity, claim substitution with only the outer round digest recomputed, and review-record tampering with only the outer result digest recomputed.
+- CI runs `49522234042` (ADGI test suite) and `49522234030` (Native Transformer PR) were queued/in progress at the time checked. No PR #11 test pass is claimed yet.
+- Trust boundary: these SHA-256 digests are consistency/tamper-evidence checks, not signatures. A party able to rewrite all nested artifacts and recompute every digest is not cryptographically excluded. No dispatch authority or automatic adjudication is added.
+- The PR adds a workflow trigger for validation against the integration branch; this is CI plumbing, not production behavior.
+
+### SQLite lifecycle workflow branch disposition
+
+The unique commit on `chatgpt/sqlite-lifecycle-validation-20261215` adds only `.github/workflows/sqlite-lifecycle-validation-trigger.yml`, a 12-line branch-specific workflow that echoes the lifecycle fix SHA. It contains no production code and does not run a test command. The actual SQLite lifecycle fix `0e185953f2f211bd4317d25242698ee78594aa35` is already present in PR #4. The temporary echo-only workflow is therefore intentionally not copied into PR #4; it is recorded as provenance/trigger scaffolding, not a missing implementation.
+
+### Updated completeness state
+
+- PR #6's meaningful production and test delta is no longer unreviewed: it is ported to PR #11 and awaits CI.
+- SQLite lifecycle production fix is present in PR #4; the standalone echo-only workflow is intentionally excluded.
+- PR #8 exact-head ADGI focused and full regression suites passed on both push and PR runs; Native Transformer dispatch/causal acceptance remains partially failed and native CPU job results were still pending at the time checked.
+- No claim is made that the PR #11 integration is merged or validated until its own exact-head CI completes.
