@@ -38,7 +38,7 @@ class T3DatasetValidationTests(unittest.TestCase):
             }
         manifest = {
             "schema_version": "adgi-t3-dataset-v1", "dataset_id": "test-t3",
-            "sealed_test_access": "evaluation_only", "sources": [source],
+            "annotation_guide_version": "guide-v1", "sealed_test_access": "evaluation_only", "sources": [source],
             "split_files": split_files,
         }
         path = root / "manifest.json"
@@ -102,6 +102,29 @@ class T3DatasetValidationTests(unittest.TestCase):
             path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
             with self.assertRaisesRegex(DatasetValidationError, "SHA-256"):
                 validate_dataset(path)
+
+    def test_rejects_same_source_item_across_splits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, rows, manifest = self._fixture(root)
+            rows["sealed_test"][0]["source_item_id"] = rows["train"][0]["source_item_id"]
+            self._rewrite_split(root, path, rows, manifest, "sealed_test")
+            with self.assertRaisesRegex(DatasetValidationError, "source item is duplicated"):
+                validate_dataset(path)
+
+    def test_accepts_resolved_third_party_adjudication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, rows, manifest = self._fixture(root)
+            rows["train"][0]["annotation_b"]["labels"] = {"intent": "answer"}
+            rows["train"][0]["adjudication"] = {
+                "adjudicator_id": "ann-c", "status": "resolved",
+                "labels": {"intent": "clarify", "expected_action": "clarify"},
+            }
+            self._rewrite_split(root, path, rows, manifest, "train")
+            report = validate_dataset(path)
+            self.assertEqual(report["annotation_disagreement_count"], 1)
+            self.assertEqual(report["adjudicated_disagreement_count"], 1)
 
     def test_rejects_source_without_permission(self):
         with tempfile.TemporaryDirectory() as tmp:
