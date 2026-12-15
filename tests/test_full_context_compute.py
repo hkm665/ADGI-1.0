@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from torch import nn
 
 from adgi.context_intake import MIN_REQUEST_CAPACITY_BYTES, ingest_request_context
-from adgi.full_context_compute import FullContextComputer, compute_manifest_context
+from adgi.full_context_compute import (\n    FullContextComputer, compute_manifest_context, generate_with_manifest_context,\n)
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 
 
@@ -169,6 +169,25 @@ class FullContextComputeTests(unittest.TestCase):
         computer = FullContextComputer(CountingModel(), chunk_size=8, latent_count=2)
         with self.assertRaisesRegex(ValueError, "tokenizer vocabulary"):
             compute_manifest_context(manifest, tokenizer=BadTokenizer(), computer=computer)
+
+    def test_manifest_context_is_passed_into_normal_native_generation(self):
+        torch.manual_seed(23)
+        model = self._model()
+        with torch.no_grad():
+            for layer in model.layers:
+                layer.cognitive_state_cross_gate.fill_(0.2)
+        computer = FullContextComputer(model, chunk_size=8, latent_count=4)
+        manifest = ingest_request_context("完整请求中的事实：项目代号 ADGI。", chunk_bytes=16)
+        prompt = torch.tensor([[1, ord("Q") + 4]], dtype=torch.long)
+        result = generate_with_manifest_context(
+            manifest, tokenizer=ByteTokenizer(), computer=computer,
+            prompt_input_ids=prompt, max_new_tokens=2,
+        )
+        self.assertEqual(result["generated_ids"].shape, (1, 4))
+        self.assertEqual(result["source_byte_length"], len("完整请求中的事实：项目代号 ADGI。".encode("utf-8")))
+        self.assertEqual(result["token_count"], result["source_byte_length"])
+        self.assertTrue(result["all_tokens_processed"])
+        self.assertEqual(result["cognitive_state_vectors"].shape, (1, 4, 32))
 
     def test_rejects_model_without_lcsi_and_empty_rows(self):
         base = build_model(NativeTransformerConfig(
