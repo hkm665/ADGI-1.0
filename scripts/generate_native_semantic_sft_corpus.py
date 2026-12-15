@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 
-GENERATOR_VERSION = "adgi-semantic-sft-synthetic-v1"
+GENERATOR_VERSION = "adgi-semantic-sft-synthetic-v2"
 TRAIN_POOL_FAMILIES = (
     "entity_lookup",
     "negation_scope",
@@ -34,7 +34,8 @@ TEST_HOLDOUT_FAMILIES = (
 
 def _frame(operation: str, arguments: dict[str, Any], *, speech_act: str = "request",
            entities=None, relations=None, constraints=None, temporal_context=None,
-           coreferences=None, ambiguities=None, clarification_questions=None) -> dict[str, Any]:
+           coreferences=None, ambiguities=None, clarification_questions=None,
+           discourse_updates=None) -> dict[str, Any]:
     return {
         "operation_hint": operation,
         "arguments": arguments,
@@ -46,6 +47,7 @@ def _frame(operation: str, arguments: dict[str, Any], *, speech_act: str = "requ
         "coreferences": coreferences or [],
         "ambiguities": ambiguities or [],
         "clarification_questions": clarification_questions or [],
+        "discourse_updates": discourse_updates or [],
     }
 
 
@@ -106,8 +108,10 @@ def build_corpus(seed: int = 17):
 
     e = employee["multi_turn_coreference"]
     context = {"recent_turns": [
-        {"role": "user", "text": f"员工 {e} 原来属于销售部。"},
-        {"role": "assistant", "text": "已记录为待核验的历史描述。"},
+        {"turn_id": "t-user-1", "role": "user", "source": "user_input",
+         "text": f"员工 {e} 原来属于销售部。"},
+        {"turn_id": "t-assistant-1", "role": "assistant", "source": "model_candidate",
+         "text": "已记录为待核验的历史描述。"},
     ]}
     add("multi_turn_coreference", [
         "他现在属于哪个部门？",
@@ -131,7 +135,17 @@ def build_corpus(seed: int = 17):
         speech_act="correction",
         entities=[{"type": "employee_id", "value": e}, {"type": "department", "value": "华南区市场部"}],
         constraints=[{"type": "replace_prior_value", "field": "department", "old_value": "销售部",
-                      "new_value": "华南区市场部"}]), context)
+                      "new_value": "华南区市场部"}],
+        discourse_updates=[{
+            "update_type": "correct",
+            "status": "resolved",
+            "target_turn_id": "t-user-1",
+            "target_field": "department",
+            "scope": {"employee_id": e},
+            "previous_value": "销售部",
+            "new_value": "华南区市场部",
+            "rationale": "用户明确撤回原部门并给出替代部门",
+        }]), context)
 
     e = employee["multi_intent"]
     add("multi_intent", [
