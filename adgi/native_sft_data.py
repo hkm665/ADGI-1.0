@@ -68,6 +68,9 @@ def _validate_example(record: Any, source: str, line_number: int) -> SemanticSFT
         target = validate_intent_draft(record["target"])
     except (TypeError, ValueError, LanguageProviderContractError) as exc:
         raise ValueError(f"{where}: invalid semantic target: {exc}") from exc
+    # V2 explicitly supervises discourse updates. Legacy source records
+    # without this optional field mean "no explicit update annotated".
+    target.setdefault("discourse_updates", [])
     # Training labels contain only the declared semantic-frame fields.
     for key in ("requires_adgi_resolution", "requires_policy_validation",
                 "requires_user_confirmation_when_sensitive"):
