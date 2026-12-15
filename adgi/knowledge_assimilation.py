@@ -16,6 +16,7 @@ from typing import Iterable, Optional
 class KnowledgeKind(str, Enum):
     PRINCIPLE = "principle"
     PROCEDURAL_SKILL = "procedural_skill"
+    SEMANTIC_FOUNDATION = "semantic_foundation"
     VERSIONED_FACT = "versioned_fact"
     DYNAMIC_STATE = "dynamic_state"
     TASK_CONTEXT = "task_context"
@@ -49,6 +50,8 @@ class KnowledgeAtom:
     spatial_scope: Optional[str] = None
     subject_scope: Optional[str] = None
     split_family_id: Optional[str] = None
+    license_status: str = "unknown"
+    license_ref: Optional[str] = None
 
     def validate(self) -> None:
         for name in ("atom_id", "content", "knowledge_kind", "source_ref",
@@ -70,6 +73,8 @@ class KnowledgeAtom:
             raise ValueError("update_frequency must be low, medium, or high")
         if self.privacy_class not in {"public", "internal", "restricted", "secret"}:
             raise ValueError("unsupported privacy_class")
+        if self.license_status not in {"unknown", "public_domain", "cc0", "cc_by", "permissive", "proprietary_authorized"}:
+            raise ValueError("unsupported license_status")
         if not isinstance(self.human_reviewed, bool) or not isinstance(self.internal_training_approved, bool):
             raise ValueError("review and internal-training approval flags must be booleans")
         for name in ("version", "valid_from", "valid_until", "spatial_scope",
@@ -116,6 +121,7 @@ def route_knowledge_atom(atom: KnowledgeAtom) -> RoutingDecision:
     elif (
         atom.knowledge_kind == KnowledgeKind.VERSIONED_FACT.value
         or atom.version is not None
+        or atom.valid_from is not None
         or atom.valid_until is not None
         or atom.spatial_scope is not None
         or atom.subject_scope is not None
@@ -123,7 +129,8 @@ def route_knowledge_atom(atom: KnowledgeAtom) -> RoutingDecision:
         destination = KnowledgeDestination.VERSIONED_STORE
         reasons.append("version_or_scope_bounded_information")
     elif atom.knowledge_kind in {
-        KnowledgeKind.PRINCIPLE.value, KnowledgeKind.PROCEDURAL_SKILL.value
+        KnowledgeKind.PRINCIPLE.value, KnowledgeKind.PROCEDURAL_SKILL.value,
+        KnowledgeKind.SEMANTIC_FOUNDATION.value
     }:
         gates = {
             "source_provenance_present": bool(atom.source_ref.strip()),
@@ -182,6 +189,8 @@ def build_parameter_candidate_manifest(atoms: Iterable[KnowledgeAtom]) -> dict:
                 "domain": atom.domain,
                 "split_family_id": atom.split_family_id or atom.atom_id,
                 "content_sha256": hashlib.sha256(atom.content.encode("utf-8")).hexdigest(),
+                "license_status": atom.license_status,
+                "license_ref": atom.license_ref,
             })
         else:
             quarantined_or_routed.append({
