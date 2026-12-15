@@ -37,7 +37,7 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
         raise DatasetValidationError(f"experiment bundle schema must be {BUNDLE_SCHEMA}")
     arms = bundle.get("arms")
     baseline = bundle.get("baseline_arm")
-    if not isinstance(arms, dict) or baseline not in arms:
+    if not isinstance(arms, dict) or not isinstance(baseline, str) or baseline not in arms:
         raise DatasetValidationError("arms must be an object containing baseline_arm")
     if baseline != "A0":
         raise DatasetValidationError("A0 must be the frozen dense baseline")
