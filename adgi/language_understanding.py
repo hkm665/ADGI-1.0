@@ -6,6 +6,7 @@ Ambiguity is preserved; no capability is selected or executed here.
 from __future__ import annotations
 
 from typing import Any, Mapping
+import re
 
 from .language_provider import LanguageProvider, LanguageRequest, invoke_language_provider
 
@@ -97,6 +98,127 @@ def build_semantic_graph(text: str, frame: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+
+def validate_coreference_provenance(
+    frame: Mapping[str, Any], context: Mapping[str, Any], current_text: str
+) -> dict[str, Any]:
+    """Downgrade references not grounded in earlier, explicit user-input turns."""
+    result = dict(frame)
+    raw_coreferences = result.get("coreferences", [])
+    if raw_coreferences is None:
+        raw_coreferences = []
+    if not isinstance(raw_coreferences, list):
+        raise ValueError("semantic frame field coreferences must be a list")
+
+    turns = context.get("recent_turns", [])
+    if not isinstance(turns, list):
+        turns = []
+    user_turns = {
+        turn.get("turn_id"): {
+            "content": turn.get("content", ""),
+        }
+        for turn in turns
+        if isinstance(turn, Mapping)
+        and turn.get("role") == "user"
+        and turn.get("source") == "user_input"
+        and isinstance(turn.get("turn_id"), str)
+        and isinstance(turn.get("content"), str)
+    }
+    def grounded(referent: str, turn_id: str | None = None) -> bool:
+        if not isinstance(referent, str) or not referent.strip():
+            return False
+        sources = (
+            [user_turns[turn_id]]
+            if isinstance(turn_id, str) and turn_id in user_turns else []
+        ) if turn_id is not None else list(user_turns.values())
+        for source in sources:
+            content = source["content"]
+            if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", referent):
+                pattern = r"(?<![A-Za-z0-9_-])" + re.escape(referent) + r"(?![A-Za-z0-9_-])"
+                if re.search(pattern, content):
+                    return True
+            elif referent in content:
+                return True
+        return False
+
+    coreferences = []
+    added_ambiguities = []
+    added_questions = []
+    for raw in raw_coreferences:
+        if not isinstance(raw, Mapping):
+            raise ValueError("semantic frame coreferences must contain objects")
+        item = dict(raw)
+        mention = item.get("mention", "该指代")
+        if not isinstance(mention, str) or not mention.strip() or mention not in current_text:
+            continue
+        status = item.get("resolution_status")
+        if status == "resolved":
+            referent = item.get("referent_id")
+            source_turn = item.get("source_turn_id")
+            if (
+                isinstance(referent, str) and referent.strip()
+                and isinstance(source_turn, str) and grounded(referent, source_turn)
+            ):
+                item["provenance_status"] = "verified_prior_user_input"
+            else:
+                item.pop("referent_id", None)
+                item["resolution_status"] = "unresolved"
+                item["provenance_status"] = "rejected_untrusted_or_unverifiable_source"
+                item["provenance_reason"] = "referent_not_grounded_in_prior_user_input"
+                added_ambiguities.append({
+                    "kind": "coreference", "mention": mention,
+                    "reason": "referent_not_grounded_in_prior_user_input",
+                })
+                added_questions.append(f"你说的“{mention}”具体指什么？")
+        elif status == "ambiguous":
+            candidates = item.get("candidate_referent_ids", [])
+            grounded_candidates = [
+                candidate for candidate in candidates
+                if isinstance(candidate, str) and grounded(candidate)
+            ]
+            item["candidate_referent_ids"] = grounded_candidates
+            if len(grounded_candidates) >= 2:
+                item["provenance_status"] = "candidates_grounded_in_prior_user_input"
+                added_ambiguities.append({
+                    "kind": "coreference", "mention": mention,
+                    "candidate_referent_ids": grounded_candidates,
+                })
+                added_questions.append(f"你说的“{mention}”指的是哪一个对象？")
+            else:
+                item.pop("referent_id", None)
+                item["resolution_status"] = "unresolved"
+                item["provenance_status"] = "rejected_insufficient_grounded_candidates"
+                item["provenance_reason"] = "fewer_than_two_grounded_candidates"
+                added_ambiguities.append({
+                    "kind": "coreference", "mention": mention,
+                    "candidate_referent_ids": grounded_candidates,
+                    "reason": "fewer_than_two_grounded_candidates",
+                })
+                added_questions.append(f"你说的“{mention}”具体指什么？")
+        else:
+            item["provenance_status"] = "unresolved"
+            added_ambiguities.append({
+                "kind": "coreference", "mention": mention,
+                "reason": "no_resolved_referent",
+            })
+            added_questions.append(f"你说的“{mention}”具体指什么？")
+        coreferences.append(item)
+
+    result["coreferences"] = coreferences
+    ambiguities = result.get("ambiguities", [])
+    questions = result.get("clarification_questions", [])
+    if ambiguities is None:
+        ambiguities = []
+    if questions is None:
+        questions = []
+    if not isinstance(ambiguities, list) or not isinstance(questions, list):
+        raise ValueError("ambiguities and clarification_questions must be lists")
+    result["ambiguities"] = list(ambiguities) + added_ambiguities
+    result["clarification_questions"] = list(questions) + [
+        question for question in added_questions if question not in questions
+    ]
+    return result
+
 def understand_text(provider: LanguageProvider | None,
                     request: LanguageRequest) -> dict[str, Any]:
     """Run provider interpretation and convert it into an ADGI semantic graph."""
@@ -107,5 +229,8 @@ def understand_text(provider: LanguageProvider | None,
             "requires_clarification": True, "world_state_mutated": False,
             "dispatch_authority": "none", "audit": result["audit"],
         }
-    graph = build_semantic_graph(request.text, result["intent_draft"])
+    grounded_frame = validate_coreference_provenance(
+        result["intent_draft"], request.context, request.text
+    )
+    graph = build_semantic_graph(request.text, grounded_frame)
     return {**graph, "audit": result["audit"], "provider_status": result["status"]}

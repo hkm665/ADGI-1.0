@@ -1,0 +1,163 @@
+{
+  "generated_at_utc": "2026-12-15T11:49:00Z",
+  "source": "Downloaded and SHA-256 verified from GitHub Actions artifacts in hkm665/ADGI-1.0",
+  "artifact_archives": [
+    {
+      "id": 16869119098,
+      "file": "github-actions-artifact-16869119098.zip",
+      "sha256": "5e84817df971ae427fe9ebd7ffc7062787e946ef5ca7513e92ffab467f552e0e",
+      "bytes": 2070236,
+      "contains": "adgi-source.tar.gz"
+    },
+    {
+      "id": 16870013855,
+      "file": "github-actions-artifact-16870013855.zip",
+      "sha256": "e96157bc8273562cd7870c677b3c5f67e3894912748b05003f833bbe3d3de891",
+      "bytes": 24713
+    },
+    {
+      "id": 16870713730,
+      "file": "github-actions-artifact-16870713730.zip",
+      "sha256": "7ab6a36f098dcf158a1b46d5615219bfb7cb739259d776e7dbcd9044be230212",
+      "bytes": 24733
+    },
+    {
+      "id": 16871620861,
+      "file": "github-actions-artifact-16871620861.zip",
+      "sha256": "e58562a2b3cec0947db2ea2ededeffeb97c71b142528ee5915c1461d578bf97a",
+      "bytes": 29947
+    },
+    {
+      "id": 16872400157,
+      "file": "github-actions-artifact-16872400157.zip",
+      "sha256": "cf4f99aec4b13d819e0bddff998ed825360cffea39af3d721673ee12c1af8e89",
+      "bytes": 76828
+    }
+  ],
+  "files": [
+    {
+      "artifact": 16870013855,
+      "file": "context_compositional_experiment.json",
+      "sha256": "68a3d3a76e109984c014bea6b05d093a10deda80a69694cc25872141bea7ee5c",
+      "bytes": 33399,
+      "gate": "all_seed_counterfactual_passes=true",
+      "passes": "5/5",
+      "accepted": true
+    },
+    {
+      "artifact": 16870013855,
+      "file": "context_conditioning_experiment.json",
+      "sha256": "379b48f397236188e55728e307f5e7e4c276181caeadc801eec926dc7d7029a9",
+      "bytes": 81882,
+      "gate": "content_channel_learned=false; all_seed_clean_accuracy_passes=false",
+      "passes": "content_only 4/5; channel_only 5/5; combined 5/5; robust_combined 5/5",
+      "accepted": false
+    },
+    {
+      "artifact": 16870713730,
+      "file": "context_compositional_experiment.json",
+      "sha256": "186d6e5defbea7d17c1eb472c3e074f25507a390d82ebf7d5214cf929add1e37",
+      "bytes": 33663,
+      "gate": "all_seed_counterfactual_passes=true",
+      "passes": "5/5",
+      "accepted": true
+    },
+    {
+      "artifact": 16870713730,
+      "file": "context_conditioning_experiment.json",
+      "sha256": "456e75a1f47e681d96c1af517048979bf0aad2b80e5fbf391682a99ceb8f5f3d",
+      "bytes": 82215,
+      "gate": "content_channel_learned=false; all_seed_clean_accuracy_passes=false",
+      "passes": "content_only 4/5; channel_only 5/5; combined 5/5; robust_combined 5/5",
+      "accepted": false
+    },
+    {
+      "artifact": 16871620861,
+      "file": "cpu_dispatch_composition_trace_comparison.json",
+      "sha256": "7cfd4b2f59c1acfd15c5ad41c30f08866717fdc7265feb9e12c0d50dd9df5071",
+      "bytes": 45792
+    },
+    {
+      "artifact": 16871620861,
+      "file": "cpu_dispatch_conditioning_trace_comparison.json",
+      "sha256": "aab4fa6c7da214b0e8725651466d6b6794b40e6ce77d166556937ef7a53e89a6",
+      "bytes": 112628
+    },
+    {
+      "artifact": 16872400157,
+      "file": "context_compositional_experiment.json",
+      "sha256": "2a04bd0d85ff3e31bbadba53bd2216587b7c913ca492949e4fdc111c792b6ab5",
+      "bytes": 34097,
+      "gate": "all_seed_counterfactual_passes=false",
+      "passes": "4/5; seed 1729 failed all counterfactual variants",
+      "accepted": false
+    },
+    {
+      "artifact": 16872400157,
+      "file": "context_conditioning_experiment.json",
+      "sha256": "5385e4184eebce0942702dc5f315b72720054f4954e13e7a9fd1a226451b6824",
+      "bytes": 82425,
+      "gate": "content_channel_learned=false; all_seed_clean_accuracy_passes=false",
+      "passes": "content_only 4/5; channel_only 5/5; combined 5/5; robust_combined 5/5",
+      "accepted": false
+    },
+    {
+      "artifact": 16872400157,
+      "file": "context_init_component_transplant.json",
+      "sha256": "2d08e6542c818e11e2d50e6ede01b3cdb5b0b9364ace5a0196d6f43fbe5ab255",
+      "bytes": 9431
+    },
+    {
+      "artifact": 16872400157,
+      "file": "context_optimizer_sweep.json",
+      "sha256": "7d376d2be45e24f9b9d731eacb680525ccd404087d6cf8cfcf5b3453099cb464",
+      "bytes": 11443
+    },
+    {
+      "artifact": 16872400157,
+      "file": "context_seed_orthogonality_diagnostic.json",
+      "sha256": "1b2cd5c9d143273cf24c04e5a4e75b422976767a80e79459b66a148335fb157d",
+      "bytes": 266035
+    },
+    {
+      "artifact": 16872400157,
+      "file": "context_signal_reliance_experiment.json",
+      "sha256": "0bbf54b2f8e9bea871389073c6ee7f7e75e2f1372933da7564b410817bae2861",
+      "bytes": 35738
+    },
+    {
+      "artifact": 16872400157,
+      "file": "context_uncertainty_experiment.json",
+      "sha256": "2b7cb5bdbad339a6eabc520b61a417e99544446adfe2e9f9a96cdf878806c1b4",
+      "bytes": 10508,
+      "gate": "all_seed_evidence_calibration_passes=true",
+      "passes": "5/5",
+      "accepted": true
+    },
+    {
+      "artifact": 16872400157,
+      "file": "native_decode_benchmark_smoke.json",
+      "sha256": "ea86f43c09a4e9eb161ed9568986e6e85efc698e804cc4d25a64640d683cfcb4",
+      "bytes": 2541
+    }
+  ],
+  "diagnostic": {
+    "file": "context_seed_orthogonality_diagnostic.json",
+    "artifact": 16872400157,
+    "finding": "The 65537 initialization × 65537 data-order cell stalls at 0.5 accuracy; the same initialization with data-order 1729 or 42424 passes. Other four initialization seeds pass for all three tested data orders.",
+    "factorial_outcome_summary": {
+      "canonical_batch_order_changes_outcome": true,
+      "canonical_batch_order_rescues_any_stalled_cell": false,
+      "data_order_changes_outcome": true,
+      "initialization_specific_stall": false,
+      "initialization_robust_seeds": [
+        1729,
+        2718,
+        31415,
+        42424
+      ],
+      "interpretation": "Mixed or inconclusive seed interaction; inspect per-cell outcomes."
+    },
+    "scope": "Synthetic optimization diagnostic only; not an NLP capability benchmark and not a universal initialization diagnosis."
+  }
+}

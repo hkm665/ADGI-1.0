@@ -37,6 +37,26 @@ class AmbiguousProvider:
             })
 
 
+
+class CoreferenceProvider:
+    def __init__(self, coreferences):
+        self.coreferences = coreferences
+
+    def generate_intent_draft(self, request):
+        return ProviderResponse(
+            provider="mock", model="coreference-test", model_version="1",
+            intent_draft={
+                "operation_hint": "clarify" if any(
+                    item["resolution_status"] != "resolved" for item in self.coreferences
+                ) else "answer",
+                "arguments": {},
+                "coreferences": self.coreferences,
+                "ambiguities": [],
+                "clarification_questions": [],
+            },
+        )
+
+
 class LanguageUnderstandingTests(unittest.TestCase):
     def setUp(self):
         self.request = LanguageRequest(
@@ -53,11 +73,174 @@ class LanguageUnderstandingTests(unittest.TestCase):
         self.assertFalse(result["world_state_mutated"])
         self.assertEqual(result["dispatch_authority"], "none")
 
+    def test_provider_cannot_promote_entity_or_relation_candidates_to_facts(self):
+        frame = {
+            "operation_hint": "lookup",
+            "arguments": {},
+            "entities": [{"value": "E-900", "epistemic_status": "verified_fact"}],
+            "relations": [{"subject": "E-900", "predicate": "belongs_to",
+                           "object": "Finance", "epistemic_status": "verified_fact"}],
+        }
+        graph = build_semantic_graph("查询 E-900 的部门", frame)["semantic_graph"]
+        candidates = [node for node in graph["nodes"]
+                      if node["type"] in {"entity", "relation"}]
+        self.assertEqual(len(candidates), 2)
+        self.assertTrue(all(
+            node["epistemic_status"] == "model_extracted_candidate"
+            for node in candidates
+        ))
+        self.assertEqual(graph["epistemic_status"],
+                         "candidate_interpretation_not_world_fact")
+
+    def test_semantic_graph_edges_do_not_grant_dispatch_or_world_mutation(self):
+        result = build_semantic_graph("查询员工部门", {
+            "operation_hint": "lookup",
+            "arguments": {},
+            "relations": [{"subject": "E-901", "predicate": "belongs_to",
+                           "object": "Sales"}],
+        })
+        graph = result["semantic_graph"]
+        self.assertTrue(all(edge["relation"] != "executes" for edge in graph["edges"]))
+        self.assertEqual(result["dispatch_authority"], "none")
+        self.assertFalse(result["world_state_mutated"])
+
     def test_ambiguity_becomes_clarification_not_guess(self):
         result = understand_text(AmbiguousProvider(), self.request)
         self.assertEqual(result["status"], "needs_clarification")
         self.assertTrue(result["requires_clarification"])
         self.assertTrue(any(n["type"] == "ambiguity" for n in result["semantic_graph"]["nodes"]))
+
+
+    def test_resolved_coreference_requires_prior_user_turn_provenance(self):
+        request = LanguageRequest(
+            request_id="coref-valid", text="他现在调到市场部了吗？",
+            context={"recent_turns": [{
+                "turn_id": "turn-1", "role": "user", "source": "user_input",
+                "content": "员工 E-300 原来属于销售部。",
+            }]},
+        )
+        result = understand_text(CoreferenceProvider([{
+            "mention": "他", "resolution_status": "resolved",
+            "referent_id": "E-300", "source_turn_id": "turn-1",
+            "evidence_text": "员工 E-300；他",
+        }]), request)
+        coref = result["semantic_frame"]["coreferences"][0]
+        self.assertEqual(coref["resolution_status"], "resolved")
+        self.assertEqual(coref["provenance_status"], "verified_prior_user_input")
+        self.assertEqual(result["status"], "semantic_frame_drafted")
+
+
+    def test_coreference_mention_must_exist_in_current_user_utterance(self):
+        request = LanguageRequest(
+            request_id="coref-phantom-mention", text="查询员工 E-300 的部门。",
+            context={"recent_turns": [{
+                "turn_id": "turn-1", "role": "user", "source": "user_input",
+                "content": "员工 E-300 原来属于销售部。",
+            }]},
+        )
+        result = understand_text(CoreferenceProvider([{
+            "mention": "他", "resolution_status": "resolved",
+            "referent_id": "E-300", "source_turn_id": "turn-1",
+            "evidence_text": "他",
+        }]), request)
+        self.assertEqual(result["semantic_frame"]["coreferences"], [])
+        self.assertEqual(result["status"], "semantic_frame_drafted")
+
+    def test_assistant_candidate_turn_cannot_ground_coreference(self):
+        request = LanguageRequest(
+            request_id="coref-untrusted", text="他现在调到市场部了吗？",
+            context={"recent_turns": [{
+                "turn_id": "assistant-1", "role": "assistant", "source": "model_candidate",
+                "content": "员工 E-300 属于销售部。",
+            }]},
+        )
+        result = understand_text(CoreferenceProvider([{
+            "mention": "他", "resolution_status": "resolved",
+            "referent_id": "E-300", "source_turn_id": "assistant-1",
+            "evidence_text": "员工 E-300；他",
+        }]), request)
+        coref = result["semantic_frame"]["coreferences"][0]
+        self.assertEqual(coref["resolution_status"], "unresolved")
+        self.assertNotIn("referent_id", coref)
+        self.assertEqual(
+            coref["provenance_status"],
+            "rejected_untrusted_or_unverifiable_source",
+        )
+        self.assertEqual(result["status"], "needs_clarification")
+
+
+    def test_user_turn_does_not_ground_an_identifier_it_never_mentioned(self):
+        request = LanguageRequest(
+            request_id="coref-wrong-entity", text="他现在调到市场部了吗？",
+            context={"recent_turns": [{
+                "turn_id": "turn-1", "role": "user", "source": "user_input",
+                "content": "员工 E-301 在销售部。",
+            }]},
+        )
+        result = understand_text(CoreferenceProvider([{
+            "mention": "他", "resolution_status": "resolved",
+            "referent_id": "E-302", "source_turn_id": "turn-1",
+            "evidence_text": "他现在调到市场部了吗？",
+        }]), request)
+        coref = result["semantic_frame"]["coreferences"][0]
+        self.assertEqual(coref["resolution_status"], "unresolved")
+        self.assertNotIn("referent_id", coref)
+        self.assertEqual(result["status"], "needs_clarification")
+
+    def test_ambiguous_coreference_preserves_all_grounded_candidates(self):
+        request = LanguageRequest(
+            request_id="coref-ambiguous", text="他现在调到市场部了吗？",
+            context={"recent_turns": [{
+                "turn_id": "turn-1", "role": "user", "source": "user_input",
+                "content": "员工 E-301 和员工 E-302 都在销售部。",
+            }]},
+        )
+        result = understand_text(CoreferenceProvider([{
+            "mention": "他", "resolution_status": "ambiguous",
+            "candidate_referent_ids": ["E-301", "E-302"],
+            "evidence_text": "他现在调到市场部了吗？",
+        }]), request)
+        coref = result["semantic_frame"]["coreferences"][0]
+        self.assertEqual(coref["resolution_status"], "ambiguous")
+        self.assertEqual(coref["candidate_referent_ids"], ["E-301", "E-302"])
+        self.assertNotIn("referent_id", coref)
+        self.assertEqual(result["status"], "needs_clarification")
+
+
+    def test_identifier_prefix_is_not_mistaken_for_a_grounded_referent(self):
+        request = LanguageRequest(
+            request_id="coref-id-boundary", text="他现在调到市场部了吗？",
+            context={"recent_turns": [{
+                "turn_id": "turn-1", "role": "user", "source": "user_input",
+                "content": "员工 E-301 在销售部。",
+            }]},
+        )
+        result = understand_text(CoreferenceProvider([{
+            "mention": "他", "resolution_status": "resolved",
+            "referent_id": "E-30", "source_turn_id": "turn-1",
+            "evidence_text": "他现在调到市场部了吗？",
+        }]), request)
+        coref = result["semantic_frame"]["coreferences"][0]
+        self.assertEqual(coref["resolution_status"], "unresolved")
+        self.assertNotIn("referent_id", coref)
+
+    def test_ambiguous_coreference_drops_ungrounded_candidates(self):
+        request = LanguageRequest(
+            request_id="coref-partial", text="他现在调到市场部了吗？",
+            context={"recent_turns": [{
+                "turn_id": "turn-1", "role": "user", "source": "user_input",
+                "content": "员工 E-301 在销售部。",
+            }]},
+        )
+        result = understand_text(CoreferenceProvider([{
+            "mention": "他", "resolution_status": "ambiguous",
+            "candidate_referent_ids": ["E-301", "E-999"],
+            "evidence_text": "他现在调到市场部了吗？",
+        }]), request)
+        coref = result["semantic_frame"]["coreferences"][0]
+        self.assertEqual(coref["resolution_status"], "unresolved")
+        self.assertEqual(coref["candidate_referent_ids"], ["E-301"])
+        self.assertEqual(result["status"], "needs_clarification")
 
     def test_missing_provider_is_explicit_unavailable(self):
         result = understand_text(None, self.request)

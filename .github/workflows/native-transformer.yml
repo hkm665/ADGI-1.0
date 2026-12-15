@@ -34,6 +34,10 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_architecture_reasoning.py' -v
       - name: ADGI cognitive context integration tests
         run: python -m unittest discover -s tests -p 'test_cognitive_context_integration.py' -v
+      - name: Seed orthogonality diagnostic unit tests
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests -p 'test_context_seed_orthogonality.py' -v
       - name: Five-seed context causal ablation
         env:
           PYTHONPATH: .
@@ -43,11 +47,31 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/context_compositional_experiment.py
+      - name: Initialization vs data-order seed factorial diagnostic
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_seed_orthogonality_diagnostic.py
+      - name: Component-wise initialization transplant diagnostic
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_init_component_transplant.py
+      - name: Component transplant diagnostic unit tests
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests -p 'test_context_init_component_transplant.py' -v
       - name: Development-seed optimizer sensitivity diagnostic
         if: always()
         env:
           PYTHONPATH: .
         run: python scripts/context_optimizer_sweep.py --output artifacts/context_optimizer_sweep.json
+      - name: Signal-reliance corruption and embedding ablation
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_signal_reliance_experiment.py
       - name: Uncertainty-aware missing-evidence composition experiment
         if: always()
         env:
@@ -63,4 +87,72 @@ jobs:
             artifacts/native_decode_benchmark_smoke.json
             artifacts/context_optimizer_sweep.json
             artifacts/context_uncertainty_experiment.json
+            artifacts/context_seed_orthogonality_diagnostic.json
+            artifacts/context_init_component_transplant.json
+          if-no-files-found: warn
+  cpu-dispatch-diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu_capability: [default, avx2]
+    env:
+      ATEN_CPU_CAPABILITY: ${{ matrix.cpu_capability }}
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Verify forced ATen CPU dispatch
+        run: python -c "import os, torch; actual = torch.backends.cpu.get_cpu_capability(); expected = os.environ.get('ATEN_CPU_CAPABILITY', '').upper(); print(expected, actual); assert actual == expected"
+      - name: Five-seed context causal ablation with forced dispatch
+        run: python scripts/context_conditioning_experiment.py
+      - name: Two-factor composition with forced dispatch
+        if: always()
+        run: python scripts/context_compositional_experiment.py
+      - name: Upload forced-dispatch evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-cpu-dispatch-${{ matrix.cpu_capability }}
+          path: artifacts/context_*_experiment.json
+          if-no-files-found: warn
+
+  cpu-dispatch-comparison:
+    if: always()
+    needs: [cpu-dispatch-diagnostic]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download default and AVX2 experiment artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: adgi-cpu-dispatch-*
+          path: artifacts/dispatch
+          merge-multiple: false
+      - name: Compare five-seed context training trajectories
+        run: |
+          python scripts/analyze_training_trace_matrix.py \
+            --input default=artifacts/dispatch/adgi-cpu-dispatch-default/context_conditioning_experiment.json \
+            --input avx2=artifacts/dispatch/adgi-cpu-dispatch-avx2/context_conditioning_experiment.json \
+            --output artifacts/cpu_dispatch_conditioning_trace_comparison.json
+      - name: Compare two-factor composition training trajectories
+        run: |
+          python scripts/analyze_training_trace_matrix.py \
+            --input default=artifacts/dispatch/adgi-cpu-dispatch-default/context_compositional_experiment.json \
+            --input avx2=artifacts/dispatch/adgi-cpu-dispatch-avx2/context_compositional_experiment.json \
+            --output artifacts/cpu_dispatch_composition_trace_comparison.json
+      - name: Upload cross-runtime trace comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-cpu-dispatch-trace-comparison
+          path: artifacts/cpu_dispatch_*_trace_comparison.json
           if-no-files-found: warn

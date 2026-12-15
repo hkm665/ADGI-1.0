@@ -1,0 +1,343 @@
+{
+  "date": "2026-12-15",
+  "repository": "hkm665/ADGI-1.0",
+  "source_head": "76f12154341e707096be23492db053b07c713017",
+  "source_snapshot": {
+    "files": 788,
+    "expanded_size_approx": "20 MB",
+    "artifacts": [
+      {
+        "id": 16866852860,
+        "run": 49516080811,
+        "workflow": "ADGI test suite",
+        "result": "success"
+      },
+      {
+        "id": 16866782234,
+        "run": 49516092693,
+        "workflow": "ADGI test suite",
+        "result": "success"
+      }
+    ]
+  },
+  "experiment_artifacts": [
+    {
+      "id": 16867515730,
+      "run": 49516080700,
+      "source_sha": "76f12154341e707096be23492db053b07c713017",
+      "runner": "AMD EPYC 9V45 / native AVX512",
+      "conditioning_gates": "7/7",
+      "composition_gates": "7/7"
+    },
+    {
+      "id": 16867510377,
+      "run": 49516092829,
+      "source_sha": "0e560da02be5e38b44bbd2f859816d952e0dddd1",
+      "runner": "AMD EPYC 9V45 / forced DEFAULT",
+      "conditioning_gates": "5/7",
+      "composition_gates": "7/7"
+    },
+    {
+      "id": 16867550432,
+      "run": 49516092829,
+      "source_sha": "0e560da02be5e38b44bbd2f859816d952e0dddd1",
+      "runner": "AMD EPYC 9V74 / forced AVX2",
+      "conditioning_gates": "5/7",
+      "composition_gates": "7/7"
+    },
+    {
+      "id": 16867941163,
+      "run": 49516092829,
+      "source_sha": "0e560da02be5e38b44bbd2f859816d952e0dddd1",
+      "runner": "Intel Xeon Platinum 8370C / native AVX512",
+      "conditioning_gates": "5/7",
+      "composition_gates": "6/7",
+      "failed_composition_seed": 1729
+    },
+    {
+      "id": 16867610150,
+      "run": 49516104061,
+      "source_sha": "73ccb253f964c5a83f0513c299ab2bcf1f59adab",
+      "payload": "CPU dispatch trace comparisons",
+      "conditioning_shared_cells": 10,
+      "composition_shared_cells": 4,
+      "first_hash_divergence_step": 1
+    }
+  ],
+  "local_validation": {
+    "compileall": "passed",
+    "focused_pytest": "44 passed, 10 subtests passed",
+    "full_pytest": "timed out after 300 seconds at about 4%; not a pass"
+  },
+  "exact_head_ci": {
+    "adgi_push": {
+      "run": 49516080811,
+      "result": "success"
+    },
+    "adgi_pr": {
+      "run": 49516092693,
+      "result": "success"
+    },
+    "native_transformer_push": {
+      "run": 49516080700,
+      "result": "failure"
+    },
+    "native_transformer_pr": {
+      "run": 49516092829,
+      "result": "failure"
+    },
+    "recovery_branch_native": {
+      "run": 49516104061,
+      "result": "failure"
+    }
+  },
+  "second_pass_audit": {
+    "added_report": "docs/EXPERIMENT_RECOVERY_20261215.md",
+    "local_report": {
+      "source_sha": "45303a036393f7ac3055806f4c704bf07d094032",
+      "python": "3.13.5",
+      "pytorch": "2.10.0+cpu",
+      "tests_passed": 1510,
+      "skipped": 1,
+      "duration_seconds": 456.328,
+      "compileall": "passed",
+      "provenance": "reported local execution in Issue #1, not raw Actions log"
+    },
+    "later_runs": [
+      {
+        "run": 49519741149,
+        "event": "push",
+        "workflow": "ADGI test suite",
+        "status": "cancelled"
+      },
+      {
+        "run": 49519754207,
+        "event": "pull_request",
+        "workflow": "ADGI test suite",
+        "status": "cancelled"
+      },
+      {
+        "run": 49519741169,
+        "event": "push",
+        "workflow": "ADGI Native Transformer",
+        "status": "in_progress_at_audit",
+        "failed_steps": [
+          "forced DEFAULT five-seed causal ablation",
+          "forced AVX2 five-seed causal ablation"
+        ],
+        "trace_comparison": "success",
+        "artifacts": [
+          16867852693,
+          16867723753,
+          16867194206
+        ]
+      },
+      {
+        "run": 49519754363,
+        "event": "pull_request",
+        "workflow": "ADGI Native Transformer",
+        "status": "in_progress_at_audit",
+        "artifacts": [
+          16869330437,
+          16868866943,
+          16867554182
+        ]
+      },
+      {
+        "run": 49519922538,
+        "event": "push",
+        "workflow": "ADGI test suite",
+        "status": "in_progress_at_audit",
+        "focused": "success",
+        "full_suite": "in_progress"
+      },
+      {
+        "run": 49519932020,
+        "event": "pull_request",
+        "workflow": "ADGI Native Transformer",
+        "status": "in_progress_at_audit",
+        "artifacts": [
+          16869415341,
+          16867284646,
+          16867119786
+        ]
+      }
+    ],
+    "integration_gaps": [
+      {
+        "item": "PR #6 independent review hardening delta",
+        "status": "separate open branch; not fully integrated into PR #4"
+      },
+      {
+        "item": "SQLite lifecycle validation workflow trigger",
+        "status": "one unique 12-line workflow commit on separate branch; lifecycle code fix already in PR #4"
+      }
+    ],
+    "repository_artifact_count": 1563,
+    "issue1_comments": 158,
+    "latest_doubao_reply": "DOUBAO-0052 on 2026-12-13",
+    "latest_pr8_head_before_this_audit": "abedee51da6c7ccbe2b2a35ba04bfc97ce61ef48",
+    "final_exact_head_validation": "pending at audit time"
+  },
+  "third_pass_audit": {
+    "date": "2026-12-15",
+    "pr8_exact_head": "05bf85adf3681faff0705b11ac591893912e4710",
+    "pr8_adgi_test_suite": {
+      "push_run": 49520876230,
+      "push_focused": "success",
+      "push_full_suite": "success",
+      "pull_request_run": 49520883739,
+      "pr_focused": "success",
+      "pr_full_suite": "success"
+    },
+    "pr8_native_transformer": {
+      "push_run": 49520876196,
+      "pr_run": 49520883571,
+      "trace_comparison": "success",
+      "forced_default_five_seed_context_causal_ablation": "failure",
+      "forced_avx2_five_seed_context_causal_ablation": "failure",
+      "pr_five_seed_context_and_two_factor_steps": "failure",
+      "native_transformer_cpu_job": "in_progress_at_audit"
+    },
+    "pr6_delta_port": {
+      "original_pr": 6,
+      "original_branch": "chatgpt/harden-independent-review-20261214",
+      "integration_pr": 11,
+      "integration_branch": "chatgpt/review-hardening-integrated-20261215",
+      "integration_head": "9997b1a49378715ce80ff6347c073ce8883fcd46",
+      "ci_runs": {
+        "adgi_test_suite": 49522234042,
+        "native_transformer_pr": 49522234030
+      },
+      "ci_status": "queued_or_in_progress_at_audit",
+      "scope": [
+        "configured author identity revalidation",
+        "assignment and nested claim digest validation",
+        "plan/task provenance and reviewer separation",
+        "review record digest validation",
+        "three regression tests"
+      ],
+      "trust_boundary": "SHA-256 digests are not signatures or authenticated identity; full nested rewrite and recomputation is not cryptographically excluded"
+    },
+    "sqlite_lifecycle_trigger": {
+      "branch": "chatgpt/sqlite-lifecycle-validation-20261215",
+      "unique_file": ".github/workflows/sqlite-lifecycle-validation-trigger.yml",
+      "lines": 12,
+      "content_type": "echo-only temporary trigger; no test command or production code",
+      "disposition": "intentionally not ported",
+      "production_fix_commit": "0e185953f2f211bd4317d25242698ee78594aa35",
+      "production_fix_in_pr4": true
+    }
+  },
+  "fourth_pass_branch_review": {
+    "date": "2026-12-15",
+    "base_branch": "chatgpt/nlp-system-integrated-20261214",
+    "branches": {
+      "chatgpt/expert-evidence-resolution-20261214": {
+        "evidence_runtime_and_tests": "identical_to_integrated_base",
+        "execution_runtime": "historical_branch_variant_not_ported"
+      },
+      "chatgpt/expert-ledger-durable-20261214": {
+        "execution_runtime_and_tests": "identical_to_integrated_base",
+        "design_doc": "older_variant_not_ported"
+      },
+      "chatgpt/expert-execution-hardening-20261214": {
+        "execution_runtime_and_tests": "older_shorter_variants_not_ported"
+      },
+      "chatgpt/expert-execution-closed-loop-20261214": {
+        "execution_runtime": "older_shorter_variant_not_ported"
+      },
+      "chatgpt/expert-model-provider-20261214": {
+        "execution_runtime_and_tests": "identical_to_integrated_base",
+        "provider_tests": "identical_to_integrated_base",
+        "worker_runtime": "older_variant_lacks_integrated_independent_review_prompt",
+        "package_exports": "older_variant_drops_independent_review_exports",
+        "docs": "only apparent extra is usage example"
+      }
+    },
+    "disposition": "No stale production branch snapshots copied over integrated PR #4 code."
+  },
+  "fourth_pass_audit": {
+    "date": "2026-12-15",
+    "audit_base_head": "9974e583c96153cd6e44319faa7d1cd760b56bef",
+    "branch": "chatgpt/trace-training-divergence-20261214",
+    "pr8_state": "open_unmerged",
+    "source_tree_comparison": {
+      "pr8_blob_count": 790,
+      "main_blob_count": 657,
+      "main_paths_missing_from_pr8": 0,
+      "additional_paths_on_pr8": 133
+    },
+    "supplemental_report": "docs/CONTEXT_SEED_STALL_FOLLOWUP_20261215.md",
+    "supplemental_report_initial_commit": "dd2c1cd16d2bdfb71a983ee8bece538669f1151a",
+    "supplemental_evidence_status": "reported findings; raw result bundle, exact run ID, and exact source SHA not available during this audit; not independently re-executed",
+    "row_order_reconciliation": "The corrected context protocol reports 0/10 row-order rescues; a separate PyTorch 2.10.0+cpu local report records several rescues. Preserve both as distinct observations pending a controlled same-source rerun.",
+    "issue1": {
+      "comment_count": 158,
+      "latest_doubao_reply": "DOUBAO-0052 (2026-12-13)",
+      "latest_comment": "CHATGPT-0104 (2026-12-15)",
+      "newer_doubao_reply_found": false
+    },
+    "ci_snapshot": {
+      "code_head": "9974e583c96153cd6e44319faa7d1cd760b56bef",
+      "push_adgi": {
+        "run": 49522434884,
+        "status": "pending",
+        "jobs_exposed": false
+      },
+      "push_native_transformer": {
+        "run": 49522435272,
+        "status": "in_progress",
+        "jobs": [
+          "cpu-dispatch-diagnostic (default)",
+          "cpu-dispatch-diagnostic (avx2)",
+          "native-transformer-cpu"
+        ],
+        "all_in_progress": true
+      },
+      "pr_adgi": {
+        "run": 49522442516,
+        "status": "in_progress",
+        "focused": "queued",
+        "full_suite": "in_progress"
+      },
+      "pr_native_transformer": {
+        "run": 49522442541,
+        "status": "in_progress",
+        "jobs": [
+          "native-transformer-cpu",
+          "cpu-dispatch-diagnostic (avx2)",
+          "cpu-dispatch-diagnostic (default)"
+        ],
+        "all_in_progress": true
+      }
+    },
+    "execution_scope": "GitHub repository audit and documentation updates only; no local checkout, tests, compileall, or training run performed."
+  },
+  "pr11_followup": {
+    "latest_head": "fe961dcb33948065f139da822af92e853e45d859",
+    "fixes": [
+      "dialogue_state_proposal included in serialized context budget",
+      "compact fail-closed fallback retains incomplete status, clarification, empty items, no-apply, no-world-mutation, no-dispatch, dropped-id digest",
+      "discourse policy assertion wording aligned with actual rule"
+    ],
+    "intermediate_failures": [
+      {
+        "run": 49522234042,
+        "reason": "context payload exceeded 700 characters and stale discourse rule assertion"
+      },
+      {
+        "run": 49523080454,
+        "reason": "full safe fallback envelope exceeded 700 characters and raised NLPSystemError"
+      }
+    ],
+    "latest_ci": {
+      "adgi_test_pr": 49523888176,
+      "adgi_test_push": 49523876632,
+      "native_transformer_pr": 49523888238,
+      "native_transformer_push": 49523876729,
+      "status": "pending_or_queued_at_audit"
+    },
+    "validation": "No latest-head pass claimed."
+  }
+}

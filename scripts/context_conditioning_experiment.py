@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 import torch
 from adgi.native_transformer import NativeTransformerConfig, build_model
+from scripts.experiment_trace import TRACE_STEPS, training_snapshot
 
 SEEDS = (1729, 2718, 31415, 42424, 65537)
 MODES = ("baseline", "content_only", "channel_only", "combined", "robust_combined")
@@ -50,6 +51,7 @@ def _cpu_runtime_details():
         "cpu_model": cpu_model,
         "cpu_flags": cpu_flags,
         "torch_cpu_capability": cpu_capability,
+        "aten_cpu_capability_override": os.environ.get("ATEN_CPU_CAPABILITY"),
         "torch_config": torch.__config__.show(),
         "float32_matmul_precision": torch.get_float32_matmul_precision(),
         "thread_environment": {
@@ -167,7 +169,7 @@ def evaluate(model, mode, seed, intervention="clean"):
             total += y.shape[0]
     return {"loss": sum(losses) / len(losses), "accuracy": correct / total}
 
-def train(mode, seed, *, learning_rate=LEARNING_RATE, steps=STEPS):
+def train(mode, seed, *, learning_rate=LEARNING_RATE, steps=STEPS, trace=None):
     torch.manual_seed(seed)
     random.seed(seed)
     config = NativeTransformerConfig(vocab_size=64, d_model=32, n_layers=1,
@@ -175,7 +177,7 @@ def train(mode, seed, *, learning_rate=LEARNING_RATE, steps=STEPS):
     model = build_model(config)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=0.0)
     generator = torch.Generator().manual_seed(seed + 1)
-    for _ in range(steps):
+    for step in range(steps):
         x, y, raw_tokens, raw_types = make_batch(BATCH_SIZE, generator)
         tokens, types = encode_mode(mode, raw_tokens, raw_types)
         if mode == "robust_combined":
@@ -191,8 +193,10 @@ def train(mode, seed, *, learning_rate=LEARNING_RATE, steps=STEPS):
             context_input_ids=tokens, context_type_ids=types)
         optimizer.zero_grad(set_to_none=True)
         output["loss"].backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
+        if trace is not None and step + 1 in TRACE_STEPS:
+            trace.append(training_snapshot(model, step + 1, output["loss"], grad_norm))
     interventions = ("clean", "content_swap", "channel_swap", "both_swap",
                      "neutral_content", "neutral_channel")
     return {name: evaluate(model, mode, seed + 99, name) for name in interventions}
@@ -209,7 +213,17 @@ def main():
         torch.backends.mkldnn.enabled = False
     rows = []
     for seed in SEEDS:
-        row = {"seed": seed, "results": {}}
+        row = {
+            "seed": seed,
+            "training_data_order_seed": seed,
+            "training_generator_seed": seed + 1,
+            "evaluation_seed": seed + 99,
+            "results": {},
+        }
+        # Trace the original comparison seed and the repeatedly failing seed.
+        # This separates a seed-specific optimization stall from runner drift.
+        if seed in (1729, 65537):
+            row["training_trace"] = {}
         for mode in MODES:
             if mode == "baseline":
                 # Baseline is deliberately trained without any context prefix.
@@ -220,17 +234,25 @@ def main():
                 model = build_model(config)
                 optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=0.0)
                 generator = torch.Generator().manual_seed(seed + 1)
-                for _ in range(STEPS):
+                baseline_trace = [] if seed in (1729, 65537) else None
+                for step in range(STEPS):
                     x, y, _, _ = make_batch(BATCH_SIZE, generator)
                     model.train()
                     output = model(x, labels=y)
                     optimizer.zero_grad(set_to_none=True)
                     output["loss"].backward()
-                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                     optimizer.step()
+                    if baseline_trace is not None and step + 1 in TRACE_STEPS:
+                        baseline_trace.append(training_snapshot(model, step + 1, output["loss"], grad_norm))
                 row["results"][mode] = {"clean": evaluate(model, mode, seed + 99)}
+                if baseline_trace is not None:
+                    row["training_trace"][mode] = baseline_trace
             else:
-                row["results"][mode] = train(mode, seed)
+                mode_trace = [] if seed in (1729, 65537) else None
+                row["results"][mode] = train(mode, seed, trace=mode_trace)
+                if mode_trace is not None:
+                    row["training_trace"][mode] = mode_trace
         rows.append(row)
 
     summary = {}
@@ -297,7 +319,9 @@ def main():
         "environment": runtime_metadata(),
         "schema_version": "adgi-context-factorial-experiment-v4",
         "experiment": "five_seed_factorial_context_content_channel_noise",
-        "seeds": list(SEEDS), "modes": list(MODES),
+        "seeds": list(SEEDS), "trace_seeds": [1729, 65537], "modes": list(MODES),
+        "training_data_order_policy": "generator_seed = initialization_seed + 1",
+        "evaluation_seed_policy": "evaluation_seed = initialization_seed + 99",
         "training_steps_per_model": STEPS, "batch_size": BATCH_SIZE, "learning_rate": LEARNING_RATE,
         "per_seed": rows, "aggregate": summary,
         "aggregate_context_to_baseline_loss_ratio": context_loss_ratio,

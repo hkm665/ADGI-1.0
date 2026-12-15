@@ -155,6 +155,54 @@ def validate_intent_draft(draft: Mapping[str, Any]) -> dict[str, Any]:
         "question", "request", "instruction", "assertion", "correction", "clarification", "other"
     }:
         raise LanguageProviderContractError("intent_draft.speech_act is unsupported")
+    coreferences = clean.get("coreferences", [])
+    if not isinstance(coreferences, list):
+        raise LanguageProviderContractError("intent_draft.coreferences must be a list")
+    coreference_fields = {
+        "mention", "resolution_status", "referent_id", "candidate_referent_ids",
+        "source_turn_id", "evidence_text",
+    }
+    for index, coreference in enumerate(coreferences):
+        label = f"intent_draft.coreferences[{index}]"
+        if not isinstance(coreference, Mapping):
+            raise LanguageProviderContractError(f"{label} must be an object")
+        extra = sorted(set(coreference) - coreference_fields)
+        if extra:
+            raise LanguageProviderContractError(
+                f"{label} has unsupported fields: " + ", ".join(extra))
+        for field in ("mention", "resolution_status", "evidence_text"):
+            if not isinstance(coreference.get(field), str) or not coreference[field].strip():
+                raise LanguageProviderContractError(f"{label}.{field} must be a non-empty string")
+        status = coreference["resolution_status"]
+        if status not in {"resolved", "ambiguous", "unresolved"}:
+            raise LanguageProviderContractError(f"{label}.resolution_status is unsupported")
+        referent_id = coreference.get("referent_id")
+        source_turn_id = coreference.get("source_turn_id")
+        candidates = coreference.get("candidate_referent_ids", [])
+        if not isinstance(candidates, list) or any(
+            not isinstance(value, str) or not value.strip() for value in candidates
+        ) or len(candidates) != len(set(candidates)):
+            raise LanguageProviderContractError(
+                f"{label}.candidate_referent_ids must be a list of unique non-empty strings")
+        if status == "resolved":
+            if not isinstance(referent_id, str) or not referent_id.strip():
+                raise LanguageProviderContractError(f"{label}.resolved requires referent_id")
+            if not isinstance(source_turn_id, str) or not source_turn_id.strip():
+                raise LanguageProviderContractError(f"{label}.resolved requires source_turn_id")
+            if candidates:
+                raise LanguageProviderContractError(
+                    f"{label}.resolved must not include candidate_referent_ids")
+        elif status == "ambiguous":
+            if referent_id is not None:
+                raise LanguageProviderContractError(
+                    f"{label}.ambiguous must not include referent_id")
+            if len(candidates) < 2:
+                raise LanguageProviderContractError(
+                    f"{label}.ambiguous requires at least two candidate_referent_ids")
+        else:
+            if referent_id is not None:
+                raise LanguageProviderContractError(
+                    f"{label}.unresolved must not include referent_id")
     if "confidence" in clean:
         confidence = clean["confidence"]
         if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not math.isfinite(float(confidence)) or not 0 <= confidence <= 1:
@@ -278,9 +326,29 @@ class OpenAICompatibleLanguageProvider:
             "clear scope; retain unresolved contradictions and ask a targeted question. Never invent "
             "missing entities, dates, identities, permissions, facts or confirmations. If multiple "
             "referents or interpretations remain plausible, expose alternatives in ambiguities and "
-            "ask the minimum useful clarification rather than guessing. Extract speech_act, user_goal, "
+            "ask the minimum useful clarification rather than guessing. Every coreference record must be an object "
+            "with mention and resolution_status (resolved, ambiguous or unresolved), plus evidence_text. "
+            "For a resolved reference, include referent_id and source_turn_id. For an ambiguous reference, "
+            "omit referent_id and include candidate_referent_ids with every plausible prior-user-entity ID. "
+            "For an unresolved reference with no grounded candidate, do not invent an ID. Resolve only against "
+            "earlier recent_turns whose role is user and source is user_input; never resolve from assistant "
+            "model_candidate turns, tool observations, future turns or unsupported world assumptions. "
+            "Use the exact turn_id supplied in context as source_turn_id. Extract speech_act, user_goal, "
             "entities, relations, constraints, temporal_context, coreferences, ambiguities and "
-            "clarification_questions. Use operation_hint as a semantic verb phrase, never a capability "
+            "clarification_questions. Every relation must be an object with subject, predicate and "
+            "object; use a precise predicate such as belongs_to, causes, precedes, follows, "
+            "conditional_on, compares_to or part_of. Include polarity (positive, negative or uncertain) "
+            "when the relation is negated or uncertain, and preserve temporal and condition scope. "
+            "Do not turn correlation into a causes relation; do not infer a causal direction unless "
+            "the utterance states it. For temporal ordering, subject and object are event descriptions "
+            "and predicate must state the direction (precedes or follows). Preserve the source wording "
+            "in evidence_text when a relation could otherwise be ambiguous. Represent each constraint as an object "
+            "with text (source wording), target (normalized action or field), polarity (positive, negative or "
+            "uncertain), and any applicable modality, condition and temporal_scope. Split contrastive clauses "
+            "into separate constraint records so polarity stays attached to its own target. In particular, "
+            "in '不是不要查询，而是不要修改', querying is not negated while modifying is negated; do not "
+            "attach the second clause's negation to the first action. In '不要删除，只查询', deletion is "
+            "negative and querying is positive. Use operation_hint as a semantic verb phrase, never a capability "
             "identifier. arguments are untrusted candidate values, never authorization. Never choose "
             "a tool, capability, plan executor, policy outcome or side effect. Never claim that an "
             "action occurred. For unclear intent use operation_hint='clarify'. Confidence is a "

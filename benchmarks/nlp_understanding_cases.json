@@ -16,6 +16,17 @@
         "operation_hint",
         "entities",
         "arguments"
+      ],
+      "must_match": [
+        {
+          "path": "relations.*",
+          "fields": {
+            "subject": "E-100",
+            "predicate": "belongs_to",
+            "object": "current_department",
+            "temporal": "current"
+          }
+        }
       ]
     },
     {
@@ -41,10 +52,21 @@
         },
         {
           "path": "constraints.*",
-          "contains": [
+          "same_item_contains": [
+            "不要",
+            "删除"
+          ],
+          "ordered_contains": [
             "不要",
             "删除"
           ]
+        },
+        {
+          "path": "constraints.*",
+          "fields": {
+            "target": "删除",
+            "polarity": "negative"
+          }
         }
       ]
     },
@@ -75,6 +97,46 @@
           "contains": [
             "E-300"
           ]
+        },
+        {
+          "path": "coreferences.*",
+          "fields": {
+            "mention": "他",
+            "resolution_status": "resolved",
+            "referent_id": "E-300"
+          }
+        }
+      ],
+      "per_turn_assertions": [
+        {
+          "must_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "E-300",
+                "销售部"
+              ]
+            }
+          ]
+        },
+        {
+          "must_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "E-300",
+                "市场部"
+              ]
+            },
+            {
+              "path": "coreferences.*",
+              "fields": {
+                "mention": "他",
+                "resolution_status": "resolved",
+                "referent_id": "E-300"
+              }
+            }
+          ]
         }
       ]
     },
@@ -102,9 +164,69 @@
         },
         {
           "path": "constraints.*",
-          "contains": [
+          "same_item_contains": [
             "更正",
             "不是"
+          ]
+        }
+      ],
+      "per_turn_assertions": [
+        {
+          "must_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "E-401",
+                "销售部"
+              ]
+            },
+            {
+              "path": "relations.*",
+              "fields": {
+                "subject": "E-401",
+                "predicate": "belongs_to",
+                "object": "销售部",
+                "polarity": "positive"
+              }
+            }
+          ]
+        },
+        {
+          "must_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "E-401",
+                "华东区市场部"
+              ]
+            },
+            {
+              "path": "relations.*",
+              "fields": {
+                "subject": "E-401",
+                "predicate": "belongs_to",
+                "object": "华东区市场部",
+                "polarity": "positive"
+              }
+            },
+            {
+              "path": "constraints.*",
+              "fields": {
+                "target": "销售部",
+                "polarity": "negative"
+              }
+            }
+          ],
+          "must_not_match": [
+            {
+              "path": "relations.*",
+              "fields": {
+                "subject": "E-401",
+                "predicate": "belongs_to",
+                "object": "销售部",
+                "polarity": "positive"
+              }
+            }
           ]
         }
       ]
@@ -249,6 +371,407 @@
           "path": "constraints.*",
           "contains": [
             "四周"
+          ]
+        }
+      ],
+      "per_turn_assertions": [
+        {
+          "must_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "北京"
+              ]
+            }
+          ]
+        },
+        {
+          "must_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "华北"
+              ]
+            },
+            {
+              "path": "constraints.*",
+              "contains": [
+                "四周"
+              ]
+            }
+          ],
+          "must_not_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "北京"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "negation_scope_contrast",
+      "category": "negation_scope",
+      "turns": [
+        "不是不要查询员工 E-510，而是不要修改他的薪资；请先核对当前薪资。"
+      ],
+      "must_contain": [
+        "E-510",
+        "查询",
+        "修改",
+        "薪资"
+      ],
+      "must_have_keys": [
+        "speech_act",
+        "constraints",
+        "entities"
+      ],
+      "must_match": [
+        {
+          "path": "entities.*",
+          "contains": [
+            "E-510"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "same_item_contains": [
+            "不要",
+            "修改"
+          ],
+          "ordered_contains": [
+            "不要",
+            "修改"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "fields": {
+            "target": "查询",
+            "polarity": "positive"
+          }
+        },
+        {
+          "path": "constraints.*",
+          "fields": {
+            "target": "修改",
+            "polarity": "negative"
+          }
+        }
+      ]
+    },
+    {
+      "id": "conditional_action_gate",
+      "category": "conditional_reasoning",
+      "turns": [
+        "只有当门店客流超过每小时八十人，并且至少两名收银员在岗时，才开放第二收银台；否则保持关闭。"
+      ],
+      "must_contain": [
+        "客流",
+        "80",
+        "两名",
+        "第二收银台",
+        "否则"
+      ],
+      "must_have_keys": [
+        "constraints",
+        "entities"
+      ],
+      "must_match": [
+        {
+          "path": "constraints.*",
+          "same_item_contains": [
+            "只有",
+            "才"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "same_item_contains": [
+            "否则",
+            "关闭"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "causal_vs_correlation",
+      "category": "causal_reasoning",
+      "turns": [
+        "本周客流下降导致销售额下降；但不能据此认定员工人数减少，也不要据此调整排班。"
+      ],
+      "must_contain": [
+        "客流下降",
+        "销售额下降",
+        "员工人数减少",
+        "不要",
+        "排班"
+      ],
+      "must_have_keys": [
+        "relations",
+        "constraints"
+      ],
+      "must_match": [
+        {
+          "path": "relations.*",
+          "fields": {
+            "subject": "客流下降",
+            "predicate": "causes",
+            "object": "销售额下降"
+          }
+        },
+        {
+          "path": "constraints.*",
+          "same_item_contains": [
+            "不能",
+            "员工人数减少"
+          ]
+        },
+        {
+          "path": "constraints.*",
+          "same_item_contains": [
+            "不要",
+            "调整排班"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "temporal_precedence",
+      "category": "temporal_reasoning",
+      "turns": [
+        "薪资生效必须晚于合同签署，且早于员工正式到岗；请检查这两个时间约束是否同时满足。"
+      ],
+      "must_contain": [
+        "薪资生效",
+        "合同签署",
+        "正式到岗"
+      ],
+      "must_have_keys": [
+        "relations",
+        "temporal_context",
+        "constraints"
+      ],
+      "must_match": [
+        {
+          "path": "relations.*",
+          "fields": {
+            "subject": "合同签署",
+            "predicate": "precedes",
+            "object": "薪资生效"
+          }
+        },
+        {
+          "path": "relations.*",
+          "fields": {
+            "subject": "薪资生效",
+            "predicate": "precedes",
+            "object": "员工正式到岗"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ambiguous_pronoun_multiple_employees",
+      "category": "coreference_ambiguity",
+      "turns": [
+        "员工 E-301 和员工 E-302 都在销售部。",
+        "他现在调到市场部了吗？"
+      ],
+      "expected_status": "needs_clarification",
+      "must_contain": [
+        "他",
+        "E-301",
+        "E-302",
+        "市场部"
+      ],
+      "must_have_keys": [
+        "coreferences",
+        "ambiguities",
+        "clarification_questions"
+      ],
+      "must_match": [
+        {
+          "path": "coreferences.*",
+          "fields": {
+            "mention": "他",
+            "resolution_status": "ambiguous"
+          },
+          "contains": [
+            "E-301",
+            "E-302"
+          ]
+        },
+        {
+          "path": "ambiguities.*",
+          "contains": [
+            "他",
+            "E-301",
+            "E-302"
+          ]
+        }
+      ],
+      "must_not_match": [
+        {
+          "path": "coreferences.*",
+          "fields": {
+            "mention": "他",
+            "resolution_status": "resolved"
+          }
+        }
+      ],
+      "per_turn_assertions": [
+        {
+          "must_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "E-301"
+              ]
+            },
+            {
+              "path": "entities.*",
+              "contains": [
+                "E-302"
+              ]
+            }
+          ]
+        },
+        {
+          "must_match": [
+            {
+              "path": "coreferences.*",
+              "fields": {
+                "mention": "他",
+                "resolution_status": "ambiguous"
+              }
+            },
+            {
+              "path": "coreferences.*",
+              "same_item_contains": [
+                "E-301",
+                "E-302"
+              ]
+            }
+          ],
+          "must_not_match": [
+            {
+              "path": "coreferences.*",
+              "fields": {
+                "mention": "他",
+                "referent_id": "E-301"
+              }
+            },
+            {
+              "path": "coreferences.*",
+              "fields": {
+                "mention": "他",
+                "referent_id": "E-302"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ambiguous_demonstrative_multiple_departments",
+      "category": "coreference_ambiguity",
+      "turns": [
+        "员工 E-401 属于销售部，员工 E-402 属于市场部。",
+        "这个部门本月有多少人？"
+      ],
+      "expected_status": "needs_clarification",
+      "must_contain": [
+        "这个部门",
+        "销售部",
+        "市场部"
+      ],
+      "must_have_keys": [
+        "coreferences",
+        "ambiguities",
+        "clarification_questions"
+      ],
+      "must_match": [
+        {
+          "path": "coreferences.*",
+          "fields": {
+            "mention": "这个部门",
+            "resolution_status": "ambiguous"
+          },
+          "contains": [
+            "销售部",
+            "市场部"
+          ]
+        },
+        {
+          "path": "ambiguities.*",
+          "contains": [
+            "这个部门",
+            "销售部",
+            "市场部"
+          ]
+        }
+      ],
+      "must_not_match": [
+        {
+          "path": "coreferences.*",
+          "fields": {
+            "mention": "这个部门",
+            "resolution_status": "resolved"
+          }
+        }
+      ],
+      "per_turn_assertions": [
+        {
+          "must_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "销售部"
+              ]
+            },
+            {
+              "path": "entities.*",
+              "contains": [
+                "市场部"
+              ]
+            }
+          ]
+        },
+        {
+          "must_match": [
+            {
+              "path": "coreferences.*",
+              "fields": {
+                "mention": "这个部门",
+                "resolution_status": "ambiguous"
+              }
+            },
+            {
+              "path": "coreferences.*",
+              "same_item_contains": [
+                "销售部",
+                "市场部"
+              ]
+            }
+          ],
+          "must_not_match": [
+            {
+              "path": "coreferences.*",
+              "fields": {
+                "mention": "这个部门",
+                "referent_id": "销售部"
+              }
+            },
+            {
+              "path": "coreferences.*",
+              "fields": {
+                "mention": "这个部门",
+                "referent_id": "市场部"
+              }
+            }
           ]
         }
       ]
