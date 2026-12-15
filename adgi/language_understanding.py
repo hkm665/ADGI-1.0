@@ -73,6 +73,7 @@ def build_semantic_graph(text: str, frame: Mapping[str, Any]) -> dict[str, Any]:
         ("constraints", "constraint"), ("temporal_context", "temporal_context"),
         ("coreferences", "coreference"), ("ambiguities", "ambiguity"),
         ("clarification_questions", "clarification_question"),
+        ("discourse_updates", "discourse_update"),
     ):
         value = frame.get(field)
         if field == "temporal_context" and isinstance(value, Mapping):
