@@ -54,10 +54,12 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
              "records":[{"type_id":0,"text":chr(97+i)*100}]}
             for i in range(10)
         ]
-        first = _build_tokenizer_samples(docs,max_bytes=160,seed=23)
-        second = _build_tokenizer_samples(docs,max_bytes=160,seed=23)
+        first, first_ids = _build_tokenizer_samples(docs,max_bytes=160,seed=23)
+        second, second_ids = _build_tokenizer_samples(docs,max_bytes=160,seed=23)
         self.assertEqual(first,second)
+        self.assertEqual(first_ids,second_ids)
         self.assertLessEqual(sum(len(item.encode("utf-8")) for item in first),160)
+        self.assertTrue(set(first_ids).issubset({item["id"] for item in docs}))
 
     def test_tokenizer_samples_use_training_partition_only(self):
         docs = [
@@ -69,9 +71,13 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
         train, validation = split_lcsi_documents(
             docs, validation_fraction=0.5, seed=11
         )
-        samples = _build_tokenizer_samples(train)
+        samples, sampled_ids = _build_tokenizer_samples(train)
+        train_ids = {document["id"] for document in train}
+        validation_ids = {document["id"] for document in validation}
         self.assertTrue(train)
         self.assertTrue(validation)
+        self.assertTrue(set(sampled_ids).issubset(train_ids))
+        self.assertFalse(set(sampled_ids) & validation_ids)
         for document in validation:
             self.assertNotIn(document["text"], samples)
             for record in document["records"]:
@@ -130,8 +136,12 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
             self.assertTrue(report["corpus"]["typed_state_records"])
             self.assertEqual(report["tokenizer_training_split"],"train_only")
             self.assertEqual(
-                report["tokenizer_training_document_ids"],
-                report["corpus"]["train_document_ids"],
+                sorted(report["tokenizer_training_document_ids"]),
+                sorted(set(report["tokenizer_training_document_ids"]) & set(report["corpus"]["train_document_ids"])),
+            )
+            self.assertFalse(
+                set(report["tokenizer_training_document_ids"])
+                & set(report["corpus"]["validation_document_ids"])
             )
             self.assertEqual(report["status"],"training_completed")
             self.assertEqual(report["global_step"],1)
