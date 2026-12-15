@@ -129,6 +129,20 @@ def _fingerprint(example, provenance):
         digest.update(str(provenance[key]).encode())
     return digest.hexdigest()
 
+def _example_token_count(example):
+    mask = example.get("attention_mask", torch.ones_like(example["input_ids"]))
+    count = int(mask.bool().sum().item())
+    if "context_input_ids" in example:
+        context_mask = example.get(
+            "context_attention_mask", torch.ones_like(example["context_input_ids"])
+        )
+        count += int(context_mask.bool().sum().item())
+    if "cognitive_state_input_ids" in example:
+        state_mask = example["cognitive_state_attention_mask"]
+        count += int(state_mask.bool().sum().item())
+    return count
+
+
 class ApprovedReplayBuffer:
     """FIFO-bounded, provenance-aware rehearsal buffer with task-balanced sampling."""
     def __init__(self, *, max_examples=2048, max_tokens=1_000_000):
@@ -150,16 +164,9 @@ class ApprovedReplayBuffer:
         _require_torch()
         clean = _clone_example(example)
         approved = _provenance(provenance)
-        mask = clean.get("attention_mask", torch.ones_like(clean["input_ids"]))
-        tokens = int(mask.bool().sum().item())
-        # Cognitive context is a distinct token sequence, but it still consumes
-        # model context and replay capacity. Count it under its own mask.
-        if "context_input_ids" in clean:
-            context_mask = clean.get(
-                "context_attention_mask",
-                torch.ones_like(clean["context_input_ids"]),
-            )
-            tokens += int(context_mask.bool().sum().item())
+        # Text, typed context and typed cognitive-state records all consume
+        # the same bounded replay token budget.
+        tokens = _example_token_count(clean)
         if tokens <= 0:
             raise ValueError("example must contain at least one unmasked input or context token")
         if tokens > self.max_tokens:
@@ -190,8 +197,13 @@ class ApprovedReplayBuffer:
         if not isinstance(provenance, list) or len(provenance) != size:
             raise ValueError("provenance must contain one approval record per example")
         for key, value in batch.items():
-            if not isinstance(value, torch.Tensor) or value.ndim != 2 or value.shape[0] != size:
-                raise ValueError(f"batch field {key} must be [batch, sequence]")
+            if key == "cognitive_state_mode":
+                if value not in ("pooled", "cross_attention"):
+                    raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
+                continue
+            expected_ndim = 3 if key.startswith("cognitive_state_") else 2
+            if not isinstance(value, torch.Tensor) or value.ndim != expected_ndim or value.shape[0] != size:
+                raise ValueError(f"batch field {key} must have {expected_ndim} dimensions with matching batch size")
         for key in ("attention_mask", "labels"):
             if key in batch and batch[key].shape[1] != length:
                 raise ValueError(f"batch field {key} must match input_ids sequence length")
@@ -204,23 +216,35 @@ class ApprovedReplayBuffer:
             for key in ("context_type_ids", "context_attention_mask"):
                 if key in batch and batch[key].shape[1] != context_length:
                     raise ValueError(f"batch field {key} must match context_input_ids sequence length")
+        cognitive_keys = {
+            "cognitive_state_input_ids", "cognitive_state_type_ids",
+            "cognitive_state_attention_mask",
+        }
+        present_cognitive = cognitive_keys.intersection(batch)
+        if present_cognitive and present_cognitive != cognitive_keys:
+            raise ValueError("cognitive state replay records require all three tensors")
+        if present_cognitive:
+            state_shape = batch["cognitive_state_input_ids"].shape
+            if (
+                batch["cognitive_state_type_ids"].shape != state_shape
+                or batch["cognitive_state_attention_mask"].shape != state_shape
+            ):
+                raise ValueError("cognitive state replay tensors must have matching [batch, records, tokens] shapes")
+        elif "cognitive_state_mode" in batch:
+            raise ValueError("cognitive_state_mode requires cognitive state token records")
         # Validate every row before mutating live state: a bad later row must
         # not leave a valid prefix of the batch partially admitted.
         rows = []
         for index in range(size):
-            example = {key: value[index] for key, value in batch.items()}
+            example = {
+                key: value[index] if isinstance(value, torch.Tensor) else value
+                for key, value in batch.items()
+            }
             clean = _clone_example(example)
             approved = _provenance(provenance[index])
-            mask = clean.get("attention_mask", torch.ones_like(clean["input_ids"]))
-            token_count = int(mask.bool().sum().item())
-            if "context_input_ids" in clean:
-                context_mask = clean.get(
-                    "context_attention_mask",
-                    torch.ones_like(clean["context_input_ids"]),
-                )
-                token_count += int(context_mask.bool().sum().item())
+            token_count = _example_token_count(clean)
             if token_count <= 0:
-                raise ValueError("example must contain at least one unmasked input or context token")
+                raise ValueError("example must contain at least one unmasked input, context or cognitive-state token")
             rows.append((clean, approved))
         # The complete incoming batch must fit as a unit. FIFO eviction may
         # remove older buffer entries, but must never evict an earlier row from
@@ -244,19 +268,7 @@ class ApprovedReplayBuffer:
                  "detail": "duplicate"}
                 for _ in rows
             ]
-        row_token_counts = []
-        for example, _ in rows:
-            count = int(
-                example.get("attention_mask", torch.ones_like(example["input_ids"]))
-                .bool().sum().item()
-            )
-            if "context_input_ids" in example:
-                count += int(
-                    example.get(
-                        "context_attention_mask", torch.ones_like(example["context_input_ids"])
-                    ).bool().sum().item()
-                )
-            row_token_counts.append(count)
+        row_token_counts = [_example_token_count(example) for example, _ in rows]
         if any(count > self.max_tokens for count in row_token_counts):
             detail = "example_exceeds_token_budget"
         elif sum(row_token_counts) > self.max_tokens:
@@ -311,8 +323,13 @@ class ApprovedReplayBuffer:
             for name in names:
                 if groups[name] and len(result) < count:
                     item = groups[name].pop()
-                    result.append({"example": {k: v.clone() for k, v in item["example"].items()},
-                                   "provenance": dict(item["provenance"])})
+                    result.append({
+                        "example": {
+                            k: v.clone() if isinstance(v, torch.Tensor) else v
+                            for k, v in item["example"].items()
+                        },
+                        "provenance": dict(item["provenance"]),
+                    })
                     progressed = True
             if not progressed:
                 break
@@ -320,8 +337,13 @@ class ApprovedReplayBuffer:
 
     def state_dict(self):
         return {"schema": _SCHEMA, "max_examples": self.max_examples, "max_tokens": self.max_tokens,
-                "items": [{"example": {k: v.clone() for k, v in item["example"].items()},
-                           "provenance": dict(item["provenance"])} for item in self._items]}
+                "items": [{
+                    "example": {
+                        k: v.clone() if isinstance(v, torch.Tensor) else v
+                        for k, v in item["example"].items()
+                    },
+                    "provenance": dict(item["provenance"]),
+                } for item in self._items]}
 
     def load_state_dict(self, state):
         _require_torch()
