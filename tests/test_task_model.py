@@ -36,6 +36,7 @@ class TaskModelCandidateTests(unittest.TestCase):
             store, conversation_id="conv-1", turn_id=result["turn_id"],
             interpretation_id=result["interpretation_id"])
         self.assertEqual(candidate["source_text"], "请查询员工 E-100 的部门")
+        self.assertEqual(candidate["entities"][0]["entity_type"], "employee")
         self.assertEqual(candidate["relations"][0]["predicate"], "belongs_to")
         self.assertEqual(candidate["review_status"], "awaiting_user_confirmation")
         self.assertFalse(candidate["executable"])
