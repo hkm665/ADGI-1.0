@@ -38,6 +38,11 @@ def estimate_diagonal_fisher(
     if device is None:
         device = next(model.parameters()).device
     was_training = model.training
+    prior_gradients = {
+        name: parameter.grad
+        for name, parameter in model.named_parameters()
+        if parameter.grad is not None
+    }
     trainable_parameters = {
         name: parameter for name, parameter in model.named_parameters() if parameter.requires_grad
     }
@@ -87,6 +92,9 @@ def estimate_diagonal_fisher(
             batch_count += 1
     finally:
         model.zero_grad(set_to_none=True)
+        for name, parameter in model.named_parameters():
+            if name in prior_gradients:
+                parameter.grad = prior_gradients[name]
         model.train(was_training)
     if example_count == 0:
         raise ValueError("Fisher anchor batches must contain at least one example")
