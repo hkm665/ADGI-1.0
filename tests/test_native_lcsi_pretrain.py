@@ -16,7 +16,7 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
                 "cognitive_state":[
                     {"type_id":0,"text":f"Fact record for document {i}."},
                     {"type_id":2,"text":f"Constraint record {i} must be retained."}]})
-        path.write_text("".join(json.dumps(x)+"\\n" for x in rows),encoding="utf-8")
+        path.write_text("".join(json.dumps(x)+"\n" for x in rows),encoding="utf-8")
         return path
 
     def test_loader_emits_typed_record_tensors_not_context_prefix(self):
@@ -39,12 +39,12 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
             path=Path(tmp)/"bad.jsonl"
             rows=[{"id":"a","text":"alpha","cognitive_state":[{"type_id":99,"text":"fact"}]},
                   {"id":"b","text":"beta","cognitive_state":[{"type_id":0,"text":"fact"}]}]
-            path.write_text("".join(json.dumps(x)+"\\n" for x in rows),encoding="utf-8")
+            path.write_text("".join(json.dumps(x)+"\n" for x in rows),encoding="utf-8")
             with self.assertRaisesRegex(ValueError,"invalid type_id"):
                 load_lcsi_documents(path,context_types=8)
             rows[0]["cognitive_state"]=[{"type_id":0,"text":"fact"}]
             rows[1].pop("cognitive_state")
-            path.write_text("".join(json.dumps(x)+"\\n" for x in rows),encoding="utf-8")
+            path.write_text("".join(json.dumps(x)+"\n" for x in rows),encoding="utf-8")
             with self.assertRaisesRegex(ValueError,"non-empty cognitive_state"):
                 load_lcsi_documents(path,context_types=8)
 
