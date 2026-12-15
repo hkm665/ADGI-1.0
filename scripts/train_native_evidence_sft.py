@@ -25,7 +25,7 @@ from adgi.native_evidence_sft_data import (
     split_evidence_sft_examples,
 )
 from adgi.native_language_provider import NativeTransformerLanguageProvider
-from adgi.native_training import NativeTrainingConfig, train_native_transformer
+from adgi.native_training import NativeTrainingConfig, save_native_checkpoint, train_native_transformer
 
 
 def parse_args():
@@ -127,20 +127,47 @@ def main():
         "context_channel": "evidence",
         "review_policy": "explicit-training-authorization+approved-license+expert-review+independent-verification",
     }
+    training_config = NativeTrainingConfig(
+        epochs=args.epochs,
+        learning_rate=args.learning_rate,
+        max_steps=args.max_steps,
+        seed=args.seed,
+    )
     result = train_native_transformer(
         model,
         train_loader,
-        config=NativeTrainingConfig(
-            epochs=args.epochs,
-            learning_rate=args.learning_rate,
-            max_steps=args.max_steps,
-            seed=args.seed,
-        ),
+        config=training_config,
         validation_batches=validation_loader,
         checkpoint_path=output_path,
         tokenizer_metadata=metadata,
         device=args.device,
     )
+    if result.get("checkpoint_may_be_stale"):
+        # max_steps may stop inside an epoch. Export trained weights for
+        # inference, but mark the artifact non-resumable: this trainer does not
+        # persist a deterministic mid-epoch batch cursor.
+        save_native_checkpoint(
+            output_path,
+            result["model"],
+            training_state={
+                "completed_epochs": result["completed_epochs"],
+                "global_step": result["global_step"],
+                "history": result["history"],
+                "training_config": {
+                    "epochs": training_config.epochs,
+                    "learning_rate": training_config.learning_rate,
+                    "weight_decay": training_config.weight_decay,
+                    "grad_clip_norm": training_config.grad_clip_norm,
+                    "gradient_accumulation_steps": training_config.gradient_accumulation_steps,
+                    "max_steps": training_config.max_steps,
+                    "seed": training_config.seed,
+                    "cognitive_state_mode": training_config.cognitive_state_mode,
+                },
+                "partial_epoch_checkpoint": True,
+                "resume_supported": False,
+            },
+            tokenizer_metadata=metadata,
+        )
     report = {
         "status": "training_completed",
         "output_checkpoint": str(output_path),
