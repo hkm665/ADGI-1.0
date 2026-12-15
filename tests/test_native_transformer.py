@@ -269,6 +269,11 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertFalse(torch.allclose(actual[0],baseline[0]))
   self.assertTrue(torch.equal(actual[1],baseline[1]))
 
+ def test_lcsi_rejects_unknown_reader_mode_even_without_state(self):
+  m=build_model(self.config(enable_lcsi=True))
+  with self.assertRaisesRegex(ValueError,"pooled.*cross_attention"):
+   m(torch.tensor([[1,10,11]]),cognitive_state_mode="future_mode")
+
  def test_lcsi_rejects_unknown_reader_mode(self):
   m=build_model(self.config(enable_lcsi=True))
   with self.assertRaisesRegex(ValueError,"pooled.*cross_attention"):
