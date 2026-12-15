@@ -3,10 +3,23 @@ from __future__ import annotations
 import argparse, json, random
 from pathlib import Path
 import torch
-from .native_lcsi_data import build_lcsi_dataloaders, load_lcsi_documents
+from .native_lcsi_data import build_lcsi_dataloaders, load_lcsi_documents, split_lcsi_documents
 from .native_tokenizer import ByteBPETokenizer
 from .native_training import NativeTrainingConfig, train_native_transformer
 from .native_transformer import NativeTransformerConfig, build_model
+
+
+def _build_tokenizer_samples(training_documents):
+    """Fit tokenizer only on the training partition, never validation records."""
+    samples = [document["text"] for document in training_documents]
+    samples.extend(
+        record["text"]
+        for document in training_documents
+        for record in document["records"]
+    )
+    if not samples:
+        raise ValueError("training partition contains no tokenizer training text")
+    return samples
 
 
 def build_parser():
@@ -32,8 +45,11 @@ def main(argv=None):
     if args.max_seq_len<2 or args.max_state_records<=0 or args.max_state_tokens<=0:
         raise ValueError("sequence and typed-state limits must be positive")
     random.seed(args.seed); torch.manual_seed(args.seed)
-    docs,_=load_lcsi_documents(args.data,context_types=args.context_types)
-    samples=[d["text"] for d in docs]+[r["text"] for d in docs for r in d["records"]]
+    docs,fingerprint=load_lcsi_documents(args.data,context_types=args.context_types)
+    train_docs,val_docs=split_lcsi_documents(
+        docs,validation_fraction=args.validation_fraction,seed=args.seed
+    )
+    samples=_build_tokenizer_samples(train_docs)
     tokenizer=ByteBPETokenizer.train(samples,vocab_size=args.tokenizer_vocab_size)
     train_loader,val_loader,manifest=build_lcsi_dataloaders(
         args.data,tokenizer=tokenizer,batch_size=args.batch_size,max_seq_len=args.max_seq_len,
@@ -48,11 +64,18 @@ def main(argv=None):
         epochs=args.epochs,learning_rate=args.learning_rate,max_steps=args.max_steps,
         seed=args.seed,cognitive_state_mode=args.cognitive_state_mode),
         validation_batches=val_loader,checkpoint_path=args.output,
-        tokenizer_metadata={**tokenizer.to_metadata(),"corpus":manifest},device=args.device)
+        tokenizer_metadata={
+            **tokenizer.to_metadata(),
+            "corpus":manifest,
+            "tokenizer_training_split":"train_only",
+            "tokenizer_training_document_ids":sorted(item["id"] for item in train_docs),
+        },device=args.device)
     report={"status":"training_completed","checkpoint":args.output,
         "global_step":result["global_step"],"history":result["history"],
         "corpus":manifest,"model_config":config.to_dict(),
         "tokenizer":tokenizer.to_metadata(),
+        "tokenizer_training_split":"train_only",
+        "tokenizer_training_document_ids":sorted(item["id"] for item in train_docs),
         "warning":"Training completion and loss do not establish LCSI task utility; use controlled ablations and held-out tasks."}
     print(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False))
     return 0
