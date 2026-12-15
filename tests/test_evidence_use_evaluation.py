@@ -174,6 +174,7 @@ class EvidenceUseEvaluationTests(unittest.TestCase):
         answerer = NativeTransformerEvidenceAnswerer(
             recording, tokenizer=ByteTokenizer(), max_new_tokens=2,
             as_of="2026-12-15T00:00:00+00:00",
+            authorization_check=lambda record: True,
         )
         result = answerer(
             question="Is feature X supported?",
@@ -217,7 +218,31 @@ class EvidenceUseEvaluationTests(unittest.TestCase):
             self.assertEqual(result["checkpoint_sha256"], digest)
             self.assertEqual(result["model_version"], "evidence-smoke-v1")
             self.assertEqual(result["evidence_record_ids"], [])
-            self.assertEqual(result["context_token_count"], 0)
+            self.assertGreater(result["context_token_count"], 0)
+
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_native_answerer_requires_per_record_authorization(self):
+        from adgi.native_transformer import NativeTransformerConfig, build_model
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=1024, dropout=0.0,
+        ))
+        answerer = NativeTransformerEvidenceAnswerer(model, max_new_tokens=2)
+        evidence = [{
+            "record_id": "restricted",
+            "content": "Private evidence.",
+            "source_ref": "benchmark://restricted",
+            "domain": "evaluation",
+            "verification_status": "verified",
+        }]
+        with self.assertRaisesRegex(PermissionError, "authorization_check"):
+            answerer(question="What does it say?", evidence=evidence)
+        denied = NativeTransformerEvidenceAnswerer(
+            model, max_new_tokens=2, authorization_check=lambda record: False
+        )
+        with self.assertRaisesRegex(PermissionError, "denied"):
+            denied(question="What does it say?", evidence=evidence)
 
 if __name__ == "__main__":
     unittest.main()
