@@ -56,7 +56,17 @@ CAPABILITY_INPUT_SCHEMAS = {
             "turn_id": {"type": "string", "minLength": 1},
             "interpretation_id": {"type": "string", "minLength": 1},
             "problem_id": {"type": "string", "minLength": 1},
-            "trusted_domain_contract": {"type": "object", "additionalProperties": True},
+            "trusted_domain_contract": {
+                "type": "object",
+                "required": ["schema", "contract_id", "version", "variables"],
+                "additionalProperties": False,
+                "properties": {
+                    "schema": {"type": "string", "minLength": 1},
+                    "contract_id": {"type": "string", "minLength": 1},
+                    "version": {"type": "string", "minLength": 1},
+                    "variables": {"type": "object", "additionalProperties": True},
+                },
+            },
             "conversation_db_path": {"type": "string", "minLength": 1},
             "max_assignments": {"type": "integer", "minimum": 1, "maximum": 10000000},
         },
