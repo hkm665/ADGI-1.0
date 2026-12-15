@@ -76,6 +76,45 @@ class NativeTrainingTests(unittest.TestCase):
             near_miss["reader_parameter_names"],
         )
 
+    def test_typed_lcsi_replay_metadata_runs_through_training_step(self):
+        from adgi.native_replay import ApprovedReplayBuffer
+
+        config = self.config(enable_lcsi=True)
+        model = build_model(config)
+        replay = ApprovedReplayBuffer(max_examples=4, max_tokens=32)
+        example = {
+            "input_ids": torch.tensor([1, 10, 11, 12]),
+            "attention_mask": torch.ones(4, dtype=torch.long),
+            "labels": torch.tensor([1, 10, 11, 12]),
+            "cognitive_state_input_ids": torch.tensor([[1, 31, 32], [1, 41, 0]]),
+            "cognitive_state_type_ids": torch.tensor([[0, 1, 1], [0, 2, 0]]),
+            "cognitive_state_attention_mask": torch.tensor([[1, 1, 1], [1, 1, 0]]),
+            "cognitive_state_mode": "cross_attention",
+        }
+        provenance = {
+            "approval_id": "review-lcsi-replay",
+            "source_id": "approved-lcsi-case",
+            "source_dataset_sha256": "a" * 64,
+            "task_family": "dialogue-state",
+            "source_split": "train",
+            "training_eligible": True,
+        }
+        self.assertTrue(replay.add(example, provenance=provenance)["accepted"])
+        result = train_native_transformer(
+            model,
+            self.batches()[:1],
+            config=NativeTrainingConfig(
+                epochs=1, learning_rate=1e-3, seed=913,
+                cognitive_state_mode="cross_attention",
+            ),
+            replay_buffer=replay,
+            replay_count=1,
+            replay_seed=17,
+        )
+        self.assertEqual(result["history"][-1]["replay_batch_count"], 1)
+        self.assertEqual(result["history"][-1]["current_batch_count"], 1)
+        self.assertEqual(result["history"][-1]["batch_count"], 2)
+
     def test_typed_lcsi_records_train_reload_and_cached_generation_end_to_end(self):
         torch.manual_seed(71)
         config = NativeTransformerConfig(
