@@ -149,7 +149,7 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         self.assertEqual(buffer.token_count, 0)
         self.assertEqual([item["reason"] for item in results],
                          ["batch_rejected", "batch_rejected"])
-        self.assertEqual(results[0]["detail"], "duplicate")
+        self.assertEqual(results[0]["detail"], "duplicate_within_batch")
 
     def test_add_batch_rejects_late_over_budget_row_without_partial_commit(self):
         buffer = ApprovedReplayBuffer(max_examples=4, max_tokens=5)
@@ -169,6 +169,53 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         self.assertEqual(buffer.token_count, 0)
         self.assertTrue(all(not item["accepted"] for item in results))
         self.assertEqual(results[0]["detail"], "example_exceeds_token_budget")
+
+    def test_add_batch_rejects_internal_capacity_overflow_without_partial_commit(self):
+        buffer = ApprovedReplayBuffer(max_examples=2, max_tokens=8)
+        batch = {
+            "input_ids": torch.tensor([[1, 2, 0, 0, 0], [3, 4, 0, 0, 0]]),
+            "attention_mask": torch.tensor([[1, 1, 0, 0, 0], [1, 1, 0, 0, 0]]),
+        }
+        result = buffer.add_batch(batch, provenance=[
+            self.provenance(source="total-a"),
+            self.provenance(source="total-b"),
+        ])
+        self.assertEqual(len(buffer), 0)
+        self.assertTrue(all(not item["accepted"] for item in result))
+        self.assertEqual(result[0]["detail"], "batch_exceeds_token_capacity")
+
+        too_many = {
+            "input_ids": torch.tensor([[1, 2], [3, 4], [5, 6]]),
+            "attention_mask": torch.ones(3, 2, dtype=torch.long),
+        }
+        result = buffer.add_batch(too_many, provenance=[
+            self.provenance(source="count-a"),
+            self.provenance(source="count-b"),
+            self.provenance(source="count-c"),
+        ])
+        self.assertEqual(len(buffer), 0)
+        self.assertEqual(result[0]["detail"], "batch_exceeds_example_capacity")
+
+    def test_add_batch_fifo_evicts_only_preexisting_items(self):
+        buffer = ApprovedReplayBuffer(max_examples=3, max_tokens=8)
+        for source, start in (("old-a", 1), ("old-b", 5)):
+            self.assertTrue(buffer.add(
+                self.example(start, 4), provenance=self.provenance(source=source)
+            )["accepted"])
+        incoming = {
+            "input_ids": torch.tensor([[9, 10, 0, 0], [11, 12, 0, 0]]),
+            "attention_mask": torch.tensor([[1, 1, 0, 0], [1, 1, 0, 0]]),
+        }
+        results = buffer.add_batch(incoming, provenance=[
+            self.provenance(source="new-a"),
+            self.provenance(source="new-b"),
+        ])
+        self.assertTrue(all(item["accepted"] for item in results))
+        self.assertEqual(
+            [item["provenance"]["source_id"] for item in buffer.sample(3, seed=3)],
+            ["new-a", "new-b"],
+        )
+        self.assertEqual(buffer.token_count, 4)
 
     def test_add_batch_requires_per_example_provenance(self):
         buffer = ApprovedReplayBuffer()
