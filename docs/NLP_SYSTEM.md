@@ -257,8 +257,11 @@ non-mutating review projection over these events. It only reconciles explicitly
 Sequential revisions supersede earlier *candidates* only when the declared
 `previous_value` matches the prior candidate value; divergent proposals become
 `conflicted`, retractions remain `retracted_candidate`, and incomplete or untrusted
-updates require clarification. This projection is not a canonical fact store: it does
-not alter the append-only ledger, promote facts, mutate world state, or authorize dispatch.
+updates require clarification. A retraction is accepted as a candidate only when its
+`previous_value` matches the currently proposed value. If upstream context was truncated,
+all otherwise-pending candidates are downgraded to clarification-required. This projection
+is not a canonical fact store: it does not alter the append-only ledger, promote facts,
+mutate world state, or authorize dispatch.
 
 This stage does not bind operation hints to Runtime capability IDs and does not
 compile a Problem DSL. A separate trusted domain adapter and an explicit
