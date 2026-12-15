@@ -97,6 +97,14 @@
           "contains": [
             "E-300"
           ]
+        },
+        {
+          "path": "coreferences.*",
+          "fields": {
+            "mention": "他",
+            "resolution_status": "resolved",
+            "referent_id": "E-300"
+          }
         }
       ],
       "per_turn_assertions": [
@@ -119,6 +127,14 @@
                 "E-300",
                 "市场部"
               ]
+            },
+            {
+              "path": "coreferences.*",
+              "fields": {
+                "mention": "他",
+                "resolution_status": "resolved",
+                "referent_id": "E-300"
+              }
             }
           ]
         }
