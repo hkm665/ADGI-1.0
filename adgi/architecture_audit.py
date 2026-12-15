@@ -84,6 +84,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
         "adgi.knowledge_assimilation", "adgi.native_data",
         "adgi.native_evidence", "adgi.native_semantic_retrieval",
         "adgi.foundation_retrieval", "adgi.native_retrieval",
+        "adgi.retrieval_evaluation",
     ) if name in known]
     unreachable = sorted(known - reachable)
     classified_unreachable = set(legacy_entrypoints) | set(low_level_library_modules) | set(standalone_research_modules)
@@ -124,6 +125,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
             "adgi.native_semantic_retrieval": "Trainable dense retrieval head and provider used by explicit retrieval workflows, not a default Runtime handler.",
             "adgi.foundation_retrieval": "Validated lexical corpus provider used by explicit evidence retrieval workflows, not a default Runtime handler.",
             "adgi.native_retrieval": "Native retrieval planning, evidence retrieval orchestration and SFT utilities used by explicit research workflows.",
+            "adgi.retrieval_evaluation": "Sealed-label ranking evaluator used by retrieval research workflows, not a Runtime capability handler.",
         },
         "low_level_library_modules": low_level_library_modules,
         "low_level_library_module_notes": {
