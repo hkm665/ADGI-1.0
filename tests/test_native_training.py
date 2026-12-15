@@ -15,6 +15,7 @@ from adgi.native_training import (
     save_native_checkpoint,
     train_native_transformer,
     configure_native_lcsi_trainability,
+    _is_native_lcsi_parameter_name,
 )
 
 
@@ -25,6 +26,27 @@ class NativeTrainingTests(unittest.TestCase):
             vocab_size=260, d_model=32, n_layers=1, n_heads=4,
             n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,
         )
+
+    def test_lcsi_parameter_ownership_is_explicit_and_complete(self):
+        model = build_model(self.config(enable_lcsi=True))
+        all_parameters = dict(model.named_parameters())
+        owned = {
+            name for name in all_parameters
+            if _is_native_lcsi_parameter_name(name)
+        }
+        expected = {
+            name for name in all_parameters
+            if name.rsplit(".", 1)[-1] in {
+                "cognitive_state_proj", "cognitive_state_gate",
+                "cognitive_state_cross_q", "cognitive_state_cross_k",
+                "cognitive_state_cross_v", "cognitive_state_cross_o",
+                "cognitive_state_cross_gate",
+            }
+        }
+        self.assertTrue(expected)
+        self.assertEqual(owned, expected)
+        self.assertFalse(_is_native_lcsi_parameter_name("unrelated.cognitive_state_cache"))
+        self.assertFalse(_is_native_lcsi_parameter_name("cognitive_state_unregistered.weight"))
 
     def batches(self):
         return [
