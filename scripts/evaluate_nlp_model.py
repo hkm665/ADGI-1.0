@@ -255,6 +255,11 @@ def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
         )
         if not boundary_ok:
             errors.append(f"turn_{index + 1}:execution_boundary_violation")
+        if (
+            current.get("context_truncated") is True
+            or current.get("context_continuity_status") == "incomplete_requires_clarification"
+        ):
+            errors.append(f"turn_{index + 1}:context_continuity_incomplete")
         returned_conversation = current.get("conversation_id")
         if returned_conversation != conversation_id:
             errors.append(f"turn_{index + 1}:conversation_id_mismatch")
@@ -286,6 +291,7 @@ def _evaluate_case(system: NLPSystem, case: dict[str, Any]) -> dict[str, Any]:
             "latency_ms": turn_latency_ms,
             "conversation_version": returned_version,
             "context_truncated": current.get("context_truncated"),
+            "context_continuity_status": current.get("context_continuity_status"),
             "context_digest": current.get("context_digest"),
             "provider": audit.get("provider"),
             "model": audit.get("model"),
