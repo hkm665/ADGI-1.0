@@ -204,6 +204,18 @@ class NativeTransformerTests(unittest.TestCase):
           cognitive_state_vectors=state,use_cache=True)
   self.assertTrue(torch.allclose(full[:,-1],step["logits"][:,-1],atol=1e-5,rtol=1e-5))
 
+ def test_lcsi_mode_is_validated_even_without_state_vectors(self):
+  model=build_model(self.config())
+  tokens=torch.tensor([[1,10,11]])
+  with self.assertRaisesRegex(ValueError,"non-default.*requires"):
+   model(tokens,cognitive_state_mode="cross_attention")
+  with self.assertRaisesRegex(ValueError,"cognitive_state_mode"):
+   model(tokens,cognitive_state_mode="unknown")
+  with self.assertRaisesRegex(ValueError,"non-default.*requires"):
+   model.generate(tokens,max_new_tokens=0,cognitive_state_mode="cross_attention")
+  with self.assertRaisesRegex(ValueError,"cognitive_state_mode"):
+   model.generate(tokens,max_new_tokens=0,cognitive_state_mode="unknown")
+
  def test_lcsi_cross_attention_reads_records_and_ignores_masked_values(self):
   torch.manual_seed(113); m=build_model(self.config(enable_lcsi=True)).eval()
   tokens=torch.tensor([[1,10,11,12]])
