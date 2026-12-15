@@ -34,7 +34,7 @@ def _list(value: Any, field: str) -> list[Any]:
     return value
 
 
-def _semantic_graph_projection(graph: Any) -> dict[str, list[Any]] | None:
+def _semantic_graph_projection(graph: Any) -> dict[str, Any] | None:
     """Validate and consume the persisted graph as the canonical semantic projection.
 
     Graph nodes are still model candidates, not facts. This boundary checks graph
