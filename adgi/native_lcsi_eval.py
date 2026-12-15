@@ -61,6 +61,7 @@ def evaluate_lcsi_ablation(model, batches: Iterable[Mapping], *, device=None):
         "with_state_correct": 0, "without_state_correct": 0, "target_tokens": 0,
     }
     paired = []
+    observed_mode = None
     try:
         for batch_index, batch in enumerate(batches):
             if not isinstance(batch, Mapping):
@@ -78,6 +79,10 @@ def evaluate_lcsi_ablation(model, batches: Iterable[Mapping], *, device=None):
             mode = batch["cognitive_state_mode"]
             if mode not in ("pooled", "cross_attention"):
                 raise ValueError("unsupported cognitive_state_mode")
+            if observed_mode is None:
+                observed_mode = mode
+            elif mode != observed_mode:
+                raise ValueError("all LCSI ablation batches must use the same cognitive_state_mode")
             with_state = model(**tensors, cognitive_state_mode=mode)
             without_state = model(
                 input_ids=tensors["input_ids"],
@@ -152,6 +157,7 @@ def evaluate_lcsi_ablation(model, batches: Iterable[Mapping], *, device=None):
     return {
         "schema": "adgi-lcsi-matched-ablation-v1",
         "evaluation_type": "teacher_forced_next_token",
+        "cognitive_state_mode": observed_mode,
         "weights_identical": True,
         "tokenizer_and_targets_identical": True,
         "evaluation_data_provenance": "caller_supplied_unverified",
@@ -225,11 +231,21 @@ def evaluate_lcsi_generation(
         raise ValueError("max_new_tokens must be a positive integer")
     if not examples:
         raise ValueError("generation evaluation requires at least one example")
+    model_config = getattr(model, "config", None)
+    model_vocab_size = getattr(model_config, "vocab_size", None)
+    tokenizer_vocab_size = getattr(tokenizer, "vocab_size", None)
+    if (
+        model_vocab_size is not None and tokenizer_vocab_size is not None
+        and model_vocab_size != tokenizer_vocab_size
+    ):
+        raise ValueError("tokenizer vocabulary does not match model vocabulary")
+    context_types = getattr(model_config, "context_types", None)
     if device is None:
         device = next(model.parameters()).device
     snapshot = _snapshot_training_flags(model)
     model.eval()
     rows = []
+    seen_ids = set()
     try:
         for index, example in enumerate(examples):
             if not isinstance(example, Mapping):
@@ -238,6 +254,9 @@ def evaluate_lcsi_generation(
             prompt, expected, records = example.get("prompt"), example.get("expected"), example.get("records")
             if not isinstance(example_id, str) or not example_id.strip():
                 raise ValueError("generation example id must be a non-empty string")
+            if example_id in seen_ids:
+                raise ValueError(f"duplicate generation example id: {example_id}")
+            seen_ids.add(example_id)
             if not isinstance(prompt, str) or not prompt.strip():
                 raise ValueError(f"example {example_id} requires a non-empty prompt")
             if not isinstance(expected, str):
@@ -256,7 +275,10 @@ def evaluate_lcsi_generation(
                 if not isinstance(record, Mapping):
                     raise ValueError(f"example {example_id} has malformed state record")
                 type_id, text = record.get("type_id"), record.get("text")
-                if isinstance(type_id, bool) or not isinstance(type_id, int) or type_id < 0:
+                if (
+                    isinstance(type_id, bool) or not isinstance(type_id, int) or type_id < 0
+                    or (context_types is not None and type_id >= context_types)
+                ):
                     raise ValueError(f"example {example_id} has invalid state type_id")
                 if not isinstance(text, str) or not text.strip():
                     raise ValueError(f"example {example_id} has empty state record text")
