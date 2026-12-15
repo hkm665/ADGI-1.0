@@ -81,13 +81,22 @@ class FullContextComputer(nn.Module):
         encoding = torch.where((dimensions.to(torch.long) % 2) == 0, torch.sin(angles), torch.cos(angles))
         return encoding.to(dtype)
 
-    def _encode_chunk(self, token_ids: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-        return self.model(
+    def _encode_chunk(
+        self, token_ids: torch.Tensor, mask: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        output = self.model(
             token_ids,
             attention_mask=mask,
             return_hidden_states=True,
             compute_logits=False,
-        )["hidden_states"]
+        )
+        hidden = output["hidden_states"]
+        # Preserve the context-side MoE balance objective. Dense models return
+        # a graph-connected zero so the aggregation path remains uniform.
+        aux_loss = output.get("moe_aux_loss")
+        if aux_loss is None:
+            aux_loss = hidden.sum() * 0.0
+        return hidden, aux_loss
 
     def forward(
         self,
@@ -114,6 +123,8 @@ class FullContextComputer(nn.Module):
         summaries: list[torch.Tensor | None] = [None] * len(chunk_starts)
         chunk_validity: list[torch.Tensor | None] = [None] * len(chunk_starts)
         chunk_lengths: list[torch.Tensor | None] = [None] * len(chunk_starts)
+        weighted_aux_loss: torch.Tensor | None = None
+        total_valid_tokens = 0
 
         # Micro-batch independent windows to reduce per-chunk kernel launches
         # and improve device occupancy while keeping activation memory bounded.
@@ -137,9 +148,19 @@ class FullContextComputer(nn.Module):
             flat_ids = torch.cat(ids_group, dim=0)
             flat_mask = torch.cat(masks_group, dim=0)
             if self.gradient_checkpointing and self.training and torch.is_grad_enabled():
-                hidden = checkpoint(self._encode_chunk, flat_ids, flat_mask, use_reentrant=False)
+                hidden, aux_loss = checkpoint(
+                    self._encode_chunk, flat_ids, flat_mask, use_reentrant=False
+                )
             else:
-                hidden = self._encode_chunk(flat_ids, flat_mask)
+                hidden, aux_loss = self._encode_chunk(flat_ids, flat_mask)
+            group_valid_tokens = int(flat_mask.sum().item())
+            if group_valid_tokens:
+                weighted_aux = aux_loss * group_valid_tokens
+                weighted_aux_loss = (
+                    weighted_aux if weighted_aux_loss is None
+                    else weighted_aux_loss + weighted_aux
+                )
+                total_valid_tokens += group_valid_tokens
             hidden = hidden.reshape(len(ids_group), batch_size, self.chunk_size, -1)
             masks = torch.stack(masks_group, dim=0)
             weights = masks.to(hidden.dtype).unsqueeze(-1)
@@ -170,7 +191,13 @@ class FullContextComputer(nn.Module):
         )
         latents = self.fusion_norm(queries + fused)
         latent_mask = torch.ones(latents.shape[:2], device=input_ids.device, dtype=torch.bool)
+        if weighted_aux_loss is None:
+            context_moe_aux_loss = latents.sum() * 0.0
+        else:
+            context_moe_aux_loss = weighted_aux_loss / max(total_valid_tokens, 1)
         return {
+            "moe_aux_loss": context_moe_aux_loss,
+            "moe_aux_loss_scope": "token-weighted mean of per-chunk-microbatch router balance losses",
             "cognitive_state_vectors": latents,
             "cognitive_state_mask": latent_mask,
             "chunk_states": chunk_states,
