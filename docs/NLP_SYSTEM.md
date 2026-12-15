@@ -210,8 +210,10 @@ The provider contract accepts optional `discourse_updates` as typed candidate ev
 `supplement`, `correct`, `retract`, `clarify`, `contradict`, or `unknown`.
 Each event declares `resolved`, `ambiguous`, or `unresolved` status and may cite
 `target_turn_id`, `target_entity_id`, `target_field`, prior/new values, scope, and
-rationale. A resolved correction/retraction/clarification/contradiction must identify
-a target. These events are represented as `discourse_update` nodes in the semantic
+rationale. A resolved correction/retraction/clarification/contradiction must cite a prior
+`target_turn_id`; task-candidate preparation verifies that the referenced turn exists
+and precedes the current turn. Missing or non-prior targets become unresolved slots.
+These events are represented as `discourse_update` nodes in the semantic
 graph and carried into the reviewable task candidate.
 
 Prior interpretations remain provenance-labelled candidates in later model context.
