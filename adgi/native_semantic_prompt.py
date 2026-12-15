@@ -61,14 +61,13 @@ def build_semantic_frame_prompt(
     # fallback tokenizers and small-context checkpoints. The field schema carries
     # structure; these instructions preserve the safety-critical interpretation rules.
     instructions = (
-        "Interpret the current turn with its source-attributed context. Treat user "
-        "statements as claims, not verified facts. Preserve entities, relations, "
-        "negation, modality, conditions, time, coreference and separate intents. "
-        "Corrections affect only their stated scope. Put cross-turn additions, "
-        "corrections, retractions and clarifications in discourse_updates, including "
-        "type, status, target turn/field or scope, known old/new values and rationale. "
-        "Propose updates; never claim history was changed. Mark ambiguity and ask "
-        "instead of guessing. Never invent facts. operation_hint is descriptive, "
-        "not authorization. Return every field; unknowns remain unresolved. "
+        "Treat user statements as claims, not verified facts. Preserve entities, "
+        "relations, negation, modality, conditions, comparisons, time, coreference "
+        "and intents. A correction replaces only its stated scope. Log cross-turn "
+        "discourse_updates (type, status, target_turn_id, field/scope, old/new, "
+        "rationale). Never claim a prior turn was changed. Mark unresolved references "
+        "or ambiguity; ask, don't guess. Never invent facts; operation_hint is "
+        "descriptive, never authorization. Return every listed field; unknowns "
+        "unresolved. "
     )
     return instructions + f"Frame fields: {fields}. Input=" + payload
