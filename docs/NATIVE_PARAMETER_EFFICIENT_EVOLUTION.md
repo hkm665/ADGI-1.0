@@ -9,8 +9,9 @@ Can ADGI evolve through small, independently versioned parameter deltas while ke
 - `LoRALinear`: frozen base linear projection plus trainable low-rank residual branch.
 - `inject_lora_adapters`: freezes the full base model and injects adapters only into explicitly selected Linear paths (default: attention Q and V projections).
 - Adapter-only serialization: stores A/B tensors and rank/alpha/dropout metadata, not a second copy of the base model.
-- Strict loading contract: adapter must match base checkpoint SHA-256, model config, tokenizer metadata, exact target module names, rank and tensor shapes.
-- Load order is intentional: load the untouched base checkpoint first, inject the same LoRA target paths/rank/alpha, then load the adapter artifact. Injection wraps each selected Linear under a `.base` child, so an ordinary base checkpoint must not be loaded into an already-injected model.
+- Strict loading contract: adapter must match the SHA-256 derived from the actual base checkpoint file, the host model's unwrapped base tensors, model config, tokenizer metadata, exact target module names, rank and tensor shapes.
+- Adapter artifacts require training provenance: seed, optimizer, dataset SHA-256, code revision and training-step count.
+- Load order is intentional: load the untouched base checkpoint first, inject the same LoRA target paths/rank/alpha/dropout, then load the adapter artifact. Save/load recomputes the base file digest and verifies every unwrapped host base tensor against that checkpoint; a caller-supplied digest is not trusted. Injection wraps each selected Linear under a `.base` child, so an ordinary base checkpoint must not be loaded into an already-injected model.
 - Weights-only load and finite-value checks.
 - Smoke test verifies zero-initialized adapters preserve the original model logits, optimizer updates at least one adapter tensor while frozen base parameters remain byte-identical, and verifies round-trip plus wrong-base rejection.
 
