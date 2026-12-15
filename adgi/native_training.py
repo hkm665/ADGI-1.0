@@ -128,12 +128,17 @@ def load_native_checkpoint(
     # Earlier experimental checkpoints had no enable_lcsi config field. Their
     # state-dict keys provide an unambiguous architecture identity.
     if "enable_lcsi" not in saved_config:
+        saved_has_lcsi = any(
+            ".cognitive_state_proj." in key or key.endswith(".cognitive_state_gate")
+            for key in model_state
+        )
+        # A true pre-LCSI checkpoint has neither the config flag nor LCSI
+        # tensors. It may load into either the baseline or an explicitly
+        # enabled target; the latter initializes only the wholly absent LCSI
+        # parameter namespace below. Partial or mixed states remain invalid.
         saved_config = {
             **saved_config,
-            "enable_lcsi": any(
-                ".cognitive_state_proj." in key or key.endswith(".cognitive_state_gate")
-                for key in model_state
-            ),
+            "enable_lcsi": True if saved_has_lcsi else expected_config.get("enable_lcsi", False),
         }
     if saved_config != expected_config:
         raise ValueError("checkpoint model configuration does not match target model")
