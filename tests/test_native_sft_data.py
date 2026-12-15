@@ -50,7 +50,27 @@ class NativeSemanticSFTDataTests(unittest.TestCase):
         examples = load_semantic_sft_jsonl(path)
         self.assertEqual(len(examples), 2)
         self.assertEqual(examples[0].target["arguments"]["employee_id"], "E-100")
+        self.assertEqual(examples[0].target["discourse_updates"], [])
         self.assertNotIn("requires_adgi_resolution", examples[0].target)
+
+    def test_preserves_annotated_discourse_updates_in_training_target(self):
+        item = record("a", "correction", "不是财务部，是销售部")
+        item["target"]["discourse_updates"] = [{
+            "update_type": "correct",
+            "status": "resolved",
+            "target_turn_id": "turn-previous",
+            "target_field": "department",
+            "previous_value": "finance",
+            "new_value": "sales",
+            "scope": "department only",
+            "rationale": "explicit user correction",
+        }]
+        examples = load_semantic_sft_jsonl(self.write_jsonl([
+            item, record("b", "query", "查询员工部门")
+        ]))
+        self.assertEqual(examples[0].target["discourse_updates"][0]["target_turn_id"],
+                         "turn-previous")
+        self.assertEqual(examples[0].target["discourse_updates"][0]["new_value"], "sales")
 
     def test_rejects_execution_authority_in_training_target(self):
         bad = record("a", "g1", "删除员工")
