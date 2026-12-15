@@ -251,6 +251,15 @@ class T3DatasetValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(DatasetValidationError, "slot names must be non-empty strings"):
                 validate_dataset(path)
 
+    def test_rejects_template_family_that_could_leak_free_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, rows, manifest = self._fixture(root)
+            rows["public_regression"][0]["template_family"] = "customer asked about payroll"
+            self._rewrite_split(root, path, rows, manifest, "public_regression")
+            with self.assertRaisesRegex(DatasetValidationError, "safe lowercase identifier"):
+                validate_dataset(path)
+
     def test_rejects_empty_semantic_frame(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
