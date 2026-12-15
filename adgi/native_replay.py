@@ -106,6 +106,10 @@ def _clone_example(example):
             or result["cognitive_state_attention_mask"].shape != shape
         ):
             raise ValueError("cognitive state replay tensors must have matching [records, tokens] shapes")
+        if shape[0] > 32 or shape[1] > 128:
+            raise ValueError("cognitive state replay records exceed the Native provider's 32x128 bound")
+        if int(result["cognitive_state_attention_mask"].bool().sum().item()) > 2048:
+            raise ValueError("cognitive state replay records exceed the 2048-token state budget")
     elif "cognitive_state_mode" in result:
         raise ValueError("cognitive_state_mode requires cognitive state token records")
     return result
