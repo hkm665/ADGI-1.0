@@ -93,6 +93,12 @@ class FixedBlockSequenceCompressorTests(unittest.TestCase):
                 source_byte_length=4,
             )
 
+    def test_invalid_epsilon_is_rejected(self):
+        for eps in (True, False, 0, -1.0, float("inf"), float("nan"), "1e-6"):
+            with self.subTest(eps=eps):
+                with self.assertRaisesRegex(ValueError, "eps"):
+                    FixedBlockSequenceCompressor(d_model=4, compression_factor=2, eps=eps)
+
     def test_all_padding_is_safe_and_does_not_create_valid_slots(self):
         module = FixedBlockSequenceCompressor(d_model=4, compression_factor=2)
         values = torch.randn(1, 3, 4)
