@@ -147,7 +147,7 @@ class FullContextComputeTests(unittest.TestCase):
                 self.calls = 0
                 self.seen_tokens = 0
 
-            def forward(self, input_ids, *, attention_mask=None, return_hidden_states=False):
+            def forward(self, input_ids, *, attention_mask=None, return_hidden_states=False, compute_logits=True):
                 self.calls += 1
                 self.seen_tokens += int(attention_mask.sum().item())
                 hidden = self.token_embedding(input_ids)
@@ -166,7 +166,7 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertTrue(result["all_tokens_processed"])
         self.assertEqual(result["processed_tokens"].tolist(), [MIN_REQUEST_CAPACITY_BYTES])
         self.assertEqual(model.seen_tokens, MIN_REQUEST_CAPACITY_BYTES)
-        self.assertEqual(model.calls, (MIN_REQUEST_CAPACITY_BYTES + 2047) // 2048)
+        self.assertEqual(model.calls, ((MIN_REQUEST_CAPACITY_BYTES + 2047) // 2048 + computer.chunk_batch_size - 1) // computer.chunk_batch_size)
 
     def test_cost_estimate_exposes_attention_reduction_and_dense_ffn_work(self):
         config = NativeTransformerConfig.adgi_80l_profile()
@@ -196,7 +196,7 @@ class FullContextComputeTests(unittest.TestCase):
                     n_heads=2, vocab_size=260,
                 )
                 self.token_embedding = nn.Embedding(260, 8)
-            def forward(self, input_ids, *, attention_mask=None, return_hidden_states=False):
+            def forward(self, input_ids, *, attention_mask=None, return_hidden_states=False, compute_logits=True):
                 return {"hidden_states": self.token_embedding(input_ids)}
 
         manifest = ingest_request_context("small", chunk_bytes=8)
