@@ -196,3 +196,46 @@ def compute_manifest_context(
         "all_tokens_processed": True,
     })
     return result
+
+
+def generate_with_manifest_context(
+    manifest: dict[str, Any],
+    *,
+    tokenizer: Any,
+    computer: FullContextComputer,
+    prompt_input_ids: torch.Tensor,
+    max_new_tokens: int,
+    eos_token_id: int | None = None,
+) -> dict[str, Any]:
+    """Run normal Native Transformer generation conditioned on the full request."""
+    model = computer.model
+    if not callable(getattr(model, "generate", None)):
+        raise TypeError("context model must provide generate()")
+    if not isinstance(prompt_input_ids, torch.Tensor) or prompt_input_ids.ndim != 2:
+        raise ValueError("prompt_input_ids must be a [batch, sequence] tensor")
+    if prompt_input_ids.device != model.token_embedding.weight.device:
+        raise ValueError("prompt_input_ids must be on the model device")
+    context = compute_manifest_context(
+        manifest, tokenizer=tokenizer, computer=computer,
+        device=prompt_input_ids.device,
+    )
+    generated = model.generate(
+        prompt_input_ids,
+        max_new_tokens=max_new_tokens,
+        eos_token_id=eos_token_id,
+        cognitive_state_vectors=context["cognitive_state_vectors"],
+        cognitive_state_mask=context["cognitive_state_mask"],
+        cognitive_state_mode="cross_attention",
+    )
+    return {
+        "generated_ids": generated,
+        "context_compute_schema": context["context_compute_schema"],
+        "source_byte_length": context["source_byte_length"],
+        "source_sha256": context["source_sha256"],
+        "token_count": context["token_count"],
+        "processed_tokens": context["processed_tokens"],
+        "processed_chunks": context["processed_chunks"],
+        "all_tokens_processed": context["all_tokens_processed"],
+        "cognitive_state_vectors": context["cognitive_state_vectors"],
+        "cognitive_state_mask": context["cognitive_state_mask"],
+    }
