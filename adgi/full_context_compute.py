@@ -228,12 +228,14 @@ class FullContextComputer(nn.Module):
                         flat_hidden, flat_mask, group_latents, group_latent_mask,
                     )
                 if group_valid_tokens:
-                    weighted_aux = aux_loss * group_valid_tokens
+                    range_layers = layer_end - layer_start
+                    token_layer_weight = group_valid_tokens * range_layers
+                    weighted_aux = aux_loss * token_layer_weight
                     aux_numerator = (
                         weighted_aux if aux_numerator is None
                         else aux_numerator + weighted_aux
                     )
-                    aux_denominator += group_valid_tokens
+                    aux_denominator += token_layer_weight
                 stage_stats.append([
                     {
                         key: value.detach() if isinstance(value, torch.Tensor) else value
@@ -304,7 +306,7 @@ class FullContextComputer(nn.Module):
             context_moe_aux_loss = aux_numerator / max(aux_denominator, 1)
         return {
             "moe_aux_loss": context_moe_aux_loss,
-            "moe_aux_loss_scope": "token-weighted mean across layer ranges and chunk microbatches",
+            "moe_aux_loss_scope": "valid-token-layer-weighted mean across layer ranges and chunk microbatches",
             "moe_router_stats_by_stage": router_stats_by_stage,
             "cognitive_state_vectors": latents,
             "cognitive_state_mask": latent_mask,
