@@ -126,7 +126,7 @@ def load_evidence_sft_jsonl(path: str | Path) -> list[EvidenceSFTExample]:
 
 
 def _normalized_question(text: str) -> str:
-    return re.sub(r"\\s+", " ", text.casefold()).strip()
+    return re.sub(r"\s+", " ", text.casefold()).strip()
 
 
 def _leakage_components(examples: Sequence[EvidenceSFTExample]) -> list[list[EvidenceSFTExample]]:
@@ -231,7 +231,7 @@ if torch is not None:
                     "Distinguish verified facts from candidates. If evidence is absent or insufficient, say so. "
                     "If sources conflict, identify the conflict and do not invent a resolution. "
                     "Do not invent facts or sources.\\n"
-                    f"Question: {item.question}\\nAnswer:"
+                    f"Question: {item.question}\nAnswer:"
                 )
                 prompt_ids = tokenizer.encode(prompt, add_bos=True)
                 target_ids = tokenizer.encode(item.target_answer, add_bos=False, add_eos=True)
