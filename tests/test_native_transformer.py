@@ -70,6 +70,23 @@ class NativeTransformerTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,"finite and non-negative"):
    self.config(ffn_type="moe",moe_aux_loss_coefficient=float("nan")).validate()
 
+ def test_hidden_state_only_path_skips_vocabulary_projection(self):
+  torch.manual_seed(41); m=build_model(self.config()).eval()
+  tokens=torch.tensor([[1,10,11,12]])
+  calls=[]
+  handle=m.lm_head.register_forward_hook(lambda module,args,output: calls.append(tuple(output.shape)))
+  with torch.no_grad():
+   full=m(tokens,return_hidden_states=True)
+   hidden_only=m(tokens,return_hidden_states=True,compute_logits=False)
+  handle.remove()
+  self.assertIn("logits",full)
+  self.assertNotIn("logits",hidden_only)
+  self.assertIn("hidden_states",hidden_only)
+  self.assertTrue(torch.allclose(full["hidden_states"],hidden_only["hidden_states"],atol=0.0,rtol=0.0))
+  self.assertEqual(calls,[(1,4,260)])
+  with self.assertRaisesRegex(ValueError,"labels require compute_logits=True"):
+   m(tokens,labels=tokens,compute_logits=False)
+
  def test_forward_and_parameter_count(self):
   m=build_model(self.config()); x=torch.tensor([[1,10,11,12],[1,20,21,22]])
   self.assertEqual(tuple(m(x)["logits"].shape),(2,4,260)); self.assertGreater(count_parameters(m),0)
