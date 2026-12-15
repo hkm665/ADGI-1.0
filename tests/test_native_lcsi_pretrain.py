@@ -104,7 +104,7 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
             path=self.make_corpus(tmp); checkpoint=Path(tmp)/"lcsi.pt"; output=io.StringIO()
             with redirect_stdout(output):
                 status=main(["--data",str(path),"--output",str(checkpoint),
-                    "--epochs","1","--max-steps","1","--batch-size","1",
+                    "--epochs","1","--batch-size","128",
                     "--max-seq-len","24","--max-state-records","2","--max-state-tokens","16",
                     "--validation-fraction","0.2","--tokenizer-vocab-size","260",
                     "--d-model","16","--layers","1","--heads","2","--kv-heads","1",
@@ -122,6 +122,7 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
                 report["corpus"]["train_document_ids"],
             )
             self.assertEqual(report["status"],"training_completed")
+            self.assertEqual(report["global_step"],1)
 
 
 if __name__=="__main__": unittest.main()
