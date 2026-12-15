@@ -150,6 +150,11 @@ class NativeTopKMoETests(unittest.TestCase):
         self.assertIsNotNone(layer.router.weight.grad)
         self.assertTrue(torch.isfinite(layer.router.weight.grad).all().item())
 
+    def test_hidden_states_with_unsupported_parameter_dtype_fail_early(self):
+        layer = self.make_layer()
+        with self.assertRaisesRegex(ValueError, "dtype must match"):
+            layer(torch.randn(1, 2, 16, dtype=torch.float64))
+
     def test_hidden_states_on_wrong_device_fail_before_linear(self):
         layer = self.make_layer()
         if hasattr(torch, "device"):
