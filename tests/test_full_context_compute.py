@@ -505,13 +505,18 @@ class FullContextComputeTests(unittest.TestCase):
         config = self._model().config
         estimate = estimate_full_context_compute(
             config, token_count=16, chunk_size=8, latent_count=4,
-            exchange_interval=1, target_tokens=2,
+            chunk_latent_count=4, exchange_interval=1, target_tokens=2,
+        )
+        baseline = estimate_full_context_compute(
+            config, token_count=16, chunk_size=8, latent_count=4,
+            chunk_latent_count=4, exchange_interval=0, target_tokens=2,
         )
         self.assertEqual(estimate["pice_exchange_count"], 2)
         self.assertEqual(
             estimate["estimated_pice_chunk_fusion_macs"],
-            estimate["estimated_local_chunk_fusion_macs"] * 2,
+            baseline["estimated_local_chunk_fusion_macs"] * 2,
         )
+        self.assertEqual(estimate["estimated_local_chunk_fusion_macs"], 0)
         self.assertEqual(estimate["estimated_global_latent_fusion_macs"], 0)
         self.assertEqual(
             estimate["estimated_pice_reader_projection_macs"],
