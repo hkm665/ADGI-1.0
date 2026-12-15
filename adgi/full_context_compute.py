@@ -203,11 +203,14 @@ class FullContextComputer(nn.Module):
                 group_latent_mask = latent_mask.unsqueeze(0).expand(
                     len(group_indices), -1, -1
                 ).reshape(len(group_indices) * batch_size, latent_mask.shape[1])
-                def run_range(hidden, mask, state, state_mask):
+                def run_range(
+                    hidden, mask, state, state_mask,
+                    _layer_start=layer_start, _layer_end=layer_end,
+                ):
                     result = self.model.forward_layer_range(
                         hidden,
-                        layer_start=layer_start,
-                        layer_end=layer_end,
+                        layer_start=_layer_start,
+                        layer_end=_layer_end,
                         attention_mask=mask,
                         cognitive_state_vectors=state,
                         cognitive_state_mask=state_mask,
