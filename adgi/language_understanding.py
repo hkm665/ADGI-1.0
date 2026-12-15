@@ -49,7 +49,9 @@ def build_semantic_graph(text: str, frame: Mapping[str, Any]) -> dict[str, Any]:
         node_id = f"entity:{index}"
         attributes = dict(entity)
         attributes.pop("id", None)
-        attributes.pop("type", None)
+        entity_type = attributes.pop("type", None)
+        if entity_type is not None and "entity_type" not in attributes:
+            attributes["entity_type"] = entity_type
         attributes["epistemic_status"] = "model_extracted_candidate"
         nodes.append(_node(node_id, "entity", **attributes))
         edges.append({"source": "intent:1", "relation": "mentions", "target": node_id})
@@ -60,7 +62,9 @@ def build_semantic_graph(text: str, frame: Mapping[str, Any]) -> dict[str, Any]:
         node_id = f"relation:{index}"
         attributes = dict(relation)
         attributes.pop("id", None)
-        attributes.pop("type", None)
+        relation_type = attributes.pop("type", None)
+        if relation_type is not None and "relation_type" not in attributes:
+            attributes["relation_type"] = relation_type
         attributes["epistemic_status"] = "model_extracted_candidate"
         nodes.append(_node(node_id, "relation", **attributes))
         edges.append({"source": "intent:1", "relation": "proposes_relation", "target": node_id})
