@@ -143,12 +143,14 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
                 for seed in sorted(values_by_seed)
             }
             paired_values = list(seed_deltas.values())
+            paired_sample_std = stdev(paired_values)
             deltas[metric] = mean(values) - mean(
                 float(report[metric]) for report in baseline_by_seed.values()
             )
             paired_deltas[metric] = {
                 "mean": mean(paired_values),
-                "sample_std": stdev(paired_values),
+                "sample_std": paired_sample_std,
+                "standard_error": paired_sample_std / math.sqrt(len(paired_values)),
                 "per_seed": {str(seed): delta for seed, delta in seed_deltas.items()},
                 "positive_seed_count": sum(delta > 0 for delta in paired_values),
                 "negative_seed_count": sum(delta < 0 for delta in paired_values),
