@@ -208,7 +208,13 @@ class NativeTransformerTests(unittest.TestCase):
   reversed_ids=ids.flip(dims=[2])
   first,_=m.encode_cognitive_state_records(ids,types,mask)
   second,_=m.encode_cognitive_state_records(reversed_ids,types,mask)
+  # Positional vectors alone cancel under mean pooling; this assertion guards
+  # the nonlinear token-position interaction that makes record encoding ordered.
   self.assertFalse(torch.allclose(first,second,atol=1e-7,rtol=1e-7))
+  self.assertGreater((first-second).abs().max().item(),1e-6)
+  first.square().sum().backward()
+  self.assertIsNotNone(m.cognitive_state_record_mlp[0].weight.grad)
+  self.assertGreater(m.cognitive_state_record_mlp[0].weight.grad.abs().sum().item(),0.0)
 
  def test_lcsi_zero_gate_preserves_baseline_and_state_is_causally_read(self):
   torch.manual_seed(101); m=build_model(self.config(enable_lcsi=True)).eval()
