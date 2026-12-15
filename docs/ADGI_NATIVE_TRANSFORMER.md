@@ -114,3 +114,10 @@ The selective-knowledge work now has two concrete integration points in the exis
 - Authorized retrieved evidence can be normalized by `adgi.native_evidence.build_evidence_context` into the existing six-channel cognitive prefix, specifically the `evidence` channel. The resulting token IDs, channel type IDs and attention mask can be passed directly to `ADGINativeTransformer.forward`. Provenance and validity metadata remain in the evidence text and provenance map; freshness windows are caller-defined.
 
 The integration tests exercise a tiny controlled training run from reviewed atoms and a forward pass conditioned on retrieved evidence. They are pipeline integration tests only: they do not establish Chinese dialogue competence, retrieval query planning, answer correctness, or a trained production checkpoint. No existing pretraining corpus or model weights are changed automatically.
+
+
+## Model-proposed retrieval planning
+
+`adgi.native_retrieval` now defines a strict plan-generation task for the existing decoder-only Native Transformer. The model is prompted to choose `retrieve`, `no_retrieval`, or `clarify`; retrieval proposals are schema-validated and cannot carry authorization claims. A separately supplied trusted scope is passed to the provider, which must enforce current ACLs on every call.
+
+The paired training loader masks prompt tokens from the causal loss and supervises only the JSON plan completion. It creates deterministic, leakage-grouped train/validation/sealed-test splits. This makes retrieval planning trainable through the existing Native Transformer optimizer/checkpoint lifecycle. It does not mean an untrained checkpoint already has this capability. Capability claims require training and held-out comparisons, including query quality, retrieval recall/precision, abstention and downstream evidence-use.
