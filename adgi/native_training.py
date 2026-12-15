@@ -322,11 +322,18 @@ def load_native_checkpoint(
     if expected_cognitive_state_mode is not None:
         if expected_cognitive_state_mode not in ("pooled", "cross_attention"):
             raise ValueError("expected_cognitive_state_mode is invalid")
-        saved_training_config = training_metadata.get("training_config", {})
-        if isinstance(saved_training_config, Mapping) and saved_training_config:
-            saved_mode = saved_training_config.get("cognitive_state_mode", "pooled")
-            if saved_mode != expected_cognitive_state_mode:
-                raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
+        saved_training_config = training_metadata.get("training_config")
+        if not isinstance(saved_training_config, Mapping):
+            raise ValueError(
+                "checkpoint is missing training_config required to verify cognitive_state_mode"
+            )
+        saved_mode = saved_training_config.get("cognitive_state_mode")
+        if saved_mode not in ("pooled", "cross_attention"):
+            raise ValueError(
+                "checkpoint training_config is missing a valid cognitive_state_mode"
+            )
+        if saved_mode != expected_cognitive_state_mode:
+            raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
     if expected_ewc_strength is not None:
         if (
             isinstance(expected_ewc_strength, bool)
