@@ -78,11 +78,8 @@ class NativeTransferBenchmarkTests(unittest.TestCase):
         )
         train = set(result["manifest"]["source_train_ids"])
         anchor = set(result["manifest"]["source_anchor_eval_ids"])
-        self.assertFalse({"s0", "s1"} <= train and {"s0", "s1"} <= anchor)
-        self.assertEqual(
-            ("s0" in train, "s1" in train),
-            ("s0" in train, "s0" in train),
-        )
+        self.assertEqual("s0" in train, "s1" in train)
+        self.assertEqual("s0" in anchor, "s1" in anchor)
 
     def test_cross_task_template_or_text_leakage_is_rejected(self):
         data = self.dataset()
