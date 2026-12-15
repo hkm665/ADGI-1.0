@@ -61,9 +61,18 @@ class NativeTrainingTests(unittest.TestCase):
             "unregistered_cognitive_state_probe",
             torch.nn.Parameter(torch.ones(self.config().d_model)),
         )
+        model.layers[0].unrelated = torch.nn.Module()
+        model.layers[0].unrelated.register_parameter(
+            "cognitive_state_gate",
+            torch.nn.Parameter(torch.ones(())),
+        )
         near_miss = native_lcsi_parameter_manifest(model)
         self.assertNotIn(
             "layers.0.unregistered_cognitive_state_probe",
+            near_miss["reader_parameter_names"],
+        )
+        self.assertNotIn(
+            "layers.0.unrelated.cognitive_state_gate",
             near_miss["reader_parameter_names"],
         )
 
