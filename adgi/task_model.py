@@ -227,6 +227,10 @@ def prepare_task_model_candidate(
                 unresolved_reason = "target_turn_not_found"
             elif target_position >= current_turn_position:
                 unresolved_reason = "target_turn_is_not_prior"
+            else:
+                target_turn = state.turns[target_position]
+                if target_turn.role != "user" or target_turn.source != "user_input":
+                    unresolved_reason = "target_turn_is_not_user_input"
         if unresolved_reason is not None:
             unresolved.append({
                 "kind": "unresolved_discourse_update",
