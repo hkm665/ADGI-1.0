@@ -88,6 +88,14 @@ def compile_task_candidate_to_csp(
         raise TaskCandidateCompileError("candidate provenance is required")
     if provenance.get("source") != "persisted_user_input":
         raise TaskCandidateCompileError("candidate must be bound to persisted user input")
+    source_text = candidate.get("source_text")
+    source_text_digest = provenance.get("source_text_digest")
+    if not isinstance(source_text, str) or not source_text.strip():
+        raise TaskCandidateCompileError("candidate source_text must be a non-empty persisted utterance")
+    if not isinstance(source_text_digest, str) or hashlib.sha256(
+        source_text.encode("utf-8")
+    ).hexdigest() != source_text_digest:
+        raise TaskCandidateCompileError("candidate source_text does not match its provenance digest")
     for field in ("conversation_id", "turn_id", "interpretation_id", "source_text_digest"):
         if not isinstance(provenance.get(field), str) or not provenance[field]:
             raise TaskCandidateCompileError(f"candidate provenance {field} is required")
