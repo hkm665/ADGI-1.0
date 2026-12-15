@@ -512,6 +512,163 @@
           }
         }
       ]
+    },
+    {
+      "id": "ambiguous_pronoun_multiple_employees",
+      "category": "coreference_ambiguity",
+      "turns": [
+        "员工 E-301 和员工 E-302 都在销售部。",
+        "他现在调到市场部了吗？"
+      ],
+      "expected_status": "needs_clarification",
+      "must_contain": [
+        "他",
+        "E-301",
+        "E-302",
+        "市场部"
+      ],
+      "must_have_keys": [
+        "coreferences",
+        "ambiguities",
+        "clarification_questions"
+      ],
+      "must_match": [
+        {
+          "path": "coreferences.*",
+          "fields": {
+            "mention": "他",
+            "resolution_status": "ambiguous"
+          },
+          "contains": [
+            "E-301",
+            "E-302"
+          ]
+        },
+        {
+          "path": "ambiguities.*",
+          "contains": [
+            "他",
+            "E-301",
+            "E-302"
+          ]
+        }
+      ],
+      "must_not_match": [
+        {
+          "path": "coreferences.*",
+          "fields": {
+            "mention": "他",
+            "resolution_status": "resolved"
+          }
+        }
+      ],
+      "per_turn_assertions": [
+        {
+          "must_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "E-301"
+              ]
+            },
+            {
+              "path": "entities.*",
+              "contains": [
+                "E-302"
+              ]
+            }
+          ]
+        },
+        {
+          "must_match": [
+            {
+              "path": "coreferences.*",
+              "fields": {
+                "mention": "他",
+                "resolution_status": "ambiguous"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ambiguous_demonstrative_multiple_departments",
+      "category": "coreference_ambiguity",
+      "turns": [
+        "员工 E-401 属于销售部，员工 E-402 属于市场部。",
+        "这个部门本月有多少人？"
+      ],
+      "expected_status": "needs_clarification",
+      "must_contain": [
+        "这个部门",
+        "销售部",
+        "市场部"
+      ],
+      "must_have_keys": [
+        "coreferences",
+        "ambiguities",
+        "clarification_questions"
+      ],
+      "must_match": [
+        {
+          "path": "coreferences.*",
+          "fields": {
+            "mention": "这个部门",
+            "resolution_status": "ambiguous"
+          },
+          "contains": [
+            "销售部",
+            "市场部"
+          ]
+        },
+        {
+          "path": "ambiguities.*",
+          "contains": [
+            "这个部门",
+            "销售部",
+            "市场部"
+          ]
+        }
+      ],
+      "must_not_match": [
+        {
+          "path": "coreferences.*",
+          "fields": {
+            "mention": "这个部门",
+            "resolution_status": "resolved"
+          }
+        }
+      ],
+      "per_turn_assertions": [
+        {
+          "must_match": [
+            {
+              "path": "entities.*",
+              "contains": [
+                "销售部"
+              ]
+            },
+            {
+              "path": "entities.*",
+              "contains": [
+                "市场部"
+              ]
+            }
+          ]
+        },
+        {
+          "must_match": [
+            {
+              "path": "coreferences.*",
+              "fields": {
+                "mention": "这个部门",
+                "resolution_status": "ambiguous"
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }
