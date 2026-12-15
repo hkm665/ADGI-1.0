@@ -261,9 +261,19 @@ def train_native_transformer(
             prior_cl = prior_state.get("continual_learning", {})
             if prior_cl.get("method") != "ewc-diagonal-fisher":
                 raise ValueError("resume checkpoint does not record an active EWC run")
-            ewc_state = restored.get("continual_learning_state")
-            if ewc_state is None:
+            saved_ewc_state = restored.get("continual_learning_state")
+            if saved_ewc_state is None:
                 raise ValueError("resume checkpoint is missing its EWC consolidation state")
+            ewc_state = saved_ewc_state
+        elif ewc_strength > 0 and restored.get("continual_learning_state") is not None:
+            saved_ewc_state = restored["continual_learning_state"]
+            if set(ewc_state.get("fisher", {})) != set(saved_ewc_state.get("fisher", {})):
+                raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
+            for key in saved_ewc_state["fisher"]:
+                if not torch.equal(ewc_state["fisher"][key].detach().cpu(), saved_ewc_state["fisher"][key]):
+                    raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
+                if not torch.equal(ewc_state["anchor"][key].detach().cpu(), saved_ewc_state["anchor"][key]):
+                    raise ValueError("supplied EWC state differs from the checkpoint consolidation state")
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
