@@ -75,6 +75,8 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
             ):
                 if not isinstance(metadata.get(key), str) or not re.fullmatch(pattern, metadata[key]):
                     raise DatasetValidationError(f"{arm} has invalid run_metadata.{key}")
+            if not isinstance(report.get("prediction_artifact_sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", report["prediction_artifact_sha256"]):
+                raise DatasetValidationError(f"{arm} has invalid prediction artifact digest")
             if (
                 not isinstance(report.get("dataset_id"), str)
                 or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", report["dataset_id"])
@@ -132,6 +134,10 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
             "delta_vs_baseline": deltas,
             "checkpoint_sha256_by_seed": {
                 str(report["run_metadata"]["seed"]): report["run_metadata"]["checkpoint_sha256"]
+                for report in reports
+            },
+            "prediction_artifact_sha256_by_seed": {
+                str(report["run_metadata"]["seed"]): report["prediction_artifact_sha256"]
                 for report in reports
             },
         }
