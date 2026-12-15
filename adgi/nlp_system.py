@@ -389,9 +389,9 @@ class NLPSystem:
             "epistemic_status": x.epistemic_status,
         } for x in selected_interpretations]
 
-        # A compact append-only view of proposed dialogue updates, derived from
-        # persisted interpretations rather than from the model's latest answer.
-        # These events remain proposals: they never mutate prior turns or facts.
+        # Validate model-proposed target references against persisted turn
+        # provenance. This is diagnostic only: it never applies a correction.
+        turns_by_id = {turn.turn_id: turn for turn in all_turns}
         all_update_events: list[dict[str, Any]] = []
         for item in all_interpretations:
             frame = item.semantic_frame
@@ -401,11 +401,30 @@ class NLPSystem:
             for update_index, update in enumerate(updates):
                 if not isinstance(update, Mapping):
                     continue
+                target_turn_id = update.get("target_turn_id")
+                target_turn = turns_by_id.get(target_turn_id) if isinstance(target_turn_id, str) else None
+                if not isinstance(target_turn_id, str) or not target_turn_id.strip():
+                    target_validation = {"status": "target_not_specified"}
+                elif target_turn is None:
+                    target_validation = {"status": "unknown_target_turn"}
+                elif target_turn.role != "user" or target_turn.source != "user_input":
+                    target_validation = {
+                        "status": "target_is_not_user_input",
+                        "target_role": target_turn.role,
+                        "target_source": target_turn.source,
+                    }
+                else:
+                    target_validation = {
+                        "status": "resolved_user_turn",
+                        "target_role": target_turn.role,
+                        "target_source": target_turn.source,
+                    }
                 event_body = {
                     "source_turn_id": item.turn_id,
                     "source_interpretation_id": item.interpretation_id,
                     "update_index": update_index,
                     "update": dict(update),
+                    "target_validation": target_validation,
                 }
                 all_update_events.append({
                     "event_id": _digest(event_body),
@@ -447,6 +466,7 @@ class NLPSystem:
                 "Resolve references only when supported by the conversation evidence.",
                 "Preserve negation, scope, temporal qualifiers, corrections and constraints.",
                 "Treat prior discourse_updates and discourse_update_ledger entries as append-only unverified proposals, never as already-applied state.",
+                "Use only target_turn references validated as resolved_user_turn; unknown or non-user targets must not supersede prior statements.",
                 "A correction supersedes only its explicitly targeted prior user statement and declared scope.",
                 "Keep supplement, correction, retraction and contradiction as distinct dialogue operations.",
                 "Distinguish user statements from model-generated candidate interpretations.",
