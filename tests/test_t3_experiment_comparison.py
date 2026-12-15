@@ -29,6 +29,7 @@ class T3ExperimentComparisonTests(unittest.TestCase):
                         "code_revision": "d" * 40,
                         "training_protocol_sha256": "e" * 64,
                         "execution_environment_sha256": "f" * 64,
+                        "inference_protocol_sha256": "1" * 64,
                         "seed": seed,
                     },
                     "exact_semantic_match_accuracy": score,
@@ -93,6 +94,14 @@ class T3ExperimentComparisonTests(unittest.TestCase):
         report["run_metadata"]["training_protocol_sha256"] = "9" * 64
         path.write_text(json.dumps(report), encoding="utf-8")
         with self.assertRaisesRegex(DatasetValidationError, "training protocol"):
+            compare_experiments(self.bundle)
+
+    def test_rejects_inference_protocol_mismatch_between_arms(self):
+        path = self.root / self.paths["A1"][0]
+        report = json.loads(path.read_text(encoding="utf-8"))
+        report["run_metadata"]["inference_protocol_sha256"] = "7" * 64
+        path.write_text(json.dumps(report), encoding="utf-8")
+        with self.assertRaisesRegex(DatasetValidationError, "inference protocol"):
             compare_experiments(self.bundle)
 
     def test_rejects_execution_environment_mismatch_between_arms(self):
