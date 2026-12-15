@@ -311,6 +311,7 @@ def load_native_checkpoint(
     if legacy_lcsi_checkpoint:
         model_state = {**model_state, **{key: expected_state[key] for key in lcsi_keys}}
     continual_state = _validated_ewc_checkpoint_state(payload.get("continual_learning_state"))
+    replay_state = _validated_replay_buffer_state(payload.get("replay_buffer_state"))
     training_metadata = payload.get("training_state", {})
     if not isinstance(training_metadata, Mapping):
         raise ValueError("checkpoint training_state must be a mapping")
@@ -338,6 +339,27 @@ def load_native_checkpoint(
             raise ValueError("checkpoint continual-learning method does not match requested run")
         if float(continual_metadata.get("strength", 0.0)) != float(expected_ewc_strength):
             raise ValueError("checkpoint EWC strength does not match requested run")
+    if not isinstance(require_replay_state, bool):
+        raise TypeError("require_replay_state must be a boolean")
+    if require_replay_state and replay_buffer is None:
+        raise ValueError("replay_buffer is required to resume replay training")
+    if require_replay_state and replay_state is None:
+        raise ValueError("resume checkpoint is missing approved replay buffer state")
+    if replay_state is not None and replay_buffer is not None:
+        if (
+            replay_buffer.max_examples != replay_state["max_examples"]
+            or replay_buffer.max_tokens != replay_state["max_tokens"]
+        ):
+            raise ValueError("replay buffer capacity does not match checkpoint state")
+    if expected_replay_config is not None:
+        if not isinstance(expected_replay_config, Mapping):
+            raise TypeError("expected_replay_config must be a mapping")
+        saved_replay = training_metadata.get("replay", {})
+        if not isinstance(saved_replay, Mapping):
+            raise ValueError("checkpoint replay metadata must be a mapping")
+        for key, expected_value in expected_replay_config.items():
+            if saved_replay.get(key) != expected_value:
+                raise ValueError(f"checkpoint replay {key} does not match requested run")
     if require_ewc_state:
         continual_metadata = training_metadata.get("continual_learning", {})
         if (
@@ -377,6 +399,8 @@ def load_native_checkpoint(
             raise ValueError("checkpoint does not contain optimizer state")
         optimizer.load_state_dict(optimizer_state)
         optimizer_state_restored = True
+    if replay_state is not None and replay_buffer is not None:
+        replay_buffer.load_state_dict(replay_state)
     # Adding LCSI changes optimizer parameter-group positions. A pre-LCSI
     # optimizer state cannot be mapped safely; keep the caller's fresh optimizer.
     return {
@@ -386,6 +410,7 @@ def load_native_checkpoint(
         "optimizer_state_restored": optimizer_state_restored,
         "legacy_lcsi_checkpoint": legacy_lcsi_checkpoint,
         "continual_learning_state": continual_state,
+        "replay_buffer_state": replay_state,
     }
 
 
