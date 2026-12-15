@@ -141,6 +141,7 @@ def load_native_checkpoint(
     optimizer: Any = None,
     map_location: Any = "cpu",
     expected_ewc_state: Optional[Mapping[str, Any]] = None,
+    require_ewc_state: bool = False,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -155,6 +156,15 @@ def load_native_checkpoint(
     continual_state = _validated_ewc_checkpoint_state(
         payload.get("continual_learning_state")
     )
+    training_metadata = payload.get("training_state", {})
+    if not isinstance(training_metadata, Mapping):
+        raise ValueError("checkpoint training_state must be a mapping")
+    if require_ewc_state:
+        continual_metadata = training_metadata.get("continual_learning", {})
+        if not isinstance(continual_metadata, Mapping) or continual_metadata.get("method") != "ewc-diagonal-fisher":
+            raise ValueError("resume checkpoint does not record an active EWC run")
+        if continual_state is None:
+            raise ValueError("resume checkpoint is missing its EWC consolidation state")
     if expected_ewc_state is not None and continual_state is not None:
         expected_clean = _validated_ewc_checkpoint_state(expected_ewc_state)
         if expected_clean is None or set(expected_clean["fisher"]) != set(continual_state["fisher"]):
@@ -269,6 +279,7 @@ def train_native_transformer(
         restored = load_native_checkpoint(
             resume_from, model, optimizer=optimizer, map_location=device,
             expected_ewc_state=ewc_state if ewc_strength > 0 else None,
+            require_ewc_state=ewc_strength > 0 and ewc_state is None,
         )
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
