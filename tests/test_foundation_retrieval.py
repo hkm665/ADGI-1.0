@@ -5,6 +5,7 @@ from pathlib import Path
 
 from adgi.foundation_retrieval import FoundationCorpusRetriever
 from adgi.native_evidence import build_evidence_context
+from adgi.native_transformer import ByteTokenizer
 
 
 def row(record_id, prompt, answer, topic):
@@ -83,8 +84,8 @@ class FoundationCorpusRetrieverTests(unittest.TestCase):
                 as_of="2026-12-15T12:00:00Z", authorized=True,
             )
             self.assertIn(first[0].evidence.record_id, context["selected_record_ids"])
-            self.assertIn("observed_at=unknown", context["token_count"] and
-                          first[0].evidence.content + " observed_at=unknown")
+            decoded_context = ByteTokenizer().decode(context["input_ids"])
+            self.assertIn("observed_at=unknown", decoded_context)
             strict = build_evidence_context(
                 [hit.evidence for hit in first],
                 as_of="2026-12-15T12:00:00Z", authorized=True,
