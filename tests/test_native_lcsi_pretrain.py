@@ -100,6 +100,12 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
             self.assertEqual(batch["cognitive_state_mode"],"cross_attention")
             self.assertTrue(manifest["typed_state_records"])
 
+    def test_loader_rejects_context_type_capacity_below_native_minimum(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.make_corpus(tmp)
+            with self.assertRaisesRegex(ValueError, "minimum 6"):
+                load_lcsi_documents(path, context_types=5)
+
     def test_loader_rejects_invalid_type_id_and_missing_records(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"bad.jsonl"
