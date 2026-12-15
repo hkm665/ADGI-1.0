@@ -77,6 +77,25 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(output_a["logits"].shape, (1, 3, 64))
         self.assertFalse(torch.allclose(output_a["logits"], output_b["logits"]))
 
+    def test_padding_only_chunks_are_excluded_from_global_fusion(self):
+        torch.manual_seed(17)
+        model = self._model()
+        computer = FullContextComputer(model, chunk_size=8, latent_count=4)
+        computer.eval()
+        ids = torch.tensor([
+            [4, 5, 6, 7, 8, 9, 10, 11, 40, 41, 42, 43, 44, 45, 46, 47],
+            [40, 41, 42, 43, 44, 45, 46, 47, 12, 13, 14, 15, 16, 17, 18, 19],
+        ])
+        mask = torch.tensor([
+            [1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1],
+        ], dtype=torch.bool)
+        with torch.no_grad():
+            result = computer(ids, attention_mask=mask)
+        self.assertEqual(result["chunk_mask"].tolist(), [[True, False], [False, True]])
+        self.assertTrue(torch.isfinite(result["cognitive_state_vectors"]).all().item())
+        self.assertEqual(result["processed_tokens"].tolist(), [8, 8])
+
     def test_rejects_model_without_lcsi_and_empty_rows(self):
         base = build_model(NativeTransformerConfig(
             vocab_size=32, d_model=16, n_layers=1, n_heads=2, n_kv_heads=1,
