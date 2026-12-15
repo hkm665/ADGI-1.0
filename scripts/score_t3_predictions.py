@@ -84,7 +84,7 @@ def score_predictions(
     allow_sealed_evaluation: bool = False,
 ) -> dict[str, Any]:
     """Evaluate exact case coverage; sealed labels require explicit evaluation opt-in."""
-    validate_dataset(manifest_path)
+    validation_report = validate_dataset(manifest_path)
     if split not in {"validation", "public_regression", "sealed_test"}:
         raise DatasetValidationError("split must be validation, public_regression, or sealed_test")
     if split == "sealed_test" and not allow_sealed_evaluation:
@@ -93,10 +93,26 @@ def score_predictions(
         )
 
     manifest_path = Path(manifest_path).resolve()
-    manifest = _read_json(manifest_path)
+    manifest_bytes = manifest_path.read_bytes()
+    if hashlib.sha256(manifest_bytes).hexdigest() != validation_report["manifest_sha256"]:
+        raise DatasetValidationError("manifest changed after validation; refusing to score")
+    try:
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise DatasetValidationError("manifest changed or became invalid after validation") from exc
     split_entry = manifest["split_files"][split]
     split_path = (manifest_path.parent / split_entry["path"]).resolve()
-    records = _read_json(split_path)
+    if manifest_path.parent not in split_path.parents:
+        raise DatasetValidationError("selected split path escapes the dataset directory")
+    split_bytes = split_path.read_bytes()
+    if hashlib.sha256(split_bytes).hexdigest() != split_entry["sha256"]:
+        raise DatasetValidationError("selected split changed after validation; refusing to score")
+    try:
+        records = json.loads(split_bytes.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise DatasetValidationError("selected split became invalid after validation") from exc
+    if not isinstance(records, list) or not records:
+        raise DatasetValidationError("selected split must remain a non-empty JSON array")
     payload = _read_json(Path(predictions_path).resolve())
     if not isinstance(payload, dict) or payload.get("schema") != PREDICTION_SCHEMA:
         raise DatasetValidationError(f"predictions schema must be {PREDICTION_SCHEMA}")
@@ -109,6 +125,14 @@ def score_predictions(
     for item in predictions:
         if not isinstance(item, dict):
             raise DatasetValidationError("each prediction must be an object")
+        unexpected_prediction_fields = set(item) - {"case_id", "labels", "metadata"}
+        if unexpected_prediction_fields:
+            raise DatasetValidationError(
+                f"prediction contains unsupported top-level fields: {sorted(unexpected_prediction_fields)}"
+            )
+        metadata = item.get("metadata")
+        if metadata is not None and not isinstance(metadata, dict):
+            raise DatasetValidationError("prediction metadata must be an object when supplied")
         case_id = item.get("case_id")
         labels = item.get("labels")
         if not isinstance(case_id, str) or not case_id.strip():
