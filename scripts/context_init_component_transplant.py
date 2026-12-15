@@ -18,8 +18,10 @@ from scripts.context_conditioning_experiment import (
 
 BAD_INIT = 65537
 REFERENCE_INIT = 1729
-DATA_SEED = 1729
-EVAL_SEED = 65636
+# Match the exact failing cell from the five-seed factorial: init=65537, data=65537.
+# Earlier DATA_SEED=1729 made the baseline pass and invalidated the transplant comparison.
+DATA_SEED = BAD_INIT
+EVAL_SEED = BAD_INIT + 99
 
 
 def build(seed: int):
@@ -156,7 +158,15 @@ def main():
         "bad_initialization_seed": BAD_INIT,
         "reference_initialization_seed": REFERENCE_INIT,
         "fixed_data_order_seed": DATA_SEED,
+        "training_generator_seed": DATA_SEED + 1,
         "fixed_evaluation_seed": EVAL_SEED,
+        "comparison_contract": {
+            "matches_failed_factorial_cell": DATA_SEED == BAD_INIT,
+            "bad_initialization_seed": BAD_INIT,
+            "reference_initialization_seed": REFERENCE_INIT,
+            "data_order_seed": DATA_SEED,
+            "evaluation_seed": EVAL_SEED,
+        },
         "training_steps": STEPS,
         "learning_rate": LEARNING_RATE,
         "interventions": rows,
