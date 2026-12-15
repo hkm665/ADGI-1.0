@@ -438,7 +438,8 @@ if torch is not None:
    elif context_type_ids is not None or context_attention_mask is not None:
     raise ValueError("context_type_ids/context_attention_mask require context_input_ids")
    text_window=self.config.max_seq_len-context_length
-   was_training=self.training
+   # Preserve mixed child-module modes across temporary eval generation.
+   module_training_states=[(module,module.training) for module in self.modules()]
    self.eval()
    try:
     result=input_ids
@@ -497,7 +498,9 @@ if torch is not None:
      if eos_token_id is not None and bool(finished.all().item()): break
     return result
    finally:
-    self.train(was_training)
+    # Restore parent-first so each child's original flag wins over recursion.
+    for module,was_training in module_training_states:
+     module.train(was_training)
 
 else:
  class ADGINativeTransformer:
