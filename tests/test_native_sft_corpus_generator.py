@@ -29,6 +29,7 @@ class NativeSemanticSFTCorpusGeneratorTests(unittest.TestCase):
         self.assertFalse(train_groups & test_groups)
         self.assertEqual(len({row["id"] for row in train_a + test_a}), len(train_a + test_a))
         self.assertFalse(manifest_a["benchmark_separation"]["production_benchmark_read"])
+        self.assertEqual(manifest_a["schema_version"], "adgi-native-semantic-sft-corpus-v2")
         self.assertEqual(manifest_a["label_provenance"], "synthetic_templates_not_human_annotated")
 
     def test_correction_examples_supervise_provenance_bound_discourse_updates(self):
