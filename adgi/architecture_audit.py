@@ -83,6 +83,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
     standalone_research_modules = [name for name in (
         "adgi.knowledge_assimilation", "adgi.native_data",
         "adgi.native_evidence", "adgi.native_semantic_retrieval",
+        "adgi.foundation_retrieval", "adgi.native_retrieval",
         "adgi.native_evidence_answerer", "adgi.retrieval_evaluation",
         "adgi.evidence_use_evaluation",
     ) if name in known]
@@ -123,6 +124,8 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
             "adgi.native_data": "Guarded native training dataset construction used by training workflows, not a Runtime capability handler.",
             "adgi.native_evidence": "Evidence normalization and context adapter used by native retrieval/generation workflows.",
             "adgi.native_semantic_retrieval": "Trainable dense retrieval head and provider used by explicit retrieval workflows, not a default Runtime handler.",
+            "adgi.foundation_retrieval": "Validated lexical corpus provider used by explicit evidence retrieval workflows, not a default Runtime handler.",
+            "adgi.native_retrieval": "Native retrieval planning, evidence retrieval orchestration and SFT utilities used by explicit research workflows.",
             "adgi.native_evidence_answerer": "Native Transformer free-form evidence-conditioned generation adapter used by explicit evaluation workflows.",
             "adgi.retrieval_evaluation": "Sealed-label ranking evaluator used by retrieval research workflows, not a Runtime capability handler.",
             "adgi.evidence_use_evaluation": "Sealed-label answer/evidence evaluator used by model research workflows, not a Runtime capability handler.",
