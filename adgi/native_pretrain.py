@@ -159,25 +159,47 @@ def _build_model_config(args, tokenizer, resume_payload=None):
     return model_config
 
 
-def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int):
+def _build_tokenizer_corpus(
+    documents, *, include_context: bool, max_bytes: int, seed: int = 17
+):
+    """Build a deterministic, document-stratified BPE sample.
+
+    Sampling windows are drawn across the whole training partition instead of
+    consuming the first files/documents until the byte budget is exhausted.
+    """
     if max_bytes <= 0:
         raise ValueError("tokenizer-sample-bytes must be positive")
-    remaining = max_bytes
-    samples = []
+    candidates = []
     for document in documents:
-        candidates = [document.text]
+        candidates.append(document.text)
         if include_context:
             candidates.extend(item.text for item in document.context)
-        for candidate in candidates:
-            if remaining <= 0:
+    candidates = [value for value in candidates if isinstance(value, str) and value]
+    if not candidates:
+        raise ValueError("training partition contains no tokenizer training text")
+
+    rng = random.Random(seed)
+    rng.shuffle(candidates)
+    # Reserve at least a small window per sampled document so large corpora do
+    # not collapse back to a prefix sample from only a handful of documents.
+    sample_count = min(len(candidates), max(1, max_bytes // 8))
+    selected = candidates[:sample_count]
+    base_quota, remainder = divmod(max_bytes, sample_count)
+    samples = []
+    for index, candidate in enumerate(selected):
+        quota = base_quota + (1 if index < remainder else 0)
+        characters = list(candidate)
+        start = rng.randrange(len(characters))
+        window = []
+        used = 0
+        for character in characters[start:]:
+            width = len(character.encode("utf-8"))
+            if used + width > quota:
                 break
-            encoded = candidate.encode("utf-8")[:remaining]
-            sample = encoded.decode("utf-8", errors="ignore")
-            if sample:
-                samples.append(sample)
-                remaining -= len(encoded)
-        if remaining <= 0:
-            break
+            window.append(character)
+            used += width
+        if window:
+            samples.append("".join(window))
     if not samples:
         raise ValueError("training partition contains no tokenizer training text")
     return samples
@@ -212,6 +234,7 @@ def main(argv=None) -> int:
             train_documents,
             include_context=args.use_cognitive_context,
             max_bytes=args.tokenizer_sample_bytes,
+            seed=args.seed,
         )
         tokenizer = ByteBPETokenizer.train(
             samples,
