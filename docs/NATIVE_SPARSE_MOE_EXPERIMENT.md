@@ -12,7 +12,7 @@ adgi.native_moe.NativeTopKMoE is a standalone, opt-in feed-forward module:
 
 - A learned linear router produces per-token expert probabilities.
 - Top-k routing selects one or two experts per valid token.
-- Selected weights are renormalized before combining expert outputs.
+- Top-1 retains the selected router probability as its gate weight so task loss can train the router; top-k>1 renormalizes selected weights before combining expert outputs.
 - Experts use conventional SwiGLU feed-forward networks.
 - Padding is excluded from routing, expert execution, load statistics and auxiliary loss; padded output vectors are zero.
 - A differentiable probability/load-balancing auxiliary loss is returned separately from task loss.
