@@ -35,9 +35,11 @@ def build_dialogue_state_proposal(
             "source_turn_id": event.get("source_turn_id"),
             "source_interpretation_id": event.get("source_interpretation_id"),
             "target_turn_id": target, "target_field": field,
+            "target_validation_status": validation.get("status", "unknown_target_validation"),
             "update_type": update.get("update_type", "unknown"),
             "previous_value": update.get("previous_value"),
             "new_value": update.get("new_value"),
+            "scope": update.get("scope"),
             "status": "candidate_pending_review" if eligible else "needs_clarification",
             "applied": False, "epistemic_status": "candidate_not_verified_fact",
         }
