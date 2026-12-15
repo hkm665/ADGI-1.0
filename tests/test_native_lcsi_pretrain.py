@@ -2,7 +2,7 @@ import io, json, tempfile, unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 import torch
-from adgi.native_lcsi_data import load_lcsi_documents, build_lcsi_dataloaders, split_lcsi_documents
+from adgi.native_lcsi_data import load_lcsi_documents, build_lcsi_dataloaders, split_lcsi_documents, collate_typed_lcsi
 from adgi.native_lcsi_pretrain import main, _build_tokenizer_samples, _resolve_moe_options, build_parser
 from adgi.native_tokenizer import ByteBPETokenizer
 
@@ -164,6 +164,17 @@ class NativeLCSIPretrainingTests(unittest.TestCase):
                 self.assertNotIn(record["text"], samples)
         for document in train:
             self.assertIn(document["text"], samples)
+
+    def test_collate_can_include_document_ids_for_ablation_traceability(self):
+        sample = {
+            "document_id":"doc-17",
+            "input_ids":torch.tensor([1,5,2],dtype=torch.long),
+            "records":[(0,[1,7,2])],
+        }
+        batch = collate_typed_lcsi([sample],include_document_ids=True)
+        self.assertEqual(batch["document_ids"],["doc-17"])
+        training_batch = collate_typed_lcsi([sample])
+        self.assertNotIn("document_ids",training_batch)
 
     def test_loader_emits_typed_record_tensors_not_context_prefix(self):
         with tempfile.TemporaryDirectory() as tmp:
