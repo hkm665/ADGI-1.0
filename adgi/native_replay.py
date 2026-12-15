@@ -51,8 +51,21 @@ def _clone_example(example):
             raise ValueError(f"example field {key} contains non-finite values")
         result[key] = value.detach().to("cpu").clone()
     length = result["input_ids"].numel()
-    if any(value.numel() != length for value in result.values()):
-        raise ValueError("all replay fields must match input_ids length")
+    for key in ("attention_mask", "labels"):
+        if key in result and result[key].numel() != length:
+            raise ValueError(f"example field {key} must match input_ids length")
+    for key in ("input_ids", "labels", "context_input_ids", "context_type_ids"):
+        if key in result and result[key].is_floating_point():
+            raise ValueError(f"example field {key} must use an integer tensor dtype")
+    if "context_type_ids" in result and "context_input_ids" not in result:
+        raise ValueError("context_type_ids requires context_input_ids")
+    if "context_attention_mask" in result and "context_input_ids" not in result:
+        raise ValueError("context_attention_mask requires context_input_ids")
+    if "context_input_ids" in result:
+        context_length = result["context_input_ids"].numel()
+        for key in ("context_type_ids", "context_attention_mask"):
+            if key in result and result[key].numel() != context_length:
+                raise ValueError(f"example field {key} must match context_input_ids length")
     return result
 
 def _fingerprint(example, provenance):
@@ -121,8 +134,20 @@ class ApprovedReplayBuffer:
         if not isinstance(provenance, list) or len(provenance) != size:
             raise ValueError("provenance must contain one approval record per example")
         for key, value in batch.items():
-            if not isinstance(value, torch.Tensor) or value.ndim != 2 or value.shape != (size, length):
-                raise ValueError(f"batch field {key} must match input_ids shape")
+            if not isinstance(value, torch.Tensor) or value.ndim != 2 or value.shape[0] != size:
+                raise ValueError(f"batch field {key} must be [batch, sequence]")
+        for key in ("attention_mask", "labels"):
+            if key in batch and batch[key].shape[1] != length:
+                raise ValueError(f"batch field {key} must match input_ids sequence length")
+        if "context_type_ids" in batch and "context_input_ids" not in batch:
+            raise ValueError("context_type_ids requires context_input_ids")
+        if "context_attention_mask" in batch and "context_input_ids" not in batch:
+            raise ValueError("context_attention_mask requires context_input_ids")
+        if "context_input_ids" in batch:
+            context_length = batch["context_input_ids"].shape[1]
+            for key in ("context_type_ids", "context_attention_mask"):
+                if key in batch and batch[key].shape[1] != context_length:
+                    raise ValueError(f"batch field {key} must match context_input_ids sequence length")
         return [self.add({key: value[i] for key, value in batch.items()}, provenance=provenance[i]) for i in range(size)]
 
     def sample(self, count, *, seed=0):
