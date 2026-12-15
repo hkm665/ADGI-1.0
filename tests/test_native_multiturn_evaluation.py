@@ -38,6 +38,11 @@ def valid_dataset():
         },
         "cases": [{
             "id": "case-1",
+            "phenomena": [
+                "coreference", "ellipsis", "correction", "negation",
+                "persistent_constraints", "temporal_reference", "ambiguity",
+                "multi_intent", "false_premise", "topic_shift",
+            ],
             "turns": [{"text": "测试", "expected_semantic_frame": frame}],
         }],
     }
@@ -60,6 +65,12 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "heldout"):
             validate_dataset(dataset)
 
+    def test_dataset_requires_all_dialogue_phenomena(self):
+        dataset = valid_dataset()
+        dataset["cases"][0]["phenomena"] = ["coreference"]
+        with self.assertRaisesRegex(ValueError, "lacks required phenomena"):
+            validate_dataset(dataset)
+
     def test_dataset_requires_complete_semantic_frame_gold(self):
         dataset = valid_dataset()
         del dataset["cases"][0]["turns"][0]["expected_semantic_frame"]["entities"]
@@ -73,6 +84,7 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
         self.assertEqual(report["summary"]["turn_exact_match_rate"], 1.0)
         self.assertEqual(report["summary"]["field_accuracy"]["entities"]["accuracy"], 1.0)
         self.assertEqual(report["provider"]["model_version"], "fixture-v1")
+        self.assertEqual(len(report["phenomena_coverage"]), 10)
         self.assertIn("does not establish general language understanding", report["interpretation"])
 
 
