@@ -15,6 +15,49 @@ The design separates four destinations:
 
 A fifth outcome, **quarantine/reject**, handles missing provenance, invalid metadata, privacy restrictions, contradictions, or insufficient verification. Uncertainty must not be silently routed into training.
 
+
+## 2A. Resolve the knowledge-coverage paradox: learn how to understand, not every changing answer
+
+Selective routing must never be interpreted as starving the model of semantic coverage. If a fact is not memorized in parameters, ADGI still needs enough learned language/domain structure to recognize the concepts, parse relations, formulate a retrieval request, interpret retrieved evidence and reason with it.
+
+Therefore maintain two separate ledgers:
+
+- **Capability coverage ledger (model-side):** language forms, concepts, entity/relation types, units, temporal/spatial semantics, common domain primitives, causal/quantitative patterns, code structures and reasoning operations the model must understand. This ledger is a training/evaluation coverage obligation, not a claim that every fact is permanently true.
+- **Knowledge fact ledger (content-side):** individual claims with source, validity, version, scope and freshness. These are routed to parameter candidates, versioned store, dynamic store, working memory or quarantine.
+
+A domain cannot be declared “covered” merely because its documents are stored or retrievable. Coverage requires held-out tests showing the Native Transformer can understand the domain vocabulary and relationships, identify missing evidence, generate a well-formed retrieval query, interpret returned records and solve compositional tasks using them.
+
+### Three coupled learning/use channels
+
+1. **Parameter channel — learn reusable representations and operations.** Train broad language and domain foundations, concept/ontology structures, syntax, units, relations, causal patterns, mathematical/programming primitives, procedural skills and transferable reasoning. Curated facts may also be learned when stable and justified, but parameterization is not the only learning path.
+2. **Contextual evidence channel — reason over retrieved knowledge.** At inference, retrieved records are encoded as context and processed by the Native Transformer through its normal attention/hidden-state computation. The model must learn query planning, evidence selection, source/validity interpretation, contradiction comparison, synthesis and calibrated abstention. External vector similarity is only a candidate-retrieval mechanism; it is not the answer generator or a substitute for semantic reasoning.
+3. **Continual improvement channel — selectively consolidate.** Successful, verified and reusable learning episodes can become candidate training examples. They enter a versioned, reviewed corpus and are trained through the existing Native Transformer lifecycle; promotion requires held-out capability gains and regression checks. A retrieval success alone is not proof of weight learning.
+
+### Required end-to-end inference loop
+
+`user request → Native Transformer semantic parse → identify knowns/unknowns → retrieval plan → authorized versioned/dynamic retrieval → evidence normalization → Native Transformer evidence-conditioned reasoning → answer or abstain → feedback/evaluation → optional consolidation candidate`
+
+The model must be able to answer from parameters when appropriate, request current evidence when needed, and combine both without confusing stale parametric recall with fresh evidence. Context length/token budget remains real: global memory identity does not eliminate the cost of injecting evidence into the current model context.
+
+### Retrieval must be model-connected, not a detached vector database
+
+- Reuse the Native Transformer's semantic representations where appropriate; evaluate a dedicated contrastive retrieval projection/head only as an explicit trainable component, not as an assumed existing feature.
+- Retrieval training should include paraphrase/query-document alignment, hard negatives, entity/relation and temporal-scope matching, freshness/source ranking, contradiction-aware selection and query reformulation.
+- The generator must consume retrieved passages with provenance and validity metadata; tests must prove it can distinguish source evidence from user assumptions and prior parametric beliefs.
+- Compare parameter-only, retrieval-only, and parameter+retrieval conditions. Measure retrieval recall separately from evidence-use accuracy; high recall with poor reasoning is not success.
+- For unseen terminology or domains, the model should use compositional language understanding and context to formulate a search, ask for clarification, or abstain rather than hallucinate familiarity.
+
+### New acceptance gates
+
+- **Semantic coverage:** held-out vocabulary, paraphrase, entity/relation, unit, time and spatial interpretation.
+- **Retrieval competence:** query formulation, recall@k, precision@k, source/validity ranking and freshness.
+- **Evidence-use competence:** answer correctness conditioned on retrieved evidence, contradiction handling, source attribution and abstention.
+- **Compositional transfer:** solve new combinations of known primitives with retrieved unfamiliar facts.
+- **No false familiarity:** when evidence is absent or out of scope, the model must not claim it knows the current fact.
+- **Consolidation benefit:** after training on reviewed examples, parameter-only performance should improve on sealed related tasks without catastrophic forgetting or leakage.
+
+This is the resolution of the apparent paradox: facts need not all be encoded as weights, but the model must learn the general semantic and cognitive machinery needed to understand and use facts supplied at inference time.
+
 ## 2. Non-negotiable model principles
 
 - ADGI's owned Native Transformer remains the model substrate. Continue from the existing decoder-only Transformer, GQA, RoPE, RMSNorm/pre-norm residual blocks, SwiGLU, tokenizer, cognitive-context interface, training lifecycle, checkpoint and generation path.
