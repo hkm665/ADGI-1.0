@@ -71,10 +71,12 @@ def split_lcsi_documents(documents, *, validation_fraction=0.1, seed=17):
     owners = {}
     for index, document in enumerate(documents):
         target = " ".join(document["text"].split()).casefold()
-        keys = ["target:" + hashlib.sha256(target.encode("utf-8")).hexdigest()]
+        # A duplicate is a duplicate regardless of whether the same text
+        # appears as a target or as a typed cognitive-state record.
+        keys = [hashlib.sha256(target.encode("utf-8")).hexdigest()]
         for record in document["records"]:
             normalized = " ".join(record["text"].split()).casefold()
-            keys.append("state:" + hashlib.sha256(normalized.encode("utf-8")).hexdigest())
+            keys.append(hashlib.sha256(normalized.encode("utf-8")).hexdigest())
         for key in keys:
             if key in owners:
                 union(index, owners[key])
