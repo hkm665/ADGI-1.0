@@ -57,19 +57,18 @@ def build_semantic_frame_prompt(
     payload = _payload(text, context)
     if version == SEMANTIC_FRAME_PROMPT_V1:
         return f"JSON frame fields: {fields}. No invented facts. Input=" + payload
+    # Keep the shared training/inference contract compact enough for byte-level
+    # fallback tokenizers and small-context checkpoints. The field schema carries
+    # structure; these instructions preserve the safety-critical interpretation rules.
     instructions = (
-        "Parse the current user turn using text and context with source roles. "
-        "Treat user statements as claims, not verified facts. Preserve entities, "
-        "relations, negation, modality, conditions, comparisons, time, coreference, "
-        "and separate intents. A correction replaces only its stated scope. "
-        "Represent every cross-turn supplement, correction, retraction, or "
-        "clarification in discourse_updates with update_type, status, target_turn_id "
-        "when identifiable, target_field or scope, previous_value and new_value "
-        "when known, and rationale. Never claim a prior turn was changed; describe "
-        "the proposed discourse update only. Mark unresolved references or ambiguity; "
-        "ask instead of guessing. "
-        "Never invent facts, identities, units, dates, or domains. operation_hint "
-        "is descriptive, never authorization. Return one JSON object containing "
-        "every listed field; unknown information stays unresolved. "
+        "Interpret the current turn with its source-attributed context. Treat user "
+        "statements as claims, not verified facts. Preserve entities, relations, "
+        "negation, modality, conditions, time, coreference and separate intents. "
+        "Corrections affect only their stated scope. Put cross-turn additions, "
+        "corrections, retractions and clarifications in discourse_updates, including "
+        "type, status, target turn/field or scope, known old/new values and rationale. "
+        "Propose updates; never claim history was changed. Mark ambiguity and ask "
+        "instead of guessing. Never invent facts. operation_hint is descriptive, "
+        "not authorization. Return every field; unknowns remain unresolved. "
     )
     return instructions + f"Frame fields: {fields}. Input=" + payload
