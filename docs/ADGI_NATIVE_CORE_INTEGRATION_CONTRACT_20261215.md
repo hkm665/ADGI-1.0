@@ -39,8 +39,8 @@ The forward path must remain deterministic with respect to the same model state,
 
 - LCSI is explicit opt-in; disabled configuration has no LCSI parameters and rejects LCSI inputs.
 - Canonical state input: typed records plus validity mask at the public boundary. Encoding is owned by the model's state encoder; callers must not silently mix token records and pre-encoded vectors.
-- Canonical parameter namespaces: `lcsi.encoder.*` for state encoding and `lcsi.reader.*` for per-layer read paths/gates. If implementation constraints require block-local readers, expose them through one canonical named-parameter adapter and include every reader parameter in trainability policy.
-- Adapter-only training must unfreeze exactly encoder + reader parameters; dense backbone parameters remain byte-identical.
+- Canonical ownership is explicit even if the encoder is parameter-free: (a) typed-record encoder may reuse shared token/type embeddings and then has no private `lcsi.encoder.*` weights; (b) if a future learned encoder is introduced, its weights must live under `lcsi.encoder.*`; (c) reader/gates must be enumerable as the complete LCSI reader parameter set (prefer `lcsi.reader.*`, or expose a canonical named-parameter adapter if block-local names are retained). The trainability report must distinguish reader weights, optional private encoder weights, and shared embeddings.
+- Adapter-only training must unfreeze exactly the configured LCSI reader weights plus optional private encoder weights; shared token/type embeddings remain frozen unless an explicit opt-in enables them. Dense backbone parameters remain byte-identical.
 - Missing/all-invalid state must equal baseline behavior within declared numerical tolerance. State conditioning is read-only and cannot mutate runtime memory, task state, permissions, or world state.
 - Checkpoint config and tensor keys must agree. Legacy checkpoint compatibility may allow only the explicitly documented all-or-none migration; partial LCSI tensor payloads fail closed.
 
