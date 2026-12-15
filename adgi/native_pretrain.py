@@ -64,6 +64,12 @@ def _build_model_config(args, tokenizer, resume_payload=None):
         model_config.validate()
         if model_config.vocab_size != tokenizer.vocab_size:
             raise ValueError("resume checkpoint model vocabulary does not match tokenizer")
+        moe_options = (
+            args.moe_num_experts, args.moe_top_k,
+            args.moe_aux_loss_coefficient, args.moe_max_routed_tokens,
+        )
+        if any(value is not None for value in moe_options) and model_config.ffn_type != "moe":
+            raise ValueError("MoE-specific options require a checkpoint with ffn_type='moe'")
         explicit = (
             ("ffn_type", "ffn_type"),
             ("moe_num_experts", "moe_num_experts"),
@@ -79,6 +85,12 @@ def _build_model_config(args, tokenizer, resume_payload=None):
                 )
         return model_config
 
+    moe_options = (
+        args.moe_num_experts, args.moe_top_k,
+        args.moe_aux_loss_coefficient, args.moe_max_routed_tokens,
+    )
+    if any(value is not None for value in moe_options) and args.ffn_type != "moe":
+        raise ValueError("MoE-specific options require --ffn-type moe")
     model_config = NativeTransformerConfig(
         vocab_size=tokenizer.vocab_size,
         d_model=args.d_model,
