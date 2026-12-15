@@ -16,6 +16,19 @@ K0 routing baseline is extended with the first executable K1/K2 bridge:
 
 These additions prove data-path and context-path compatibility, not that the model has learned retrieval planning or can answer correctly from evidence. The retrieval provider, semantic query planner, ACL enforcement implementation, domain-specific freshness policies and natural-language evidence-use training/evaluation remain future work. The loader's `authorize_training=True` is an explicit caller gate, not a legal determination or an approval to train on arbitrary data. No production corpus or checkpoint was modified in this change.
 
+
+## 1B. Native retrieval planning (K2 implementation increment)
+
+`adgi/native_retrieval.py` adds a model-facing retrieval-plan contract:
+
+- `propose_retrieval_plan` prompts the Native Transformer and parses its generated completion as one strict JSON plan: `retrieve`, `no_retrieval`, or `clarify`.
+- Retrieval plans can request only an allowed knowledge kind, query, domain, entities and bounded result count. Extra fields (including model-claimed authorization) are rejected.
+- `execute_retrieval_plan` invokes a caller-supplied provider only for `retrieve`. Caller-trusted scope is supplied separately from model output; the provider is explicitly required to perform current ACL checks. This adapter cannot itself prove the provider enforces those checks.
+- `build_retrieval_plan_dataloaders` creates prompt-masked causal-LM examples: prompt tokens are ignored by the loss and target plan tokens are trained. It creates deterministic train/validation/sealed-test partitions and groups duplicate requests and declared split families to reduce leakage.
+- Tests exercise strict parsing, authority-field rejection, provider boundaries, model-generation parsing, prompt-masked training batches and a real Native Transformer forward/loss calculation.
+
+Important status boundary: this is a trainable retrieval-planning task and an inference adapter, not proof that the current checkpoint already knows how to plan retrieval. No retrieval provider, vector index, learned retrieval weights, or production checkpoint is included here. The next acceptance step must train on reviewed examples and evaluate held-out action accuracy, query quality, retrieval recall/precision, abstention and downstream evidence-use against baselines.
+
 ## 1. Objective
 
 ADGI is being built as its own evolving language model. The model's parameters should absorb reusable knowledge and cognitive skills, not become a dump of every fact ever encountered. Information whose truth depends on software version, organization, time, place, market state, or a particular task must remain externally updateable and must not be blindly fossilized in weights.
