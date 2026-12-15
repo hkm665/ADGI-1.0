@@ -74,7 +74,7 @@ class SelectiveKnowledgeRoutingTests(unittest.TestCase):
                 decision = route_knowledge_atom(atom(**changed))
                 self.assertEqual(decision.destination, KnowledgeDestination.VERSIONED_STORE.value)
 
-    def test_internal_atoms_need_explicit_training_approval(self):
+    def test_license_metadata_is_validated_but_does_not_authorize_training(self):\n        candidate = atom(license_status="cc_by", license_ref="license:source-1")\n        manifest = build_parameter_candidate_manifest([candidate])\n        self.assertEqual(manifest["eligible_count"], 1)\n        self.assertFalse(manifest["training_authorized"])\n        with self.assertRaisesRegex(ValueError, "license_status"):\n            route_knowledge_atom(atom(license_status="unknown-license"))\n\n    def test_internal_atoms_need_explicit_training_approval(self):
         decision = route_knowledge_atom(atom(privacy_class="internal"))
         self.assertEqual(decision.destination, KnowledgeDestination.QUARANTINE.value)
         approved = route_knowledge_atom(atom(
