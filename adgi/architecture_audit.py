@@ -83,7 +83,8 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
     standalone_research_modules = [name for name in (
         "adgi.knowledge_assimilation", "adgi.native_data",
         "adgi.native_evidence", "adgi.native_semantic_retrieval",
-        "adgi.native_evidence_answerer",
+        "adgi.native_evidence_answerer", "adgi.retrieval_evaluation",
+        "adgi.evidence_use_evaluation",
     ) if name in known]
     unreachable = sorted(known - reachable)
     classified_unreachable = set(legacy_entrypoints) | set(low_level_library_modules) | set(standalone_research_modules)
@@ -123,6 +124,8 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
             "adgi.native_evidence": "Evidence normalization and context adapter used by native retrieval/generation workflows.",
             "adgi.native_semantic_retrieval": "Trainable dense retrieval head and provider used by explicit retrieval workflows, not a default Runtime handler.",
             "adgi.native_evidence_answerer": "Native Transformer free-form evidence-conditioned generation adapter used by explicit evaluation workflows.",
+            "adgi.retrieval_evaluation": "Sealed-label ranking evaluator used by retrieval research workflows, not a Runtime capability handler.",
+            "adgi.evidence_use_evaluation": "Sealed-label answer/evidence evaluator used by model research workflows, not a Runtime capability handler.",
         },
         "low_level_library_modules": low_level_library_modules,
         "low_level_library_module_notes": {
