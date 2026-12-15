@@ -27,6 +27,20 @@ The split groups together scenario family IDs, normalized duplicate questions, e
 
 A falling SFT loss is not evidence of answer quality. Use a held-out, human-reviewed set and the same checkpoint in parameter-only, evidence-conditioned, no-evidence, and conflicting-evidence arms. Report exact checkpoint/data/tokenizer digests, raw generations, independent claim extraction, unsupported claims, abstention and conflict metrics. Synthetic smoke examples prove only pipeline mechanics.
 
+## Training entrypoint
+
+The guarded CLI is:
+
+```bash
+python scripts/train_native_evidence_sft.py \\
+  --data ./reviewed-evidence-answers.jsonl \\
+  --pretrained ./artifacts/adgi-native-pretrained.pt \\
+  --output ./artifacts/adgi-evidence-answer-sft.pt \\
+  --epochs 3 --batch-size 4
+```
+
+The command requires an existing Native checkpoint, restores its exact tokenizer, binds the output metadata to the source checkpoint SHA-256 and dataset SHA-256, keeps the source checkpoint unchanged, and trains with the existing AdamW/checkpoint lifecycle. It also evaluates the disjoint validation partition. The CLI smoke test performs a real optimizer step on a tiny test checkpoint; it is not a quality result.
+
 ## Current boundary
 
 This module establishes a guarded evidence-conditioned answer SFT dataset and optimizer path. It does not create a large licensed corpus, automatically verify sources, prove model improvement, or replace independent human adjudication.
