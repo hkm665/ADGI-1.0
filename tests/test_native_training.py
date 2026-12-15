@@ -52,8 +52,8 @@ class NativeTrainingTests(unittest.TestCase):
             for key, value in model.state_dict().items():
                 self.assertTrue(torch.equal(value, restored.state_dict()[key]))
 
-    def test_pre_lcsi_checkpoint_loads_with_identity_gated_path(self):
-        model = build_model(self.config())
+    def test_pre_lcsi_checkpoint_loads_into_explicit_lcsi_model(self):
+        model = build_model(self.config(enable_lcsi=True))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "legacy.pt"
             save_native_checkpoint(path, model)
@@ -66,7 +66,7 @@ class NativeTrainingTests(unittest.TestCase):
             payload["model_state"] = legacy_state
             torch.save(payload, path)
 
-            restored = build_model(self.config())
+            restored = build_model(self.config(enable_lcsi=True))
             metadata = load_native_checkpoint(path, restored)
             self.assertEqual(metadata["schema"], payload["schema"])
             for key, value in model.state_dict().items():
@@ -75,8 +75,34 @@ class NativeTrainingTests(unittest.TestCase):
             for layer in restored.layers:
                 self.assertEqual(float(layer.cognitive_state_gate.detach().item()), 0.0)
 
-    def test_checkpoint_rejects_partially_missing_lcsi_parameters(self):
+    def test_legacy_config_without_lcsi_flag_loads_as_baseline(self):
         model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-config.pt"
+            save_native_checkpoint(path, model)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            payload["model_config"].pop("enable_lcsi")
+            torch.save(payload, path)
+            restored = build_model(self.config())
+            load_native_checkpoint(path, restored)
+            self.assertTrue(all(torch.equal(value, restored.state_dict()[key])
+                                for key, value in model.state_dict().items()))
+
+    def test_legacy_lcsi_config_without_flag_is_inferred_from_state_dict(self):
+        model = build_model(self.config(enable_lcsi=True))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-lcsi-config.pt"
+            save_native_checkpoint(path, model)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            payload["model_config"].pop("enable_lcsi")
+            torch.save(payload, path)
+            restored = build_model(self.config(enable_lcsi=True))
+            load_native_checkpoint(path, restored)
+            self.assertTrue(all(torch.equal(value, restored.state_dict()[key])
+                                for key, value in model.state_dict().items()))
+
+    def test_checkpoint_rejects_partially_missing_lcsi_parameters(self):
+        model = build_model(self.config(enable_lcsi=True))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "partial.pt"
             save_native_checkpoint(path, model)
@@ -88,7 +114,7 @@ class NativeTrainingTests(unittest.TestCase):
             del payload["model_state"][lcsi_key]
             torch.save(payload, path)
             with self.assertRaisesRegex(ValueError, "parameters do not match"):
-                load_native_checkpoint(path, build_model(self.config()))
+                load_native_checkpoint(path, build_model(self.config(enable_lcsi=True)))
 
     def test_checkpoint_rejects_configuration_mismatch(self):
         model = build_model(self.config())
