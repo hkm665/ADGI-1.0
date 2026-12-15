@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Evaluate a native ADGI checkpoint on adjudicated multi-turn Chinese dialogue."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from typing import Any, Mapping
+
+from adgi.native_semantic_prompt import SEMANTIC_FRAME_FIELDS
+from adgi.native_language_provider import NativeTransformerLanguageProvider
+from adgi.nlp_system import InMemoryConversationStore, NLPSystem
+
+
+DATASET_SCHEMA = "adgi-native-multiturn-eval-v1"
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"), allow_nan=False)
+
+
+def validate_dataset(dataset: Any) -> dict[str, Any]:
+    if not isinstance(dataset, dict) or dataset.get("schema") != DATASET_SCHEMA:
+        raise ValueError(f"dataset schema must be {DATASET_SCHEMA}")
+    metadata = dataset.get("metadata")
+    if not isinstance(metadata, dict):
+        raise ValueError("dataset metadata must be an object")
+    if metadata.get("annotation_status") != "human_adjudicated":
+        raise ValueError("evaluation requires human_adjudicated labels")
+    if isinstance(metadata.get("annotator_count"), bool) or not isinstance(
+        metadata.get("annotator_count"), int
+    ) or metadata["annotator_count"] < 2:
+        raise ValueError("at least two annotators and adjudication are required")
+    if metadata.get("split") != "heldout":
+        raise ValueError("evaluation dataset must be a heldout split")
+    for key in ("dataset_version", "license", "source_manifest"):
+        if not isinstance(metadata.get(key), str) or not metadata[key].strip():
+            raise ValueError(f"metadata.{key} must be a non-empty provenance string")
+    cases = dataset.get("cases")
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("dataset must contain non-empty cases")
+    seen = set()
+    for case_index, case in enumerate(cases):
+        where = f"cases[{case_index}]"
+        if not isinstance(case, dict):
+            raise ValueError(f"{where} must be an object")
+        case_id = case.get("id")
+        if not isinstance(case_id, str) or not case_id.strip() or case_id in seen:
+            raise ValueError(f"{where}.id must be a unique non-empty string")
+        seen.add(case_id)
+        turns = case.get("turns")
+        if not isinstance(turns, list) or not turns:
+            raise ValueError(f"{where}.turns must be a non-empty list")
+        for turn_index, turn in enumerate(turns):
+            label = f"{where}.turns[{turn_index}]"
+            if not isinstance(turn, dict) or not isinstance(turn.get("text"), str) or not turn["text"].strip():
+                raise ValueError(f"{label}.text must be non-empty")
+            expected = turn.get("expected_semantic_frame")
+            if not isinstance(expected, dict):
+                raise ValueError(f"{label}.expected_semantic_frame must be an object")
+            missing = sorted(set(SEMANTIC_FRAME_FIELDS) - set(expected))
+            extra = sorted(set(expected) - set(SEMANTIC_FRAME_FIELDS))
+            if missing or extra:
+                raise ValueError(
+                    f"{label} semantic-frame fields mismatch; missing={missing}, extra={extra}"
+                )
+            _canonical(expected)
+    return dataset
+
+
+def load_dataset(path: str | Path) -> dict[str, Any]:
+    source = Path(path)
+    try:
+        raw = json.loads(source.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"cannot read evaluation dataset: {exc}") from exc
+    return validate_dataset(raw)
+
+
+def evaluate_dataset(dataset: Mapping[str, Any], provider: Any) -> dict[str, Any]:
+    """Run each dialogue through the real NLPSystem facade; compare every frame field."""
+    metadata = dataset["metadata"]
+    field_totals = {name: {"correct": 0, "total": 0} for name in SEMANTIC_FRAME_FIELDS}
+    case_reports = []
+    total_turns = 0
+    exact_turns = 0
+    exact_cases = 0
+    for case in dataset["cases"]:
+        nlp = NLPSystem(provider=provider, store=InMemoryConversationStore())
+        conversation_id = "eval-" + hashlib.sha256(case["id"].encode("utf-8")).hexdigest()[:24]
+        turn_reports = []
+        case_exact = True
+        for index, turn in enumerate(case["turns"]):
+            result = nlp.process(conversation_id, turn["text"])
+            actual = result.get("semantic_frame")
+            mismatches = []
+            for field in SEMANTIC_FRAME_FIELDS:
+                field_totals[field]["total"] += 1
+                expected_value = turn["expected_semantic_frame"][field]
+                actual_value = actual.get(field) if isinstance(actual, Mapping) else None
+                correct = (
+                    isinstance(actual, Mapping)
+                    and _canonical(actual_value) == _canonical(expected_value)
+                )
+                if correct:
+                    field_totals[field]["correct"] += 1
+                else:
+                    case_exact = False
+                    mismatches.append({
+                        "field": field,
+                        "expected": expected_value,
+                        "actual": actual_value,
+                    })
+            total_turns += 1
+            turn_exact = not mismatches
+            if turn_exact:
+                exact_turns += 1
+            turn_reports.append({
+                "turn_index": index,
+                "status": result.get("status"),
+                "turn_exact_match": turn_exact,
+                "context_truncated": bool(result.get("context_truncated", False)),
+                "mismatches": mismatches,
+            })
+        if case_exact:
+            exact_cases += 1
+        case_reports.append({
+            "case_id": case["id"],
+            "exact_match": case_exact,
+            "turn_count": len(turn_reports),
+            "turns": turn_reports,
+        })
+    field_accuracy = {
+        name: {
+            "correct": values["correct"],
+            "total": values["total"],
+            "accuracy": values["correct"] / values["total"] if values["total"] else 0.0,
+        }
+        for name, values in field_totals.items()
+    }
+    return {
+        "schema": "adgi-native-multiturn-eval-report-v1",
+        "dataset": {
+            "version": metadata["dataset_version"],
+            "sha256": hashlib.sha256(_canonical(dict(dataset)).encode("utf-8")).hexdigest(),
+            "annotation_status": metadata["annotation_status"],
+            "annotator_count": metadata["annotator_count"],
+            "split": metadata["split"],
+            "license": metadata["license"],
+            "source_manifest": metadata["source_manifest"],
+        },
+        "provider": {
+            "name": getattr(provider, "provider_name", type(provider).__name__),
+            "model_version": getattr(provider, "model_version", "unknown"),
+            "checkpoint_sha256": getattr(provider, "checkpoint_digest", None),
+            "prompt_contract_version": getattr(provider, "prompt_contract_version", None),
+        },
+        "summary": {
+            "case_count": len(case_reports),
+            "exact_cases": exact_cases,
+            "case_exact_match_rate": exact_cases / len(case_reports),
+            "turn_count": total_turns,
+            "exact_turns": exact_turns,
+            "turn_exact_match_rate": exact_turns / total_turns if total_turns else 0.0,
+            "field_accuracy": field_accuracy,
+        },
+        "cases": case_reports,
+        "interpretation": (
+            "Exact-match diagnostic only. This report does not establish general language "
+            "understanding, causal reasoning, truth grounding, or deployment readiness."
+        ),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", required=True, help="Adjudicated heldout JSON dataset")
+    parser.add_argument("--checkpoint", required=True, help="Native ADGI checkpoint")
+    parser.add_argument("--output", required=True, help="Evaluation report JSON path")
+    parser.add_argument("--device", default="cpu")
+    args = parser.parse_args(argv)
+    dataset = load_dataset(args.dataset)
+    provider = NativeTransformerLanguageProvider.from_checkpoint(
+        args.checkpoint, device=args.device
+    )
+    report = evaluate_dataset(dataset, provider)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+                      encoding="utf-8")
+    print(json.dumps(report["summary"], ensure_ascii=False, indent=2, allow_nan=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
