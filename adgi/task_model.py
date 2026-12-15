@@ -46,6 +46,8 @@ def _semantic_graph_projection(graph: Any) -> dict[str, list[Any]] | None:
         raise TaskModelCandidateError("semantic_graph must be an object")
     if graph.get("schema_version") != "adgi-semantic-graph-v1":
         raise TaskModelCandidateError("unsupported semantic_graph schema")
+    if graph.get("epistemic_status") != "candidate_interpretation_not_world_fact":
+        raise TaskModelCandidateError("semantic_graph epistemic status is invalid")
     nodes = graph.get("nodes")
     edges = graph.get("edges")
     if not isinstance(nodes, list) or not isinstance(edges, list):
@@ -70,7 +72,13 @@ def _semantic_graph_projection(graph: Any) -> dict[str, list[Any]] | None:
         if not isinstance(edge.get("relation"), str) or not edge["relation"]:
             raise TaskModelCandidateError(f"semantic_graph.edges[{index}].relation must be non-empty")
 
-    projected: dict[str, list[Any]] = {
+    intent_nodes = [node for node in nodes if node.get("type") == "intent"]
+    intent_node = intent_nodes[0]
+    if intent_node.get("epistemic_status") != "model_generated_candidate_not_verified_fact":
+        raise TaskModelCandidateError("semantic_graph intent epistemic status is invalid")
+    projected: dict[str, Any] = {
+        "intent": {key: value for key, value in intent_node.items()
+                   if key not in {"id", "type", "epistemic_status"}},
         "entities": [], "relations": [], "constraints": [],
         "temporal_context": [], "coreferences": [], "ambiguities": [],
         "clarification_questions": [],
@@ -146,14 +154,15 @@ def prepare_task_model_candidate(
         raise TaskModelCandidateError("interpretation has no usable semantic frame")
 
     frame = dict(interpretation.semantic_frame)
-    operation_hint = _text(frame.get("operation_hint"), "operation_hint") or "unknown"
-    user_goal = _text(frame.get("user_goal"), "user_goal")
-    speech_act = _text(frame.get("speech_act"), "speech_act") or "other"
-    arguments = frame.get("arguments", {})
+    graph_projection = _semantic_graph_projection(interpretation.semantic_graph)
+    intent_source = graph_projection["intent"] if graph_projection is not None else frame
+    operation_hint = _text(intent_source.get("operation_hint"), "operation_hint") or "unknown"
+    user_goal = _text(intent_source.get("user_goal"), "user_goal")
+    speech_act = _text(intent_source.get("speech_act"), "speech_act") or "other"
+    arguments = intent_source.get("arguments", {})
     if not isinstance(arguments, Mapping):
         raise TaskModelCandidateError("semantic frame arguments must be an object")
 
-    graph_projection = _semantic_graph_projection(interpretation.semantic_graph)
     if graph_projection is None:
         # Backward compatibility for interpretations persisted before semantic graphs.
         entities = _list(frame.get("entities"), "entities")
