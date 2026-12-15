@@ -254,6 +254,21 @@ class NativeTransformerTests(unittest.TestCase):
                        cognitive_state_mask=mask,cognitive_state_mode="cross_attention")
   self.assertEqual(tuple(generated.shape),(1,4))
 
+ def test_lcsi_cross_attention_mixed_batch_empty_rows_are_finite_and_unchanged(self):
+  torch.manual_seed(131); m=build_model(self.config(enable_lcsi=True)).eval()
+  tokens=torch.tensor([[1,10,11],[1,12,13]])
+  state=torch.randn(2,3,32)
+  mask=torch.tensor([[True,True,False],[False,False,False]])
+  with torch.no_grad():
+   for layer in m.layers:
+    layer.cognitive_state_cross_gate.fill_(0.4)
+   baseline=m(tokens)["logits"]
+   actual=m(tokens,cognitive_state_vectors=state,cognitive_state_mask=mask,
+            cognitive_state_mode="cross_attention")["logits"]
+  self.assertTrue(torch.isfinite(actual).all())
+  self.assertFalse(torch.allclose(actual[0],baseline[0]))
+  self.assertTrue(torch.equal(actual[1],baseline[1]))
+
  def test_lcsi_rejects_unknown_reader_mode(self):
   m=build_model(self.config(enable_lcsi=True))
   with self.assertRaisesRegex(ValueError,"pooled.*cross_attention"):
