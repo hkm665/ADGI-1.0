@@ -110,7 +110,7 @@ class NativeTransformerTests(unittest.TestCase):
   torch.manual_seed(101); m=build_model(self.config()).eval()
   tokens=torch.tensor([[1,10,11,12]])
   state=torch.randn(1,3,32)
-  mask=torch.tensor([[1,1,0]])
+  mask=torch.tensor([[True,True,False]])
   with torch.no_grad():
    baseline=m(tokens)["logits"]
    zero_gate=m(tokens,cognitive_state_vectors=state,cognitive_state_mask=mask)["logits"]
@@ -155,6 +155,14 @@ class NativeTransformerTests(unittest.TestCase):
           cognitive_state_vectors=state,use_cache=True)
   self.assertTrue(torch.allclose(full[:,-1],step["logits"][:,-1],atol=1e-5,rtol=1e-5))
 
+ def test_lcsi_rejects_non_boolean_mask_and_dtype_mismatch(self):
+  m=build_model(self.config())
+  tokens=torch.tensor([[1,10,11]])
+  state=torch.randn(1,2,32)
+  with self.assertRaisesRegex(ValueError,"must be boolean"):
+   m(tokens,cognitive_state_vectors=state,cognitive_state_mask=torch.tensor([[1,0]]))
+  with self.assertRaisesRegex(ValueError,"dtype must match"):
+   m(tokens,cognitive_state_vectors=state.double())
  def test_lcsi_rejects_malformed_or_nonfinite_state(self):
   m=build_model(self.config())
   tokens=torch.tensor([[1,10,11]])
