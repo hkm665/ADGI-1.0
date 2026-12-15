@@ -129,3 +129,6 @@ The paired training loader masks prompt tokens from the causal loss and supervis
 
 
 The `generate_with_foundation_retrieval` integration connects planning, the ACL-checked foundation retriever, evidence normalization and a second Native Transformer generation call with evidence tokens in the cognitive prefix. Its result explicitly says `pipeline_integrated_not_quality_verified`; task-level accuracy and retrieval quality still require training and held-out evaluation.
+
+
+The retrieval provider also verifies the validator-produced record schema, empty quarantine list, provenance, approved license, expert review, passed negative-case verification and canonical content hash before indexing. Its cached corpus rows are immutable between retrieval calls; the ACL callback receives a copy and is re-evaluated for every record on every query. Retrieval SFT now requires non-empty split-family lineage and records disjoint family hashes for train, validation and sealed test. A CLI integration test trains one step from a base checkpoint, reloads the resulting checkpoint and evaluates the sealed partition.
