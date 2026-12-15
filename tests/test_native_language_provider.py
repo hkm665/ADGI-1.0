@@ -90,19 +90,27 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
             target={"operation_hint": "查询", "arguments": {}},
             context=context,
         ))
-        inference_prompt = NativeTransformerLanguageProvider._prompt(text, context)
+        provider = NativeTransformerLanguageProvider(
+            FakeNativeModel(valid_frame()),
+            prompt_contract_version="adgi-semantic-frame-prompt-v2",
+        )
+        inference_prompt = provider._prompt(text, context)
         self.assertEqual(training_prompt, inference_prompt)
 
     def test_native_prompt_requests_the_same_complete_frame_as_sft(self):
-        prompt = NativeTransformerLanguageProvider._prompt("查询员工 E-100", {})
+        provider = NativeTransformerLanguageProvider(
+            FakeNativeModel(valid_frame()),
+            prompt_contract_version="adgi-semantic-frame-prompt-v2",
+        )
+        prompt = provider._prompt("查询员工 E-100", {})
         for field in (
             "operation_hint", "arguments", "speech_act", "entities", "relations",
             "constraints", "temporal_context", "coreferences", "ambiguities",
-            "clarification_questions",
+            "clarification_questions", "discourse_updates",
         ):
             with self.subTest(field=field):
                 self.assertIn(field, prompt)
-        self.assertIn("No invented facts", prompt)
+        self.assertIn("Never invent facts", prompt)
 
     def test_native_output_cannot_claim_execution_authority(self):
         unsafe = valid_frame()
