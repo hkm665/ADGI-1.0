@@ -25,6 +25,13 @@ def _ints(value: str) -> list[int]:
     return values
 
 
+def _nonnegative_ints(value: str) -> list[int]:
+    values = [int(item.strip()) for item in value.split(",") if item.strip()]
+    if not values or any(item < 0 for item in values):
+        raise argparse.ArgumentTypeError("expected comma-separated non-negative integers")
+    return values
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", default="auto", choices=("auto", "cpu", "cuda"))
@@ -34,6 +41,8 @@ def main() -> None:
     parser.add_argument("--layers", type=_ints, default=[40, 60, 80])
     parser.add_argument("--chunk-sizes", type=_ints, default=[512, 1024, 2048])
     parser.add_argument("--chunk-batch-sizes", type=_ints, default=[1, 2, 4, 8])
+    parser.add_argument("--exchange-intervals", type=_nonnegative_ints, default=[0, 2, 4, 8],
+                        help="0 disables periodic exchange; positive values exchange every N layers")
     parser.add_argument("--chunk-latent-counts", type=_ints, default=[2, 4, 8])
     parser.add_argument("--d-model", type=int, default=256)
     parser.add_argument("--d-ff", type=int, default=704)
@@ -77,6 +86,7 @@ def main() -> None:
             model, chunk_size=chunk_size, chunk_batch_size=chunk_batch_size,
             chunk_latent_count=chunk_latent_count,
             gradient_checkpointing=args.gradient_checkpointing,
+            exchange_interval=exchange_interval,
         ).to(device=device, dtype=dtype)
         if args.mode == "inference":
             computer.eval()
