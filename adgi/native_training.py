@@ -182,24 +182,36 @@ def _prepare_batch(batch: Mapping[str, Any], device: Any) -> dict[str, Any]:
         "input_ids", "attention_mask", "labels",
         "context_input_ids", "context_type_ids", "context_attention_mask",
         "cognitive_state_vectors", "cognitive_state_mask",
-        "cognitive_state_mode",
+        "cognitive_state_input_ids", "cognitive_state_type_ids",
+        "cognitive_state_attention_mask", "cognitive_state_mode",
     }
     unknown = set(batch) - allowed
     if unknown:
         raise ValueError(f"unsupported batch fields: {sorted(unknown)}")
     for key, value in batch.items():
         if key == "cognitive_state_mode":
-            if value not in ("pooled", "cross_attention"):
+            if not isinstance(value, str) or value not in ("pooled", "cross_attention"):
                 raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
             prepared[key] = value
             continue
         if not isinstance(value, torch.Tensor):
             raise TypeError(f"batch field {key} must be a torch.Tensor")
         prepared[key] = value.to(device)
-    if "cognitive_state_mask" in prepared and "cognitive_state_vectors" not in prepared:
+    record_keys = {
+        "cognitive_state_input_ids", "cognitive_state_type_ids",
+        "cognitive_state_attention_mask",
+    }
+    present_record_keys = record_keys.intersection(prepared)
+    has_vectors = "cognitive_state_vectors" in prepared
+    if present_record_keys and present_record_keys != record_keys:
+        raise ValueError("cognitive state token records require all three tensors")
+    if present_record_keys and has_vectors:
+        raise ValueError("cannot mix cognitive state token records and pre-encoded vectors")
+    has_state = bool(present_record_keys) or has_vectors
+    if "cognitive_state_mask" in prepared and not has_vectors:
         raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
-    if "cognitive_state_mode" in prepared and "cognitive_state_vectors" not in prepared:
-        raise ValueError("cognitive_state_mode requires cognitive_state_vectors")
+    if "cognitive_state_mode" in prepared and not has_state:
+        raise ValueError("cognitive_state_mode requires cognitive state inputs")
     if "labels" not in prepared:
         prepared["labels"] = prepared["input_ids"]
     return prepared
