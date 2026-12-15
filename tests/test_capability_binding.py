@@ -17,7 +17,9 @@ def _candidate(*, review_status="awaiting_user_confirmation"):
             "conversation_id": "conv-1",
             "turn_id": "turn-1",
             "interpretation_id": "interpretation-1",
+            "source": "persisted_user_input",
             "source_text_digest": hashlib.sha256("请计算".encode("utf-8")).hexdigest(),
+            "context_truncated": False,
         },
         "source_text": "请计算",
         "intent": {"operation_hint": "model-suggested-untrusted", "user_goal": "计算"},
@@ -144,6 +146,25 @@ class CapabilityBindingCandidateTests(unittest.TestCase):
         unsigned["candidate_digest"] = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
         with self.assertRaisesRegex(CapabilityBindingError, "source text"):
             self.bind(candidate=unsigned)
+
+    def test_non_persisted_or_truncated_candidate_cannot_be_bound(self):
+        candidate = _candidate()
+        candidate["provenance"]["source"] = "model_generated"
+        unsigned = {key: value for key, value in candidate.items() if key != "candidate_digest"}
+        encoded = json.dumps(unsigned, ensure_ascii=False, sort_keys=True,
+                             separators=(",", ":"), allow_nan=False)
+        candidate["candidate_digest"] = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        with self.assertRaisesRegex(CapabilityBindingError, "persisted user input"):
+            self.bind(candidate=candidate)
+
+        candidate = _candidate()
+        candidate["provenance"]["context_truncated"] = True
+        unsigned = {key: value for key, value in candidate.items() if key != "candidate_digest"}
+        encoded = json.dumps(unsigned, ensure_ascii=False, sort_keys=True,
+                             separators=(",", ":"), allow_nan=False)
+        candidate["candidate_digest"] = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        with self.assertRaisesRegex(CapabilityBindingError, "context must be complete"):
+            self.bind(candidate=candidate)
 
     def test_non_json_and_non_finite_arguments_are_rejected(self):
         with self.assertRaisesRegex(CapabilityBindingError, "schema validation failed"):
