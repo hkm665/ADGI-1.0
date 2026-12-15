@@ -62,12 +62,12 @@ def build_semantic_frame_prompt(
     # structure; these instructions preserve the safety-critical interpretation rules.
     instructions = (
         "Treat user statements as claims, not verified facts. Preserve entities, "
-        "relations, negation, modality, conditions, comparisons, time, coreference "
-        "and intents. A correction replaces only its stated scope. Log cross-turn "
-        "discourse_updates (type, status, target_turn_id, field/scope, old/new, "
-        "rationale). Never claim a prior turn was changed. Mark unresolved references "
-        "or ambiguity; ask, don't guess. Never invent facts; operation_hint is "
-        "descriptive, never authorization. Return every listed field; unknowns "
-        "unresolved. "
+        "relations, negation, modality, constraints, time. A correction replaces "
+        "only its stated scope. discourse_updates:target_turn_id. Never claim a "
+        "prior turn was changed. Mark unresolved references or ambiguity; ask, "
+        "don't guess. Never invent; operation_hint descriptive, never authorization. "
+        "Return every listed field. "
     )
-    return instructions + f"Frame fields: {fields}. Input=" + payload
+    # Avoid redundant prose around the schema: byte-level and small BPE
+    # checkpoints have very limited room for both multi-turn context and labels.
+    return instructions + f"{fields}. Input=" + payload
