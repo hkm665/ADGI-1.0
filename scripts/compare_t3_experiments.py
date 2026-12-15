@@ -39,6 +39,8 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
     baseline = bundle.get("baseline_arm")
     if not isinstance(arms, dict) or baseline not in arms:
         raise DatasetValidationError("arms must be an object containing baseline_arm")
+    if baseline != "A0":
+        raise DatasetValidationError("A0 must be the frozen dense baseline")
     if len(arms) < 2:
         raise DatasetValidationError("at least two experiment arms are required")
 
@@ -62,8 +64,25 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
             seed = metadata.get("seed")
             if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
                 raise DatasetValidationError(f"{arm} contains an invalid seed")
-            if report.get("example_count", 0) <= 0:
-                raise DatasetValidationError(f"{arm} contains an empty evaluation report")
+            count = report.get("example_count")
+            if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+                raise DatasetValidationError(f"{arm} contains an invalid evaluation denominator")
+            for key, pattern in (
+                ("checkpoint_sha256", r"[0-9a-f]{64}"),
+                ("model_config_sha256", r"[0-9a-f]{64}"),
+                ("tokenizer_sha256", r"[0-9a-f]{64}"),
+                ("code_revision", r"[0-9a-f]{40}"),
+            ):
+                if not isinstance(metadata.get(key), str) or not re.fullmatch(pattern, metadata[key]):
+                    raise DatasetValidationError(f"{arm} has invalid run_metadata.{key}")
+            if (
+                not isinstance(report.get("dataset_id"), str)
+                or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", report["dataset_id"])
+                or report.get("split") not in {"validation", "public_regression", "sealed_test"}
+                or not isinstance(report.get("split_sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", report["split_sha256"])
+            ):
+                raise DatasetValidationError(f"{arm} has invalid dataset/split identity")
             for metric in METRICS:
                 value = report.get(metric)
                 if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= 1:
@@ -83,6 +102,7 @@ def compare_experiments(bundle_path: str | Path) -> dict[str, Any]:
                 )
         if len(set(seeds)) != len(seeds):
             raise DatasetValidationError(f"{arm} contains duplicate seeds")
+        reports.sort(key=lambda item: item["run_metadata"]["seed"])
         if reference_seeds is None:
             reference_seeds = set(seeds)
         elif set(seeds) != reference_seeds:
