@@ -6,6 +6,16 @@ from adgi.native_transformer import ByteTokenizer,NativeTransformerConfig,build_
 class NativeTransformerTests(unittest.TestCase):
  def config(self,**kw):
   v=dict(vocab_size=260,d_model=32,n_layers=2,n_heads=4,n_kv_heads=2,d_ff=64,max_seq_len=32,dropout=0.0); v.update(kw); return NativeTransformerConfig(**v)
+ def test_adgi_80_layer_profile_is_explicit_and_keeps_bounded_active_window(self):
+  config=NativeTransformerConfig.adgi_80l_profile()
+  self.assertEqual(config.n_layers,80)
+  self.assertEqual(config.max_seq_len,4096)
+  self.assertEqual(config.d_model,256)
+  self.assertEqual(config.ffn_type,"swiglu")
+  self.assertEqual(NativeTransformerConfig().n_layers,6)
+  custom=NativeTransformerConfig.adgi_80l_profile(max_seq_len=8192,n_layers=80)
+  self.assertEqual(custom.max_seq_len,8192)
+
  def test_moe_is_opt_in_and_default_ffn_remains_dense(self):
   dense=build_model(self.config())
   self.assertEqual(self.config().ffn_type,"swiglu")
