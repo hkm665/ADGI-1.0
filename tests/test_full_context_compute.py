@@ -164,6 +164,19 @@ class FullContextComputeTests(unittest.TestCase):
             // computer.chunk_batch_size,
         )
 
+    def test_moe_routed_token_cap_fails_before_chunk_forward(self):
+        model = build_model(NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=8, enable_lcsi=True,
+            ffn_type="moe", moe_num_experts=4, moe_top_k=2,
+            moe_max_routed_tokens=4,
+        ))
+        computer = FullContextComputer(
+            model, chunk_size=8, chunk_batch_size=1, latent_count=2,
+        )
+        with self.assertRaisesRegex(ValueError, "reduce chunk_size"):
+            computer(torch.tensor([[4,5,6,7,8,9,10,11]]))
+
     def test_context_moe_auxiliary_loss_reaches_router_parameters(self):
         torch.manual_seed(31)
         model = build_model(NativeTransformerConfig(
