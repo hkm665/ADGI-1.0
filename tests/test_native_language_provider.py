@@ -154,7 +154,7 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertEqual(len(token_loss["dropped_ids_sha256"]), 64)
 
     def test_oversized_discourse_update_ledger_is_trimmed_and_audited(self):
-        model = FakeNativeModel({"operation_hint": "查询", "arguments": {}}, max_seq_len=256)
+        model = FakeNativeModel({"operation_hint": "查询", "arguments": {}}, max_seq_len=512)
         provider = NativeTransformerLanguageProvider(model)
         context = {
             "discourse_update_ledger": [
