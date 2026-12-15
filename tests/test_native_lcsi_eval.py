@@ -1,0 +1,76 @@
+import unittest
+import torch
+from torch import nn
+from adgi.native_lcsi_eval import evaluate_lcsi_ablation
+
+
+class _StateSensitiveToyModel(nn.Module):
+    def __init__(self, fail=False):
+        super().__init__()
+        self.anchor = nn.Parameter(torch.zeros(()))
+        self.attention = nn.Dropout()
+        self.norm = nn.LayerNorm(2)
+        self.fail = fail
+
+    def forward(self, input_ids, *, labels=None, attention_mask=None,
+                cognitive_state_input_ids=None, cognitive_state_type_ids=None,
+                cognitive_state_attention_mask=None, cognitive_state_mode="pooled"):
+        if self.fail:
+            raise RuntimeError("synthetic forward failure")
+        batch, seq = input_ids.shape
+        logits = torch.zeros(batch, seq, 10, device=input_ids.device) + self.anchor
+        if cognitive_state_input_ids is not None:
+            logits[..., 5] += 4.0
+            logits[..., 6] += 4.0
+        return {"logits": logits}
+
+
+def _batch():
+    return {
+        "input_ids": torch.tensor([[1, 5, 6]], dtype=torch.long),
+        "labels": torch.tensor([[-100, 5, 6]], dtype=torch.long),
+        "attention_mask": torch.ones((1, 3), dtype=torch.long),
+        "cognitive_state_input_ids": torch.tensor([[[7]]], dtype=torch.long),
+        "cognitive_state_type_ids": torch.tensor([[[0]]], dtype=torch.long),
+        "cognitive_state_attention_mask": torch.ones((1, 1, 1), dtype=torch.long),
+        "cognitive_state_mode": "cross_attention",
+    }
+
+
+class NativeLCSIEvaluationTests(unittest.TestCase):
+    def test_matched_ablation_reports_paired_metrics_and_restores_mixed_modes(self):
+        model = _StateSensitiveToyModel()
+        model.train()
+        model.attention.eval()
+        before = [module.training for module in model.modules()]
+        report = evaluate_lcsi_ablation(model, [_batch()], device="cpu")
+        after = [module.training for module in model.modules()]
+        self.assertEqual(before, after)
+        self.assertEqual(report["schema"], "adgi-lcsi-matched-ablation-v1")
+        self.assertEqual(report["evaluation_type"], "teacher_forced_next_token")
+        self.assertTrue(report["weights_identical"])
+        self.assertEqual(report["examples"], 1)
+        self.assertEqual(report["target_tokens"], 2)
+        self.assertGreater(report["without_state_mean_nll"], report["with_state_mean_nll"])
+        self.assertEqual(report["examples_with_lower_nll_when_state_supplied"], 1)
+        self.assertEqual(len(report["paired_examples"]), 1)
+
+    def test_evaluation_restores_mixed_modes_after_forward_exception(self):
+        model = _StateSensitiveToyModel(fail=True)
+        model.train()
+        model.norm.eval()
+        before = [module.training for module in model.modules()]
+        with self.assertRaisesRegex(RuntimeError, "synthetic forward failure"):
+            evaluate_lcsi_ablation(model, [_batch()], device="cpu")
+        self.assertEqual(before, [module.training for module in model.modules()])
+
+    def test_rejects_batch_without_typed_state_records(self):
+        model = _StateSensitiveToyModel()
+        batch = _batch()
+        batch.pop("cognitive_state_type_ids")
+        with self.assertRaisesRegex(ValueError, "missing fields"):
+            evaluate_lcsi_ablation(model, [batch], device="cpu")
+
+
+if __name__ == "__main__":
+    unittest.main()
