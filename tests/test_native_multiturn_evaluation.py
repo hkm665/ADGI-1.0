@@ -1,4 +1,6 @@
+import json
 import unittest
+from unittest.mock import patch
 
 from adgi.native_semantic_prompt import SEMANTIC_FRAME_FIELDS
 from scripts.evaluate_native_multiturn_dialogue import (
@@ -86,6 +88,30 @@ class NativeMultiTurnEvaluationTests(unittest.TestCase):
         self.assertEqual(report["provider"]["model_version"], "fixture-v1")
         self.assertEqual(len(report["phenomena_coverage"]), 10)
         self.assertIn("does not establish general language understanding", report["interpretation"])
+
+    def test_malformed_non_finite_model_value_is_reported_not_crashed(self):
+        dataset = valid_dataset()
+        expected = dataset["cases"][0]["turns"][0]["expected_semantic_frame"]
+        actual = dict(expected)
+        actual["entities"] = float("nan")
+
+        class MalformedNLPSystem:
+            def __init__(self, **kwargs):
+                pass
+
+            def process(self, conversation_id, text):
+                return {"status": "semantic_frame_drafted", "semantic_frame": actual,
+                        "context_truncated": False}
+
+        with patch("scripts.evaluate_native_multiturn_dialogue.NLPSystem", MalformedNLPSystem):
+            report = evaluate_dataset(dataset, DeterministicProvider())
+
+        self.assertEqual(report["summary"]["turn_exact_match_rate"], 0.0)
+        self.assertEqual(report["summary"]["field_accuracy"]["entities"]["accuracy"], 0.0)
+        mismatch = report["cases"][0]["turns"][0]["mismatches"][0]
+        self.assertEqual(mismatch["field"], "entities")
+        self.assertEqual(mismatch["actual"], "nan")
+        json.dumps(report, allow_nan=False)
 
 
 if __name__ == "__main__":
