@@ -82,6 +82,32 @@ class FullContextComputeTests(unittest.TestCase):
         for token_id in ids[0].tolist():
             self.assertGreater(float(grad[token_id].abs().sum()), 0.0)
 
+    def test_checkpointed_and_plain_context_gradients_match(self):
+        torch.manual_seed(41)
+        model_checkpointed = self._model()
+        model_plain = self._model()
+        model_plain.load_state_dict(model_checkpointed.state_dict())
+        checkpointed = FullContextComputer(
+            model_checkpointed, chunk_size=8, latent_count=4,
+            gradient_checkpointing=True,
+        )
+        plain = FullContextComputer(
+            model_plain, chunk_size=8, latent_count=4,
+            gradient_checkpointing=False,
+        )
+        plain.load_state_dict(checkpointed.state_dict())
+        ids = torch.tensor([[4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]])
+        out_checkpointed = checkpointed(ids)["cognitive_state_vectors"]
+        out_plain = plain(ids)["cognitive_state_vectors"]
+        self.assertTrue(torch.allclose(out_checkpointed, out_plain, atol=1e-6, rtol=1e-6))
+        out_checkpointed.square().mean().backward()
+        out_plain.square().mean().backward()
+        self.assertTrue(torch.allclose(
+            model_checkpointed.token_embedding.weight.grad,
+            model_plain.token_embedding.weight.grad,
+            atol=1e-5, rtol=1e-5,
+        ))
+
     def test_full_context_changes_logits_when_lcsi_gates_are_open(self):
         torch.manual_seed(13)
         model = self._model()
