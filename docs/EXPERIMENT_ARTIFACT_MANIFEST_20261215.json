@@ -1,0 +1,94 @@
+{
+  "date": "2026-12-15",
+  "repository": "hkm665/ADGI-1.0",
+  "source_head": "76f12154341e707096be23492db053b07c713017",
+  "source_snapshot": {
+    "files": 788,
+    "expanded_size_approx": "20 MB",
+    "artifacts": [
+      {
+        "id": 16866852860,
+        "run": 49516080811,
+        "workflow": "ADGI test suite",
+        "result": "success"
+      },
+      {
+        "id": 16866782234,
+        "run": 49516092693,
+        "workflow": "ADGI test suite",
+        "result": "success"
+      }
+    ]
+  },
+  "experiment_artifacts": [
+    {
+      "id": 16867515730,
+      "run": 49516080700,
+      "source_sha": "76f12154341e707096be23492db053b07c713017",
+      "runner": "AMD EPYC 9V45 / native AVX512",
+      "conditioning_gates": "7/7",
+      "composition_gates": "7/7"
+    },
+    {
+      "id": 16867510377,
+      "run": 49516092829,
+      "source_sha": "0e560da02be5e38b44bbd2f859816d952e0dddd1",
+      "runner": "AMD EPYC 9V45 / forced DEFAULT",
+      "conditioning_gates": "5/7",
+      "composition_gates": "7/7"
+    },
+    {
+      "id": 16867550432,
+      "run": 49516092829,
+      "source_sha": "0e560da02be5e38b44bbd2f859816d952e0dddd1",
+      "runner": "AMD EPYC 9V74 / forced AVX2",
+      "conditioning_gates": "5/7",
+      "composition_gates": "7/7"
+    },
+    {
+      "id": 16867941163,
+      "run": 49516092829,
+      "source_sha": "0e560da02be5e38b44bbd2f859816d952e0dddd1",
+      "runner": "Intel Xeon Platinum 8370C / native AVX512",
+      "conditioning_gates": "5/7",
+      "composition_gates": "6/7",
+      "failed_composition_seed": 1729
+    },
+    {
+      "id": 16867610150,
+      "run": 49516104061,
+      "source_sha": "73ccb253f964c5a83f0513c299ab2bcf1f59adab",
+      "payload": "CPU dispatch trace comparisons",
+      "conditioning_shared_cells": 10,
+      "composition_shared_cells": 4,
+      "first_hash_divergence_step": 1
+    }
+  ],
+  "local_validation": {
+    "compileall": "passed",
+    "focused_pytest": "44 passed, 10 subtests passed",
+    "full_pytest": "timed out after 300 seconds at about 4%; not a pass"
+  },
+  "exact_head_ci": {
+    "adgi_push": {
+      "run": 49516080811,
+      "result": "success"
+    },
+    "adgi_pr": {
+      "run": 49516092693,
+      "result": "success"
+    },
+    "native_transformer_push": {
+      "run": 49516080700,
+      "result": "failure"
+    },
+    "native_transformer_pr": {
+      "run": 49516092829,
+      "result": "failure"
+    },
+    "recovery_branch_native": {
+      "run": 49516104061,
+      "result": "failure"
+    }
+  }
+}
