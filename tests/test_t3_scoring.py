@@ -69,6 +69,7 @@ class T3ScoringTests(unittest.TestCase):
             "code_revision": "d" * 40,
             "training_protocol_sha256": "e" * 64,
             "execution_environment_sha256": "f" * 64,
+            "inference_protocol_sha256": "1" * 64,
             "seed": 17,
         }
         self.predictions = self.root / "predictions.json"
