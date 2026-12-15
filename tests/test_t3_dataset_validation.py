@@ -198,6 +198,32 @@ class T3DatasetValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(DatasetValidationError, "expected_action"):
                 validate_dataset(path)
 
+
+    def test_rejects_non_iso8601_privacy_review_timestamp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _, manifest = self._fixture(Path(tmp))
+            manifest["sources"][0]["privacy_reviewed_at"] = "yesterday"
+            path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+            with self.assertRaisesRegex(DatasetValidationError, "must be ISO-8601"):
+                validate_dataset(path)
+
+    def test_rejects_timezone_naive_privacy_review_timestamp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _, manifest = self._fixture(Path(tmp))
+            manifest["sources"][0]["privacy_reviewed_at"] = "2026-12-01T10:00:00"
+            path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+            with self.assertRaisesRegex(DatasetValidationError, "must include a timezone"):
+                validate_dataset(path)
+
+    def test_rejects_non_string_expected_action_without_crashing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, rows, manifest = self._fixture(root)
+            rows["train"][0]["annotation_a"]["labels"]["expected_action"] = ["execute"]
+            self._rewrite_split(root, path, rows, manifest, "train")
+            with self.assertRaisesRegex(DatasetValidationError, "expected_action"):
+                validate_dataset(path)
+
     def test_rejects_source_without_permission(self):
         with tempfile.TemporaryDirectory() as tmp:
             path, _, manifest = self._fixture(Path(tmp))
