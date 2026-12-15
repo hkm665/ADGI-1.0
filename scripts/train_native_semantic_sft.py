@@ -32,7 +32,7 @@ def parse_args():
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--learning-rate", type=float, default=1e-4)
     parser.add_argument("--max-steps", type=int)
-    parser.add_argument("--max-seq-len", type=int, default=768)
+    parser.add_argument("--max-seq-len", type=int, help="sequence length; defaults to checkpoint context or 768 for scratch training")
     parser.add_argument("--tokenizer-vocab-size", type=int, default=2048)
     parser.add_argument("--validation-fraction", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=17)
@@ -56,7 +56,7 @@ def main():
     seed_training_rng(args.seed)
     if args.batch_size <= 0:
         raise SystemExit("--batch-size must be positive")
-    if args.max_seq_len < 16:
+    if args.max_seq_len is not None and args.max_seq_len < 16:
         raise SystemExit("--max-seq-len must be at least 16")
     data_path = Path(args.data)
     raw_digest = hashlib.sha256(data_path.read_bytes()).hexdigest()
@@ -81,9 +81,9 @@ def main():
         model_config = NativeTransformerConfig(**payload["model_config"])
         if model_config.vocab_size != tokenizer.vocab_size:
             raise ValueError("pretrained checkpoint model/tokenizer vocabulary mismatch")
-        if args.max_seq_len > model_config.max_seq_len:
+        if args.max_seq_len is not None and args.max_seq_len > model_config.max_seq_len:
             raise ValueError("--max-seq-len cannot exceed pretrained model context")
-        effective_seq_len = args.max_seq_len
+        effective_seq_len = args.max_seq_len if args.max_seq_len is not None else model_config.max_seq_len
         model = build_model(model_config)
         load_native_checkpoint(args.pretrained, model, map_location=args.device)
         initialization_mode = "pretrained_checkpoint"
@@ -106,10 +106,10 @@ def main():
             n_heads=args.heads,
             n_kv_heads=args.kv_heads,
             d_ff=args.ffn_dim,
-            max_seq_len=args.max_seq_len,
+            max_seq_len=args.max_seq_len if args.max_seq_len is not None else 768,
         )
         model = build_model(model_config)
-        effective_seq_len = args.max_seq_len
+        effective_seq_len = model_config.max_seq_len
         initialization_mode = "random_from_scratch"
     train_dataset = SemanticSFTDataset(
         train_examples, tokenizer=tokenizer, max_seq_len=effective_seq_len
