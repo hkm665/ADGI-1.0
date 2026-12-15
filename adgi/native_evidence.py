@@ -72,8 +72,11 @@ def build_evidence_context(
     records are rejected. Unverified/candidate records remain explicitly untrusted
     candidates; only verified records receive the verified trust label.
     """
-    if not authorized:
+    if authorized is not True:
         raise PermissionError("caller must complete current ACL/authorization checks before context assembly")
+    for field, value in (("domain", domain), ("spatial_scope", spatial_scope), ("subject_scope", subject_scope)):
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            raise ValueError(f"{field} must be null or a non-empty string")
     now = _parse_time(as_of, "as_of")
     now_date = now.date()
     if max_age_seconds is not None and (isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, int) or max_age_seconds <= 0):
@@ -91,7 +94,7 @@ def build_evidence_context(
         if record.record_id in seen:
             raise ValueError(f"duplicate evidence record_id: {record.record_id}")
         seen.add(record.record_id)
-        if record.verification_status not in {"unverified", "candidate", "corroborated", "verified", "contradicted"}:
+        if not isinstance(record.verification_status, str) or record.verification_status not in {"unverified", "candidate", "corroborated", "verified", "contradicted"}:
             raise ValueError("unsupported evidence verification_status")
         if record.verification_status == "contradicted":
             raise ValueError(f"contradicted evidence cannot enter model context: {record.record_id}")
