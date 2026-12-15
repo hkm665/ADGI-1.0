@@ -155,6 +155,9 @@ def save_lora_adapter(
         raise TypeError("model_config and tokenizer_metadata must be dictionaries")
     _validate_metadata(model_config, "model_config")
     _validate_metadata(tokenizer_metadata, "tokenizer_metadata")
+    actual_config = getattr(getattr(model, "config", None), "to_dict", None)
+    if not callable(actual_config) or actual_config() != model_config:
+        raise ValueError("model_config must match the adapter host model configuration")
     adapters = {
         name: {
             "A": module.lora_A.detach().cpu().clone(),
@@ -206,6 +209,9 @@ def load_lora_adapter(
         raise ValueError("expected_base_checkpoint_sha256 must be a 64-character SHA-256 hex digest")
     if payload.get("base_checkpoint_sha256") != expected_base_checkpoint_sha256:
         raise ValueError("LoRA adapter base checkpoint SHA-256 mismatch")
+    actual_config = getattr(getattr(model, "config", None), "to_dict", None)
+    if not callable(actual_config) or actual_config() != expected_model_config:
+        raise ValueError("expected_model_config must match the adapter host model configuration")
     if payload.get("model_config") != expected_model_config:
         raise ValueError("LoRA adapter model configuration mismatch")
     if payload.get("tokenizer_metadata") != expected_tokenizer_metadata:
