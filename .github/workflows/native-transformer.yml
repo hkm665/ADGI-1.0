@@ -26,6 +26,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_knowledge_assimilation.py' -v
       - name: Provenance and freshness-aware native evidence context
         run: python -m unittest discover -s tests -p 'test_native_evidence.py' -v
+      - name: Held-out BM25 dense and hybrid retrieval evaluation metrics
+        run: python -m unittest discover -s tests -p 'test_retrieval_evaluation.py' -v
       - name: Native retrieval planning and supervised learning
         run: python -m unittest discover -s tests -p 'test_native_retrieval.py' -v
       - name: Native semantic retrieval projection and contrastive objective
