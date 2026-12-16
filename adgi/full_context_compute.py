@@ -408,6 +408,14 @@ class FullContextComputer(nn.Module):
             raise ValueError("every request in the batch must contain at least one valid context token")
 
         batch_size, sequence_length = input_ids.shape
+        position_capacity = (
+            getattr(self.model.config, "max_position_embeddings", None)
+            or self.model.config.max_seq_len
+        )
+        if sequence_length > position_capacity:
+            raise ValueError(
+                "input sequence length exceeds max_position_embeddings"
+            )
         if self.exchange_interval > 0:
             return self._forward_periodic_exchange(input_ids, valid_tokens)
         chunk_starts = list(range(0, sequence_length, self.chunk_size))
