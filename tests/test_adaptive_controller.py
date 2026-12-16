@@ -18,7 +18,7 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 class AdaptiveControllerTests(unittest.TestCase):
     def test_controller_objective_backpropagates(self):
         controller = AdaptiveHaltingController(hidden_dim=8)
-        features = torch.rand(5, 7)
+        features = torch.rand(5, 11)
         targets = torch.tensor([0, 1, 0, 1, 1], dtype=torch.float32)
         result = halting_controller_objective(
             controller, features, targets, ponder_coefficient=0.02
