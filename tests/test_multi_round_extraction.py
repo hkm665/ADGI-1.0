@@ -26,7 +26,7 @@ class MultiRoundExtractionTests(unittest.TestCase):
         self.assertIn('"round_index":1',items[0]["text"])
 
     def test_later_round_requires_prior_ledger_and_checks_digest(self):
-        entry=ExtractionLedgerEntry("e1","FACT","A exists","VALIDATED",("doc://1",),"r1").to_dict()
+        entry=ExtractionLedgerEntry("e1","FACT","A exists","VALIDATED",("doc://1",),"r1", evidence_status="VERIFIED", validation_ref="validator://run/1").to_dict()
         spec=ExtractionRound("r2",2,"causal relations","corpus",sha("source"),parent_round_id="r1",prior_extractions_ref="ledger://r1",prior_ledger_digest=ledger_digest([entry]))
         items=build_round_conditioning_context(spec,source_text="A causes B",source_ref="doc://1",prior_ledger=[entry])
         self.assertEqual(items[-1]["channel"],"memory")
@@ -36,18 +36,18 @@ class MultiRoundExtractionTests(unittest.TestCase):
             build_round_conditioning_context(spec,source_text="A causes B",source_ref="doc://1",prior_ledger=[changed])
 
     def test_ledger_digest_rejects_duplicate_entry_ids(self):
-        entry=ExtractionLedgerEntry("e1","FACT","A exists","VALIDATED",("doc://1",),"r1").to_dict()
+        entry=ExtractionLedgerEntry("e1","FACT","A exists","VALIDATED",("doc://1",),"r1", evidence_status="VERIFIED", validation_ref="validator://run/1").to_dict()
         with self.assertRaisesRegex(ValueError,"duplicate ledger entry_id"):
             ledger_digest([entry,entry])
 
     def test_ledger_digest_validates_mapping_records(self):
-        entry=ExtractionLedgerEntry("e1","FACT","A exists","VALIDATED",("doc://1",),"r1").to_dict()
+        entry=ExtractionLedgerEntry("e1","FACT","A exists","VALIDATED",("doc://1",),"r1", evidence_status="VERIFIED", validation_ref="validator://run/1").to_dict()
         malformed={**entry,"confidence":float("nan")}
         with self.assertRaisesRegex(ValueError,"confidence"):
             ledger_digest([malformed])
 
     def test_memory_context_pins_prior_ledger_digest(self):
-        entry=ExtractionLedgerEntry("e1","FACT","A exists","VALIDATED",("doc://1",),"r1").to_dict()
+        entry=ExtractionLedgerEntry("e1","FACT","A exists","VALIDATED",("doc://1",),"r1", evidence_status="VERIFIED", validation_ref="validator://run/1").to_dict()
         digest=ledger_digest([entry])
         spec=ExtractionRound("r2",2,"causal relations","corpus",sha("source"),
             parent_round_id="r1",prior_extractions_ref="ledger://r1",prior_ledger_digest=digest)
@@ -84,5 +84,34 @@ class MultiRoundExtractionTests(unittest.TestCase):
     def test_sealed_test_cannot_control_round_selection(self):
         metrics=RoundMetrics(10,8,0,0,0,0.5,100.0)
         self.assertEqual(recommend_next_round(metrics,sealed_test_open=True),"NEEDS_REVIEW")
+
+
+    def test_validated_ledger_entry_requires_explicit_verifier_evidence(self):
+        with self.assertRaisesRegex(ValueError, "VERIFIED evidence_status"):
+            ExtractionLedgerEntry(
+                "e-invalid", "FACT", "A exists", "VALIDATED",
+                ("doc://1",), "r1",
+            ).validate()
+        with self.assertRaisesRegex(ValueError, "validation_ref"):
+            ExtractionLedgerEntry(
+                "e-invalid", "FACT", "A exists", "VALIDATED",
+                ("doc://1",), "r1", evidence_status="VERIFIED",
+            ).validate()
+        with self.assertRaisesRegex(ValueError, "unsupported evidence_status"):
+            ExtractionLedgerEntry(
+                "e-invalid", "FACT", "A exists", "CANDIDATE",
+                ("doc://1",), "r1", evidence_status="MADE_UP",
+            ).validate()
+
+    def test_missing_transfer_measurement_is_unresolved_by_default(self):
+        metrics = RoundMetrics(10, 8, 0, 0, 0, None, 100.0)
+        self.assertEqual(recommend_next_round(metrics), "NEEDS_REVIEW")
+        # A policy may explicitly waive transfer evaluation for a defined round.
+        self.assertEqual(
+            recommend_next_round(
+                metrics, RoundPolicy(require_transfer_measurement=False)
+            ),
+            "DEEPEN",
+        )
 
 if __name__ == "__main__": unittest.main()
