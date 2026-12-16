@@ -181,6 +181,11 @@ class NativeTrainingTests(unittest.TestCase):
             ))
             self.assertTrue(any(
                 not torch.equal(value, model.state_dict()[name])
+                for name, value in reader_initial.items()
+                if name.startswith("cognitive_state_record_")
+            ))
+            self.assertTrue(any(
+                not torch.equal(value, model.state_dict()[name])
                 for name, value in {
                     key: value for key, value in reader_initial.items()
                     if any(part in key for part in (
