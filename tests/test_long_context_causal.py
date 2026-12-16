@@ -229,7 +229,7 @@ def test_activation_checkpointing_matches_eager_loss_and_gradients():
         activation_checkpointing=True,
     )
     checkpointed.load_state_dict(eager.state_dict())
-    tokens = torch.tensor([[4, 7, 9, 12, 15, 18, 21]])
+    tokens = torch.tensor([[4, 7, 9, 12, 15, 18, 21, 24]])
     eager_result = eager(tokens)
     checkpoint_result = checkpointed(tokens)
     assert torch.allclose(eager_result["loss"], checkpoint_result["loss"], atol=1e-6, rtol=1e-6)
