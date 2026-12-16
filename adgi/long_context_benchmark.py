@@ -125,6 +125,22 @@ def run_benchmark(
         gradient_horizon_chunks=gradient_horizon_chunks,
     ).to(device)
     optimizer = torch.optim.AdamW(trainer.parameters(), lr=learning_rate)
+    optimizer_config = {
+        "class": "torch.optim.AdamW",
+        "learning_rate": learning_rate,
+        "weight_decay": 0.01,
+        "betas": [0.9, 0.999],
+        "eps": 1e-8,
+        "amsgrad": False,
+        "grad_clip_norm": 1.0,
+        "gradient_horizon_chunks": gradient_horizon_chunks,
+    }
+    tokenizer_metadata = {
+        "tokenizer": "byte-utf8-v1",
+        "vocab_size": tokenizer.vocab_size,
+        "bos_token_id": 1,
+        "eos_token_id": 2,
+    }
     input_ids = torch.tensor([token_ids], dtype=torch.long, device=device)
 
     if device.startswith("cuda"):
@@ -136,7 +152,7 @@ def run_benchmark(
     gradient_audit = None
     for step in range(2):
         optimizer.zero_grad(set_to_none=True)
-        result = trainer(input_ids)
+        result = trainer.backward_document(input_ids)
         if not result["target_coverage_exactly_once"]:
             raise AssertionError("target coverage is not exactly once")
         if result["target_tokens"] != len(token_ids) - 1:
@@ -147,7 +163,8 @@ def run_benchmark(
             raise AssertionError("chunk target counts do not sum to the global target count")
         if not torch.isfinite(result["loss"]).item():
             raise FloatingPointError("causal LM loss is not finite")
-        result["loss"].backward()
+        if not result.get("backward_performed"):
+            raise RuntimeError("long-context benchmark did not perform backward")
         if step == 1:
             gradient_audit = _gradient_audit(model, trainer)
             if not gradient_audit["all_components_finite"]:
@@ -163,6 +180,7 @@ def run_benchmark(
             "processed_predictor_tokens": result["processed_tokens"],
             "chunk_count": len(result["chunk_ranges"]),
             "memory_updates": result["memory_updates"],
+            "streaming_backward_windows": result.get("streaming_backward_windows", 1),
             "target_coverage_exactly_once": result["target_coverage_exactly_once"],
         })
         del result
@@ -187,6 +205,8 @@ def run_benchmark(
             tokenizer_fingerprint=tokenizer_fingerprint,
             data_manifest_sha256=data_digest,
             global_step=2,
+            tokenizer_metadata=tokenizer_metadata,
+            optimizer_config=optimizer_config,
         )
 
     cuda_memory = None

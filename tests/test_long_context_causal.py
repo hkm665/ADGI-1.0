@@ -163,7 +163,12 @@ def test_long_context_causal_checkpoint_round_trip_restores_memory_and_optimizer
         tokenizer_fingerprint="byte-tokenizer-v1",
         data_manifest_sha256="a" * 64,
         global_step=7,
+        tokenizer_metadata={"tokenizer": "byte-tokenizer-v1", "vocab_size": 64},
+        optimizer_config={"class": "AdamW", "learning_rate": 1e-3, "gradient_horizon_chunks": None},
     )
+    payload = torch.load(path, map_location="cpu", weights_only=True)
+    assert payload["metadata"]["tokenizer"]["vocab_size"] == 64
+    assert payload["identity"]["optimizer_config"]["learning_rate"] == 1e-3
     restored = LongContextCausalTrainer(
         _model(layers=2, max_seq_len=4),
         chunk_size=3,
@@ -177,6 +182,7 @@ def test_long_context_causal_checkpoint_round_trip_restores_memory_and_optimizer
         optimizer=restored_optimizer,
         tokenizer_fingerprint="byte-tokenizer-v1",
         data_manifest_sha256="a" * 64,
+        optimizer_config={"class": "AdamW", "learning_rate": 1e-3, "gradient_horizon_chunks": None},
     )
     assert metadata["global_step"] == 7
     assert metadata["objective_id"] == "LONG_CONTEXT_CAUSAL_LM"
@@ -201,6 +207,8 @@ def test_long_context_causal_checkpoint_rejects_identity_mismatch_before_restore
         tokenizer_fingerprint="byte-tokenizer-v1",
         data_manifest_sha256="b" * 64,
         global_step=0,
+        tokenizer_metadata={"tokenizer": "byte-tokenizer-v1", "vocab_size": 64},
+        optimizer_config={"class": "AdamW", "learning_rate": 1e-3, "gradient_horizon_chunks": None},
     )
     before = {name: value.detach().clone() for name, value in trainer.state_dict().items()}
     with pytest.raises(ValueError, match="identity mismatch"):
@@ -208,8 +216,9 @@ def test_long_context_causal_checkpoint_rejects_identity_mismatch_before_restore
             str(path),
             trainer,
             optimizer=optimizer,
-            tokenizer_fingerprint="different-tokenizer",
+            tokenizer_fingerprint="byte-tokenizer-v1",
             data_manifest_sha256="b" * 64,
+            optimizer_config={"class": "AdamW", "learning_rate": 2e-3, "gradient_horizon_chunks": None},
         )
     for name, value in trainer.state_dict().items():
         assert torch.equal(value, before[name]), name
@@ -398,13 +407,16 @@ def test_causal_retrieval_backend_is_causal_bounded_and_trainable():
         model,
         chunk_size=3,
         memory_slots=4,
-        causal_retrieval_slots=2,
+        causal_retrieval_slots=3,
         memory_backend="causal_retrieval",
-        gradient_horizon_chunks=4,
+        activation_checkpointing=True,
+        gradient_horizon_chunks=2,
     )
     tokens = torch.tensor([[4, 7, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39]])
-    result = trainer(tokens)
+    result = trainer.backward_document(tokens)
 
+    assert result["backward_performed"] is True
+    assert result["streaming_backward_windows"] == 2
     assert result["memory_backend"] == "causal_retrieval"
     assert result["target_tokens"] == 12
     assert result["target_coverage_exactly_once"] is True
@@ -412,9 +424,8 @@ def test_causal_retrieval_backend_is_causal_bounded_and_trainable():
     state = result["memory_state"]
     assert state.memory_ids.tolist() == [[0, 1, 2]]
     assert state.timestamps.tolist() == [[2, 5, 8]]
-    assert set(state.parent_memory_ids[0, 2].tolist()) == {0, 1}
+    assert set(state.parent_memory_ids[0, 2][state.parent_memory_ids[0, 2] >= 0].tolist()) == {0, 1}
 
-    result["loss"].backward()
     runtime = trainer.causal_memory_runtime
     for parameter in (
         runtime.key_projection.weight,
@@ -462,3 +473,101 @@ def test_causal_memory_backend_is_part_of_checkpoint_identity(tmp_path):
             tokenizer_fingerprint="byte-tokenizer-v1",
             data_manifest_sha256="c" * 64,
         )
+
+
+
+def test_streaming_tbptt_backward_matches_single_graph_truncated_gradients():
+    torch.manual_seed(151)
+    reference_model = _model(layers=2, max_seq_len=4)
+    streaming_model = _model(layers=2, max_seq_len=4)
+    streaming_model.load_state_dict(reference_model.state_dict())
+    reference = LongContextCausalTrainer(
+        reference_model,
+        chunk_size=3,
+        memory_slots=3,
+        chunk_latent_count=2,
+        gradient_horizon_chunks=2,
+    )
+    streaming = LongContextCausalTrainer(
+        streaming_model,
+        chunk_size=3,
+        memory_slots=3,
+        chunk_latent_count=2,
+        activation_checkpointing=True,
+        gradient_horizon_chunks=2,
+    )
+    streaming.load_state_dict(reference.state_dict())
+    tokens = torch.tensor([[
+        4, 7, 9, 12, 15, 18, 21, 24,
+        27, 30, 33, 36, 39, 42, 45, 48,
+    ]])
+
+    reference_output = reference(tokens)
+    reference_output["loss"].backward()
+    streaming_output = streaming.backward_document(tokens)
+
+    assert streaming_output["backward_performed"] is True
+    assert streaming_output["streaming_backward_windows"] == 3
+    assert streaming_output["target_tokens"] == 15
+    assert streaming_output["target_coverage_exactly_once"] is True
+    assert streaming_output["target_coverage_count"] == 15
+    assert streaming_output["chunk_ranges"] == [
+        (0, 3), (3, 6), (6, 9), (9, 12), (12, 15),
+    ]
+    assert streaming_output["memory_updates"] == 4
+    assert torch.allclose(
+        streaming_output["loss"], reference_output["loss"].detach(),
+        atol=1e-6, rtol=1e-6,
+    )
+
+    for (name_a, param_a), (name_b, param_b) in zip(
+        reference.named_parameters(), streaming.named_parameters(),
+    ):
+        assert name_a == name_b
+        if param_a.grad is None or param_b.grad is None:
+            assert param_a.grad is None and param_b.grad is None, name_a
+        else:
+            assert torch.allclose(param_a.grad, param_b.grad, atol=2e-5, rtol=2e-4), name_a
+
+
+def test_full_bptt_backward_document_keeps_single_graph_path():
+    torch.manual_seed(157)
+    trainer = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4),
+        chunk_size=3,
+        memory_slots=3,
+        chunk_latent_count=2,
+        gradient_horizon_chunks=None,
+    )
+    tokens = torch.tensor([[4, 7, 9, 12, 15, 18, 21]])
+    output = trainer.backward_document(tokens)
+    assert output["backward_performed"] is True
+    assert output["streaming_backward_windows"] == 1
+    assert output["gradient_mode"] == "FULL_BPTT"
+    assert output["target_coverage_exactly_once"] is True
+    assert any(parameter.grad is not None for parameter in trainer.parameters())
+
+
+
+def test_activation_checkpointing_recomputes_partial_final_chunk_with_bound_positions():
+    torch.manual_seed(173)
+    model = _model(layers=2, max_seq_len=4)
+    trainer = LongContextCausalTrainer(
+        model,
+        chunk_size=3,
+        memory_slots=3,
+        chunk_latent_count=2,
+        activation_checkpointing=True,
+        gradient_horizon_chunks=None,
+    )
+    # Seven predictor positions produce chunks of lengths 3, 3 and 1.
+    # The checkpoint recompute closure must retain each chunk's own position IDs.
+    tokens = torch.tensor([[4, 7, 9, 12, 15, 18, 21, 24]])
+    result = trainer(tokens)
+    assert result["chunk_ranges"] == [(0, 3), (3, 6), (6, 7)]
+    result["loss"].backward()
+    assert any(
+        parameter.grad is not None and torch.isfinite(parameter.grad).all()
+        and torch.count_nonzero(parameter.grad).item() > 0
+        for parameter in model.parameters()
+    )

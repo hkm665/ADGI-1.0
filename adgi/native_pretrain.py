@@ -202,6 +202,7 @@ def _run_long_context_objective(args) -> int:
         "amsgrad": False,
         "grad_clip_norm": 1.0,
         "gradient_horizon_chunks": gradient_horizon,
+        "backward_strategy": "WINDOWED_TBPTT" if gradient_horizon is not None else "FULL_BPTT",
     }
     tokenizer_fingerprint = hashlib.sha256(json.dumps(
         tokenizer.to_metadata(), sort_keys=True, separators=(",", ":"), ensure_ascii=False
@@ -235,10 +236,13 @@ def _run_long_context_objective(args) -> int:
                 )
             input_ids = torch.tensor([token_ids], dtype=torch.long, device=args.device)
             optimizer.zero_grad(set_to_none=True)
-            output = trainer(input_ids)
+            output = trainer.backward_document(input_ids)
             if not output["target_coverage_exactly_once"]:
                 raise RuntimeError("long-context target positions were not covered exactly once")
-            output["loss"].backward()
+            if not output.get("backward_performed"):
+                raise RuntimeError("long-context trainer returned without performing backward")
+            # TBPTT windows backpropagate immediately; gradients accumulate
+            # until this single per-document clipping/optimizer step.
             # Measure real gradients before clipping and optimizer mutation.
             gradient_report = _long_context_gradient_report(trainer)
             torch.nn.utils.clip_grad_norm_(trainer.parameters(), 1.0)
@@ -253,6 +257,7 @@ def _run_long_context_objective(args) -> int:
                 "tokens": len(token_ids), "target_tokens": output["target_tokens"],
                 "chunks": len(output["chunk_ranges"]),
                 "target_coverage_exactly_once": output["target_coverage_exactly_once"],
+                "streaming_backward_windows": output.get("streaming_backward_windows", 1),
                 "gradient_health": gradient_report,
             })
             if args.output:
@@ -267,6 +272,36 @@ def _run_long_context_objective(args) -> int:
                 break
         if args.max_steps is not None and global_step >= args.max_steps:
             break
+    validation_loss = None
+    validation_target_tokens = 0
+    validation_documents_evaluated = 0
+    if validation_documents:
+        was_training = trainer.training
+        trainer.eval()
+        validation_loss_sum = 0.0
+        try:
+            with torch.no_grad():
+                for document in validation_documents:
+                    token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
+                    if len(token_ids) < 2:
+                        continue
+                    if len(token_ids) > (config.max_position_embeddings or config.max_seq_len):
+                        raise ValueError(
+                            f"validation document {document.document_id!r} exceeds configured long-context position capacity"
+                        )
+                    input_ids = torch.tensor([token_ids], dtype=torch.long, device=args.device)
+                    evaluation = trainer(input_ids)
+                    target_count = int(evaluation["target_tokens"])
+                    if target_count <= 0 or not torch.isfinite(evaluation["lm_loss"]).item():
+                        raise FloatingPointError("validation produced an empty or non-finite causal LM loss")
+                    validation_loss_sum += float(evaluation["lm_loss"].float().cpu()) * target_count
+                    validation_target_tokens += target_count
+                    validation_documents_evaluated += 1
+                    del evaluation
+        finally:
+            trainer.train(was_training)
+        if validation_target_tokens:
+            validation_loss = validation_loss_sum / validation_target_tokens
     elapsed_seconds = time.perf_counter() - started_at
     cuda_memory = None
     if str(args.device).startswith("cuda") and torch.cuda.is_available():
@@ -286,8 +321,13 @@ def _run_long_context_objective(args) -> int:
         "target_tokens_per_second": total_target_tokens / elapsed_seconds if elapsed_seconds > 0 else None,
         "cuda_memory": cuda_memory,
         "validation_documents": len(validation_documents),
+        "validation_documents_evaluated": validation_documents_evaluated,
+        "validation_target_tokens": validation_target_tokens,
+        "validation_loss": validation_loss,
         "validation_status": (
-            "HELD_OUT_NOT_EVALUATED" if validation_documents else "DISABLED_EXPLICITLY"
+            "EVALUATED" if validation_loss is not None
+            else "DISABLED_EXPLICITLY" if not validation_documents
+            else "NO_VALID_TARGETS"
         ),
         "tokenizer_fingerprint": tokenizer_fingerprint,
         "data_manifest_sha256": hashlib.sha256(data_digest.encode("ascii")).hexdigest(),
@@ -296,7 +336,8 @@ def _run_long_context_objective(args) -> int:
         "activation_checkpointing": args.activation_checkpointing,
         "gradient_mode": "TBPTT" if gradient_horizon is not None else "FULL_BPTT",
         "gradient_horizon_chunks": gradient_horizon,
-        "warning": "Validation documents are held out but validation loss is not yet computed by this CLI.",
+        "backward_strategy": "WINDOWED_TBPTT" if gradient_horizon is not None else "FULL_BPTT",
+        "warning": None if validation_loss is not None or not validation_documents else "Validation partition contained no evaluable targets.",
     }
     print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
     return 0
