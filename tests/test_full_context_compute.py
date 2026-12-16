@@ -939,6 +939,44 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(estimate["estimated_swiglu_ffn_macs"], expected_expert_macs)
         self.assertEqual(estimate["estimated_moe_router_macs"], expected_router_macs)
 
+    def test_pice_ragged_cost_estimate_uses_only_active_reader_rows(self):
+        config = NativeTransformerConfig.adgi_80l_profile(
+            n_layers=2, d_model=32, d_ff=64, ffn_type="swiglu",
+        )
+        estimate = estimate_full_context_compute(
+            config, token_count=10, chunk_size=8, batch_size=2,
+            request_token_counts=[10, 1], latent_count=4,
+            chunk_latent_count=2, exchange_interval=1,
+        )
+        active_rows = 3
+        executed_slots = 24
+        expected_reader_projection = config.n_layers * (
+            2 * executed_slots * config.d_model * config.d_model
+            + 2 * active_rows * 4 * config.d_model * config.d_model
+        )
+        self.assertEqual(estimate["active_chunk_rows_per_pass"], active_rows)
+        self.assertEqual(
+            estimate["estimated_pice_reader_projection_macs"],
+            expected_reader_projection,
+        )
+        self.assertEqual(
+            estimate["estimated_pice_reader_score_value_macs"],
+            2 * config.n_layers * executed_slots * 4 * config.d_model,
+        )
+        self.assertEqual(
+            estimate["pice_reader_score_positions"],
+            config.n_layers * config.n_heads * executed_slots * 4,
+        )
+        # The global reducer still sees the rectangular masked chunk-latent
+        # bank for both requests, including the shorter row's masked chunk.
+        self.assertEqual(
+            estimate["estimated_pice_reducer_projection_macs"],
+            estimate["pice_exchange_count"] * 2 * (
+                2 * 4 * config.d_model * config.d_model
+                + 2 * (2 * 2) * config.d_model * config.d_model
+            ),
+        )
+
     def test_pice_cost_estimator_matches_repeated_reader_and_chunk_reducer(self):
         config = self._model().config
         estimate = estimate_full_context_compute(
