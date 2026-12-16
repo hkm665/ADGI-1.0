@@ -84,3 +84,95 @@ def test_trainer_rejects_padding_instead_of_silently_counting_it():
     trainer = LongContextCausalTrainer(model, chunk_size=3, memory_slots=3, chunk_latent_count=2)
     with pytest.raises(ValueError, match="unpadded contiguous"):
         trainer(torch.tensor([[4, 5, 0, 0]]), attention_mask=torch.tensor([[1, 1, 0, 0]]))
+
+
+
+def test_long_context_causal_checkpoint_round_trip_restores_memory_and_optimizer(tmp_path):
+    from adgi.long_context_causal import (
+        load_long_context_causal_checkpoint,
+        save_long_context_causal_checkpoint,
+    )
+
+    torch.manual_seed(29)
+    trainer = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4),
+        chunk_size=3,
+        memory_slots=3,
+        chunk_latent_count=2,
+    )
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=1e-3)
+    tokens = torch.tensor([[4, 7, 9, 12, 15, 18]])
+    result = trainer(tokens)
+    result["loss"].backward()
+    optimizer.step()
+    expected = {
+        name: value.detach().clone()
+        for name, value in trainer.state_dict().items()
+    }
+    path = tmp_path / "long-context-causal.pt"
+    save_long_context_causal_checkpoint(
+        str(path),
+        trainer,
+        optimizer=optimizer,
+        tokenizer_fingerprint="byte-tokenizer-v1",
+        data_manifest_sha256="a" * 64,
+        global_step=7,
+    )
+
+    restored = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4),
+        chunk_size=3,
+        memory_slots=3,
+        chunk_latent_count=2,
+    )
+    restored_optimizer = torch.optim.AdamW(restored.parameters(), lr=1e-3)
+    metadata = load_long_context_causal_checkpoint(
+        str(path),
+        restored,
+        optimizer=restored_optimizer,
+        tokenizer_fingerprint="byte-tokenizer-v1",
+        data_manifest_sha256="a" * 64,
+    )
+    assert metadata["global_step"] == 7
+    assert metadata["objective_id"] == "LONG_CONTEXT_CAUSAL_LM"
+    for name, value in restored.state_dict().items():
+        assert torch.equal(value, expected[name]), name
+    assert restored_optimizer.state_dict()["state"]
+
+
+def test_long_context_causal_checkpoint_rejects_identity_mismatch_before_restore(tmp_path):
+    from adgi.long_context_causal import (
+        load_long_context_causal_checkpoint,
+        save_long_context_causal_checkpoint,
+    )
+
+    trainer = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4),
+        chunk_size=3,
+        memory_slots=3,
+        chunk_latent_count=2,
+    )
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=1e-3)
+    path = tmp_path / "long-context-causal.pt"
+    save_long_context_causal_checkpoint(
+        str(path),
+        trainer,
+        optimizer=optimizer,
+        tokenizer_fingerprint="byte-tokenizer-v1",
+        data_manifest_sha256="b" * 64,
+        global_step=0,
+    )
+    before = {
+        name: value.detach().clone()
+        for name, value in trainer.state_dict().items()
+    }
+    with pytest.raises(ValueError, match="identity mismatch"):
+        load_long_context_causal_checkpoint(
+            str(path),
+            trainer,
+            optimizer=optimizer,
+            tokenizer_fingerprint="different-tokenizer",
+            data_manifest_sha256="b" * 64,
+        )
+    for name, value in trainer.state_dict().items():
+        assert torch.equal(value, before[name]), name
