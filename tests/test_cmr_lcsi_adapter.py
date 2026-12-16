@@ -139,6 +139,33 @@ class CMRLCSIAdapterTests(unittest.TestCase):
         self.assertEqual(len(result["provenance"]), 1)
         self.assertEqual(result["provenance"][0]["causal_relations"], [])
 
+    def test_relation_tokens_are_removed_when_other_endpoint_misses_total_budget(self):
+        left = self.item("left", priority=1.0)
+        right = self.item("right", priority=0.1)
+        edge = {
+            "edge_type": "CONTRADICTS",
+            "epistemic_status": "OBSERVED",
+            "confidence": 0.8,
+            "source": {"memory_id": "left", "version": 1},
+            "target": {"memory_id": "right", "version": 1},
+            "evidence_refs": ["source:edge"],
+        }
+        left["causal_relations"] = [edge]
+        right["causal_relations"] = [edge]
+        unbounded = self.build([left, right], max_records=2, max_total_tokens=4096)
+        first_record_budget = unbounded["provenance"][0]["token_count"]
+        bounded = self.build(
+            [left, right], max_records=2, max_total_tokens=first_record_budget
+        )
+        self.assertEqual(bounded["budget"]["selected_records"], 1)
+        self.assertEqual(bounded["provenance"][0]["causal_relations"], [])
+        ids = bounded["cognitive_state_input_ids"][0, 0][
+            bounded["cognitive_state_attention_mask"][0, 0]
+        ].tolist()
+        decoded = ByteTokenizer().decode(ids)
+        self.assertNotIn("CONTRADICTS", decoded)
+        self.assertLess(bounded["budget"]["selected_tokens"], first_record_budget)
+
     def test_empty_result_is_fully_masked_without_fabricated_memory(self):
         result = self.build([])
         self.assertEqual(tuple(result["cognitive_state_input_ids"].shape), (1, 1, 1))
