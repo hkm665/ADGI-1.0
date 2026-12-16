@@ -286,3 +286,23 @@ The order-aware encoder candidate has not yet passed exact-head CI. It is not ac
 Standard RoPE self-attention is invariant to adding the same constant offset to every position in an isolated sequence: pairwise relative offsets are unchanged. Therefore a test that expects a chunk's logits to change solely because all its positions were shifted is scientifically invalid. The regression now uses non-uniform position gaps to prove that explicit position IDs are actually consumed, and separately checks batched-vs-single execution equivalence.
 
 This also limits the architectural claim: passing request-global IDs through a chunk-local attention stack is an API/coordinate-integrity guarantee, not by itself proof that the model learns absolute relationships across chunks. Cross-chunk position semantics still depend on PICE's chunk/latent position encoding and information exchange, and must be measured independently. The causal PICE non-interference tests remain outstanding.
+
+
+## 12. PR #71 implementation delta at HEAD 8b3dbad4 (2026-12-16)
+
+A subsequent PR #71 source revision has removed the valid-token position clamp and introduced a distinct `max_position_embeddings` config field. The 80-layer profile now sets `max_seq_len=4096` for the active local window and `max_position_embeddings=1,000,000` for absolute RoPE coordinates. Attention checks semantic positions against the latter while retaining the existing `position_offset == past_len` KV-cache invariant.
+
+This is a material implementation improvement over the earlier 4095-aliasing defect. It does **not** close the complete long-context acceptance gate yet:
+
+- No explicit `rope_scaling` policy is configured; current frequencies are the original RoPE frequencies evaluated at larger absolute positions. This is a long-position extrapolation baseline, not evidence that quality is preserved at 614K.
+- The 600KiB ingress test still does not establish language quality or end-to-end attention fidelity across the whole request.
+- New tests have been added to exercise real attention forward/backward at positions 4095, 4096, 4097, and 8191, plus request-global position IDs across a partial final chunk and multiple exchange stages. These tests are **COMMITTED / PENDING CI**, not yet reported as passing.
+- Full-context latent output is now explicitly labeled `information_flow_mode="BIDIRECTIONAL_EVIDENCE"` in both execution paths. This makes the current semantic limitation machine-readable; it does not implement `CAUSAL_SEQUENCE`.
+
+Current state:
+- 4095 clamp removal: **IMPLEMENTED CANDIDATE**.
+- Separate active-window / absolute-position configuration: **IMPLEMENTED CANDIDATE**.
+- Long-position numerical tests: **COMMITTED / PENDING CI**.
+- RoPE policy comparison and 614K quality: **PROPOSED / NOT MEASURED**.
+- PICE causal prefix flow: **NOT IMPLEMENTED**.
+- Full acceptance: **OPEN**.
