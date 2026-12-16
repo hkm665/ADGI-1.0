@@ -26,6 +26,21 @@ EVENTS_NAME = "events.jsonl"
 PACKAGES_DIR = "packages"
 
 
+def _package_digest(value: Any) -> str:
+    if (
+        not isinstance(value, str) or len(value) != 64
+        or any(char not in "0123456789abcdef" for char in value)
+    ):
+        raise ValueError("package digest must be a lowercase SHA-256 digest")
+    return value
+
+
+def _positive_generation(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError("registry generation must be a positive integer")
+    return value
+
+
 def _canonical_bytes(value: Any) -> bytes:
     return json.dumps(
         value, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
@@ -133,10 +148,53 @@ def _read_events(root: Path) -> list[dict[str, Any]]:
         actual = canonical_sha256(unsigned)
         if supplied != actual:
             raise ValueError(f"registry event digest mismatch at line {line_number}")
-        if event["event_type"] not in {"REGISTERED", "PROMOTION_INTENT", "PROMOTION_COMMITTED"}:
+        event_type = event["event_type"]
+        payload = event["payload"]
+        if event_type not in {"REGISTERED", "PROMOTION_INTENT", "PROMOTION_COMMITTED"}:
             raise ValueError(f"registry event type is unsupported at line {line_number}")
-        if not isinstance(event["payload"], dict):
+        if not isinstance(payload, dict):
             raise ValueError(f"registry event payload is invalid at line {line_number}")
+        if event_type == "REGISTERED":
+            if set(payload) != {"package_sha256"}:
+                raise ValueError(f"registry registration payload is malformed at line {line_number}")
+            _package_digest(payload["package_sha256"])
+        elif event_type == "PROMOTION_INTENT":
+            if set(payload) != {
+                "from_package_sha256", "to_package_sha256", "generation",
+                "operation", "reason",
+            }:
+                raise ValueError(f"promotion intent payload is malformed at line {line_number}")
+            if payload["from_package_sha256"] is not None:
+                _package_digest(payload["from_package_sha256"])
+            _package_digest(payload["to_package_sha256"])
+            _positive_generation(payload["generation"])
+            if payload["operation"] not in {"PROMOTE", "ROLLBACK"}:
+                raise ValueError(f"promotion intent operation is invalid at line {line_number}")
+            if not isinstance(payload["reason"], str) or not payload["reason"].strip():
+                raise ValueError(f"promotion intent reason is invalid at line {line_number}")
+            if events and events[-1]["event_type"] == "PROMOTION_INTENT":
+                raise ValueError(f"nested promotion intent at line {line_number}")
+        else:
+            if set(payload) != {
+                "intent_event_sha256", "from_package_sha256", "to_package_sha256",
+                "generation", "operation",
+            }:
+                raise ValueError(f"promotion commit payload is malformed at line {line_number}")
+            if not events or events[-1]["event_type"] != "PROMOTION_INTENT":
+                raise ValueError(f"promotion commit has no immediately preceding intent at line {line_number}")
+            intent = events[-1]
+            _package_digest(payload["intent_event_sha256"])
+            if payload["intent_event_sha256"] != intent["event_sha256"]:
+                raise ValueError(f"promotion commit intent reference is invalid at line {line_number}")
+            if (
+                payload["from_package_sha256"] != intent["payload"]["from_package_sha256"]
+                or payload["to_package_sha256"] != intent["payload"]["to_package_sha256"]
+                or payload["generation"] != intent["payload"]["generation"]
+                or payload["operation"] != intent["payload"]["operation"]
+            ):
+                raise ValueError(f"promotion commit does not match intent at line {line_number}")
+        if events and events[-1]["event_type"] == "PROMOTION_INTENT" and event_type != "PROMOTION_COMMITTED":
+            raise ValueError(f"promotion intent was not committed before line {line_number}")
         events.append(event)
         previous = supplied
     return events
@@ -166,12 +224,7 @@ def _append_event(root: Path, event_type: str, payload: dict[str, Any]) -> dict[
 
 
 def _package_path(root: Path, package_sha256: str) -> Path:
-    if (
-        not isinstance(package_sha256, str) or len(package_sha256) != 64
-        or any(char not in "0123456789abcdef" for char in package_sha256)
-    ):
-        raise ValueError("package_sha256 must be a lowercase SHA-256 digest")
-    return root / PACKAGES_DIR / package_sha256
+    return root / PACKAGES_DIR / _package_digest(package_sha256)
 
 
 def _reconcile_pending_intent(root: Path) -> None:
@@ -182,7 +235,10 @@ def _reconcile_pending_intent(root: Path) -> None:
     pointer = _read_pointer(root)
     if pointer is None or (
         pointer["package_sha256"] != intent["to_package_sha256"]
+        or pointer["previous_package_sha256"] != intent["from_package_sha256"]
         or pointer["generation"] != intent["generation"]
+        or pointer["operation"] != intent["operation"]
+        or pointer["reason"] != intent["reason"]
     ):
         raise ValueError("registry has an unresolved promotion intent; pointer and journal disagree")
     _append_event(root, "PROMOTION_COMMITTED", {
@@ -330,10 +386,24 @@ def verify_version_registry(registry_root: str | os.PathLike[str]) -> dict[str, 
     root = Path(registry_root)
     events = _read_events(root)
     pointer = _read_pointer(root)
+    registered = {
+        event["payload"]["package_sha256"]
+        for event in events if event["event_type"] == "REGISTERED"
+    }
+    for digest in sorted(registered):
+        verify_version_package(
+            _package_path(root, digest), expected_package_sha256=digest,
+        )
     pending = bool(events and events[-1]["event_type"] == "PROMOTION_INTENT")
     if pending:
         intent = events[-1]["payload"]
-        if pointer is None or pointer["package_sha256"] != intent["to_package_sha256"] or pointer["generation"] != intent["generation"]:
+        if pointer is None or (
+            pointer["package_sha256"] != intent["to_package_sha256"]
+            or pointer["previous_package_sha256"] != intent["from_package_sha256"]
+            or pointer["generation"] != intent["generation"]
+            or pointer["operation"] != intent["operation"]
+            or pointer["reason"] != intent["reason"]
+        ):
             raise ValueError("pending promotion intent does not match active pointer")
     if pointer is not None:
         active = _package_path(root, pointer["package_sha256"])
