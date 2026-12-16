@@ -125,6 +125,49 @@ class CMRLCSIAdapterTests(unittest.TestCase):
         self.assertEqual(result["budget"]["selected_tokens"], 0)
         self.assertEqual(result["budget"]["omitted_records"], 2)
 
+    def test_adapter_tensors_run_through_native_lcsi_forward_and_generate(self):
+        from adgi.native_transformer import NativeTransformerConfig, build_model
+
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=2, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=32, enable_lcsi=True,
+        )).eval()
+        memory = self.build([self.item()])
+        tokens = torch.tensor([[1, 10, 11]], dtype=torch.long)
+        with torch.no_grad():
+            for layer in model.layers:
+                layer.cognitive_state_cross_gate.fill_(0.25)
+            output = model(
+                tokens,
+                cognitive_state_input_ids=memory["cognitive_state_input_ids"],
+                cognitive_state_type_ids=memory["cognitive_state_type_ids"],
+                cognitive_state_attention_mask=memory["cognitive_state_attention_mask"],
+                cognitive_state_mode="cross_attention",
+            )
+            generated = model.generate(
+                tokens,
+                max_new_tokens=2,
+                cognitive_state_input_ids=memory["cognitive_state_input_ids"],
+                cognitive_state_type_ids=memory["cognitive_state_type_ids"],
+                cognitive_state_attention_mask=memory["cognitive_state_attention_mask"],
+                cognitive_state_mode="cross_attention",
+            )
+        self.assertEqual(tuple(output["logits"].shape), (1, 3, 260))
+        self.assertEqual(tuple(generated.shape), (1, 5))
+        self.assertTrue(torch.isfinite(output["logits"]).all().item())
+
+        empty = self.build([])
+        with torch.no_grad():
+            baseline = model(tokens)["logits"]
+            masked = model(
+                tokens,
+                cognitive_state_input_ids=empty["cognitive_state_input_ids"],
+                cognitive_state_type_ids=empty["cognitive_state_type_ids"],
+                cognitive_state_attention_mask=empty["cognitive_state_attention_mask"],
+                cognitive_state_mode="cross_attention",
+            )["logits"]
+        self.assertTrue(torch.allclose(baseline, masked, atol=1e-6, rtol=1e-6))
+
     def test_adapter_rejects_malformed_identity_and_budget(self):
         with self.assertRaises(ValueError):
             self.build([self.item(version=True)])
