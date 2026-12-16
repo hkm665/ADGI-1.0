@@ -116,11 +116,17 @@ class AdaptiveComputePolicy:
     min_evidence_sufficiency: float = 0.80
     min_source_reliability: float = 0.75
     min_answerability: float = 0.90
+    # Explicitly opt-in support for small non-canonical smoke/unit-test models.
+    allow_noncanonical_depth: bool = False
 
     def __post_init__(self) -> None:
+        if not isinstance(self.allow_noncanonical_depth, bool):
+            raise ValueError("allow_noncanonical_depth must be a boolean")
         if (isinstance(self.max_layers, bool) or not isinstance(self.max_layers, int)
-                or self.max_layers != 48):
-            raise ValueError("ADGI physical base is fixed at exactly 48 layers")
+                or self.max_layers <= 0):
+            raise ValueError("max_layers must be a positive integer")
+        if self.max_layers != 48 and not self.allow_noncanonical_depth:
+            raise ValueError("ADGI canonical physical base is fixed at exactly 48 layers")
         for name in ("stage_size", "minimum_layers"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -161,7 +167,7 @@ class AdaptiveComputePolicy:
         if isinstance(current_layer, bool) or not isinstance(current_layer, int):
             raise ValueError("current_layer must be an integer")
         if current_layer <= 0 or current_layer > self.max_layers:
-            raise ValueError("current_layer must be within (0, 48]")
+            raise ValueError(f"current_layer must be within (0, {self.max_layers}]")
         if current_layer % self.stage_size:
             raise ValueError("decisions are only valid at configured stage boundaries")
 
@@ -173,10 +179,24 @@ class AdaptiveComputePolicy:
             or signals.answerability < self.min_answerability
             or signals.high_stakes_precision
         )
-        required_depth = 48 if risky else max(self.minimum_layers, self._required_depth(signals))
+        if risky:
+            required_depth = self.max_layers
+        elif self.max_layers == 48:
+            required_depth = max(self.minimum_layers, self._required_depth(signals))
+        else:
+            demand = max(signals.task_complexity, signals.prediction_uncertainty)
+            fraction = (
+                1.0 / 3.0 if demand <= 0.20 else
+                0.5 if demand <= 0.40 else
+                2.0 / 3.0 if demand <= 0.60 else
+                5.0 / 6.0 if demand <= 0.80 else 1.0
+            )
+            scaled = int(self.max_layers * fraction + 0.999999)
+            aligned = ((scaled + self.stage_size - 1) // self.stage_size) * self.stage_size
+            required_depth = min(self.max_layers, max(self.minimum_layers, aligned))
         attestation = None
         calibrated = False
-        if calibration is not None:
+        if calibration is not None and self.max_layers == 48:
             calibration.validate()
             if model_fingerprint is not None:
                 _validate_digest("model_fingerprint", model_fingerprint)
@@ -189,7 +209,7 @@ class AdaptiveComputePolicy:
                     and reference - float(score) <= calibration.max_quality_regression
                 )
 
-        if current_layer >= 48:
+        if current_layer >= self.max_layers:
             return AdaptiveComputeDecision(
                 "halt_max_depth", current_layer, None, required_depth,
                 "maximum_depth_reached", risky, attestation,
@@ -225,6 +245,6 @@ class AdaptiveComputePolicy:
             reason = "convergence_signals_not_sufficient"
 
         return AdaptiveComputeDecision(
-            "continue", current_layer, min(current_layer + self.stage_size, 48),
+            "continue", current_layer, min(current_layer + self.stage_size, self.max_layers),
             required_depth, reason, risky, attestation,
         )
