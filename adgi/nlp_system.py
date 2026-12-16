@@ -662,9 +662,10 @@ class NLPSystem:
             "context_loss_manifest": {"character_budget": loss_summary()},
         }
         def dialogue_proposal(*, context_complete: bool) -> dict[str, Any]:
-            if update_ledger:
+            retained_events = payload.get("discourse_update_ledger", [])
+            if retained_events:
                 return build_dialogue_state_proposal(
-                    update_ledger, context_complete=context_complete,
+                    retained_events, context_complete=context_complete,
                 )
             return {
                 "schema_version": "adgi-dialogue-state-proposal-v1",
