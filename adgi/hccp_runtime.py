@@ -116,6 +116,8 @@ class HCCPRuntime:
         *,
         token_budget: int,
         token_counter: Callable[[dict[str, Any]], int],
+        tokenizer_fingerprint: str,
+        chat_template_fingerprint: str,
         recent_turn_limit: int = 8,
     ) -> dict[str, Any]:
         """Build a bounded prompt context without lossy rewriting of recent turns.
@@ -134,6 +136,10 @@ class HCCPRuntime:
             raise ValueError("token_budget must be a positive integer")
         if not callable(token_counter):
             raise TypeError("token_counter must be callable")
+        tokenizer_fingerprint = self._require_id(tokenizer_fingerprint, "tokenizer_fingerprint")
+        chat_template_fingerprint = self._require_id(
+            chat_template_fingerprint, "chat_template_fingerprint"
+        )
 
         turns = self._turns.get(session_id, OrderedDict())
         evidence = self._evidence.get(session_id, OrderedDict())
@@ -216,6 +222,8 @@ class HCCPRuntime:
         return {
             "schema": "adgi-hccp-runtime-context-v1",
             "session_id": session_id,
+            "tokenizer_fingerprint": tokenizer_fingerprint,
+            "chat_template_fingerprint": chat_template_fingerprint,
             "recent_turns": recent,
             "active_older_evidence": selected,
             "lineage": prepared["lineage"],
