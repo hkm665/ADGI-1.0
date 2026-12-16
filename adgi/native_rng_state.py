@@ -94,7 +94,37 @@ def validate_training_rng_state(value: Mapping[str, Any]) -> dict[str, Any]:
         if item.dtype != torch.uint8 or item.ndim != 1 or item.numel() == 0:
             raise ValueError("Torch CUDA RNG states must be non-empty uint8 vectors")
         clean_cuda.append(item)
+    # Exercise each state against an isolated generator before any process-global
+    # state is changed. This catches malformed payloads during checkpoint preflight.
+    try:
+        random.Random().setstate(tuple(python_state))
+        torch.Generator(device="cpu").set_state(cpu_state)
+    except Exception as exc:
+        raise ValueError(f"invalid Python/Torch CPU RNG state: {exc}") from exc
+    if clean_cuda:
+        if not torch.cuda.is_available() or torch.cuda.device_count() != len(clean_cuda):
+            raise RuntimeError("checkpoint CUDA RNG topology does not match the current runtime")
+        for index, state in enumerate(clean_cuda):
+            try:
+                torch.Generator(device=f"cuda:{index}").set_state(state)
+            except Exception as exc:
+                raise ValueError(f"invalid Torch CUDA RNG state for device {index}: {exc}") from exc
     numpy_state = _validate_numpy_state(value["numpy_random_state"])
+    if numpy_state is not None:
+        try:
+            import numpy as np
+        except ImportError as exc:
+            raise RuntimeError("checkpoint contains NumPy RNG state but NumPy is unavailable") from exc
+        try:
+            np.random.RandomState().set_state((
+                numpy_state["algorithm"],
+                np.asarray(numpy_state["keys"], dtype=np.uint32),
+                numpy_state["position"],
+                numpy_state["has_gaussian"],
+                numpy_state["cached_gaussian"],
+            ))
+        except Exception as exc:
+            raise ValueError(f"invalid NumPy RNG state: {exc}") from exc
     return {
         "schema": RNG_STATE_SCHEMA,
         "python_random_state": tuple(python_state),
