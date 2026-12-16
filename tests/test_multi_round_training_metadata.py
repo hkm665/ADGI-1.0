@@ -53,6 +53,7 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
             "parent_round_id": "corpus-a-round-1",
             "prior_extractions_ref": "ledger://corpus-a/round-1",
             "prior_ledger_digest": "b" * 64,
+            "parent_checkpoint_sha256": "c" * 64,
         })
         self.assertEqual(_validated_multi_round_metadata(value)["round_index"], 2)
 
@@ -91,6 +92,7 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
             "parent_round_id": "corpus-a-round-1",
             "prior_extractions_ref": "ledger://corpus-a/round-1",
             "prior_ledger_digest": "b" * 64,
+            "parent_checkpoint_sha256": "c" * 64,
         })
         document = TextDocument(
             document_id="doc-2", text="target text", source="fixture",
@@ -133,6 +135,7 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
             "schema": LEDGER_SCHEMA,
             "parent_round_id": "corpus-a-round-1",
             "prior_ledger_digest": actual_digest,
+            "parent_checkpoint_sha256": "c" * 64,
             "entries": [tampered],
         })
         document = TextDocument(
@@ -151,6 +154,7 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
             "parent_round_id": "corpus-a-round-1",
             "prior_extractions_ref": "ledger://corpus-a/round-1",
             "prior_ledger_digest": actual_digest,
+            "parent_checkpoint_sha256": "c" * 64,
         })
         metadata["source_digest"] = round_source_corpus_fingerprint([document])
         metadata = _validated_multi_round_metadata(metadata)
@@ -173,6 +177,7 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
             "parent_round_id": "corpus-a-round-1",
             "prior_extractions_ref": "ledger://corpus-a/round-1",
             "prior_ledger_digest": prior_digest,
+            "parent_checkpoint_sha256": "c" * 64,
         })
         metadata = _validated_multi_round_metadata(metadata)
         task = json.dumps({
@@ -190,6 +195,7 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
                 "schema":LEDGER_SCHEMA,
                 "parent_round_id":"corpus-a-round-1",
                 "prior_ledger_digest":prior_digest,
+                "parent_checkpoint_sha256":"c" * 64,
                 "entries":[entry],
             }),"source_ref":"ledger://corpus-a/round-1","trust":"candidate"},
         ]
