@@ -628,6 +628,7 @@ class NLPSystemTests(unittest.TestCase):
         self.assertTrue(result["context_truncated"])
         context = self.provider.requests[-1].context
         self.assertEqual(context["context_continuity_status"], "incomplete_requires_clarification")
+        self.assertEqual(context["recent_turns"][-1]["content"], "第二轮")
         character_loss = context["context_loss_manifest"]["character_budget"]
         self.assertGreater(character_loss["dropped_turn_count"], 0)
         self.assertEqual(len(character_loss["dropped_ids_sha256"]), 64)
