@@ -101,6 +101,24 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         self.assertIn(high.memory_id, result_ids)
         self.assertNotIn(low.memory_id, result_ids)
 
+    def test_counterevidence_edges_receive_priority_under_tight_fanout(self):
+        seed = self.runtime.write(self.record("counter-seed", "unique query anchor"))
+        supporting = self.runtime.write(self.record(
+            "supporting", "supporting detail", importance=0.8, causal_value=0.8, reliability=0.8))
+        contradicting = self.runtime.write(self.record(
+            "contradicting", "counterevidence detail", importance=0.8, causal_value=0.8,
+            reliability=0.8))
+        self.runtime.link(seed, supporting, "SUPPORTS", tenant_id="t1", domain_id="d1",
+                          epistemic_status="DECLARED", confidence=0.8)
+        self.runtime.link(seed, contradicting, "CONTRADICTS", tenant_id="t1", domain_id="d1",
+                          epistemic_status="DECLARED", confidence=0.8)
+        result = self.runtime.search("unique query", **self.scope, token_budget=10000,
+                                     max_hops=1, max_fanout=1)
+        result_ids = {handle.memory_id for handle in result.handles}
+        self.assertIn(seed.memory_id, result_ids)
+        self.assertIn(contradicting.memory_id, result_ids)
+        self.assertNotIn(supporting.memory_id, result_ids)
+
     def test_search_does_not_return_edges_to_budget_omitted_nodes(self):
         seed = self.runtime.write(self.record("budget-seed", "unique seed query anchor"))
         neighbor = self.runtime.write(self.record("budget-neighbor", "unmatched causal neighbor"))
