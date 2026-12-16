@@ -23,9 +23,12 @@ derived, versioned evidence.
 - **Materialization:** inject recent raw turns plus active evidence from older
   turns. Evidence already present in recent verbatim turns is not injected a
   second time, including when a recent duplicate was collapsed behind an older canonical record.
-- **Budget:** count with the exact serving tokenizer. If protected recent turns
-  alone exceed the budget, fail closed and request a larger budget or an
-  explicit user-approved policy; never silently truncate.
+- **Budget:** the counter callback receives the complete candidate context
+  (recent turns plus selected older evidence) and must apply the exact serving
+  chat template and tokenizer. Do not sum independently tokenized fragments:
+  chat-template tokens and token-boundary merges make that inaccurate. If
+  protected recent turns alone exceed the budget, fail closed; never silently
+  truncate.
 
 ## Training and inference share semantics, not storage lifecycle
 
@@ -40,9 +43,13 @@ here is a reference adapter only.
 
 1. Call runtime append only after the raw turn is durably recorded.
 2. Extract candidate evidence separately; model-generated candidates remain
-   unverified and cannot authorize actions.
+   unverified and cannot authorize actions. The runtime requires a trusted,
+   injected `evidence_verifier` callback for assistant/model-generated evidence;
+   a caller-supplied `verified: true` field is not an authority.
 3. Validate evidence schema, source turn and correction references.
-4. Materialize before the language model call using the exact model tokenizer.
+4. Materialize before the language model call using the exact model chat
+   template and tokenizer; count the entire candidate prompt on every selection
+   step, not independent text fragments.
 5. Log hashes, counts, lineage/version and latency; raw text logging remains
    subject to privacy policy.
 6. Evaluate full-history baseline versus runtime materialization on frozen
