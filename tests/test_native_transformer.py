@@ -276,7 +276,7 @@ class NativeTransformerTests(unittest.TestCase):
    )
    step=model(
     tokens[:,3:],past_key_values=prefill["past_key_values"],
-    attention_mask=torch.ones((1,7),dtype=torch.long),use_cache=True,
+    attention_mask=torch.ones((2,7),dtype=torch.long),use_cache=True,
    )
   self.assertTrue(torch.allclose(
    full[:,-1,:],step["logits"][:,-1,:],atol=1e-5,rtol=1e-5,
