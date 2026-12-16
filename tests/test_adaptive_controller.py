@@ -66,7 +66,7 @@ class AdaptiveControllerTests(unittest.TestCase):
         )).eval()
         model.lm_head = torch.nn.Linear(16, 32, bias=True)
         torch.nn.init.zeros_(model.lm_head.weight)
-        torch.nn.init.full_(model.lm_head.bias, -10.0)
+        torch.nn.init.constant_(model.lm_head.bias, -10.0)
         model.lm_head.bias.data[0] = 10.0
         controller = AdaptiveHaltingController(hidden_dim=4).eval()
         for parameter in controller.parameters():
@@ -94,7 +94,7 @@ class AdaptiveControllerTests(unittest.TestCase):
         )).eval()
         model.lm_head = torch.nn.Linear(16, 32, bias=True)
         torch.nn.init.zeros_(model.lm_head.weight)
-        torch.nn.init.full_(model.lm_head.bias, -10.0)
+        torch.nn.init.constant_(model.lm_head.bias, -10.0)
         model.lm_head.bias.data[0] = 10.0
         fingerprint = compute_model_fingerprint(model)
         calibration = AdaptiveComputeCalibration(
@@ -134,7 +134,7 @@ class AdaptiveControllerTests(unittest.TestCase):
         )).eval()
         model.lm_head = torch.nn.Linear(16, 32, bias=True)
         torch.nn.init.zeros_(model.lm_head.weight)
-        torch.nn.init.full_(model.lm_head.bias, -10.0)
+        torch.nn.init.constant_(model.lm_head.bias, -10.0)
         model.lm_head.bias.data[0] = 10.0
         fingerprint = compute_model_fingerprint(model)
         calibration = AdaptiveComputeCalibration(
