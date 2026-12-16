@@ -568,5 +568,27 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
 
 
 
+    def test_graph_cycle_does_not_duplicate_same_edge_across_hops(self):
+        seed = self.runtime.write(self.record("cycle-seed", "alpha anchor fact"))
+        neighbor = self.runtime.write(self.record("cycle-neighbor", "beta connected fact"))
+        self.runtime.link(
+            seed, neighbor, "SUPPORTS", tenant_id="t1", domain_id="d1",
+            evidence_refs=("cycle:evidence",),
+            epistemic_status="DECLARED", confidence=0.8,
+        )
+
+        result = self.runtime.search(
+            "alpha", **self.scope, token_budget=10000, max_hops=2, max_fanout=4)
+        seed_payload = next(item for item in result.items if item["memory_id"] == seed.memory_id)
+        neighbor_payload = next(item for item in result.items if item["memory_id"] == neighbor.memory_id)
+        self.assertEqual(len(seed_payload["causal_relations"]), 1)
+        self.assertEqual(len(neighbor_payload["causal_relations"]), 1)
+        self.assertEqual(
+            seed_payload["causal_relations"][0]["source"],
+            neighbor_payload["causal_relations"][0]["source"],
+        )
+
+
+
 if __name__ == "__main__":
     unittest.main()
