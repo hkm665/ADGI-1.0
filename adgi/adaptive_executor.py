@@ -153,7 +153,7 @@ def adaptive_forward(
     if input_ids.device != model.token_embedding.weight.device:
         raise ValueError("input_ids must be on the model device")
     requested_layer_cap = cfg.n_layers if max_executed_layers is None else min(max_executed_layers, cfg.n_layers)
-    fraction_cap = max(active_policy.stage_size, int(cfg.n_layers * budget_remaining_fraction))
+    fraction_cap = int(cfg.n_layers * budget_remaining_fraction)
     budget_cap = min(requested_layer_cap, fraction_cap, cfg.n_layers)
     budget_cap = (budget_cap // active_policy.stage_size) * active_policy.stage_size
     if budget_cap < active_policy.stage_size:
