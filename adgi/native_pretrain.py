@@ -128,6 +128,8 @@ def _training_identity(profile_id, model_config, tokenizer_metadata, manifest):
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if args.max_seq_len is None:
+        args.max_seq_len = 768 if args.profile == "smoke" else 4096
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     documents = load_text_documents(args.data)
