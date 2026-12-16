@@ -65,6 +65,8 @@ jobs:
         run: python -m unittest tests.test_multi_round_extraction tests.test_multi_round_training_metadata tests.test_native_data -v
       - name: Native pretraining CLI contract
         run: python -m adgi.native_pretrain --help
+      - name: Immutable tokenizer artifact integrity and round-trip
+        run: python -m unittest discover -s tests -p 'test_native_tokenizer_artifact.py' -v
       - name: Native training checkpoint lifecycle and resume
         run: python -m unittest discover -s tests -p 'test_native_training.py' -v
       - name: Native continual learning Fisher EWC and replay lifecycle

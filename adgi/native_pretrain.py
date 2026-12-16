@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+from pathlib import Path
 
 import torch
 
@@ -13,6 +14,9 @@ from .native_data import (
     split_text_documents,
 )
 from .native_tokenizer import ByteBPETokenizer
+from .native_tokenizer_artifact import (
+    load_tokenizer_artifact, save_tokenizer_artifact, tokenizer_to_artifact_metadata,
+)
 from .native_training import _validated_multi_round_metadata
 from .native_training import (
     CHECKPOINT_SCHEMA,
@@ -26,7 +30,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", required=True, help="UTF-8 .txt/.md files or JSONL corpus directory/file")
     parser.add_argument("--output", required=True, help="checkpoint destination")
-    parser.add_argument("--resume", help="resume from an ADGI checkpoint with identical corpus/tokenizer metadata")
+    parser.add_argument("--resume", help="resume from an ADGI checkpoint with compatible frozen base identity")
+    parser.add_argument("--tokenizer-artifact", help="load an existing immutable tokenizer artifact")
+    parser.add_argument("--initialize-tokenizer-artifact", action="store_true", help="create the tokenizer artifact at --tokenizer-artifact; fails if it already exists")
     parser.add_argument("--round-manifest", help="JSON MRKE round identity manifest; required to start/resume a round-aware run")
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
@@ -143,6 +149,8 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     random.seed(args.seed)
     torch.manual_seed(args.seed)
+    if args.initialize_tokenizer_artifact and not args.tokenizer_artifact:
+        raise ValueError("--initialize-tokenizer-artifact requires --tokenizer-artifact")
     round_metadata = _load_round_manifest(args.round_manifest)
     if round_metadata is not None and not args.use_cognitive_context:
         raise ValueError("--round-manifest requires --use-cognitive-context")
@@ -154,6 +162,7 @@ def main(argv=None) -> int:
         seed=args.seed,
     )
     resume_payload = None
+    tokenizer_artifact_report = None
     if args.resume:
         resume_payload = torch.load(args.resume, map_location=args.device, weights_only=True)
         if not isinstance(resume_payload, dict) or resume_payload.get("schema") != CHECKPOINT_SCHEMA:
@@ -162,20 +171,33 @@ def main(argv=None) -> int:
         tokenizer_name = saved_metadata.get("tokenizer")
         if tokenizer_name == ByteBPETokenizer.tokenizer_id:
             tokenizer = ByteBPETokenizer.from_metadata(saved_metadata)
-        elif saved_metadata.get("kind") == "byte-utf8-v1":
+        elif saved_metadata.get("kind") == "byte-utf8-v1" or tokenizer_name == "adgi-utf8-byte-tokenizer-v1":
             tokenizer = ByteTokenizer()
         else:
             raise ValueError("resume checkpoint has unsupported tokenizer metadata")
+        if args.tokenizer_artifact:
+            artifact_tokenizer, tokenizer_artifact_report = load_tokenizer_artifact(args.tokenizer_artifact)
+            if tokenizer_to_artifact_metadata(artifact_tokenizer) != tokenizer_to_artifact_metadata(tokenizer):
+                raise ValueError("tokenizer artifact does not match resume checkpoint tokenizer")
     else:
-        samples = _build_tokenizer_corpus(
-            train_documents,
-            include_context=args.use_cognitive_context,
-            max_bytes=args.tokenizer_sample_bytes,
-        )
-        tokenizer = ByteBPETokenizer.train(
-            samples,
-            vocab_size=args.tokenizer_vocab_size,
-        )
+        if args.tokenizer_artifact and Path(args.tokenizer_artifact).exists():
+            tokenizer, tokenizer_artifact_report = load_tokenizer_artifact(args.tokenizer_artifact)
+        else:
+            if args.tokenizer_artifact and not args.initialize_tokenizer_artifact:
+                raise FileNotFoundError(
+                    "tokenizer artifact does not exist; pass --initialize-tokenizer-artifact only for the first frozen-base creation"
+                )
+            samples = _build_tokenizer_corpus(
+                train_documents,
+                include_context=args.use_cognitive_context,
+                max_bytes=args.tokenizer_sample_bytes,
+            )
+            tokenizer = ByteBPETokenizer.train(
+                samples,
+                vocab_size=args.tokenizer_vocab_size,
+            )
+            if args.tokenizer_artifact:
+                tokenizer_artifact_report = save_tokenizer_artifact(tokenizer, args.tokenizer_artifact)
     train_loader, validation_loader, manifest = build_text_dataloaders(
         args.data,
         batch_size=args.batch_size,
@@ -204,7 +226,7 @@ def main(argv=None) -> int:
             raise ValueError("resume sequence/context configuration does not match checkpoint")
     else:
         tokenizer_metadata = {
-            **tokenizer.to_metadata(),
+            **tokenizer_to_artifact_metadata(tokenizer),
             "corpus": manifest,
         }
         model_config = NativeTransformerConfig(
@@ -241,7 +263,8 @@ def main(argv=None) -> int:
         "global_step": result["global_step"],
         "history": result["history"],
         "corpus": manifest,
-        "tokenizer": tokenizer.to_metadata(),
+        "tokenizer": tokenizer_to_artifact_metadata(tokenizer),
+        "tokenizer_artifact": tokenizer_artifact_report,
         "model_config": model_config.to_dict(),
         "multi_round": result["multi_round"],
         "parameter_count": sum(parameter.numel() for parameter in model.parameters()),
