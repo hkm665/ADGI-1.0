@@ -122,6 +122,11 @@ if torch is not None:
                     raise ValueError("attention_mask must contain only zero/one values")
                 valid = attention_mask.bool()
 
+            # Empty rows are not valid source sequences. Reject them before
+            # block construction so mixed batches cannot silently carry empty samples.
+            if torch.any(~valid.any(dim=1)).item():
+                raise ValueError("each batch row must contain at least one valid source token")
+
             # Block boundaries are physical sequence positions. Until explicit
             # per-sample compaction is implemented, accept only right-padded
             # contiguous prefixes; otherwise identical content can be regrouped
