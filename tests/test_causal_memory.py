@@ -195,6 +195,55 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         finally:
             runtime.close()
 
+    def test_hot_cache_admission_is_value_density_and_byte_bounded(self):
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("value-density-cache.sqlite"),
+            cache_capacity=8, cache_byte_capacity=1500,
+        )
+        try:
+            large_low = runtime.write(self.record(
+                "cache-large-low", "x" * 700, importance=0.1, causal_value=0.1,
+                reliability=0.1, confidence=0.1, reuse_utility=0.0,
+            ))
+            compact_high = runtime.write(self.record(
+                "cache-compact-high", "compact high-value memory",
+                importance=1.0, causal_value=1.0, reliability=1.0,
+                confidence=1.0, reuse_utility=1.0,
+            ))
+            runtime.get(large_low, **self.scope)
+            self.assertIn(large_low.memory_id, [key[0] for key in runtime._cache])
+            runtime.get(compact_high, **self.scope)
+            cached_ids = [key[0] for key in runtime._cache]
+            self.assertIn(compact_high.memory_id, cached_ids)
+            self.assertNotIn(large_low.memory_id, cached_ids)
+            stats = runtime.stats(tenant_id="t1", domain_id="d1")
+            self.assertLessEqual(stats["hot_cache_bytes"], 1500)
+
+            # A correction invalidates every cached version and byte accounting.
+            runtime.write(self.record(
+                "cache-compact-high", "corrected compact memory",
+                importance=1.0, causal_value=1.0, reliability=1.0,
+                confidence=1.0, reuse_utility=1.0,
+            ))
+            stats = runtime.stats(tenant_id="t1", domain_id="d1")
+            self.assertEqual(stats["hot_cache_entries"], 0)
+            self.assertEqual(stats["hot_cache_bytes"], 0)
+        finally:
+            runtime.close()
+
+    def test_hot_cache_rejects_oversized_payload(self):
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("oversized-cache.sqlite"),
+            cache_capacity=8, cache_byte_capacity=100,
+        )
+        try:
+            handle = runtime.write(self.record("oversized", "large payload " * 100))
+            runtime.get(handle, **self.scope)
+            self.assertEqual(runtime.stats(tenant_id="t1", domain_id="d1")["hot_cache_entries"], 0)
+            self.assertEqual(runtime.stats(tenant_id="t1", domain_id="d1")["hot_cache_bytes"], 0)
+        finally:
+            runtime.close()
+
     def test_historical_retrieval_excludes_memory_recorded_after_target_time(self):
         item = {
             "decay_class": "STABLE",
