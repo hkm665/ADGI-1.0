@@ -43,6 +43,10 @@ jobs:
         run: python -m unittest tests.test_adaptive_calibration -v
       - name: ADGI learned halting controller and training objective
         run: python -m unittest tests.test_adaptive_controller -v
+      - name: ADGI leakage-safe halting controller training CLI
+        run: python scripts/train_adaptive_controller.py --help
+      - name: ADGI controller training checkpoint and group-leakage smoke
+        run: python -m unittest tests.test_adaptive_controller_training -v
       - name: ADGI autoregressive adaptive generation and global compute budget
         run: python -m unittest tests.test_adaptive_generation -v
       - name: ADGI native Transformer training and checkpoint lifecycle
