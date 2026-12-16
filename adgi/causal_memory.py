@@ -43,6 +43,10 @@ class CausalMemoryError(ValueError):
     """Invalid memory contract or operation."""
 
 
+class MemoryNotCurrentError(CausalMemoryError):
+    """An exact-version record is no longer eligible for current retrieval."""
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -486,23 +490,18 @@ class CausalMemoryRuntime:
             # target time. Cached payloads are never authoritative for lifecycle,
             # validity windows, decay or authorization.
             item = self._row_payload(row)
-            if self._freshness(item, target_time) <= 0:
+            if (current_only or target_time is not None) and self._freshness(item, effective_time) <= 0:
                 self._audit(tenant_id, domain_id, "memory_read_not_valid", handle.memory_id,
-                            {"version": handle.version, "target_time": target_time,
+                            {"version": handle.version, "target_time": effective_time,
                              "status": item["status"], "valid_from": item["valid_from"],
                              "valid_to": item["valid_to"], "recorded_at": item["recorded_at"]})
                 self._db.commit()
-                raise CausalMemoryError("memory is not valid at the requested target_time")
+                raise MemoryNotCurrentError("memory is no longer current or temporally valid")
             if (not self._authorized(item, subject, purpose, tenant_id, domain_id)
                 or (self.acl_checker is not None and not self.acl_checker(item, subject, purpose))):
                 self._audit(tenant_id, domain_id, "memory_read_denied", handle.memory_id, {"subject": subject, "purpose": purpose})
                 self._db.commit()
                 raise PermissionError("memory read denied by current ACL")
-            if current_only and self._freshness(item, effective_time) <= 0:
-                self._audit(tenant_id, domain_id, "memory_read_stale_denied", handle.memory_id,
-                            {"version": handle.version, "target_time": effective_time})
-                self._db.commit()
-                raise CausalMemoryError("memory is no longer current or temporally valid")
             key = (handle.memory_id, handle.version, subject, tenant_id, domain_id, purpose, policy_version)
             cached = self._cache.get(key)
             if cached is not None:
@@ -811,9 +810,13 @@ class CausalMemoryRuntime:
                 handle = MemoryHandle(item["memory_id"], int(item["version"]))
                 cache_key = (handle.memory_id, handle.version, subject, tenant_id, domain_id, purpose, policy_version)
                 was_cached = cache_key in self._cache
-                payload = self.get(handle, subject=subject, purpose=purpose, tenant_id=tenant_id,
-                                   domain_id=domain_id, policy_version=policy_version,
-                                   target_time=target_time, current_only=True)
+                try:
+                    payload = self.get(handle, subject=subject, purpose=purpose, tenant_id=tenant_id,
+                                       domain_id=domain_id, policy_version=policy_version,
+                                       target_time=target_time, current_only=True)
+                except MemoryNotCurrentError:
+                    omitted += 1
+                    continue
                 hits += int(was_cached)
                 payload.update({"priority": item["priority"], "freshness": item["freshness"],
                                 "query_relevance": item["query_relevance"],
@@ -1006,9 +1009,13 @@ class CausalMemoryRuntime:
             key = (handle.memory_id, handle.version, subject, tenant_id,
                    domain_id, purpose, policy_version)
             was_cached = key in self._cache
-            item = self.get(handle, subject=subject, purpose=purpose, tenant_id=tenant_id,
-                            domain_id=domain_id, policy_version=policy_version,
-                            current_only=True)
+            try:
+                item = self.get(handle, subject=subject, purpose=purpose, tenant_id=tenant_id,
+                                domain_id=domain_id, policy_version=policy_version,
+                                target_time=target_time, current_only=True)
+            except MemoryNotCurrentError:
+                omitted += 1
+                continue
             hits += int(was_cached)
             # Count the aggregate payload shape returned to the caller.
             candidate_output = [*output, item]
