@@ -194,32 +194,42 @@ class CausalMemoryRuntime:
         self._db.execute("INSERT INTO audit VALUES(?,?,?,?,?,?,?)",
                          (str(uuid.uuid4()), tenant, domain, action, memory_id, _json(detail), _now()))
 
-    def write(self, record: MemoryRecord) -> MemoryHandle:
+    def _write_record(self, record: MemoryRecord, *, extra_audit=None) -> MemoryHandle:
         self._validate_record(record)
         with self._lock:
-            row = self._db.execute(
-                "SELECT memory_id,version FROM memories WHERE tenant_id=? AND domain_id=? AND idempotency_key=? ORDER BY version DESC LIMIT 1",
-                (record.tenant_id, record.domain_id, record.idempotency_key)).fetchone()
-            now = _now()
-            memory_id = row["memory_id"] if row else str(uuid.uuid4())
-            version = int(row["version"]) + 1 if row else 1
-            if row:
-                self._db.execute("UPDATE memories SET status='SUPERSEDED' WHERE memory_id=? AND version=?",
-                                 (memory_id, row["version"]))
-            source_hash = record.source_hash or hashlib.sha256(record.content.encode("utf-8")).hexdigest()
-            values = (memory_id, record.tenant_id, record.domain_id, record.idempotency_key,
-                      version, record.entity_type, record.content, _json(record.source_refs),
-                      source_hash, record.valid_from, record.valid_to, now, record.decay_class,
-                      float(record.importance), float(record.causal_value), float(record.reliability),
-                      float(record.reuse_utility), float(record.confidence), record.status,
-                      _json(record.allowed_subjects), _json(record.allowed_purposes),
-                      record.sensitivity, _json(dict(record.metadata)))
-            self._db.execute("INSERT INTO memories VALUES(" + ",".join("?" for _ in values) + ")", values)
-            self._audit(record.tenant_id, record.domain_id, "memory_write", memory_id,
-                        {"version": version, "entity_type": record.entity_type})
-            self._db.commit()
+            try:
+                row = self._db.execute(
+                    "SELECT memory_id,version FROM memories WHERE tenant_id=? AND domain_id=? AND idempotency_key=? ORDER BY version DESC LIMIT 1",
+                    (record.tenant_id, record.domain_id, record.idempotency_key)).fetchone()
+                now = _now()
+                memory_id = row["memory_id"] if row else str(uuid.uuid4())
+                version = int(row["version"]) + 1 if row else 1
+                if row:
+                    self._db.execute("UPDATE memories SET status='SUPERSEDED' WHERE memory_id=? AND version=?",
+                                     (memory_id, row["version"]))
+                source_hash = record.source_hash or hashlib.sha256(record.content.encode("utf-8")).hexdigest()
+                values = (memory_id, record.tenant_id, record.domain_id, record.idempotency_key,
+                          version, record.entity_type, record.content, _json(record.source_refs),
+                          source_hash, record.valid_from, record.valid_to, now, record.decay_class,
+                          float(record.importance), float(record.causal_value), float(record.reliability),
+                          float(record.reuse_utility), float(record.confidence), record.status,
+                          _json(record.allowed_subjects), _json(record.allowed_purposes),
+                          record.sensitivity, _json(dict(record.metadata)))
+                self._db.execute("INSERT INTO memories VALUES(" + ",".join("?" for _ in values) + ")", values)
+                self._audit(record.tenant_id, record.domain_id, "memory_write", memory_id,
+                            {"version": version, "entity_type": record.entity_type})
+                if extra_audit:
+                    self._audit(record.tenant_id, record.domain_id, extra_audit["action"],
+                                memory_id, extra_audit["detail"])
+                self._db.commit()
+            except Exception:
+                self._db.rollback()
+                raise
             self._invalidate(memory_id)
             return MemoryHandle(memory_id, version)
+
+    def write(self, record: MemoryRecord) -> MemoryHandle:
+        return self._write_record(record)
 
     def _invalidate(self, memory_id: str) -> None:
         for key in list(self._cache):
