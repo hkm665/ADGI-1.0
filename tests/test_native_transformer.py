@@ -150,7 +150,9 @@ class NativeTransformerTests(unittest.TestCase):
   torch.manual_seed(227)
   m=build_model(self.config()).eval()
   tokens=torch.tensor([[1,10,11,12],[1,20,21,22]])
-  positions=torch.tensor([[4,5,6,7],[12,13,14,15]],dtype=torch.long)
+  # Non-uniform gaps change relative rotary distances; a uniform shift
+  # alone is intentionally invariant under standard RoPE.
+  positions=torch.tensor([[4,5,9,10],[12,13,20,21]],dtype=torch.long)
   with torch.no_grad():
    batched=m(tokens,position_ids=positions)["logits"]
    first=m(tokens[:1],position_ids=positions[:1].reshape(-1))["logits"]
