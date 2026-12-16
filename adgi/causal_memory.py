@@ -320,6 +320,15 @@ class CausalMemoryRuntime:
             self._db.commit()
             return item
 
+    def _count_tokens(self, payload: Mapping[str, Any]) -> int:
+        serialized = _json(payload)
+        if self.token_counter is not None:
+            count = self.token_counter(serialized)
+            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                raise CausalMemoryError("token_counter must return a non-negative integer")
+            return count
+        return max(1, math.ceil(len(serialized.encode("utf-8")) / 4))
+
     @staticmethod
     def _freshness(item: Mapping[str, Any], target_time: str) -> float:
         decay = item["decay_class"]
@@ -459,18 +468,11 @@ class CausalMemoryRuntime:
                                          "priority": 0.10 * item["causal_value"] + 0.10 * item["importance"]})
                             selected[(mid, version)] = item
                             frontier.add((mid, version))
-            # Direct matches rank ahead of graph-only context. The tokenizer hook
-            # is applied consistently; character/4 remains a fallback estimate.
+            # Direct matches rank ahead of graph-only context. Count complete serialized
+            # payloads, including metadata, provenance and attached causal relations.
             ordered = sorted(selected.values(), key=lambda x: (x["priority"], x["recorded_at"]), reverse=True)
             output, handles, used, omitted, hits = [], [], 0, 0, 0
             for item in ordered:
-                estimate = (self.token_counter(item["content"]) if self.token_counter
-                            else max(1, math.ceil(len(item["content"]) / 4)))
-                if isinstance(estimate, bool) or not isinstance(estimate, int) or estimate < 0:
-                    raise CausalMemoryError("token_counter must return a non-negative integer")
-                if used + estimate > token_budget:
-                    omitted += 1
-                    continue
                 handle = MemoryHandle(item["memory_id"], int(item["version"]))
                 cache_key = (handle.memory_id, handle.version, subject, tenant_id, domain_id, purpose, policy_version)
                 was_cached = cache_key in self._cache
@@ -493,6 +495,10 @@ class CausalMemoryRuntime:
                 payload.update({"priority": item["priority"], "freshness": item["freshness"],
                                 "query_relevance": item["query_relevance"],
                                 "causal_relations": relations})
+                estimate = self._count_tokens(payload)
+                if used + estimate > token_budget:
+                    omitted += 1
+                    continue
                 output.append(payload)
                 handles.append(handle)
                 used += estimate
@@ -595,10 +601,7 @@ class CausalMemoryRuntime:
             item = self.get(handle, subject=subject, purpose=purpose, tenant_id=tenant_id,
                             domain_id=domain_id, policy_version=policy_version)
             hits += int(was_cached)
-            estimate = (self.token_counter(item["content"]) if self.token_counter
-                        else max(1, math.ceil(len(item["content"]) / 4)))
-            if isinstance(estimate, bool) or not isinstance(estimate, int) or estimate < 0:
-                raise CausalMemoryError("token_counter must return a non-negative integer")
+            estimate = self._count_tokens(item)
             if used + estimate > token_budget:
                 omitted += 1
                 continue
