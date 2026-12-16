@@ -106,7 +106,10 @@ class NLPSystemTests(unittest.TestCase):
             # Create a real persisted source turn; capture must bind to it rather
             # than trusting caller-supplied source reference strings.
             nlp.process("owned-conversation", "User stated a project constraint")
-            source_turn = nlp.get_conversation("owned-conversation").turns[-1]
+            source_turn = next(
+                turn for turn in nlp.get_conversation("owned-conversation").turns
+                if turn.source == "user_input"
+            )
             # Deliberately hostile candidate scope and wildcard ACL must be ignored.
             candidate = MemoryRecord(
                 tenant_id="attacker-tenant", domain_id="attacker-domain",
