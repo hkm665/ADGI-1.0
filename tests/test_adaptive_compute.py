@@ -158,9 +158,11 @@ class AdaptiveComputePolicyTests(unittest.TestCase):
         self.assertEqual(decision.action, "halt_max_depth")
 
     def test_physical_base_cannot_be_changed(self):
-        for invalid in (80, 48.0, True):
+        with self.assertRaisesRegex(ValueError, "fixed at exactly 48"):
+            AdaptiveComputePolicy(max_layers=80)
+        for invalid in (48.0, True):
             with self.subTest(max_layers=invalid):
-                with self.assertRaisesRegex(ValueError, "fixed at exactly 48"):
+                with self.assertRaisesRegex(ValueError, "max_layers must be a positive integer"):
                     AdaptiveComputePolicy(max_layers=invalid)
 
     def test_invalid_signal_calibration_and_stage_boundary_rejected(self):
