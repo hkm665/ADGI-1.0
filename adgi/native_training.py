@@ -121,6 +121,8 @@ def _is_lcsi_state_name(name: str) -> bool:
         _is_native_layer_lcsi_reader_name(name)
         or name.startswith("lcsi.reader.")
         or name.startswith("lcsi.encoder.")
+        or name.startswith("cognitive_state_record_mlp.")
+        or name.startswith("cognitive_state_record_norm.")
     )
 
 
@@ -132,7 +134,11 @@ def native_lcsi_parameter_manifest(model: Any) -> dict[str, list[str]]:
     reader_names = sorted(name for name in named_parameters if _is_lcsi_reader_name(name))
     private_encoder_names = sorted(
         name for name in named_parameters
-        if name.startswith("lcsi.encoder.")
+        if (
+            name.startswith("lcsi.encoder.")
+            or name.startswith("cognitive_state_record_mlp.")
+            or name.startswith("cognitive_state_record_norm.")
+        )
     )
     shared_embedding_names = sorted(
         name for name in named_parameters
