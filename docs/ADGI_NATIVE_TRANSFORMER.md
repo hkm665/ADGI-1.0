@@ -70,6 +70,17 @@ The controller should emit an auditable decision record: chosen exit layer, sign
 5. Held-out calibration: early exit must meet a pre-registered non-inferiority margin on task success and evidence-use accuracy while materially reducing measured compute/latency.
 6. Only after runtime adaptive compute passes should offline layer pruning/growth experiments be considered.
 
+### First implementation slice (policy scaffold only)
+
+Implemented in `adgi/adaptive_compute.py` with unit coverage in `tests/test_adaptive_compute.py`:
+- Six 8-layer stages over a 48-layer ceiling; early exit is not allowed before 16 layers.
+- A deterministic, explicit signal contract for task complexity, uncertainty, prediction stability, representation convergence, evidence sufficiency, answerability, remaining budget, unresolved conflict and out-of-distribution detection.
+- Unresolved conflict, insufficient evidence, low answerability or OOD status raises the required depth to 48 and marks the result for qualification/abstention.
+- Exhausted hard budget halts immediately and marks an incomplete result for qualification/abstention.
+- Stable, low-complexity and evidence-sufficient tasks may request early halt after the minimum depth.
+
+This is a **policy scaffold**, not a trained halting controller. It is not connected to the Transformer forward/generate serving path, and it does not yet save compute. No learned intermediate exit heads, calibration dataset, task-quality result or latency reduction is claimed. Next implementation must connect stage-boundary hidden states to trained exit heads, validate signal calibration, and compare against fixed-depth inference on held-out tasks.
+
 **Decision:** 48 layers remains the canonical base. Adaptive execution depth is the next research direction; physical layer-count changes remain offline and evidence-gated. The first prototype should be stage-boundary early exit, not arbitrary per-layer skipping.
 
 ## Implemented
