@@ -49,6 +49,14 @@ def _tokens(text: str) -> set[str]:
     return {x.casefold() for x in re.findall(r"[\w\u3400-\u9fff]+", text) if x}
 
 
+def _time_lt(left: str, right: str) -> bool:
+    return datetime.fromisoformat(left) < datetime.fromisoformat(right)
+
+
+def _time_gt(left: str, right: str) -> bool:
+    return datetime.fromisoformat(left) > datetime.fromisoformat(right)
+
+
 @dataclass(frozen=True)
 class MemoryRecord:
     tenant_id: str
@@ -166,7 +174,7 @@ class CausalMemoryRuntime:
             value = getattr(record, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= 1:
                 raise CausalMemoryError(f"{name} must be finite and in [0,1]")
-        if record.valid_from and record.valid_to and record.valid_from > record.valid_to:
+        if record.valid_from and record.valid_to and _time_gt(record.valid_from, record.valid_to):
             raise CausalMemoryError("valid_from must not be later than valid_to")
         if not record.allowed_subjects or not record.allowed_purposes:
             raise CausalMemoryError("ACL subject and purpose sets must be non-empty")
@@ -220,7 +228,7 @@ class CausalMemoryRuntime:
             raise CausalMemoryError("edge confidence must be in [0,1]")
         if edge_type == "CAUSES" and (epistemic_status not in {"VERIFIED", "SUPPORTED"} or not evidence_refs):
             raise CausalMemoryError("CAUSES requires VERIFIED/SUPPORTED status and evidence references")
-        if valid_from and valid_to and valid_from > valid_to:
+        if valid_from and valid_to and _time_gt(valid_from, valid_to):
             raise CausalMemoryError("edge valid_from must not be later than valid_to")
         with self._lock:
             for handle in (source, target):
@@ -288,9 +296,9 @@ class CausalMemoryRuntime:
         decay = item["decay_class"]
         if decay == "INVALIDATED" or item["status"] in {"SUPERSEDED", "ARCHIVED", "FROZEN"}:
             return 0.0
-        if item["valid_from"] and target_time < item["valid_from"]:
+        if item["valid_from"] and _time_lt(target_time, item["valid_from"]):
             return 0.0
-        if item["valid_to"] and target_time > item["valid_to"]:
+        if item["valid_to"] and _time_gt(target_time, item["valid_to"]):
             return 0.0
         ttl = _DECAY_SECONDS[decay]
         if ttl is None:
@@ -361,9 +369,9 @@ class CausalMemoryRuntime:
                 for edge in edges:
                     if edge["epistemic_status"] not in {"VERIFIED", "SUPPORTED", "OBSERVED", "DECLARED"}:
                         continue
-                    if edge["valid_from"] and target_time < edge["valid_from"]:
+                    if edge["valid_from"] and _time_lt(target_time, edge["valid_from"]):
                         continue
-                    if edge["valid_to"] and target_time > edge["valid_to"]:
+                    if edge["valid_to"] and _time_gt(target_time, edge["valid_to"]):
                         continue
                     expanded_edges.append(edge)
                     for mid, version in ((edge["source_id"], edge["source_version"]),
