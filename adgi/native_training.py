@@ -247,8 +247,14 @@ def _validated_multi_round_metadata(value: Optional[Mapping[str, Any]]) -> dict[
         or not clean.get("parent_round_id")
         or not isinstance(clean.get("prior_extractions_ref"), str)
         or not clean.get("prior_extractions_ref")
+        or not isinstance(clean.get("prior_ledger_digest"), str)
+        or len(clean.get("prior_ledger_digest", "")) != 64
+        or not isinstance(clean.get("parent_checkpoint_sha256"), str)
+        or len(clean.get("parent_checkpoint_sha256", "")) != 64
     ):
-        raise ValueError("later multi-round runs require parent_round_id and prior_extractions_ref")
+        raise ValueError(
+            "later multi-round runs require parent_round_id, prior_extractions_ref, prior_ledger_digest and parent_checkpoint_sha256"
+        )
     clean["round_aware"] = True
     _safe_metadata(clean, "multi_round_metadata")
     return clean

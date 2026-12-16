@@ -5,16 +5,19 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from adgi.native_pretrain import _validate_round_context
+from adgi.native_pretrain import _validate_parent_checkpoint_binding, _validate_round_context
 
 from adgi.native_training import (
+    CHECKPOINT_SCHEMA,
     NativeTrainingConfig,
     _validated_multi_round_metadata,
     load_native_checkpoint,
     save_native_checkpoint,
     train_native_transformer,
 )
-from adgi.native_data import build_text_dataloaders
+from adgi.native_data import TextDocument, build_text_dataloaders, load_text_documents, round_source_corpus_fingerprint
+from adgi.cognitive_context import CognitiveContextItem
+from adgi.multi_round_extraction import LEDGER_SCHEMA, ExtractionLedgerEntry, ledger_digest
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 
 
@@ -51,6 +54,7 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
             "parent_round_id": "corpus-a-round-1",
             "prior_extractions_ref": "ledger://corpus-a/round-1",
             "prior_ledger_digest": "b" * 64,
+            "parent_checkpoint_sha256": "c" * 64,
         })
         self.assertEqual(_validated_multi_round_metadata(value)["round_index"], 2)
 
@@ -67,16 +71,90 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
             _validated_multi_round_metadata(value)
 
 
+    def test_child_round_requires_exact_parent_checkpoint_and_output_ledger(self):
+        parent = self.round_one()
+        ledger = "b" * 64
+        parent_payload = {
+            "schema": CHECKPOINT_SCHEMA,
+            "training_state": {
+                "multi_round": {**parent, "output_ledger_digest": ledger},
+            },
+        }
+        child = {
+            **self.round_one(),
+            "round_id": "corpus-a-round-2",
+            "round_index": 2,
+            "parent_round_id": "corpus-a-round-1",
+            "prior_extractions_ref": "ledger://corpus-a/round-1",
+            "prior_ledger_digest": ledger,
+            "parent_checkpoint_sha256": "c" * 64,
+        }
+        self.assertTrue(
+            _validate_parent_checkpoint_binding(child, parent_payload, "c" * 64)
+        )
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            _validate_parent_checkpoint_binding(child, parent_payload, "d" * 64)
+        wrong_ledger_payload = {
+            "schema": CHECKPOINT_SCHEMA,
+            "training_state": {
+                "multi_round": {**parent, "output_ledger_digest": "e" * 64},
+            },
+        }
+        with self.assertRaisesRegex(ValueError, "output_ledger_digest"):
+            _validate_parent_checkpoint_binding(child, wrong_ledger_payload, "c" * 64)
+
+    def test_child_round_cannot_reuse_parent_ledger_from_another_corpus(self):
+        parent = self.round_one()
+        parent_payload = {
+            "schema": CHECKPOINT_SCHEMA,
+            "training_state": {
+                "multi_round": {**parent, "output_ledger_digest": "b" * 64},
+            },
+        }
+        child = {
+            **self.round_one(),
+            "round_id": "corpus-other-round-2",
+            "round_index": 2,
+            "source_corpus_id": "corpus-other",
+            "parent_round_id": "corpus-a-round-1",
+            "prior_extractions_ref": "ledger://corpus-a/round-1",
+            "prior_ledger_digest": "b" * 64,
+            "parent_checkpoint_sha256": "c" * 64,
+        }
+        with self.assertRaisesRegex(ValueError, "source_corpus_id"):
+            _validate_parent_checkpoint_binding(child, parent_payload, "c" * 64)
+
+    def test_same_round_resume_is_not_mistaken_for_parent_transition(self):
+        child = {
+            **self.round_one(),
+            "round_id": "corpus-a-round-2",
+            "round_index": 2,
+            "parent_round_id": "corpus-a-round-1",
+            "prior_extractions_ref": "ledger://corpus-a/round-1",
+            "prior_ledger_digest": "b" * 64,
+            "parent_checkpoint_sha256": "c" * 64,
+        }
+        same_round_payload = {
+            "schema": CHECKPOINT_SCHEMA,
+            "training_state": {"multi_round": {**child}},
+        }
+        self.assertFalse(
+            _validate_parent_checkpoint_binding(child, same_round_payload, "f" * 64)
+        )
+
     def test_round_context_requires_task_and_untrusted_evidence(self):
-        metadata = _validated_multi_round_metadata(self.round_one())
-        documents = [SimpleNamespace(
-            document_id="doc-1",
+        document = TextDocument(
+            document_id="doc-1", text="target text", source="fixture",
+            source_corpus_id="corpus-a",
             context=(
-                SimpleNamespace(channel="task", text='{"round":{"round_id":"corpus-a-round-1","round_index":1,"round_objective":"extract atomic facts"}}', trust="candidate"),
-                SimpleNamespace(channel="evidence", text="source text", source_ref="source://doc-1", trust="untrusted"),
+                CognitiveContextItem("task", '{"round":{"round_id":"corpus-a-round-1","round_index":1,"round_objective":"extract atomic facts"}}', "manifest://r1", "candidate"),
+                CognitiveContextItem("evidence", "source text", "source://doc-1", "untrusted"),
             ),
-        )]
-        _validate_round_context(documents, metadata)
+        )
+        metadata = self.round_one()
+        metadata["source_digest"] = round_source_corpus_fingerprint([document])
+        metadata = _validated_multi_round_metadata(metadata)
+        _validate_round_context([document], metadata)
 
     def test_round_context_rejects_missing_prior_ledger_on_later_round(self):
         value = self.round_one()
@@ -86,28 +164,135 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
             "parent_round_id": "corpus-a-round-1",
             "prior_extractions_ref": "ledger://corpus-a/round-1",
             "prior_ledger_digest": "b" * 64,
+            "parent_checkpoint_sha256": "c" * 64,
         })
-        metadata = _validated_multi_round_metadata(value)
-        documents = [SimpleNamespace(
-            document_id="doc-2",
+        document = TextDocument(
+            document_id="doc-2", text="target text", source="fixture",
+            source_corpus_id="corpus-a",
             context=(
-                SimpleNamespace(channel="task", text='{"round":{"round_id":"corpus-a-round-2","round_index":2,"round_objective":"extract atomic facts"}}', trust="candidate"),
-                SimpleNamespace(channel="evidence", text="source text", source_ref="source://doc-2", trust="untrusted"),
+                CognitiveContextItem("task", '{"round":{"round_id":"corpus-a-round-2","round_index":2,"round_objective":"extract atomic facts"}}', "manifest://r2", "candidate"),
+                CognitiveContextItem("evidence", "source text", "source://doc-2", "untrusted"),
             ),
-        )]
+        )
+        value["source_digest"] = round_source_corpus_fingerprint([document])
+        metadata = _validated_multi_round_metadata(value)
         with self.assertRaisesRegex(ValueError, "candidate prior-ledger"):
-            _validate_round_context(documents, metadata)
+            _validate_round_context([document], metadata)
 
-    def test_round_aware_loader_model_checkpoint_resume_end_to_end(self):
-        import torch
-
+    def test_round_context_rejects_wrong_parent_checkpoint_pin_in_ledger_context(self):
+        entry = ExtractionLedgerEntry(
+            "fact-parent-pin", "FACT", "A prior fact", "CANDIDATE",
+            ("source://prior",), "corpus-a-round-1", evidence_status="OBSERVED",
+        ).to_dict()
+        digest = ledger_digest([entry])
+        task = json.dumps({
+            "round": {
+                "round_id": "corpus-a-round-2",
+                "round_index": 2,
+                "round_objective": "extract atomic facts",
+            },
+        })
+        memory = json.dumps({
+            "schema": LEDGER_SCHEMA,
+            "parent_round_id": "corpus-a-round-1",
+            "prior_ledger_digest": digest,
+            "parent_checkpoint_sha256": "d" * 64,
+            "entries": [entry],
+        })
+        document = TextDocument(
+            document_id="doc-parent-pin", text="target", source="fixture",
+            source_corpus_id="corpus-a",
+            context=(
+                CognitiveContextItem("task", task, "manifest://r2", "candidate"),
+                CognitiveContextItem("evidence", "source", "source://current", "untrusted"),
+                CognitiveContextItem("memory", memory, "ledger://corpus-a/round-1", "candidate"),
+            ),
+        )
         metadata = self.round_one()
         metadata.update({
             "round_id": "corpus-a-round-2",
             "round_index": 2,
             "parent_round_id": "corpus-a-round-1",
             "prior_extractions_ref": "ledger://corpus-a/round-1",
-            "prior_ledger_digest": "b" * 64,
+            "prior_ledger_digest": digest,
+            "parent_checkpoint_sha256": "c" * 64,
+        })
+        metadata["source_digest"] = round_source_corpus_fingerprint([document])
+        metadata = _validated_multi_round_metadata(metadata)
+        with self.assertRaisesRegex(ValueError, "candidate prior-ledger"):
+            _validate_round_context([document], metadata)
+
+    def test_round_context_rejects_source_digest_mismatch(self):
+        document = TextDocument(
+            document_id="doc-source-tamper", text="changed target", source="fixture",
+            source_corpus_id="corpus-a",
+            context=(
+                CognitiveContextItem("task", '{"round":{"round_id":"corpus-a-round-1","round_index":1,"round_objective":"extract atomic facts"}}', "manifest://r1", "candidate"),
+                CognitiveContextItem("evidence", "changed source", "source://doc", "untrusted"),
+            ),
+        )
+        metadata = self.round_one()
+        metadata["source_digest"] = "a" * 64
+        metadata = _validated_multi_round_metadata(metadata)
+        with self.assertRaisesRegex(ValueError, "source_digest"):
+            _validate_round_context([document], metadata)
+
+
+    def test_round_context_recomputes_actual_prior_ledger_entries(self):
+        entry = ExtractionLedgerEntry(
+            "fact-1", "FACT", "Original proposition", "CANDIDATE",
+            ("source://prior",), "corpus-a-round-1", evidence_status="OBSERVED",
+        ).to_dict()
+        actual_digest = ledger_digest([entry])
+        tampered = {**entry, "proposition": "tampered proposition"}
+        task = '{"round":{"round_id":"corpus-a-round-2","round_index":2,"round_objective":"extract atomic facts"}}'
+        memory = json.dumps({
+            "schema": LEDGER_SCHEMA,
+            "parent_round_id": "corpus-a-round-1",
+            "prior_ledger_digest": actual_digest,
+            "parent_checkpoint_sha256": "c" * 64,
+            "entries": [tampered],
+        })
+        document = TextDocument(
+            document_id="doc-ledger-tamper", text="target text", source="fixture",
+            source_corpus_id="corpus-a",
+            context=(
+                CognitiveContextItem("task", task, "manifest://r2", "candidate"),
+                CognitiveContextItem("evidence", "source text", "source://current", "untrusted"),
+                CognitiveContextItem("memory", memory, "ledger://corpus-a/round-1", "candidate"),
+            ),
+        )
+        metadata = self.round_one()
+        metadata.update({
+            "round_id": "corpus-a-round-2",
+            "round_index": 2,
+            "parent_round_id": "corpus-a-round-1",
+            "prior_extractions_ref": "ledger://corpus-a/round-1",
+            "prior_ledger_digest": actual_digest,
+            "parent_checkpoint_sha256": "c" * 64,
+        })
+        metadata["source_digest"] = round_source_corpus_fingerprint([document])
+        metadata = _validated_multi_round_metadata(metadata)
+        with self.assertRaisesRegex(ValueError, "candidate prior-ledger"):
+            _validate_round_context([document], metadata)
+
+
+    def test_round_aware_loader_model_checkpoint_resume_end_to_end(self):
+        import torch
+
+        entry = ExtractionLedgerEntry(
+            "fact-1", "FACT", "A source-supported fact", "CANDIDATE",
+            ("source://a",), "corpus-a-round-1", evidence_status="OBSERVED",
+        ).to_dict()
+        prior_digest = ledger_digest([entry])
+        metadata = self.round_one()
+        metadata.update({
+            "round_id": "corpus-a-round-2",
+            "round_index": 2,
+            "parent_round_id": "corpus-a-round-1",
+            "prior_extractions_ref": "ledger://corpus-a/round-1",
+            "prior_ledger_digest": prior_digest,
+            "parent_checkpoint_sha256": "c" * 64,
         })
         metadata = _validated_multi_round_metadata(metadata)
         task = json.dumps({
@@ -122,16 +307,18 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
             {"channel":"task","text":task,"source_ref":"manifest://round-2","trust":"candidate"},
             {"channel":"evidence","text":"Untrusted source evidence.","source_ref":"source://a","trust":"untrusted"},
             {"channel":"memory","text":json.dumps({
+                "schema":LEDGER_SCHEMA,
                 "parent_round_id":"corpus-a-round-1",
-                "prior_ledger_digest":"b" * 64,
-                "entries":[{"entry_id":"fact-1","status":"CANDIDATE"}],
+                "prior_ledger_digest":prior_digest,
+                "parent_checkpoint_sha256":"c" * 64,
+                "entries":[entry],
             }),"source_ref":"ledger://corpus-a/round-1","trust":"candidate"},
         ]
         records = [
-            {"id":"a-1","source_group_id":"source-A","text":"Extraction target A one.","context":context},
-            {"id":"a-2","source_group_id":"source-A","text":"Extraction target A two.","context":context},
-            {"id":"b-1","source_group_id":"source-B","text":"Extraction target B one.","context":context},
-            {"id":"c-1","source_group_id":"source-C","text":"Extraction target C one.","context":context},
+            {"id":"a-1","source_group_id":"source-A","source_corpus_id":"corpus-a","text":"Extraction target A one.","context":context},
+            {"id":"a-2","source_group_id":"source-A","source_corpus_id":"corpus-a","text":"Extraction target A two.","context":context},
+            {"id":"b-1","source_group_id":"source-B","source_corpus_id":"corpus-a","text":"Extraction target B one.","context":context},
+            {"id":"c-1","source_group_id":"source-C","source_corpus_id":"corpus-a","text":"Extraction target C one.","context":context},
         ]
         with tempfile.TemporaryDirectory() as directory:
             data_path = Path(directory) / "round.jsonl"
@@ -140,6 +327,10 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
                 "".join(json.dumps(record) + "\n" for record in records),
                 encoding="utf-8",
             )
+            source_documents = load_text_documents(data_path)
+            metadata["source_digest"] = round_source_corpus_fingerprint(source_documents)
+            metadata = _validated_multi_round_metadata(metadata)
+            _validate_round_context(source_documents, metadata)
             train_loader, validation_loader, corpus_manifest = build_text_dataloaders(
                 data_path, batch_size=2, max_seq_len=8,
                 validation_fraction=0.34, seed=17,

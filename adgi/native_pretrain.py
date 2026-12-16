@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import json
 import random
 from pathlib import Path
@@ -11,12 +13,14 @@ import torch
 from .native_data import (
     build_text_dataloaders,
     load_text_documents,
+    round_source_corpus_fingerprint,
     split_text_documents,
 )
 from .native_tokenizer import ByteBPETokenizer
 from .native_tokenizer_artifact import (
     load_tokenizer_artifact, save_tokenizer_artifact, tokenizer_to_artifact_metadata,
 )
+from .multi_round_extraction import LEDGER_SCHEMA, ledger_digest
 from .native_training import _validated_multi_round_metadata
 from .native_training import (
     CHECKPOINT_SCHEMA,
@@ -34,6 +38,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tokenizer-artifact", help="load an existing immutable tokenizer artifact")
     parser.add_argument("--initialize-tokenizer-artifact", action="store_true", help="create the tokenizer artifact at --tokenizer-artifact; fails if it already exists")
     parser.add_argument("--round-manifest", help="JSON MRKE round identity manifest; required to start/resume a round-aware run")
+    parser.add_argument("--allow-multi-round-transition", action="store_true",
+                        help="explicitly authorize loading the exact parent-round checkpoint into the next round")
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-seq-len", type=int, default=768)
@@ -92,6 +98,16 @@ def _validate_round_context(documents, round_metadata):
         return
     round_id = round_metadata["round_id"]
     objective = round_metadata["round_objective"]
+    actual_source_digest = round_source_corpus_fingerprint(documents)
+    if actual_source_digest != round_metadata["source_digest"]:
+        raise ValueError(
+            "loaded source corpus/evidence digest does not match round manifest source_digest"
+        )
+    actual_corpus_ids = {document.source_corpus_id for document in documents}
+    if actual_corpus_ids != {round_metadata["source_corpus_id"]}:
+        raise ValueError(
+            "loaded source_corpus_id values do not match round manifest source_corpus_id"
+        )
     for document in documents:
         by_channel = {}
         for item in document.context:
@@ -127,22 +143,66 @@ def _validate_round_context(documents, round_metadata):
         if round_metadata["round_index"] > 1:
             memory_matches = []
             for item in by_channel.get("memory", []):
-                if item.trust != "candidate":
+                if item.trust != "candidate" or item.source_ref != round_metadata.get("prior_extractions_ref"):
                     continue
                 try:
                     payload = json.loads(item.text)
-                except (TypeError, json.JSONDecodeError):
+                    if not isinstance(payload, dict) or payload.get("schema") != LEDGER_SCHEMA:
+                        continue
+                    entries = payload.get("entries")
+                    if not isinstance(entries, list):
+                        continue
+                    # Recompute from the actual entry payload. Never trust a digest
+                    # string copied alongside tampered or incomplete ledger entries.
+                    actual_digest = ledger_digest(entries)
+                except (TypeError, ValueError, json.JSONDecodeError):
                     continue
                 if (
-                    isinstance(payload, dict)
-                    and payload.get("parent_round_id") == round_metadata.get("parent_round_id")
-                    and payload.get("prior_ledger_digest") == round_metadata.get("prior_ledger_digest")
+                    payload.get("parent_round_id") == round_metadata.get("parent_round_id")
+                    and payload.get("prior_ledger_digest") == actual_digest
+                    and actual_digest == round_metadata.get("prior_ledger_digest")
+                    and payload.get("parent_checkpoint_sha256") == round_metadata.get("parent_checkpoint_sha256")
                 ):
                     memory_matches.append(item)
             if not memory_matches:
                 raise ValueError(
                     f"document {document.document_id!r} lacks candidate prior-ledger memory pinned to round identity"
                 )
+
+
+def _validate_parent_checkpoint_binding(round_metadata, resume_payload, checkpoint_sha256):
+    """Return whether this is a valid parent->child transition; same-round resume returns False."""
+    if round_metadata is None or round_metadata.get("round_index", 1) <= 1:
+        raise ValueError("parent checkpoint binding is only valid for later MRKE rounds")
+    round_metadata = _validated_multi_round_metadata(round_metadata)
+    if not isinstance(resume_payload, dict) or resume_payload.get("schema") != CHECKPOINT_SCHEMA:
+        raise ValueError("later MRKE rounds require a valid ADGI native parent/resume checkpoint")
+    training_state = resume_payload.get("training_state")
+    if not isinstance(training_state, dict):
+        raise ValueError("resume checkpoint is missing training_state")
+    parent_metadata = training_state.get("multi_round")
+    if not isinstance(parent_metadata, dict):
+        raise ValueError("resume checkpoint is missing round-aware parent metadata")
+    parent_metadata = _validated_multi_round_metadata(parent_metadata)
+    if parent_metadata.get("round_id") == round_metadata.get("round_id"):
+        # Resuming a checkpoint already in this same round is not a transition.
+        if parent_metadata.get("parent_checkpoint_sha256") != round_metadata.get("parent_checkpoint_sha256"):
+            raise ValueError("same-round resume parent checkpoint identity differs from round manifest")
+        return False
+    if parent_metadata.get("round_id") != round_metadata.get("parent_round_id"):
+        raise ValueError("resume checkpoint is neither the declared parent round nor this same round")
+    if parent_metadata.get("round_index") != round_metadata.get("round_index") - 1:
+        raise ValueError("resume checkpoint round index is not the immediate parent round")
+    if parent_metadata.get("source_corpus_id") != round_metadata.get("source_corpus_id"):
+        raise ValueError("parent checkpoint source_corpus_id does not match the child round")
+    expected_sha = round_metadata.get("parent_checkpoint_sha256")
+    if not isinstance(expected_sha, str) or checkpoint_sha256 != expected_sha:
+        raise ValueError("parent checkpoint SHA-256 does not match round manifest")
+    expected_ledger = round_metadata.get("prior_ledger_digest")
+    parent_output = parent_metadata.get("output_ledger_digest")
+    if not isinstance(parent_output, str) or parent_output != expected_ledger:
+        raise ValueError("child prior_ledger_digest does not match parent checkpoint output_ledger_digest")
+    return True
 
 
 def main(argv=None) -> int:
@@ -155,6 +215,12 @@ def main(argv=None) -> int:
     round_metadata = _load_round_manifest(args.round_manifest)
     if round_metadata is not None and not args.use_cognitive_context:
         raise ValueError("--round-manifest requires --use-cognitive-context")
+    if args.allow_multi_round_transition and (
+        round_metadata is None or round_metadata.get("round_index", 1) <= 1
+    ):
+        raise ValueError("--allow-multi-round-transition requires a later-round manifest")
+    if round_metadata is not None and round_metadata["round_index"] > 1 and not args.resume:
+        raise ValueError("later MRKE rounds require --resume with the declared parent checkpoint")
     documents = load_text_documents(args.data)
     _validate_round_context(documents, round_metadata)
     train_documents, _ = split_text_documents(
@@ -163,9 +229,21 @@ def main(argv=None) -> int:
         seed=args.seed,
     )
     resume_payload = None
+    multi_round_transition = False
     tokenizer_artifact_report = None
     if args.resume:
-        resume_payload = torch.load(args.resume, map_location=args.device, weights_only=True)
+        resume_bytes = Path(args.resume).read_bytes()
+        resume_payload = torch.load(io.BytesIO(resume_bytes), map_location=args.device, weights_only=True)
+        if round_metadata is not None and round_metadata["round_index"] > 1:
+            multi_round_transition = _validate_parent_checkpoint_binding(
+                round_metadata, resume_payload, hashlib.sha256(resume_bytes).hexdigest(),
+            )
+            if multi_round_transition and not args.allow_multi_round_transition:
+                raise ValueError("cross-round resume requires explicit --allow-multi-round-transition")
+            if args.allow_multi_round_transition and not multi_round_transition:
+                raise ValueError("--allow-multi-round-transition was supplied for a same-round resume")
+        elif args.allow_multi_round_transition:
+            raise ValueError("--allow-multi-round-transition requires a child round manifest")
         if not isinstance(resume_payload, dict) or resume_payload.get("schema") != CHECKPOINT_SCHEMA:
             raise ValueError("resume checkpoint has an unsupported schema")
         saved_metadata = resume_payload.get("tokenizer_metadata") or {}
@@ -257,6 +335,7 @@ def main(argv=None) -> int:
         tokenizer_metadata=tokenizer_metadata,
         device=args.device,
         multi_round_metadata=round_metadata,
+        allow_multi_round_transition=multi_round_transition,
     )
     report = {
         "status": "training_completed",

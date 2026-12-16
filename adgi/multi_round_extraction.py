@@ -8,6 +8,7 @@ ROUND_SCHEMA = "adgi-mrke-round-v1"
 LEDGER_SCHEMA = "adgi-mrke-ledger-v1"
 LEDGER_KINDS = frozenset({"FACT","ENTITY","RELATION","CAUSAL_EDGE","RULE","METHOD","CORRECTION","SUPPLEMENT","COUNTEREVIDENCE","UNCERTAINTY"})
 LEDGER_STATES = frozenset({"CANDIDATE","VALIDATED","CONFLICTED","SUPERSEDED","RETRACTED"})
+EVIDENCE_STATUSES = frozenset({"VERIFIED","SUPPORTED","OBSERVED","DECLARED","HYPOTHESIS","UNASSESSED"})
 
 
 def _canonical(value: Any) -> str:
@@ -39,6 +40,7 @@ class ExtractionRound:
     prior_extractions_ref: str | None = None
     prior_ledger_digest: str | None = None
     strategy: str = "progressive"
+    parent_checkpoint_sha256: str | None = None
 
     def validate(self) -> None:
         _text(self.round_id, "round_id")
@@ -57,8 +59,17 @@ class ExtractionRound:
             _text(self.prior_extractions_ref, "prior_extractions_ref")
         if self.prior_ledger_digest is not None:
             _digest(self.prior_ledger_digest, "prior_ledger_digest")
-        if self.round_index > 1 and (self.parent_round_id is None or self.prior_extractions_ref is None):
-            raise ValueError("later rounds require parent_round_id and prior_extractions_ref")
+        if self.parent_checkpoint_sha256 is not None:
+            _digest(self.parent_checkpoint_sha256, "parent_checkpoint_sha256")
+        if self.round_index > 1 and (
+            self.parent_round_id is None
+            or self.prior_extractions_ref is None
+            or self.prior_ledger_digest is None
+            or self.parent_checkpoint_sha256 is None
+        ):
+            raise ValueError(
+                "later rounds require parent_round_id, prior_extractions_ref, prior_ledger_digest and parent_checkpoint_sha256"
+            )
 
     def to_dict(self) -> dict[str, Any]:
         self.validate()
@@ -79,6 +90,7 @@ class ExtractionLedgerEntry:
     valid_until: str | None = None
     supersedes: tuple[str, ...] = ()
     derived_from: tuple[str, ...] = ()
+    validation_ref: str | None = None
 
     def validate(self) -> None:
         _text(self.entry_id, "entry_id")
@@ -90,7 +102,15 @@ class ExtractionLedgerEntry:
         if not self.source_refs or any(not isinstance(x, str) or not x.strip() for x in self.source_refs):
             raise ValueError("each entry requires source_refs")
         _text(self.round_id, "round_id")
-        _text(self.evidence_status, "evidence_status")
+        if self.evidence_status not in EVIDENCE_STATUSES:
+            raise ValueError(f"unsupported evidence_status: {self.evidence_status}")
+        if self.validation_ref is not None:
+            _text(self.validation_ref, "validation_ref")
+        if self.state == "VALIDATED":
+            if self.evidence_status != "VERIFIED" or self.validation_ref is None:
+                raise ValueError("VALIDATED entries require VERIFIED evidence_status and validation_ref")
+        elif self.evidence_status == "VERIFIED" and self.validation_ref is None:
+            raise ValueError("VERIFIED evidence_status requires validation_ref")
         if self.confidence is not None:
             if isinstance(self.confidence, bool) or not isinstance(self.confidence, (int, float)) or not math.isfinite(float(self.confidence)) or not 0 <= self.confidence <= 1:
                 raise ValueError("confidence must be finite and in [0, 1]")
@@ -150,6 +170,7 @@ def round_cache_key(spec: ExtractionRound, *, prior_ledger_digest: str | None = 
         "round_index": spec.round_index, "round_objective": spec.round_objective,
         "round_policy_version": spec.round_policy_version, "strategy": spec.strategy,
         "parent_round_id": spec.parent_round_id, "prior_ledger_digest": ledger,
+        "parent_checkpoint_sha256": spec.parent_checkpoint_sha256,
     }
     return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
 
@@ -179,6 +200,7 @@ def build_round_conditioning_context(
             "schema":LEDGER_SCHEMA,
             "parent_round_id":spec.parent_round_id,
             "prior_ledger_digest":actual,
+            "parent_checkpoint_sha256":spec.parent_checkpoint_sha256,
             "entries":rows,
         }),"source_ref":spec.prior_extractions_ref,"trust":"candidate"})
     elif spec.round_index > 1:
@@ -216,6 +238,7 @@ class RoundPolicy:
     max_conflict_ratio: float = 0.25
     min_transfer_delta: float = 0.0
     max_low_gain_rounds: int = 2
+    require_transfer_measurement: bool = True
 
     def validate(self) -> None:
         if isinstance(self.min_validated_new,bool) or not isinstance(self.min_validated_new,int) or self.min_validated_new < 0:
@@ -228,6 +251,8 @@ class RoundPolicy:
             raise ValueError("min_transfer_delta must be finite")
         if isinstance(self.max_low_gain_rounds,bool) or not isinstance(self.max_low_gain_rounds,int) or self.max_low_gain_rounds < 1:
             raise ValueError("max_low_gain_rounds must be positive")
+        if not isinstance(self.require_transfer_measurement, bool):
+            raise ValueError("require_transfer_measurement must be a boolean")
 
 
 def recommend_next_round(metrics: RoundMetrics, policy: RoundPolicy = RoundPolicy(), *, consecutive_low_gain_rounds: int = 0, sealed_test_open: bool = False) -> str:
@@ -241,7 +266,11 @@ def recommend_next_round(metrics: RoundMetrics, policy: RoundPolicy = RoundPolic
         return "NEEDS_REVIEW"
     duplicate_ratio = metrics.duplicate_count / max(metrics.candidate_count,1)
     gain = metrics.validated_new_count >= policy.min_validated_new
-    transfer_ok = metrics.transfer_delta is None or metrics.transfer_delta >= policy.min_transfer_delta
+    if metrics.transfer_delta is None and policy.require_transfer_measurement:
+        return "NEEDS_REVIEW"
+    transfer_ok = metrics.transfer_delta is not None and metrics.transfer_delta >= policy.min_transfer_delta
+    if not policy.require_transfer_measurement and metrics.transfer_delta is None:
+        transfer_ok = True
     if gain and transfer_ok and duplicate_ratio <= policy.max_duplicate_ratio:
         return "DEEPEN"
     if consecutive_low_gain_rounds + 1 >= policy.max_low_gain_rounds:
