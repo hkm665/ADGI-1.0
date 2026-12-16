@@ -200,6 +200,52 @@ class NativeTransformerTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,"enable_lcsi=True"):
    build_model(self.config()).encode_cognitive_state_records(ids,types,torch.ones_like(mask))
 
+ def test_lcsi_record_encoding_supports_odd_sine_channel_count(self):
+  config=NativeTransformerConfig(
+   vocab_size=ByteTokenizer.vocab_size,d_model=18,n_layers=1,
+   n_heads=3,n_kv_heads=1,d_ff=36,max_seq_len=16,
+   context_types=6,enable_lcsi=True,
+  )
+  m=build_model(config).eval()
+  ids=torch.tensor([[[ByteTokenizer.BOS,19,ByteTokenizer.EOS]]])
+  types=torch.zeros_like(ids); mask=torch.ones_like(ids)
+  vectors,record_mask=m.encode_cognitive_state_records(ids,types,mask)
+  self.assertEqual(tuple(vectors.shape),(1,1,18))
+  self.assertTrue(torch.isfinite(vectors).all().item())
+  self.assertTrue(record_mask.all().item())
+
+ def test_lcsi_record_encoding_is_invariant_to_left_and_internal_padding(self):
+  m=build_model(self.config(enable_lcsi=True)).eval()
+  ids=torch.tensor([[[ByteTokenizer.BOS,17,ByteTokenizer.EOS]]])
+  types=torch.zeros_like(ids); mask=torch.ones_like(ids)
+  expected,_=m.encode_cognitive_state_records(ids,types,mask)
+  left_ids=torch.tensor([[[ByteTokenizer.PAD,ByteTokenizer.PAD,ByteTokenizer.BOS,17,ByteTokenizer.EOS]]])
+  left_types=torch.zeros_like(left_ids)
+  left_mask=torch.tensor([[[0,0,1,1,1]]])
+  left,_=m.encode_cognitive_state_records(left_ids,left_types,left_mask)
+  internal_ids=torch.tensor([[[ByteTokenizer.BOS,ByteTokenizer.PAD,17,ByteTokenizer.EOS]]])
+  internal_types=torch.zeros_like(internal_ids)
+  internal_mask=torch.tensor([[[1,0,1,1]]])
+  internal,_=m.encode_cognitive_state_records(internal_ids,internal_types,internal_mask)
+  torch.testing.assert_close(expected,left)
+  torch.testing.assert_close(expected,internal)
+
+ def test_lcsi_record_encoding_preserves_token_order(self):
+  m=build_model(self.config(enable_lcsi=True)).eval()
+  ids=torch.tensor([[[10,11,12]]])
+  types=torch.zeros_like(ids)
+  mask=torch.ones_like(ids)
+  reversed_ids=ids.flip(dims=[2])
+  first,_=m.encode_cognitive_state_records(ids,types,mask)
+  second,_=m.encode_cognitive_state_records(reversed_ids,types,mask)
+  # Positional vectors alone cancel under mean pooling; this assertion guards
+  # the nonlinear token-position interaction that makes record encoding ordered.
+  self.assertFalse(torch.allclose(first,second,atol=1e-7,rtol=1e-7))
+  self.assertGreater((first-second).abs().max().item(),1e-6)
+  first.square().sum().backward()
+  self.assertIsNotNone(m.cognitive_state_record_mlp[0].weight.grad)
+  self.assertGreater(m.cognitive_state_record_mlp[0].weight.grad.abs().sum().item(),0.0)
+
  def test_lcsi_zero_gate_preserves_baseline_and_state_is_causally_read(self):
   torch.manual_seed(101); m=build_model(self.config(enable_lcsi=True)).eval()
   tokens=torch.tensor([[1,10,11,12]])

@@ -239,6 +239,15 @@ if torch is not None:
    super().__init__(); config.validate(); self.config=config
    self.token_embedding=nn.Embedding(config.vocab_size,config.d_model)
    self.context_type_embedding=nn.Embedding(config.context_types,config.d_model)
+   if config.enable_lcsi:
+    # A position-conditioned nonlinear encoder is required before pooling:
+    # mean(token_embedding + position_embedding) alone is still permutation-invariant.
+    self.cognitive_state_record_norm=RMSNorm(config.d_model,config.norm_eps)
+    self.cognitive_state_record_mlp=nn.Sequential(
+     nn.Linear(config.d_model,config.d_model*2),
+     nn.GELU(),
+     nn.Linear(config.d_model*2,config.d_model),
+    )
    self.layers=nn.ModuleList([TransformerBlock(config) for _ in range(config.n_layers)])
    self.final_norm=RMSNorm(config.d_model,config.norm_eps); self.lm_head=nn.Linear(config.d_model,config.vocab_size,bias=False)
    self.apply(self._init_weights)
@@ -276,9 +285,33 @@ if torch is not None:
     raise ValueError("cognitive state attention mask must contain only zero/one values")
    valid=attention_mask.bool()
    embedded=self.token_embedding(input_ids)+self.context_type_embedding(type_ids)
-   weights=valid.to(embedded.dtype).unsqueeze(-1)
+   # Positional addition followed directly by mean pooling is NOT order-sensitive:
+   # mean(token_i + position_i) = mean(token_i) + mean(position_i), so any
+   # permutation of tokens yields the same result. Apply a nonlinear
+   # position-conditioned transform before pooling to preserve token/position
+   # interactions in each typed record.
+   # Positions count valid tokens rather than tensor columns, so left/internal
+   # padding cannot shift the representation of the same record.
+   positions=(valid.to(torch.long).cumsum(dim=2)-1).clamp_min(0).to(torch.float32)
+   half=(self.config.d_model+1)//2
+   frequencies=torch.exp(
+    torch.arange(half,device=input_ids.device,dtype=torch.float32)
+    *(-torch.log(torch.tensor(10000.0,device=input_ids.device))/max(half-1,1))
+   )
+   angles=positions.unsqueeze(-1)*frequencies[None,None,None,:]
+   positional=torch.zeros(
+    (*input_ids.shape,self.config.d_model),device=input_ids.device,dtype=torch.float32
+   )
+   positional[...,0::2]=torch.sin(angles[...,:positional[...,0::2].shape[-1]])
+   if self.config.d_model>1:
+    positional[...,1::2]=torch.cos(angles[...,:positional[...,1::2].shape[-1]])
+   positioned=embedded+positional.to(dtype=embedded.dtype)
+   encoded=self.cognitive_state_record_norm(
+    positioned+self.cognitive_state_record_mlp(positioned)
+   )
+   weights=valid.to(encoded.dtype).unsqueeze(-1)
    denominator=weights.sum(dim=2).clamp_min(1.0)
-   vectors=(embedded*weights).sum(dim=2)/denominator
+   vectors=(encoded*weights).sum(dim=2)/denominator
    return vectors,valid.any(dim=2)
   def forward(
    self,input_ids,*,attention_mask=None,labels=None,context_input_ids=None,
