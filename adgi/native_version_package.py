@@ -15,6 +15,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from .native_fingerprints import canonical_sha256
+from .forgetting_monitor import validate_forgetting_protocol
+from .native_tokenizer_artifact import load_tokenizer_artifact
 
 PACKAGE_SCHEMA = "adgi-training-version-package-v1"
 MANIFEST_NAME = "MANIFEST.json"
@@ -168,7 +170,10 @@ def build_version_package(
         evaluation_protocol_payload = json.loads(evaluation_protocol_path.read_text(encoding="utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("evaluation protocol must be a UTF-8 JSON protocol") from exc
-    if not isinstance(evaluation_protocol_payload, Mapping) or evaluation_protocol_payload.get("protocol_sha256") != clean_metadata["evaluation_protocol_sha256"]:
+    if not isinstance(evaluation_protocol_payload, Mapping):
+        raise ValueError("evaluation protocol must be a JSON object")
+    validate_forgetting_protocol(evaluation_protocol_payload)
+    if evaluation_protocol_payload["protocol_sha256"] != clean_metadata["evaluation_protocol_sha256"]:
         raise ValueError("evaluation protocol identity digest does not match version metadata")
     evaluation_report_path, _ = _safe_artifact_path(root, artifacts["evaluation_report"])
     try:
@@ -185,10 +190,13 @@ def build_version_package(
             raise ValueError("parent checkpoint artifact digest does not match version metadata")
     tokenizer_artifact_path, _ = _safe_artifact_path(root, artifacts["tokenizer_artifact"])
     try:
-        tokenizer_payload = json.loads(tokenizer_artifact_path.read_text(encoding="utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError("tokenizer artifact must be a UTF-8 JSON artifact") from exc
-    if not isinstance(tokenizer_payload, Mapping) or tokenizer_payload.get("tokenizer_sha256") != clean_metadata["tokenizer_artifact_sha256"]:
+        _, tokenizer_info = load_tokenizer_artifact(
+            tokenizer_artifact_path,
+            expected_sha256=clean_metadata["tokenizer_artifact_sha256"],
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise ValueError("tokenizer artifact failed strict schema, digest, or implementation validation") from exc
+    if tokenizer_info["tokenizer_sha256"] != clean_metadata["tokenizer_artifact_sha256"]:
         raise ValueError("tokenizer artifact identity digest does not match version metadata")
 
     manifest = {
@@ -296,7 +304,10 @@ def verify_version_package(
         protocol_payload = json.loads(protocol_path.read_text(encoding="utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("evaluation protocol must be a UTF-8 JSON protocol") from exc
-    if not isinstance(protocol_payload, Mapping) or protocol_payload.get("protocol_sha256") != metadata["evaluation_protocol_sha256"]:
+    if not isinstance(protocol_payload, Mapping):
+        raise ValueError("evaluation protocol must be a JSON object")
+    validate_forgetting_protocol(protocol_payload)
+    if protocol_payload["protocol_sha256"] != metadata["evaluation_protocol_sha256"]:
         raise ValueError("evaluation protocol identity digest mismatch")
     report_path, _ = _safe_artifact_path(root, inventory["evaluation_report"]["path"])
     try:
@@ -312,7 +323,13 @@ def verify_version_package(
         if parent is None or parent["sha256"] != metadata["parent_checkpoint_sha256"]:
             raise ValueError("parent checkpoint metadata digest mismatch")
     tokenizer_path, _ = _safe_artifact_path(root, inventory["tokenizer_artifact"]["path"])
-    tokenizer_payload = json.loads(tokenizer_path.read_text(encoding="utf-8"))
-    if not isinstance(tokenizer_payload, Mapping) or tokenizer_payload.get("tokenizer_sha256") != metadata["tokenizer_artifact_sha256"]:
+    try:
+        _, tokenizer_info = load_tokenizer_artifact(
+            tokenizer_path,
+            expected_sha256=metadata["tokenizer_artifact_sha256"],
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise ValueError("tokenizer artifact failed strict schema, digest, or implementation validation") from exc
+    if tokenizer_info["tokenizer_sha256"] != metadata["tokenizer_artifact_sha256"]:
         raise ValueError("tokenizer artifact metadata digest mismatch")
     return dict(manifest)
