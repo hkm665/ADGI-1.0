@@ -39,7 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--d-model", type=int, default=128)
-    parser.add_argument("--layers", type=int, default=4)
+    parser.add_argument("--layers", type=int, default=48)
     parser.add_argument("--heads", type=int, default=4)
     parser.add_argument("--kv-heads", type=int, default=2)
     parser.add_argument("--d-ff", type=int, default=352)
@@ -140,8 +140,8 @@ def _run_long_context_objective(args) -> int:
     profile = args.profile or "adgi_48l"
     gradient_horizon = None if args.full_bptt else args.gradient_horizon_chunks
     if profile == "adgi_48l":
-        if args.layers != 4 and args.layers != 48:
-            raise ValueError("canonical adgi_48l profile cannot be combined with a non-48 --layers value")
+        if args.layers != 48:
+            raise ValueError("canonical adgi_48l profile requires --layers 48; use --profile smoke for smaller test models")
         config = NativeTransformerConfig.adgi_48l_profile(
             vocab_size=args.tokenizer_vocab_size,
             d_model=args.d_model,
