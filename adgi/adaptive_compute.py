@@ -103,7 +103,7 @@ class AdaptiveComputePolicy:
         current_layer: int,
         signals: AdaptiveComputeSignals,
     ) -> AdaptiveComputeDecision:
-        """Decide at a stage boundary; budget exhaustion always wins."""
+        """Decide at a stage boundary; a completed full-depth pass is not incomplete."""
         signals.validate()
         if isinstance(current_layer, bool) or not isinstance(current_layer, int):
             raise ValueError("current_layer must be an integer")
