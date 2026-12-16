@@ -50,11 +50,27 @@ class AdaptiveExecutorTests(unittest.TestCase):
         result = adaptive_forward(
             model, tokens, policy=policy, task_complexity=0.0,
             trusted_evidence=self.evidence(),
+            allow_early_exit=True,
         )
         self.assertTrue(torch.isfinite(result["logits"]).all())
         self.assertEqual(result["executed_layers"], 2)
         self.assertTrue(result["early_exit"])
         self.assertEqual(len(result["audit"]), 2)
+
+    def test_default_opt_in_executor_keeps_early_exit_disabled(self):
+        model = self.make_model()
+        tokens = torch.tensor([[1, 4, 5]])
+        policy = AdaptiveComputePolicy(
+            max_layers=4, stage_size=1, minimum_layers=2,
+            max_task_complexity=1.0, max_prediction_uncertainty=1.0,
+            min_prediction_stability=0.0, min_representation_convergence=0.0,
+        )
+        result = adaptive_forward(
+            model, tokens, policy=policy, task_complexity=0.0,
+            trusted_evidence=self.evidence(),
+        )
+        self.assertEqual(result["executed_layers"], 4)
+        self.assertFalse(result["early_exit"])
 
     def test_conflict_forces_full_depth(self):
         model = self.make_model()
