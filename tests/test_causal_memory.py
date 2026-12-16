@@ -1,4 +1,5 @@
 import json
+from dataclasses import asdict
 import tempfile
 import unittest
 import uuid
@@ -7,6 +8,7 @@ from pathlib import Path
 
 from adgi.causal_memory import (
     CausalMemoryError, CausalMemoryRuntime, MemoryRecord, MemoryHandle,
+    model_visible_memory_item,
 )
 
 
@@ -129,7 +131,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         ]
         for record in cases:
             projected = model_visible_memory_item(asdict(record))
-            serialized = _json({"items": [projected]}).encode("utf-8")
+            serialized = json.dumps({"items": [projected]}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
             self.assertEqual(self.runtime._count_model_tokens([asdict(record)]), len(serialized))
             self.assertGreaterEqual(
                 self.runtime._count_model_tokens([asdict(record)]),
