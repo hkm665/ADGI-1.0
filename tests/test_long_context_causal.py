@@ -462,3 +462,75 @@ def test_causal_memory_backend_is_part_of_checkpoint_identity(tmp_path):
             tokenizer_fingerprint="byte-tokenizer-v1",
             data_manifest_sha256="c" * 64,
         )
+
+
+
+def test_streaming_tbptt_backward_matches_single_graph_truncated_gradients():
+    torch.manual_seed(151)
+    reference_model = _model(layers=2, max_seq_len=4)
+    streaming_model = _model(layers=2, max_seq_len=4)
+    streaming_model.load_state_dict(reference_model.state_dict())
+    reference = LongContextCausalTrainer(
+        reference_model,
+        chunk_size=3,
+        memory_slots=3,
+        chunk_latent_count=2,
+        gradient_horizon_chunks=2,
+    )
+    streaming = LongContextCausalTrainer(
+        streaming_model,
+        chunk_size=3,
+        memory_slots=3,
+        chunk_latent_count=2,
+        gradient_horizon_chunks=2,
+    )
+    streaming.load_state_dict(reference.state_dict())
+    tokens = torch.tensor([[
+        4, 7, 9, 12, 15, 18, 21, 24,
+        27, 30, 33, 36, 39, 42, 45, 48,
+    ]])
+
+    reference_output = reference(tokens)
+    reference_output["loss"].backward()
+    streaming_output = streaming.backward_document(tokens)
+
+    assert streaming_output["backward_performed"] is True
+    assert streaming_output["streaming_backward_windows"] == 2
+    assert streaming_output["target_tokens"] == 15
+    assert streaming_output["target_coverage_exactly_once"] is True
+    assert streaming_output["target_coverage_count"] == 15
+    assert streaming_output["chunk_ranges"] == [
+        (0, 3), (3, 6), (6, 9), (9, 12), (12, 15),
+    ]
+    assert streaming_output["memory_updates"] == 4
+    assert torch.allclose(
+        streaming_output["loss"], reference_output["loss"].detach(),
+        atol=1e-6, rtol=1e-6,
+    )
+
+    for (name_a, param_a), (name_b, param_b) in zip(
+        reference.named_parameters(), streaming.named_parameters(),
+    ):
+        assert name_a == name_b
+        if param_a.grad is None or param_b.grad is None:
+            assert param_a.grad is None and param_b.grad is None, name_a
+        else:
+            assert torch.allclose(param_a.grad, param_b.grad, atol=2e-5, rtol=2e-4), name_a
+
+
+def test_full_bptt_backward_document_keeps_single_graph_path():
+    torch.manual_seed(157)
+    trainer = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4),
+        chunk_size=3,
+        memory_slots=3,
+        chunk_latent_count=2,
+        gradient_horizon_chunks=None,
+    )
+    tokens = torch.tensor([[4, 7, 9, 12, 15, 18, 21]])
+    output = trainer.backward_document(tokens)
+    assert output["backward_performed"] is True
+    assert output["streaming_backward_windows"] == 1
+    assert output["gradient_mode"] == "FULL_BPTT"
+    assert output["target_coverage_exactly_once"] is True
+    assert any(parameter.grad is not None for parameter in trainer.parameters())
