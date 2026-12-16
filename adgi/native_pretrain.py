@@ -56,6 +56,21 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _split_long_context_documents(documents, *, validation_fraction: float, seed: int):
+    """Split long-context documents without fragmenting a single causal stream.
+
+    A zero validation fraction is an explicit no-validation mode. It is required
+    when a single large UTF-8 file must remain one contiguous training document.
+    """
+    if not documents:
+        raise ValueError("long-context corpus contains no documents")
+    if validation_fraction == 0:
+        return list(documents), []
+    return split_text_documents(
+        documents, validation_fraction=validation_fraction, seed=seed
+    )
+
+
 def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int):
     if max_bytes <= 0:
         raise ValueError("tokenizer-sample-bytes must be positive")
@@ -124,7 +139,7 @@ def _run_long_context_objective(args) -> int:
             enable_lcsi=True,
         )
     documents = load_text_documents(args.data)
-    train_documents, validation_documents = split_text_documents(
+    train_documents, validation_documents = _split_long_context_documents(
         documents, validation_fraction=args.validation_fraction, seed=args.seed
     )
     if args.resume:
@@ -217,6 +232,9 @@ def _run_long_context_objective(args) -> int:
         "checkpoint": args.output, "global_step": global_step,
         "history": history, "train_documents": len(train_documents),
         "validation_documents": len(validation_documents),
+        "validation_status": (
+            "HELD_OUT_NOT_EVALUATED" if validation_documents else "DISABLED_EXPLICITLY"
+        ),
         "tokenizer_fingerprint": tokenizer_fingerprint,
         "data_manifest_sha256": hashlib.sha256(data_digest.encode("ascii")).hexdigest(),
         "chunk_size": args.chunk_size, "memory_slots": args.memory_slots,
