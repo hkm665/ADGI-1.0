@@ -46,6 +46,26 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
                                  epistemic_status="SUPPORTED", confidence=0.8)
         self.assertTrue(edge)
 
+    def test_graph_search_does_not_disclose_acl_hidden_edge_endpoint(self):
+        visible = self.runtime.write(self.record("visible", "heater is enabled"))
+        hidden = self.runtime.write(self.record(
+            "hidden", "restricted temperature sensor reading",
+            allowed_subjects=("bob",),
+        ))
+        self.runtime.link(
+            visible, hidden, "CAUSES", tenant_id="t1", domain_id="d1",
+            evidence_refs=("private-evidence:secret-42",),
+            epistemic_status="SUPPORTED", confidence=0.9,
+        )
+
+        result = self.runtime.search("heater", **self.scope, token_budget=100)
+        self.assertEqual(len(result.items), 1)
+        self.assertEqual(result.items[0]["memory_id"], visible.memory_id)
+        self.assertEqual(result.items[0]["causal_relations"], [])
+        serialized = repr(result.items)
+        self.assertNotIn(hidden.memory_id, serialized)
+        self.assertNotIn("private-evidence:secret-42", serialized)
+
     def test_temporal_validity_excludes_expired_memory(self):
         handle = self.runtime.write(self.record(
             "temporary", "temporary access granted", decay_class="STABLE",
