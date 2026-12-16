@@ -182,12 +182,13 @@ class LongContextCausalTrainer(nn.Module):
             moe_aux_numerator / max(moe_aux_chunks, 1)
             if moe_aux_numerator is not None else lm_loss.new_zeros(())
         )
-        return {
+        result = {
             "loss": lm_loss + moe_aux_loss * getattr(self.model.config, "moe_aux_loss_coefficient", 0.0),
             "lm_loss": lm_loss,
             "moe_aux_loss": moe_aux_loss,
             "objective_id": self.objective_id,
-            "processed_tokens": total_tokens * input_ids.shape[0],
+            "source_tokens": total_tokens * input_ids.shape[0],
+            "processed_tokens": (total_tokens - 1) * input_ids.shape[0],
             "target_tokens": target_count,
             "target_coverage": target_coverage,
             "target_coverage_count": int(target_coverage.sum().item()),
