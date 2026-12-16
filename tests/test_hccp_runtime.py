@@ -82,7 +82,7 @@ class HCCPRuntimeTests(unittest.TestCase):
         self.runtime.append_turn("s1", "t2", "继续讨论")
         with self.assertRaisesRegex(ValueError, "protected older evidence exceeds"):
             self.runtime.materialize(
-                "s1", token_budget=3, token_counter=self.count,
+                "s1", token_budget=1, token_counter=self.count,
                 recent_turn_limit=1,
             )
 
