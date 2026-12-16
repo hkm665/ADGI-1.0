@@ -341,3 +341,31 @@ The first runtime contract should expose:
 - memory_feedback(memory_id, outcome, usefulness, evidence_ref)
 
 All APIs must be tenant/domain scoped, idempotent where applicable, auditable, and ACL checked. Writes that change permissions, execute external actions, or broaden access require the existing explicit authorization mechanism.
+
+
+## 16. Implementation status at PR #96
+
+The first executable vertical slice lives in `adgi/causal_memory.py` and is exported from `adgi`. It is a SQLite reference implementation, not yet the final production runtime.
+
+### Implemented in code
+- Tenant/domain-scoped versioned entities with source references and content hashes.
+- Idempotent exact-payload write retry; changed payload under the same entity key creates a new version.
+- Version-pinned typed edges; `CAUSES` cannot be asserted as VERIFIED/SUPPORTED unless an injected `evidence_validator` validates the evidence references for the tenant/domain.
+- Valid-time filtering with explicit timezone offsets and decay classes.
+- Importance, causal value, freshness, reliability, reuse utility, and lexical relevance as separate score features.
+- Bounded graph expansion with deterministic fan-out, exact version joins, and endpoint ACL checks before returning edge/evidence metadata.
+- ACL-aware in-process LRU cache; every read rechecks static and optional dynamic ACL, including cache hits.
+- Correction, conflict marking, archival, feedback, audit events, and approved-only training export.
+- Token counting through an injected `token_counter` over the serialized materialized payload; UTF-8 byte/4 is only a fallback estimate.
+
+### Not yet implemented or not yet validated
+- Full L0/L1/L2/L3 cache hierarchy and dependency-aware cost-optimal eviction; current code has one bounded in-process LRU cache.
+- Native lexical + vector hybrid retrieval; current reference retrieval is lexical/structured and causal-graph expansion.
+- Conversation-turn ingestion and automatic live-turn retrieval/injection into `NLPSystem` or the Transformer provider call path.
+- A production evidence resolver backed by canonical evidence records; the validator is an injected boundary.
+- PostgreSQL/RLS + Redis production storage adapters; current persistence is SQLite.
+- Leakage-safe TRAIN/VALIDATION/SEALED_TEST assignment for training exports; export is approval-gated and lineage-bearing but not a corpus-splitting system.
+- Real tokenizer/provider context accounting unless the caller injects the matching tokenizer counter.
+- GPU/80-layer/600KiB performance or quality measurements.
+
+These gaps must remain visible in release notes and acceptance reports. A module import or passing unit test does not mean that live conversation retrieval, Transformer integration, production scaling, or training quality has been accepted.
