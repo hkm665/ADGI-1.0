@@ -115,6 +115,9 @@ class LongContextCausalTrainer(nn.Module):
         *,
         attention_mask: torch.Tensor | None = None,
         return_chunk_logits: bool = False,
+        position_offset: int = 0,
+        initial_memory_state: torch.Tensor | CausalMemoryState | None = None,
+        materialize_final_memory: bool = False,
     ) -> dict[str, Any]:
         if input_ids.ndim != 2 or input_ids.shape[0] <= 0 or input_ids.shape[1] < 2:
             raise ValueError("input_ids must be [batch, sequence] with at least two tokens")
@@ -125,13 +128,17 @@ class LongContextCausalTrainer(nn.Module):
                 raise ValueError("attention_mask must match input_ids and device")
             if not torch.all(attention_mask == 1).item():
                 raise ValueError("v1 requires unpadded contiguous token streams; padding is not silently scored")
+        if isinstance(position_offset, bool) or not isinstance(position_offset, int) or position_offset < 0:
+            raise ValueError("position_offset must be a non-negative integer")
+        if not isinstance(materialize_final_memory, bool):
+            raise TypeError("materialize_final_memory must be a boolean")
         total_tokens = input_ids.shape[1]
         position_capacity = (
             getattr(self.model.config, "max_position_embeddings", None)
             or self.model.config.max_seq_len
         )
-        if total_tokens > position_capacity:
-            raise ValueError("token stream exceeds configured max_position_embeddings")
+        if position_offset + total_tokens - 1 > position_capacity:
+            raise ValueError("global token positions exceed configured max_position_embeddings")
         if input_ids.numel() and (
             input_ids.min().item() < 0 or input_ids.max().item() >= self.model.config.vocab_size
         ):
@@ -140,11 +147,17 @@ class LongContextCausalTrainer(nn.Module):
         memory = None
         causal_memory_state = None
         if self.memory_backend == "causal_retrieval":
-            causal_memory_state = self.causal_memory_runtime.empty_state(
+            if initial_memory_state is not None and not isinstance(initial_memory_state, CausalMemoryState):
+                raise TypeError("causal_retrieval initial_memory_state must be CausalMemoryState")
+            causal_memory_state = initial_memory_state or self.causal_memory_runtime.empty_state(
                 input_ids.shape[0],
                 device=input_ids.device,
                 dtype=self.model.token_embedding.weight.dtype,
             )
+        else:
+            if initial_memory_state is not None and not isinstance(initial_memory_state, torch.Tensor):
+                raise TypeError("latent_reducer initial_memory_state must be a tensor")
+            memory = initial_memory_state
         loss_numerator = None
         target_count = 0
         chunk_target_counts: list[int] = []
@@ -178,14 +191,16 @@ class LongContextCausalTrainer(nn.Module):
                     )
             end = min(start + self.chunk_size, total_tokens - 1)
             chunk_ids = input_ids[:, start:end]
-            positions = torch.arange(start, end, device=input_ids.device, dtype=torch.long)
+            global_start = position_offset + start
+            global_end = position_offset + end
+            positions = torch.arange(global_start, global_end, device=input_ids.device, dtype=torch.long)
             prior_memory = memory
             prior_memory_mask = None
             causal_memory_read = None
             if self.memory_backend == "causal_retrieval":
                 query = self.model.token_embedding(chunk_ids).mean(dim=1)
                 causal_memory_read = self.causal_memory_runtime.retrieve(
-                    query, causal_memory_state, current_position=start,
+                    query, causal_memory_state, current_position=global_start,
                 )
                 if causal_memory_read.values.shape[1] > 0:
                     prior_memory = causal_memory_read.values
@@ -258,8 +273,8 @@ class LongContextCausalTrainer(nn.Module):
                 loss_numerator = token_loss if loss_numerator is None else loss_numerator + token_loss
                 target_count += count * input_ids.shape[0]
             chunk_target_counts.append(count * input_ids.shape[0])
-            chunk_ranges.append((start, end))
-            chunk_target_ranges.append((start + 1, end + 1))
+            chunk_ranges.append((global_start, global_end))
+            chunk_target_ranges.append((global_start + 1, global_end + 1))
             target_coverage[start:end] += 1
             if return_chunk_logits:
                 chunk_logits.append(logits[:, :count, :])
@@ -274,7 +289,7 @@ class LongContextCausalTrainer(nn.Module):
             # The final predictor chunk has no successor, so its summary is
             # never materialized. Every memory update is consumed by a later
             # chunk and can therefore receive a meaningful training gradient.
-            if end < total_tokens - 1:
+            if end < total_tokens - 1 or materialize_final_memory:
                 if self.memory_backend == "causal_retrieval":
                     parent_ids = None
                     if causal_memory_read is not None and causal_memory_read.memory_ids.shape[1]:
@@ -286,8 +301,8 @@ class LongContextCausalTrainer(nn.Module):
                     causal_memory_state = self.causal_memory_runtime.write(
                         hidden,
                         causal_memory_state,
-                        position_start=start,
-                        position_end=end,
+                        position_start=global_start,
+                        position_end=global_end,
                         parent_memory_ids=parent_ids,
                     )
                 else:
@@ -329,6 +344,7 @@ class LongContextCausalTrainer(nn.Module):
             "memory_state": memory if self.memory_backend == "latent_reducer" else causal_memory_state,
             "memory_backend": self.memory_backend,
             "memory_updates": memory_updates,
+            "position_offset": position_offset,
             # Forward-only physical layer work. Backward may recompute chunk
             # forwards when activation checkpointing is enabled; throughput
             # measurements include that cost separately.
@@ -350,6 +366,102 @@ class LongContextCausalTrainer(nn.Module):
             }
             return return_value
         return result
+
+    def backward_document(
+        self,
+        input_ids: torch.Tensor,
+        *,
+        attention_mask: torch.Tensor | None = None,
+    ) -> dict[str, Any]:
+        """Backpropagate one document with a bounded live graph under TBPTT.
+
+        Each window contains at most gradient_horizon_chunks chunks. Its loss is
+        normalized by the document-wide target count, backpropagated immediately,
+        and its outgoing memory is detached at the next window boundary. Model
+        gradients accumulate across windows and are applied by the caller once
+        per document. FULL_BPTT intentionally retains the single-window path.
+        """
+        if self.gradient_horizon_chunks is None:
+            result = self.forward(input_ids, attention_mask=attention_mask)
+            result["loss"].backward()
+            result["backward_performed"] = True
+            result["streaming_backward_windows"] = 1
+            return result
+
+        if input_ids.ndim != 2 or input_ids.shape[0] <= 0 or input_ids.shape[1] < 2:
+            raise ValueError("input_ids must be [batch, sequence] with at least two tokens")
+        total_predictors = input_ids.shape[1] - 1
+        total_targets = total_predictors * input_ids.shape[0]
+        window_predictors = self.gradient_horizon_chunks * self.chunk_size
+        coverage = torch.zeros(
+            total_predictors, dtype=torch.int16, device=input_ids.device,
+        )
+        memory_state: torch.Tensor | CausalMemoryState | None = None
+        weighted_loss = input_ids.new_zeros((), dtype=torch.float32)
+        chunk_ranges: list[tuple[int, int]] = []
+        chunk_target_ranges: list[tuple[int, int]] = []
+        chunk_target_counts: list[int] = []
+        memory_updates = 0
+        forward_token_layer_evaluations = 0
+        windows = 0
+
+        for window_start in range(0, total_predictors, window_predictors):
+            window_end = min(window_start + window_predictors, total_predictors)
+            # One-token overlap: the last token in this window is the next
+            # window's first predictor, but is scored only as this window's target.
+            window_ids = input_ids[:, window_start:window_end + 1]
+            window_mask = (
+                attention_mask[:, window_start:window_end + 1]
+                if attention_mask is not None else None
+            )
+            result = self.forward(
+                window_ids,
+                attention_mask=window_mask,
+                position_offset=window_start,
+                initial_memory_state=memory_state,
+                materialize_final_memory=window_end < total_predictors,
+            )
+            window_targets = result["target_tokens"]
+            if not result["target_coverage_exactly_once"]:
+                raise RuntimeError("TBPTT window target positions were not covered exactly once")
+            scale = window_targets / total_targets
+            (result["loss"] * scale).backward()
+            weighted_loss = weighted_loss + result["loss"].detach().float() * scale
+            for target_start, target_end in result["chunk_target_ranges"]:
+                coverage[target_start - 1:target_end - 1] += 1
+            chunk_ranges.extend(result["chunk_ranges"])
+            chunk_target_ranges.extend(result["chunk_target_ranges"])
+            chunk_target_counts.extend(result["chunk_target_counts"])
+            memory_updates += result["memory_updates"]
+            forward_token_layer_evaluations += result["forward_token_layer_evaluations"]
+            memory_state = result["memory_state"]
+            windows += 1
+            del result
+
+        return {
+            "loss": weighted_loss,
+            "objective_id": self.objective_id,
+            "source_tokens": input_ids.numel(),
+            "processed_tokens": total_targets,
+            "target_tokens": total_targets,
+            "target_coverage": coverage,
+            "target_coverage_count": int(coverage.sum().item()),
+            "target_coverage_exactly_once": bool(torch.all(coverage == 1).item()),
+            "chunk_ranges": chunk_ranges,
+            "chunk_target_ranges": chunk_target_ranges,
+            "chunk_target_counts": chunk_target_counts,
+            "memory_state": memory_state,
+            "memory_backend": self.memory_backend,
+            "memory_updates": memory_updates,
+            "forward_token_layer_evaluations": forward_token_layer_evaluations,
+            "executed_token_layer_evaluations": forward_token_layer_evaluations,
+            "activation_checkpointing": self.activation_checkpointing,
+            "gradient_mode": "TBPTT",
+            "gradient_horizon_chunks": self.gradient_horizon_chunks,
+            "direct_attention_span": self.chunk_size,
+            "backward_performed": True,
+            "streaming_backward_windows": windows,
+        }
 
 
 # Dedicated checkpoint contract for this objective. The native model-only
