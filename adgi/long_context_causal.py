@@ -487,7 +487,7 @@ class LongContextCausalTrainer(nn.Module):
 
 # Dedicated checkpoint contract for this objective. The native model-only
 # checkpoint schema cannot represent the trainer-owned compressor/reducer.
-LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA = "adgi-long-context-causal-checkpoint-v1"
+LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA = "adgi-long-context-causal-checkpoint-v2"
 
 
 def _long_context_checkpoint_identity(
