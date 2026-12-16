@@ -898,7 +898,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             with patch("adgi.causal_memory._now",
                        return_value="2026-01-01T00:00:00+00:00"):
                 runtime.get(old_large, **self.scope)
-                for _ in range(10):
+                for _ in range(100):
                     runtime.get(old_large, **self.scope)
             self.assertIn(old_large.memory_id, [key[0] for key in runtime._cache])
 
