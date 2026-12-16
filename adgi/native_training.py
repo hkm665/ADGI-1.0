@@ -234,7 +234,7 @@ def _validated_multi_round_metadata(value: Optional[Mapping[str, Any]]) -> dict[
     index = clean.get("round_index")
     if isinstance(index, bool) or not isinstance(index, int) or index < 1:
         raise ValueError("multi-round metadata round_index must be a positive integer")
-    for key in ("source_digest", "prior_ledger_digest"):
+    for key in ("source_digest", "prior_ledger_digest", "output_ledger_digest", "parent_checkpoint_sha256"):
         digest = clean.get(key)
         if digest is not None and (
             not isinstance(digest, str) or len(digest) != 64
@@ -319,6 +319,7 @@ def load_native_checkpoint(
     replay_buffer: Any = None,
     require_replay_state: bool = False,
     expected_multi_round_metadata: Optional[Mapping[str, Any]] = None,
+    allow_multi_round_transition: bool = False,
     expected_base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
@@ -422,8 +423,34 @@ def load_native_checkpoint(
         if saved_multi_round.get("round_aware") is True
         else {"round_aware": False}
     )
+    if not isinstance(allow_multi_round_transition, bool):
+        raise TypeError("allow_multi_round_transition must be a boolean")
     if normalized_saved_multi_round != expected_multi_round:
-        raise ValueError("checkpoint multi-round identity does not match the requested run")
+        if not allow_multi_round_transition:
+            raise ValueError("checkpoint multi-round identity does not match the requested run")
+        if not normalized_saved_multi_round.get("round_aware") or not expected_multi_round.get("round_aware"):
+            raise ValueError("cross-round transition requires round-aware parent and child metadata")
+        parent_index = normalized_saved_multi_round["round_index"]
+        child_index = expected_multi_round["round_index"]
+        if child_index != parent_index + 1:
+            raise ValueError("cross-round transition must advance exactly one round")
+        if expected_multi_round.get("parent_round_id") != normalized_saved_multi_round["round_id"]:
+            raise ValueError("child parent_round_id does not match checkpoint round_id")
+        expected_parent_sha = expected_multi_round.get("parent_checkpoint_sha256")
+        if expected_parent_sha is None:
+            raise ValueError("cross-round transition requires parent_checkpoint_sha256")
+        checkpoint_hasher = hashlib.sha256()
+        with open(path, "rb") as checkpoint_file:
+            for chunk in iter(lambda: checkpoint_file.read(1024 * 1024), b""):
+                checkpoint_hasher.update(chunk)
+        if checkpoint_hasher.hexdigest() != expected_parent_sha:
+            raise ValueError("parent checkpoint SHA-256 does not match the supplied checkpoint")
+        expected_ledger = expected_multi_round.get("prior_ledger_digest")
+        parent_output_ledger = normalized_saved_multi_round.get("output_ledger_digest")
+        if expected_ledger is None or parent_output_ledger is None:
+            raise ValueError("cross-round transition requires pinned parent output and prior ledger digests")
+        if expected_ledger != parent_output_ledger:
+            raise ValueError("child prior_ledger_digest does not match parent output ledger digest")
     saved_base_fingerprint = payload.get("base_fingerprint_manifest")
     if expected_base_fingerprint_manifest is not None:
         if not isinstance(saved_base_fingerprint, Mapping):
@@ -815,6 +842,7 @@ def train_native_transformer(
     lr_warmup_steps: int = 0,
     restart_lr_warmup: bool = False,
     multi_round_metadata: Optional[Mapping[str, Any]] = None,
+    allow_multi_round_transition: bool = False,
 ) -> dict[str, Any]:
     """Train with AdamW, accumulation, clipping, validation and resumable checkpoints.
 
@@ -824,6 +852,8 @@ def train_native_transformer(
     _require_torch()
     config.validate()
     validated_multi_round = _validated_multi_round_metadata(multi_round_metadata)
+    if not isinstance(allow_multi_round_transition, bool):
+        raise TypeError("allow_multi_round_transition must be a boolean")
     if optimizer_policy not in {"CONTINUE_OPTIMIZER", "RESET_OPTIMIZER"}:
         raise ValueError("optimizer_policy must be CONTINUE_OPTIMIZER or RESET_OPTIMIZER")
     if isinstance(lr_warmup_steps, bool) or not isinstance(lr_warmup_steps, int) or lr_warmup_steps < 0:
@@ -892,6 +922,7 @@ def train_native_transformer(
             replay_buffer=replay_buffer,
             require_replay_state=(replay_count > 0 or (replay_fraction is not None and replay_fraction > 0)),
             expected_multi_round_metadata=multi_round_metadata,
+            allow_multi_round_transition=allow_multi_round_transition,
             expected_base_fingerprint_manifest=base_fingerprint_manifest,
         )
         if tokenizer_metadata is not None:
