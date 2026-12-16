@@ -32,8 +32,9 @@ def test_supplied_source_is_exactly_truncated_to_requested_utf8_bytes(tmp_path: 
 def test_supplied_source_rejects_truncation_inside_utf8_codepoint(tmp_path: Path):
     path = tmp_path / "source.txt"
     path.write_bytes("中".encode("utf-8"))
+    # Two bytes are a valid requested size, but split this three-byte code point.
     with pytest.raises(UnicodeDecodeError):
-        _load_exact_utf8_source(str(path), 1)
+        _load_exact_utf8_source(str(path), 2)
 
 
 def test_byte_tokenizer_counts_one_token_per_source_byte_plus_specials():
@@ -80,3 +81,54 @@ def test_benchmark_cli_can_explicitly_select_full_bptt(monkeypatch, capsys):
     assert benchmark.main(["--full-bptt"]) == 0
     assert captured["gradient_horizon_chunks"] is None
     capsys.readouterr()
+
+
+def test_state_digest_is_order_independent_but_content_sensitive():
+    import torch
+
+    from adgi.long_context_benchmark import _state_digest
+
+    first = {"b": torch.tensor([1.0, 2.0]), "a": [1, 2]}
+    reordered = {"a": [1, 2], "b": torch.tensor([1.0, 2.0])}
+    changed = {"b": torch.tensor([1.0, 2.5]), "a": [1, 2]}
+    assert _state_digest(first) == _state_digest(reordered)
+    assert _state_digest(first) != _state_digest(changed)
+
+
+def test_benchmark_checkpoint_round_trip_reports_restored_state(tmp_path: Path):
+    checkpoint = tmp_path / "round_trip.pt"
+    report = run_benchmark(byte_count=1024, chunk_size=1024, checkpoint_path=str(checkpoint))
+
+    assert checkpoint.exists()
+    assert report["checkpoint_round_trip_status"] == "passed"
+    round_trip = report["checkpoint_round_trip"]
+    assert round_trip["saved_global_step"] == round_trip["restored_global_step"] == 2
+    assert round_trip["trainer_state_restored_exactly"] is True
+    assert round_trip["optimizer_state_restored_exactly"] is True
+    # The reload must not be a no-op: the fresh objects differed before loading.
+    assert round_trip["fresh_objects_were_distinct_before_load"] is True
+    assert round_trip["fresh_process"] is True
+    assert round_trip["round_trip_process_id"] != round_trip["parent_process_id"]
+    assert round_trip["persisted_tokenizer_metadata_matches"] is True
+    assert round_trip["persisted_optimizer_config_matches"] is True
+
+
+def test_benchmark_round_trip_rejects_identity_mismatch_before_mutation(tmp_path: Path):
+    checkpoint = tmp_path / "round_trip_guard.pt"
+    report = run_benchmark(byte_count=1024, chunk_size=1024, checkpoint_path=str(checkpoint))
+
+    round_trip = report["checkpoint_round_trip"]
+    guards = {item["guard"]: item for item in round_trip["identity_guards"]}
+    assert set(guards) == {
+        "changed_optimizer_learning_rate",
+        "changed_tokenizer_fingerprint",
+        "changed_data_manifest_sha256",
+        "changed_tokenizer_metadata",
+    }
+    for name, item in guards.items():
+        assert item["identity_rejected"] is True, name
+        assert item["trainer_state_unchanged"] is True, name
+        assert item["optimizer_state_unchanged"] is True, name
+    assert round_trip["identity_rejects_before_state_mutation"] is True
+    # The round-trip is explicitly not evidence that the 614400-byte run completed.
+    assert "not evidence" in round_trip["scope"]

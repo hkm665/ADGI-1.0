@@ -9,17 +9,23 @@ through the causal memory compressor/reducer.
 from __future__ import annotations
 
 import argparse
+import gc
 import hashlib
 import json
 import platform
 import struct
 import time
+import os
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 import torch
 
 from .long_context_causal import (
     LongContextCausalTrainer,
+    load_long_context_causal_checkpoint,
     save_long_context_causal_checkpoint,
 )
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
@@ -90,6 +96,261 @@ def _gradient_audit(model: torch.nn.Module, trainer: LongContextCausalTrainer) -
     }
 
 
+def _tensor_bytes(tensor: torch.Tensor) -> bytes:
+    """Bytes of a flat uint8 tensor; NumPy is an optional accelerator only."""
+    try:
+        import numpy as _numpy
+    except ImportError:
+        return bytes(tensor.tolist())
+    return _numpy.asarray(tensor).tobytes()
+
+
+def _state_digest(value: object) -> str:
+    """Deterministic SHA-256 over nested dict/list/tensor state."""
+    hasher = hashlib.sha256()
+
+    def visit(node: object) -> None:
+        if isinstance(node, dict):
+            hasher.update(b"dict{")
+            for key in sorted(node, key=lambda item: str(item)):
+                hasher.update(repr(key).encode("utf-8"))
+                hasher.update(b"=")
+                visit(node[key])
+                hasher.update(b";")
+            hasher.update(b"}")
+            return
+        if isinstance(node, (list, tuple)):
+            hasher.update(b"seq[")
+            for item in node:
+                visit(item)
+                hasher.update(b",")
+            hasher.update(b"]")
+            return
+        if torch.is_tensor(node):
+            flat = node.detach().cpu().reshape(-1).contiguous()
+            if flat.numel() == 0:
+                raw = b""
+            elif flat.dtype.is_floating_point:
+                raw = _tensor_bytes(flat.to(torch.float64).contiguous().view(torch.uint8))
+            else:
+                raw = _tensor_bytes(flat.to(torch.int64).contiguous().view(torch.uint8))
+            hasher.update(b"tensor")
+            hasher.update(str(tuple(node.shape)).encode("utf-8"))
+            hasher.update(str(node.dtype).encode("utf-8"))
+            hasher.update(raw)
+            return
+        hasher.update(repr(node).encode("utf-8"))
+
+    visit(value)
+    return hasher.hexdigest()
+
+
+def _checkpoint_round_trip(
+    checkpoint_path: str,
+    *,
+    config: NativeTransformerConfig,
+    chunk_size: int,
+    gradient_horizon_chunks: int | None,
+    tokenizer_fingerprint: str,
+    data_manifest_sha256: str,
+    tokenizer_metadata: dict,
+    optimizer_config: dict,
+    learning_rate: float,
+    expected_global_step: int,
+    expected_trainer_digest: str,
+    expected_optimizer_digest: str,
+    device: str = "cpu",
+) -> dict:
+    """Reload the just-written checkpoint into fresh objects and audit the restore.
+
+    Two separate claims are kept apart: (a) the on-disk checkpoint restores the
+    post-step trainer and optimizer exactly, and (b) an identity mismatch is
+    rejected before any trainer/optimizer state is mutated.
+    """
+    def fresh_objects():
+        model = build_model(config).to(device)
+        trainer = LongContextCausalTrainer(
+            model,
+            chunk_size=chunk_size,
+            memory_slots=16,
+            chunk_latent_count=4,
+            activation_checkpointing=True,
+            gradient_horizon_chunks=gradient_horizon_chunks,
+        ).to(device)
+        optimizer = torch.optim.AdamW(trainer.parameters(), lr=learning_rate)
+        return trainer, optimizer
+
+    trainer, optimizer = fresh_objects()
+    fresh_trainer_digest = _state_digest(trainer.state_dict())
+    fresh_optimizer_digest = _state_digest(optimizer.state_dict())
+
+    restored = load_long_context_causal_checkpoint(
+        checkpoint_path,
+        trainer,
+        optimizer=optimizer,
+        tokenizer_fingerprint=tokenizer_fingerprint,
+        data_manifest_sha256=data_manifest_sha256,
+        optimizer_config=optimizer_config,
+        tokenizer_metadata=tokenizer_metadata,
+        map_location=device,
+    )
+    restored_trainer_digest = _state_digest(trainer.state_dict())
+    restored_optimizer_digest = _state_digest(optimizer.state_dict())
+
+    persisted = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+    persisted_metadata = persisted.get("metadata", {}).get("tokenizer")
+    persisted_optimizer_config = (
+        persisted.get("identity", {}).get("optimizer_config")
+        if isinstance(persisted.get("identity"), dict)
+        else None
+    )
+
+    guards = []
+
+    def _guard(name: str, **overrides: object) -> None:
+        before_trainer = _state_digest(trainer.state_dict())
+        before_optimizer = _state_digest(optimizer.state_dict())
+        rejected = False
+        message = None
+        kwargs = {
+            "tokenizer_fingerprint": tokenizer_fingerprint,
+            "data_manifest_sha256": data_manifest_sha256,
+            "optimizer_config": optimizer_config,
+            "tokenizer_metadata": tokenizer_metadata,
+        }
+        kwargs.update(overrides)
+        try:
+            load_long_context_causal_checkpoint(
+                checkpoint_path,
+                trainer,
+                optimizer=optimizer,
+                map_location=device,
+                **kwargs,
+            )
+        except ValueError as exc:
+            rejected = True
+            message = str(exc)
+        after_trainer = _state_digest(trainer.state_dict())
+        after_optimizer = _state_digest(optimizer.state_dict())
+        guards.append({
+            "guard": name,
+            "identity_rejected": rejected,
+            "error": message,
+            "trainer_state_unchanged": before_trainer == after_trainer,
+            "optimizer_state_unchanged": before_optimizer == after_optimizer,
+        })
+
+    _guard(
+        "changed_optimizer_learning_rate",
+        optimizer_config=dict(optimizer_config, learning_rate=float(learning_rate) * 2.0),
+    )
+    _guard("changed_tokenizer_fingerprint", tokenizer_fingerprint="0" * 64)
+    _guard("changed_tokenizer_metadata", tokenizer_metadata=dict(tokenizer_metadata, vocab_size=tokenizer_metadata["vocab_size"] + 1))
+    _guard("changed_data_manifest_sha256", data_manifest_sha256="0" * 64)
+
+    identity_guarded = all(
+        item["identity_rejected"]
+        and item["trainer_state_unchanged"]
+        and item["optimizer_state_unchanged"]
+        for item in guards
+    )
+    restores_exactly = (
+        restored["global_step"] == expected_global_step
+        and restored_trainer_digest == expected_trainer_digest
+        and restored_optimizer_digest == expected_optimizer_digest
+    )
+    return {
+        "status": "passed" if (restores_exactly and identity_guarded) else "failed",
+        "checkpoint_path": checkpoint_path,
+        "saved_global_step": expected_global_step,
+        "restored_global_step": restored["global_step"],
+        "saved_trainer_state_sha256": expected_trainer_digest,
+        "restored_trainer_state_sha256": restored_trainer_digest,
+        "saved_optimizer_state_sha256": expected_optimizer_digest,
+        "restored_optimizer_state_sha256": restored_optimizer_digest,
+        "trainer_state_restored_exactly": restored_trainer_digest == expected_trainer_digest,
+        "optimizer_state_restored_exactly": restored_optimizer_digest == expected_optimizer_digest,
+        "fresh_objects_were_distinct_before_load": (
+            fresh_trainer_digest != expected_trainer_digest
+            and fresh_optimizer_digest != expected_optimizer_digest
+        ),
+        "persisted_tokenizer_metadata_matches": persisted_metadata == tokenizer_metadata,
+        "persisted_optimizer_config_matches": persisted_optimizer_config == optimizer_config,
+        "tokenizer_metadata_is_identity_checked": True,
+        "identity_guards": guards,
+        "identity_rejects_before_state_mutation": identity_guarded,
+        "scope": (
+            "fresh Python process restored the on-disk checkpoint written by this run; "
+            "not evidence that the 614400-byte canonical optimizer run has completed"
+        ),
+    }
+
+
+def _checkpoint_round_trip_fresh_process(
+    checkpoint_path: str,
+    *,
+    config: NativeTransformerConfig,
+    chunk_size: int,
+    gradient_horizon_chunks: int | None,
+    tokenizer_fingerprint: str,
+    data_manifest_sha256: str,
+    tokenizer_metadata: dict,
+    optimizer_config: dict,
+    learning_rate: float,
+    expected_global_step: int,
+    expected_trainer_digest: str,
+    expected_optimizer_digest: str,
+    device: str = "cpu",
+) -> dict:
+    """Run checkpoint restoration in a separate Python interpreter."""
+    payload = {
+        "checkpoint_path": checkpoint_path,
+        "config": config.to_dict(),
+        "chunk_size": chunk_size,
+        "gradient_horizon_chunks": gradient_horizon_chunks,
+        "tokenizer_fingerprint": tokenizer_fingerprint,
+        "data_manifest_sha256": data_manifest_sha256,
+        "tokenizer_metadata": tokenizer_metadata,
+        "optimizer_config": optimizer_config,
+        "learning_rate": learning_rate,
+        "expected_global_step": expected_global_step,
+        "expected_trainer_digest": expected_trainer_digest,
+        "expected_optimizer_digest": expected_optimizer_digest,
+        "device": device,
+        "parent_process_id": os.getpid(),
+    }
+    root = Path(__file__).resolve().parents[1]
+    payload_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", suffix=".json", prefix="adgi-roundtrip-",
+            dir=str(root), delete=False
+        ) as handle:
+            json.dump(payload, handle, ensure_ascii=False, allow_nan=False)
+            payload_path = handle.name
+        completed = subprocess.run(
+            [sys.executable, "-m", "adgi.checkpoint_roundtrip_worker", payload_path],
+            cwd=str(root), capture_output=True, text=True, check=False,
+        )
+        if completed.returncode != 0:
+            raise RuntimeError(
+                "fresh-process checkpoint round-trip worker failed "
+                f"(exit={completed.returncode}): {completed.stderr[-4000:]}"
+            )
+        report = json.loads(completed.stdout)
+        report["parent_process_id"] = os.getpid()
+        report["fresh_process"] = report.get("round_trip_process_id") != os.getpid()
+        if not report["fresh_process"]:
+            raise AssertionError("checkpoint round-trip did not execute in a fresh process")
+        return report
+    finally:
+        if payload_path is not None:
+            try:
+                os.unlink(payload_path)
+            except FileNotFoundError:
+                pass
+
+
 def run_benchmark(
     *,
     source_path: str | None = None,
@@ -125,6 +386,7 @@ def run_benchmark(
         gradient_horizon_chunks=gradient_horizon_chunks,
     ).to(device)
     optimizer = torch.optim.AdamW(trainer.parameters(), lr=learning_rate)
+    objective_id = trainer.objective_id
     optimizer_config = {
         "class": "torch.optim.AdamW",
         "learning_rate": learning_rate,
@@ -197,7 +459,10 @@ def run_benchmark(
             "sha256": hashlib.sha256(chunk_bytes).hexdigest(),
         })
 
+    round_trip = None
     if checkpoint_path:
+        saved_trainer_digest = _state_digest(trainer.state_dict())
+        saved_optimizer_digest = _state_digest(optimizer.state_dict())
         save_long_context_causal_checkpoint(
             checkpoint_path,
             trainer,
@@ -208,6 +473,29 @@ def run_benchmark(
             tokenizer_metadata=tokenizer_metadata,
             optimizer_config=optimizer_config,
         )
+        # Release the trained objects before rebuilding them from disk: holding two
+        # 48-layer trainers at once is not affordable at the memory floor this
+        # benchmark targets, and the round-trip only needs their state digests.
+        model = trainer = optimizer = None
+        gc.collect()
+        round_trip = _checkpoint_round_trip_fresh_process(
+            checkpoint_path,
+            config=config,
+            chunk_size=chunk_size,
+            gradient_horizon_chunks=gradient_horizon_chunks,
+            tokenizer_fingerprint=tokenizer_fingerprint,
+            data_manifest_sha256=data_digest,
+            tokenizer_metadata=tokenizer_metadata,
+            optimizer_config=optimizer_config,
+            learning_rate=learning_rate,
+            expected_global_step=2,
+            expected_trainer_digest=saved_trainer_digest,
+            expected_optimizer_digest=saved_optimizer_digest,
+            device=device,
+        )
+        if round_trip["status"] != "passed":
+            raise AssertionError("benchmark checkpoint round-trip did not pass")
+        gc.collect()
 
     cuda_memory = None
     if device.startswith("cuda"):
@@ -218,7 +506,7 @@ def run_benchmark(
     predictor_tokens = len(token_ids) - 1
     return {
         "status": "completed",
-        "objective_id": trainer.objective_id,
+        "objective_id": objective_id,
         "profile_id": "adgi_48l",
         "physical_layers": config.n_layers,
         "source_bytes": len(source),
@@ -255,6 +543,10 @@ def run_benchmark(
             "device": device,
         },
         "checkpoint": checkpoint_path,
+        "checkpoint_round_trip": round_trip,
+        "checkpoint_round_trip_status": (
+            round_trip["status"] if round_trip is not None else "not_requested"
+        ),
     }
 
 

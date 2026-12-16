@@ -487,7 +487,7 @@ class LongContextCausalTrainer(nn.Module):
 
 # Dedicated checkpoint contract for this objective. The native model-only
 # checkpoint schema cannot represent the trainer-owned compressor/reducer.
-LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA = "adgi-long-context-causal-checkpoint-v1"
+LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA = "adgi-long-context-causal-checkpoint-v2"
 
 
 def _long_context_checkpoint_identity(
@@ -496,6 +496,7 @@ def _long_context_checkpoint_identity(
     tokenizer_fingerprint: str,
     data_manifest_sha256: str,
     optimizer_config: dict[str, Any] | None = None,
+    tokenizer_metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     import hashlib
     import json
@@ -509,6 +510,10 @@ def _long_context_checkpoint_identity(
     ):
         raise ValueError("data_manifest_sha256 must be a 64-character hexadecimal SHA-256")
     config = trainer.model.config.to_dict()
+    metadata = tokenizer_metadata if tokenizer_metadata is not None else {}
+    if not isinstance(metadata, dict):
+        raise TypeError("tokenizer_metadata must be a dictionary")
+    metadata_bytes = json.dumps(metadata, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
     config_bytes = json.dumps(
         config, sort_keys=True, separators=(",", ":"), allow_nan=False
     ).encode("utf-8")
@@ -516,6 +521,7 @@ def _long_context_checkpoint_identity(
         "objective_id": trainer.objective_id,
         "model_config_sha256": hashlib.sha256(config_bytes).hexdigest(),
         "tokenizer_fingerprint": tokenizer_fingerprint,
+        "tokenizer_metadata_sha256": hashlib.sha256(metadata_bytes).hexdigest(),
         "data_manifest_sha256": data_manifest_sha256.lower(),
         "chunk_size": trainer.chunk_size,
         "memory_slots": trainer.memory_slots,
@@ -556,6 +562,7 @@ def save_long_context_causal_checkpoint(
             tokenizer_fingerprint=tokenizer_fingerprint,
             data_manifest_sha256=data_manifest_sha256,
             optimizer_config=optimizer_config,
+            tokenizer_metadata=tokenizer_metadata,
         ),
         "global_step": global_step,
         "metadata": {"tokenizer": tokenizer_metadata} if tokenizer_metadata is not None else {},
@@ -586,8 +593,9 @@ def load_long_context_causal_checkpoint(
     data_manifest_sha256: str,
     map_location: str | torch.device = "cpu",
     optimizer_config: dict[str, Any] | None = None,
+    tokenizer_metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Restore only when every objective/config/data identity field matches exactly."""
+    """Restore only when every objective/config/data/tokenizer identity field matches exactly."""
     payload = torch.load(path, map_location=map_location, weights_only=True)
     if not isinstance(payload, dict) or payload.get("schema") != LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA:
         raise ValueError("unsupported LONG_CONTEXT_CAUSAL_LM checkpoint schema")
@@ -596,6 +604,7 @@ def load_long_context_causal_checkpoint(
         tokenizer_fingerprint=tokenizer_fingerprint,
         data_manifest_sha256=data_manifest_sha256,
         optimizer_config=optimizer_config,
+        tokenizer_metadata=tokenizer_metadata,
     )
     if payload.get("identity") != expected:
         raise ValueError("LONG_CONTEXT_CAUSAL_LM checkpoint identity mismatch")
