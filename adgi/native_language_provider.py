@@ -338,7 +338,7 @@ class NativeTransformerLanguageProvider:
                 retrieved_memory,
                 tokenizer=self.tokenizer,
                 max_records=16,
-                max_record_tokens=128,
+                max_record_tokens=1024,
                 max_total_tokens=1024,
                 query_intent=query_intent,
             )
@@ -377,15 +377,16 @@ class NativeTransformerLanguageProvider:
             token_ids = self.tokenizer.encode(text, add_bos=False)[:128]
             if not token_ids:
                 continue
-            remaining = 1024 - total_tokens
+            remaining = 2048 - total_tokens
             if remaining <= 0:
                 break
             if len(token_ids) > remaining:
                 token_ids = token_ids[:remaining]
             token_rows.append((channel_id, token_ids))
             total_tokens += len(token_ids)
-        # CMR records have their own 1,024-token cap, so combined dialogue +
-        # memory remains bounded at 2,048 tokens before LCSI encoding.
+        # Dialogue has a 2,048-token cap with 2:1:1 channel weighting. CMR
+        # memory has a separate 1,024-token cap; combined LCSI input is bounded
+        # at 3,072 tokens before encoding.
         token_rows.extend(memory_token_rows)
         total_tokens += sum(len(row[1]) for row in memory_token_rows)
         if not token_rows:
