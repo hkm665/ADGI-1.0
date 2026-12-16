@@ -85,6 +85,7 @@ class NativeRetrievalTrainingCliTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(base_path.read_bytes()).hexdigest(), base_digest)
             report = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(report["training"]["global_step"], 1)
+            self.assertFalse(report["training"]["resume_supported"])
             self.assertTrue(report["manifest"]["training_authorized_by_caller"])
             self.assertGreater(report["sealed_test"]["batch_count"], 0)
             restored = build_model(NativeTransformerConfig(
