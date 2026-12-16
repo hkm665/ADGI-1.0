@@ -17,7 +17,10 @@ from adgi.native_sft_data import (
     load_semantic_sft_jsonl,
     split_semantic_sft_examples,
 )
-from adgi.native_training import CHECKPOINT_SCHEMA, NativeTrainingConfig, load_native_checkpoint, train_native_transformer
+from adgi.native_training import (
+    CHECKPOINT_SCHEMA, NativeTrainingConfig, load_native_checkpoint,
+    save_native_checkpoint, train_native_transformer,
+)
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_semantic_prompt import (
@@ -202,8 +205,41 @@ def main():
         tokenizer_metadata=metadata,
         device=args.device,
     )
+    output_path = Path(args.output)
+    checkpoint_saved_by_epoch_trainer = output_path.is_file()
+    if not checkpoint_saved_by_epoch_trainer:
+        save_native_checkpoint(
+            output_path,
+            result["model"],
+            optimizer=None,
+            training_state={
+                "completed_epochs": result["completed_epochs"],
+                "global_step": result["global_step"],
+                "history": result["history"],
+                "training_config": {
+                    "epochs": training_config.epochs,
+                    "learning_rate": training_config.learning_rate,
+                    "weight_decay": training_config.weight_decay,
+                    "grad_clip_norm": training_config.grad_clip_norm,
+                    "gradient_accumulation_steps": training_config.gradient_accumulation_steps,
+                    "max_steps": training_config.max_steps,
+                    "seed": training_config.seed,
+                    "cognitive_state_mode": training_config.cognitive_state_mode,
+                },
+                "partial_epoch": bool(result["stopped_at_max_steps"]),
+                "checkpoint_kind": "partial_inference_snapshot",
+                "resume_supported": False,
+                "resume_policy": "inference_only",
+            },
+            tokenizer_metadata=metadata,
+        )
     report = {
-        "checkpoint": str(Path(args.output)),
+        "checkpoint": str(output_path),
+        "checkpoint_saved": output_path.is_file(),
+        "checkpoint_saved_by_epoch_trainer": checkpoint_saved_by_epoch_trainer,
+        "partial_epoch_checkpoint": bool(result["stopped_at_max_steps"]),
+        "resume_supported": checkpoint_saved_by_epoch_trainer,
+        "training_status": "stopped_at_max_steps" if result["stopped_at_max_steps"] else "completed",
         "dataset_sha256": raw_digest,
         "example_count": len(examples),
         "train_count": len(train_examples),
