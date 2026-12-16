@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -144,6 +145,50 @@ class NativeVersionPackageTests(unittest.TestCase):
                 (root / paths["evaluation_report"]).read_bytes()
             ).hexdigest()
             with self.assertRaisesRegex(ValueError, "does not reference"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
+    def test_self_reported_but_malformed_evaluation_protocol_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "package"
+            metadata, paths = self.make_package(root)
+            protocol_path = root / paths["evaluation_protocol"]
+            protocol = json.loads(protocol_path.read_text(encoding="utf-8"))
+            protocol["unreviewed_policy"] = True
+            protocol_path.write_text(json.dumps(protocol, sort_keys=True), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "fields do not match"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
+    def test_tokenizer_internal_digest_and_schema_are_verified(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "package"
+            metadata, paths = self.make_package(root)
+            tokenizer_path = root / paths["tokenizer_artifact"]
+            artifact = json.loads(tokenizer_path.read_text(encoding="utf-8"))
+            artifact["tokenizer_metadata"]["vocab_size"] = 999
+            tokenizer_path.write_text(json.dumps(artifact, sort_keys=True), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "tokenizer artifact SHA-256 mismatch"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "package"
+            metadata, paths = self.make_package(root)
+            tokenizer_path = root / paths["tokenizer_artifact"]
+            artifact = json.loads(tokenizer_path.read_text(encoding="utf-8"))
+            artifact["schema"] = "unknown-tokenizer-schema"
+            tokenizer_path.write_text(json.dumps(artifact, sort_keys=True), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unsupported tokenizer artifact schema"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
+    def test_symlink_artifact_path_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "package"
+            metadata, paths = self.make_package(root)
+            outside = Path(directory) / "outside.json"
+            outside.write_text('{"training_data_fingerprint":"' + ("c" * 64) + '"}', encoding="utf-8")
+            link = root / "source-link.json"
+            os.symlink(outside, link)
+            paths["source_manifest"] = "source-link.json"
+            with self.assertRaisesRegex(ValueError, "unsafe or unavailable"):
                 build_version_package(root, metadata=metadata, artifacts=paths)
 
     def test_unknown_metadata_is_rejected(self):
