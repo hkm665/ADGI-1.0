@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 try:
     import torch
@@ -7,7 +9,9 @@ except ImportError:
 
 from adgi.adaptive_controller import (
     AdaptiveHaltingController,
+    FEATURE_ORDER,
     halting_controller_objective,
+    load_adaptive_halting_controller,
 )
 from adgi.adaptive_compute import AdaptiveComputeCalibration, AdaptiveComputePolicy
 from adgi.adaptive_executor import TrustedRuntimeEvidence, adaptive_forward, compute_model_fingerprint
@@ -26,6 +30,23 @@ class AdaptiveControllerTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(result["loss"]))
         result["loss"].backward()
         self.assertTrue(any(p.grad is not None for p in controller.parameters()))
+
+    def test_controller_checkpoint_loads_with_weights_only_unpickler(self):
+        controller = AdaptiveHaltingController(hidden_dim=4)
+        payload = {
+            "schema_version": 1,
+            "feature_count": len(FEATURE_ORDER),
+            "feature_order": list(FEATURE_ORDER),
+            "model_config": {"hidden_dim": 4},
+            "model_state_dict": controller.state_dict(),
+            "calibration": {"threshold": 0.95, "satisfied": True},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "controller.pt"
+            torch.save(payload, path)
+            loaded, calibration = load_adaptive_halting_controller(path)
+        self.assertFalse(loaded.training)
+        self.assertEqual(calibration["threshold"], 0.95)
 
     def test_model_fingerprint_is_deterministic_and_weight_sensitive(self):
         model = build_model(NativeTransformerConfig(
