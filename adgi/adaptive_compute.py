@@ -118,7 +118,8 @@ class AdaptiveComputePolicy:
     min_answerability: float = 0.90
 
     def __post_init__(self) -> None:
-        if isinstance(self.max_layers, bool) or self.max_layers != 48:
+        if (isinstance(self.max_layers, bool) or not isinstance(self.max_layers, int)
+                or self.max_layers != 48):
             raise ValueError("ADGI physical base is fixed at exactly 48 layers")
         for name in ("stage_size", "minimum_layers"):
             value = getattr(self, name)
