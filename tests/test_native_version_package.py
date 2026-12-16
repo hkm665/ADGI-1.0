@@ -1,0 +1,160 @@
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from adgi.forgetting_monitor import build_forgetting_protocol
+from adgi.native_fingerprints import build_base_fingerprint_manifest
+from adgi.native_tokenizer_artifact import save_tokenizer_artifact
+from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig
+from adgi.native_version_package import (
+    MANIFEST_NAME,
+    build_version_package,
+    verify_version_package,
+)
+
+
+class NativeVersionPackageTests(unittest.TestCase):
+    def make_package(self, root: Path, *, include_parent=False):
+        root.mkdir(parents=True, exist_ok=True)
+        tokenizer = ByteTokenizer()
+        tokenizer_result = save_tokenizer_artifact(tokenizer, root / "tokenizer.json")
+        protocol = build_forgetting_protocol(
+            "a" * 64,
+            {
+                "retained": {"role": "retained", "weight": 1.0, "minimum_score": 0.5},
+                "new": {"role": "new", "weight": 1.0},
+            },
+            penalty_lambda=1.0,
+        )
+        files = {
+            "model_checkpoint": b"model-checkpoint-bytes",
+            "source_manifest": b'{"source":"approved"}',
+            "split_manifest": b'{"split":"frozen"}',
+            "training_report": b'{"steps":1}',
+            "evaluation_protocol": json.dumps(protocol, sort_keys=True).encode(),
+            "evaluation_report": json.dumps({
+                "protocol_sha256": protocol["protocol_sha256"],
+                "decision": "REJECT_CANDIDATE",
+            }, sort_keys=True).encode(),
+        }
+        if include_parent:
+            files["parent_checkpoint"] = b"parent-checkpoint-bytes"
+        paths = {
+            "model_checkpoint": "model.pt",
+            "tokenizer_artifact": "tokenizer.json",
+            "source_manifest": "source.json",
+            "split_manifest": "split.json",
+            "training_report": "training.json",
+            "evaluation_protocol": "evaluation_protocol.json",
+            "evaluation_report": "evaluation.json",
+        }
+        if include_parent:
+            paths["parent_checkpoint"] = "parent.pt"
+        for name, content in files.items():
+            if name == "tokenizer_artifact":
+                continue
+            (root / paths[name]).write_bytes(content)
+        split_digest = hashlib.sha256((root / paths["split_manifest"]).read_bytes()).hexdigest()
+        report_digest = hashlib.sha256((root / paths["evaluation_report"]).read_bytes()).hexdigest()
+        metadata = {
+            "run_id": "run-0001",
+            "code_commit": "b" * 40,
+            "python_version": "3.12.0",
+            "torch_version": "2.6.0",
+            "seed": 17,
+            "base_fingerprint": build_base_fingerprint_manifest(
+                NativeTransformerConfig(
+                    vocab_size=260, d_model=16, n_layers=48, n_heads=2,
+                    n_kv_heads=1, d_ff=32, max_seq_len=32,
+                ),
+                tokenizer,
+            )["base_fingerprint"],
+            "tokenizer_fingerprint": build_base_fingerprint_manifest(
+                NativeTransformerConfig(
+                    vocab_size=260, d_model=16, n_layers=48, n_heads=2,
+                    n_kv_heads=1, d_ff=32, max_seq_len=32,
+                ),
+                tokenizer,
+            )["tokenizer_fingerprint"],
+            "tokenizer_artifact_sha256": tokenizer_result["tokenizer_sha256"],
+            "training_data_fingerprint": "c" * 64,
+            "split_manifest_sha256": split_digest,
+            "optimizer_policy": "FRESH",
+            "training_config": {"epochs": 1, "learning_rate": 0.001},
+            "evaluation_protocol_sha256": protocol["protocol_sha256"],
+            "evaluation_report_sha256": report_digest,
+        }
+        if include_parent:
+            metadata["parent_checkpoint_sha256"] = hashlib.sha256(files["parent_checkpoint"]).hexdigest()
+        return metadata, paths
+
+    def test_build_verify_and_detect_artifact_tampering(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "package"
+            metadata, paths = self.make_package(root)
+            built = build_version_package(root, metadata=metadata, artifacts=paths)
+            verified = verify_version_package(
+                root, expected_package_sha256=built["package_sha256"],
+            )
+            self.assertEqual(verified["schema"], "adgi-training-version-package-v1")
+            self.assertEqual(built["artifact_count"], 6)
+            (root / paths["model_checkpoint"]).write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "integrity mismatch: model_checkpoint"):
+                verify_version_package(root)
+
+    def test_manifest_is_immutable_and_cannot_be_overwritten(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "package"
+            metadata, paths = self.make_package(root)
+            build_version_package(root, metadata=metadata, artifacts=paths)
+            with self.assertRaisesRegex(FileExistsError, "immutable"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+            self.assertTrue((root / MANIFEST_NAME).is_file())
+
+    def test_parent_checkpoint_digest_must_match_artifact(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "package"
+            metadata, paths = self.make_package(root, include_parent=True)
+            metadata["parent_checkpoint_sha256"] = "d" * 64
+            with self.assertRaisesRegex(ValueError, "parent checkpoint artifact digest"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
+    def test_unsafe_and_duplicate_artifact_paths_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "package"
+            metadata, paths = self.make_package(root)
+            unsafe = dict(paths)
+            unsafe["source_manifest"] = "../outside.json"
+            with self.assertRaisesRegex(ValueError, "unsafe artifact path"):
+                build_version_package(root, metadata=metadata, artifacts=unsafe)
+            duplicate = dict(paths)
+            duplicate["source_manifest"] = duplicate["training_report"]
+            with self.assertRaisesRegex(ValueError, "assigned more than once"):
+                build_version_package(root, metadata=metadata, artifacts=duplicate)
+
+    def test_evaluation_report_must_reference_frozen_protocol(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "package"
+            metadata, paths = self.make_package(root)
+            (root / paths["evaluation_report"]).write_text(
+                json.dumps({"protocol_sha256": "d" * 64}), encoding="utf-8",
+            )
+            metadata["evaluation_report_sha256"] = hashlib.sha256(
+                (root / paths["evaluation_report"]).read_bytes()
+            ).hexdigest()
+            with self.assertRaisesRegex(ValueError, "does not reference"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
+    def test_unknown_metadata_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "package"
+            metadata, paths = self.make_package(root)
+            metadata["unreviewed_flag"] = True
+            with self.assertRaisesRegex(ValueError, "unsupported fields"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
+
+if __name__ == "__main__":
+    unittest.main()
