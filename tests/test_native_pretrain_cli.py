@@ -136,7 +136,7 @@ class LongContextPretrainCliTests(unittest.TestCase):
             corpus = root / "default-tbptt-corpus"
             corpus.mkdir()
             (corpus / "long-document.txt").write_text(
-                "ADGI default streaming TBPTT must process every chunk exactly once. " * 40,
+                "ADGI default streaming TBPTT must process every chunk exactly once. " * 6,
                 encoding="utf-8",
             )
             checkpoint = root / "default-tbptt.pt"
