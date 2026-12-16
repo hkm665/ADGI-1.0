@@ -8,7 +8,7 @@ from adgi.causal_memory import CausalMemoryRuntime, MemoryRecord
 from adgi.nlp_system import (
     ConversationConflict, InMemoryConversationStore, SQLiteConversationStore,
     ConversationTurn, CandidateInterpretation, ConversationState,
-    NLPConfig, NLPSystem,
+    NLPConfig, NLPSystem, NLPSystemError,
 )
 
 
