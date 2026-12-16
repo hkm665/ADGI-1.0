@@ -102,6 +102,14 @@ class NativeVersionRegistryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
                 verify_version_registry(root / "registry")
 
+    def test_registry_rejects_malformed_package_digest_before_path_resolution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "lowercase SHA-256"):
+                promote_version(
+                    directory, "../outside", expected_active_sha256=None,
+                    reason="path traversal must fail before lookup",
+                )
+
     def test_registry_rejects_unregistered_target_and_missing_rollback_cas(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "registry"
