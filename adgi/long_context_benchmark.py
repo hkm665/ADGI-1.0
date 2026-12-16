@@ -136,7 +136,7 @@ def run_benchmark(
     gradient_audit = None
     for step in range(2):
         optimizer.zero_grad(set_to_none=True)
-        result = trainer(input_ids)
+        result = trainer.backward_document(input_ids)
         if not result["target_coverage_exactly_once"]:
             raise AssertionError("target coverage is not exactly once")
         if result["target_tokens"] != len(token_ids) - 1:
@@ -147,7 +147,8 @@ def run_benchmark(
             raise AssertionError("chunk target counts do not sum to the global target count")
         if not torch.isfinite(result["loss"]).item():
             raise FloatingPointError("causal LM loss is not finite")
-        result["loss"].backward()
+        if not result.get("backward_performed"):
+            raise RuntimeError("long-context benchmark did not perform backward")
         if step == 1:
             gradient_audit = _gradient_audit(model, trainer)
             if not gradient_audit["all_components_finite"]:
@@ -163,6 +164,7 @@ def run_benchmark(
             "processed_predictor_tokens": result["processed_tokens"],
             "chunk_count": len(result["chunk_ranges"]),
             "memory_updates": result["memory_updates"],
+            "streaming_backward_windows": result.get("streaming_backward_windows", 1),
             "target_coverage_exactly_once": result["target_coverage_exactly_once"],
         })
         del result
