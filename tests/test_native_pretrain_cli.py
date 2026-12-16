@@ -139,6 +139,10 @@ class LongContextPretrainCliTests(unittest.TestCase):
                 "ADGI default streaming TBPTT must process every chunk exactly once. " * 6,
                 encoding="utf-8",
             )
+            (corpus / "second-long-document.txt").write_text(
+                "The next document verifies exactly one optimizer step per stream. " * 6,
+                encoding="utf-8",
+            )
             checkpoint = root / "default-tbptt.pt"
             report_stream = io.StringIO()
             with contextlib.redirect_stdout(report_stream):
@@ -161,7 +165,7 @@ class LongContextPretrainCliTests(unittest.TestCase):
                     "--tokenizer-vocab-size", "260",
                     "--tokenizer-sample-bytes", "4096",
                     "--validation-fraction", "0",
-                    "--max-steps", "1",
+                    "--max-steps", "2",
                     "--device", "cpu",
                 ])
             self.assertEqual(exit_code, 0)
@@ -169,15 +173,17 @@ class LongContextPretrainCliTests(unittest.TestCase):
             self.assertEqual(report["gradient_mode"], "TBPTT")
             self.assertEqual(report["gradient_horizon_chunks"], 8)
             self.assertEqual(report["backward_strategy"], "WINDOWED_TBPTT")
-            self.assertEqual(report["global_step"], 1)
-            self.assertEqual(report["train_documents"], 1)
+            self.assertEqual(report["global_step"], 2)
+            self.assertEqual(report["train_documents"], 2)
             self.assertGreater(report["history"][0]["chunks"], 8)
+            self.assertGreater(report["history"][1]["chunks"], 8)
             self.assertGreater(report["history"][0]["streaming_backward_windows"], 1)
-            self.assertTrue(report["history"][0]["target_coverage_exactly_once"])
+            self.assertGreater(report["history"][1]["streaming_backward_windows"], 1)
+            self.assertTrue(all(item["target_coverage_exactly_once"] for item in report["history"]))
             self.assertEqual(
-                report["target_tokens"], report["history"][0]["target_tokens"]
+                report["target_tokens"], sum(item["target_tokens"] for item in report["history"])
             )
-            gradients = report["history"][0]["gradient_health"]
+            gradients = report["history"][1]["gradient_health"]
             self.assertEqual(gradients["physical_layer_count"], 2)
             self.assertEqual(gradients["layers_with_finite_nonzero_grad"], 2)
             self.assertTrue(gradients["chunk_compressor"]["finite_nonzero_gradient"])
