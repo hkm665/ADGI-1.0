@@ -32,6 +32,7 @@ class AdaptiveGenerationTests(unittest.TestCase):
             self.model, tokens, max_new_tokens=2,
             policy=self.policy, task_complexity=0.0,
             trusted_evidence=self.evidence,
+            allow_early_exit=True,
         )
         self.assertEqual(result["sequences"].shape, (1, 4))
         self.assertEqual(result["generated_tokens"], 2)
