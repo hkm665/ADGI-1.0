@@ -376,29 +376,41 @@ class CausalMemoryRuntime:
             return
         density = self._cache_value_density(item, size)
         now = _now()
-        while self._cache and (
-            len(self._cache) >= self.cache_capacity
-            or self._cache_bytes + size > self.cache_byte_capacity
-        ):
-            victim = min(
-                self._cache,
-                key=lambda cached_key: self._effective_cache_density(
-                    self._cache_meta[cached_key], now),
-            )
+        # Plan all required evictions before mutating the cache. If the candidate
+        # cannot beat every victim needed to satisfy both limits, leave the current
+        # cache untouched instead of evicting a low-density item and then aborting.
+        victim_order = sorted(
+            self._cache,
+            key=lambda cached_key: self._effective_cache_density(
+                self._cache_meta[cached_key], now),
+        )
+        planned_victims: list[tuple] = []
+        remaining_count = len(self._cache)
+        remaining_bytes = self._cache_bytes
+        for victim in victim_order:
+            if (remaining_count < self.cache_capacity
+                and remaining_bytes + size <= self.cache_byte_capacity):
+                break
             victim_density = self._effective_cache_density(self._cache_meta[victim], now)
             if density <= victim_density:
                 return
+            planned_victims.append(victim)
+            remaining_count -= 1
+            remaining_bytes -= int(self._cache_meta[victim]["size"])
+        if (remaining_count >= self.cache_capacity
+            or remaining_bytes + size > self.cache_byte_capacity):
+            return
+        for victim in planned_victims:
             self._cache.pop(victim, None)
             meta = self._cache_meta.pop(victim, None)
             if meta is not None:
                 self._cache_bytes = max(0, self._cache_bytes - int(meta["size"]))
-        if len(self._cache) < self.cache_capacity and self._cache_bytes + size <= self.cache_byte_capacity:
-            self._cache[key] = dict(item)
-            self._cache_meta[key] = {
-                "size": size, "base_density": density, "density": density,
-                "reuse_score": 0.0, "last_hit_at": now, "hits": 0,
-            }
-            self._cache_bytes += size
+        self._cache[key] = dict(item)
+        self._cache_meta[key] = {
+            "size": size, "base_density": density, "density": density,
+            "reuse_score": 0.0, "last_hit_at": now, "hits": 0,
+        }
+        self._cache_bytes += size
 
     def get(self, handle: MemoryHandle, *, subject: str, purpose: str,
             tenant_id: str, domain_id: str, policy_version: str = "1") -> dict[str, Any]:
