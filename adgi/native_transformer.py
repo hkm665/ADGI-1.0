@@ -60,7 +60,17 @@ class NativeTransformerConfig:
   Long raw requests are handled by the hierarchical context pipeline;
   max_seq_len is the bounded active evidence window, not the raw request size.
   """
+  if "n_layers" in overrides and overrides["n_layers"] != 48:
+   raise ValueError("canonical ADGI profile is fixed at exactly 48 physical layers")
   values={"n_layers":48,"max_seq_len":4096,"max_position_embeddings":1_000_000}
+  values.update(overrides)
+  config=cls(**values)
+  config.validate()
+  return config
+ @classmethod
+ def adgi_test_profile(cls, **overrides):
+  """Return an explicitly small profile for unit tests and local development."""
+  values={"n_layers":2,"max_seq_len":128}
   values.update(overrides)
   config=cls(**values)
   config.validate()
