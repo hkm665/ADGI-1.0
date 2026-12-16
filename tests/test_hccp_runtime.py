@@ -120,6 +120,32 @@ class HCCPRuntimeTests(unittest.TestCase):
         self.assertEqual(result["active_older_evidence"], [])
         self.assertEqual(result["metrics"]["recent_verbatim_turn_count"], 1)
 
+    def test_older_evidence_keeps_conversation_append_order(self):
+        self.runtime.append_turn(
+            "s1", "t1", "先记录第二个字典序ID",
+            evidence_records=[{
+                "id": "z-first", "text": "先发生", "kind": "background",
+                "importance": 0.5,
+            }],
+        )
+        self.runtime.append_turn(
+            "s1", "t2", "再记录第一个字典序ID",
+            evidence_records=[{
+                "id": "a-second", "text": "后发生", "kind": "background",
+                "importance": 0.5,
+            }],
+        )
+        result = self.runtime.materialize(
+            "s1", token_budget=30, token_counter=self.count,
+            tokenizer_fingerprint="test-tokenizer-v1",
+            chat_template_fingerprint="test-chat-template-v1",
+            recent_turn_limit=0,
+        )
+        self.assertEqual(
+            [item["id"] for item in result["active_older_evidence"]],
+            ["z-first", "a-second"],
+        )
+
     def test_recent_duplicate_alias_does_not_reinject_older_canonical_fact(self):
         self.runtime.append_turn(
             "s1", "t1", "预算100元",
