@@ -113,26 +113,33 @@ class FullContextComputer(nn.Module):
         self,
         chunk_indices: list[int],
         *,
-        batch_size: int,
-        sequence_length: int,
+        valid_tokens: torch.Tensor,
         device: torch.device,
     ) -> torch.Tensor:
-        """Build request-global RoPE positions in the same [chunk, batch] order as inputs.
+        """Build per-request positions over valid tokens in [chunk, batch] order.
 
-        Padding positions in a partial final chunk reuse its last real position;
-        real token positions are never clamped and remain subject to the model's
-        max_position_embeddings validation.
+        Padding does not consume semantic positions. Masked slots reuse the
+        preceding valid position (or zero before the first valid token), and
+        right-padding added to a partial chunk uses that request's last valid
+        position. This keeps positions stable under batch padding.
         """
+        batch_size, sequence_length = valid_tokens.shape
+        valid_counts = valid_tokens.sum(dim=1, dtype=torch.long)
+        global_positions = valid_tokens.to(torch.long).cumsum(dim=1) - 1
+        global_positions = global_positions.clamp_min(0)
+        last_positions = (valid_counts - 1).clamp_min(0)
         rows: list[torch.Tensor] = []
         for chunk_index in chunk_indices:
             start = chunk_index * self.chunk_size
-            valid_length = min(self.chunk_size, sequence_length - start)
-            positions = torch.arange(
-                start, start + self.chunk_size, device=device, dtype=torch.long,
-            )
-            if valid_length < self.chunk_size:
-                positions[valid_length:] = max(start + valid_length - 1, 0)
-            rows.append(positions.unsqueeze(0).expand(batch_size, -1))
+            end = min(start + self.chunk_size, sequence_length)
+            positions = global_positions[:, start:end]
+            padding = self.chunk_size - positions.shape[1]
+            if padding:
+                positions = torch.cat(
+                    (positions, last_positions[:, None].expand(-1, padding)),
+                    dim=1,
+                )
+            rows.append(positions.to(device=device, dtype=torch.long))
         if not rows:
             raise ValueError("chunk_indices must not be empty")
         return torch.cat(rows, dim=0)
@@ -232,8 +239,7 @@ class FullContextComputer(nn.Module):
                 # KV-cache append offsets remain a separate attention concern.
                 group_position_ids = self._position_ids_for_chunks(
                     group_indices,
-                    batch_size=batch_size,
-                    sequence_length=sequence_length,
+                    valid_tokens=valid_tokens,
                     device=input_ids.device,
                 )
                 def run_range(
@@ -412,9 +418,10 @@ class FullContextComputer(nn.Module):
             getattr(self.model.config, "max_position_embeddings", None)
             or self.model.config.max_seq_len
         )
-        if sequence_length > position_capacity:
+        valid_token_counts = valid_tokens.sum(dim=1)
+        if int(valid_token_counts.max().item()) > position_capacity:
             raise ValueError(
-                "input sequence length exceeds max_position_embeddings"
+                "valid input token count exceeds max_position_embeddings"
             )
         if self.exchange_interval > 0:
             return self._forward_periodic_exchange(input_ids, valid_tokens)
@@ -459,8 +466,7 @@ class FullContextComputer(nn.Module):
                 )
             group_position_ids = self._position_ids_for_chunks(
                 group_indices,
-                batch_size=batch_size,
-                sequence_length=sequence_length,
+                valid_tokens=valid_tokens,
                 device=input_ids.device,
             )
             if self.gradient_checkpointing and self.training and torch.is_grad_enabled():
