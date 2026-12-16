@@ -2,10 +2,12 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from test_native_version_package import NativeVersionPackageTests
 from adgi.native_version_package import build_version_package
 from adgi.native_version_registry import (
+    abort_pending_promotion,
     get_active_version,
     promote_version,
     register_version_package,
@@ -119,6 +121,55 @@ class NativeVersionRegistryTests(unittest.TestCase):
             report = verify_version_registry(registry)
             self.assertFalse(report["pending_promotion_commit"])
             self.assertEqual(report["active_package_sha256"], second)
+
+    def test_intent_before_pointer_can_be_explicitly_aborted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            digest, _, _ = self.make_registered(root / "source", root / "registry", "one")
+            registry = root / "registry"
+            intent = {
+                "from_package_sha256": None,
+                "to_package_sha256": digest,
+                "generation": 1,
+                "operation": "PROMOTE",
+                "reason": "simulated crash before pointer swap",
+            }
+            _append_event(registry, "PROMOTION_INTENT", intent)
+            aborted = abort_pending_promotion(
+                registry, expected_active_sha256=None,
+                reason="operator confirmed pointer was not changed",
+            )
+            self.assertTrue(aborted["aborted"])
+            self.assertEqual(aborted["event"]["event_type"], "PROMOTION_ABORTED")
+            report = verify_version_registry(registry)
+            self.assertIsNone(report["active_package_sha256"])
+            self.assertFalse(report["pending_promotion_commit"])
+            promoted = promote_version(
+                registry, digest, expected_active_sha256=None,
+                reason="new explicit promotion after audited abort",
+            )
+            self.assertTrue(promoted["changed"])
+            self.assertEqual(verify_version_registry(registry)["active_package_sha256"], digest)
+
+    def test_registry_event_append_handles_injected_short_writes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            registry = root / "registry"
+            registry.mkdir()
+            original_write = __import__("os").write
+            first = {"value": True}
+
+            def short_once(fd, data):
+                if first["value"] and len(data) > 1:
+                    first["value"] = False
+                    return original_write(fd, data[: max(1, len(data) // 2)])
+                return original_write(fd, data)
+
+            with patch("adgi.native_version_registry.os.write", side_effect=short_once):
+                _append_event(registry, "REGISTERED", {"package_sha256": "a" * 64})
+            events = __import__("adgi.native_version_registry", fromlist=["_read_events"])._read_events(registry)
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0]["event_type"], "REGISTERED")
 
     def test_event_journal_tampering_is_detected(self):
         with tempfile.TemporaryDirectory() as directory:
