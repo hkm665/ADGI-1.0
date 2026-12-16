@@ -159,6 +159,7 @@ class NativeTrainingTests(unittest.TestCase):
                 model, [batch, batch],
                 config=NativeTrainingConfig(
                     epochs=1, learning_rate=5e-2, weight_decay=0.0, seed=71,
+                    cognitive_state_mode="cross_attention",
                 ),
                 validation_batches=[batch],
                 checkpoint_path=checkpoint,
@@ -418,6 +419,7 @@ class NativeTrainingTests(unittest.TestCase):
                         model, [batch, batch],
                         config=NativeTrainingConfig(
                             epochs=2, learning_rate=5e-2, weight_decay=0.0, seed=41,
+                            cognitive_state_mode=mode,
                         ),
                         validation_batches=[batch],
                         checkpoint_path=Path(directory) / f"lcsi-{mode}.pt",
@@ -437,7 +439,7 @@ class NativeTrainingTests(unittest.TestCase):
             "input_ids": torch.tensor([[1, 10, 11]]),
             "cognitive_state_mode": "cross_attention",
         }
-        with self.assertRaisesRegex(ValueError, "requires cognitive_state_vectors"):
+        with self.assertRaisesRegex(ValueError, "cognitive state inputs"):
             train_native_transformer(
                 model, [batch],
                 config=NativeTrainingConfig(epochs=1, max_steps=1),
