@@ -483,12 +483,19 @@ class CausalMemoryRuntime:
                 if relevance <= 0:
                     continue
                 conflict_penalty = 0.2 if item["status"] == "CONFLICTED" else 0.0
-                score = (0.20 * item["importance"] + 0.20 * item["causal_value"]
-                         + 0.15 * freshness + 0.20 * item["reliability"]
-                         + 0.10 * item["reuse_utility"] + 0.15 * relevance
-                         - conflict_penalty)
+                score_components = {
+                    "importance": 0.20 * item["importance"],
+                    "causal_value": 0.20 * item["causal_value"],
+                    "freshness": 0.15 * freshness,
+                    "reliability": 0.20 * item["reliability"],
+                    "reuse_utility": 0.10 * item["reuse_utility"],
+                    "query_relevance": 0.15 * relevance,
+                    "conflict_penalty": -conflict_penalty,
+                }
+                score = sum(score_components.values())
                 item.update({"freshness": freshness, "query_relevance": relevance,
-                             "semantic_relevance": semantic_relevance, "priority": score})
+                             "semantic_relevance": semantic_relevance,
+                             "score_components": score_components, "priority": score})
                 candidates.append(item)
             candidates.sort(key=lambda x: (x["priority"], x["recorded_at"]), reverse=True)
             # Version is part of node identity. Never collapse two pinned versions
@@ -565,14 +572,18 @@ class CausalMemoryRuntime:
                         continue
                     # Graph-only relevance is zero; rank by intrinsic value,
                     # reliability, temporal validity and edge evidence.
-                    node_score = (
-                        0.30 * item["importance"]
-                        + 0.25 * item["causal_value"]
-                        + 0.20 * item["reliability"]
-                        + 0.25 * edge_strength
-                    ) * freshness
+                    graph_score_components = {
+                        "importance": 0.30 * item["importance"],
+                        "causal_value": 0.25 * item["causal_value"],
+                        "reliability": 0.20 * item["reliability"],
+                        "edge_strength": 0.25 * edge_strength,
+                    }
+                    graph_score_before_freshness = sum(graph_score_components.values())
+                    node_score = graph_score_before_freshness * freshness
+                    graph_score_components["freshness_multiplier"] = freshness
                     item.update({"freshness": freshness, "query_relevance": 0.0,
                                  "semantic_relevance": 0.0,
+                                 "score_components": graph_score_components,
                                  "priority": node_score, "graph_edge_strength": edge_strength})
                     ranked_candidates.append((node_score, item["recorded_at"], mid, version, item))
                 ranked_candidates.sort(key=lambda row: (row[0], row[1], row[2], row[3]), reverse=True)
