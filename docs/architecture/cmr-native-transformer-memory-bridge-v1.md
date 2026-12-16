@@ -78,7 +78,7 @@ Channel mapping:
 ## 5. Critical correctness and compute rules
 
 - The LCSI record encoder currently performs a masked mean plus a learned residual MLP. This is a useful baseline, not a proven optimal record representation. Compare it against a small learned per-record token compressor and a multi-vector-per-record encoder; do not replace it without ablation.
-- Cross-attention is currently applied in each Transformer block. This can add material compute at 80 layers. Add configurable layer placement (all layers vs selected intervals vs final layers) only behind a config flag and compare quality, latency, peak memory and FLOPs. No claim that all-layer LCSI is efficient until measured.
+- Cross-attention is currently applied in each Transformer block. This can add material compute at 48 layers. Add configurable layer placement (all layers vs selected intervals vs final layers) only behind a config flag and compare quality, latency, peak memory and FLOPs. No claim that all-layer LCSI is efficient until measured.
 - Keep a hard cap on R and T. Estimate attention work as proportional to `B × L × H × T_text × R`; profile actual kernel/memory behavior on target hardware.
 - The memory sequence must not be inserted into the text KV cache by accident. It is a separately masked side input; generation must preserve the same state tensors across decoding steps.
 - Validate finite tensors, device/dtype compatibility, zero-record and all-masked behavior, and no leakage across batch items.
