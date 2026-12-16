@@ -500,8 +500,7 @@ class CausalMemoryRuntime:
         evidence_refs = tuple(evidence_refs)
         if not isinstance(authority, str) or not authority.strip() or not evidence_refs:
             raise CausalMemoryError("correction requires authority and evidence references")
-        if (replacement.tenant_id, replacement.domain_id, replacement.idempotency_key) == ("", "", ""):
-            raise CausalMemoryError("invalid replacement identity")
+        self._validate_record(replacement)
         with self._lock:
             row = self._db.execute("SELECT * FROM memories WHERE memory_id=? AND version=?",
                                    (handle.memory_id, handle.version)).fetchone()
@@ -516,11 +515,11 @@ class CausalMemoryRuntime:
             merged_meta["correction_authority"] = authority
             merged_meta["correction_evidence_refs"] = list(evidence_refs)
             updated = MemoryRecord(**{**asdict(replacement), "metadata": merged_meta})
-            new_handle = self.write(updated)
-            self._audit(old["tenant_id"], old["domain_id"], "memory_correct", handle.memory_id,
-                        {"old_version": handle.version, "new_version": new_handle.version, "authority": authority})
-            self._db.commit()
-            return new_handle
+            return self._write_record(
+                updated,
+                extra_audit={"action": "memory_correct",
+                             "detail": {"old_version": handle.version, "authority": authority}},
+            )
 
     def feedback(self, handle: MemoryHandle, outcome: str, usefulness: float,
                  evidence_ref: str | None = None) -> None:
