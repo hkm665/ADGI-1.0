@@ -146,6 +146,35 @@ class NativeTransformerTests(unittest.TestCase):
   for layer in m.layers:
    self.assertIsNotNone(layer.feed_forward.router.weight.grad)
 
+ def test_absolute_rope_positions_are_independent_of_cache_append_offset(self):
+  torch.manual_seed(227)
+  m=build_model(self.config()).eval()
+  tokens=torch.tensor([[1,10,11,12],[1,20,21,22]])
+  positions=torch.tensor([[4,5,6,7],[12,13,14,15]],dtype=torch.long)
+  with torch.no_grad():
+   batched=m(tokens,position_ids=positions)["logits"]
+   first=m(tokens[:1],position_ids=positions[:1].reshape(-1))["logits"]
+   second=m(tokens[1:],position_ids=positions[1:].reshape(-1))["logits"]
+   default=m(tokens)["logits"]
+  self.assertTrue(torch.allclose(batched[:1],first,atol=1e-6,rtol=1e-6))
+  self.assertTrue(torch.allclose(batched[1:],second,atol=1e-6,rtol=1e-6))
+  self.assertFalse(torch.allclose(batched,default,atol=1e-6,rtol=1e-6))
+
+ def test_layer_range_accepts_chunk_global_absolute_positions(self):
+  torch.manual_seed(229)
+  m=build_model(self.config()).eval()
+  tokens=torch.tensor([[1,10,11,12]])
+  positions=torch.arange(8,12,dtype=torch.long)
+  with torch.no_grad():
+   embedded=m.token_embedding(tokens)
+   full=m(tokens,position_ids=positions,return_hidden_states=True)["hidden_states"]
+   staged=m.forward_layer_range(
+    embedded,layer_start=0,layer_end=2,position_ids=positions
+   )["hidden_states"]
+  self.assertTrue(torch.allclose(full,staged,atol=1e-6,rtol=1e-6))
+  with self.assertRaisesRegex(ValueError,"position_ids"):
+   m.forward_layer_range(embedded,layer_start=0,layer_end=1,position_ids=torch.arange(3))
+
  def test_forward_and_parameter_count(self):
   m=build_model(self.config()); x=torch.tensor([[1,10,11,12],[1,20,21,22]])
   self.assertEqual(tuple(m(x)["logits"].shape),(2,4,260)); self.assertGreater(count_parameters(m),0)
