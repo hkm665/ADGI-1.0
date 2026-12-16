@@ -49,3 +49,23 @@ Compare one extraction round, ordinary repeated epochs, and multiple objective-c
 This scaffold does not yet change native pretraining behavior, prove later rounds discover more useful knowledge, perform semantic deduplication, or provide production adaptive stopping.
 
 Next gate: wire structured round metadata into the native pretraining CLI and checkpoint metadata, reject mixed-round batches unless explicitly supported, persist/restore round identity, and run exact-head focused plus full-suite tests. Then build a same-budget pilot corpus with source-group train/validation/sealed splits.
+
+
+## v0.2 integration update (2026-12-16)
+
+The following native-training integration is now implemented on the MRKE branch:
+
+- `native_pretrain.py` accepts `--round-manifest` (JSON using the `adgi-mrke-round-v1` schema).
+- A round-aware CLI run requires `--use-cognitive-context` and verifies that every training document has matching task context, untrusted evidence context, and (for rounds after round 1) candidate-trust prior-ledger memory context.
+- `train_native_transformer()` accepts validated `multi_round_metadata`; checkpoints persist it under `training_state.multi_round`.
+- Checkpoint resume compares the complete round identity. A round-aware checkpoint cannot be resumed as an ordinary run, a legacy checkpoint is never inferred to be round 1, and a round-aware run cannot resume from a legacy checkpoint.
+- New ordinary training checkpoints explicitly record `round_aware: false`; historical checkpoints without the field are treated as round-unaware.
+- The CLI training report returns the same round metadata.
+
+Example:
+```bash
+python -m adgi.native_pretrain --data ./corpus --output ./round-2.pt \
+  --round-manifest ./round-2.json --use-cognitive-context
+```
+
+This is still not the complete MRKE acceptance gate. The source JSONL must already contain correctly constructed typed context; the CLI validates but does not yet synthesize extraction targets or prior-ledger contexts. The end-to-end loader/collator/model/checkpoint-resume tests and matched-budget pilot remain pending. No knowledge-gain or training-quality claim is made.
