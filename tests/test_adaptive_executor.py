@@ -1,0 +1,113 @@
+"""Integration tests for adaptive staged execution and multi-exit training."""
+import unittest
+
+try:
+    import torch
+except ImportError:
+    torch = None
+
+from adgi.adaptive_compute import AdaptiveComputePolicy
+from adgi.adaptive_executor import (
+    TrustedRuntimeEvidence,
+    adaptive_forward,
+    multi_exit_training_forward,
+)
+from adgi.native_transformer import NativeTransformerConfig, build_model
+
+
+@unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+class AdaptiveExecutorTests(unittest.TestCase):
+    def make_model(self, layers=4):
+        torch.manual_seed(71)
+        cfg = NativeTransformerConfig(
+            vocab_size=32, d_model=16, n_layers=layers, n_heads=4,
+            n_kv_heads=2, d_ff=32, max_seq_len=16, dropout=0.0,
+        )
+        return build_model(cfg).eval()
+
+    def evidence(self, **kw):
+        values = dict(sufficiency=1.0, answerability=1.0)
+        values.update(kw)
+        return TrustedRuntimeEvidence(**values)
+
+    def test_default_missing_evidence_falls_back_to_full_depth(self):
+        model = self.make_model()
+        tokens = torch.tensor([[1, 4, 5]])
+        result = adaptive_forward(model, tokens)
+        self.assertEqual(result["executed_layers"], 4)
+        self.assertFalse(result["early_exit"])
+        self.assertTrue(result["requires_abstention_or_qualification"])
+
+    def test_adaptive_forward_emits_finite_logits_and_audit(self):
+        model = self.make_model()
+        tokens = torch.tensor([[1, 4, 5]])
+        policy = AdaptiveComputePolicy(
+            max_layers=4, stage_size=1, minimum_layers=2,
+            max_task_complexity=1.0, max_prediction_uncertainty=1.0,
+            min_prediction_stability=0.0, min_representation_convergence=0.0,
+            min_evidence_sufficiency=0.5, min_answerability=0.5,
+        )
+        result = adaptive_forward(
+            model, tokens, policy=policy, task_complexity=0.0,
+            trusted_evidence=self.evidence(),
+        )
+        self.assertTrue(torch.isfinite(result["logits"]).all())
+        self.assertEqual(result["executed_layers"], 2)
+        self.assertTrue(result["early_exit"])
+        self.assertEqual(len(result["audit"]), 2)
+
+    def test_conflict_forces_full_depth(self):
+        model = self.make_model()
+        tokens = torch.tensor([[1, 4, 5]])
+        result = adaptive_forward(
+            model, tokens, trusted_evidence=self.evidence(unresolved_conflict=True)
+        )
+        self.assertEqual(result["executed_layers"], 4)
+        self.assertTrue(result["requires_abstention_or_qualification"])
+
+    def test_budget_exhaustion_marks_incomplete(self):
+        model = self.make_model()
+        tokens = torch.tensor([[1, 4, 5]])
+        result = adaptive_forward(
+            model, tokens, trusted_evidence=self.evidence(),
+            budget_remaining_fraction=0.0,
+        )
+        self.assertEqual(result["executed_layers"], 1)
+        self.assertTrue(result["incomplete"])
+
+    def test_full_depth_adaptive_logits_match_native_forward(self):
+        model = self.make_model()
+        tokens = torch.tensor([[1, 4, 5]])
+        native = model(tokens)["logits"]
+        adaptive = adaptive_forward(
+            model, tokens, trusted_evidence=self.evidence(out_of_distribution=True)
+        )
+        self.assertEqual(adaptive["executed_layers"], 4)
+        self.assertTrue(torch.allclose(native, adaptive["logits"], atol=1e-6, rtol=1e-5))
+
+    def test_multi_exit_training_backpropagates_through_all_stages(self):
+        model = self.make_model()
+        model.train()
+        tokens = torch.tensor([[1, 4, 5, 6]])
+        output = multi_exit_training_forward(
+            model, tokens, tokens, stage_size=1, ponder_coefficient=0.02
+        )
+        self.assertEqual(len(output["exits"]), 4)
+        self.assertTrue(torch.isfinite(output["loss"]))
+        output["loss"].backward()
+        for layer in model.layers:
+            grad = layer.attention.q_proj.weight.grad
+            self.assertIsNotNone(grad)
+            self.assertGreater(float(grad.abs().sum()), 0.0)
+
+    def test_exit_weights_must_match_stage_count(self):
+        model = self.make_model()
+        tokens = torch.tensor([[1, 4, 5]])
+        with self.assertRaisesRegex(ValueError, "one value per stage"):
+            multi_exit_training_forward(
+                model, tokens, tokens, stage_size=1, exit_loss_weights=(1.0, 1.0)
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
