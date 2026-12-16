@@ -14,6 +14,14 @@ except ImportError:
     F = None
 
 
+FEATURE_ORDER = (
+    "task_complexity", "prediction_uncertainty", "prediction_stability",
+    "representation_convergence", "evidence_sufficiency", "answerability",
+    "budget_remaining_fraction", "source_reliability", "unresolved_conflict",
+    "out_of_distribution", "high_stakes_precision",
+)
+
+
 if torch is not None:
     class AdaptiveHaltingController(nn.Module):
         """Eleven-signal MLP predicting whether the current exit is safe."""
@@ -89,8 +97,10 @@ def load_adaptive_halting_controller(checkpoint_path, *, map_location="cpu"):
     payload = torch.load(Path(checkpoint_path), map_location=map_location, weights_only=False)
     if not isinstance(payload, dict) or payload.get("schema_version") != 1:
         raise ValueError("unsupported adaptive controller checkpoint schema")
-    if payload.get("feature_count") != 11:
+    if payload.get("feature_count") != len(FEATURE_ORDER):
         raise ValueError("adaptive controller feature count mismatch")
+    if payload.get("feature_order") != list(FEATURE_ORDER):
+        raise ValueError("adaptive controller feature order mismatch")
     config = payload.get("model_config")
     if not isinstance(config, dict) or not isinstance(config.get("hidden_dim"), int):
         raise ValueError("adaptive controller model config is missing")
@@ -107,6 +117,6 @@ def load_adaptive_halting_controller(checkpoint_path, *, map_location="cpu"):
         raise ValueError("adaptive controller calibration threshold is invalid")
     model = AdaptiveHaltingController(config["hidden_dim"])
     model.load_state_dict(payload["model_state_dict"], strict=True)
-    model.to(map_location)
+    model.to(torch.device(map_location))
     model.eval()
     return model, calibration
