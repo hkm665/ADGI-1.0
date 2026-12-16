@@ -75,7 +75,7 @@ The controller should emit an auditable decision record: chosen exit layer, sign
 The first end-to-end research slice now consists of:
 - `adgi/adaptive_compute.py`: typed signal contract and deterministic safety policy.
 - `adgi/adaptive_executor.py`: staged inference over the existing blocks via `forward_layer_range`; stage-boundary logits share the existing final norm and LM head, so no duplicate vocabulary-sized exit heads are added.
-- `adgi/adaptive_calibration.py`: validation-split utility that selects the shallowest fixed exit meeting a declared non-inferiority margin against the full-depth baseline.
+- `adgi/adaptive_calibration.py`: validation-split utility that selects the shallowest fixed exit meeting declared non-inferiority margins for both task correctness and evidence-use accuracy against the full-depth baseline.
 - `adgi/adaptive_controller.py`: learned eleven-signal halting head and supervised BCE + differentiable expected-compute objective. Halt labels must come from training-only teacher/quality data.
 - `scripts/train_adaptive_controller.py`: train/validation JSONL CLI, rejects overlapping leakage groups, records SHA-256 fingerprints, and calibrates a halt threshold to a minimum validation precision.
 - `adgi/adaptive_generation.py`: autoregressive adaptive generation with a global layer-execution budget. This reference implementation recomputes the full prefix per token and does not yet use KV cache.
