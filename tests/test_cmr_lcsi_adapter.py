@@ -233,5 +233,64 @@ class CMRLCSIAdapterTests(unittest.TestCase):
             self.build([self.item()], memory_channel_id=2, evidence_channel_id=2)
 
 
+    def test_lcsi_cross_attention_gates_and_projections_receive_gradients(self):
+        from adgi.native_transformer import NativeTransformerConfig, build_model
+
+        torch.manual_seed(1234)
+        model = build_model(NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=3, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=16, enable_lcsi=True,
+        )).eval()
+        tokens = torch.tensor([[1, 7, 9, 3]], dtype=torch.long)
+        memory = torch.randn(1, 3, 32)
+        memory_mask = torch.ones(1, 3, dtype=torch.bool)
+
+        with torch.no_grad():
+            baseline = model(tokens)["logits"]
+            zero_gated = model(
+                tokens,
+                cognitive_state_vectors=memory,
+                cognitive_state_mask=memory_mask,
+                cognitive_state_mode="cross_attention",
+            )["logits"]
+        self.assertTrue(torch.equal(baseline, zero_gated))
+
+        gates = [layer.cognitive_state_cross_gate for layer in model.layers]
+        optimizer = torch.optim.SGD(gates, lr=1.0)
+        first_loss = model(
+            tokens,
+            cognitive_state_vectors=memory,
+            cognitive_state_mask=memory_mask,
+            cognitive_state_mode="cross_attention",
+        )["logits"].square().mean()
+        first_loss.backward()
+        for gate in gates:
+            self.assertIsNotNone(gate.grad)
+            self.assertTrue(torch.isfinite(gate.grad).all().item())
+            self.assertGreater(float(gate.grad.abs().sum()), 0.0)
+        optimizer.step()
+        optimizer.zero_grad(set_to_none=True)
+        model.zero_grad(set_to_none=True)
+
+        second_loss = model(
+            tokens,
+            cognitive_state_vectors=memory,
+            cognitive_state_mask=memory_mask,
+            cognitive_state_mode="cross_attention",
+        )["logits"].square().mean()
+        second_loss.backward()
+        for layer in model.layers:
+            for name in (
+                "cognitive_state_cross_q",
+                "cognitive_state_cross_k",
+                "cognitive_state_cross_v",
+                "cognitive_state_cross_o",
+            ):
+                parameter = getattr(layer, name).weight
+                self.assertIsNotNone(parameter.grad, name)
+                self.assertTrue(torch.isfinite(parameter.grad).all().item(), name)
+                self.assertGreater(float(parameter.grad.abs().sum()), 0.0, name)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -16,11 +16,11 @@ class AdaptiveGenerationTests(unittest.TestCase):
     def setUp(self):
         torch.manual_seed(15)
         self.model = build_model(NativeTransformerConfig(
-            vocab_size=32, d_model=16, n_layers=4, n_heads=4,
+            vocab_size=32, d_model=16, n_layers=48, n_heads=4,
             n_kv_heads=2, d_ff=32, max_seq_len=8, dropout=0.0,
         )).eval()
         self.policy = AdaptiveComputePolicy(
-            max_layers=4, stage_size=1, minimum_layers=2,
+            max_layers=48, stage_size=8, minimum_layers=16,
             max_task_complexity=1.0, max_prediction_uncertainty=1.0,
             min_prediction_stability=0.0, min_representation_convergence=0.0,
         )
@@ -44,9 +44,9 @@ class AdaptiveGenerationTests(unittest.TestCase):
             self.model, tokens, max_new_tokens=3,
             policy=self.policy, task_complexity=0.0,
             trusted_evidence=self.evidence,
-            max_total_layer_executions=2,
+            max_total_layer_executions=48,
         )
-        self.assertEqual(result["total_layer_executions"], 2)
+        self.assertEqual(result["total_layer_executions"], 48)
         self.assertEqual(result["generated_tokens"], 1)
         self.assertTrue(result["incomplete"])
         self.assertEqual(result["stop_reason"], "total_layer_budget_exhausted")

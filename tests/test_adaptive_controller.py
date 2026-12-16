@@ -52,6 +52,7 @@ class AdaptiveControllerTests(unittest.TestCase):
         model = build_model(NativeTransformerConfig(
             vocab_size=32, d_model=16, n_layers=48, n_heads=4,
             n_kv_heads=2, d_ff=32, max_seq_len=16, dropout=0.0,
+            enable_lcsi=True,
         )).eval()
         first = compute_model_fingerprint(model)
         self.assertEqual(first, compute_model_fingerprint(model))
