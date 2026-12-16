@@ -40,7 +40,7 @@ def main() -> None:
     parser.add_argument("--tokens", type=int, default=8192)
     parser.add_argument("--seed", type=int, default=17,
                         help="deterministic seed for synthetic token IDs and model initialization")
-    parser.add_argument("--layers", type=_ints, default=[40, 80])
+    parser.add_argument("--layers", type=_ints, default=[48], help="physical layer count is fixed at 48; adaptive execution depth is not implemented")
     parser.add_argument("--chunk-sizes", type=_ints, default=[1024, 2048])
     parser.add_argument("--chunk-batch-sizes", type=_ints, default=[2, 4])
     parser.add_argument("--exchange-intervals", type=_nonnegative_ints, default=[0, 4, 8],
@@ -54,6 +54,8 @@ def main() -> None:
                         help="enable activation checkpointing in training mode")
     args = parser.parse_args()
 
+    if any(layers != 48 for layers in args.layers):
+        parser.error("physical model architecture is fixed at 48 layers; use --layers 48")
     if args.tokens <= 0 or args.warmup < 0 or args.repeats <= 0 or args.seed < 0:
         parser.error("tokens/repeats must be positive, warmup and seed must be non-negative")
     if args.device == "cuda" and not torch.cuda.is_available():
@@ -90,8 +92,8 @@ def main() -> None:
         torch.manual_seed(args.seed)
         if device.type == "cuda":
             torch.cuda.manual_seed_all(args.seed)
-        config = NativeTransformerConfig.adgi_80l_profile(
-            n_layers=layers, d_model=args.d_model, d_ff=args.d_ff,
+        config = NativeTransformerConfig.adgi_48l_profile(
+            d_model=args.d_model, d_ff=args.d_ff,
             max_seq_len=4096, enable_lcsi=True,
         )
         model = build_model(config).to(device=device, dtype=dtype).eval()
