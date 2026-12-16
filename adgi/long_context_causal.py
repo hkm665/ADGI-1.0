@@ -96,6 +96,7 @@ class LongContextCausalTrainer(nn.Module):
         target_count = 0
         chunk_target_counts: list[int] = []
         chunk_ranges: list[tuple[int, int]] = []
+        chunk_hidden_checksums: list[torch.Tensor] = []
         moe_aux_numerator = None
         moe_aux_chunks = 0
 
@@ -119,6 +120,7 @@ class LongContextCausalTrainer(nn.Module):
             output = self.model(chunk_ids, **model_kwargs)
             logits = output["logits"]
             hidden = output["hidden_states"]
+            chunk_hidden_checksums.append(hidden.detach().float().sum())
 
             # Global shift: input[t] predicts input[t+1], including the
             # cross-chunk boundary target at position end.
@@ -172,6 +174,7 @@ class LongContextCausalTrainer(nn.Module):
             "target_coverage": target_count,
             "target_coverage_exactly_once": target_count == (total_tokens - 1) * input_ids.shape[0],
             "chunk_ranges": chunk_ranges,
+            "chunk_hidden_checksums": torch.stack(chunk_hidden_checksums),
             "chunk_target_counts": chunk_target_counts,
             "memory_state": memory,
             "memory_updates": len(chunk_ranges),
