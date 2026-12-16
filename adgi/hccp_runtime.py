@@ -1,0 +1,191 @@
+"""Session-scoped HCCP runtime context assembly for everyday conversations.
+
+Raw recent turns remain verbatim. Older turns contribute only explicitly
+extracted evidence records, with exact deduplication and explicit corrections.
+This in-memory reference implementation is not a persistence backend.
+"""
+from __future__ import annotations
+
+from collections import OrderedDict
+from typing import Any, Callable
+
+from adgi.hccp_semantic_pruning import prepare_context_evidence
+
+
+class HCCPRuntime:
+    """Maintain per-session conversation turns and provenance-aware evidence."""
+
+    def __init__(self) -> None:
+        self._turns: dict[str, OrderedDict[str, dict[str, Any]]] = {}
+        self._evidence: dict[str, OrderedDict[str, dict[str, Any]]] = {}
+
+    @staticmethod
+    def _require_id(value: str, field: str) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{field} must be a non-empty string")
+        return value.strip()
+
+    def append_turn(
+        self,
+        session_id: str,
+        turn_id: str,
+        text: str,
+        *,
+        evidence_records: list[dict[str, Any]] | None = None,
+        role: str = "user",
+    ) -> dict[str, Any]:
+        """Append one immutable raw turn and optional extracted evidence.
+
+        Replaying the same turn ID and exact payload is idempotent. Reusing an
+        ID with different content fails closed. Evidence IDs are session-local;
+        corrections must explicitly supersede an existing evidence ID or one
+        supplied in the same append operation.
+        """
+        session_id = self._require_id(session_id, "session_id")
+        turn_id = self._require_id(turn_id, "turn_id")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("text must be a non-empty string")
+        if not isinstance(role, str) or not role.strip():
+            raise ValueError("role must be a non-empty string")
+        turns = self._turns.setdefault(session_id, OrderedDict())
+        evidence = self._evidence.setdefault(session_id, OrderedDict())
+        payload = {"turn_id": turn_id, "role": role.strip(), "text": text}
+        if turn_id in turns:
+            if turns[turn_id] != payload:
+                raise ValueError("turn_id already exists with different content")
+            if evidence_records:
+                raise ValueError("idempotent turn replay cannot append new evidence")
+            return {"status": "already_present", "turn_id": turn_id}
+
+        incoming = evidence_records or []
+        if not isinstance(incoming, list):
+            raise TypeError("evidence_records must be a list")
+        incoming_ids: set[str] = set()
+        for index, item in enumerate(incoming):
+            if not isinstance(item, dict):
+                raise TypeError(f"evidence_records[{index}] must be a dict")
+            evidence_id = self._require_id(item.get("id"), f"evidence_records[{index}].id")
+            if evidence_id in evidence or evidence_id in incoming_ids:
+                raise ValueError(f"evidence ID already exists: {evidence_id}")
+            incoming_ids.add(evidence_id)
+            for old_id in item.get("supersedes", []):
+                if old_id not in evidence and old_id not in incoming_ids and old_id not in {
+                    candidate.get("id") for candidate in incoming
+                }:
+                    raise ValueError(f"correction references unknown prior evidence: {old_id}")
+
+        # Validate the combined evidence graph before mutating session state.
+        prepared_input = [dict(value) for value in evidence.values()] + [
+            {**item, "source": {**(item.get("source") or {}), "turn_id": turn_id}}
+            for item in incoming
+        ]
+        if prepared_input:
+            prepare_context_evidence(prepared_input)
+
+        turns[turn_id] = payload
+        for item in incoming:
+            enriched = dict(item)
+            source = dict(enriched.get("source") or {})
+            source.setdefault("turn_id", turn_id)
+            enriched["source"] = source
+            evidence[enriched["id"]] = enriched
+        return {
+            "status": "appended",
+            "turn_id": turn_id,
+            "turn_count": len(turns),
+            "evidence_count": len(evidence),
+        }
+
+    def materialize(
+        self,
+        session_id: str,
+        *,
+        token_budget: int,
+        token_counter: Callable[[str], int],
+        recent_turn_limit: int = 8,
+    ) -> dict[str, Any]:
+        """Build a bounded prompt context without lossy rewriting of recent turns.
+
+        Recent turns are always verbatim and protected. Active evidence extracted
+        from older turns is deduplicated/correction-resolved. Evidence from a
+        recent turn is not repeated because that turn is already present verbatim.
+        If protected recent dialogue exceeds the budget, fail closed.
+        """
+        session_id = self._require_id(session_id, "session_id")
+        if isinstance(recent_turn_limit, bool) or not isinstance(recent_turn_limit, int) or recent_turn_limit < 0:
+            raise ValueError("recent_turn_limit must be a non-negative integer")
+        if isinstance(token_budget, bool) or not isinstance(token_budget, int) or token_budget <= 0:
+            raise ValueError("token_budget must be a positive integer")
+        if not callable(token_counter):
+            raise TypeError("token_counter must be callable")
+
+        turns = self._turns.get(session_id, OrderedDict())
+        evidence = self._evidence.get(session_id, OrderedDict())
+        recent = list(turns.values())[-recent_turn_limit:] if recent_turn_limit else []
+        recent_ids = {item["turn_id"] for item in recent}
+
+        def count(text: str) -> int:
+            value = token_counter(text)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError("token_counter must return a non-negative integer")
+            return value
+
+        recent_cost = sum(count(item["text"]) for item in recent)
+        if recent_cost > token_budget:
+            raise ValueError(
+                "recent verbatim conversation exceeds token budget; "
+                "increase budget or use an explicit user-approved context policy"
+            )
+
+        prepared = prepare_context_evidence(list(evidence.values()))
+        old_active = [
+            item for item in prepared["active_records"]
+            if (item.get("source") or {}).get("turn_id") not in recent_ids
+        ]
+        old_active.sort(key=lambda item: (
+            -float(item.get("importance", 0.0)),
+            str(item.get("id", "")),
+        ))
+        selected = []
+        remaining = token_budget - recent_cost
+        omitted = []
+        for item in old_active:
+            item_cost = count(item["text"])
+            if item_cost <= remaining:
+                selected.append(item)
+                remaining -= item_cost
+            else:
+                omitted.append(item["id"])
+
+        return {
+            "schema": "adgi-hccp-runtime-context-v1",
+            "session_id": session_id,
+            "recent_turns": recent,
+            "active_older_evidence": selected,
+            "lineage": prepared["lineage"],
+            "metrics": {
+                "raw_turn_count": len(turns),
+                "recent_verbatim_turn_count": len(recent),
+                "evidence_record_count": len(evidence),
+                "active_evidence_count": len(prepared["active_records"]),
+                "older_evidence_injected": len(selected),
+                "older_evidence_budget_omitted": len(omitted),
+                "recent_verbatim_tokens": recent_cost,
+                "older_evidence_tokens": token_budget - recent_cost - remaining,
+                "unused_token_budget": remaining,
+            },
+            "safety_contract": {
+                "recent_turns_verbatim": True,
+                "session_isolation": True,
+                "no_inferred_corrections": True,
+                "older_evidence_requires_explicit_extraction": True,
+                "recent_evidence_not_double_injected": True,
+                "protected_recent_turns_never_silently_dropped": True,
+            },
+        }
+
+    def clear_session(self, session_id: str) -> None:
+        """Explicitly clear this in-memory session state."""
+        session_id = self._require_id(session_id, "session_id")
+        self._turns.pop(session_id, None)
+        self._evidence.pop(session_id, None)
