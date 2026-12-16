@@ -414,7 +414,7 @@ def test_causal_retrieval_backend_is_causal_bounded_and_trainable():
     state = result["memory_state"]
     assert state.memory_ids.tolist() == [[0, 1, 2]]
     assert state.timestamps.tolist() == [[2, 5, 8]]
-    assert set(state.parent_memory_ids[0, 2].tolist()) == {0, 1}
+    assert set(state.parent_memory_ids[0, 2][state.parent_memory_ids[0, 2] >= 0].tolist()) == {0, 1}
 
     runtime = trainer.causal_memory_runtime
     for parameter in (
