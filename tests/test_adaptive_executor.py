@@ -103,7 +103,7 @@ class AdaptiveExecutorTests(unittest.TestCase):
         result = adaptive_forward(
             model, tokens, trusted_evidence=self.evidence(unresolved_conflict=True)
         )
-        self.assertEqual(result["executed_layers"], 4)
+        self.assertEqual(result["executed_layers"], 48)
         self.assertTrue(result["requires_abstention_or_qualification"])
 
     def test_zero_budget_returns_incomplete_without_executing_any_layer(self):
