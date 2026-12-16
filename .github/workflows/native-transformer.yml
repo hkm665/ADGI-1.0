@@ -9,7 +9,9 @@ concurrency:
 on:
   pull_request:
   push:
-    branches: [main]
+    branches:
+      - main
+      - chatgpt/80l-600kb-context-architecture-rebased-20261216
 jobs:
   native-transformer-cpu:
     runs-on: ubuntu-latest
