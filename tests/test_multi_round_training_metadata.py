@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from adgi.native_pretrain import _validate_parent_checkpoint_binding, _validate_round_context
 
 from adgi.native_training import (
+    CHECKPOINT_SCHEMA,
     NativeTrainingConfig,
     _validated_multi_round_metadata,
     load_native_checkpoint,
@@ -74,6 +75,7 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
         parent = self.round_one()
         ledger = "b" * 64
         parent_payload = {
+            "schema": CHECKPOINT_SCHEMA,
             "training_state": {
                 "multi_round": {**parent, "output_ledger_digest": ledger},
             },
@@ -93,6 +95,7 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "SHA-256"):
             _validate_parent_checkpoint_binding(child, parent_payload, "d" * 64)
         wrong_ledger_payload = {
+            "schema": CHECKPOINT_SCHEMA,
             "training_state": {
                 "multi_round": {**parent, "output_ledger_digest": "e" * 64},
             },
@@ -111,6 +114,7 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
             "parent_checkpoint_sha256": "c" * 64,
         }
         same_round_payload = {
+            "schema": CHECKPOINT_SCHEMA,
             "training_state": {"multi_round": {**child}},
         }
         self.assertFalse(
