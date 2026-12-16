@@ -125,6 +125,22 @@ def run_benchmark(
         gradient_horizon_chunks=gradient_horizon_chunks,
     ).to(device)
     optimizer = torch.optim.AdamW(trainer.parameters(), lr=learning_rate)
+    optimizer_config = {
+        "class": "torch.optim.AdamW",
+        "learning_rate": learning_rate,
+        "weight_decay": 0.01,
+        "betas": [0.9, 0.999],
+        "eps": 1e-8,
+        "amsgrad": False,
+        "grad_clip_norm": 1.0,
+        "gradient_horizon_chunks": gradient_horizon_chunks,
+    }
+    tokenizer_metadata = {
+        "tokenizer": "byte-utf8-v1",
+        "vocab_size": tokenizer.vocab_size,
+        "bos_token_id": 1,
+        "eos_token_id": 2,
+    }
     input_ids = torch.tensor([token_ids], dtype=torch.long, device=device)
 
     if device.startswith("cuda"):
@@ -189,6 +205,8 @@ def run_benchmark(
             tokenizer_fingerprint=tokenizer_fingerprint,
             data_manifest_sha256=data_digest,
             global_step=2,
+            tokenizer_metadata=tokenizer_metadata,
+            optimizer_config=optimizer_config,
         )
 
     cuda_memory = None
