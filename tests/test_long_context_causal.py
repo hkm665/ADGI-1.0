@@ -15,7 +15,7 @@ def tiny_model(*, layers=2, seed=13):
         n_heads=4,
         n_kv_heads=2,
         d_ff=32,
-        max_seq_len=8,
+        max_seq_len=16,
         max_position_embeddings=128,
         enable_lcsi=True,
     )
