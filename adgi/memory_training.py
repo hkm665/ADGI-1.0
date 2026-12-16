@@ -113,9 +113,14 @@ def split_approved_memory_records(
             else:
                 union(index, prior)
 
+    # Fingerprint the actual approved training snapshot, not only its lineage
+    # identifiers. Content or approval changes must change the fingerprint even
+    # when memory_id/version/source_hash happen to remain unchanged.
     corpus_manifest = sorted(
-        (item["memory_id"], item["version"], item["source_hash"],
-         sorted(item["source_refs"]), item["causal_group_id"])
+        _canonical({
+            **item,
+            "source_refs": sorted(item["source_refs"]),
+        })
         for item in items
     )
     corpus_fingerprint = hashlib.sha256(
