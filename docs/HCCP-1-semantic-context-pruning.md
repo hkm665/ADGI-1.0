@@ -9,7 +9,7 @@ stage is not abstractive summarization and must not invent facts.
 ## First-pass operations
 
 1. Normalize Unicode and whitespace for comparison.
-2. Collapse exact duplicate text only when it belongs to the same claim scope.
+2. Collapse exact duplicate text only when it belongs to the same non-empty claim scope and record kind. Without a claim key, identical wording is not enough to prove identity.
 3. Apply correction/supersession only when a later record explicitly names the
    earlier record ID and retains the same non-empty claim key; reject cycles.
 4. Keep record kinds distinct during deduplication (a correction is not a fact).
@@ -17,7 +17,8 @@ stage is not abstractive summarization and must not invent facts.
    superseded records.
 6. Optional token-budget selection requires the real tokenizer's counter.
    Facts, constraints, decisions, corrections, instructions, prohibitions,
-   permissions, open questions, and unclassified records are protected. If
+   permissions, open questions, user preferences, goals, temporal constraints,
+   and unclassified records are protected. If
    protected evidence cannot fit, fail closed rather than silently deleting it.
 
 ## Explicit non-goals
