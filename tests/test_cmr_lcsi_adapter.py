@@ -95,6 +95,23 @@ class CMRLCSIAdapterTests(unittest.TestCase):
         self.assertEqual(dispute["provenance"][0]["handle"]["memory_id"], "counter")
         self.assertTrue(dispute["budget"]["counterevidence_intent"])
 
+    def test_chinese_counterevidence_intent_is_recognized(self):
+        support = self.item("support", priority=0.99)
+        counter = self.item("counter", priority=0.1, status="CONFLICTED")
+        counter["causal_relations"] = [{
+            "edge_type": "CONTRADICTS",
+            "epistemic_status": "OBSERVED",
+            "confidence": 0.7,
+            "source": {"memory_id": "counter", "version": 1},
+            "target": {"memory_id": "support", "version": 1},
+            "evidence_refs": ["source:counter"],
+        }]
+        result = self.build(
+            [support, counter], max_records=1, query_intent="请找出反例和争议"
+        )
+        self.assertEqual(result["provenance"][0]["handle"]["memory_id"], "counter")
+        self.assertTrue(result["budget"]["counterevidence_intent"])
+
     def test_relation_is_omitted_when_other_exact_endpoint_was_not_packed(self):
         left = self.item("left", priority=1.0)
         right = self.item("right", priority=0.1)
