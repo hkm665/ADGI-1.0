@@ -55,8 +55,14 @@ class FullContextComputer(nn.Module):
         config = getattr(model, "config", None)
         if config is None or not getattr(config, "enable_lcsi", False):
             raise ValueError("full-context computation requires a model configured with enable_lcsi=True")
-        if exchange_interval > config.n_layers:
-            raise ValueError("exchange_interval cannot exceed model layer count")
+        if exchange_interval > 0:
+            layer_count = getattr(config, "n_layers", None)
+            if isinstance(layer_count, bool) or not isinstance(layer_count, int) or layer_count <= 0:
+                raise ValueError(
+                    "periodic exchange requires a model config with a positive n_layers"
+                )
+            if exchange_interval > layer_count:
+                raise ValueError("exchange_interval cannot exceed model layer count")
         if chunk_size > config.max_seq_len:
             raise ValueError("chunk_size cannot exceed model max_seq_len")
         self.model = model
