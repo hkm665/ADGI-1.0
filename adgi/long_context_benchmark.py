@@ -15,6 +15,10 @@ import json
 import platform
 import struct
 import time
+import os
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 import torch
@@ -276,11 +280,75 @@ def _checkpoint_round_trip(
         "identity_guards": guards,
         "identity_rejects_before_state_mutation": identity_guarded,
         "scope": (
-            "fresh in-process objects restored from the on-disk checkpoint written by this "
-            "run; not a separate OS process, and not evidence that the 614400-byte canonical "
-            "optimizer run has completed"
+            "fresh Python process restored the on-disk checkpoint written by this run; "
+            "not evidence that the 614400-byte canonical optimizer run has completed"
         ),
     }
+
+
+def _checkpoint_round_trip_fresh_process(
+    checkpoint_path: str,
+    *,
+    config: NativeTransformerConfig,
+    chunk_size: int,
+    gradient_horizon_chunks: int | None,
+    tokenizer_fingerprint: str,
+    data_manifest_sha256: str,
+    tokenizer_metadata: dict,
+    optimizer_config: dict,
+    learning_rate: float,
+    expected_global_step: int,
+    expected_trainer_digest: str,
+    expected_optimizer_digest: str,
+    device: str = "cpu",
+) -> dict:
+    """Run checkpoint restoration in a separate Python interpreter."""
+    payload = {
+        "checkpoint_path": checkpoint_path,
+        "config": config.to_dict(),
+        "chunk_size": chunk_size,
+        "gradient_horizon_chunks": gradient_horizon_chunks,
+        "tokenizer_fingerprint": tokenizer_fingerprint,
+        "data_manifest_sha256": data_manifest_sha256,
+        "tokenizer_metadata": tokenizer_metadata,
+        "optimizer_config": optimizer_config,
+        "learning_rate": learning_rate,
+        "expected_global_step": expected_global_step,
+        "expected_trainer_digest": expected_trainer_digest,
+        "expected_optimizer_digest": expected_optimizer_digest,
+        "device": device,
+        "parent_process_id": os.getpid(),
+    }
+    root = Path(__file__).resolve().parents[1]
+    payload_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", suffix=".json", prefix="adgi-roundtrip-",
+            dir=str(root), delete=False
+        ) as handle:
+            json.dump(payload, handle, ensure_ascii=False, allow_nan=False)
+            payload_path = handle.name
+        completed = subprocess.run(
+            [sys.executable, "-m", "adgi.checkpoint_roundtrip_worker", payload_path],
+            cwd=str(root), capture_output=True, text=True, check=False,
+        )
+        if completed.returncode != 0:
+            raise RuntimeError(
+                "fresh-process checkpoint round-trip worker failed "
+                f"(exit={completed.returncode}): {completed.stderr[-4000:]}"
+            )
+        report = json.loads(completed.stdout)
+        report["parent_process_id"] = os.getpid()
+        report["fresh_process"] = report.get("round_trip_process_id") != os.getpid()
+        if not report["fresh_process"]:
+            raise AssertionError("checkpoint round-trip did not execute in a fresh process")
+        return report
+    finally:
+        if payload_path is not None:
+            try:
+                os.unlink(payload_path)
+            except FileNotFoundError:
+                pass
 
 
 def run_benchmark(
@@ -410,7 +478,7 @@ def run_benchmark(
         # benchmark targets, and the round-trip only needs their state digests.
         model = trainer = optimizer = None
         gc.collect()
-        round_trip = _checkpoint_round_trip(
+        round_trip = _checkpoint_round_trip_fresh_process(
             checkpoint_path,
             config=config,
             chunk_size=chunk_size,
