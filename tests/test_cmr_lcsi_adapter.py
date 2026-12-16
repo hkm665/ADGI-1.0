@@ -152,8 +152,8 @@ class CMRLCSIAdapterTests(unittest.TestCase):
         }
         left["causal_relations"] = [edge]
         right["causal_relations"] = [edge]
-        unbounded = self.build([left, right], max_records=2, max_total_tokens=4096)
-        first_record_budget = unbounded["provenance"][0]["token_count"]
+        base_only = self.build([left], max_records=1, max_total_tokens=4096)
+        first_record_budget = base_only["budget"]["selected_tokens"]
         bounded = self.build(
             [left, right], max_records=2, max_total_tokens=first_record_budget
         )
