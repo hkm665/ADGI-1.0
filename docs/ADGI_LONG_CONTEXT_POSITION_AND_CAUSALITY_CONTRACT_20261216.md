@@ -306,3 +306,18 @@ Current state:
 - RoPE policy comparison and 614K quality: **PROPOSED / NOT MEASURED**.
 - PICE causal prefix flow: **NOT IMPLEMENTED**.
 - Full acceptance: **OPEN**.
+
+
+## 13. PR #71 follow-up implementation and compatibility checks (2026-12-16)
+
+Source branch now includes these additional candidate changes beyond §12:
+
+- `max_position_embeddings` must be at least `max_seq_len`; invalid configs fail validation.
+- A real one-token attention forward at absolute position 614,400 is tested against a 614,401-position capacity, with explicit rejection at 614,401.
+- A real two-layer attention forward/backward test covers positions 4,095, 4,096, 4,097 and 8,191, including finite states/loss/gradients.
+- Full-context tests inspect request-global positions across chunk boundaries, multiple exchange stages and a partial final chunk.
+- Legacy checkpoint configs without `max_position_embeddings` infer their former capacity from `max_seq_len`; loading into a model with a larger non-parametric RoPE capacity is allowed, while the active window and all other architecture fields must still match.
+- The root typed-record encoder is order-aware: valid-token ordinal positions condition an RMSNorm + two-layer GELU MLP residual before masked mean. The final projection is zero-initialized so initial behavior remains exactly the previous masked-mean representation. An order-sensitivity and left-padding-invariance test is included.
+- Full-context outputs now declare `information_flow_mode=BIDIRECTIONAL_EVIDENCE` on both execution paths.
+
+Current PR #71 HEAD at this update: `6b9679951961e8f261ae3289168fc1d06c7d844e`. Exact-head workflows are pending; no passing CI is claimed. The 614,400-position test establishes numerical execution only. Original RoPE at 614K is not quality-validated; R0/R1/R2/R3 scaling comparison and heldout long-distance evaluation remain open. The causal PICE path remains unimplemented.
