@@ -132,3 +132,39 @@ PR #76 adds a scheduling/routing candidate above the existing model paths. It is
 Use synthetic small instances with known feasible schedules to compare static safe schedule, score-greedy, exact oracle, and primal-dual + feasibility repair. Then replay a fixed, held-out workload in shadow mode. Do not enable execution-changing CVA until: zero hard-constraint violations; bounded optimality gap on oracle instances; calibrated utility by task family; no worst-decile/rare-fact regression; and measured Pareto improvement after controller overhead.
 
 **Status:** PR #76 is a useful proposed scheduler axis; no runtime implementation or measured benefit is established by the RFC. It should be evaluated after stable per-route telemetry exists, not used to obscure unresolved P0 correctness or checkpoint failures.
+
+## 10. Benchmark harness audit — existing tool is a smoke profiler, not a promotion benchmark
+
+Reviewed at PR #71 HEAD 820f02f8f52ae43db7b9854391b2d8f740d4f6ff:
+benchmarks/benchmark_full_context_compute.py
+
+### What it already provides
+
+- Factor sweep over layer count, chunk size, chunk microbatch, latent count and PICE exchange interval.
+- Separate inference and training execution modes; configurable dtype and device.
+- Warm-up, CUDA synchronization, elapsed-time samples, p50/p95 estimates, CUDA allocated/reserved peak memory, token throughput and runtime/device metadata.
+- OOM rows are retained rather than silently omitted.
+
+This is useful and should be reused as the execution microbenchmark rather than replaced by a duplicate script.
+
+### Gaps that prevent architecture promotion
+
+1. **Input is random token IDs, not a frozen corpus/tokenizer workload.** The script does not set or record a random seed for token generation, tokenizer digest, source byte count, source digest or task-case IDs. Runs are not yet a controlled quality comparison.
+2. **Training objective is only a latent L2 proxy.** The training path minimizes cognitive_state_vectors.square().mean(); it does not train/evaluate next-token likelihood or a held-out task objective. It can compare execution/backprop cost for this proxy, not language learning quality or reasoning quality.
+3. **Five repetitions are smoke-level.** p95 computed from five samples is highly unstable. Keep this as a quick profiler; final latency distributions need a substantially larger predeclared sample and repeated independent seeds.
+4. **No stage-level timing.** It reports total forward/step time but does not split tokenization, chunk embedding, local layer ranges, PICE reader/reducer, final fusion, evidence lookup, decode or controller overhead.
+5. **No HBM/interconnect, power/energy, CPU RSS or kernel diagnostics.** CUDA allocated/reserved peaks are useful but do not expose memory traffic, energy per valid token, kernel launch count, achieved kernel/backend or host-memory pressure.
+6. **Backend is policy, not observation.** The report states PyTorch SDPA automatic dispatch and explicitly does not introspect which kernel was selected.
+7. **No model-output or gradient equivalence acceptance in the benchmark itself.** Those remain correctness tests and must be run independently before interpreting performance rows.
+
+### Required extension plan (reuse the existing script)
+
+- Add deterministic seed and record it; accept frozen token-ID tensors or a manifest-backed dataset input in addition to synthetic stress input.
+- Keep a clearly named synthetic_execution_only mode; do not mix it with heldout_quality results.
+- Add a true LM training/evaluation objective with labels and report NLL/PPL alongside task-specific exact-detail metrics. Keep latent-L2 only as a microbenchmark diagnostic.
+- Add per-stage timers and valid/padded token counts, token-layer evaluations, exchange count, communication bytes and estimator-versus-observed accounting.
+- Record host RSS, device power/energy and hardware counters where supported; record unsupported fields explicitly as unavailable rather than fabricating values.
+- Use at least 10 warm-ups and 100 timed iterations for stable latency characterization where runtime permits, plus matched multi-seed runs for quality promotion. Preserve all failed/OOM trials.
+- Make the run emit a machine-readable artifact with exact code/config/data/tokenizer/checkpoint digests.
+
+**Review severity:** P1 for architecture selection; not a blocker for using the current script as a preliminary execution profiler. No benchmark performance result is claimed by this audit.
