@@ -323,18 +323,25 @@ class CausalMemoryRuntime:
                         _parse_time(item["recorded_at"])).total_seconds())
         return math.exp(-age / ttl)
 
-    def _edges_for(self, ids: set[str], tenant: str, domain: str) -> list[dict[str, Any]]:
-        if not ids:
+    def _edges_for(self, handles: set[tuple[str, int]], tenant: str, domain: str) -> list[dict[str, Any]]:
+        """Return edges touching exact version-pinned handles, never entity IDs alone."""
+        if not handles:
             return []
-        # Stay below SQLite's conservative bind-variable limit for large seed sets.
         result = []
-        values = sorted(ids)
-        for offset in range(0, len(values), 400):
-            chunk = values[offset:offset + 400]
-            marks = ",".join("?" for _ in chunk)
+        values = sorted(handles)
+        # Keep each query comfortably below SQLite's bind-variable limit.
+        for offset in range(0, len(values), 200):
+            chunk = values[offset:offset + 200]
+            clauses = []
+            params: list[Any] = [tenant, domain]
+            for memory_id, version in chunk:
+                clauses.append("(source_id=? AND source_version=?)")
+                params.extend((memory_id, version))
+                clauses.append("(target_id=? AND target_version=?)")
+                params.extend((memory_id, version))
             rows = self._db.execute(
-                f"SELECT * FROM edges WHERE tenant_id=? AND domain_id=? AND (source_id IN ({marks}) OR target_id IN ({marks}))",
-                (tenant, domain, *chunk, *chunk)).fetchall()
+                "SELECT * FROM edges WHERE tenant_id=? AND domain_id=? AND (" +
+                " OR ".join(clauses) + ")", params).fetchall()
             result.extend(dict(row) for row in rows)
         return result
 
@@ -381,14 +388,18 @@ class CausalMemoryRuntime:
                 item.update({"freshness": freshness, "query_relevance": relevance, "priority": score})
                 candidates.append(item)
             candidates.sort(key=lambda x: (x["priority"], x["recorded_at"]), reverse=True)
-            selected: dict[str, dict[str, Any]] = {x["memory_id"]: x for x in candidates}
+            # Version is part of node identity. Never collapse two pinned versions
+            # of the same logical memory into one selected result.
+            selected: dict[tuple[str, int], dict[str, Any]] = {
+                (x["memory_id"], int(x["version"])): x for x in candidates
+            }
             expanded_edges: list[dict[str, Any]] = []
             frontier = set(selected)
             for _ in range(max_hops):
                 if not frontier:
                     break
                 edges = self._edges_for(frontier, tenant_id, domain_id)
-                next_ids: set[tuple[str, int]] = set()
+                next_handles: set[tuple[str, int]] = set()
                 for edge in edges:
                     if edge["epistemic_status"] not in {"VERIFIED", "SUPPORTED", "OBSERVED", "DECLARED"}:
                         continue
@@ -396,25 +407,20 @@ class CausalMemoryRuntime:
                         continue
                     if edge["valid_to"] and _time_gt(target_time, edge["valid_to"]):
                         continue
-                    endpoints = ((edge["source_id"], edge["source_version"]),
-                                 (edge["target_id"], edge["target_version"]))
-                    # Never expose an edge (including its opposite endpoint ID or
-                    # evidence references) unless BOTH exact endpoint versions are
-                    # visible to this subject and valid at the requested time.
+                    endpoints = ((edge["source_id"], int(edge["source_version"])),
+                                 (edge["target_id"], int(edge["target_version"])))
+                    if not any(endpoint in frontier for endpoint in endpoints):
+                        continue
                     edge_visible = True
                     for mid, version in endpoints:
-                        if mid in selected and selected[mid]["version"] != version:
-                            edge_visible = False
-                            break
                         endpoint_row = self._db.execute(
                             "SELECT * FROM memories WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
-                            (mid, version, tenant_id, domain_id),
-                        ).fetchone()
+                            (mid, version, tenant_id, domain_id)).fetchone()
                         if endpoint_row is None:
                             edge_visible = False
                             break
                         endpoint_item = self._row_payload(endpoint_row)
-                        if (not self._authorized(endpoint_item, subject, purpose, tenant_id, domain_id)
+                        if ((not self._authorized(endpoint_item, subject, purpose, tenant_id, domain_id))
                             or (self.acl_checker is not None and not self.acl_checker(endpoint_item, subject, purpose))
                             or self._freshness(endpoint_item, target_time) <= 0):
                             edge_visible = False
@@ -422,34 +428,37 @@ class CausalMemoryRuntime:
                     if not edge_visible:
                         continue
                     expanded_edges.append(edge)
-                    for mid, version in endpoints:
-                        if mid not in selected:
-                            next_ids.add((mid, version))
+                    for endpoint in endpoints:
+                        if endpoint not in selected:
+                            next_handles.add(endpoint)
                 frontier = set()
-                for mid, version in sorted(next_ids)[:max_fanout]:
+                for mid, version in sorted(next_handles)[:max_fanout]:
                     pinned = self._db.execute(
                         "SELECT * FROM memories WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
                         (mid, version, tenant_id, domain_id)).fetchone()
                     if pinned:
                         item = self._row_payload(pinned)
-                        if (self._authorized(item, subject, purpose, tenant_id, domain_id)
+                        if ((self._authorized(item, subject, purpose, tenant_id, domain_id))
                             and (self.acl_checker is None or self.acl_checker(item, subject, purpose))
                             and self._freshness(item, target_time) > 0):
                             item.update({"freshness": self._freshness(item, target_time),
-                                         "query_relevance": 0.0, "priority": 0.10 * item["causal_value"] + 0.10 * item["importance"]})
-                            selected[mid] = item
-                            frontier.add(mid)
-            # Direct matches rank before graph-only context. Budget uses conservative
-            # character/4 estimate; callers can replace with tokenizer-aware accounting.
+                                         "query_relevance": 0.0,
+                                         "priority": 0.10 * item["causal_value"] + 0.10 * item["importance"]})
+                            selected[(mid, version)] = item
+                            frontier.add((mid, version))
+            # Direct matches rank ahead of graph-only context. The tokenizer hook
+            # is applied consistently; character/4 remains a fallback estimate.
             ordered = sorted(selected.values(), key=lambda x: (x["priority"], x["recorded_at"]), reverse=True)
             output, handles, used, omitted, hits = [], [], 0, 0, 0
             for item in ordered:
-                estimate = max(1, math.ceil(len(item["content"]) / 4))
+                estimate = (self.token_counter(item["content"]) if self.token_counter
+                            else max(1, math.ceil(len(item["content"]) / 4)))
+                if isinstance(estimate, bool) or not isinstance(estimate, int) or estimate < 0:
+                    raise CausalMemoryError("token_counter must return a non-negative integer")
                 if used + estimate > token_budget:
                     omitted += 1
                     continue
                 handle = MemoryHandle(item["memory_id"], int(item["version"]))
-                # get() performs fresh ACL evaluation; this is also where cache is used.
                 cache_key = (handle.memory_id, handle.version, subject, tenant_id, domain_id, purpose, policy_version)
                 was_cached = cache_key in self._cache
                 payload = self.get(handle, subject=subject, purpose=purpose, tenant_id=tenant_id,
@@ -457,7 +466,9 @@ class CausalMemoryRuntime:
                 hits += int(was_cached)
                 relations = []
                 for edge in expanded_edges:
-                    if item["memory_id"] in {edge["source_id"], edge["target_id"]}:
+                    source = (edge["source_id"], int(edge["source_version"]))
+                    target = (edge["target_id"], int(edge["target_version"]))
+                    if (handle.memory_id, handle.version) in {source, target}:
                         relations.append({
                             "edge_type": edge["edge_type"],
                             "epistemic_status": edge["epistemic_status"],
