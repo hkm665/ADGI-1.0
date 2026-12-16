@@ -70,5 +70,52 @@ class LongContextPretrainCliTests(unittest.TestCase):
             self.assertEqual(payload["global_step"], 1)
 
 
+    def test_long_context_cli_uses_streaming_tbptt_windows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            corpus = root / "streamed-document.txt"
+            corpus.write_text(
+                "ADGI causal memory should carry useful context across training windows. " * 8,
+                encoding="utf-8",
+            )
+            checkpoint = root / "streamed-long-context.pt"
+            report_stream = io.StringIO()
+            with contextlib.redirect_stdout(report_stream):
+                exit_code = main([
+                    "--data", str(corpus),
+                    "--output", str(checkpoint),
+                    "--objective", "LONG_CONTEXT_CAUSAL_LM",
+                    "--profile", "smoke",
+                    "--epochs", "1",
+                    "--batch-size", "1",
+                    "--max-seq-len", "32",
+                    "--chunk-size", "8",
+                    "--memory-slots", "2",
+                    "--chunk-latent-count", "2",
+                    "--d-model", "16",
+                    "--layers", "2",
+                    "--heads", "4",
+                    "--kv-heads", "2",
+                    "--d-ff", "32",
+                    "--tokenizer-vocab-size", "260",
+                    "--tokenizer-sample-bytes", "2048",
+                    "--validation-fraction", "0",
+                    "--gradient-horizon-chunks", "2",
+                    "--max-steps", "1",
+                    "--device", "cpu",
+                ])
+            self.assertEqual(exit_code, 0)
+            report = json.loads(report_stream.getvalue())
+            self.assertEqual(report["gradient_mode"], "TBPTT")
+            self.assertEqual(report["gradient_horizon_chunks"], 2)
+            self.assertGreater(report["history"][0]["streaming_backward_windows"], 1)
+            self.assertTrue(report["history"][0]["target_coverage_exactly_once"])
+            gradients = report["history"][0]["gradient_health"]
+            self.assertEqual(gradients["layers_with_finite_nonzero_grad"], 2)
+            self.assertTrue(gradients["chunk_compressor"]["finite_nonzero_gradient"])
+            self.assertTrue(gradients["memory_reducer"]["finite_nonzero_gradient"])
+            self.assertTrue(checkpoint.is_file())
+
+
 if __name__ == "__main__":
     unittest.main()
