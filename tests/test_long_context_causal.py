@@ -398,7 +398,7 @@ def test_causal_retrieval_backend_is_causal_bounded_and_trainable():
         model,
         chunk_size=3,
         memory_slots=4,
-        causal_retrieval_slots=2,
+        causal_retrieval_slots=3,
         memory_backend="causal_retrieval",
         gradient_horizon_chunks=2,
     )
