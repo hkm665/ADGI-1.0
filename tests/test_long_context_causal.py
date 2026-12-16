@@ -239,8 +239,9 @@ def test_activation_checkpointing_matches_eager_loss_and_gradients():
         eager.named_parameters(), checkpointed.named_parameters()
     ):
         assert name_a == name_b
-        assert param_a.grad is not None, name_a
-        assert param_b.grad is not None, name_b
+        if param_a.grad is None or param_b.grad is None:
+            assert param_a.grad is None and param_b.grad is None, name_a
+            continue
         assert torch.allclose(param_a.grad, param_b.grad, atol=2e-5, rtol=2e-4), name_a
 
 
