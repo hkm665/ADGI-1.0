@@ -136,6 +136,32 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.runtime.materialize((h1,), token_budget=20, **{**self.scope, "subject": "mallory"})
 
+    def test_supported_contradiction_relation_is_returned_with_evidence(self):
+        left = self.runtime.write(self.record("left", "policy allows remote work"))
+        right = self.runtime.write(self.record("right", "policy forbids remote work"))
+        self.runtime.link(left, right, "CONTRADICTS", tenant_id="t1", domain_id="d1",
+                          evidence_refs=("policy:rev2",), epistemic_status="SUPPORTED")
+        result = self.runtime.search("remote work", **self.scope, token_budget=200)
+        relations = [rel for item in result.items for rel in item["causal_relations"]]
+        self.assertTrue(any(rel["edge_type"] == "CONTRADICTS" and
+                            rel["evidence_refs"] == ["policy:rev2"] for rel in relations))
+
+    def test_conflict_marking_validates_all_handles_before_mutation(self):
+        valid = self.runtime.write(self.record("valid", "first claim"))
+        missing = MemoryHandle("missing-id", 1)
+        with self.assertRaises(KeyError):
+            self.runtime.mark_conflict((valid, missing), tenant_id="t1", domain_id="d1",
+                                       conflict_type="test", evidence_refs=("e:1",))
+        self.assertEqual(self.runtime.get(valid, **self.scope)["status"], "ACTIVE")
+
+    def test_timezone_offset_is_required_for_temporal_queries(self):
+        handle = self.runtime.write(self.record("time", "time scoped memory",
+                                                 valid_from="2026-01-01T00:00:00+00:00"))
+        with self.assertRaises(CausalMemoryError):
+            self.runtime.search("time scoped", **self.scope, token_budget=100,
+                                target_time="2026-01-02T00:00:00")
+        self.assertEqual(self.runtime.get(handle, **self.scope)["content"], "time scoped memory")
+
     def test_cache_keys_include_subject_purpose_and_policy_version(self):
         handle = self.runtime.write(self.record("cache", "cache value"))
         self.runtime.get(handle, **self.scope, policy_version="1")
