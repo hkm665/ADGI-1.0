@@ -106,7 +106,7 @@ if torch is not None:
    self.v_proj=nn.Linear(c.d_model,self.n_kv_heads*self.head_dim,bias=False)
    self.o_proj=nn.Linear(c.d_model,c.d_model,bias=False)
    self.rope=RotaryEmbedding(self.head_dim,c.max_seq_len,c.rope_theta); self.dropout=c.dropout
-  def forward(self,x,*,position_offset=0,attention_mask=None,past_key_value=None,use_cache=False):
+  def forward(self,x,*,position_offset=0,position_ids=None,attention_mask=None,past_key_value=None,use_cache=False):
    b,t,d=x.shape
    past_len=0
    if past_key_value is not None:
@@ -115,8 +115,17 @@ if torch is not None:
     if past_k.shape[:2]!=(b,self.n_kv_heads) or past_v.shape!=past_k.shape:
      raise ValueError("past_key_value has incompatible shape")
    if position_offset!=past_len: raise ValueError("position_offset must equal cached sequence length")
-   if position_offset+t>self.rope.max_seq_len: raise ValueError("sequence exceeds max_seq_len")
-   pos=torch.arange(position_offset,position_offset+t,device=x.device); cos,sin=self.rope(pos,x.dtype)
+   if position_ids is None:
+    pos=torch.arange(position_offset,position_offset+t,device=x.device)
+   else:
+    if position_ids.ndim!=1 or position_ids.shape[0]!=t or position_ids.device!=x.device:
+     raise ValueError("position_ids must be a one-dimensional tensor matching the current sequence and device")
+    if position_ids.dtype not in (torch.int32,torch.int64) or (position_ids.numel() and position_ids.min()<0):
+     raise ValueError("position_ids must contain non-negative integer positions")
+    pos=position_ids
+   if pos.numel() and int(pos.max().item())>=self.rope.max_seq_len:
+    raise ValueError("position_ids exceed max_seq_len")
+   cos,sin=self.rope(pos,x.dtype)
    q=self.q_proj(x).view(b,t,self.n_heads,self.head_dim).transpose(1,2)
    k=self.k_proj(x).view(b,t,self.n_kv_heads,self.head_dim).transpose(1,2)
    v=self.v_proj(x).view(b,t,self.n_kv_heads,self.head_dim).transpose(1,2)
@@ -166,11 +175,11 @@ if torch is not None:
     self.cognitive_state_cross_o=nn.Linear(c.d_model,c.d_model,bias=False)
     self.cognitive_state_cross_gate=nn.Parameter(torch.zeros(()))
     self.cognitive_state_heads=c.n_heads
-  def forward(self,x,attention_mask=None,*,past_key_value=None,position_offset=0,use_cache=False,
-              cognitive_state_vectors=None,cognitive_state_mask=None,cognitive_state_mode="pooled"):
+  def forward(self,x,attention_mask=None,*,past_key_value=None,position_offset=0,position_ids=None,use_cache=False,
+              cognitive_state_vectors=None,cognitive_state_mask=None,cognitive_state_mode="pooled"): 
    attention_result=self.attention(
     self.attn_norm(x),attention_mask=attention_mask,past_key_value=past_key_value,
-    position_offset=position_offset,use_cache=use_cache,
+    position_offset=position_offset,position_ids=position_ids,use_cache=use_cache,
    )
    if use_cache:
     attention_output,present=attention_result
@@ -296,7 +305,7 @@ if torch is not None:
   def forward_layer_range(
    self,hidden_states,*,layer_start,layer_end,attention_mask=None,
    cognitive_state_vectors=None,cognitive_state_mask=None,
-   cognitive_state_mode="pooled",
+   cognitive_state_mode="pooled",position_ids=None,
   ):
    """Run an explicit half-open layer range over already embedded hidden states.
 
@@ -317,6 +326,13 @@ if torch is not None:
      raise ValueError(f"{name} must be an integer")
    if layer_start<0 or layer_end>self.config.n_layers or layer_start>=layer_end:
     raise ValueError("layer range must satisfy 0 <= layer_start < layer_end <= n_layers")
+   if position_ids is not None:
+    if position_ids.ndim!=1 or position_ids.shape[0]!=hidden_states.shape[1] or position_ids.device!=hidden_states.device:
+     raise ValueError("position_ids must be [sequence] on the hidden-state device")
+    if position_ids.dtype not in (torch.int32,torch.int64) or (position_ids.numel() and position_ids.min()<0):
+     raise ValueError("position_ids must contain non-negative integer positions")
+    if position_ids.numel() and int(position_ids.max().item())>=self.config.max_seq_len:
+     raise ValueError("position_ids exceed max_seq_len")
    if attention_mask is not None:
     if attention_mask.shape!=hidden_states.shape[:2] or attention_mask.device!=hidden_states.device:
      raise ValueError("attention_mask must match hidden-state batch/sequence and device")
@@ -345,7 +361,7 @@ if torch is not None:
      x,attention_mask=attention_mask,
      cognitive_state_vectors=cognitive_state_vectors,
      cognitive_state_mask=cognitive_state_mask,
-     cognitive_state_mode=cognitive_state_mode,
+     cognitive_state_mode=cognitive_state_mode,position_ids=position_ids,
     )
     if aux_loss is not None: aux_losses.append(aux_loss)
     if stats is not None: router_stats.append(stats)
@@ -366,7 +382,7 @@ if torch is not None:
    context_type_ids=None,context_attention_mask=None,past_key_values=None,use_cache=False,
    return_hidden_states=False,compute_logits=True,cognitive_state_vectors=None,cognitive_state_mask=None,
    cognitive_state_input_ids=None,cognitive_state_type_ids=None,
-   cognitive_state_attention_mask=None,cognitive_state_mode="pooled",
+   cognitive_state_attention_mask=None,cognitive_state_mode="pooled",position_ids=None,
   ):
    if cognitive_state_mode not in ("pooled","cross_attention"):
     raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
@@ -390,6 +406,11 @@ if torch is not None:
     if context_input_ids is not None or context_type_ids is not None or context_attention_mask is not None:
      raise ValueError("cognitive context may only be supplied during cache prefill")
    x=self.token_embedding(input_ids)
+   if position_ids is not None:
+    if position_ids.ndim!=1 or position_ids.shape[0]!=input_ids.shape[1] or position_ids.device!=input_ids.device:
+     raise ValueError("position_ids must be [input_sequence] on the input device")
+    if position_ids.dtype not in (torch.int32,torch.int64) or (position_ids.numel() and position_ids.min()<0):
+     raise ValueError("position_ids must contain non-negative integer positions")
    if cognitive_state_vectors is not None:
     if not self.config.enable_lcsi:
      raise ValueError("cognitive state vectors require enable_lcsi=True")
@@ -447,7 +468,7 @@ if torch is not None:
     past=None if past_key_values is None else past_key_values[index]
     layer_result=layer(
      x,attention_mask=attention_mask,past_key_value=past,
-     position_offset=past_len,use_cache=use_cache,
+     position_offset=past_len,position_ids=position_ids,use_cache=use_cache,
      cognitive_state_vectors=cognitive_state_vectors,
      cognitive_state_mask=cognitive_state_mask,
      cognitive_state_mode=cognitive_state_mode,
