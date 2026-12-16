@@ -115,7 +115,10 @@ class TaskModelCandidateTests(unittest.TestCase):
                         "discourse_updates": [],
                     }
                 else:
-                    assistant_turn = request.context["recent_turns"][-1]
+                    assistant_turn = next(
+                        turn for turn in request.context["recent_turns"]
+                        if turn.get("role") == "assistant"
+                    )
                     frame = {
                         "operation_hint": "correct_claim",
                         "arguments": {},
