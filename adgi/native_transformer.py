@@ -54,13 +54,21 @@ class NativeTransformerConfig:
    raise ValueError("moe_aux_loss_coefficient must be finite and non-negative")
  def to_dict(self): return asdict(self)
  @classmethod
- def adgi_80l_profile(cls, **overrides):
-  """Return the 80-layer bounded-context research profile.
+ def adgi_48l_profile(cls, **overrides):
+  """Return the canonical 48-layer ADGI base-model profile.
 
-  Long raw requests are ingested by the separate hierarchical context
-  pipeline; max_seq_len here is the model's bounded active evidence window,
-  not the raw request byte limit.
+  This is the current architecture baseline. Long raw requests are handled
+  by the hierarchical context pipeline; max_seq_len is the bounded active
+  evidence window, not the raw request byte limit.
   """
+  values={"n_layers":48,"max_seq_len":4096,"max_position_embeddings":1_000_000}
+  values.update(overrides)
+  config=cls(**values)
+  config.validate()
+  return config
+ @classmethod
+ def adgi_80l_profile(cls, **overrides):
+  """Return an experimental 80-layer scale-up candidate, not the baseline."""
   values={"n_layers":80,"max_seq_len":4096,"max_position_embeddings":1_000_000}
   values.update(overrides)
   config=cls(**values)
