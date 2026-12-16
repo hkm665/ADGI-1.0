@@ -64,7 +64,7 @@ class CMRLCSIAdapterTests(unittest.TestCase):
         self.assertAlmostEqual(record["confidence"], 0.42)
         self.assertEqual(record["source_refs"], ["conversation:c1", "turn:t1"])
         self.assertEqual(len(record["content_sha256"]), 64)
-        self.assertEqual(record["channel_id"], 2)
+        self.assertEqual(record["channel_id"], 3)
 
     def test_evidence_channel_requires_explicit_validated_exact_handle(self):
         evidence = self.item("evidence-1", entity_type="EVIDENCE")
@@ -72,9 +72,9 @@ class CMRLCSIAdapterTests(unittest.TestCase):
         validated = self.build(
             [evidence], validated_evidence_handles={("evidence-1", 1)}
         )
-        self.assertEqual(ordinary["provenance"][0]["channel_id"], 2)
-        self.assertEqual(validated["provenance"][0]["channel_id"], 3)
-        self.assertTrue(torch.all(validated["cognitive_state_type_ids"] == 3).item())
+        self.assertEqual(ordinary["provenance"][0]["channel_id"], 3)
+        self.assertEqual(validated["provenance"][0]["channel_id"], 4)
+        self.assertTrue(torch.all(validated["cognitive_state_type_ids"] == 4).item())
 
     def test_counterevidence_is_prioritized_for_dispute_intent_not_discarded(self):
         support = self.item("support", priority=0.99)
