@@ -550,21 +550,19 @@ class CausalMemoryRuntime:
         return max(1, len(serialized.encode("utf-8")))
 
     def _count_model_tokens(self, items: Iterable[Mapping[str, Any]]) -> int:
-        """Count the allowlisted memory projection, using an explicit fallback estimate.
+        """Count the allowlisted memory projection with a conservative fallback.
 
         An injected tokenizer receives the serialized projection envelope. Without
-        one, count semantic content/evidence units only; this is an estimate, not
-        an exact provider-token count, and structural metadata is bounded separately
-        by the enclosing context-size guard.
+        one, UTF-8 byte length is used as a conservative upper-bound proxy (assuming
+        a serving tokenizer emits no more than one token per source byte). It is
+        intentionally over-conservative for multilingual text; it is not provider
+        tokenizer parity and must be calibrated before being described as exact.
         """
         projected = [model_visible_memory_item(item) for item in items]
+        envelope = {"items": projected}
         if self.token_counter is not None:
-            return self._count_tokens({"items": projected})
-        # Without the serving tokenizer, use a conservative UTF-8 byte upper
-        # bound over the exact allowlisted projection envelope. This is a budget
-        # unit, not a claim about provider token parity; it cannot collapse repeated
-        # words or long unspaced CJK strings into a single "semantic token".
-        return self._count_tokens({"items": projected})
+            return self._count_tokens(envelope)
+        return max(1, len(_json(envelope).encode("utf-8")))
 
     @staticmethod
     def _freshness(item: Mapping[str, Any], target_time: str) -> float:
