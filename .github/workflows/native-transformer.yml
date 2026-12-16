@@ -61,6 +61,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_native_data.py' -v
       - name: Native pretraining CLI contract
         run: python -m adgi.native_pretrain --help
+      - name: Native pretraining CLI objective integration and gradient evidence
+        run: python -m unittest discover -s tests -p 'test_native_pretrain_cli.py' -v
       - name: Native training checkpoint lifecycle and resume
         run: python -m unittest discover -s tests -p 'test_native_training.py' -v
       - name: Native continual learning Fisher EWC and replay lifecycle
