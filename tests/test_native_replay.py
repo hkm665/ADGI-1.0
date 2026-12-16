@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 try:
     import torch
 except ImportError:
@@ -16,6 +17,18 @@ class ApprovedReplayBufferTests(unittest.TestCase):
     def example(self, start=4, length=4):
         ids = torch.arange(start, start + length, dtype=torch.long)
         return {"input_ids": ids, "attention_mask": torch.ones(length, dtype=torch.long), "labels": ids.clone()}
+
+    def test_tensor_fingerprint_does_not_require_numpy(self):
+        buffer = ApprovedReplayBuffer()
+        with mock.patch.object(
+            torch.Tensor, "numpy",
+            side_effect=AssertionError("replay fingerprint must not require NumPy"),
+        ):
+            result = buffer.add(
+                self.example(),
+                provenance=self.provenance(source="no-numpy-fingerprint"),
+            )
+        self.assertTrue(result["accepted"])
 
     def test_requires_explicit_approval_and_train_split(self):
         buffer = ApprovedReplayBuffer()
