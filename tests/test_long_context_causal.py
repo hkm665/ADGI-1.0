@@ -207,6 +207,8 @@ def test_long_context_causal_checkpoint_rejects_identity_mismatch_before_restore
         tokenizer_fingerprint="byte-tokenizer-v1",
         data_manifest_sha256="b" * 64,
         global_step=0,
+        tokenizer_metadata={"tokenizer": "byte-tokenizer-v1", "vocab_size": 64},
+        optimizer_config={"class": "AdamW", "learning_rate": 1e-3, "gradient_horizon_chunks": None},
     )
     before = {name: value.detach().clone() for name, value in trainer.state_dict().items()}
     with pytest.raises(ValueError, match="identity mismatch"):
@@ -214,8 +216,9 @@ def test_long_context_causal_checkpoint_rejects_identity_mismatch_before_restore
             str(path),
             trainer,
             optimizer=optimizer,
-            tokenizer_fingerprint="different-tokenizer",
+            tokenizer_fingerprint="byte-tokenizer-v1",
             data_manifest_sha256="b" * 64,
+            optimizer_config={"class": "AdamW", "learning_rate": 2e-3, "gradient_horizon_chunks": None},
         )
     for name, value in trainer.state_dict().items():
         assert torch.equal(value, before[name]), name
