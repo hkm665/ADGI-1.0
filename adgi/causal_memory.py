@@ -482,7 +482,17 @@ class CausalMemoryRuntime:
                                    (handle.memory_id, handle.version, tenant_id, domain_id)).fetchone()
             if row is None:
                 raise KeyError(handle.memory_id)
+            # Always evaluate current canonical row state at the caller's explicit
+            # target time. Cached payloads are never authoritative for lifecycle,
+            # validity windows, decay or authorization.
             item = self._row_payload(row)
+            if self._freshness(item, target_time) <= 0:
+                self._audit(tenant_id, domain_id, "memory_read_not_valid", handle.memory_id,
+                            {"version": handle.version, "target_time": target_time,
+                             "status": item["status"], "valid_from": item["valid_from"],
+                             "valid_to": item["valid_to"], "recorded_at": item["recorded_at"]})
+                self._db.commit()
+                raise CausalMemoryError("memory is not valid at the requested target_time")
             if (not self._authorized(item, subject, purpose, tenant_id, domain_id)
                 or (self.acl_checker is not None and not self.acl_checker(item, subject, purpose))):
                 self._audit(tenant_id, domain_id, "memory_read_denied", handle.memory_id, {"subject": subject, "purpose": purpose})
@@ -985,10 +995,12 @@ class CausalMemoryRuntime:
             self._invalidate(handle.memory_id)
 
     def materialize(self, handles, *, token_budget, subject, purpose, tenant_id,
-                    domain_id, policy_version="1"):
+                    domain_id, policy_version="1", target_time: str | None = None):
         handles = tuple(handles)
         if token_budget < 0:
             raise CausalMemoryError("token_budget must be non-negative")
+        target_time = target_time or _now()
+        _parse_time(target_time)
         output, accepted, used, omitted, hits = [], [], 0, 0, 0
         for handle in handles:
             key = (handle.memory_id, handle.version, subject, tenant_id,
