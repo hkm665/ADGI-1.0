@@ -5,6 +5,7 @@ import copy
 import hashlib
 import math
 import os
+import random
 import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -588,6 +589,7 @@ def load_native_checkpoint(
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
         "base_fingerprint_manifest": saved_base_fingerprint,
+        "rng_state": clean_rng_state,
         "rng_state_restored": rng_restore_report is not None,
         "rng_restore_report": rng_restore_report,
     }
@@ -910,7 +912,6 @@ def train_native_transformer(
             require_replay_state=(replay_count > 0 or (replay_fraction is not None and replay_fraction > 0)),
             expected_multi_round_metadata=multi_round_metadata,
             expected_base_fingerprint_manifest=base_fingerprint_manifest,
-            restore_rng_state=True,
         )
         if tokenizer_metadata is not None:
             from .native_fingerprints import build_base_fingerprint_manifest
@@ -942,6 +943,10 @@ def train_native_transformer(
         if isinstance(saved_config, Mapping) and saved_config:
             if saved_config.get("cognitive_state_mode", "pooled") != config.cognitive_state_mode:
                 raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
+        rng_state_restored = False
+        if restored.get("rng_state") is not None:
+            rng_restore_report = restore_training_rng_state(restored["rng_state"])
+            rng_state_restored = True
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
@@ -959,6 +964,7 @@ def train_native_transformer(
         global_step = 0
         history = []
         optimizer_state_action = "FRESH"
+        rng_state_restored = False
     if config.epochs + start_epoch <= start_epoch:
         raise ValueError("no training epochs requested")
     if config.epochs > 1 and iter(train_batches) is train_batches:
@@ -1153,7 +1159,7 @@ def train_native_transformer(
         "multi_round": validated_multi_round,
         "optimizer_policy": optimizer_policy,
         "optimizer_state_action": optimizer_state_action,
-        "rng_state_restored": bool(resume_from is not None and restored.get("rng_state_restored", False)),
+        "rng_state_restored": rng_state_restored,
         "replay_policy": {
             "requested_fraction": float(replay_fraction) if replay_fraction is not None else None,
             "legacy_samples_per_epoch": replay_count,
