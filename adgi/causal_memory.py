@@ -390,9 +390,28 @@ class CausalMemoryRuntime:
                         continue
                     endpoints = ((edge["source_id"], edge["source_version"]),
                                  (edge["target_id"], edge["target_version"]))
-                    # A relation is valid only for the exact versions it names.
-                    if any(mid in selected and selected[mid]["version"] != version
-                           for mid, version in endpoints):
+                    # Never expose an edge (including its opposite endpoint ID or
+                    # evidence references) unless BOTH exact endpoint versions are
+                    # visible to this subject and valid at the requested time.
+                    edge_visible = True
+                    for mid, version in endpoints:
+                        if mid in selected and selected[mid]["version"] != version:
+                            edge_visible = False
+                            break
+                        endpoint_row = self._db.execute(
+                            "SELECT * FROM memories WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
+                            (mid, version, tenant_id, domain_id),
+                        ).fetchone()
+                        if endpoint_row is None:
+                            edge_visible = False
+                            break
+                        endpoint_item = self._row_payload(endpoint_row)
+                        if (not self._authorized(endpoint_item, subject, purpose, tenant_id, domain_id)
+                            or (self.acl_checker is not None and not self.acl_checker(endpoint_item, subject, purpose))
+                            or self._freshness(endpoint_item, target_time) <= 0):
+                            edge_visible = False
+                            break
+                    if not edge_visible:
                         continue
                     expanded_edges.append(edge)
                     for mid, version in endpoints:
