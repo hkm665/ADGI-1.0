@@ -145,6 +145,12 @@ def _run_long_context_objective(args) -> int:
         activation_checkpointing=args.activation_checkpointing,
     ).to(args.device)
     optimizer = torch.optim.AdamW(trainer.parameters(), lr=args.learning_rate)
+    optimizer_config = {
+        "class": "torch.optim.AdamW",
+        "learning_rate": args.learning_rate,
+        "weight_decay": 0.01,
+        "grad_clip_norm": 1.0,
+    }
     tokenizer_fingerprint = hashlib.sha256(json.dumps(
         tokenizer.to_metadata(), sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")).hexdigest()
@@ -155,6 +161,7 @@ def _run_long_context_objective(args) -> int:
             args.resume, trainer, optimizer=optimizer,
             tokenizer_fingerprint=tokenizer_fingerprint,
             data_manifest_sha256=data_digest, map_location=args.device,
+            optimizer_config=optimizer_config,
         )
         global_step = restored["global_step"]
     history = []
@@ -189,6 +196,8 @@ def _run_long_context_objective(args) -> int:
                     args.output, trainer, optimizer=optimizer,
                     tokenizer_fingerprint=tokenizer_fingerprint,
                     data_manifest_sha256=data_digest, global_step=global_step,
+                    tokenizer_metadata=tokenizer.to_metadata(),
+                    optimizer_config=optimizer_config,
                 )
             if args.max_steps is not None and global_step >= args.max_steps:
                 break
