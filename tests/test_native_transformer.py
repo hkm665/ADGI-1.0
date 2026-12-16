@@ -232,6 +232,11 @@ class NativeTransformerTests(unittest.TestCase):
 
  def test_lcsi_record_encoding_preserves_token_order(self):
   m=build_model(self.config(enable_lcsi=True)).eval()
+  # Open the residual projection explicitly: it is zero-initialized in a
+  # fresh checkpoint so the initial representation remains the legacy mean.
+  with torch.no_grad():
+   torch.nn.init.normal_(m.cognitive_state_record_mlp[2].weight,std=0.01)
+   torch.nn.init.normal_(m.cognitive_state_record_mlp[2].bias,std=0.01)
   ids=torch.tensor([[[10,11,12]]])
   types=torch.zeros_like(ids)
   mask=torch.ones_like(ids)
