@@ -156,7 +156,7 @@ Causal centrality must be query-conditioned and bounded. A high-degree hub must 
 ### L1 — Hot reusable cache
 - Frequently reused, verified, stable or slow-decay entities.
 - Cache compact canonical records and handles, not duplicate full documents.
-- The current implementation enforces both entry and UTF-8 byte capacities. Its provisional admission density combines importance, causal value, reliability, confidence and observed reuse per byte; it is not yet a learned cost-optimal policy and does not yet model distributed invalidation risk.
+- The current implementation enforces both entry and UTF-8 byte capacities. Its provisional admission density combines importance, causal value, reliability, confidence and time-decayed observed reuse per byte (24-hour reuse half-life); it is not yet a learned cost-optimal policy and does not yet model distributed invalidation risk.
 
 ### L2 — Causal-neighborhood cache
 - Parents, children, supporting/contradicting evidence, relevant decisions, and dependencies around recently used entities.
