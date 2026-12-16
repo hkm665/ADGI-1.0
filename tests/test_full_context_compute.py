@@ -894,6 +894,12 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(estimate["token_layer_evaluations"], 22)
         self.assertEqual(estimate["padding_token_slots_per_layer"], 13)
         self.assertEqual(estimate["local_fusion_token_slots"], 32)
+        self.assertEqual(estimate["local_chunk_fusion_score_positions"], config.n_heads * 2 * 32)
+        self.assertEqual(
+            estimate["estimated_local_chunk_fusion_projection_macs"],
+            2 * 2 * 2 * 4 * config.d_model * config.d_model
+            + 2 * 32 * config.d_model * config.d_model,
+        )
         self.assertEqual(estimate["local_attention_score_positions_per_layer"], 3 * config.n_heads * 8 * 8)
         self.assertEqual(estimate["dense_attention_score_positions_per_layer"], config.n_heads * (10 * 10 + 1))
         self.assertEqual(
