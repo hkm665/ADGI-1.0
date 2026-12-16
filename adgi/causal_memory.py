@@ -541,11 +541,12 @@ class CausalMemoryRuntime:
                     continue
                 conflict_penalty = 0.2 if item["status"] == "CONFLICTED" else 0.0
                 score_components = {
-                    "importance": 0.20 * item["importance"],
-                    "causal_value": 0.20 * item["causal_value"],
-                    "freshness": 0.15 * freshness,
-                    "reliability": 0.20 * item["reliability"],
-                    "reuse_utility": 0.10 * item["reuse_utility"],
+                    "importance": 0.18 * item["importance"],
+                    "causal_value": 0.18 * item["causal_value"],
+                    "freshness": 0.14 * freshness,
+                    "reliability": 0.17 * item["reliability"],
+                    "confidence": 0.10 * item["confidence"],
+                    "reuse_utility": 0.08 * item["reuse_utility"],
                     "query_relevance": 0.15 * relevance,
                     "conflict_penalty": -conflict_penalty,
                 }
@@ -630,10 +631,11 @@ class CausalMemoryRuntime:
                     # Graph-only relevance is zero; rank by intrinsic value,
                     # reliability, temporal validity and edge evidence.
                     graph_score_components = {
-                        "importance": 0.30 * item["importance"],
-                        "causal_value": 0.25 * item["causal_value"],
-                        "reliability": 0.20 * item["reliability"],
-                        "edge_strength": 0.25 * edge_strength,
+                        "importance": 0.25 * item["importance"],
+                        "causal_value": 0.22 * item["causal_value"],
+                        "reliability": 0.17 * item["reliability"],
+                        "confidence": 0.12 * item["confidence"],
+                        "edge_strength": 0.24 * edge_strength,
                     }
                     graph_score_before_freshness = sum(graph_score_components.values())
                     node_score = graph_score_before_freshness * freshness
