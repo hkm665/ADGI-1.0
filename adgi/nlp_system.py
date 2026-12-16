@@ -711,7 +711,7 @@ class NLPSystem:
             # touching recent dialogue or correction history.
             retained_memory = payload["retrieved_memory"]["items"]
             retained_handles = payload["retrieved_memory"]["handles"]
-            if retained_memory:
+            if len(retained_memory) > 1:
                 removed = retained_memory.pop()
                 removed_handle = retained_handles.pop()
                 memory_id = removed.get("memory_id") if isinstance(removed, Mapping) else None
@@ -759,25 +759,54 @@ class NLPSystem:
                     current_turn = payload["recent_turns"][-1]
                     compact_loss = loss_summary(compact=True)
                     payload = {
-                        # Keep the current user statement and a compact loss
-                        # marker. The omitted provider metadata is recoverable
-                        # from host-side state; no action/reconciliation can be
-                        # authorized from this incomplete context.
+                        # The current request is also supplied as LanguageRequest.text.
+                        # Keep its turn marker plus any highest-ranked memory that fits.
                         "recent_turns": [{
                             "turn_id": current_turn["turn_id"],
                             "role": current_turn["role"],
                             "content": current_turn["content"],
                             "source": current_turn.get("source", "user_input"),
+                            "is_current": current_turn.get("is_current", False),
                         }],
                         "context_truncated": True,
                         "context_continuity_status": "incomplete_requires_clarification",
                         "context_loss_manifest": {
                             "character_budget": {
                                 "dropped_turn_count": compact_loss["dropped_turn_count"],
+                                "dropped_interpretation_count": compact_loss["dropped_interpretation_count"],
+                                "dropped_discourse_update_count": compact_loss["dropped_discourse_update_count"],
+                                "dropped_memory_count": compact_loss["dropped_memory_count"],
                                 "dropped_ids_sha256": compact_loss["dropped_ids_sha256"],
+                                "dropped_memory_ids_sha256": compact_loss["dropped_memory_ids_sha256"],
                             },
                         },
+                        "context_rules": ["Prior context incomplete; ask for clarification."],
+                        "dialogue_state_proposal": dialogue_proposal(context_complete=False),
+                        "retrieved_memory": {
+                            key: value for key, value in payload["retrieved_memory"].items()
+                            if key in {
+                                "status", "items", "handles", "retrieval_tokens_used",
+                                "tokens_used_method", "tokens_used_scope",
+                                "omitted_due_to_budget", "omitted_due_to_context_budget",
+                            }
+                        },
                     }
+                    if len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
+                        retained = payload["retrieved_memory"]
+                        while retained["items"]:
+                            removed = retained["items"].pop()
+                            removed_handle = retained["handles"].pop()
+                            memory_id = removed.get("memory_id") if isinstance(removed, Mapping) else None
+                            if not isinstance(memory_id, str) or not memory_id:
+                                memory_id = removed_handle.get("memory_id", "") if isinstance(removed_handle, Mapping) else ""
+                            dropped_memory_ids.append(memory_id or _digest(removed))
+                            retained["omitted_due_to_context_budget"] = (
+                                retained.get("omitted_due_to_context_budget", 0) + 1
+                            )
+                            payload["context_loss_manifest"]["character_budget"]["dropped_memory_count"] = len(dropped_memory_ids)
+                            payload["context_loss_manifest"]["character_budget"]["dropped_memory_ids_sha256"] = _digest(dropped_memory_ids)
+                            if len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) <= self.config.context_char_limit:
+                                break
                     if len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
                         raise NLPSystemError(
                             "context_char_limit is too small to preserve the current user turn and minimal safety metadata"
