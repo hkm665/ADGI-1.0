@@ -7,10 +7,14 @@ from pathlib import Path
 
 import torch
 
-from adgi.native_pretrain import main
+from adgi.native_pretrain import build_parser, main
 
 
 class LongContextPretrainCliTests(unittest.TestCase):
+    def test_pretrain_cli_defaults_to_canonical_48_layers(self):
+        args = build_parser().parse_args(["--data", "corpus", "--output", "checkpoint.pt"])
+        self.assertEqual(args.layers, 48)
+
     def test_long_context_objective_runs_causal_trainer_and_writes_identity_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
