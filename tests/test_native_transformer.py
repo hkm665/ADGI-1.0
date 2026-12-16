@@ -36,6 +36,15 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertEqual(len(model.layers),80)
   self.assertEqual(model.config.n_layers,80)
 
+ def test_rope_executes_at_600k_absolute_position_without_truncation(self):
+  model=build_model(self.config(max_seq_len=8,max_position_embeddings=614401)).eval()
+  tokens=torch.tensor([[10]])
+  with torch.no_grad():
+   output=model(tokens,position_ids=torch.tensor([614400]))
+  self.assertTrue(torch.isfinite(output["logits"]).all().item())
+  with self.assertRaisesRegex(ValueError,"max_position_embeddings"):
+   model(tokens,position_ids=torch.tensor([614401]))
+
  def test_position_capacity_must_cover_active_sequence_window(self):
   with self.assertRaisesRegex(ValueError,"max_position_embeddings must be >= max_seq_len"):
    self.config(max_seq_len=64,max_position_embeddings=32).validate()
