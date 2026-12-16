@@ -274,9 +274,19 @@ if torch is not None:
    self.context_type_embedding=nn.Embedding(config.context_types,config.d_model)
    self.layers=nn.ModuleList([TransformerBlock(config) for _ in range(config.n_layers)])
    self.final_norm=RMSNorm(config.d_model,config.norm_eps); self.lm_head=nn.Linear(config.d_model,config.vocab_size,bias=False)
+   if config.enable_lcsi:
+    self.cognitive_state_record_norm=RMSNorm(config.d_model,config.norm_eps)
+    self.cognitive_state_record_mlp=nn.Sequential(
+     nn.Linear(config.d_model,config.d_model),
+     nn.SiLU(),
+     nn.Linear(config.d_model,config.d_model),
+    )
    self.apply(self._init_weights)
-   # The generic Linear initializer also visits the LCSI projection. Preserve its
-   # normal trainable initialization while the zero gate guarantees identity.
+   # A zero-initialized residual output preserves the pre-encoder behavior for
+   # existing LCSI checkpoints while allowing the typed record encoder to learn.
+   if config.enable_lcsi:
+    nn.init.zeros_(self.cognitive_state_record_mlp[2].weight)
+    nn.init.zeros_(self.cognitive_state_record_mlp[2].bias)
    if config.tie_embeddings: self.lm_head.weight=self.token_embedding.weight
   @staticmethod
   def _init_weights(m):
@@ -312,6 +322,10 @@ if torch is not None:
    weights=valid.to(embedded.dtype).unsqueeze(-1)
    denominator=weights.sum(dim=2).clamp_min(1.0)
    vectors=(embedded*weights).sum(dim=2)/denominator
+   # Learned record-level composition is residual and identity-initialized.
+   vectors=vectors+self.cognitive_state_record_mlp(
+    self.cognitive_state_record_norm(vectors)
+   )
    return vectors,valid.any(dim=2)
   def forward_layer_range(
    self,hidden_states,*,layer_start,layer_end,attention_mask=None,
