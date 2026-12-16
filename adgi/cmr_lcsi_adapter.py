@@ -10,8 +10,8 @@ import json
 from typing import Any, Iterable, Mapping
 
 
-MEMORY_CHANNEL_ID = 2
-EVIDENCE_CHANNEL_ID = 3
+MEMORY_CHANNEL_ID = 3
+EVIDENCE_CHANNEL_ID = 4
 _COUNTEREVIDENCE_INTENTS = {
     "dispute", "disputed", "counterexample", "counter_evidence",
     "counter-evidence", "contradiction", "contradictory", "challenge",
@@ -109,10 +109,14 @@ def build_cmr_cognitive_state(
     if memory_channel_id == evidence_channel_id:
         raise ValueError("memory and evidence channel IDs must differ")
     items = getattr(retrieval_result, "items", None)
-    if items is None and isinstance(retrieval_result, Mapping):
-        items = retrieval_result.get("items")
+    handles = getattr(retrieval_result, "handles", None)
+    if isinstance(retrieval_result, Mapping):
+        items = retrieval_result.get("items", items)
+        handles = retrieval_result.get("handles", handles)
     if not isinstance(items, (list, tuple)):
         raise TypeError("retrieval_result must expose a materialized items sequence")
+    if handles is not None and (not isinstance(handles, (list, tuple)) or len(handles) != len(items)):
+        raise ValueError("materialized item and handle sequences must be aligned")
 
     evidence_handles = set()
     for handle in validated_evidence_handles:
@@ -125,7 +129,7 @@ def build_cmr_cognitive_state(
 
     # Exact-version deduplication happens before ranking and budget allocation.
     unique: dict[tuple[str, int], Mapping[str, Any]] = {}
-    for item in items:
+    for index, item in enumerate(items):
         if not isinstance(item, Mapping):
             raise TypeError("each materialized item must be a mapping")
         memory_id, version = item.get("memory_id"), item.get("version")
@@ -134,6 +138,12 @@ def build_cmr_cognitive_state(
         if isinstance(version, bool) or not isinstance(version, int) or version < 1:
             raise ValueError("materialized memory must have a positive integer version")
         key = (memory_id, version)
+        if handles is not None:
+            supplied = handles[index]
+            supplied_id = supplied.get("memory_id") if isinstance(supplied, Mapping) else getattr(supplied, "memory_id", None)
+            supplied_version = supplied.get("version") if isinstance(supplied, Mapping) else getattr(supplied, "version", None)
+            if (supplied_id, supplied_version) != key:
+                raise ValueError("materialized item does not match its version-pinned handle")
         if key not in unique:
             unique[key] = item
 
