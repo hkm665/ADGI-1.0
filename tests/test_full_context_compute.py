@@ -22,18 +22,45 @@ class FullContextComputeTests(unittest.TestCase):
         )
         return build_model(config)
 
-    def test_left_padding_and_interior_mask_holes_are_rejected(self):
-        model = self._model()
-        computer = FullContextComputer(model, chunk_size=4, exchange_interval=0)
-        left_padded = torch.tensor([[0, 11, 12, 13]])
-        with self.assertRaisesRegex(ValueError, "right-padded contiguous prefixes"):
-            computer(left_padded, attention_mask=torch.tensor([[0, 1, 1, 1]]))
-        with self.assertRaisesRegex(ValueError, "right-padded contiguous prefixes"):
-            computer(left_padded, attention_mask=torch.tensor([[1, 0, 1, 0]]))
+    def test_left_padding_and_mask_holes_compact_before_chunking(self):
+        canonical = torch.tensor([[11, 12, 13, 14, 15]])
+        left_padded = torch.tensor([[0, 0, 11, 12, 13, 14, 15]])
+        left_mask = torch.tensor([[0, 0, 1, 1, 1, 1, 1]])
+        holes = torch.tensor([[11, 0, 12, 13, 0, 14, 15]])
+        holes_mask = torch.tensor([[1, 0, 1, 1, 0, 1, 1]])
 
-        periodic = FullContextComputer(model, chunk_size=4, exchange_interval=2)
-        with self.assertRaisesRegex(ValueError, "right-padded contiguous prefixes"):
-            periodic(left_padded, attention_mask=torch.tensor([[0, 1, 1, 1]]))
+        for exchange_interval in (0, 1):
+            with self.subTest(exchange_interval=exchange_interval):
+                model = self._model().eval()
+                computer = FullContextComputer(
+                    model, chunk_size=2, chunk_batch_size=2,
+                    exchange_interval=exchange_interval,
+                    gradient_checkpointing=False,
+                ).eval()
+                with torch.no_grad():
+                    reference = computer(canonical)
+                    left_result = computer(left_padded, attention_mask=left_mask)
+                    holes_result = computer(holes, attention_mask=holes_mask)
+
+                for result in (left_result, holes_result):
+                    self.assertTrue(torch.allclose(
+                        reference["cognitive_state_vectors"],
+                        result["cognitive_state_vectors"],
+                        atol=1e-6, rtol=1e-6,
+                    ))
+                    self.assertTrue(torch.allclose(
+                        reference["chunk_states"], result["chunk_states"],
+                        atol=1e-6, rtol=1e-6,
+                    ))
+                    self.assertEqual(result["processed_tokens"].tolist(), [5])
+                self.assertEqual(
+                    left_result["source_position_indices"].tolist(),
+                    [[2, 3, 4, 5, 6]],
+                )
+                self.assertEqual(
+                    holes_result["source_position_indices"].tolist(),
+                    [[0, 2, 3, 5, 6]],
+                )
 
     def test_baseline_chunks_preserve_request_global_rope_positions(self):
         model = self._model().eval()
