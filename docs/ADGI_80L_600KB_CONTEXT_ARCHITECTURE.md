@@ -3,7 +3,7 @@
 > The filename retains its historical `80L` label for link compatibility; it is not the active architecture target.
 
 **Document status:** Architecture proposal with an executable research baseline  
-**Implementation locations:** PR #67 (full-context computation) and PR #68 (lossless request intake)  
+**Implementation location:** PR #71 (full-context computation + lossless request ingress; still Draft and not accepted)  
 **Primary objective:** Ensure a request containing at least 600 KiB of UTF-8 text can be accepted without truncation, processed through a deep shared Transformer backbone, and inspected later at exact source-byte spans—without applying dense global attention to the entire request.
 
 ---
@@ -51,7 +51,7 @@ Do not label byte capacity as model context-window capacity.
 
 ### 2.3 The 48-layer canonical base
 
-The canonical ADGI Native Transformer base is fixed at **48 layers**. This is the active architecture decision for the current development line. This supersedes the earlier 80-layer proposal recorded in the historical PR #71 design. Adaptive computation may decide how many stages of the existing 48-layer stack to execute (for example 16/24/32/40/48); it does not dynamically add/remove physical layers or mutate the model architecture. The current adaptive-compute policy/controller remains a research path and is not, by itself, evidence of serving integration or quality improvement. Any future physical layer-count change requires a separate architecture experiment and explicit review; it must not silently replace the 48-layer base.
+The canonical ADGI Native Transformer base is fixed at **48 layers**. This is the active architecture decision for the current development line. This supersedes the earlier 80-layer proposal recorded in the historical PR #71 design. Adaptive computation may decide how many stages of the existing 48-layer stack to execute (for example 16/24/32/40/48); it does not dynamically add/remove physical layers or mutate the model architecture. The adaptive-compute policy is a deterministic research scaffold. Early exit is disabled unless a calibration artifact matches the exact model fingerprint and frozen benchmark; the policy is not wired into serving and does not establish quality parity. Any future physical layer-count change requires a separate architecture experiment and explicit review; it must not silently replace the 48-layer base.
 
 ## 3. Full-context computation baseline
 

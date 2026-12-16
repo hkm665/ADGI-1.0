@@ -96,6 +96,13 @@ def adaptive_generate(
         )
         total_layer_executions += result["executed_layers"]
         traces.append(result)
+        # A hard budget may leave the Transformer between validated exit points.
+        # The executor deliberately withholds partial-depth logits in that case;
+        # never sample a token from an incomplete forward pass.
+        if result.get("logits") is None or result.get("incomplete", False):
+            stop_reason = "adaptive_forward_incomplete"
+            incomplete = True
+            break
         logits = result["logits"][:, -1, :].float()
         if top_k is not None and top_k < logits.shape[-1]:
             threshold = torch.topk(logits, top_k, dim=-1).values[:, -1:]
