@@ -16,6 +16,7 @@ from adgi.native_training import (
     save_native_checkpoint,
     train_native_transformer,
     configure_native_lcsi_trainability,
+    _interleaved_replay_schedule,
 )
 
 
@@ -86,6 +87,63 @@ class NativeTrainingTests(unittest.TestCase):
             "layers.0.unrelated.cognitive_state_gate",
             near_miss["reader_parameter_names"],
         )
+
+    def test_interleaved_replay_schedule_spreads_replay_across_epoch(self):
+        self.assertEqual(
+            _interleaved_replay_schedule(3, 1),
+            [False, False, True, False],
+        )
+        self.assertEqual(
+            _interleaved_replay_schedule(4, 2),
+            [False, True, False, False, True, False],
+        )
+        self.assertEqual(_interleaved_replay_schedule(3, 0), [False, False, False])
+        self.assertEqual(_interleaved_replay_schedule(0, 2), [True, True])
+
+    def test_replay_fraction_reports_realized_ratios_and_resumes_policy(self):
+        from adgi.native_replay import ApprovedReplayBuffer
+
+        provenance = {
+            "approval_id": "approved-replay-fraction",
+            "source_id": "source-replay-fraction",
+            "source_dataset_sha256": "b" * 64,
+            "task_family": "language-modeling",
+            "source_split": "train",
+            "training_eligible": True,
+        }
+        replay = ApprovedReplayBuffer(max_examples=8, max_tokens=128)
+        self.assertTrue(replay.add({
+            "input_ids": torch.tensor([1, 10, 11, 12]),
+            "attention_mask": torch.ones(4, dtype=torch.long),
+            "labels": torch.tensor([1, 10, 11, 12]),
+        }, provenance=provenance)["accepted"])
+        batches = self.batches() + self.batches()[:1]
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "fraction.pt"
+            model = build_model(self.config())
+            result = train_native_transformer(
+                model, batches,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=991),
+                replay_buffer=replay, replay_fraction=0.25, replay_seed=29,
+                checkpoint_path=checkpoint,
+            )
+            record = result["history"][-1]
+            self.assertEqual(record["current_example_count"], 3)
+            self.assertEqual(record["replay_example_count"], 1)
+            self.assertAlmostEqual(record["replay_example_fraction"], 0.25)
+            self.assertGreater(record["replay_token_count"], 0)
+            self.assertGreater(record["replay_token_fraction"], 0.0)
+            self.assertEqual(record["replay_batch_count"], 1)
+
+            restored_replay = ApprovedReplayBuffer(max_examples=8, max_tokens=128)
+            resumed = train_native_transformer(
+                build_model(self.config()), batches,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=991),
+                replay_buffer=restored_replay, replay_fraction=0.25, replay_seed=29,
+                resume_from=checkpoint,
+            )
+            self.assertEqual(resumed["completed_epochs"], 1)
+            self.assertEqual(resumed["history"][-1]["replay_example_count"], 1)
 
     def test_typed_lcsi_replay_metadata_runs_through_training_step(self):
         from adgi.native_replay import ApprovedReplayBuffer
