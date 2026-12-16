@@ -215,3 +215,59 @@ At minimum:
 5. Keep KV cache append offset independent and retain cache regression tests.
 
 Status at this head: explicit position API **IMPLEMENTED CANDIDATE**; absolute long-position support **NOT IMPLEMENTED / P0 OPEN**; 600KiB ingress test **NOT EVIDENCE** of 600KiB RoPE fidelity. CI for this exact head is pending; no quality or hardware acceptance is claimed.
+
+
+## 11. Recommended long-position implementation and training experiment (PROPOSED)
+
+### 11.1 Keep compute window and semantic position capacity independent
+
+For the byte tokenizer, a 600KiB payload is 614,400 UTF-8 byte tokens before optional BOS/EOS. With the default BOS and no EOS, the request can require 614,401 positions. The configured limit must be derived from the actual tokenizer output and special-token policy, not from the byte count alone.
+
+Recommended config split:
+
+- `active_chunk_size`: local tensor length / bounded attention window (initial candidate 4096).
+- `max_position_embeddings`: maximum accepted semantic absolute position (initial ingress target at least 614,401 for the stated tokenizer policy).
+- `rope_scaling`: explicit immutable policy and parameters stored in checkpoint metadata.
+- `position_ids`: per-token semantic source positions.
+- `cache_position_offset`: physical KV append offset; remains equal to actual past cache length.
+
+Do not rename the current `max_seq_len` in a way that silently changes old checkpoint semantics. Provide a compatibility migration that explicitly maps old configs to their former behavior.
+
+### 11.2 Compare fixed, checkpoint-stable RoPE policies
+
+Do not pick a scaling method from paper reputation alone. Compare at least:
+- R0: unscaled/original RoPE as a short-context control;
+- R1: linear position interpolation at a fixed configured scale;
+- R2: YaRN-style frequency-aware interpolation;
+- R3: NTK-aware frequency scaling, with its exact formula and parameters frozen.
+
+For each policy, record original training context, target context, theta, scaling factor, frequency parameters, implementation version, and dtype. Use a fixed policy per checkpoint/run. Avoid changing position mapping mid-generation as the context grows; if a dynamic policy is tested, its cache invalidation/recomputation behavior must be explicit.
+
+### 11.3 Train by length curriculum, not one abrupt 600K jump
+
+Proposed controlled curriculum: 4K → 8K → 16K → 32K → 64K → 128K → 256K → 614,401 positions. This is a staged experiment, not a claim that every stage is mandatory or optimal. Mix shorter examples at every stage to avoid catastrophic short-context regression; progressively increase the proportion of long examples and long-distance dependencies. Keep tokenizer, data split, optimizer budget, and seed paired across RoPE arms.
+
+### 11.4 Evaluation matrix
+
+At each supported length, evaluate:
+- next-token loss/perplexity on held-out natural text and code;
+- exact retrieval of facts placed near the beginning, middle, and end;
+- cross-chunk dependency questions and source-span citation;
+- order, negation, numeric/unit, date, identifier, code/JSON and contradiction probes;
+- position-shift invariance where semantics should remain unchanged;
+- numerical finiteness of RoPE cos/sin, attention, loss and gradients;
+- prefill/decode parity and KV cache correctness.
+
+Report score by position band and distance, not just one aggregate. Include worst-decile and tail-position accuracy so the beginning of a request cannot hide collapse near the end.
+
+### 11.5 Decision gate
+
+No RoPE arm is accepted merely because it runs at the target position. Acceptance requires:
+1. zero valid-position clamping/aliasing;
+2. finite forward/backward at the configured maximum;
+3. stable cache/prefill/decode semantics;
+4. measured held-out quality across the full position range;
+5. no unacceptable short-context regression;
+6. end-to-end resource cost including chunking and PICE communication.
+
+Status: **PROPOSED experiment plan**. No long-context RoPE policy has yet won or been quality-validated.
