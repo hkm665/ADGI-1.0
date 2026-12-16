@@ -154,22 +154,22 @@ class NativeTrainingTests(unittest.TestCase):
         self.assertTrue(all(
             parameter.requires_grad
             for name, parameter in model.named_parameters()
-            if ".cognitive_state_" in name
+            if (".cognitive_state_" in name or name.startswith("cognitive_state_record_"))
         ))
         self.assertTrue(all(
             not parameter.requires_grad
             for name, parameter in model.named_parameters()
-            if ".cognitive_state_" not in name
+            if not (".cognitive_state_" in name or name.startswith("cognitive_state_record_"))
         ))
         base_before = {
             name: value.detach().clone()
             for name, value in model.state_dict().items()
-            if ".cognitive_state_" not in name
+            if not (".cognitive_state_" in name or name.startswith("cognitive_state_record_"))
         }
         reader_initial = {
             name: value.detach().clone()
             for name, value in model.state_dict().items()
-            if ".cognitive_state_" in name
+            if (".cognitive_state_" in name or name.startswith("cognitive_state_record_"))
         }
         records = {
             "cognitive_state_input_ids": torch.tensor([[[1, 31, 32], [1, 41, 42]]]),
@@ -197,7 +197,7 @@ class NativeTrainingTests(unittest.TestCase):
             reader_before_reload = {
                 name: value.detach().clone()
                 for name, value in model.state_dict().items()
-                if ".cognitive_state_" in name
+                if (".cognitive_state_" in name or name.startswith("cognitive_state_record_"))
             }
             self.assertTrue(any(
                 torch.count_nonzero(value).item() > 0
@@ -705,7 +705,7 @@ class NativeTrainingTests(unittest.TestCase):
         for name, parameter in model.named_parameters():
             if name.endswith(".lora_A") or name.endswith(".lora_B"):
                 self.assertTrue(parameter.requires_grad)
-            elif ".cognitive_state_" in name:
+            elif (".cognitive_state_" in name or name.startswith("cognitive_state_record_")):
                 self.assertTrue(parameter.requires_grad)
             else:
                 self.assertFalse(parameter.requires_grad)
@@ -726,7 +726,7 @@ class NativeTrainingTests(unittest.TestCase):
         self.assertGreater(report["lora_adapter_parameters"], 0)
         self.assertGreater(report["moe_parameters"], 0)
         for name, parameter in model.named_parameters():
-            is_reader = ".cognitive_state_" in name
+            is_reader = ".cognitive_state_" in name or name.startswith("cognitive_state_record_")
             is_lora = name.endswith(".lora_A") or name.endswith(".lora_B")
             is_moe = ".feed_forward.router." in name or ".feed_forward.experts." in name
             self.assertEqual(parameter.requires_grad, is_reader or is_lora or is_moe, name)
@@ -822,7 +822,11 @@ class NativeTrainingTests(unittest.TestCase):
         }
         fisher = estimate_diagonal_fisher(model, [batch], max_batches=1)
         state = build_ewc_state(model, fisher)
-        self.assertTrue(all(name.startswith("layers.") for name in state["fisher"]))
+        self.assertTrue(all(
+            name.startswith("layers.")
+            or name.startswith("cognitive_state_record_")
+            for name in state["fisher"]
+        ))
         self.assertTrue(all("cognitive_state_" in name for name in state["fisher"]))
 
         with tempfile.TemporaryDirectory() as directory:
