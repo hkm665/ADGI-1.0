@@ -9,6 +9,7 @@ except ImportError:
     torch = None
 
 from scripts.train_adaptive_controller import main
+from adgi.adaptive_controller import load_adaptive_halting_controller
 
 
 @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
@@ -45,6 +46,9 @@ class AdaptiveControllerTrainingCliTests(unittest.TestCase):
             self.assertEqual(payload["feature_count"], 11)
             self.assertEqual(payload["training"]["train_rows"], 8)
             self.assertEqual(payload["training"]["validation_rows"], 6)
+            controller, calibration = load_adaptive_halting_controller(output)
+            self.assertEqual(len(list(controller.parameters())), 4)
+            self.assertIn("threshold", calibration)
 
     def test_training_rejects_group_leakage(self):
         with tempfile.TemporaryDirectory() as directory:
