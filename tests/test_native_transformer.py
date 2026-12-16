@@ -241,6 +241,46 @@ class NativeTransformerTests(unittest.TestCase):
           attention_mask=torch.ones((1,7),dtype=torch.long),use_cache=True)
   self.assertTrue(torch.allclose(full[:,-1,:],step["logits"][:,-1,:],atol=1e-5,rtol=1e-5))
 
+ def test_context_prefix_position_ids_cover_combined_sequence_and_cache_parity(self):
+  torch.manual_seed(1307)
+  model=build_model(self.config(max_seq_len=16,max_position_embeddings=32)).eval()
+  context=torch.tensor([[31,32,33]])
+  types=torch.tensor([[0,2,4]])
+  tokens=torch.tensor([[1,10,11,12]])
+  combined_positions=torch.arange(7,dtype=torch.long)
+  with torch.no_grad():
+   one_dimensional=model(
+    tokens,context_input_ids=context,context_type_ids=types,
+    position_ids=combined_positions,return_hidden_states=True,
+   )["hidden_states"]
+   batched=model(
+    tokens,context_input_ids=context,context_type_ids=types,
+    position_ids=combined_positions.unsqueeze(0),return_hidden_states=True,
+   )["hidden_states"]
+  self.assertTrue(torch.allclose(one_dimensional,batched,atol=1e-6,rtol=1e-6))
+  with self.assertRaisesRegex(ValueError,"combined context/input sequence"):
+   model(
+    tokens,context_input_ids=context,context_type_ids=types,
+    position_ids=torch.arange(tokens.shape[1]),
+   )
+
+  with torch.no_grad():
+   full=model(
+    tokens,context_input_ids=context,context_type_ids=types,
+    position_ids=combined_positions,
+   )["logits"]
+   prefill=model(
+    tokens[:,:3],context_input_ids=context,context_type_ids=types,
+    position_ids=torch.arange(6),use_cache=True,
+   )
+   step=model(
+    tokens[:,3:],past_key_values=prefill["past_key_values"],
+    attention_mask=torch.ones((1,7),dtype=torch.long),use_cache=True,
+   )
+  self.assertTrue(torch.allclose(
+   full[:,-1,:],step["logits"][:,-1,:],atol=1e-5,rtol=1e-5,
+  ))
+
  def test_kv_cache_rejects_context_reinjection(self):
   m=build_model(self.config()).eval()
   tokens=torch.tensor([[1,10,11]])
