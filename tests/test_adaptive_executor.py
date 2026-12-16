@@ -95,6 +95,34 @@ class AdaptiveExecutorTests(unittest.TestCase):
         self.assertEqual(adaptive["executed_layers"], 4)
         self.assertTrue(torch.allclose(native, adaptive["logits"], atol=1e-6, rtol=1e-5))
 
+    def test_context_prefix_and_lcsi_side_state_match_native_full_depth(self):
+        torch.manual_seed(72)
+        cfg = NativeTransformerConfig(
+            vocab_size=32, d_model=16, n_layers=4, n_heads=4,
+            n_kv_heads=2, d_ff=32, max_seq_len=16, dropout=0.0,
+            enable_lcsi=True,
+        )
+        model = build_model(cfg).eval()
+        tokens = torch.tensor([[1, 4, 5]])
+        context_ids = torch.tensor([[6, 7]])
+        context_types = torch.tensor([[3, 4]])
+        memory_vectors = torch.randn(1, 2, 16)
+        memory_mask = torch.tensor([[1, 1]])
+        native = model(
+            tokens, context_input_ids=context_ids,
+            context_type_ids=context_types,
+            cognitive_state_vectors=memory_vectors,
+            cognitive_state_mask=memory_mask,
+        )["logits"]
+        adaptive = adaptive_forward(
+            model, tokens, context_input_ids=context_ids,
+            context_type_ids=context_types,
+            cognitive_state_vectors=memory_vectors,
+            cognitive_state_mask=memory_mask,
+            trusted_evidence=self.evidence(out_of_distribution=True),
+        )
+        self.assertTrue(torch.allclose(native, adaptive["logits"], atol=1e-6, rtol=1e-5))
+
     def test_bounded_recursive_refinement_respects_hard_pass_cap(self):
         model = self.make_model()
         tokens = torch.tensor([[1, 4, 5]])
