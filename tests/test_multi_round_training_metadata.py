@@ -71,8 +71,8 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
         documents = [SimpleNamespace(
             document_id="doc-1",
             context=(
-                SimpleNamespace(channel="task", text='{"round_id":"corpus-a-round-1","round_objective":"extract atomic facts"}', trust="candidate"),
-                SimpleNamespace(channel="evidence", text="source text", trust="untrusted"),
+                SimpleNamespace(channel="task", text='{"round":{"round_id":"corpus-a-round-1","round_index":1,"round_objective":"extract atomic facts"}}', trust="candidate"),
+                SimpleNamespace(channel="evidence", text="source text", source_ref="source://doc-1", trust="untrusted"),
             ),
         )]
         _validate_round_context(documents, metadata)
@@ -90,8 +90,8 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
         documents = [SimpleNamespace(
             document_id="doc-2",
             context=(
-                SimpleNamespace(channel="task", text='{"round_id":"corpus-a-round-2","round_objective":"extract atomic facts"}', trust="candidate"),
-                SimpleNamespace(channel="evidence", text="source text", trust="untrusted"),
+                SimpleNamespace(channel="task", text='{"round":{"round_id":"corpus-a-round-2","round_index":2,"round_objective":"extract atomic facts"}}', trust="candidate"),
+                SimpleNamespace(channel="evidence", text="source text", source_ref="source://doc-2", trust="untrusted"),
             ),
         )]
         with self.assertRaisesRegex(ValueError, "candidate prior-ledger"):
@@ -110,9 +110,12 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
         })
         metadata = _validated_multi_round_metadata(metadata)
         task = json.dumps({
-            "round_id": metadata["round_id"],
-            "round_index": metadata["round_index"],
-            "round_objective": metadata["round_objective"],
+            "task":"multi_round_knowledge_extraction",
+            "round":{
+                "round_id":metadata["round_id"],
+                "round_index":metadata["round_index"],
+                "round_objective":metadata["round_objective"],
+            },
         })
         context = [
             {"channel":"task","text":task,"source_ref":"manifest://round-2","trust":"candidate"},
