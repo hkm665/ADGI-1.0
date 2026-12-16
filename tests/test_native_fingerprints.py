@@ -1,4 +1,8 @@
 import unittest
+import tempfile
+from pathlib import Path
+
+from adgi.native_training import load_native_checkpoint, save_native_checkpoint
 
 from adgi.native_fingerprints import (
     build_base_fingerprint_manifest,
@@ -64,6 +68,69 @@ class NativeBaseFingerprintTests(unittest.TestCase):
         manifest = build_base_fingerprint_manifest(config, ByteTokenizer())
         self.assertEqual(manifest["architecture"]["config"]["n_layers"], 48)
         self.assertEqual(config.n_layers, 48)
+
+    def test_checkpoint_base_identity_allows_new_corpus_digest(self):
+        config = self.small_config()
+        tokenizer = ByteTokenizer()
+        model = build_model(config)
+        first_metadata = {
+            "tokenizer": "fixed-byte-v1",
+            "vocab_size": tokenizer.vocab_size,
+            "corpus": {"digest": "a" * 64},
+        }
+        manifest = build_base_fingerprint_manifest(
+            config, tokenizer_metadata=first_metadata, model=model,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "base.pt"
+            save_native_checkpoint(
+                path, model, tokenizer_metadata=first_metadata,
+                base_fingerprint_manifest=manifest,
+            )
+            second_metadata = {
+                **first_metadata,
+                "corpus": {"digest": "b" * 64},
+            }
+            second_manifest = build_base_fingerprint_manifest(
+                config, tokenizer_metadata=second_metadata, model=model,
+            )
+            self.assertEqual(manifest, second_manifest)
+            restored = load_native_checkpoint(
+                path, model,
+                expected_base_fingerprint_manifest=second_manifest,
+            )
+            self.assertEqual(restored["base_fingerprint_manifest"], manifest)
+
+    def test_checkpoint_rejects_changed_tokenizer_and_legacy_missing_manifest(self):
+        config = self.small_config()
+        tokenizer = ByteTokenizer()
+        model = build_model(config)
+        metadata = {"tokenizer": "fixed-byte-v1", "vocab_size": tokenizer.vocab_size}
+        manifest = build_base_fingerprint_manifest(
+            config, tokenizer_metadata=metadata, model=model,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "frozen.pt"
+            save_native_checkpoint(
+                path, model, tokenizer_metadata=metadata,
+                base_fingerprint_manifest=manifest,
+            )
+            changed = {"tokenizer": "changed-byte-v2", "vocab_size": tokenizer.vocab_size}
+            changed_manifest = build_base_fingerprint_manifest(
+                config, tokenizer_metadata=changed, model=model,
+            )
+            with self.assertRaisesRegex(ValueError, "frozen base fingerprint"):
+                load_native_checkpoint(
+                    path, model,
+                    expected_base_fingerprint_manifest=changed_manifest,
+                )
+            legacy_path = Path(directory) / "legacy.pt"
+            save_native_checkpoint(legacy_path, model, tokenizer_metadata=metadata)
+            with self.assertRaisesRegex(ValueError, "missing the frozen base fingerprint"):
+                load_native_checkpoint(
+                    legacy_path, model,
+                    expected_base_fingerprint_manifest=manifest,
+                )
 
     def test_manifest_payload_tampering_is_rejected(self):
         config = self.small_config()
