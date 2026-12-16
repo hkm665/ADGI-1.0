@@ -636,16 +636,10 @@ class NLPSystemTests(unittest.TestCase):
         # return an over-budget or safety-stripped provider context.
         with self.assertRaisesRegex(NLPSystemError, "context_char_limit is too small"):
             nlp.process("c-5", "第一轮" * 100)
+        # The request is rejected before provider invocation because the
+        # configured envelope cannot preserve even the current turn plus
+        # minimum safety metadata. Truncation behavior is covered separately.
         self.assertEqual(self.provider.requests, [])
-        self.assertEqual(context["context_continuity_status"], "incomplete_requires_clarification")
-        self.assertEqual(context["recent_turns"][-1]["content"], "第二轮")
-        character_loss = context["context_loss_manifest"]["character_budget"]
-        self.assertGreater(character_loss["dropped_turn_count"], 0)
-        self.assertEqual(len(character_loss["dropped_ids_sha256"]), 64)
-        self.assertTrue(result["requires_clarification"])
-        encoded_context = json.dumps(context, ensure_ascii=False,
-                                     separators=(",", ":"))
-        self.assertLessEqual(len(encoded_context), 700)
 
     def test_runtime_registry_exposes_integrated_nlp_entry(self):
         from adgi.capability_registry import CAPABILITIES
