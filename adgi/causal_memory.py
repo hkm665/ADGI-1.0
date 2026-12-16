@@ -107,12 +107,15 @@ class RetrievalResult:
 class CausalMemoryRuntime:
     """Versioned SQLite memory with evidence-gated graph and ACL-aware caches."""
 
-    def __init__(self, path: str | Path = ":memory:", *, cache_capacity: int = 512, acl_checker=None):
+    def __init__(self, path: str | Path = ":memory:", *, cache_capacity: int = 512,
+                 acl_checker=None, evidence_validator=None, token_counter=None):
         if cache_capacity < 0:
             raise CausalMemoryError("cache_capacity must be non-negative")
         self.path = str(path)
         self.cache_capacity = cache_capacity
         self.acl_checker = acl_checker
+        self.evidence_validator = evidence_validator
+        self.token_counter = token_counter
         self._cache: OrderedDict[tuple, dict[str, Any]] = OrderedDict()
         self._lock = threading.RLock()
         self._db = sqlite3.connect(self.path, check_same_thread=False)
@@ -233,8 +236,13 @@ class CausalMemoryRuntime:
             raise CausalMemoryError("unsupported edge_type or epistemic_status")
         if not 0 <= confidence <= 1 or not math.isfinite(confidence):
             raise CausalMemoryError("edge confidence must be in [0,1]")
-        if edge_type == "CAUSES" and (epistemic_status not in {"VERIFIED", "SUPPORTED"} or not evidence_refs):
-            raise CausalMemoryError("CAUSES requires VERIFIED/SUPPORTED status and evidence references")
+        if epistemic_status in {"VERIFIED", "SUPPORTED"}:
+            if not evidence_refs or self.evidence_validator is None:
+                raise CausalMemoryError("VERIFIED/SUPPORTED edges require a configured evidence validator")
+            if not self.evidence_validator(evidence_refs, tenant_id, domain_id):
+                raise CausalMemoryError("edge evidence failed validation")
+        if edge_type == "CAUSES" and epistemic_status not in {"VERIFIED", "SUPPORTED"}:
+            raise CausalMemoryError("CAUSES must be evidence-validated before it is represented as causal")
         if valid_from and valid_to and _time_gt(valid_from, valid_to):
             raise CausalMemoryError("edge valid_from must not be later than valid_to")
         with self._lock:
