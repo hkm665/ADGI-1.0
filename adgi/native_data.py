@@ -52,7 +52,10 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
     seen_ids: set[str] = set()
     for path in files:
         relative = str(path.relative_to(root)) if root.is_dir() else path.name
-        raw = path.read_text(encoding="utf-8")
+        # Decode the original bytes directly: Path.read_text() performs universal
+        # newline conversion, which would silently change a long causal stream's
+        # source byte count and digest (for example CRLF -> LF).
+        raw = path.read_bytes().decode("utf-8", errors="strict")
         if path.suffix.lower() == ".jsonl":
             for line_number, line in enumerate(raw.splitlines(), start=1):
                 if not line.strip():
@@ -89,8 +92,11 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                     context_items.append(context_item)
                 documents.append(TextDocument(document_id.strip(), text_value, relative, tuple(context_items)))
         else:
-            text_value = raw.strip()
-            if text_value:
+            # Plain-text files are single contiguous documents. Preserve every
+            # UTF-8 byte after strict decoding, including leading/trailing spaces
+            # and original line endings; only reject whitespace-only files.
+            text_value = raw
+            if text_value.strip():
                 documents.append(TextDocument(relative, text_value, relative))
     if not documents:
         raise ValueError("corpus contains no non-empty text documents")
