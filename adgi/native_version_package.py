@@ -137,8 +137,8 @@ def build_version_package(
 ) -> dict[str, Any]:
     """Create an immutable manifest after verifying all required artifact files."""
     root = Path(package_root)
-    if not root.is_dir():
-        raise ValueError("package_root must be an existing directory")
+    if not root.is_dir() or root.is_symlink():
+        raise ValueError("package_root must be a real existing directory")
     if manifest_name != MANIFEST_NAME:
         raise ValueError(f"manifest_name is fixed to {MANIFEST_NAME}")
     clean_metadata = _validate_metadata(metadata)
