@@ -1,0 +1,57 @@
+import hashlib
+import unittest
+from adgi.multi_round_extraction import ExtractionLedgerEntry, ExtractionRound, RoundMetrics, RoundPolicy, build_round_conditioning_context, ledger_digest, recommend_next_round, round_cache_key
+
+def sha(s): return hashlib.sha256(s.encode()).hexdigest()
+
+class MultiRoundExtractionTests(unittest.TestCase):
+    def first(self):
+        return ExtractionRound("r1",1,"extract facts","corpus",sha("source"))
+
+    def test_round_identity_and_cache_key(self):
+        spec=self.first()
+        self.assertEqual(spec.to_dict()["round_index"],1)
+        self.assertEqual(round_cache_key(spec),round_cache_key(spec))
+        other=ExtractionRound("r2",2,"causal relations","corpus",sha("source"),parent_round_id="r1",prior_extractions_ref="ledger://r1")
+        self.assertNotEqual(round_cache_key(spec),round_cache_key(other))
+
+    def test_later_round_requires_parent_and_prior_ref(self):
+        with self.assertRaises(ValueError):
+            ExtractionRound("r2",2,"relations","corpus",sha("s")).validate()
+
+    def test_context_contains_round_and_untrusted_source(self):
+        items=build_round_conditioning_context(self.first(),source_text="A causes B",source_ref="doc://1")
+        self.assertEqual([x["channel"] for x in items],["task","evidence"])
+        self.assertEqual(items[1]["trust"],"untrusted")
+        self.assertIn('"round_index":1',items[0]["text"])
+
+    def test_later_round_requires_prior_ledger_and_checks_digest(self):
+        entry=ExtractionLedgerEntry("e1","FACT","A exists","VALIDATED",("doc://1",),"r1").to_dict()
+        spec=ExtractionRound("r2",2,"causal relations","corpus",sha("source"),parent_round_id="r1",prior_extractions_ref="ledger://r1",prior_ledger_digest=ledger_digest([entry]))
+        items=build_round_conditioning_context(spec,source_text="A causes B",source_ref="doc://1",prior_ledger=[entry])
+        self.assertEqual(items[-1]["channel"],"memory")
+        self.assertEqual(items[-1]["trust"],"candidate")
+        changed={**entry,"proposition":"changed"}
+        with self.assertRaises(ValueError):
+            build_round_conditioning_context(spec,source_text="A causes B",source_ref="doc://1",prior_ledger=[changed])
+
+    def test_correction_requires_lineage(self):
+        entry=ExtractionLedgerEntry("e2","CORRECTION","corrected","CANDIDATE",("doc://2",),"r2")
+        with self.assertRaises(ValueError): entry.validate()
+
+    def test_conflict_or_unresolved_blocks_auto_control(self):
+        metrics=RoundMetrics(10,5,1,4,0,0.1,100.0)
+        self.assertEqual(recommend_next_round(metrics),"NEEDS_REVIEW")
+        metrics=RoundMetrics(10,5,1,0,1,0.1,100.0)
+        self.assertEqual(recommend_next_round(metrics),"NEEDS_REVIEW")
+
+    def test_low_gain_stops_only_current_branch_after_patience(self):
+        metrics=RoundMetrics(10,0,9,0,0,0.0,100.0)
+        self.assertEqual(recommend_next_round(metrics,consecutive_low_gain_rounds=0),"CONTINUE")
+        self.assertEqual(recommend_next_round(metrics,consecutive_low_gain_rounds=1),"STOP")
+
+    def test_sealed_test_cannot_control_round_selection(self):
+        metrics=RoundMetrics(10,8,0,0,0,0.5,100.0)
+        self.assertEqual(recommend_next_round(metrics,sealed_test_open=True),"NEEDS_REVIEW")
+
+if __name__ == "__main__": unittest.main()
