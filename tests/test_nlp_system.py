@@ -84,6 +84,40 @@ class NLPSystemTests(unittest.TestCase):
         finally:
             memory.close()
 
+    def test_live_capture_only_persists_reviewable_memory_candidates(self):
+        memory = CausalMemoryRuntime()
+        try:
+            nlp = NLPSystem(
+                provider=self.provider, store=self.store, memory_runtime=memory,
+                memory_scope_resolver=lambda conversation_id: {
+                    "subject": "alice", "purpose": "conversation",
+                    "tenant_id": "tenant-1", "domain_id": "project-1",
+                },
+            )
+            candidate = MemoryRecord(
+                tenant_id="tenant-1", domain_id="project-1",
+                idempotency_key="turn-candidate", entity_type="FACT",
+                content="User stated a project constraint",
+                source_refs=("conversation:c-capture", "turn:turn-1"),
+                status="PENDING", allowed_subjects=("alice",),
+                allowed_purposes=("conversation",),
+            )
+            handle = nlp.capture_memory_candidate(candidate)
+            stored = memory.get(
+                handle, subject="alice", purpose="conversation",
+                tenant_id="tenant-1", domain_id="project-1")
+            self.assertEqual(stored["status"], "PENDING")
+            with self.assertRaises(ValueError):
+                nlp.capture_memory_candidate(
+                    MemoryRecord(
+                        tenant_id="tenant-1", domain_id="project-1",
+                        idempotency_key="unsafe", entity_type="FACT",
+                        content="unverified statement", source_refs=("turn:2",),
+                        status="ACTIVE",
+                    ))
+        finally:
+            memory.close()
+
     def test_memory_runtime_requires_explicit_scope_resolver(self):
         memory = CausalMemoryRuntime()
         try:
