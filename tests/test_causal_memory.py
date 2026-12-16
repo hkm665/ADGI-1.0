@@ -64,12 +64,16 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             other.archive(
                 handle, tenant_id="t1", domain_id="d1", reason="cross-runtime invalidation",
             )
-            with self.assertRaisesRegex(CausalMemoryError, "not valid"):
-                self.runtime.get(handle, **self.scope)
-            with self.assertRaisesRegex(CausalMemoryError, "not valid"):
-                self.runtime.materialize(
-                    (handle,), token_budget=4096, **self.scope,
-                )
+            # Exact-version get is an audit/history read and must reflect the
+            # current canonical row, not the stale cached ACTIVE payload.
+            self.assertEqual(self.runtime.get(handle, **self.scope)["status"], "ARCHIVED")
+            with self.assertRaisesRegex(CausalMemoryError, "no longer current"):
+                self.runtime.get(handle, **self.scope, current_only=True)
+            result = self.runtime.materialize(
+                (handle,), token_budget=4096, **self.scope,
+            )
+            self.assertEqual(result.items, [])
+            self.assertEqual(result.omitted_due_to_budget, 1)
         finally:
             other.close()
 
@@ -210,6 +214,9 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
                 ("2026-01-02T00:00:00+00:00", low.memory_id, low.version),
             )
             runtime._db.commit()
+            # Count selected records with an injected deterministic counter so
+            # this remains a ranking test, not a byte-budget test.
+            runtime.token_counter = lambda serialized: serialized.count('"memory_id"')
             result = runtime.search("shared claim", **self.scope, token_budget=1)
             self.assertEqual(result.handles, [high])
             self.assertNotIn(low, result.handles)
@@ -311,7 +318,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             epistemic_status="DECLARED", confidence=0.9,
         )
 
-        result = self.runtime.search("heater", **self.scope, token_budget=100)
+        result = self.runtime.search("heater", **self.scope, token_budget=4096)
         self.assertEqual(len(result.items), 1)
         self.assertEqual(result.items[0]["memory_id"], visible.memory_id)
         self.assertEqual(result.items[0]["causal_relations"], [])
@@ -327,7 +334,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             evidence_refs=("source:edge-1",), epistemic_status="DECLARED",
         )
         replacement = self.runtime.write(self.record("versioned", "current heater statement"))
-        result = self.runtime.search("current heater", **self.scope, token_budget=200)
+        result = self.runtime.search("current heater", **self.scope, token_budget=4096)
         current = next(item for item in result.items if item["memory_id"] == replacement.memory_id)
         self.assertEqual(current["version"], replacement.version)
         self.assertEqual(current["causal_relations"], [])
@@ -426,7 +433,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
     def test_search_loads_direct_memory_under_token_budget(self):
         self.runtime.write(self.record("one", "ADGI causal memory engine"))
         self.runtime.write(self.record("two", "unrelated kitchen inventory"))
-        result = self.runtime.search("causal memory", **self.scope, token_budget=100)
+        result = self.runtime.search("causal memory", **self.scope, token_budget=4096)
         self.assertEqual(len(result.items), 1)
         self.assertEqual(result.items[0]["idempotency_key"], "one")
         self.assertGreater(result.tokens_used, 0)
@@ -539,6 +546,12 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         self.assertEqual(self.runtime.get(approved, **self.scope)["status"], "ARCHIVED")
 
     def test_materialize_respects_token_budget_and_acl(self):
+        # Use a deterministic content-word counter to isolate aggregate packing
+        # behavior from the UTF-8 byte fallback.
+        self.runtime.token_counter = lambda serialized: sum(
+            len(item["content"].split())
+            for item in json.loads(serialized)["items"]
+        )
         h1 = self.runtime.write(self.record("short", "tiny"))
         h2 = self.runtime.write(self.record("long", "a substantially longer memory payload"))
         result = self.runtime.materialize((h1, h2), token_budget=2, **self.scope)
@@ -552,7 +565,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         right = self.runtime.write(self.record("right", "policy forbids remote work"))
         self.runtime.link(left, right, "CONTRADICTS", tenant_id="t1", domain_id="d1",
                           evidence_refs=("policy:rev2",), epistemic_status="DECLARED")
-        result = self.runtime.search("remote work", **self.scope, token_budget=200)
+        result = self.runtime.search("remote work", **self.scope, token_budget=4096)
         relations = [rel for item in result.items for rel in item["causal_relations"]]
         self.assertTrue(any(rel["edge_type"] == "CONTRADICTS" and
                             rel["evidence_refs"] == ["policy:rev2"] for rel in relations))
@@ -732,10 +745,10 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             runtime.link(cause, effect, "CAUSES", tenant_id="t1", domain_id="d1",
                          evidence_refs=("experiment:revocable",),
                          epistemic_status="SUPPORTED", confidence=0.9)
-            first = runtime.search("heater", **self.scope, token_budget=500)
+            first = runtime.search("heater", **self.scope, token_budget=4096)
             self.assertTrue(any(item["causal_relations"] for item in first.items))
             evidence_valid["value"] = False
-            second = runtime.search("heater", **self.scope, token_budget=500)
+            second = runtime.search("heater", **self.scope, token_budget=4096)
             self.assertEqual(len(second.items), 1)
             self.assertEqual(second.items[0]["causal_relations"], [])
         finally:
@@ -754,7 +767,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             runtime.semantic_retriever = lambda query, tenant, domain, limit: [
                 (handle.memory_id, handle.version, 0.93)
             ]
-            result = runtime.search("unrelated wording", **self.scope, token_budget=500)
+            result = runtime.search("unrelated wording", **self.scope, token_budget=4096)
             self.assertEqual(len(result.items), 1)
             self.assertEqual(result.items[0]["semantic_relevance"], 0.93)
             self.assertEqual(result.items[0]["memory_id"], handle.memory_id)
@@ -776,7 +789,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
                 (handle.memory_id, handle.version, 1.0)
             ]
             allowed["value"] = False
-            result = runtime.search("unrelated wording", **self.scope, token_budget=500)
+            result = runtime.search("unrelated wording", **self.scope, token_budget=4096)
             self.assertEqual(result.items, [])
         finally:
             runtime.close()
@@ -818,13 +831,13 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
     def test_graph_cache_is_invalidated_when_new_edge_is_linked(self):
         left = self.runtime.write(self.record("cache-left", "heater active"))
         right = self.runtime.write(self.record("cache-right", "room temperature rising"))
-        first = self.runtime.search("heater", **self.scope, token_budget=500)
+        first = self.runtime.search("heater", **self.scope, token_budget=4096)
         self.assertEqual(len(first.items), 1)
         self.assertGreaterEqual(
             self.runtime.stats(tenant_id="t1", domain_id="d1")["causal_cache_entries"], 1)
         self.runtime.link(left, right, "SUPPORTS", tenant_id="t1", domain_id="d1",
                           evidence_refs=("observation:1",), epistemic_status="DECLARED")
-        second = self.runtime.search("heater", **self.scope, token_budget=500)
+        second = self.runtime.search("heater", **self.scope, token_budget=4096)
         self.assertEqual(len(second.items), 2)
         self.assertTrue(any(item["causal_relations"] for item in second.items))
 
@@ -840,10 +853,10 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             hidden = runtime.write(self.record("hidden", "hidden sensor reading"))
             runtime.link(visible, hidden, "SUPPORTS", tenant_id="t1", domain_id="d1",
                          evidence_refs=("private:1",), epistemic_status="DECLARED")
-            warm = runtime.search("heater", **self.scope, token_budget=500)
+            warm = runtime.search("heater", **self.scope, token_budget=4096)
             self.assertTrue(any(item["causal_relations"] for item in warm.items))
             allow_hidden["value"] = False
-            denied = runtime.search("heater", **self.scope, token_budget=500)
+            denied = runtime.search("heater", **self.scope, token_budget=4096)
             self.assertEqual(len(denied.items), 1)
             self.assertEqual(denied.items[0]["causal_relations"], [])
             self.assertNotIn("private:1", repr(denied.items))
