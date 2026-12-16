@@ -7,9 +7,9 @@ concurrency:
 
 on:
   pull_request:
-    branches: [main, chatgpt/nlp-system-integrated-20261214, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-legacy-checkpoint-compat-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215]
+    branches: [main, chatgpt/nlp-system-integrated-20261214, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-legacy-checkpoint-compat-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/context-target-position-contract-20261216]
   push:
-    branches: [chatgpt/nlp-system-integrated-20261214, chatgpt/review-hardening-integrated-20261215, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/context-target-position-contract-20261216]
+    branches: [chatgpt/nlp-system-integrated-20261214, chatgpt/review-hardening-integrated-20261215, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/context-target-position-contract-20261216, chatgpt/causal-memory-runtime-20261216]
   workflow_dispatch:
 
 permissions:
@@ -257,6 +257,12 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_nlp_model_benchmark.py' -v
       - name: Integrated NLP system conversation and provenance contracts
         run: python -m unittest discover -s tests -p 'test_nlp_system.py' -v
+      - name: CMR causal memory runtime and authorization contracts
+        run: python -m unittest discover -s tests -p 'test_causal_memory.py' -v
+      - name: CMR to native LCSI adapter contracts
+        run: python -m unittest discover -s tests -p 'test_cmr_lcsi_adapter.py' -v
+      - name: Native provider LCSI and CMR memory integration contracts
+        run: python -m unittest discover -s tests -p 'test_native_language_provider.py' -v
       - name: NLP candidate to cognitive memory bridge contracts
         run: python -m unittest discover -s tests -p 'test_nlp_memory_bridge.py' -v
       - name: NLP to planning, verification, and episodic experience pipeline
