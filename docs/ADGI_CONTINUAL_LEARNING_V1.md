@@ -296,3 +296,21 @@ The new `adgi/forgetting_monitor.py` module adds a frozen-protocol adjudicator f
 Tests cover successful adjudication, hard-floor non-compensation, NO-TRAIN drift, protocol tampering, exact task coverage and invalid numeric scores. Native Transformer CI now has a dedicated step for these tests.
 
 **Limits:** this is the metric/protocol adjudication layer, not benchmark execution or independent benchmark custody. It does not generate a sealed dataset, estimate statistical power/confidence intervals, verify source-family independence, run the four training arms, or perform atomic promotion/rollback. A valid protocol hash is an integrity check, not proof that the protocol was independently authored or frozen before training. No learning or retention improvement is claimed from unit tests.
+
+## Immutable training version package implementation slice (2026-12-16)
+
+The new `adgi/native_version_package.py` creates and verifies a content-addressed `MANIFEST.json` for one training run. The required artifact inventory binds:
+- model checkpoint;
+- frozen tokenizer artifact and its internal tokenizer identity digest;
+- base architecture/tokenizer fingerprint manifest;
+- source manifest and training-data fingerprint;
+- split manifest and its file digest;
+- training report;
+- frozen evaluation protocol and its protocol identity digest;
+- evaluation report, including a reference to the exact evaluation protocol digest.
+
+The package metadata also records run ID, code commit, Python/PyTorch versions, seed, base/tokenizer fingerprints, training configuration and optimizer policy. Optional artifacts include optimizer state, replay buffer, EWC state and a parent checkpoint; when a parent checkpoint is included, its digest must be pinned in metadata.
+
+Creation rejects missing/unknown artifacts, duplicate paths, path traversal, symlinks, mismatched source/split/evaluation/tokenizer/base identities and attempts to overwrite an existing manifest. Verification re-hashes every artifact and checks the package digest and cross-artifact identity links. This is a manifest integrity layer, not a signed package, registry, atomic production pointer or rollback service. It cannot prove artifact authorship, custody, benchmark independence or pre-training registration.
+
+Focused tests cover round-trip verification, artifact tampering, immutable manifest publication, parent-checkpoint pinning, unsafe/duplicate paths, evaluation protocol linkage and unknown metadata. Native Transformer CI has a dedicated package-integrity test step.
