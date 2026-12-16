@@ -130,6 +130,60 @@ class LongContextPretrainCliTests(unittest.TestCase):
             self.assertEqual(report["global_step"], 2)
 
 
+    def test_long_context_cli_defaults_to_streaming_tbptt_horizon_eight(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            corpus = root / "default-tbptt-corpus"
+            corpus.mkdir()
+            (corpus / "long-document.txt").write_text(
+                "ADGI default streaming TBPTT must process every chunk exactly once. " * 40,
+                encoding="utf-8",
+            )
+            checkpoint = root / "default-tbptt.pt"
+            report_stream = io.StringIO()
+            with contextlib.redirect_stdout(report_stream):
+                exit_code = main([
+                    "--data", str(corpus),
+                    "--output", str(checkpoint),
+                    "--objective", "LONG_CONTEXT_CAUSAL_LM",
+                    "--profile", "smoke",
+                    "--epochs", "1",
+                    "--batch-size", "1",
+                    "--max-seq-len", "512",
+                    "--chunk-size", "8",
+                    "--memory-slots", "2",
+                    "--chunk-latent-count", "2",
+                    "--d-model", "16",
+                    "--layers", "2",
+                    "--heads", "4",
+                    "--kv-heads", "2",
+                    "--d-ff", "32",
+                    "--tokenizer-vocab-size", "260",
+                    "--tokenizer-sample-bytes", "4096",
+                    "--validation-fraction", "0",
+                    "--max-steps", "1",
+                    "--device", "cpu",
+                ])
+            self.assertEqual(exit_code, 0)
+            report = json.loads(report_stream.getvalue())
+            self.assertEqual(report["gradient_mode"], "TBPTT")
+            self.assertEqual(report["gradient_horizon_chunks"], 8)
+            self.assertEqual(report["backward_strategy"], "WINDOWED_TBPTT")
+            self.assertEqual(report["global_step"], 1)
+            self.assertEqual(report["train_documents"], 1)
+            self.assertGreater(report["history"][0]["chunks"], 8)
+            self.assertGreater(report["history"][0]["streaming_backward_windows"], 1)
+            self.assertTrue(report["history"][0]["target_coverage_exactly_once"])
+            self.assertEqual(
+                report["target_tokens"], report["history"][0]["target_tokens"]
+            )
+            gradients = report["history"][0]["gradient_health"]
+            self.assertEqual(gradients["physical_layer_count"], 2)
+            self.assertEqual(gradients["layers_with_finite_nonzero_grad"], 2)
+            self.assertTrue(gradients["chunk_compressor"]["finite_nonzero_gradient"])
+            self.assertTrue(gradients["memory_reducer"]["finite_nonzero_gradient"])
+            self.assertTrue(checkpoint.is_file())
+
     def test_long_context_cli_evaluates_held_out_validation_loss_without_optimizer_step(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
