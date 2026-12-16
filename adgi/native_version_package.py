@@ -140,14 +140,19 @@ def build_version_package(
         raise ValueError("split manifest file digest does not match version metadata")
     if inventory["evaluation_report"]["sha256"] != clean_metadata["evaluation_report_sha256"]:
         raise ValueError("evaluation report file digest does not match version metadata")
-    if inventory["evaluation_protocol"]["sha256"] != clean_metadata["evaluation_protocol_sha256"]:
-        raise ValueError("evaluation protocol file digest does not match version metadata")
+    evaluation_protocol_path, _ = _safe_artifact_path(root, artifacts["evaluation_protocol"])
+    try:
+        evaluation_protocol_payload = json.loads(evaluation_protocol_path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("evaluation protocol must be a UTF-8 JSON protocol") from exc
+    if not isinstance(evaluation_protocol_payload, Mapping) or evaluation_protocol_payload.get("protocol_sha256") != clean_metadata["evaluation_protocol_sha256"]:
+        raise ValueError("evaluation protocol identity digest does not match version metadata")
     evaluation_report_path, _ = _safe_artifact_path(root, artifacts["evaluation_report"])
     try:
         evaluation_report_payload = json.loads(evaluation_report_path.read_text(encoding="utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("evaluation report must be a UTF-8 JSON report") from exc
-    if evaluation_report_payload.get("protocol_sha256") != clean_metadata["evaluation_protocol_sha256"]:
+    if not isinstance(evaluation_report_payload, Mapping) or evaluation_report_payload.get("protocol_sha256") != clean_metadata["evaluation_protocol_sha256"]:
         raise ValueError("evaluation report does not reference the frozen evaluation protocol")
     if ("parent_checkpoint" in inventory) != ("parent_checkpoint_sha256" in clean_metadata):
         raise ValueError("parent checkpoint artifact and parent_checkpoint_sha256 must be supplied together")
@@ -160,7 +165,7 @@ def build_version_package(
         tokenizer_payload = json.loads(tokenizer_artifact_path.read_text(encoding="utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("tokenizer artifact must be a UTF-8 JSON artifact") from exc
-    if tokenizer_payload.get("tokenizer_sha256") != clean_metadata["tokenizer_artifact_sha256"]:
+    if not isinstance(tokenizer_payload, Mapping) or tokenizer_payload.get("tokenizer_sha256") != clean_metadata["tokenizer_artifact_sha256"]:
         raise ValueError("tokenizer artifact identity digest does not match version metadata")
 
     manifest = {
@@ -235,14 +240,19 @@ def verify_version_package(
         raise ValueError("split manifest metadata digest mismatch")
     if inventory["evaluation_report"]["sha256"] != metadata["evaluation_report_sha256"]:
         raise ValueError("evaluation report metadata digest mismatch")
-    if inventory["evaluation_protocol"]["sha256"] != metadata["evaluation_protocol_sha256"]:
-        raise ValueError("evaluation protocol metadata digest mismatch")
+    protocol_path, _ = _safe_artifact_path(root, inventory["evaluation_protocol"]["path"])
+    try:
+        protocol_payload = json.loads(protocol_path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("evaluation protocol must be a UTF-8 JSON protocol") from exc
+    if not isinstance(protocol_payload, Mapping) or protocol_payload.get("protocol_sha256") != metadata["evaluation_protocol_sha256"]:
+        raise ValueError("evaluation protocol identity digest mismatch")
     report_path, _ = _safe_artifact_path(root, inventory["evaluation_report"]["path"])
     try:
         report_payload = json.loads(report_path.read_text(encoding="utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("evaluation report must be a UTF-8 JSON report") from exc
-    if report_payload.get("protocol_sha256") != metadata["evaluation_protocol_sha256"]:
+    if not isinstance(report_payload, Mapping) or report_payload.get("protocol_sha256") != metadata["evaluation_protocol_sha256"]:
         raise ValueError("evaluation report does not reference the frozen evaluation protocol")
     if ("parent_checkpoint" in inventory) != ("parent_checkpoint_sha256" in metadata):
         raise ValueError("parent checkpoint artifact and parent_checkpoint_sha256 must be supplied together")
@@ -252,6 +262,6 @@ def verify_version_package(
             raise ValueError("parent checkpoint metadata digest mismatch")
     tokenizer_path, _ = _safe_artifact_path(root, inventory["tokenizer_artifact"]["path"])
     tokenizer_payload = json.loads(tokenizer_path.read_text(encoding="utf-8"))
-    if tokenizer_payload.get("tokenizer_sha256") != metadata["tokenizer_artifact_sha256"]:
+    if not isinstance(tokenizer_payload, Mapping) or tokenizer_payload.get("tokenizer_sha256") != metadata["tokenizer_artifact_sha256"]:
         raise ValueError("tokenizer artifact metadata digest mismatch")
     return dict(manifest)
