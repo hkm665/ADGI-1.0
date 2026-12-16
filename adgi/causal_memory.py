@@ -51,6 +51,44 @@ def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def model_visible_memory_item(item: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the strict allowlisted projection that may enter model context.
+
+    The caller must first perform current ACL, exact-version, temporal and
+    evidence checks. This function only minimizes disclosure; it never grants
+    access or changes the canonical stored record.
+    """
+    if not isinstance(item, Mapping):
+        raise CausalMemoryError("memory projection requires a mapping")
+    allowed = (
+        "memory_id", "version", "entity_type", "content", "source_refs",
+        "valid_from", "valid_to", "recorded_at", "decay_class", "importance",
+        "causal_value", "reliability", "reuse_utility", "confidence", "status",
+        "priority", "query_relevance", "semantic_relevance", "freshness",
+    )
+    projected = {key: item[key] for key in allowed if key in item}
+    relations = item.get("causal_relations", [])
+    if isinstance(relations, list):
+        safe_relations = []
+        relation_fields = (
+            "edge_type", "epistemic_status", "confidence", "evidence_refs",
+            "valid_from", "valid_to",
+        )
+        for relation in relations:
+            if not isinstance(relation, Mapping):
+                continue
+            safe = {key: relation[key] for key in relation_fields if key in relation}
+            for endpoint in ("source", "target"):
+                value = relation.get(endpoint)
+                if isinstance(value, Mapping):
+                    safe[endpoint] = {
+                        key: value[key] for key in ("memory_id", "version") if key in value
+                    }
+            safe_relations.append(safe)
+        projected["causal_relations"] = safe_relations
+    return projected
+
+
 def _tokens(text: str) -> set[str]:
     return {x.casefold() for x in re.findall(r"[\w\u3400-\u9fff]+", text) if x}
 
@@ -465,6 +503,11 @@ class CausalMemoryRuntime:
             return count
         return max(1, math.ceil(len(serialized.encode("utf-8")) / 4))
 
+    def _count_model_tokens(self, items: Iterable[Mapping[str, Any]]) -> int:
+        """Count exactly the allowlisted memory projection sent to model consumers."""
+        projected = [model_visible_memory_item(item) for item in items]
+        return self._count_tokens({"items": projected})
+
     @staticmethod
     def _freshness(item: Mapping[str, Any], target_time: str) -> float:
         decay = item["decay_class"]
@@ -717,7 +760,7 @@ class CausalMemoryRuntime:
                                 "semantic_relevance": item.get("semantic_relevance", 0.0),
                                 "score_components": dict(item.get("score_components", {})),
                                 "causal_relations": []})
-                estimate = self._count_tokens({"items": [*output, payload]})
+                estimate = self._count_model_tokens([*output, payload])
                 if estimate > token_budget:
                     omitted += 1
                     continue
@@ -762,7 +805,7 @@ class CausalMemoryRuntime:
                 right = payload_by_handle[target]
                 left["causal_relations"].append(relation)
                 right["causal_relations"].append(relation)
-                estimate = self._count_tokens({"items": output})
+                estimate = self._count_model_tokens(output)
                 if estimate > token_budget:
                     left["causal_relations"].pop()
                     right["causal_relations"].pop()
@@ -903,7 +946,7 @@ class CausalMemoryRuntime:
             hits += int(was_cached)
             # Count the aggregate payload shape returned to the caller.
             candidate_output = [*output, item]
-            estimate = self._count_tokens({"items": candidate_output})
+            estimate = self._count_model_tokens(candidate_output)
             if estimate > token_budget:
                 omitted += 1
                 continue
