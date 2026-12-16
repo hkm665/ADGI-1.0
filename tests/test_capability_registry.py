@@ -250,6 +250,9 @@ class CapabilityRegistryTests(unittest.TestCase):
         self.assertIn('limitations', report)
         self.assertIn('adgi.native_semantic_evaluation', report['low_level_library_modules'])
         self.assertIn('adgi.native_semantic_evaluation', report['unreachable_but_test_referenced'])
+        self.assertIn('adgi.long_context_benchmark', report['standalone_research_modules'])
+        self.assertIn('adgi.long_context_causal', report['standalone_research_modules'])
+        self.assertIn('adgi.checkpoint_roundtrip_worker', report['standalone_research_modules'])
         self.assertEqual(report['unreachable_non_entrypoint_count'], 0)
 
     def test_cli_audit_and_capabilities(self):
