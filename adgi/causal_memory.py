@@ -540,10 +540,12 @@ class CausalMemoryRuntime:
                 for _, _, mid, version, item in ranked_candidates[:max_fanout]:
                     selected[(mid, version)] = item
                     frontier.add((mid, version))
-            # Direct matches rank ahead of graph-only context. Count complete serialized
-            # payloads, including metadata, provenance and attached causal relations.
+            # Select records against the aggregate envelope before attaching edges.
+            # A relation is only materialized when both exact version-pinned endpoints
+            # survive record selection AND the relation itself fits the same budget.
             ordered = sorted(selected.values(), key=lambda x: (x["priority"], x["recorded_at"]), reverse=True)
             output, handles, used, omitted, hits = [], [], 0, 0, 0
+            payload_by_handle = {}
             for item in ordered:
                 handle = MemoryHandle(item["memory_id"], int(item["version"]))
                 cache_key = (handle.memory_id, handle.version, subject, tenant_id, domain_id, purpose, policy_version)
@@ -551,33 +553,52 @@ class CausalMemoryRuntime:
                 payload = self.get(handle, subject=subject, purpose=purpose, tenant_id=tenant_id,
                                    domain_id=domain_id, policy_version=policy_version)
                 hits += int(was_cached)
-                relations = []
-                for edge in expanded_edges:
-                    source = (edge["source_id"], int(edge["source_version"]))
-                    target = (edge["target_id"], int(edge["target_version"]))
-                    if (handle.memory_id, handle.version) in {source, target}:
-                        relations.append({
-                            "edge_type": edge["edge_type"],
-                            "epistemic_status": edge["epistemic_status"],
-                            "confidence": edge["confidence"],
-                            "evidence_refs": json.loads(edge["evidence_refs"]),
-                            "source": {"memory_id": edge["source_id"], "version": edge["source_version"]},
-                            "target": {"memory_id": edge["target_id"], "version": edge["target_version"]},
-                        })
                 payload.update({"priority": item["priority"], "freshness": item["freshness"],
                                 "query_relevance": item["query_relevance"],
-                                "causal_relations": relations})
-                # Count the complete serialized result envelope after adding this
-                # item; summing per-item counts misses framing and tokenizer
-                # boundary effects and can exceed the caller's actual budget.
-                candidate_output = [*output, payload]
-                estimate = self._count_tokens({"items": candidate_output})
+                                "causal_relations": []})
+                estimate = self._count_tokens({"items": [*output, payload]})
                 if estimate > token_budget:
                     omitted += 1
                     continue
                 output.append(payload)
                 handles.append(handle)
+                payload_by_handle[(handle.memory_id, handle.version)] = payload
                 used = estimate
+
+            # Add only fully materialized edges. If edge metadata would exceed the
+            # caller's aggregate token budget, roll back that edge on both endpoints.
+            ranked_edges = sorted(
+                expanded_edges,
+                key=lambda edge: (
+                    float(edge["confidence"]),
+                    edge["epistemic_status"],
+                    edge["edge_id"] if "edge_id" in edge else "",
+                ),
+                reverse=True,
+            )
+            for edge in ranked_edges:
+                source = (edge["source_id"], int(edge["source_version"]))
+                target = (edge["target_id"], int(edge["target_version"]))
+                if source not in payload_by_handle or target not in payload_by_handle:
+                    continue
+                relation = {
+                    "edge_type": edge["edge_type"],
+                    "epistemic_status": edge["epistemic_status"],
+                    "confidence": edge["confidence"],
+                    "evidence_refs": json.loads(edge["evidence_refs"]),
+                    "source": {"memory_id": edge["source_id"], "version": edge["source_version"]},
+                    "target": {"memory_id": edge["target_id"], "version": edge["target_version"]},
+                }
+                left = payload_by_handle[source]
+                right = payload_by_handle[target]
+                left["causal_relations"].append(relation)
+                right["causal_relations"].append(relation)
+                estimate = self._count_tokens({"items": output})
+                if estimate > token_budget:
+                    left["causal_relations"].pop()
+                    right["causal_relations"].pop()
+                else:
+                    used = estimate
             return RetrievalResult(output, handles, used, len(candidates), hits, omitted)
 
     def correct(self, handle: MemoryHandle, replacement: MemoryRecord,
