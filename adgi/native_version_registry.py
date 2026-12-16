@@ -119,8 +119,14 @@ def _read_events(root: Path) -> list[dict[str, Any]]:
             "previous_event_sha256", "event_sha256",
         }:
             raise ValueError(f"registry event schema is invalid at line {line_number}")
-        if event["sequence"] != line_number or event["previous_event_sha256"] != previous:
+        if (
+            isinstance(event["sequence"], bool) or not isinstance(event["sequence"], int)
+            or event["sequence"] != line_number
+            or event["previous_event_sha256"] != previous
+        ):
             raise ValueError(f"registry event chain is broken at line {line_number}")
+        if not isinstance(event["timestamp"], str) or not event["timestamp"]:
+            raise ValueError(f"registry event timestamp is invalid at line {line_number}")
         supplied = event["event_sha256"]
         unsigned = dict(event)
         unsigned.pop("event_sha256")
@@ -160,6 +166,11 @@ def _append_event(root: Path, event_type: str, payload: dict[str, Any]) -> dict[
 
 
 def _package_path(root: Path, package_sha256: str) -> Path:
+    if (
+        not isinstance(package_sha256, str) or len(package_sha256) != 64
+        or any(char not in "0123456789abcdef" for char in package_sha256)
+    ):
+        raise ValueError("package_sha256 must be a lowercase SHA-256 digest")
     return root / PACKAGES_DIR / package_sha256
 
 
