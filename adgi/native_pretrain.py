@@ -45,12 +45,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
     parser.add_argument("--objective", choices=("SHORT_CONTEXT_CAUSAL_LM", "LONG_CONTEXT_CAUSAL_LM"), default="SHORT_CONTEXT_CAUSAL_LM")
-    parser.add_argument("--profile", choices=("smoke", "adgi_48l"), default="smoke")
+    parser.add_argument("--profile", choices=("smoke", "adgi_48l"))
     parser.add_argument("--chunk-size", type=int, default=512)
     parser.add_argument("--memory-slots", type=int, default=16)
     parser.add_argument("--chunk-latent-count", type=int, default=4)
-    parser.add_argument("--activation-checkpointing", action="store_true")
-    parser.add_argument("--gradient-horizon-chunks", type=int)
+    parser.add_argument("--activation-checkpointing", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--gradient-horizon-chunks", type=int, default=8)
+    parser.add_argument("--full-bptt", action="store_true")
     parser.add_argument("--device", default="cpu")
     return parser
 
@@ -95,7 +96,9 @@ def _run_long_context_objective(args) -> int:
         raise ValueError("LONG_CONTEXT_CAUSAL_LM currently requires --batch-size 1 to preserve document boundaries")
     if args.max_seq_len < 2 or args.chunk_size < 2 or args.chunk_size > args.max_seq_len:
         raise ValueError("long-context chunk-size must be between 2 and max-seq-len")
-    if args.profile == "adgi_48l":
+    profile = args.profile or "adgi_48l"
+    gradient_horizon = None if args.full_bptt else args.gradient_horizon_chunks
+    if profile == "adgi_48l":
         if args.layers != 4 and args.layers != 48:
             raise ValueError("canonical adgi_48l profile cannot be combined with a non-48 --layers value")
         config = NativeTransformerConfig.adgi_48l_profile(
@@ -146,7 +149,7 @@ def _run_long_context_objective(args) -> int:
         model, chunk_size=args.chunk_size, memory_slots=args.memory_slots,
         chunk_latent_count=args.chunk_latent_count,
         activation_checkpointing=args.activation_checkpointing,
-        gradient_horizon_chunks=args.gradient_horizon_chunks,
+        gradient_horizon_chunks=gradient_horizon,
     ).to(args.device)
     optimizer = torch.optim.AdamW(trainer.parameters(), lr=args.learning_rate)
     optimizer_config = {
@@ -154,7 +157,7 @@ def _run_long_context_objective(args) -> int:
         "learning_rate": args.learning_rate,
         "weight_decay": 0.01,
         "grad_clip_norm": 1.0,
-        "gradient_horizon_chunks": args.gradient_horizon_chunks,
+        "gradient_horizon_chunks": gradient_horizon,
     }
     tokenizer_fingerprint = hashlib.sha256(json.dumps(
         tokenizer.to_metadata(), sort_keys=True, separators=(",", ":"), ensure_ascii=False
@@ -210,7 +213,7 @@ def _run_long_context_objective(args) -> int:
             break
     report = {
         "status": "training_completed", "objective_id": trainer.objective_id,
-        "profile": args.profile, "physical_layers": config.n_layers,
+        "profile": profile, "physical_layers": config.n_layers,
         "checkpoint": args.output, "global_step": global_step,
         "history": history, "train_documents": len(train_documents),
         "validation_documents": len(validation_documents),
@@ -219,8 +222,8 @@ def _run_long_context_objective(args) -> int:
         "chunk_size": args.chunk_size, "memory_slots": args.memory_slots,
         "chunk_latent_count": args.chunk_latent_count,
         "activation_checkpointing": args.activation_checkpointing,
-        "gradient_mode": "TBPTT" if args.gradient_horizon_chunks is not None else "FULL_BPTT",
-        "gradient_horizon_chunks": args.gradient_horizon_chunks,
+        "gradient_mode": "TBPTT" if gradient_horizon is not None else "FULL_BPTT",
+        "gradient_horizon_chunks": gradient_horizon,
         "warning": "Validation documents are held out but validation loss is not yet computed by this CLI.",
     }
     print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
