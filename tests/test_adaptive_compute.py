@@ -64,6 +64,22 @@ class AdaptiveComputePolicyTests(unittest.TestCase):
         self.assertEqual(decision.action, "continue")
         self.assertEqual(decision.required_minimum_depth, 48)
 
+    def test_low_source_reliability_forces_full_depth(self):
+        signals = AdaptiveComputeSignals(
+            **{**self.easy.__dict__, "source_reliability": 0.1}
+        )
+        decision = self.policy.decide(24, signals)
+        self.assertEqual(decision.action, "continue")
+        self.assertEqual(decision.required_minimum_depth, 48)
+
+    def test_high_stakes_precision_forces_full_depth(self):
+        signals = AdaptiveComputeSignals(
+            **{**self.easy.__dict__, "high_stakes_precision": True}
+        )
+        decision = self.policy.decide(24, signals)
+        self.assertEqual(decision.action, "continue")
+        self.assertEqual(decision.required_minimum_depth, 48)
+
     def test_budget_exhaustion_halts_and_marks_incomplete_result(self):
         signals = AdaptiveComputeSignals(
             **{**self.easy.__dict__, "budget_remaining_fraction": 0.0}
