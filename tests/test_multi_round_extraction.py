@@ -24,6 +24,12 @@ class MultiRoundExtractionTests(unittest.TestCase):
                 "r2", 2, "relations", "corpus", sha("s"),
                 parent_round_id="r1", prior_extractions_ref="ledger://r1",
             ).validate()
+        with self.assertRaisesRegex(ValueError, "parent_checkpoint_sha256"):
+            ExtractionRound(
+                "r2", 2, "relations", "corpus", sha("s"),
+                parent_round_id="r1", prior_extractions_ref="ledger://r1",
+                prior_ledger_digest=sha("ledger"),
+            ).validate()
 
     def test_checkpoint_round_metadata_requires_prior_ledger_digest(self):
         metadata = {
@@ -40,6 +46,9 @@ class MultiRoundExtractionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "prior_ledger_digest"):
             _validated_multi_round_metadata(metadata)
         metadata["prior_ledger_digest"] = sha("ledger")
+        with self.assertRaisesRegex(ValueError, "parent_checkpoint_sha256"):
+            _validated_multi_round_metadata(metadata)
+        metadata["parent_checkpoint_sha256"] = sha("parent-checkpoint")
         self.assertTrue(_validated_multi_round_metadata(metadata)["round_aware"])
 
     def test_context_contains_round_and_untrusted_source(self):
