@@ -127,6 +127,7 @@ class AdaptiveExecutorTests(unittest.TestCase):
         self.assertEqual(result["base_executed_layers"], 8)
         self.assertEqual(result["executed_layers"], 8)
         self.assertTrue(result["incomplete"])
+        self.assertIsNone(result["logits"])
 
     def test_full_depth_adaptive_logits_match_native_forward(self):
         model = self.make_model()
