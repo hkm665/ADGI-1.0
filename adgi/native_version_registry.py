@@ -51,6 +51,8 @@ def _canonical_bytes(value: Any) -> bytes:
 @contextmanager
 def _exclusive_lock(root: Path) -> Iterator[None]:
     root.mkdir(parents=True, exist_ok=True)
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("registry_root must be a real directory, not a symlink")
     lock_path = root / ".registry.lock"
     with lock_path.open("a+b") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
@@ -265,6 +267,8 @@ def register_version_package(
         _reconcile_pending_intent(root)
         packages = root / PACKAGES_DIR
         packages.mkdir(parents=True, exist_ok=True)
+        if packages.is_symlink() or not packages.is_dir():
+            raise ValueError("registry packages directory must be a real directory")
         destination = _package_path(root, digest)
         if destination.exists():
             existing = verify_version_package(destination, expected_package_sha256=digest)
@@ -373,6 +377,8 @@ def rollback_version(
 
 def get_active_version(registry_root: str | os.PathLike[str]) -> dict[str, Any] | None:
     root = Path(registry_root)
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("registry_root must be an existing real directory")
     pointer = _read_pointer(root)
     if pointer is None:
         return None
@@ -384,6 +390,8 @@ def get_active_version(registry_root: str | os.PathLike[str]) -> dict[str, Any] 
 def verify_version_registry(registry_root: str | os.PathLike[str]) -> dict[str, Any]:
     """Verify event-chain integrity and consistency of active pointer state."""
     root = Path(registry_root)
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("registry_root must be an existing real directory")
     events = _read_events(root)
     pointer = _read_pointer(root)
     registered = {
