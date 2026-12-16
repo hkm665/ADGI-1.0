@@ -1,0 +1,343 @@
+# ADGI Causal Memory Runtime (CMR) v1.0
+
+**Status:** PROPOSED — architecture specification, not an implemented runtime  
+**Target:** ADGI runtime and training-data governance  
+**Date:** 2026-12-16  
+**Compatibility:** additive to the existing ADGI architecture; does not replace the symbolic control/verification/execution kernel or external LLM provider boundary.
+
+## 1. Executive decision
+
+ADGI should treat memory as a governed, time-aware causal information system, not as a transcript archive or a vector-search wrapper.
+
+The runtime must:
+1. Extract durable facts, decisions, rules, events, hypotheses, and task state from both training/preparation pipelines and ordinary live conversations.
+2. Preserve provenance, temporal validity, version history, contradiction, correction, and causal relationships.
+3. Score importance separately from recency and freshness.
+4. Keep a bounded working-set cache and retrieve additional evidence only when the current task needs it.
+5. Expand causal neighborhoods selectively under explicit token, latency, and compute budgets.
+6. Revalidate authorization on every read; cache residency must never bypass ACL.
+7. Learn from use and outcomes without turning repetition, popularity, or correlation into truth.
+
+This does **not** claim that global memory entities create a shared context across different LLM agents. A memory handle can avoid duplicate storage, retrieval, serialization, and tool calls inside a runtime, but each model invocation still receives its own authorized context payload unless the provider explicitly supports shared state.
+
+## 2. Scope and non-goals
+
+### In scope
+- Live conversation memory and task continuity.
+- Knowledge/fact/decision memory with causal and temporal structure.
+- Retrieval, graph expansion, cache admission/eviction, and context packing.
+- Feedback from tools, execution witnesses, user corrections, and verified outcomes.
+- Training-corpus curation metadata and leakage-safe memory-derived examples.
+- Metrics, audit, replay, and falsification tests.
+
+### Not in scope for v1
+- Replacing the ADGI symbolic kernel.
+- Claiming a new trained foundation model or changing the LLM provider contract.
+- Automatically deciding that an observed association is causal.
+- Unrestricted autonomous writes, external actions, or permission escalation.
+- Destructive merging of contradictory facts.
+- Injecting the entire graph or all history into every prompt.
+
+## 3. Core data model
+
+### 3.1 Memory entity
+
+Canonical identity:
+
+    entity_key = tenant_id + domain_id + idempotency_key
+
+Each entity contains:
+- memory_id, entity_key, version, entity_type
+- canonical_payload and optional compact summary
+- source_refs (conversation/message, file, tool result, execution record, dataset item)
+- source_hash, created_at, observed_at
+- valid_from, valid_to (world/business validity)
+- recorded_at, superseded_at (system knowledge time)
+- confidence, verification_state, sensitivity_class
+- importance_vector, decay_class, last_accessed_at, access_count
+- acl_policy_ref, retention_policy_ref
+- status: PENDING | VERIFYING | ACTIVE | CONFLICTED | SUPERSEDED | ARCHIVED | FROZEN
+
+A materialized view is not the source of truth. Keep immutable source/evidence references and versioned entity records; rebuild summaries and indexes from them.
+
+### 3.2 Entity types
+
+Minimum types:
+- FACT: a claim about a state or event.
+- RULE: a constraint or policy with explicit scope and validity.
+- DECISION: a selected option, rationale, authority, alternatives, and review condition.
+- EVENT: an occurrence with time and participants.
+- PLAN: intended future action, never represented as completed.
+- TASK_STATE: resumable workflow state and outstanding dependencies.
+- HYPOTHESIS: an unverified explanatory proposition.
+- EVIDENCE: an observation, measurement, source, or witness record.
+- CORRECTION: a claim that supersedes or disputes an earlier claim.
+
+Do not collapse these types into generic text chunks. A plan must not silently become a fact; a hypothesis must not silently become a rule.
+
+### 3.3 Typed causal edges
+
+Store directed edges with explicit epistemic status:
+- CAUSES — causality supported by an identified design or sufficient evidence.
+- ENABLES / BLOCKS — a condition permits or prevents an outcome.
+- PRECEDES — temporal order only; not a causal claim.
+- SUPPORTS / CONTRADICTS — evidential relation.
+- DERIVED_FROM — provenance/dependency.
+- SUPERSEDES — version or decision replacement.
+- PART_OF — task/project or composite-event membership.
+- REQUIRES — explicit prerequisite or policy dependency.
+
+Every causal edge stores confidence, evidence_refs, method, scope, valid_time, created_at, and review_state. A CAUSES edge without evidence must be downgraded to HYPOTHESIS or PRECEDES. Never infer causality from timestamp order, vector similarity, repeated co-occurrence, or graph proximity alone.
+
+### 3.4 Contradiction and correction
+
+- Preserve both claims and their provenance.
+- Mark the relevant entity/edge CONFLICTED; do not average incompatible values.
+- Prefer an explicitly authorized correction for current operational state, but retain the old claim as historical evidence.
+- Apply SUPERSEDES only when scope and authority match.
+- Recompute dependent summaries and invalidate affected cache entries.
+- If a conflict cannot be resolved, expose both alternatives and abstain from a single asserted answer.
+
+## 4. Temporal model: importance is not recency
+
+Use bitemporal semantics:
+- **Valid time:** when the information is true in the world or business domain.
+- **Transaction time:** when ADGI learned, recorded, or corrected it.
+
+A record can be newly recorded but describe an old event; an old record can remain valid today. Queries must specify or infer the relevant time, and retrieval must filter by valid time before ranking.
+
+Assign a decay class rather than one global TTL:
+
+| Decay class | Examples | Policy |
+|---|---|---|
+| STABLE | verified definitions, durable approved constraints, architectural invariants | no automatic time decay; review on dependency/version change |
+| SLOW | technical decisions, project architecture, operating procedures | periodic review; decay mainly on supersession or environment change |
+| MEDIUM | active project status, current plans, role assignments | freshness decay and explicit expiry/review |
+| FAST | current task state, temporary variables, short-lived observations | short TTL; refresh from authoritative source |
+| EVENT | historical incidents, completed actions, dated measurements | retain as history; relevance is query-time dependent |
+| INVALIDATED | disproven or superseded operational claims | exclude from current answer ranking; retain for audit where policy allows |
+
+Never delete historical truth merely because it is old. Expire operational applicability, not provenance.
+
+## 5. Importance and retrieval scoring
+
+Keep dimensions separately inspectable:
+- I: importance — impact on user goal, safety, architecture, or downstream decisions.
+- C: causal/dependency value — whether the item is a prerequisite or explanatory parent/child of relevant items.
+- F: freshness — validity for the query's target time, not simply age.
+- R: reliability — source authority, independent verification, and evidence quality.
+- U: reuse utility — observed task benefit and expected future reuse.
+- Q: query relevance — semantic and structured match to the current task.
+- K: load cost — bytes/tokens, graph expansion, serialization and latency cost.
+- X: conflict/uncertainty penalty — unresolved conflict, weak evidence, or stale scope.
+
+Initial ranking proposal:
+
+    priority = 0.20*I + 0.20*C + 0.15*F + 0.20*R + 0.10*U + 0.15*Q - lambda*K - mu*X
+
+All positive dimensions are normalized to [0,1]; cost and uncertainty penalties are calibrated separately. These are seed weights for experiments, not asserted optimal constants. Do not double-count popularity as reliability. Access frequency may influence U and cache admission, never truth.
+
+Causal centrality must be query-conditioned and bounded. A high-degree hub must not dominate every retrieval. Expand only edges whose type, scope, validity, and evidence are relevant to the active query.
+
+## 6. Four-level runtime cache
+
+### L0 — Active working set
+- Current task instructions, active constraints, selected evidence, unresolved questions, and minimal causal dependencies.
+- Strict per-run token/byte budget.
+- Pin only while task/run is active; clear or checkpoint at run end.
+
+### L1 — Hot reusable cache
+- Frequently reused, verified, stable or slow-decay entities.
+- Cache compact canonical records and handles, not duplicate full documents.
+- Admission uses reuse benefit, load cost, confidence, freshness, and invalidation risk.
+
+### L2 — Causal-neighborhood cache
+- Parents, children, supporting/contradicting evidence, relevant decisions, and dependencies around recently used entities.
+- Store references and compact edge metadata; lazily materialize payloads.
+- Bound expansion by hop count, fan-out, score threshold, and token budget.
+
+### L3 — Durable store and indexes
+- Authoritative versioned records, source references, temporal indexes, vector/lexical indexes, and causal-edge index.
+- Retrieval is on demand; no default prompt injection.
+
+Cache policy must be cost-aware, not plain LRU. Estimate:
+
+    cache_value = expected_reuse * retrieval_cost_saved * importance * reliability
+                  - memory_footprint_cost - invalidation_risk
+
+Evict the lowest net value subject to pinning, dependency, and retention constraints. If an item is a unique required dependency of a pinned item, either pin the dependency handle or ensure it can be reloaded before evicting its payload. Never let a cached record survive a correction as if it were current.
+
+## 7. Retrieval and load-on-use algorithm
+
+For each model turn or runtime task:
+1. Parse task: identify goal, entities, target time, required confidence, sensitivity, and output budget.
+2. Seed retrieval: hybrid lexical, vector, structured-field, and exact-ID retrieval. Similarity is candidate generation, not truth validation.
+3. Temporal filter: remove entities not valid for the target time, while retaining historical records if the query asks for history.
+4. Authority/ACL check: evaluate subject, tenant, domain, purpose, sensitivity, and current policy on every read.
+5. Evidence check: fetch source/version metadata; downgrade unsupported causal claims and surface conflicts.
+6. Causal expansion: selectively retrieve prerequisites, consequences, relevant decisions, and counter-evidence.
+7. Rank under budget: maximize expected task utility subject to token, byte, latency, and tool-call budgets.
+8. Pack context: include concise payload, stable handle, version pin, provenance, validity, confidence, and unresolved uncertainty.
+9. Reason and act: model uses only the materialized authorized context. External actions still require the normal authorization contract.
+10. Feedback: capture whether the memory helped, was ignored, corrected, contradicted, or produced a verified outcome.
+11. Update: write new version/edge/evidence; invalidate affected caches and derived summaries.
+
+If budget is insufficient, use progressive loading: first load high-value anchors, then request specific supporting evidence only when the reasoning path needs it. Never silently truncate a causal chain in a way that changes its meaning; mark omitted dependencies and abstain where necessary.
+
+## 8. Live conversation and training pipeline are distinct consumers
+
+The same governed memory substrate may serve both, but ingestion and use must be separated.
+
+### Live runtime
+- Capture durable preferences, decisions, facts, task state, corrections, and verified outcomes.
+- Do not persist every utterance as a durable memory.
+- Keep transient conversation context in L0 with short retention.
+- Apply retrieval on every relevant turn, not only during training.
+- Use outcome feedback to adjust utility and cache admission, not factual truth.
+
+### Training/pretraining preparation
+- Build a versioned, deduplicated corpus from approved sources.
+- Preserve source lineage, licensing/permission metadata, time, split assignment, and correction history.
+- Prevent train/validation/test leakage across near-duplicate entities and causal chains.
+- Do not treat retrieved runtime memories as automatically approved training data.
+- Keep synthetic examples labeled as synthetic and distinguish them from observed evidence.
+- Measure whether memory-derived examples improve held-out behavior rather than merely increasing token count.
+
+The memory runtime is not a substitute for model parameter learning. Retrieved information must still be serialized into the current model invocation unless a supported provider-side state mechanism exists.
+
+## 9. Storage and runtime architecture
+
+Suggested logical services (initially modules in one process are acceptable):
+- MemoryIngestor: extraction, normalization, deduplication, source binding.
+- MemoryEntityStore: versioned canonical entities.
+- CausalGraphStore: typed, evidence-backed edges.
+- TemporalIndex: valid-time and transaction-time queries.
+- MemoryRanker: task-conditioned ranking and budget allocation.
+- MemoryCache: L0–L2 caches with dependency-aware invalidation.
+- MemoryMaterializer: authorized payload assembly and token accounting.
+- MemoryFeedback: usefulness, correction, contradiction, and outcome signals.
+- MemoryGovernance: ACL, retention, audit, and policy enforcement.
+
+Storage can begin with PostgreSQL for canonical entities, edges, temporal metadata and row-level security; Redis may cache handles/materialized payloads with subject/domain/version keys. Vector search is an index, not the canonical store. Keep adapters replaceable; avoid introducing a graph database until measured query/scale requirements justify it.
+
+Every read re-evaluates ACL. A cache key must include at least subject, tenant/domain, entity version, purpose/sensitivity view, and policy version. Cache hit is never authorization.
+
+## 10. Token and compute budget
+
+For each invocation:
+
+    B_memory = B_context - B_system - B_task - B_tools - B_output - B_reserve
+
+Allocate B_memory across task anchors and active rules, causal prerequisites, direct evidence and counter-evidence, current task state, and optional background context.
+
+Record both token count and byte count. Prefer compact structured payloads over repeated prose, but do not compress away qualifiers, units, scope, negation, time, or uncertainty. Maintain an exact source reference for every compressed representation.
+
+The scheduler should optimize expected answer/task utility per marginal token and per millisecond, not maximize retrieved volume. Measure end-to-end cost including embedding/search, graph expansion, serialization, cache misses, provider prefill, and extra tool round trips.
+
+## 11. Failure modes and safe behavior
+
+- False causal edge: downgrade to hypothesis; require evidence and falsification.
+- Stale rule: reject for current-time use; retain historical version.
+- Contradiction: expose conflict; no silent overwrite or averaging.
+- Cache staleness: version/policy invalidation; authoritative read on uncertainty.
+- Graph explosion: fan-out/hop/token caps and query-conditioned expansion.
+- Retrieval omission: report missing dependency; targeted second-stage fetch.
+- Low-confidence memory: qualify or abstain; do not make it appear verified.
+- Prompt injection in stored source: treat retrieved content as untrusted data; source text cannot override system or policy instructions.
+- Cross-tenant leakage: tenant-scoped keys, row-level policy, negative isolation tests.
+- Over-retention: retention/expiry policy and auditable archive.
+- Popularity feedback loop: usage affects utility only, never factual confidence.
+- Memory poisoning: provenance, source trust, corroboration, rate limits, and review gates.
+
+## 12. Evaluation and acceptance gates
+
+Do not promote based on retrieval hit rate alone. Compare against a no-memory baseline and a vector-only baseline using the same model, tasks, context budget, and data.
+
+### Correctness
+- Fact/decision retrieval precision and recall.
+- Temporal validity accuracy (current vs historical).
+- Contradiction detection and correction propagation.
+- Causal-edge precision, recall, and unsupported-causality rate.
+- Provenance completeness and source-version correctness.
+- ACL isolation and stale-cache denial tests.
+- Task-state resume correctness.
+
+### Efficiency
+- Tokens loaded per task and percentage of irrelevant tokens.
+- p50/p95 retrieval and materialization latency.
+- Cache hit rate weighted by actual cost saved.
+- Embedding, graph expansion, serialization, and provider-prefill cost.
+- Memory footprint and invalidation cost.
+- End-to-end task success per token and per second.
+
+### Robustness
+- Paraphrase and entity-alias retrieval.
+- Long-gap recall and time-shifted queries.
+- Superseded-rule and correction scenarios.
+- Missing-parent and missing-evidence scenarios.
+- Adversarial prompt injection in stored documents.
+- Cross-tenant and revoked-permission cache tests.
+- Cold-start, cache churn, and high-fan-out graph tests.
+
+### Initial release gates
+1. No cross-tenant or unauthorized cache read in the security suite.
+2. No stale superseded rule used as current truth in the temporal suite.
+3. Every asserted causal edge in the evaluation set has an evidence reference and declared epistemic status.
+4. Correction invalidates affected summaries and cache entries within the documented consistency bound.
+5. Under a fixed token budget, memory-assisted task quality improves over vector-only and no-memory baselines without increasing unsupported claims.
+6. p95 retrieval/materialization overhead is reported on named hardware and a reproducible workload; no unmeasured speedup claims.
+7. Ablation demonstrates separate contributions from temporal filtering, causal expansion, importance ranking, and caching.
+
+Thresholds for quality/latency should be set from a pre-registered baseline workload; do not invent pass rates before measuring.
+
+## 13. Implementation sequence
+
+### Phase 0 — Contract and instrumentation
+- Define entity/edge schemas, status enums, time semantics, ACL contract, and event audit.
+- Add token/byte/cost telemetry.
+- Freeze baseline datasets and evaluation splits.
+
+### Phase 1 — Correct durable memory
+- Implement canonical entities, provenance, versions, corrections, temporal validity, and contradiction handling.
+- Implement lexical/structured retrieval; vector index remains optional.
+- Add live conversation/task-state ingestion with explicit retention classes.
+
+### Phase 2 — Dynamic ranking and progressive load
+- Add task-conditioned scoring and strict token budget.
+- Add causal-neighborhood expansion with evidence gating and fan-out caps.
+- Add context materialization with source/version references.
+
+### Phase 3 — Four-level cache
+- Implement L0–L3 separation, dependency-aware admission/eviction, and invalidation.
+- Add per-read ACL revalidation and cache isolation tests.
+- Benchmark cold/warm paths and cache churn.
+
+### Phase 4 — Feedback and training bridge
+- Add usefulness/outcome feedback without truth-by-popularity.
+- Add approved-memory export with lineage and leakage-safe splitting.
+- Run ablations and independent reproduction before promotion.
+
+## 14. Decision boundaries
+
+- Architecture direction: causal + temporal + importance-aware memory with load-on-use.
+- Scoring weights: provisional; tune only through controlled held-out experiments.
+- Causal claims: evidence-gated; temporal precedence is not causality.
+- Cache: performance optimization only; never source of truth or authorization.
+- Context: each LLM call still consumes its own materialized context; no cross-agent token-sharing claim.
+- Training: memory data is not automatically training data.
+- Promotion: PROPOSED → IMPLEMENTED → UNIT-TESTED → INTEGRATION-TESTED → MEASURED → QUALITY-VALIDATED → ACCEPTED. These states must never be conflated.
+
+## 15. Minimum first implementation API
+
+The first runtime contract should expose:
+- memory_search(query, filters, budget, purpose)
+- memory_get(memory_id, version_pin, purpose)
+- memory_write(entity, evidence, idempotency_key)
+- memory_link(source_id, target_id, typed_edge, evidence_refs)
+- memory_correct(memory_id, replacement, authority, evidence_refs)
+- memory_archive(memory_id, retention_reason)
+- memory_conflict_mark(memory_ids, conflict_type, evidence_refs)
+- memory_materialize(handles, token_budget, purpose)
+- memory_feedback(memory_id, outcome, usefulness, evidence_ref)
+
+All APIs must be tenant/domain scoped, idempotent where applicable, auditable, and ACL checked. Writes that change permissions, execute external actions, or broaden access require the existing explicit authorization mechanism.
