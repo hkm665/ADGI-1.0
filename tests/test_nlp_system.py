@@ -118,6 +118,68 @@ class NLPSystemTests(unittest.TestCase):
         finally:
             memory.close()
 
+    def test_context_budget_evicts_low_priority_memory_before_recent_turns(self):
+        nlp = NLPSystem(
+            provider=self.provider, store=self.store,
+            config=NLPConfig(context_turn_limit=8, context_char_limit=2600),
+        )
+        state = ConversationState(
+            conversation_id="c-memory-budget",
+            turns=(ConversationTurn(
+                turn_id="recent-user", role="user", content="KEEP_RECENT_DIALOGUE " * 12,
+                source="user_input", created_at="2026-01-01T00:00:00Z"),),
+        )
+        memory_context = {
+            "status": "loaded",
+            "items": [
+                {"memory_id": "high-priority", "version": 1,
+                 "priority": 0.99, "content": "HIGH " + "x" * 650},
+                {"memory_id": "low-priority", "version": 1,
+                 "priority": 0.10, "content": "LOW " + "y" * 650},
+            ],
+            "handles": [
+                {"memory_id": "high-priority", "version": 1},
+                {"memory_id": "low-priority", "version": 1},
+            ],
+            "candidate_count": 2, "tokens_used": 400,
+            "cache_hits": 0, "omitted_due_to_budget": 0,
+        }
+        context = nlp._context(state, memory_context=memory_context)
+        retained = context["retrieved_memory"]
+        self.assertEqual([x["memory_id"] for x in retained["items"]], ["high-priority"])
+        self.assertEqual([x["memory_id"] for x in retained["handles"]], ["high-priority"])
+        self.assertEqual(retained["omitted_due_to_context_budget"], 1)
+        self.assertEqual(context["recent_turns"][0]["turn_id"], "recent-user")
+        self.assertTrue(context["context_truncated"])
+        self.assertEqual(
+            context["context_loss_manifest"]["character_budget"]["dropped_memory_count"], 1)
+
+    def test_context_budget_can_evict_all_memory_without_dropping_current_dialogue(self):
+        nlp = NLPSystem(
+            provider=self.provider, store=self.store,
+            config=NLPConfig(context_turn_limit=8, context_char_limit=1900),
+        )
+        state = ConversationState(
+            conversation_id="c-memory-budget-all",
+            turns=(ConversationTurn(
+                turn_id="recent-user", role="user", content="KEEP_THIS_TURN",
+                source="user_input", created_at="2026-01-01T00:00:00Z"),),
+        )
+        memory_context = {
+            "status": "loaded",
+            "items": [{"memory_id": "large-memory", "version": 1,
+                       "priority": 0.5, "content": "z" * 4000}],
+            "handles": [{"memory_id": "large-memory", "version": 1}],
+            "candidate_count": 1, "tokens_used": 500,
+            "cache_hits": 0, "omitted_due_to_budget": 0,
+        }
+        context = nlp._context(state, memory_context=memory_context)
+        self.assertEqual(context["retrieved_memory"]["items"], [])
+        self.assertEqual(context["retrieved_memory"]["handles"], [])
+        self.assertEqual(context["recent_turns"][0]["content"], "KEEP_THIS_TURN")
+        self.assertEqual(
+            context["retrieved_memory"]["omitted_due_to_context_budget"], 1)
+
     def test_memory_runtime_requires_explicit_scope_resolver(self):
         memory = CausalMemoryRuntime()
         try:
