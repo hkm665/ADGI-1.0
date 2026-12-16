@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Protocol
 
-from .causal_memory import CausalMemoryRuntime
+from .causal_memory import CausalMemoryRuntime, MemoryRecord, MemoryHandle
 
 from .language_provider import (
     LanguageProvider, LanguageRequest, OpenAICompatibleLanguageProvider,
@@ -379,6 +379,22 @@ class NLPSystem:
 
     def get_conversation(self, conversation_id: str) -> ConversationState:
         return self.store.load(conversation_id)
+
+    def capture_memory_candidate(self, record: MemoryRecord) -> MemoryHandle:
+        """Persist a reviewable candidate; never promote conversation text directly to ACTIVE."""
+        if self.memory_runtime is None:
+            raise NLPSystemError("causal memory runtime is not configured")
+        if not isinstance(record, MemoryRecord):
+            raise NLPSystemError("record must be a MemoryRecord")
+        if record.status not in {"PENDING", "VERIFYING"}:
+            raise NLPSystemError("live conversation capture must remain PENDING or VERIFYING")
+        if not record.source_refs:
+            raise NLPSystemError("memory candidates require source provenance")
+        try:
+            return self.memory_runtime.write(record)
+        except Exception as exc:
+            raise NLPSystemError("memory candidate capture failed") from exc
+
 
     def _context(self, state: ConversationState,
                  memory_context: Mapping[str, Any] | None = None) -> dict[str, Any]:
