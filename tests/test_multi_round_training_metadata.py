@@ -202,6 +202,7 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
             parent_metadata["output_ledger_digest"] = output_ledger_digest
             save_native_checkpoint(
                 checkpoint, parent_model,
+                # Persist the normalized round_aware marker; the loader rejects raw unnormalized round metadata.
                 training_state={"multi_round": _validated_multi_round_metadata(parent_metadata)},
             )
             parent_sha = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
