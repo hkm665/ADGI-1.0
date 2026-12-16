@@ -1,0 +1,86 @@
+import torch
+import pytest
+
+from adgi.long_context_causal import LongContextCausalTrainer
+from adgi.native_transformer import NativeTransformerConfig, build_model
+
+
+def _model(*, layers=2, max_seq_len=8):
+    config = NativeTransformerConfig(
+        vocab_size=64,
+        d_model=32,
+        n_layers=layers,
+        n_heads=4,
+        n_kv_heads=2,
+        d_ff=64,
+        max_seq_len=max_seq_len,
+        max_position_embeddings=max(64, max_seq_len),
+        enable_lcsi=True,
+        dropout=0.0,
+    )
+    return build_model(config)
+
+
+def test_single_chunk_causal_objective_matches_native_next_token_loss():
+    torch.manual_seed(7)
+    model = _model()
+    model.eval()
+    tokens = torch.tensor([[4, 8, 12, 16, 20, 24]])
+    expected = model(tokens, labels=tokens)["language_model_loss"]
+    trainer = LongContextCausalTrainer(model, chunk_size=8, memory_slots=3, chunk_latent_count=2)
+    actual = trainer(tokens)
+    assert torch.allclose(actual["lm_loss"], expected, atol=1e-6, rtol=1e-6)
+    assert actual["target_tokens"] == 5
+    assert actual["target_coverage_exactly_once"] is True
+
+
+def test_chunk_boundary_targets_are_scored_exactly_once():
+    model = _model(max_seq_len=4)
+    trainer = LongContextCausalTrainer(model, chunk_size=3, memory_slots=3, chunk_latent_count=2)
+    tokens = torch.tensor([[4, 5, 6, 7, 8, 9, 10]])
+    result = trainer(tokens)
+    assert result["chunk_ranges"] == [(0, 3), (3, 6), (6, 7)]
+    assert result["chunk_target_counts"] == [3, 3, 0]
+    assert result["target_tokens"] == 6
+    assert result["target_coverage"] == 6
+    assert result["target_coverage_exactly_once"] is True
+
+
+def test_future_chunk_tokens_cannot_change_earlier_chunk_hidden_states():
+    torch.manual_seed(11)
+    model = _model(max_seq_len=4)
+    model.eval()
+    trainer = LongContextCausalTrainer(model, chunk_size=3, memory_slots=3, chunk_latent_count=2)
+    first = torch.tensor([[4, 5, 6, 7, 8, 9]])
+    changed_future = torch.tensor([[4, 5, 6, 31, 32, 33]])
+    out_a = trainer(first)
+    out_b = trainer(changed_future)
+    assert torch.equal(out_a["chunk_hidden_checksums"][0], out_b["chunk_hidden_checksums"][0])
+    assert not torch.equal(out_a["chunk_hidden_checksums"][1], out_b["chunk_hidden_checksums"][1])
+
+
+def test_chunked_causal_loss_backpropagates_through_all_layers_and_memory():
+    torch.manual_seed(19)
+    model = _model(layers=4, max_seq_len=4)
+    trainer = LongContextCausalTrainer(model, chunk_size=3, memory_slots=3, chunk_latent_count=2)
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=1e-3)
+    tokens = torch.tensor([[4, 7, 9, 12, 15, 18]])
+    before = model.token_embedding.weight.detach().clone()
+    result = trainer(tokens)
+    result["loss"].backward()
+    for index, layer in enumerate(model.layers):
+        grads = [p.grad for p in layer.parameters() if p.requires_grad]
+        assert grads and all(g is not None and torch.isfinite(g).all() for g in grads), index
+        assert any(torch.count_nonzero(g).item() for g in grads), index
+    reducer_grads = [p.grad for p in trainer.memory_reducer.parameters()]
+    assert all(g is not None and torch.isfinite(g).all() for g in reducer_grads)
+    assert any(torch.count_nonzero(g).item() for g in reducer_grads)
+    optimizer.step()
+    assert not torch.equal(before, model.token_embedding.weight.detach())
+
+
+def test_trainer_rejects_padding_instead_of_silently_counting_it():
+    model = _model(max_seq_len=4)
+    trainer = LongContextCausalTrainer(model, chunk_size=3, memory_slots=3, chunk_latent_count=2)
+    with pytest.raises(ValueError, match="unpadded contiguous"):
+        trainer(torch.tensor([[4, 5, 0, 0]]), attention_mask=torch.tensor([[1, 1, 0, 0]]))
