@@ -66,7 +66,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
                 self.runtime.get(handle, **self.scope)
             with self.assertRaisesRegex(CausalMemoryError, "not valid"):
                 self.runtime.materialize(
-                    (handle,), token_budget=4096, target_time=_now(), **self.scope,
+                    (handle,), token_budget=4096, **self.scope,
                 )
         finally:
             other.close()
@@ -78,7 +78,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         try:
             other._db.execute(
                 "UPDATE memories SET allowed_subjects=? WHERE memory_id=? AND version=?",
-                (_json(["different-subject"]), handle.memory_id, handle.version),
+                (json.dumps(["different-subject"]), handle.memory_id, handle.version),
             )
             other._db.commit()
             with self.assertRaisesRegex(PermissionError, "current ACL"):
