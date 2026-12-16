@@ -883,6 +883,34 @@ class FullContextComputeTests(unittest.TestCase):
             ),
         )
 
+    def test_cost_estimate_accounts_for_ragged_request_rows_filtered_before_transformer(self):
+        config = NativeTransformerConfig.adgi_80l_profile(n_layers=2, ffn_type="swiglu")
+        estimate = estimate_full_context_compute(
+            config, token_count=10, chunk_size=8, batch_size=2,
+            request_token_counts=[10, 1], latent_count=4,
+        )
+        self.assertEqual(estimate["active_chunk_rows_per_pass"], 3)
+        self.assertEqual(estimate["executed_token_slots_per_layer"], 24)
+        self.assertEqual(estimate["token_layer_evaluations"], 22)
+        self.assertEqual(estimate["padding_token_slots_per_layer"], 13)
+        self.assertEqual(estimate["local_fusion_token_slots"], 32)
+        self.assertEqual(estimate["local_attention_score_positions_per_layer"], 3 * config.n_heads * 8 * 8)
+        self.assertEqual(estimate["dense_attention_score_positions_per_layer"], config.n_heads * (10 * 10 + 1))
+        self.assertEqual(
+            estimate["estimated_attention_projection_macs"],
+            24 * config.n_layers * (
+                2 * config.d_model * config.d_model
+                + 2 * config.d_model * config.n_kv_heads * (config.d_model // config.n_heads)
+            ),
+        )
+        expected_ffn = 24 * config.n_layers * 3 * config.d_model * config.d_ff
+        self.assertEqual(estimate["estimated_swiglu_ffn_macs"], expected_ffn)
+        with self.assertRaisesRegex(ValueError, "one count per batch row"):
+            estimate_full_context_compute(
+                config, token_count=10, chunk_size=8, batch_size=2,
+                request_token_counts=[10],
+            )
+
     def test_moe_compute_estimate_counts_valid_tokens_not_padding(self):
         config = NativeTransformerConfig.adgi_80l_profile(
             n_layers=2, ffn_type="moe", moe_num_experts=4, moe_top_k=2,
