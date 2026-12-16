@@ -49,7 +49,8 @@ def split_approved_memory_records(
             "train": [], "validation": [], "test": [],
             "manifest": {
                 "seed": seed, "ratios": dict(zip(("train", "validation", "test"), ratios)),
-                "group_count": 0, "record_count": 0, "groups_by_split": {},
+                "group_count": 0, "record_count": 0, "corpus_fingerprint": hashlib.sha256(b"[]").hexdigest(),
+                "groups_by_split": {},
                 "records_by_split": {"train": 0, "validation": 0, "test": 0},
                 "leakage_grouping": ["memory_id", "source_hash", "source_refs", "causal_group_id"],
             },
@@ -112,6 +113,15 @@ def split_approved_memory_records(
             else:
                 union(index, prior)
 
+    corpus_manifest = sorted(
+        (item["memory_id"], item["version"], item["source_hash"],
+         sorted(item["source_refs"]), item["causal_group_id"])
+        for item in items
+    )
+    corpus_fingerprint = hashlib.sha256(
+        _canonical(corpus_manifest).encode("utf-8")
+    ).hexdigest()
+
     groups: dict[int, list[int]] = defaultdict(list)
     for index in range(len(items)):
         groups[find(index)].append(index)
@@ -149,6 +159,7 @@ def split_approved_memory_records(
             "ratios": dict(zip(split_names, ratios)),
             "group_count": len(groups),
             "record_count": len(items),
+            "corpus_fingerprint": corpus_fingerprint,
             "groups_by_split": group_counts,
             "records_by_split": {name: len(output[name]) for name in split_names},
             "group_assignments": assignments,
