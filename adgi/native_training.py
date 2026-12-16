@@ -812,6 +812,8 @@ def train_native_transformer(
     replay_fraction: Optional[float] = None,
     replay_seed: int = 0,
     optimizer_policy: str = "CONTINUE_OPTIMIZER",
+    lr_warmup_steps: int = 0,
+    restart_lr_warmup: bool = False,
     multi_round_metadata: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """Train with AdamW, accumulation, clipping, validation and resumable checkpoints.
@@ -824,6 +826,10 @@ def train_native_transformer(
     validated_multi_round = _validated_multi_round_metadata(multi_round_metadata)
     if optimizer_policy not in {"CONTINUE_OPTIMIZER", "RESET_OPTIMIZER"}:
         raise ValueError("optimizer_policy must be CONTINUE_OPTIMIZER or RESET_OPTIMIZER")
+    if isinstance(lr_warmup_steps, bool) or not isinstance(lr_warmup_steps, int) or lr_warmup_steps < 0:
+        raise ValueError("lr_warmup_steps must be a non-negative integer")
+    if not isinstance(restart_lr_warmup, bool):
+        raise TypeError("restart_lr_warmup must be a boolean")
     base_fingerprint_manifest = None
     if tokenizer_metadata is not None:
         from .native_fingerprints import build_base_fingerprint_manifest
@@ -866,6 +872,8 @@ def train_native_transformer(
             lr=config.learning_rate,
             weight_decay=config.weight_decay,
         )
+    warmup_base_lrs = [float(group["lr"]) for group in optimizer.param_groups]
+    warmup_steps_completed = 0
     if resume_from is not None:
         restored = load_native_checkpoint(
             resume_from, model,
@@ -901,6 +909,33 @@ def train_native_transformer(
             "CONTINUED" if restored["optimizer_state_restored"] else "RESET"
         )
         prior_state = restored["training_state"]
+        saved_warmup = prior_state.get("lr_warmup")
+        if isinstance(saved_warmup, Mapping):
+            saved_total = saved_warmup.get("total_steps", 0)
+            saved_completed = saved_warmup.get("completed_steps", 0)
+            saved_base_lrs = saved_warmup.get("base_lrs")
+            if not restart_lr_warmup and saved_total != lr_warmup_steps:
+                raise ValueError("checkpoint LR warmup policy differs; set restart_lr_warmup=True to start a new warmup")
+            if not restart_lr_warmup:
+                if (
+                    isinstance(saved_completed, bool) or not isinstance(saved_completed, int)
+                    or saved_completed < 0 or saved_completed > saved_total
+                ):
+                    raise ValueError("checkpoint LR warmup progress is invalid")
+                if not isinstance(saved_base_lrs, list) or len(saved_base_lrs) != len(optimizer.param_groups):
+                    raise ValueError("checkpoint LR warmup base learning rates are invalid")
+                if any(
+                    isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(float(value)) or float(value) <= 0
+                    for value in saved_base_lrs
+                ):
+                    raise ValueError("checkpoint LR warmup base learning rates are invalid")
+                warmup_base_lrs = [float(value) for value in saved_base_lrs]
+                warmup_steps_completed = saved_completed
+            else:
+                warmup_steps_completed = 0
+        elif restart_lr_warmup:
+            warmup_steps_completed = 0
         prior_cl = prior_state.get("continual_learning", {})
         expected_method = "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled"
         if not isinstance(prior_cl, Mapping) or prior_cl.get("method", "disabled") != expected_method:
@@ -925,10 +960,26 @@ def train_native_transformer(
         global_step = 0
         history = []
         optimizer_state_action = "FRESH"
+        warmup_base_lrs = [float(group["lr"]) for group in optimizer.param_groups]
+        warmup_steps_completed = 0
     if config.epochs + start_epoch <= start_epoch:
         raise ValueError("no training epochs requested")
     if config.epochs > 1 and iter(train_batches) is train_batches:
         raise TypeError("train_batches must be re-iterable when epochs > 1")
+
+    if len(warmup_base_lrs) != len(optimizer.param_groups):
+        raise ValueError("LR warmup base learning-rate groups do not match optimizer")
+    def _optimizer_step_with_warmup():
+        nonlocal warmup_steps_completed
+        if lr_warmup_steps > 0 and warmup_steps_completed < lr_warmup_steps:
+            factor = float(warmup_steps_completed + 1) / float(lr_warmup_steps)
+            for group, base_lr in zip(optimizer.param_groups, warmup_base_lrs):
+                group["lr"] = base_lr * factor
+            warmup_steps_completed += 1
+        else:
+            for group, base_lr in zip(optimizer.param_groups, warmup_base_lrs):
+                group["lr"] = base_lr
+        optimizer.step()
 
     model.train()
     stop = False
@@ -1021,7 +1072,7 @@ def train_native_transformer(
             epoch_ewc_penalty += float(penalty.detach().item())
             if pending == config.gradient_accumulation_steps:
                 torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
-                optimizer.step()
+                _optimizer_step_with_warmup()
                 optimizer.zero_grad(set_to_none=True)
                 global_step += 1
                 pending = 0
@@ -1034,7 +1085,7 @@ def train_native_transformer(
                 if parameter.grad is not None:
                     parameter.grad.mul_(correction)
             torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
-            optimizer.step()
+            _optimizer_step_with_warmup()
             optimizer.zero_grad(set_to_none=True)
             global_step += 1
         if batch_count == 0:
@@ -1066,6 +1117,7 @@ def train_native_transformer(
                 if current_token_total + replay_token_total else 0.0
             ),
             "global_step": global_step,
+            "lr_warmup_steps_completed": warmup_steps_completed,
         }
         if validation_batches is not None:
             record["validation"] = evaluate_native_transformer(
@@ -1087,6 +1139,12 @@ def train_native_transformer(
                     "training_config": asdict(config),
                     "optimizer_policy": optimizer_policy,
                     "optimizer_state_action": optimizer_state_action,
+                    "lr_warmup": {
+                        "total_steps": lr_warmup_steps,
+                        "completed_steps": warmup_steps_completed,
+                        "base_lrs": list(warmup_base_lrs),
+                        "restart_requested": restart_lr_warmup,
+                    },
                     "continual_learning": {
                         "method": "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled",
                         "strength": float(ewc_strength),
@@ -1118,6 +1176,12 @@ def train_native_transformer(
         "multi_round": validated_multi_round,
         "optimizer_policy": optimizer_policy,
         "optimizer_state_action": optimizer_state_action,
+        "lr_warmup": {
+            "total_steps": lr_warmup_steps,
+            "completed_steps": warmup_steps_completed,
+            "base_lrs": list(warmup_base_lrs),
+            "restart_requested": restart_lr_warmup,
+        },
         "replay_policy": {
             "requested_fraction": float(replay_fraction) if replay_fraction is not None else None,
             "legacy_samples_per_epoch": replay_count,
