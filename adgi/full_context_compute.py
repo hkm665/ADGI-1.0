@@ -199,8 +199,21 @@ class FullContextComputer(nn.Module):
                 group_latent_mask = latent_mask.unsqueeze(0).expand(
                     len(group_indices), -1, -1
                 ).reshape(len(group_indices) * batch_size, latent_mask.shape[1])
+                # RoPE semantic positions are absolute within the original request;
+                # KV-cache append offsets remain a separate attention concern.
+                group_position_ids = torch.cat([
+                    torch.arange(
+                        chunk_index * self.chunk_size,
+                        chunk_index * self.chunk_size + self.chunk_size,
+                        device=input_ids.device,
+                        dtype=torch.long,
+                    ).clamp(max=self.model.config.max_seq_len - 1).unsqueeze(0).expand(
+                        batch_size, -1
+                    )
+                    for chunk_index in group_indices
+                ], dim=0)
                 def run_range(
-                    hidden, mask, state, state_mask,
+                    hidden, mask, state, state_mask, position_ids,
                     _layer_start=layer_start, _layer_end=layer_end,
                 ):
                     result = self.model.forward_layer_range(
@@ -211,6 +224,7 @@ class FullContextComputer(nn.Module):
                         cognitive_state_vectors=state,
                         cognitive_state_mask=state_mask,
                         cognitive_state_mode="cross_attention",
+                        position_ids=position_ids,
                     )
                     aux = result.get("moe_aux_loss")
                     if aux is None:
@@ -219,11 +233,12 @@ class FullContextComputer(nn.Module):
                 if self.gradient_checkpointing and self.training and torch.is_grad_enabled():
                     hidden_out, aux_loss, router_stats = checkpoint(
                         run_range, flat_hidden, flat_mask, group_latents,
-                        group_latent_mask, use_reentrant=False,
+                        group_latent_mask, group_position_ids, use_reentrant=False,
                     )
                 else:
                     hidden_out, aux_loss, router_stats = run_range(
                         flat_hidden, flat_mask, group_latents, group_latent_mask,
+                        group_position_ids,
                     )
                 if group_valid_tokens:
                     range_layers = layer_end - layer_start
