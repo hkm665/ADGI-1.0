@@ -1,0 +1,123 @@
+# CMR → Native Transformer Memory Bridge v1
+
+**Status:** IMPLEMENTATION CONTRACT / NOT YET AN END-TO-END SERVING INTEGRATION  
+**Target baseline:** PR #96, exact reviewed source baseline `479b6f0880b3782f945141e271387dec1642b9d6`
+
+## 1. Finding: the model-side primitive already exists
+
+The current native Transformer is not limited to concatenating retrieved memory into the prompt. `ADGINativeTransformer` already exposes an optional LCSI path:
+
+- `enable_lcsi=True` creates a typed cognitive-record encoder.
+- `encode_cognitive_state_records()` accepts `[batch, records, tokens]`, combines shared token embeddings with channel embeddings, and emits one vector per record.
+- Each `TransformerBlock` can apply gated cognitive-state cross-attention, with a mask over record vectors.
+- `forward()` accepts token records or pre-encoded vectors and supports `cognitive_state_mode="cross_attention"`.
+- `generate()` also accepts cognitive-state inputs.
+
+This is the most compatible first path for CMR: memory records become a bounded side sequence that is read by the model's hidden states at each decoder layer, without consuming ordinary causal-prefix positions. It is materially different from simply adding more prompt text.
+
+**Important boundary:** this primitive is not proof that live CMR retrieval currently reaches the native model. `NLPSystem` still uses its configured `LanguageProvider`; the native Transformer serving bridge is separately gated in `docs/ADGI_NATIVE_TRANSFORMER.md`. Do not describe the end-to-end loop as live until a checkpoint-backed provider and the CMR adapter are connected and tested.
+
+## 2. Chosen integration direction
+
+Implement a dedicated adapter with the conceptual contract:
+
+```python
+build_cmr_cognitive_state(
+    retrieval_result,
+    *,
+    tokenizer,
+    max_records,
+    max_record_tokens,
+    max_total_tokens,
+    query_intent,
+) -> {
+    "cognitive_state_input_ids": int_tensor[B, R, T],
+    "cognitive_state_type_ids": int_tensor[B, R, T],
+    "cognitive_state_attention_mask": bool_tensor[B, R, T],
+    "record_mask": bool_tensor[B, R],
+    "provenance": [...],
+    "budget": {...},
+}
+```
+
+The adapter must be pure with respect to the memory store: it consumes only an already-authorized, already-materialized retrieval result. It must not search, widen scope, grant access, or trust model-provided tenant/subject/purpose fields.
+
+For a single request, batch dimension is one. Pad records to a common token length and set both token-level and record-level masks. Empty memory is represented by a zero-length/fully masked state sequence according to the model's validated tensor contract; never fabricate a memory record.
+
+## 3. Record mapping and epistemic semantics
+
+One CMR entity version maps to one cognitive record. Keep each record separate so the encoder can preserve record-level distinctions and provenance. The serialized record should include compact structured fields:
+
+- exact `memory_id` and `version` handle;
+- entity type and lifecycle status;
+- epistemic status / verification state;
+- confidence, reliability and valid-time interval;
+- source references and content digest;
+- content text, preserving negation, units, scope and uncertainty;
+- compact causal edge references only when both endpoint records are present in the selected set.
+
+Channel mapping:
+- CMR memory entity → channel `memory` (ID 2).
+- Evidence record used as evidence for a claim → channel `evidence` (ID 3), only after the current evidence gate.
+- A retrieved memory is not automatically `verified`. Map trust conservatively: VERIFIED evidence may be `verified` only if the runtime's current validator has approved it; PENDING/VERIFYING/HYPOTHESIS/OBSERVED/DECLARED remain `candidate` or `untrusted` according to source authority. ACTIVE is a lifecycle state, not a proof label.
+- CONTRADICTS edges and CONFLICTED records must not disappear merely because they are inconvenient. For ordinary answer queries, include bounded counterevidence where relevant; for explicit dispute/counterexample queries, raise its retrieval priority. Never silently convert a conflict into consensus.
+- Provenance is carried both in the encoded record text and a sidecar manifest keyed by record index and exact version handle. The sidecar is authoritative for audit; model output cannot rewrite it.
+
+## 4. Runtime call path
+
+1. Resolve the authenticated principal and conversation scope in trusted host code.
+2. Run CMR retrieval; current tenant/domain, ACL, temporal and evidence checks remain authoritative.
+3. Deduplicate exact `(memory_id, version)` handles; preserve lexical/semantic/graph candidate provenance for diagnostics.
+4. Select records under independent limits: maximum record count, per-record token cap, total memory token cap, and model compute budget.
+5. Encode the records as memory/evidence cognitive channels with token and record masks.
+6. Invoke the native model with `enable_lcsi=True` and `cognitive_state_mode="cross_attention"` for both prefill and generation.
+7. Keep recent dialogue and task instructions in the normal sequence/context channels. Do not spend the dialogue context window on repeated memory prose when the side-channel path is active.
+8. Validate generated output through the existing deterministic ADGI validators. Model attention to a memory is not authorization to act and is not proof that the memory is true.
+9. Record handles actually supplied, token/byte counts, record masks, cache state, retrieval latency, model prefill/generation latency and output outcome.
+
+## 5. Critical correctness and compute rules
+
+- The LCSI record encoder currently performs a masked mean plus a learned residual MLP. This is a useful baseline, not a proven optimal record representation. Compare it against a small learned per-record token compressor and a multi-vector-per-record encoder; do not replace it without ablation.
+- Cross-attention is currently applied in each Transformer block. This can add material compute at 80 layers. Add configurable layer placement (all layers vs selected intervals vs final layers) only behind a config flag and compare quality, latency, peak memory and FLOPs. No claim that all-layer LCSI is efficient until measured.
+- Keep a hard cap on R and T. Estimate attention work as proportional to `B × L × H × T_text × R`; profile actual kernel/memory behavior on target hardware.
+- The memory sequence must not be inserted into the text KV cache by accident. It is a separately masked side input; generation must preserve the same state tensors across decoding steps.
+- Validate finite tensors, device/dtype compatibility, zero-record and all-masked behavior, and no leakage across batch items.
+- The CMR token budget and model compute budget are different constraints. Report both; a low token count does not guarantee low cross-attention cost.
+- ACL must be rechecked at retrieval/materialization time. The adapter and model must never be treated as an authorization boundary.
+
+## 6. Required test matrix
+
+### Adapter contract
+- Correct CMR handle/version, source refs, confidence, lifecycle and epistemic labels survive encoding.
+- Chinese, mixed-language, code, JSON, punctuation, negation, dates, units and long-record truncation behavior.
+- Stable deterministic ordering and exact deduplication.
+- Record-count, per-record and total-token caps; no partial provenance truncation.
+- Empty result, all records rejected, one record, duplicate handle, and same entity with two versions.
+- Contradiction/counterevidence retained for dispute queries and not promoted to verified.
+- No tenant/subject/purpose fields can be supplied by memory text or model output.
+
+### Model integration
+- Gradients flow through cognitive-state encoder and cross-attention projections.
+- Changing a supplied memory record can change hidden states/logits (non-zero learned gate in a trained fixture); an all-masked record cannot.
+- Padding and record masks prevent cross-record/batch leakage.
+- `forward()` and `generate()` consume identical record semantics.
+- KV-cache decoding preserves memory state and matches uncached logits within numerical tolerance.
+- LCSI disabled checkpoints remain backward compatible; missing/incompatible config fails closed.
+- Checkpoint save/load preserves LCSI parameters and config.
+
+### Quality/efficiency ablations
+Use the same frozen held-out tasks and identical model weights/context limits for:
+A. no memory; B. ordinary cognitive-prefix memory; C. LCSI pooled; D. LCSI cross-attention all layers; E. LCSI cross-attention selected layers; F. compressed multi-vector records.
+
+Report task success, exact evidence-use accuracy, contradiction recall, unsupported-claim rate, abstention calibration, p50/p95 latency, peak accelerator memory, FLOPs or measured throughput, memory tokens, record count and end-to-end cost. Split by causal/source lineage; no near-duplicate leakage.
+
+## 7. Release gate
+
+This bridge is accepted only when the CMR→adapter→checkpoint-backed native model→validated output path runs end to end on a frozen SHA, with reproducible tests and held-out comparisons. Until then:
+- CMR vertical slice = implemented;
+- native LCSI primitive = implemented;
+- CMR-to-LCSI adapter = specified, not implemented;
+- live native serving integration = not accepted;
+- useful language capability / pretraining = not established.
+
+The next implementation batch should add the adapter and its isolated tests first, then connect it to the native provider only after the adapter and model-side contracts pass.
