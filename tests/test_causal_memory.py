@@ -355,6 +355,55 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             self.runtime._audit = audit
         self.assertEqual(self.runtime.get(archive_handle, **self.scope)["status"], "ACTIVE")
 
+    def test_feedback_utility_is_scoped_to_exact_memory_version(self):
+        first = self.runtime.write(self.record("version-feedback", "first version",
+                                               reuse_utility=0.0))
+        self.runtime.feedback(first, "first helped", 1.0)
+        second = self.runtime.write(self.record("version-feedback", "corrected version",
+                                                reuse_utility=0.0))
+        self.runtime.feedback(second, "second did not help", 0.0)
+        self.assertEqual(self.runtime.get(first, **self.scope)["reuse_utility"], 1.0)
+        self.assertEqual(self.runtime.get(second, **self.scope)["reuse_utility"], 0.0)
+
+    def test_search_token_counter_receives_complete_result_envelope(self):
+        seen = []
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("complete-search-payload.sqlite"),
+            token_counter=lambda serialized: seen.append(serialized) or len(serialized),
+        )
+        try:
+            runtime.write(self.record("complete-payload", "causal memory payload",
+                                      metadata={"scope_marker": "metadata-value"}))
+            result = runtime.search("causal memory", **self.scope, token_budget=10000)
+            self.assertEqual(len(result.items), 1)
+            self.assertTrue(seen)
+            self.assertIn('"items"', seen[-1])
+            self.assertIn("metadata-value", seen[-1])
+            self.assertIn("source:1", seen[-1])
+            self.assertIn('"causal_relations"', seen[-1])
+            self.assertEqual(result.tokens_used, len(seen[-1]))
+        finally:
+            runtime.close()
+
+    def test_materialize_token_counter_receives_complete_result_envelope(self):
+        seen = []
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("complete-materialize-payload.sqlite"),
+            token_counter=lambda serialized: seen.append(serialized) or len(serialized),
+        )
+        try:
+            handle = runtime.write(self.record("complete-materialize", "materialized payload",
+                                               metadata={"scope_marker": "materialize-metadata"}))
+            result = runtime.materialize((handle,), token_budget=10000, **self.scope)
+            self.assertEqual(len(result.items), 1)
+            self.assertTrue(seen)
+            self.assertIn('"items"', seen[-1])
+            self.assertIn("materialize-metadata", seen[-1])
+            self.assertIn("source:1", seen[-1])
+            self.assertEqual(result.tokens_used, len(seen[-1]))
+        finally:
+            runtime.close()
+
     def test_timezone_offset_is_required_for_temporal_queries(self):
         handle = self.runtime.write(self.record("time", "time scoped memory",
                                                  valid_from="2026-01-01T00:00:00+00:00"))
