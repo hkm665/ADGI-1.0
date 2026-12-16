@@ -195,6 +195,20 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         finally:
             runtime.close()
 
+    def test_historical_retrieval_excludes_memory_recorded_after_target_time(self):
+        item = {
+            "decay_class": "STABLE",
+            "status": "ACTIVE",
+            "valid_from": None,
+            "valid_to": None,
+            "recorded_at": "2026-02-01T00:00:00+00:00",
+        }
+        self.assertEqual(
+            CausalMemoryRuntime._freshness(
+                item, "2026-01-31T23:59:59+00:00"),
+            0.0,
+        )
+
     def test_temporal_validity_excludes_expired_memory(self):
         handle = self.runtime.write(self.record(
             "temporary", "temporary access granted", decay_class="STABLE",
