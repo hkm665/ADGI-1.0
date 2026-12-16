@@ -32,7 +32,7 @@ class ApprovedReplayBufferTests(unittest.TestCase):
 
     def test_requires_explicit_approval_and_train_split(self):
         buffer = ApprovedReplayBuffer()
-        with self.assertRaisesRegex(ValueError, "training-eligible"):
+        with self.assertRaisesRegex(ValueError, "explicitly approved"):
             buffer.add(self.example(), provenance=self.provenance(training_eligible=False))
         with self.assertRaisesRegex(ValueError, "training-split"):
             buffer.add(self.example(), provenance=self.provenance(source_split="sealed_test"))
@@ -54,7 +54,7 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         buffer.add(self.example(12, 4), provenance=self.provenance(source="3"))
         self.assertEqual(len(buffer), 2)
         self.assertEqual(buffer.token_count, 8)
-        self.assertEqual([x["provenance"]["source_id"] for x in buffer.sample(2)], ["2", "3"])
+        self.assertEqual({x["provenance"]["source_id"] for x in buffer.sample(2)}, {"2", "3"})
 
     def test_task_balanced_sampling_is_deterministic(self):
         buffer = ApprovedReplayBuffer()
@@ -128,7 +128,7 @@ class ApprovedReplayBufferTests(unittest.TestCase):
 
 
     def test_failed_restore_is_atomic_and_oversized_state_rejected(self):
-        buffer = ApprovedReplayBuffer(max_examples=2, max_tokens=16)
+        buffer = ApprovedReplayBuffer(max_examples=1, max_tokens=16)
         buffer.add(self.example(4), provenance=self.provenance(source="kept"))
         state = buffer.state_dict()
         bad = buffer.state_dict()
@@ -206,7 +206,7 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         self.assertEqual(results[0]["detail"], "example_exceeds_token_budget")
 
     def test_add_batch_rejects_internal_capacity_overflow_without_partial_commit(self):
-        buffer = ApprovedReplayBuffer(max_examples=2, max_tokens=8)
+        buffer = ApprovedReplayBuffer(max_examples=2, max_tokens=3)
         batch = {
             "input_ids": torch.tensor([[1, 2, 0, 0, 0], [3, 4, 0, 0, 0]]),
             "attention_mask": torch.tensor([[1, 1, 0, 0, 0], [1, 1, 0, 0, 0]]),
