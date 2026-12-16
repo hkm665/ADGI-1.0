@@ -168,6 +168,8 @@ def adaptive_forward(
         raise ValueError("max_refinement_passes must be an integer in [0, 2]")
     if isinstance(refinement_layers, bool) or not isinstance(refinement_layers, int) or not 1 <= refinement_layers <= cfg.n_layers:
         raise ValueError("refinement_layers must be an integer within model depth")
+    if cognitive_state_vectors is None and cognitive_state_mode != "pooled":
+        raise ValueError("non-default cognitive_state_mode requires cognitive state vectors")
     if input_ids.device != model.token_embedding.weight.device:
         raise ValueError("input_ids must be on the model device")
     if attention_mask is not None and attention_mask.shape != input_ids.shape:
@@ -413,6 +415,10 @@ def multi_exit_training_forward(
     cognitive_state_vectors: "torch.Tensor | None" = None,
     cognitive_state_mask: "torch.Tensor | None" = None,
     cognitive_state_mode: str = "pooled",
+    context_input_ids: "torch.Tensor | None" = None,
+    context_type_ids: "torch.Tensor | None" = None,
+    context_attention_mask: "torch.Tensor | None" = None,
+    position_ids: "torch.Tensor | None" = None,
 ) -> dict[str, Any]:
     """Compute deep-supervision losses at every stage boundary.
 
@@ -434,8 +440,60 @@ def multi_exit_training_forward(
     cfg = model.config
     if cfg.n_layers % stage_size:
         raise ValueError("stage_size must divide model layer count")
+    if cognitive_state_vectors is None and cognitive_state_mode != "pooled":
+        raise ValueError("non-default cognitive_state_mode requires cognitive state vectors")
+    if attention_mask is not None and attention_mask.shape != input_ids.shape:
+        raise ValueError("attention_mask must match input_ids")
+    if context_input_ids is None:
+        if context_type_ids is not None or context_attention_mask is not None:
+            raise ValueError("context_type_ids/context_attention_mask require context_input_ids")
+        hidden = model.token_embedding(input_ids)
+        combined_labels = labels
+    else:
+        if context_input_ids.ndim != 2 or context_input_ids.shape[0] != input_ids.shape[0]:
+            raise ValueError("context_input_ids must be [batch, context_sequence]")
+        if context_type_ids is None or context_type_ids.shape != context_input_ids.shape:
+            raise ValueError("context_type_ids must match context_input_ids")
+        if context_input_ids.device != input_ids.device or context_type_ids.device != input_ids.device:
+            raise ValueError("context tensors must be on the input device")
+        if context_input_ids.numel() and (
+            context_input_ids.min() < 0 or context_input_ids.max() >= cfg.vocab_size
+        ):
+            raise ValueError("context token ID outside vocabulary")
+        if context_type_ids.numel() and (
+            context_type_ids.min() < 0 or context_type_ids.max() >= cfg.context_types
+        ):
+            raise ValueError("context type ID outside configured channels")
+        context = model.token_embedding(context_input_ids) + model.context_type_embedding(context_type_ids)
+        hidden = torch.cat((context, model.token_embedding(input_ids)), dim=1)
+        combined_labels = torch.cat((
+            torch.full(
+                context_input_ids.shape, -100, device=labels.device, dtype=labels.dtype
+            ),
+            labels,
+        ), dim=1)
+        if context_attention_mask is not None and context_attention_mask.shape != context_input_ids.shape:
+            raise ValueError("context_attention_mask must match context_input_ids")
+        if context_attention_mask is not None and context_attention_mask.device != input_ids.device:
+            raise ValueError("context_attention_mask must be on the input device")
+        if attention_mask is not None:
+            context_mask = context_attention_mask if context_attention_mask is not None else torch.ones(
+                context_input_ids.shape, device=input_ids.device, dtype=attention_mask.dtype
+            )
+            attention_mask = torch.cat((context_mask.to(attention_mask.dtype), attention_mask), dim=1)
+        elif context_attention_mask is not None:
+            attention_mask = torch.cat((
+                context_attention_mask.to(torch.long),
+                torch.ones(input_ids.shape, device=input_ids.device, dtype=torch.long),
+            ), dim=1)
+    if hidden.shape[1] > cfg.max_seq_len:
+        raise ValueError("combined context/input sequence exceeds max_seq_len")
+    if position_ids is not None:
+        if position_ids.ndim == 1 and position_ids.shape[0] != hidden.shape[1]:
+            raise ValueError("position_ids must cover combined context/input sequence")
+        if position_ids.ndim == 2 and position_ids.shape != hidden.shape[:2]:
+            raise ValueError("batched position_ids must cover combined context/input sequence")
     exits = []
-    hidden = model.token_embedding(input_ids)
     start = 0
     for end in range(stage_size, cfg.n_layers + 1, stage_size):
         result = model.forward_layer_range(
@@ -443,12 +501,13 @@ def multi_exit_training_forward(
             cognitive_state_vectors=cognitive_state_vectors,
             cognitive_state_mask=cognitive_state_mask,
             cognitive_state_mode=cognitive_state_mode,
+            position_ids=position_ids,
             apply_final_norm=False,
         )
         hidden = result["hidden_states"]
         logits = _exit_logits(model, hidden)
         shifted_logits = logits[:, :-1, :].contiguous().reshape(-1, logits.shape[-1])
-        shifted_labels = labels[:, 1:].contiguous().reshape(-1)
+        shifted_labels = combined_labels[:, 1:].contiguous().reshape(-1)
         if attention_mask is not None:
             shifted_mask = attention_mask[:, 1:].contiguous().reshape(-1).bool()
             shifted_labels = shifted_labels.masked_fill(~shifted_mask, -100)
