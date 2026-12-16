@@ -289,7 +289,7 @@ class NLPSystemTests(unittest.TestCase):
         self.assertEqual(retained["omitted_due_to_context_budget"], 1)
         self.assertEqual(retained["retrieval_tokens_used"], 400)
         self.assertEqual(retained["tokens_used_scope"],
-                         "retrieval_payload_before_context_eviction")
+                         "model_visible_memory_projection_before_context_eviction")
         self.assertEqual(context["recent_turns"][0]["turn_id"], "recent-user")
         self.assertTrue(context["context_truncated"])
         self.assertEqual(
