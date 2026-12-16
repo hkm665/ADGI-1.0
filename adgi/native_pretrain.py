@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 
@@ -11,6 +12,7 @@ from .native_data import (
     build_text_dataloaders,
     load_text_documents,
     split_text_documents,
+    corpus_fingerprint,
 )
 from .native_tokenizer import ByteBPETokenizer
 from .native_training import (
@@ -42,6 +44,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--d-ff", type=int, default=352)
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
+    parser.add_argument("--objective", choices=("SHORT_CONTEXT_CAUSAL_LM", "LONG_CONTEXT_CAUSAL_LM"), default="SHORT_CONTEXT_CAUSAL_LM")
+    parser.add_argument("--profile", choices=("smoke", "adgi_48l"), default="smoke")
+    parser.add_argument("--chunk-size", type=int, default=4096)
+    parser.add_argument("--memory-slots", type=int, default=16)
+    parser.add_argument("--chunk-latent-count", type=int, default=4)
+    parser.add_argument("--activation-checkpointing", action="store_true")
     parser.add_argument("--device", default="cpu")
     return parser
 
@@ -70,8 +78,145 @@ def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int)
     return samples
 
 
+
+def _run_long_context_objective(args) -> int:
+    """Train the canonical chunked causal objective on each document as its own stream."""
+    import hashlib
+    from .long_context_causal import (
+        LongContextCausalTrainer,
+        save_long_context_causal_checkpoint,
+        load_long_context_causal_checkpoint,
+    )
+
+    if args.batch_size != 1:
+        raise ValueError("LONG_CONTEXT_CAUSAL_LM currently requires --batch-size 1 to preserve document boundaries")
+    if args.max_seq_len < 2 or args.chunk_size < 2 or args.chunk_size > args.max_seq_len:
+        raise ValueError("long-context chunk-size must be between 2 and max-seq-len")
+    if args.profile == "adgi_48l":
+        if args.layers != 4 and args.layers != 48:
+            raise ValueError("canonical adgi_48l profile cannot be combined with a non-48 --layers value")
+        config = NativeTransformerConfig.adgi_48l_profile(
+            vocab_size=args.tokenizer_vocab_size,
+            d_model=args.d_model,
+            n_heads=args.heads,
+            n_kv_heads=args.kv_heads,
+            d_ff=args.d_ff,
+            max_seq_len=args.max_seq_len,
+            max_position_embeddings=1_000_000,
+            enable_lcsi=True,
+        )
+    else:
+        config = NativeTransformerConfig.adgi_test_profile(
+            vocab_size=args.tokenizer_vocab_size,
+            d_model=args.d_model,
+            n_layers=args.layers,
+            n_heads=args.heads,
+            n_kv_heads=args.kv_heads,
+            d_ff=args.d_ff,
+            max_seq_len=args.max_seq_len,
+            max_position_embeddings=max(args.max_seq_len, 1_000_000),
+            enable_lcsi=True,
+        )
+    documents = load_text_documents(args.data)
+    train_documents, validation_documents = split_text_documents(
+        documents, validation_fraction=args.validation_fraction, seed=args.seed
+    )
+    if args.resume:
+        payload = torch.load(args.resume, map_location=args.device, weights_only=True)
+        metadata = payload.get("metadata", {}) if isinstance(payload, dict) else {}
+        tokenizer_metadata = metadata.get("tokenizer")
+        if not isinstance(tokenizer_metadata, dict):
+            raise ValueError("long-context resume checkpoint is missing tokenizer metadata")
+        if tokenizer_metadata.get("tokenizer") == ByteBPETokenizer.tokenizer_id:
+            tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
+        else:
+            raise ValueError("long-context resume requires the saved ByteBPE tokenizer")
+    else:
+        samples = _build_tokenizer_corpus(
+            train_documents, include_context=args.use_cognitive_context,
+            max_bytes=args.tokenizer_sample_bytes,
+        )
+        tokenizer = ByteBPETokenizer.train(samples, vocab_size=args.tokenizer_vocab_size)
+    config = NativeTransformerConfig(**{**config.to_dict(), "vocab_size": tokenizer.vocab_size})
+    model = build_model(config).to(args.device)
+    trainer = LongContextCausalTrainer(
+        model, chunk_size=args.chunk_size, memory_slots=args.memory_slots,
+        chunk_latent_count=args.chunk_latent_count,
+        activation_checkpointing=args.activation_checkpointing,
+    ).to(args.device)
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=args.learning_rate)
+    tokenizer_fingerprint = hashlib.sha256(json.dumps(
+        tokenizer.to_metadata(), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")).hexdigest()
+    data_digest = corpus_fingerprint(train_documents)
+    global_step = 0
+    if args.resume:
+        restored = load_long_context_causal_checkpoint(
+            args.resume, trainer, optimizer=optimizer,
+            tokenizer_fingerprint=tokenizer_fingerprint,
+            data_manifest_sha256=data_digest, map_location=args.device,
+        )
+        global_step = restored["global_step"]
+    history = []
+    trainer.train()
+    for epoch in range(args.epochs):
+        for document in train_documents:
+            token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
+            if len(token_ids) < 2:
+                continue
+            if len(token_ids) > (config.max_position_embeddings or config.max_seq_len):
+                raise ValueError(
+                    f"document {document.document_id!r} exceeds configured long-context position capacity"
+                )
+            input_ids = torch.tensor([token_ids], dtype=torch.long, device=args.device)
+            optimizer.zero_grad(set_to_none=True)
+            output = trainer(input_ids)
+            if not output["target_coverage_exactly_once"]:
+                raise RuntimeError("long-context target positions were not covered exactly once")
+            output["loss"].backward()
+            torch.nn.utils.clip_grad_norm_(trainer.parameters(), 1.0)
+            optimizer.step()
+            global_step += 1
+            history.append({
+                "epoch": epoch + 1, "document_id": document.document_id,
+                "loss": float(output["loss"].detach().cpu()),
+                "tokens": len(token_ids), "target_tokens": output["target_tokens"],
+                "chunks": len(output["chunk_ranges"]),
+                "target_coverage_exactly_once": output["target_coverage_exactly_once"],
+            })
+            if args.output:
+                save_long_context_causal_checkpoint(
+                    args.output, trainer, optimizer=optimizer,
+                    tokenizer_fingerprint=tokenizer_fingerprint,
+                    data_manifest_sha256=data_digest, global_step=global_step,
+                )
+            if args.max_steps is not None and global_step >= args.max_steps:
+                break
+        if args.max_steps is not None and global_step >= args.max_steps:
+            break
+    report = {
+        "status": "training_completed", "objective_id": trainer.objective_id,
+        "profile": args.profile, "physical_layers": config.n_layers,
+        "checkpoint": args.output, "global_step": global_step,
+        "history": history, "train_documents": len(train_documents),
+        "validation_documents": len(validation_documents),
+        "tokenizer_fingerprint": tokenizer_fingerprint,
+        "data_manifest_sha256": hashlib.sha256(data_digest.encode("ascii")).hexdigest(),
+        "chunk_size": args.chunk_size, "memory_slots": args.memory_slots,
+        "chunk_latent_count": args.chunk_latent_count,
+        "activation_checkpointing": args.activation_checkpointing,
+        "gradient_mode": "FULL_BPTT",
+        "warning": "Validation documents are held out but validation loss is not yet computed by this CLI.",
+    }
+    print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
+    return 0
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if args.objective == "LONG_CONTEXT_CAUSAL_LM":
+        return _run_long_context_objective(args)
+    if args.profile == "adgi_48l":
+        raise ValueError("adgi_48l profile is reserved for LONG_CONTEXT_CAUSAL_LM")
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     documents = load_text_documents(args.data)
