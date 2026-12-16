@@ -29,7 +29,7 @@ class AdaptiveExecutorTests(unittest.TestCase):
         # A deterministic confident exit head makes the calibration tests stable.
         model.lm_head = torch.nn.Linear(16, 32, bias=True)
         torch.nn.init.zeros_(model.lm_head.weight)
-        torch.nn.init.full_(model.lm_head.bias, -10.0)
+        torch.nn.init.constant_(model.lm_head.bias, -10.0)
         model.lm_head.bias.data[0] = 10.0
         return model
 
