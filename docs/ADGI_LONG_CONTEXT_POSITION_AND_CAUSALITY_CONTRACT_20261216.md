@@ -185,8 +185,9 @@ The causal PICE half remains unimplemented: periodic exchange still uses a reque
 
 The LCSI typed-record path now has a root-level private encoder:
 
-- RMSNorm plus a two-layer MLP over each masked-mean record vector;
-- residual composition with a zero-initialized final projection, preserving the previous masked-mean representation at initialization;
+- valid-token ordinal sinusoidal positions are added before a two-layer GELU MLP, so the learned residual can model token/position interactions and record order (a plain mean over token embeddings is permutation-invariant);
+- the MLP residual is applied to the original token/type embedding, with a zero-initialized final projection, preserving the previous masked-mean representation exactly at initialization;
+- ordinal positions count valid tokens, so left/internal padding does not shift valid token positions;
 - parameters are included in the private LCSI encoder manifest and are trainable in the canonical LCSI trainability mode;
 - checkpoint loading allows exactly the complete new typed-record encoder key set to be absent from older LCSI checkpoints, filling those keys from the identity-initialized target model. Arbitrary partial missing LCSI keys remain rejected.
 
@@ -271,3 +272,10 @@ No RoPE arm is accepted merely because it runs at the target position. Acceptanc
 6. end-to-end resource cost including chunking and PICE communication.
 
 Status: **PROPOSED experiment plan**. No long-context RoPE policy has yet won or been quality-validated.
+
+
+### Typed-record encoder scientific controls
+
+The implementation candidate now includes an explicit order-sensitivity and padding-invariance regression: after opening the final residual projection, reversing the same record tokens must change its encoded vector, while inserting masked left padding must leave the encoded valid record unchanged. These are structural checks only; semantic benefit still requires a held-out task ablation against masked-mean and position-only baselines.
+
+The order-aware encoder candidate has not yet passed exact-head CI. It is not accepted as a quality improvement until it demonstrates held-out gains without regressing legacy checkpoints or shared-embedding isolation.
