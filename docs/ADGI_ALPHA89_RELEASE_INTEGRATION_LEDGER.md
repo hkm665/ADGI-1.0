@@ -39,6 +39,15 @@ This branch therefore requires a separately documented mainline reconciliation b
 | #128 | `87bf55cf2299a4e4a8d3522ca47449322d74c554` | Canonical 48-layer profile | PR closed unmerged; Native exact-head workflow passed. Port only the verified profile/test/doc delta if still needed. |
 | #130 | `0ca85f1080fdd47b7413cf9253c6872aee87f7c0` | Tokenizer metadata identity + UTF-8 boundary + benchmark round-trip | Native exact-head CI in progress at ledger creation. |
 
+## Integration actions completed on this branch
+
+- PR #90 exact HEAD `0604f805a2d2b95ea94e84b042b387d193952c71` merged with merge commit `572e2b741848702defe5ab9a32f2864feec5e40b`.
+- PR #96 exact HEAD `8629743a7b309b99508c792e2f33471b545f33a7` merged with merge commit `1c0752ae27df54633aea6d1945f97d0d41644e1b`.
+- PR #71 was temporarily checked against this branch and reported merge conflicts; its base was restored. It is not integrated.
+- PR #130 is not integrated. Its benchmark round-trip + UTF-8 test steps are now passing on its own branch; the overall Native workflow remains in progress.
+- PR #128 was closed unmerged; its exact-head Native workflow passed. Its canonical 48-layer profile delta still needs porting/revalidation on this integration tree.
+- The release branch has not yet been run through its own complete full-suite + Native matrix after the two merges.
+
 ## Known branch conflicts and prohibited shortcuts
 
 - #71 and #90 diverge from the same parent and both touch context/Transformer/workflow code. Do not combine by copying whole files or assuming one subsumes the other.
