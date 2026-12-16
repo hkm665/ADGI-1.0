@@ -377,3 +377,12 @@ The first correct implementation is expected to process chunk prefixes sequentia
 ### 14.6 Promotion gate
 
 The causal path remains `PROPOSED` until the API is separate, all negative/equivalence tests pass, autoregressive next-token training uses only this path, and held-out next-token loss plus long-range task quality are measured. A passing unit test alone does not establish language quality.
+
+
+## 14. Full-context partial-chunk and non-periodic position path audit
+
+The full-context implementation now has one shared `_position_ids_for_chunks` helper used by both periodic-exchange and non-periodic chunk/microbatch execution. It constructs request-global positions in the same `[chunk, batch]` flattening order as hidden states. In a partial final chunk, only padding slots reuse the last real token position; valid positions are never clamped. Both paths pass explicit positions into model attention.
+
+A further preflight check now rejects a full-context tensor whose sequence length exceeds `max_position_embeddings` before model execution. The 600KiB ingress-only CountingModel fixture explicitly declares a 1,000,000-position capacity, avoiding accidental conflation of its synthetic coverage count with the model's real RoPE capacity.
+
+Regression added: a real model executes a 19-token context at exact capacity 19 with chunk size 8 in both periodic and non-periodic modes, including masked positions in the partial final chunk; a 20-token valid request is rejected before chunk execution. This remains pending exact-head CI.
