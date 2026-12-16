@@ -97,6 +97,22 @@ def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int)
 
 
 
+def _gradient_group_report(parameters) -> dict:
+    """Summarize actual backward gradients before optimizer mutation."""
+    trainable = [p for p in parameters if p.requires_grad]
+    gradients = [p.grad.detach().float() for p in trainable if p.grad is not None]
+    finite = [g for g in gradients if bool(torch.isfinite(g).all().item())]
+    nonzero = [g for g in finite if bool(torch.count_nonzero(g).item())]
+    norm = float(torch.linalg.vector_norm(torch.stack([torch.linalg.vector_norm(g) for g in finite])).item()) if finite else 0.0
+    return {"trainable_parameters": len(trainable), "parameters_with_grad": len(gradients), "finite_gradient_tensors": len(finite), "nonzero_finite_gradient_tensors": len(nonzero), "finite_nonzero_gradient": bool(nonzero), "gradient_l2_norm": norm}
+
+def _long_context_gradient_report(trainer) -> dict:
+    layers = [_gradient_group_report(layer.parameters()) for layer in trainer.model.layers]
+    compressor = _gradient_group_report(trainer.chunk_compressor.parameters())
+    reducer = _gradient_group_report(trainer.memory_reducer.parameters())
+    return {"physical_layer_count": len(layers), "layers_with_finite_nonzero_grad": sum(x["finite_nonzero_gradient"] for x in layers), "per_layer_finite_nonzero_grad": [x["finite_nonzero_gradient"] for x in layers], "chunk_compressor": compressor, "memory_reducer": reducer}
+
+
 def _run_long_context_objective(args) -> int:
     """Train the canonical chunked causal objective on each document as its own stream."""
     import hashlib
@@ -218,6 +234,8 @@ def _run_long_context_objective(args) -> int:
             if not output["target_coverage_exactly_once"]:
                 raise RuntimeError("long-context target positions were not covered exactly once")
             output["loss"].backward()
+            # Measure real gradients before clipping and optimizer mutation.
+            gradient_report = _long_context_gradient_report(trainer)
             torch.nn.utils.clip_grad_norm_(trainer.parameters(), 1.0)
             optimizer.step()
             global_step += 1
@@ -230,6 +248,7 @@ def _run_long_context_objective(args) -> int:
                 "tokens": len(token_ids), "target_tokens": output["target_tokens"],
                 "chunks": len(output["chunk_ranges"]),
                 "target_coverage_exactly_once": output["target_coverage_exactly_once"],
+                "gradient_health": gradient_report,
             })
             if args.output:
                 save_long_context_causal_checkpoint(
