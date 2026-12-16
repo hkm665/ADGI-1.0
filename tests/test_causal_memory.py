@@ -812,5 +812,40 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
 
 
 
+    def test_graph_fanout_includes_memory_confidence(self):
+        seed = self.runtime.write(self.record("confidence-seed", "confidence anchor"))
+        low = self.runtime.write(self.record(
+            "graph-low-confidence", "low confidence neighbor", importance=0.8,
+            causal_value=0.5, reliability=0.8, confidence=0.1))
+        high = self.runtime.write(self.record(
+            "graph-high-confidence", "high confidence neighbor", importance=0.8,
+            causal_value=0.5, reliability=0.8, confidence=0.95))
+        self.runtime.link(
+            seed, low, "SUPPORTS", tenant_id="t1", domain_id="d1",
+            epistemic_status="DECLARED", confidence=0.8)
+        self.runtime.link(
+            seed, high, "SUPPORTS", tenant_id="t1", domain_id="d1",
+            epistemic_status="DECLARED", confidence=0.8)
+        self.runtime._db.execute(
+            "UPDATE memories SET recorded_at=? WHERE memory_id=? AND version=?",
+            ("2026-01-01T00:00:00+00:00", high.memory_id, high.version),
+        )
+        self.runtime._db.execute(
+            "UPDATE memories SET recorded_at=? WHERE memory_id=? AND version=?",
+            ("2026-01-02T00:00:00+00:00", low.memory_id, low.version),
+        )
+        self.runtime._db.commit()
+
+        result = self.runtime.search(
+            "confidence anchor", **self.scope, token_budget=10000,
+            max_hops=1, max_fanout=1)
+        result_ids = {handle.memory_id for handle in result.handles}
+        self.assertIn(high.memory_id, result_ids)
+        self.assertNotIn(low.memory_id, result_ids)
+        high_payload = next(item for item in result.items if item["memory_id"] == high.memory_id)
+        self.assertEqual(high_payload["score_components"]["confidence"], 0.114)
+
+
+
 if __name__ == "__main__":
     unittest.main()
