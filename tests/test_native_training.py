@@ -574,7 +574,7 @@ class NativeTrainingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "empty"):
             evaluate_native_transformer(model, [])
 
-    def test_resume_restores_progress_and_rejects_changed_corpus_metadata(self):
+    def test_resume_allows_new_corpus_digest_but_rejects_tokenizer_drift(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "resume.pt"
             model = build_model(self.config())
@@ -582,27 +582,36 @@ class NativeTrainingTests(unittest.TestCase):
                 model, self.batches(),
                 config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=3),
                 checkpoint_path=path,
-                tokenizer_metadata={"corpus_fingerprint": "same"},
+                tokenizer_metadata={
+                    "tokenizer": "fixed-test-tokenizer-v1",
+                    "corpus": {"digest": "same"},
+                },
             )
-            resumed = build_model(self.config())
-            with self.assertRaisesRegex(ValueError, "corpus"):
-                train_native_transformer(
-                    resumed, self.batches(),
-                    config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=3),
-                    resume_from=path,
-                    tokenizer_metadata={"corpus_fingerprint": "changed"},
-                )
-            optimizer = torch.optim.AdamW(resumed.parameters(), lr=1e-3)
+            changed_corpus = build_model(self.config())
             result = train_native_transformer(
-                resumed, self.batches(),
+                changed_corpus, self.batches(),
                 config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=3),
                 resume_from=path,
                 checkpoint_path=path,
-                optimizer=optimizer,
-                tokenizer_metadata={"corpus_fingerprint": "same"},
+                tokenizer_metadata={
+                    "tokenizer": "fixed-test-tokenizer-v1",
+                    "corpus": {"digest": "changed"},
+                },
             )
             self.assertEqual(result["global_step"], 4)
             self.assertEqual(result["history"][-1]["epoch"], 2)
+
+            changed_tokenizer = build_model(self.config())
+            with self.assertRaisesRegex(ValueError, "frozen base fingerprint"):
+                train_native_transformer(
+                    changed_tokenizer, self.batches(),
+                    config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=3),
+                    resume_from=path,
+                    tokenizer_metadata={
+                        "tokenizer": "different-test-tokenizer-v2",
+                        "corpus": {"digest": "next"},
+                    },
+                )
 
     def test_non_finite_training_metadata_is_rejected(self):
         model = build_model(self.config())
