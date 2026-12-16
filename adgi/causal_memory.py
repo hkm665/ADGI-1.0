@@ -382,6 +382,10 @@ class CausalMemoryRuntime:
             return 0.0
         if item["valid_to"] and _time_gt(target_time, item["valid_to"]):
             return 0.0
+        # Historical retrieval must not expose records that did not yet exist
+        # at the requested target time, including STABLE/EVENT records.
+        if _time_gt(item["recorded_at"], target_time):
+            return 0.0
         ttl = _DECAY_SECONDS[decay]
         if ttl is None:
             return 1.0
