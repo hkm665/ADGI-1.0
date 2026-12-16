@@ -225,7 +225,7 @@ class LongContextCausalTrainer(nn.Module):
             )
             if use_checkpoint:
                 from torch.utils.checkpoint import checkpoint
-                if memory is None:
+                if prior_memory is None:
                     logits, hidden, aux = checkpoint(
                         lambda ids: _forward_chunk(ids, None, None),
                         chunk_ids,
