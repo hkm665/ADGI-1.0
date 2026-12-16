@@ -191,3 +191,27 @@ The LCSI typed-record path now has a root-level private encoder:
 - checkpoint loading allows exactly the complete new typed-record encoder key set to be absent from older LCSI checkpoints, filling those keys from the identity-initialized target model. Arbitrary partial missing LCSI keys remain rejected.
 
 Regression coverage has been added for manifest ownership, encoder training, EWC scope and old-checkpoint migration. These changes are also pending exact-head CI. This encoder is a small trainable record composer, not a replacement for the Transformer backbone or evidence store.
+
+
+## 10. Exact-head re-audit at PR #71 HEAD 2570659b (2026-12-16)
+
+The new explicit-position plumbing is useful, but the latest source still does **not** satisfy the long-position contract:
+
+- `FullContextComputer._forward_periodic_exchange` still constructs each chunk's positions and applies `.clamp(max=self.model.config.max_seq_len - 1)`.
+- `NativeTransformerConfig.adgi_80l_profile()` still sets `max_seq_len=4096`.
+- `GroupedQueryAttention.forward` rejects any valid position ID at or above `self.rope.max_seq_len`, which is initialized from that same 4096 value.
+- Therefore valid source positions 4095 and above still collapse to 4095; the newer comment in this RFC saying “padding positions are clamped only in masked padding slots; valid token positions retain request-global coordinates” does not match the current implementation.
+- The current full-context tests contain a 600KiB *ingress/coverage* test using a CountingModel with `max_seq_len=2048`, but no RoPE/attention execution at positions 4095, 4096, 4097, or the final token position. Ingress coverage is not long-position fidelity.
+
+### Required implementation split
+
+Keep `max_seq_len` as a compatibility alias only if needed, but introduce a distinct `max_position_embeddings` (or equivalent RoPE position-policy limit) separate from the active chunk length. The 80L profile must explicitly declare both. The RoPE implementation already computes frequencies directly from supplied positions; however, the current range guard and config contract still impose the 4096 ceiling. A long-position policy must be explicit, checkpointed, and consistent across prefill, chunk encoding, and generation.
+
+At minimum:
+1. Never clamp valid token positions. Padding positions may use a safe in-range placeholder only where masked and proven not to affect outputs.
+2. Fail before model execution when the actual tokenizer output exceeds the configured position policy.
+3. Add real attention-forward tests at 4095/4096/4097 and at the configured maximum; test finite outputs/loss/gradients.
+4. Add chunk-size and microbatch invariance tests over >4K tokens, including a partial final chunk.
+5. Keep KV cache append offset independent and retain cache regression tests.
+
+Status at this head: explicit position API **IMPLEMENTED CANDIDATE**; absolute long-position support **NOT IMPLEMENTED / P0 OPEN**; 600KiB ingress test **NOT EVIDENCE** of 600KiB RoPE fidelity. CI for this exact head is pending; no quality or hardware acceptance is claimed.
