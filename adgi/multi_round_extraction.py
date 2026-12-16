@@ -58,8 +58,14 @@ class ExtractionRound:
             _text(self.prior_extractions_ref, "prior_extractions_ref")
         if self.prior_ledger_digest is not None:
             _digest(self.prior_ledger_digest, "prior_ledger_digest")
-        if self.round_index > 1 and (self.parent_round_id is None or self.prior_extractions_ref is None):
-            raise ValueError("later rounds require parent_round_id and prior_extractions_ref")
+        if self.round_index > 1 and (
+            self.parent_round_id is None
+            or self.prior_extractions_ref is None
+            or self.prior_ledger_digest is None
+        ):
+            raise ValueError(
+                "later rounds require parent_round_id, prior_extractions_ref and prior_ledger_digest"
+            )
 
     def to_dict(self) -> dict[str, Any]:
         self.validate()
