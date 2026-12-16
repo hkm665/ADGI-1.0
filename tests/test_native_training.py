@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 try:
@@ -34,6 +35,18 @@ class NativeTrainingTests(unittest.TestCase):
             {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])},
             {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])},
         ]
+
+    def test_parameter_snapshot_digest_does_not_require_numpy(self):
+        value = torch.tensor([[1.0, -2.0], [3.5, 4.25]], dtype=torch.float32)
+        with mock.patch.object(
+            torch.Tensor, "numpy",
+            side_effect=AssertionError("checkpoint hashing must not require NumPy"),
+        ):
+            digest = _named_tensor_sha256({"layer.weight": value})
+            cloned = _named_tensor_sha256({"layer.weight": value.clone()})
+            changed = _named_tensor_sha256({"layer.weight": value + 1})
+        self.assertEqual(digest, cloned)
+        self.assertNotEqual(digest, changed)
 
     def test_lcsi_manifest_uses_exact_parameter_allowlist_and_covers_all_reader_weights(self):
         model = build_model(self.config(enable_lcsi=True))
