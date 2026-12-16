@@ -213,7 +213,11 @@ def _append_event(root: Path, event_type: str, payload: dict[str, Any]) -> dict[
     }
     event = {**unsigned, "event_sha256": canonical_sha256(unsigned)}
     path = root / EVENTS_NAME
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    fd = os.open(
+        path,
+        os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
     try:
         encoded = _canonical_bytes(event) + b"\n"
         written = os.write(fd, encoded)
