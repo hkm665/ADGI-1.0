@@ -537,3 +537,28 @@ def test_full_bptt_backward_document_keeps_single_graph_path():
     assert output["gradient_mode"] == "FULL_BPTT"
     assert output["target_coverage_exactly_once"] is True
     assert any(parameter.grad is not None for parameter in trainer.parameters())
+
+
+
+def test_activation_checkpointing_recomputes_partial_final_chunk_with_bound_positions():
+    torch.manual_seed(173)
+    model = _model(layers=2, max_seq_len=4)
+    trainer = LongContextCausalTrainer(
+        model,
+        chunk_size=3,
+        memory_slots=3,
+        chunk_latent_count=2,
+        activation_checkpointing=True,
+        gradient_horizon_chunks=None,
+    )
+    # Seven predictor positions produce chunks of lengths 3, 3 and 1.
+    # The checkpoint recompute closure must retain each chunk's own position IDs.
+    tokens = torch.tensor([[4, 7, 9, 12, 15, 18, 21, 24]])
+    result = trainer(tokens)
+    assert result["chunk_ranges"] == [(0, 3), (3, 6), (6, 7)]
+    result["loss"].backward()
+    assert any(
+        parameter.grad is not None and torch.isfinite(parameter.grad).all()
+        and torch.count_nonzero(parameter.grad).item() > 0
+        for parameter in model.parameters()
+    )
