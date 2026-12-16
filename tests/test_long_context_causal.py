@@ -213,3 +213,64 @@ def test_long_context_causal_checkpoint_rejects_identity_mismatch_before_restore
         )
     for name, value in trainer.state_dict().items():
         assert torch.equal(value, before[name]), name
+
+
+def test_activation_checkpointing_matches_eager_loss_and_gradients():
+    torch.manual_seed(41)
+    eager_model = _model(layers=2, max_seq_len=4)
+    checkpoint_model = _model(layers=2, max_seq_len=4)
+    checkpoint_model.load_state_dict(eager_model.state_dict())
+    eager = LongContextCausalTrainer(
+        eager_model, chunk_size=3, memory_slots=3, chunk_latent_count=2,
+        activation_checkpointing=False,
+    )
+    checkpointed = LongContextCausalTrainer(
+        checkpoint_model, chunk_size=3, memory_slots=3, chunk_latent_count=2,
+        activation_checkpointing=True,
+    )
+    checkpointed.load_state_dict(eager.state_dict())
+    tokens = torch.tensor([[4, 7, 9, 12, 15, 18, 21]])
+    eager_result = eager(tokens)
+    checkpoint_result = checkpointed(tokens)
+    assert torch.allclose(eager_result["loss"], checkpoint_result["loss"], atol=1e-6, rtol=1e-6)
+    eager_result["loss"].backward()
+    checkpoint_result["loss"].backward()
+    for (name_a, param_a), (name_b, param_b) in zip(
+        eager.named_parameters(), checkpointed.named_parameters()
+    ):
+        assert name_a == name_b
+        assert param_a.grad is not None, name_a
+        assert param_b.grad is not None, name_b
+        assert torch.allclose(param_a.grad, param_b.grad, atol=2e-5, rtol=2e-4), name_a
+
+
+def test_checkpoint_identity_binds_activation_checkpointing_mode(tmp_path):
+    trainer = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4),
+        chunk_size=3,
+        memory_slots=3,
+        chunk_latent_count=2,
+        activation_checkpointing=False,
+    )
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=1e-3)
+    path = tmp_path / "causal-mode.pt"
+    save_long_context_causal_checkpoint(
+        str(path), trainer, optimizer=optimizer,
+        tokenizer_fingerprint="byte-tokenizer-v1",
+        data_manifest_sha256="c" * 64,
+        global_step=0,
+    )
+    changed_mode = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4),
+        chunk_size=3,
+        memory_slots=3,
+        chunk_latent_count=2,
+        activation_checkpointing=True,
+    )
+    changed_optimizer = torch.optim.AdamW(changed_mode.parameters(), lr=1e-3)
+    with pytest.raises(ValueError, match="identity mismatch"):
+        load_long_context_causal_checkpoint(
+            str(path), changed_mode, optimizer=changed_optimizer,
+            tokenizer_fingerprint="byte-tokenizer-v1",
+            data_manifest_sha256="c" * 64,
+        )
