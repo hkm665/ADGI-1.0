@@ -29,8 +29,8 @@ DEFAULT_SOURCE_BYTES = 614_400
 
 
 def _load_exact_utf8_source(path: str | None, byte_count: int) -> bytes:
-    if isinstance(byte_count, bool) or not isinstance(byte_count, int) or byte_count < 2:
-        raise ValueError("byte_count must be an integer >= 2")
+    if isinstance(byte_count, bool) or not isinstance(byte_count, int) or byte_count < 1:
+        raise ValueError("byte_count must be a positive integer")
     if path:
         raw = Path(path).read_bytes()
         if len(raw) < byte_count:
