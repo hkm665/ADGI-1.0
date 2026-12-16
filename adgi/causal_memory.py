@@ -570,12 +570,16 @@ class CausalMemoryRuntime:
             edge_status_weight = {"VERIFIED": 1.0, "SUPPORTED": 0.9,
                                   "OBSERVED": 0.75, "DECLARED": 0.6,
                                   "HYPOTHESIS": 0.4}
+            # The same edge can be rediscovered from opposite endpoints on
+            # successive hops (especially in cycles). Deduplicate by immutable
+            # edge identity before budget packing so it is materialized once.
+            unique_edges = {edge["edge_id"]: edge for edge in expanded_edges}
             ranked_edges = sorted(
-                expanded_edges,
+                unique_edges.values(),
                 key=lambda edge: (
                     float(edge["confidence"]) * edge_status_weight[edge["epistemic_status"]],
                     float(edge["confidence"]),
-                    edge["edge_id"] if "edge_id" in edge else "",
+                    edge["edge_id"],
                 ),
                 reverse=True,
             )
