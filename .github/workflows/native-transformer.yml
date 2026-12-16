@@ -61,6 +61,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_native_retrieval_cli.py' -v
       - name: Native text corpus, leakage-safe split and training pipeline
         run: python -m unittest discover -s tests -p 'test_native_data.py' -v
+      - name: MRKE multi-round identity, ledger and checkpoint contracts
+        run: python -m unittest tests.test_multi_round_extraction tests.test_multi_round_training_metadata -v
       - name: Native pretraining CLI contract
         run: python -m adgi.native_pretrain --help
       - name: Native training checkpoint lifecycle and resume
