@@ -54,6 +54,20 @@ class NativeTransformerConfig:
    raise ValueError("moe_aux_loss_coefficient must be finite and non-negative")
  def to_dict(self): return asdict(self)
  @classmethod
+ def adgi_48l_profile(cls, **overrides):
+  """Return the canonical 48-layer ADGI base-model profile.
+
+  Raw requests are losslessly ingested by the hierarchical context pipeline.
+  max_seq_len is the bounded active token window per Transformer pass; it is
+  not the raw request byte capacity. Long-context training uses chunking,
+  activation checkpointing and bounded TBPTT.
+  """
+  values={"n_layers":48,"max_seq_len":4096,"max_position_embeddings":1_000_000}
+  values.update(overrides)
+  config=cls(**values)
+  config.validate()
+  return config
+ @classmethod
  def adgi_80l_profile(cls, **overrides):
   """Return the 80-layer bounded-context research profile.
 
