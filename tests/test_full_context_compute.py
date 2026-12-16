@@ -110,6 +110,58 @@ class FullContextComputeTests(unittest.TestCase):
                         atol=1e-6, rtol=1e-6,
                     ))
 
+    def test_empty_ragged_chunk_rows_skip_transformer_but_keep_gradients(self):
+        input_ids = torch.tensor([
+            [11, 12, 13, 14, 15, 16, 17, 18, 19],
+            [21, 0, 0, 0, 0, 0, 0, 0, 0],
+        ])
+        attention_mask = torch.tensor([
+            [1, 1, 1, 1, 1, 1, 1, 1, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0],
+        ])
+
+        for exchange_interval in (0, 1):
+            with self.subTest(exchange_interval=exchange_interval):
+                model = self._model()
+                observed_rows = []
+                if exchange_interval == 0:
+                    original = model.forward
+
+                    def recording_forward(ids, **kwargs):
+                        observed_rows.append(ids.shape[0])
+                        return original(ids, **kwargs)
+
+                    model.forward = recording_forward
+                else:
+                    original = model.forward_layer_range
+
+                    def recording_layer_range(hidden, **kwargs):
+                        observed_rows.append(hidden.shape[0])
+                        return original(hidden, **kwargs)
+
+                    model.forward_layer_range = recording_layer_range
+
+                computer = FullContextComputer(
+                    model, chunk_size=2, chunk_batch_size=2,
+                    exchange_interval=exchange_interval,
+                    gradient_checkpointing=False,
+                )
+                result = computer(input_ids, attention_mask=attention_mask)
+                expected_per_stage = [3, 2, 1]
+                expected_rows = (
+                    expected_per_stage if exchange_interval == 0
+                    else expected_per_stage * model.config.n_layers
+                )
+                self.assertEqual(observed_rows, expected_rows)
+                self.assertEqual(result["processed_tokens"].tolist(), [9, 1])
+                self.assertEqual(result["processed_chunks"].tolist(), [5, 1])
+
+                result["cognitive_state_vectors"].square().mean().backward()
+                grad = model.token_embedding.weight.grad
+                self.assertIsNotNone(grad)
+                self.assertGreater(float(grad[11:20].abs().sum()), 0.0)
+                self.assertGreater(float(grad[21].abs().sum()), 0.0)
+
     def test_baseline_chunks_preserve_request_global_rope_positions(self):
         model = self._model().eval()
         observed = []
