@@ -350,6 +350,30 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertTrue(all(torch.equal(value, restored.state_dict()[key])
                                 for key, value in model.state_dict().items()))
 
+    def test_legacy_checkpoint_allows_nonparametric_rope_capacity_expansion(self):
+        source = build_model(self.config(max_seq_len=16))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-rope-capacity.pt"
+            save_native_checkpoint(path, source)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            payload["model_config"].pop("max_position_embeddings", None)
+            torch.save(payload, path)
+
+            target = build_model(self.config(
+                max_seq_len=16, max_position_embeddings=128,
+            ))
+            metadata = load_native_checkpoint(path, target)
+            self.assertEqual(metadata["schema"], payload["schema"])
+            for key, value in source.state_dict().items():
+                self.assertTrue(torch.equal(value, target.state_dict()[key]))
+            with self.assertRaisesRegex(ValueError, "configuration does not match"):
+                load_native_checkpoint(
+                    path,
+                    build_model(self.config(
+                        max_seq_len=16, max_position_embeddings=8,
+                    )),
+                )
+
     def test_pre_record_encoder_lcsi_checkpoint_loads_with_identity_encoder_defaults(self):
         source = build_model(self.config(enable_lcsi=True))
         with tempfile.TemporaryDirectory() as directory:
