@@ -118,7 +118,7 @@ def adaptive_forward(
     trusted_evidence: TrustedRuntimeEvidence | None = None,
     budget_remaining_fraction: float = 1.0,
     max_refinement_passes: int = 0,
-    refinement_layers: int = 8,
+    refinement_layers: int | None = None,
     max_executed_layers: int | None = None,
     halting_controller: Any | None = None,
     halt_probability_threshold: float = 0.90,
@@ -136,6 +136,10 @@ def adaptive_forward(
     if not hasattr(model, "forward_layer_range"):
         raise TypeError("model must expose forward_layer_range")
     cfg = model.config
+    # Small research/test models should get a valid bounded default. An explicit
+    # caller-supplied value remains strict and is rejected when out of range.
+    if refinement_layers is None:
+        refinement_layers = min(8, cfg.n_layers)
     active_policy = policy or AdaptiveComputePolicy(
         max_layers=cfg.n_layers,
         stage_size=8 if cfg.n_layers % 8 == 0 else 1,
