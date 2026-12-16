@@ -97,6 +97,7 @@ class CausalMemoryRuntime:
             raise CausalMemoryError("cache_capacity must be non-negative")
         self.path = str(path)
         self.cache_capacity = cache_capacity
+        self.acl_checker = acl_checker
         self._cache: OrderedDict[tuple, dict[str, Any]] = OrderedDict()
         self._lock = threading.RLock()
         self._db = sqlite3.connect(self.path, check_same_thread=False)
@@ -356,7 +357,7 @@ class CausalMemoryRuntime:
                 if not frontier:
                     break
                 edges = self._edges_for(frontier, tenant_id, domain_id)
-                next_ids: set[str] = set()
+                next_ids: set[tuple[str, int]] = set()
                 for edge in edges:
                     if edge["epistemic_status"] not in {"VERIFIED", "SUPPORTED", "OBSERVED", "DECLARED"}:
                         continue
@@ -377,6 +378,7 @@ class CausalMemoryRuntime:
                     if pinned:
                         item = self._row_payload(pinned)
                         if (self._authorized(item, subject, purpose, tenant_id, domain_id)
+                            and (self.acl_checker is None or self.acl_checker(item, subject, purpose))
                             and self._freshness(item, target_time) > 0):
                             item.update({"freshness": self._freshness(item, target_time),
                                          "query_relevance": 0.0, "priority": 0.10 * item["causal_value"] + 0.10 * item["importance"]})
@@ -393,10 +395,11 @@ class CausalMemoryRuntime:
                     continue
                 handle = MemoryHandle(item["memory_id"], int(item["version"]))
                 # get() performs fresh ACL evaluation; this is also where cache is used.
+                cache_key = (handle.memory_id, handle.version, subject, tenant_id, domain_id, purpose, policy_version)
+                was_cached = cache_key in self._cache
                 payload = self.get(handle, subject=subject, purpose=purpose, tenant_id=tenant_id,
                                    domain_id=domain_id, policy_version=policy_version)
-                cache_key = (handle.memory_id, handle.version, subject, tenant_id, domain_id, purpose, policy_version)
-                hits += int(cache_key in self._cache)
+                hits += int(was_cached)
                 payload.update({"priority": item["priority"], "freshness": item["freshness"],
                                 "query_relevance": item["query_relevance"]})
                 output.append(payload)
@@ -457,12 +460,17 @@ class CausalMemoryRuntime:
         if len(handles) < 2 or not conflict_type or not evidence_refs:
             raise CausalMemoryError("conflict marking requires 2+ handles, type and evidence")
         with self._lock:
+            # Validate the full set before mutating any row: conflict marking is atomic.
             for handle in handles:
-                cur = self._db.execute(
-                    "UPDATE memories SET status='CONFLICTED' WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=? AND status NOT IN ('ARCHIVED','FROZEN')",
-                    (handle.memory_id, handle.version, tenant_id, domain_id))
-                if cur.rowcount != 1:
+                row = self._db.execute(
+                    "SELECT status FROM memories WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
+                    (handle.memory_id, handle.version, tenant_id, domain_id)).fetchone()
+                if row is None or row["status"] in {"ARCHIVED", "FROZEN"}:
                     raise KeyError(handle.memory_id)
+            for handle in handles:
+                self._db.execute(
+                    "UPDATE memories SET status='CONFLICTED' WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
+                    (handle.memory_id, handle.version, tenant_id, domain_id))
                 self._invalidate(handle.memory_id)
             self._audit(tenant_id, domain_id, "memory_conflict_mark", None,
                         {"handles": [asdict(h) for h in handles], "conflict_type": conflict_type,
