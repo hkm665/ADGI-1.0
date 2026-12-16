@@ -58,6 +58,29 @@ class FixedBlockSequenceCompressorTests(unittest.TestCase):
         ))
         self.assertEqual(first["slot_mask"].tolist(), [[True, True, False], [True, True, True]])
 
+    def test_left_padding_and_interior_mask_holes_are_rejected(self):
+        module = FixedBlockSequenceCompressor(d_model=4, compression_factor=2)
+        values = torch.randn(1, 4, 4)
+        with self.assertRaisesRegex(ValueError, "right-padded contiguous prefixes"):
+            module(values, attention_mask=torch.tensor([[0, 1, 1, 1]]))
+        with self.assertRaisesRegex(ValueError, "right-padded contiguous prefixes"):
+            module(values, attention_mask=torch.tensor([[1, 0, 1, 0]]))
+
+    def test_right_padding_preserves_valid_block_boundaries(self):
+        module = FixedBlockSequenceCompressor(d_model=4, compression_factor=2)
+        values = torch.randn(1, 3, 4)
+        short = module(values, attention_mask=torch.tensor([[1, 1, 1]]))
+        padded_values = torch.cat((values, torch.randn(1, 3, 4) * 100), dim=1)
+        padded = module(
+            padded_values,
+            attention_mask=torch.tensor([[1, 1, 1, 0, 0, 0]]),
+        )
+        self.assertTrue(torch.allclose(
+            short["compressed_embeddings"][0],
+            padded["compressed_embeddings"][0, :short["compressed_embeddings"].shape[1]],
+        ))
+        self.assertEqual(padded["token_to_slot"].tolist(), [[0, 0, 1, -1, -1, -1]])
+
     def test_every_valid_source_position_has_a_gradient_path(self):
         torch.manual_seed(19)
         module = FixedBlockSequenceCompressor(d_model=8, compression_factor=4)
