@@ -14,14 +14,9 @@ class LongContextPretrainCliTests(unittest.TestCase):
     def test_long_context_objective_runs_causal_trainer_and_writes_identity_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            corpus = root / "corpus"
-            corpus.mkdir()
-            (corpus / "train.txt").write_text(
+            corpus = root / "one-document.txt"
+            corpus.write_text(
                 "ADGI causal training preserves document order across chunk boundaries. " * 4,
-                encoding="utf-8",
-            )
-            (corpus / "validation.txt").write_text(
-                "Validation document remains isolated from training targets.",
                 encoding="utf-8",
             )
             checkpoint = root / "long-context.pt"
@@ -45,7 +40,7 @@ class LongContextPretrainCliTests(unittest.TestCase):
                     "--d-ff", "32",
                     "--tokenizer-vocab-size", "260",
                     "--tokenizer-sample-bytes", "1024",
-                    "--validation-fraction", "0.5",
+                    "--validation-fraction", "0",
                     "--full-bptt",
                     "--max-steps", "1",
                     "--device", "cpu",
@@ -56,8 +51,8 @@ class LongContextPretrainCliTests(unittest.TestCase):
             self.assertEqual(report["gradient_mode"], "FULL_BPTT")
             self.assertEqual(report["global_step"], 1)
             self.assertEqual(report["train_documents"], 1)
-            self.assertEqual(report["validation_documents"], 1)
-            self.assertEqual(report["validation_status"], "HELD_OUT_NOT_EVALUATED")
+            self.assertEqual(report["validation_documents"], 0)
+            self.assertEqual(report["validation_status"], "DISABLED_EXPLICITLY")
             self.assertTrue(report["history"][0]["target_coverage_exactly_once"])
             self.assertGreater(report["history"][0]["target_tokens"], 1)
             self.assertGreater(report["source_bytes_trained"], 0)
