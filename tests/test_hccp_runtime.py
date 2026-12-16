@@ -100,6 +100,33 @@ class HCCPRuntimeTests(unittest.TestCase):
         self.assertEqual(result["active_older_evidence"], [])
         self.assertEqual(result["metrics"]["recent_verbatim_turn_count"], 1)
 
+    def test_assistant_or_model_candidate_evidence_requires_independent_verification(self):
+        with self.assertRaisesRegex(ValueError, "independently verified"):
+            self.runtime.append_turn(
+                "s1", "assistant-1", "我认为库存100",
+                role="assistant",
+                evidence_records=[{
+                    "id": "assistant-fact", "text": "库存100", "kind": "fact",
+                }],
+            )
+        with self.assertRaisesRegex(ValueError, "independently verified"):
+            self.runtime.append_turn(
+                "s1", "user-1", "库存100",
+                evidence_records=[{
+                    "id": "candidate", "text": "库存100", "kind": "fact",
+                    "origin": "model_candidate",
+                }],
+            )
+        result = self.runtime.append_turn(
+            "s1", "assistant-2", "已验证的历史事实",
+            role="assistant",
+            evidence_records=[{
+                "id": "verified-fact", "text": "库存100", "kind": "fact",
+                "verified": True,
+            }],
+        )
+        self.assertEqual(result["status"], "appended")
+
     def test_correction_cannot_reference_unknown_evidence(self):
         with self.assertRaisesRegex(ValueError, "unknown prior evidence"):
             self.runtime.append_turn(
