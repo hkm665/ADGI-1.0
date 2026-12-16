@@ -357,6 +357,7 @@ class LongContextCausalTrainer(nn.Module):
             "activation_checkpointing": self.activation_checkpointing,
             "gradient_mode": "TBPTT" if self.gradient_horizon_chunks is not None else "FULL_BPTT",
             "gradient_horizon_chunks": self.gradient_horizon_chunks,
+            "backward_strategy": "WINDOWED_TBPTT" if self.gradient_horizon_chunks is not None else "FULL_BPTT",
             "direct_attention_span": self.chunk_size,
         }
         if return_chunk_logits:
@@ -458,6 +459,7 @@ class LongContextCausalTrainer(nn.Module):
             "activation_checkpointing": self.activation_checkpointing,
             "gradient_mode": "TBPTT",
             "gradient_horizon_chunks": self.gradient_horizon_chunks,
+            "backward_strategy": "WINDOWED_TBPTT",
             "direct_attention_span": self.chunk_size,
             "backward_performed": True,
             "streaming_backward_windows": windows,
@@ -505,6 +507,7 @@ def _long_context_checkpoint_identity(
         "activation_checkpointing": trainer.activation_checkpointing,
         "gradient_mode": "TBPTT" if trainer.gradient_horizon_chunks is not None else "FULL_BPTT",
         "gradient_horizon_chunks": trainer.gradient_horizon_chunks,
+        "backward_strategy": "WINDOWED_TBPTT" if trainer.gradient_horizon_chunks is not None else "FULL_BPTT",
         "optimizer_config": optimizer_config,
     }
 
