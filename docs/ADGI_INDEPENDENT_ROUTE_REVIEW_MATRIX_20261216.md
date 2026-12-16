@@ -200,3 +200,20 @@ Furthermore, docs/ADGI_NATIVE_TRANSFORMER.md explicitly states that the native T
 6. Keep the existing 30-case author-written suite as a visible regression suite, not a replacement for independent gold.
 
 **Review severity:** P1 for any language-quality or architecture-promotion claim; P0 if current random-initialized native code is represented as an already usable ADGI dialogue model. No language-quality validation is claimed.
+## 12. EWC/Fisher exact failure diagnosis and regression-fixture correction
+
+Retrieved the complete PR #71 focused workflow log (run 49693134855, job 153075930006):
+- tests/test_native_training.py: 40 tests, all passed.
+- tests/test_native_continual_learning.py: 10 tests, 9 passed and 1 errored.
+- The only error was test_reduced_precision_fisher_uses_canonical_fp32_anchor_digest.
+
+Exact traceback: estimate_diagonal_fisher calls model(**sample). _prepare_batch always supplies labels (defaulting to input_ids). The test-only TinyBFloatModel.forward accepted input_ids but not labels, causing TypeError: unexpected keyword argument 'labels'. This is a fixture/API-contract mismatch, not evidence of an EWC digest or checkpoint algorithm defect. The remaining Fisher/EWC and end-to-end checkpoint/resume tests in that module passed.
+
+Correction: update only the test fixture signature to forward(self, input_ids, labels=None), explicitly ignoring labels because the tiny test computes its own scalar objective. Do not weaken _prepare_batch or production input validation.
+
+Exact branch commits:
+- PR #71: 952c7e7524f5951513017668a4494d564f14ff82
+- PR #72: 3b67344ce0f02c65e82e31a7d1ed888581611441
+- PR #85: 0bb4b6eb3c22f53c6a0ef6ab472145a21d9fb39f
+
+All three are PATCHED_PENDING_EXACT_HEAD_CI. New PR workflows have been created but were pending/queued at the time of this review. PR #72's separate checkpoint lifecycle failure and PR #85's stale-base issue remain independent and unresolved; do not infer their causes from this EWC fixture traceback.
