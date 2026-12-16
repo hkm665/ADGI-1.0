@@ -17,6 +17,7 @@ from adgi.native_training import (
     save_native_checkpoint,
     train_native_transformer,
     configure_native_lcsi_trainability,
+    _named_tensor_sha256,
 )
 
 
