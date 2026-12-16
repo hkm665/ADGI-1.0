@@ -27,6 +27,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_native_transformer.py' -v
       - name: Full-context compute, compaction and PICE gradient tests
         run: python -m unittest discover -s tests -p 'test_full_context_compute.py' -v
+      - name: Long-context causal LM chunk, memory and target-coverage tests
+        run: python -m unittest discover -s tests -p 'test_long_context_causal.py' -v
       - name: Inter-chunk exchange correctness tests
         run: python -m unittest discover -s tests -p 'test_inter_chunk_exchange.py' -v
       - name: KV-cache decode benchmark smoke
