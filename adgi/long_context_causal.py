@@ -268,6 +268,7 @@ def _long_context_checkpoint_identity(
     *,
     tokenizer_fingerprint: str,
     data_manifest_sha256: str,
+    optimizer_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     import hashlib
     import json
@@ -293,6 +294,8 @@ def _long_context_checkpoint_identity(
         "memory_slots": trainer.memory_reducer.latent_count,
         "chunk_latent_count": trainer.chunk_latent_count,
         "activation_checkpointing": trainer.activation_checkpointing,
+        "gradient_mode": "FULL_BPTT",
+        "optimizer_config": optimizer_config,
     }
 
 
@@ -304,6 +307,8 @@ def save_long_context_causal_checkpoint(
     tokenizer_fingerprint: str,
     data_manifest_sha256: str,
     global_step: int,
+    tokenizer_metadata: dict[str, Any] | None = None,
+    optimizer_config: dict[str, Any] | None = None,
 ) -> None:
     """Atomically save model, causal-memory modules, optimizer and objective identity."""
     import os
@@ -318,8 +323,10 @@ def save_long_context_causal_checkpoint(
             trainer,
             tokenizer_fingerprint=tokenizer_fingerprint,
             data_manifest_sha256=data_manifest_sha256,
+            optimizer_config=optimizer_config,
         ),
         "global_step": global_step,
+        "metadata": {"tokenizer": tokenizer_metadata} if tokenizer_metadata is not None else {},
         # Includes the shared Transformer plus compressor and reducer parameters.
         "trainer_state": trainer.state_dict(),
         "optimizer_state": optimizer.state_dict(),
@@ -346,6 +353,7 @@ def load_long_context_causal_checkpoint(
     tokenizer_fingerprint: str,
     data_manifest_sha256: str,
     map_location: str | torch.device = "cpu",
+    optimizer_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Restore only when every objective/config/data identity field matches exactly."""
     payload = torch.load(path, map_location=map_location, weights_only=True)
@@ -355,6 +363,7 @@ def load_long_context_causal_checkpoint(
         trainer,
         tokenizer_fingerprint=tokenizer_fingerprint,
         data_manifest_sha256=data_manifest_sha256,
+        optimizer_config=optimizer_config,
     )
     if payload.get("identity") != expected:
         raise ValueError("LONG_CONTEXT_CAUSAL_LM checkpoint identity mismatch")
