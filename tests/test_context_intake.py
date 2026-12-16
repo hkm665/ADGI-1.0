@@ -23,7 +23,7 @@ class RequestContextIntakeTests(unittest.TestCase):
 
     def test_rejects_lone_unicode_surrogate_as_explicit_value_error(self):
         with self.assertRaisesRegex(ValueError, "surrogate"):
-            ingest_request_context("\\ud800")
+            ingest_request_context("\ud800")
     def test_accepts_exact_600_kib_multibyte_payload_without_loss(self):
         text = "汉" * (MIN_REQUEST_BYTES // 3)
         self.assertEqual(len(text.encode("utf-8")), MIN_REQUEST_BYTES)
