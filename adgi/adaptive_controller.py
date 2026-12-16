@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 try:
     import torch
@@ -79,3 +80,33 @@ def halting_controller_objective(
         "expected_compute_fraction": expected_compute,
         "halt_probability": probabilities,
     }
+
+
+def load_adaptive_halting_controller(checkpoint_path, *, map_location="cpu"):
+    """Load a versioned controller checkpoint and its validation calibration."""
+    if torch is None:
+        raise RuntimeError("load_adaptive_halting_controller requires PyTorch")
+    payload = torch.load(Path(checkpoint_path), map_location=map_location, weights_only=False)
+    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
+        raise ValueError("unsupported adaptive controller checkpoint schema")
+    if payload.get("feature_count") != 11:
+        raise ValueError("adaptive controller feature count mismatch")
+    config = payload.get("model_config")
+    if not isinstance(config, dict) or not isinstance(config.get("hidden_dim"), int):
+        raise ValueError("adaptive controller model config is missing")
+    calibration = payload.get("calibration")
+    if not isinstance(calibration, dict):
+        raise ValueError("adaptive controller calibration is missing")
+    threshold = calibration.get("threshold")
+    if (
+        isinstance(threshold, bool)
+        or not isinstance(threshold, (int, float))
+        or not math.isfinite(float(threshold))
+        or not 0 <= float(threshold) <= 1
+    ):
+        raise ValueError("adaptive controller calibration threshold is invalid")
+    model = AdaptiveHaltingController(config["hidden_dim"])
+    model.load_state_dict(payload["model_state_dict"], strict=True)
+    model.to(map_location)
+    model.eval()
+    return model, calibration
