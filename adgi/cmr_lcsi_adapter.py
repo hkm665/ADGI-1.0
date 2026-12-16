@@ -15,6 +15,7 @@ EVIDENCE_CHANNEL_ID = 4
 _COUNTEREVIDENCE_INTENTS = {
     "dispute", "disputed", "counterexample", "counter_evidence",
     "counter-evidence", "contradiction", "contradictory", "challenge",
+    "反例", "反证", "争议", "矛盾", "质疑", "反驳",
 }
 
 
@@ -150,7 +151,11 @@ def build_cmr_cognitive_state(
         if key not in unique:
             unique[key] = item
 
-    explicit_counterevidence = (query_intent or "").strip().casefold() in _COUNTEREVIDENCE_INTENTS
+    normalized_intent = (query_intent or "").strip().casefold()
+    explicit_counterevidence = (
+        normalized_intent in _COUNTEREVIDENCE_INTENTS
+        or any(term in normalized_intent for term in _COUNTEREVIDENCE_INTENTS)
+    )
 
     def rank(item: Mapping[str, Any]) -> tuple:
         relations = item.get("causal_relations") or []
