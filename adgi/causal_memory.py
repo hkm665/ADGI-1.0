@@ -460,11 +460,24 @@ class CausalMemoryRuntime:
         self._cache_bytes += size
 
     def get(self, handle: MemoryHandle, *, subject: str, purpose: str,
-            tenant_id: str, domain_id: str, policy_version: str = "1") -> dict[str, Any]:
+            tenant_id: str, domain_id: str, policy_version: str = "1",
+            target_time: str | None = None, current_only: bool = False) -> dict[str, Any]:
+        """Read an exact version; optionally require it to remain currently retrievable.
+
+        Historical exact-version reads remain available by default. Retrieval and
+        materialization paths set current_only=True so lifecycle/valid-time changes
+        committed by another Runtime instance cannot be bypassed by a warm cache.
+        The current canonical row always supplies the returned payload; cache entries
+        are performance hints only, never authoritative record snapshots.
+        """
         if not all((subject, purpose, tenant_id, domain_id, policy_version)):
             raise CausalMemoryError("subject, purpose, tenant, domain and policy_version are required")
+        if not isinstance(current_only, bool):
+            raise CausalMemoryError("current_only must be a boolean")
+        if target_time is not None:
+            _parse_time(target_time)
+        effective_time = target_time or _now()
         with self._lock:
-            # Fetch and re-check ACL even on cache hits; cache is never authorization.
             row = self._db.execute("SELECT * FROM memories WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
                                    (handle.memory_id, handle.version, tenant_id, domain_id)).fetchone()
             if row is None:
@@ -475,21 +488,25 @@ class CausalMemoryRuntime:
                 self._audit(tenant_id, domain_id, "memory_read_denied", handle.memory_id, {"subject": subject, "purpose": purpose})
                 self._db.commit()
                 raise PermissionError("memory read denied by current ACL")
+            if current_only and self._freshness(item, effective_time) <= 0:
+                self._audit(tenant_id, domain_id, "memory_read_stale_denied", handle.memory_id,
+                            {"version": handle.version, "target_time": effective_time})
+                self._db.commit()
+                raise CausalMemoryError("memory is no longer current or temporally valid")
             key = (handle.memory_id, handle.version, subject, tenant_id, domain_id, purpose, policy_version)
             cached = self._cache.get(key)
             if cached is not None:
                 self._cache.move_to_end(key)
                 meta = self._cache_meta.get(key)
                 if meta is not None:
-                    now = _now()
                     age = max(0.0, (
-                        _parse_time(now) - _parse_time(str(meta["last_hit_at"]))
+                        _parse_time(effective_time) - _parse_time(str(meta["last_hit_at"]))
                     ).total_seconds())
                     meta["reuse_score"] = (
                         float(meta.get("reuse_score", 0.0)) * math.exp(-age / 86400.0)
                         + 1.0
                     )
-                    meta["last_hit_at"] = now
+                    meta["last_hit_at"] = effective_time
                     meta["hits"] = int(meta.get("hits", 0)) + 1
                     meta["density"] = float(meta["base_density"]) * (
                         1.0 + math.log1p(float(meta["reuse_score"]))
@@ -497,7 +514,7 @@ class CausalMemoryRuntime:
                 self._audit(tenant_id, domain_id, "memory_read", handle.memory_id,
                             {"version": handle.version, "cache_hit": True})
                 self._db.commit()
-                return dict(cached)
+                return item
             self._admit_hot_payload(key, item)
             self._audit(tenant_id, domain_id, "memory_read", handle.memory_id, {"version": handle.version})
             self._db.commit()
@@ -507,7 +524,7 @@ class CausalMemoryRuntime:
     def token_count_mode(self) -> str:
         """Expose exactness of the configured model-visible projection counter."""
         return (
-            "semantic_projection_estimate"
+            "utf8_bytes_upper_bound"
             if self.token_counter is None
             else "injected_projection_token_counter"
         )
@@ -519,7 +536,9 @@ class CausalMemoryRuntime:
             if isinstance(count, bool) or not isinstance(count, int) or count < 0:
                 raise CausalMemoryError("token_counter must return a non-negative integer")
             return count
-        return max(1, math.ceil(len(serialized.encode("utf-8")) / 4))
+        # A byte-level tokenizer cannot emit more tokens than UTF-8 bytes.
+        # Count the complete serialized envelope, not only unique lexical terms.
+        return max(1, len(serialized.encode("utf-8")))
 
     def _count_model_tokens(self, items: Iterable[Mapping[str, Any]]) -> int:
         """Count the allowlisted memory projection, using an explicit fallback estimate.
@@ -532,17 +551,11 @@ class CausalMemoryRuntime:
         projected = [model_visible_memory_item(item) for item in items]
         if self.token_counter is not None:
             return self._count_tokens({"items": projected})
-        total = 0
-        for item in projected:
-            content = item.get("content", "")
-            total += max(1, len(_tokens(content))) if isinstance(content, str) else 1
-            refs = item.get("source_refs", [])
-            if isinstance(refs, (list, tuple)):
-                total += len(refs)
-            for relation in item.get("causal_relations", []):
-                evidence = relation.get("evidence_refs", [])
-                total += 1 + (len(evidence) if isinstance(evidence, (list, tuple)) else 0)
-        return total
+        # Without the serving tokenizer, use a conservative UTF-8 byte upper
+        # bound over the exact allowlisted projection envelope. This is a budget
+        # unit, not a claim about provider token parity; it cannot collapse repeated
+        # words or long unspaced CJK strings into a single "semantic token".
+        return self._count_tokens({"items": projected})
 
     @staticmethod
     def _freshness(item: Mapping[str, Any], target_time: str) -> float:
@@ -789,7 +802,8 @@ class CausalMemoryRuntime:
                 cache_key = (handle.memory_id, handle.version, subject, tenant_id, domain_id, purpose, policy_version)
                 was_cached = cache_key in self._cache
                 payload = self.get(handle, subject=subject, purpose=purpose, tenant_id=tenant_id,
-                                   domain_id=domain_id, policy_version=policy_version)
+                                   domain_id=domain_id, policy_version=policy_version,
+                                   target_time=target_time, current_only=True)
                 hits += int(was_cached)
                 payload.update({"priority": item["priority"], "freshness": item["freshness"],
                                 "query_relevance": item["query_relevance"],
@@ -981,7 +995,8 @@ class CausalMemoryRuntime:
                    domain_id, purpose, policy_version)
             was_cached = key in self._cache
             item = self.get(handle, subject=subject, purpose=purpose, tenant_id=tenant_id,
-                            domain_id=domain_id, policy_version=policy_version)
+                            domain_id=domain_id, policy_version=policy_version,
+                            current_only=True)
             hits += int(was_cached)
             # Count the aggregate payload shape returned to the caller.
             candidate_output = [*output, item]
