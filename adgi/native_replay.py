@@ -127,12 +127,12 @@ def _fingerprint(example, provenance):
         value = example[key]
         digest.update(key.encode())
         if isinstance(value, torch.Tensor):
-            tensor = value.contiguous()
-            digest.update(str(tensor.dtype).encode())
-            digest.update(str(tuple(tensor.shape)).encode())
-            # Viewing as bytes supports dtypes such as bfloat16 that NumPy cannot
-            # represent directly, while preserving the exact tensor payload.
-            digest.update(tensor.view(torch.uint8).numpy().tobytes())
+            tensor = value.detach().to("cpu").contiguous().reshape(-1)
+            digest.update(str(value.dtype).encode())
+            digest.update(str(tuple(value.shape)).encode())
+            # Read raw storage bytes directly: replay fingerprints must work in
+            # minimal CPU-PyTorch environments without the optional NumPy package.
+            digest.update(bytes(tensor.view(torch.uint8).untyped_storage()))
         else:
             digest.update(str(value).encode("utf-8"))
     for key in sorted(provenance):
