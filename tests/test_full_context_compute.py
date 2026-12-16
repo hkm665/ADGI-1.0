@@ -57,6 +57,49 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(final_mask.tolist(), [[True, True, True, False, False, False, False, False]])
         self.assertEqual(final_positions.tolist(), [[16, 17, 18, 18, 18, 18, 18, 18]])
 
+    def test_baseline_positions_ignore_batch_padding_and_use_per_request_offsets(self):
+        model = build_model(NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=2, n_heads=4, n_kv_heads=2,
+            d_ff=64, max_seq_len=8, max_position_embeddings=9, enable_lcsi=True,
+        )).eval()
+        observed = []
+        original = model.forward
+
+        def recording_forward(input_ids, **kwargs):
+            observed.append((
+                kwargs["position_ids"].detach().cpu().clone(),
+                kwargs["attention_mask"].detach().cpu().clone(),
+            ))
+            return original(input_ids, **kwargs)
+
+        model.forward = recording_forward
+        computer = FullContextComputer(
+            model, chunk_size=8, chunk_batch_size=2, latent_count=4,
+            gradient_checkpointing=False, exchange_interval=0,
+        ).eval()
+        ids = torch.tensor([
+            [0, 0, 0, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+            [4, 5, 6, 7, 8, 9, 10, 11, 12, 0, 0, 0],
+        ])
+        mask = torch.tensor([
+            [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0],
+        ], dtype=torch.bool)
+        with torch.no_grad():
+            result = computer(ids, attention_mask=mask)
+        self.assertEqual(result["processed_tokens"].tolist(), [9, 9])
+        self.assertTrue(observed)
+        positions_by_request = [[], []]
+        for positions, attention in observed:
+            self.assertEqual(positions.shape, attention.shape)
+            # Flattened rows are ordered by chunk first, then original request.
+            for row in range(positions.shape[0]):
+                request_index = row % 2
+                positions_by_request[request_index].extend(
+                    positions[row][attention[row]].tolist()
+                )
+        self.assertEqual(positions_by_request, [list(range(9)), list(range(9))])
+
     def test_periodic_exchange_preserves_far_global_rope_positions(self):
         model = self._model().eval()
         observed = []
