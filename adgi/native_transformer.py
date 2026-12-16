@@ -22,6 +22,7 @@ class NativeTransformerConfig:
  n_kv_heads:int=4
  d_ff:int=704
  max_seq_len:int=1024
+ max_position_embeddings:int|None=None
  rope_theta:float=10000.0
  dropout:float=0.0
  norm_eps:float=1e-5
@@ -40,6 +41,7 @@ class NativeTransformerConfig:
   if (self.d_model//self.n_heads)%2: raise ValueError("head_dim must be even for RoPE")
   if self.context_types<6: raise ValueError("context_types must cover all ADGI context channels")
   if self.d_ff<=0 or self.max_seq_len<=0 or self.rope_theta<=0: raise ValueError("invalid sequence or FFN configuration")
+  if self.max_position_embeddings is not None and (isinstance(self.max_position_embeddings,bool) or not isinstance(self.max_position_embeddings,int) or self.max_position_embeddings<=0): raise ValueError("max_position_embeddings must be a positive integer when set")
   if not 0<=self.dropout<1: raise ValueError("dropout must be in [0,1)")
   if not isinstance(self.enable_lcsi,bool): raise ValueError("enable_lcsi must be a boolean")
   if self.ffn_type not in ("swiglu","moe"): raise ValueError("ffn_type must be 'swiglu' or 'moe'")
@@ -58,7 +60,7 @@ class NativeTransformerConfig:
   pipeline; max_seq_len here is the model's bounded active evidence window,
   not the raw request byte limit.
   """
-  values={"n_layers":80,"max_seq_len":4096}
+  values={"n_layers":80,"max_seq_len":4096,"max_position_embeddings":1_000_000}
   values.update(overrides)
   config=cls(**values)
   config.validate()
@@ -110,7 +112,7 @@ if torch is not None:
    self.k_proj=nn.Linear(c.d_model,self.n_kv_heads*self.head_dim,bias=False)
    self.v_proj=nn.Linear(c.d_model,self.n_kv_heads*self.head_dim,bias=False)
    self.o_proj=nn.Linear(c.d_model,c.d_model,bias=False)
-   self.rope=RotaryEmbedding(self.head_dim,c.max_seq_len,c.rope_theta); self.dropout=c.dropout
+   self.rope=RotaryEmbedding(self.head_dim,c.max_position_embeddings or c.max_seq_len,c.rope_theta); self.dropout=c.dropout
   def forward(self,x,*,position_offset=0,position_ids=None,attention_mask=None,past_key_value=None,use_cache=False):
    b,t,d=x.shape
    past_len=0
@@ -135,7 +137,7 @@ if torch is not None:
      raise ValueError("position_ids must contain non-negative integer positions")
     pos=position_ids
    if pos.numel() and int(pos.max().item())>=self.rope.max_seq_len:
-    raise ValueError("position_ids exceed max_seq_len")
+    raise ValueError("position_ids exceed max_position_embeddings")
    cos,sin=self.rope(pos,x.dtype)
    q=self.q_proj(x).view(b,t,self.n_heads,self.head_dim).transpose(1,2)
    k=self.k_proj(x).view(b,t,self.n_kv_heads,self.head_dim).transpose(1,2)
@@ -378,8 +380,8 @@ if torch is not None:
      raise ValueError("position_ids must be on the hidden-state device")
     if position_ids.dtype not in (torch.int32,torch.int64) or (position_ids.numel() and position_ids.min()<0):
      raise ValueError("position_ids must contain non-negative integer positions")
-    if position_ids.numel() and int(position_ids.max().item())>=self.config.max_seq_len:
-     raise ValueError("position_ids exceed max_seq_len")
+    if position_ids.numel() and int(position_ids.max().item())>=(self.config.max_position_embeddings or self.config.max_seq_len):
+     raise ValueError("position_ids exceed max_position_embeddings")
    if attention_mask is not None:
     if attention_mask.shape!=hidden_states.shape[:2] or attention_mask.device!=hidden_states.device:
      raise ValueError("attention_mask must match hidden-state batch/sequence and device")
