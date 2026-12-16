@@ -105,6 +105,10 @@ def _build_model_config(args, *, vocab_size: int) -> NativeTransformerConfig:
     if args.profile == "smoke":
         for key in ("d_model", "n_layers", "n_heads", "n_kv_heads", "d_ff"):
             values.setdefault(key, defaults[key])
+    if args.profile in ("adgi_48l", "experimental_80l") and "n_layers" in values:
+        expected_layers = 48 if args.profile == "adgi_48l" else 80
+        if values["n_layers"] != expected_layers:
+            raise ValueError(f"{args.profile} fixes n_layers={expected_layers}; use smoke or a dedicated experimental profile for other depths")
     if args.use_cognitive_context:
         values["max_seq_len"] += args.max_context_tokens
 
