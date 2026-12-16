@@ -893,9 +893,9 @@ def train_native_transformer(
             )
             if restored_identity != base_fingerprint_manifest:
                 raise ValueError("checkpoint tokenizer/architecture base identity does not match the requested run")
-        if optimizer_policy == "RESET_OPTIMIZER":
-            # Keep restored model weights, but discard both checkpoint and any
-            # caller-supplied optimizer moments before the first new-batch step.
+        if optimizer_policy == "RESET_OPTIMIZER" or not restored["optimizer_state_restored"]:
+            # Keep restored model weights, but ensure a reset/legacy restore
+            # starts with no stale caller-supplied optimizer moments.
             optimizer.state.clear()
         optimizer_state_action = (
             "CONTINUED" if restored["optimizer_state_restored"] else "RESET"
