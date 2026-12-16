@@ -121,46 +121,50 @@ class FullContextComputeTests(unittest.TestCase):
         ])
 
         for exchange_interval in (0, 1):
-            with self.subTest(exchange_interval=exchange_interval):
-                model = self._model()
-                observed_rows = []
-                if exchange_interval == 0:
-                    original = model.forward
-
-                    def recording_forward(ids, **kwargs):
-                        observed_rows.append(ids.shape[0])
-                        return original(ids, **kwargs)
-
-                    model.forward = recording_forward
-                else:
-                    original = model.forward_layer_range
-
-                    def recording_layer_range(hidden, **kwargs):
-                        observed_rows.append(hidden.shape[0])
-                        return original(hidden, **kwargs)
-
-                    model.forward_layer_range = recording_layer_range
-
-                computer = FullContextComputer(
-                    model, chunk_size=2, chunk_batch_size=2,
+            for gradient_checkpointing in (False, True):
+                with self.subTest(
                     exchange_interval=exchange_interval,
-                    gradient_checkpointing=False,
-                )
-                result = computer(input_ids, attention_mask=attention_mask)
-                expected_per_stage = [3, 2, 1]
-                expected_rows = (
-                    expected_per_stage if exchange_interval == 0
-                    else expected_per_stage * model.config.n_layers
-                )
-                self.assertEqual(observed_rows, expected_rows)
-                self.assertEqual(result["processed_tokens"].tolist(), [9, 1])
-                self.assertEqual(result["processed_chunks"].tolist(), [5, 1])
+                    gradient_checkpointing=gradient_checkpointing,
+                ):
+                    model = self._model()
+                    observed_rows = []
+                    if exchange_interval == 0:
+                        original = model.forward
 
-                result["cognitive_state_vectors"].square().mean().backward()
-                grad = model.token_embedding.weight.grad
-                self.assertIsNotNone(grad)
-                self.assertGreater(float(grad[11:20].abs().sum()), 0.0)
-                self.assertGreater(float(grad[21].abs().sum()), 0.0)
+                        def recording_forward(ids, **kwargs):
+                            observed_rows.append(ids.shape[0])
+                            return original(ids, **kwargs)
+
+                        model.forward = recording_forward
+                    else:
+                        original = model.forward_layer_range
+
+                        def recording_layer_range(hidden, **kwargs):
+                            observed_rows.append(hidden.shape[0])
+                            return original(hidden, **kwargs)
+
+                        model.forward_layer_range = recording_layer_range
+
+                    computer = FullContextComputer(
+                        model, chunk_size=2, chunk_batch_size=2,
+                        exchange_interval=exchange_interval,
+                        gradient_checkpointing=gradient_checkpointing,
+                    )
+                    result = computer(input_ids, attention_mask=attention_mask)
+                    expected_per_stage = [3, 2, 1]
+                    expected_rows = (
+                        expected_per_stage if exchange_interval == 0
+                        else expected_per_stage * model.config.n_layers
+                    )
+                    self.assertEqual(observed_rows, expected_rows)
+                    self.assertEqual(result["processed_tokens"].tolist(), [9, 1])
+                    self.assertEqual(result["processed_chunks"].tolist(), [5, 1])
+
+                    result["cognitive_state_vectors"].square().mean().backward()
+                    grad = model.token_embedding.weight.grad
+                    self.assertIsNotNone(grad)
+                    self.assertGreater(float(grad[11:20].abs().sum()), 0.0)
+                    self.assertGreater(float(grad[21].abs().sum()), 0.0)
 
     def test_baseline_chunks_preserve_request_global_rope_positions(self):
         model = self._model().eval()
