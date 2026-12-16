@@ -151,6 +151,29 @@ class AdaptiveExecutorTests(unittest.TestCase):
             self.assertIsNotNone(grad)
             self.assertGreater(float(grad.abs().sum()), 0.0)
 
+    def test_multi_exit_training_supports_context_and_lcsi(self):
+        torch.manual_seed(73)
+        cfg = NativeTransformerConfig(
+            vocab_size=32, d_model=16, n_layers=4, n_heads=4,
+            n_kv_heads=2, d_ff=32, max_seq_len=16, dropout=0.0,
+            enable_lcsi=True,
+        )
+        model = build_model(cfg).train()
+        tokens = torch.tensor([[1, 4, 5, 6]])
+        context_ids = torch.tensor([[7, 8]])
+        context_types = torch.tensor([[3, 4]])
+        memory_vectors = torch.randn(1, 2, 16)
+        output = multi_exit_training_forward(
+            model, tokens, tokens, stage_size=1,
+            context_input_ids=context_ids,
+            context_type_ids=context_types,
+            cognitive_state_vectors=memory_vectors,
+            distillation_coefficient=0.1,
+        )
+        self.assertTrue(torch.isfinite(output["loss"]))
+        output["loss"].backward()
+        self.assertIsNotNone(model.layers[0].attention.q_proj.weight.grad)
+
     def test_exit_weights_must_match_stage_count(self):
         model = self.make_model()
         tokens = torch.tensor([[1, 4, 5]])
