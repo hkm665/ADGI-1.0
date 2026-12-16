@@ -61,8 +61,9 @@ def adaptive_generate(
         8 if model.config.n_layers % 8 == 0 else 1
     )
 
+    fixed_context_length = 0 if context_input_ids is None else context_input_ids.shape[1]
     for _ in range(max_new_tokens):
-        if sequences.shape[1] >= model.config.max_seq_len:
+        if fixed_context_length + sequences.shape[1] >= model.config.max_seq_len:
             stop_reason = "active_context_window_reached"
             incomplete = True
             break
