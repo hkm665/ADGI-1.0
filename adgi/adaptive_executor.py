@@ -5,7 +5,7 @@ it does not mutate model depth or change the default forward/generate path.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 import math
 from typing import Any
 
@@ -88,7 +88,7 @@ def _representation_convergence(
     return float(cosine.clamp(0, 1).item())
 
 
-def _exit_logits(model: Any, hidden: "torch.Tensor", is_final: bool) -> "torch.Tensor":
+def _exit_logits(model: Any, hidden: "torch.Tensor") -> "torch.Tensor":
     # The staged executor always requests pre-final-norm states so a bounded
     # refinement pass can reuse the same hidden representation.
     return model.lm_head(model.final_norm(hidden))
@@ -109,6 +109,7 @@ def adaptive_forward(
     budget_remaining_fraction: float = 1.0,
     max_refinement_passes: int = 0,
     refinement_layers: int = 8,
+    max_executed_layers: int | None = None,
 ) -> dict[str, Any]:
     """Run staged inference, returning logits and an auditable decision trace.
 
@@ -131,8 +132,14 @@ def adaptive_forward(
         raise ValueError("policy max_layers must equal model.config.n_layers")
     if not math.isfinite(float(task_complexity)) or not 0 <= task_complexity <= 1:
         raise ValueError("task_complexity must be finite and in [0, 1]")
-    if not math.isfinite(float(budget_remaining_fraction)) or not 0 <= budget_remaining_fraction <= 1:
-        raise ValueError("budget_remaining_fraction must be finite and in [0, 1]")
+    if not math.isfinite(float(budget_remaining_fraction)) or not 0 < budget_remaining_fraction <= 1:
+        raise ValueError("budget_remaining_fraction must be finite and in (0, 1]")
+    if max_executed_layers is not None and (
+        isinstance(max_executed_layers, bool)
+        or not isinstance(max_executed_layers, int)
+        or max_executed_layers <= 0
+    ):
+        raise ValueError("max_executed_layers must be a positive integer when set")
     evidence = trusted_evidence or TrustedRuntimeEvidence(
         sufficiency=0.0, answerability=0.0, unresolved_conflict=False,
         out_of_distribution=True,
@@ -145,6 +152,12 @@ def adaptive_forward(
         raise ValueError("refinement_layers must be an integer within model depth")
     if input_ids.device != model.token_embedding.weight.device:
         raise ValueError("input_ids must be on the model device")
+    requested_layer_cap = cfg.n_layers if max_executed_layers is None else min(max_executed_layers, cfg.n_layers)
+    fraction_cap = max(active_policy.stage_size, int(cfg.n_layers * budget_remaining_fraction))
+    budget_cap = min(requested_layer_cap, fraction_cap, cfg.n_layers)
+    budget_cap = (budget_cap // active_policy.stage_size) * active_policy.stage_size
+    if budget_cap < active_policy.stage_size:
+        raise ValueError("compute budget is smaller than one complete stage")
     hidden = model.token_embedding(input_ids)
     previous_logits = None
     previous_hidden = None
@@ -153,7 +166,7 @@ def adaptive_forward(
     last_logits = None
     executed = 0
 
-    for layer_end in range(active_policy.stage_size, cfg.n_layers + 1, active_policy.stage_size):
+    for layer_end in range(active_policy.stage_size, budget_cap + 1, active_policy.stage_size):
         result = model.forward_layer_range(
             hidden,
             layer_start=executed,
@@ -167,7 +180,7 @@ def adaptive_forward(
         )
         hidden = result["hidden_states"]
         is_final = bool(result["is_final_range"])
-        logits = _exit_logits(model, hidden, is_final)
+        logits = _exit_logits(model, hidden)
         signals = AdaptiveComputeSignals(
             task_complexity=float(task_complexity),
             prediction_uncertainty=_normalized_entropy(logits),
@@ -175,11 +188,27 @@ def adaptive_forward(
             representation_convergence=_representation_convergence(previous_hidden, hidden),
             evidence_sufficiency=float(evidence.sufficiency),
             answerability=float(evidence.answerability),
-            budget_remaining_fraction=float(budget_remaining_fraction),
+            budget_remaining_fraction=(
+                1.0 if layer_end == cfg.n_layers
+                else max(0.0, (budget_cap - layer_end) / cfg.n_layers)
+            ),
             unresolved_conflict=evidence.unresolved_conflict,
             out_of_distribution=evidence.out_of_distribution,
         )
         decision = active_policy.decide(layer_end, signals)
+        if (
+            layer_end == budget_cap
+            and budget_cap < cfg.n_layers
+            and decision.action == "continue"
+        ):
+            decision = AdaptiveComputeDecision(
+                action="halt_budget",
+                current_layer=layer_end,
+                next_layer_end=None,
+                required_minimum_depth=decision.required_minimum_depth,
+                reason="configured_layer_budget_exhausted",
+                requires_abstention_or_qualification=True,
+            )
         decisions.append(decision)
         audit.append(AdaptiveStageAudit(
             layer_end=layer_end,
@@ -230,7 +259,7 @@ def adaptive_forward(
             apply_final_norm=False,
         )
         hidden = refined["hidden_states"]
-        last_logits = _exit_logits(model, hidden, True)
+        last_logits = _exit_logits(model, hidden)
         refinement_count += 1
         refinement_audit.append({
             "pass": refinement_count,
@@ -240,8 +269,10 @@ def adaptive_forward(
         })
     return {
         "logits": last_logits,
-        "executed_layers": executed,
+        "executed_layers": executed + refinement_count * refinement_layers,
+        "base_executed_layers": executed,
         "total_layers": cfg.n_layers,
+        "configured_layer_budget": budget_cap,
         "early_exit": final_decision.action == "halt_early",
         "incomplete": final_decision.action == "halt_budget",
         "requires_abstention_or_qualification": (
@@ -301,6 +332,8 @@ def multi_exit_training_forward(
         if attention_mask is not None:
             shifted_mask = attention_mask[:, 1:].contiguous().reshape(-1).bool()
             shifted_labels = shifted_labels.masked_fill(~shifted_mask, -100)
+        if not torch.any(shifted_labels != -100):
+            raise ValueError("each exit must have at least one valid next-token target")
         loss = F.cross_entropy(shifted_logits, shifted_labels, ignore_index=-100)
         exits.append({"layer_end": end, "logits": logits, "loss": loss})
         start = end
