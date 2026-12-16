@@ -451,7 +451,7 @@ class CausalMemoryRuntime:
                 if not frontier:
                     break
                 edges = self._edges_for(frontier, tenant_id, domain_id)
-                next_handles: set[tuple[str, int]] = set()
+                next_candidates: dict[tuple[str, int], float] = {}
                 for edge in edges:
                     if edge["epistemic_status"] not in {"VERIFIED", "SUPPORTED", "OBSERVED", "DECLARED"}:
                         continue
@@ -480,24 +480,45 @@ class CausalMemoryRuntime:
                     if not edge_visible:
                         continue
                     expanded_edges.append(edge)
+                    # Fanout candidates are ranked by edge evidence strength,
+                    # not UUID/identifier order. Multiple paths retain the strongest
+                    # admissible edge score for each exact version-pinned node.
+                    status_weight = {"VERIFIED": 1.0, "SUPPORTED": 0.9,
+                                     "OBSERVED": 0.75, "DECLARED": 0.6}
+                    edge_strength = float(edge["confidence"]) * status_weight[edge["epistemic_status"]]
                     for endpoint in endpoints:
                         if endpoint not in selected:
-                            next_handles.add(endpoint)
-                frontier = set()
-                for mid, version in sorted(next_handles)[:max_fanout]:
+                            next_candidates[endpoint] = max(
+                                next_candidates.get(endpoint, 0.0), edge_strength)
+                ranked_candidates = []
+                for (mid, version), edge_strength in next_candidates.items():
                     pinned = self._db.execute(
                         "SELECT * FROM memories WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
                         (mid, version, tenant_id, domain_id)).fetchone()
-                    if pinned:
-                        item = self._row_payload(pinned)
-                        if ((self._authorized(item, subject, purpose, tenant_id, domain_id))
-                            and (self.acl_checker is None or self.acl_checker(item, subject, purpose))
-                            and self._freshness(item, target_time) > 0):
-                            item.update({"freshness": self._freshness(item, target_time),
-                                         "query_relevance": 0.0,
-                                         "priority": 0.10 * item["causal_value"] + 0.10 * item["importance"]})
-                            selected[(mid, version)] = item
-                            frontier.add((mid, version))
+                    if pinned is None:
+                        continue
+                    item = self._row_payload(pinned)
+                    freshness = self._freshness(item, target_time)
+                    if (not self._authorized(item, subject, purpose, tenant_id, domain_id)
+                        or (self.acl_checker is not None and not self.acl_checker(item, subject, purpose))
+                        or freshness <= 0):
+                        continue
+                    # Graph-only relevance is zero; rank by intrinsic value,
+                    # reliability, temporal validity and edge evidence.
+                    node_score = (
+                        0.30 * item["importance"]
+                        + 0.25 * item["causal_value"]
+                        + 0.20 * item["reliability"]
+                        + 0.25 * edge_strength
+                    ) * freshness
+                    item.update({"freshness": freshness, "query_relevance": 0.0,
+                                 "priority": node_score, "graph_edge_strength": edge_strength})
+                    ranked_candidates.append((node_score, item["recorded_at"], mid, version, item))
+                ranked_candidates.sort(key=lambda row: (row[0], row[1], row[2], row[3]), reverse=True)
+                frontier = set()
+                for _, _, mid, version, item in ranked_candidates[:max_fanout]:
+                    selected[(mid, version)] = item
+                    frontier.add((mid, version))
             # Direct matches rank ahead of graph-only context. Count complete serialized
             # payloads, including metadata, provenance and attached causal relations.
             ordered = sorted(selected.values(), key=lambda x: (x["priority"], x["recorded_at"]), reverse=True)
