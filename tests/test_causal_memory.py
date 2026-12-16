@@ -102,21 +102,27 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             self.runtime.get(
                 handle, target_time="2020-01-03T00:00:00+00:00", **self.scope,
             )
-        with self.assertRaisesRegex(CausalMemoryError, "not valid"):
-            self.runtime.materialize(
-                (handle,), token_budget=4096,
-                target_time="2020-01-03T00:00:00+00:00", **self.scope,
-            )
+        # Materialization is a bounded selection API: invalid exact versions
+        # are omitted and counted, while direct get remains diagnostic/raising.
+        materialized = self.runtime.materialize(
+            (handle,), token_budget=4096,
+            target_time="2020-01-03T00:00:00+00:00", **self.scope,
+        )
+        self.assertEqual(materialized.items, [])
+        self.assertEqual(materialized.handles, [])
+        self.assertEqual(materialized.omitted_due_to_budget, 1)
 
     def test_search_passes_historical_target_time_to_final_get(self):
         handle = self.runtime.write(self.record("as-of-search", "target time anchor"))
+        recorded_at = self.runtime.get(handle, **self.scope)["recorded_at"]
         observed = []
         original_get = self.runtime.get
         def recording_get(candidate, **kwargs):
             observed.append(kwargs.get("target_time"))
             return original_get(candidate, **kwargs)
         self.runtime.get = recording_get
-        target_time = "2026-12-16T12:00:00+00:00"
+        # The requested knowledge time must not precede the record's creation.
+        target_time = recorded_at
         result = self.runtime.search(
             "target time anchor", **self.scope, token_budget=4096,
             target_time=target_time,
