@@ -98,13 +98,18 @@ def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int)
 
 
 def _gradient_group_report(parameters) -> dict:
-    """Summarize actual backward gradients before optimizer mutation."""
+    """Summarize actual backward gradients with bounded device synchronization."""
     trainable = [p for p in parameters if p.requires_grad]
     gradients = [p.grad.detach().float() for p in trainable if p.grad is not None]
-    finite = [g for g in gradients if bool(torch.isfinite(g).all().item())]
-    nonzero = [g for g in finite if bool(torch.count_nonzero(g).item())]
-    norm = float(torch.linalg.vector_norm(torch.stack([torch.linalg.vector_norm(g) for g in finite])).item()) if finite else 0.0
-    return {"trainable_parameters": len(trainable), "parameters_with_grad": len(gradients), "finite_gradient_tensors": len(finite), "nonzero_finite_gradient_tensors": len(nonzero), "finite_nonzero_gradient": bool(nonzero), "gradient_l2_norm": norm}
+    if gradients:
+        finite_flags = torch.stack([torch.isfinite(g).all() for g in gradients])
+        nonzero_flags = torch.stack([torch.count_nonzero(g) > 0 for g in gradients]) & finite_flags
+        norms = torch.stack([torch.linalg.vector_norm(torch.nan_to_num(g)) for g in gradients])
+        summary = torch.stack((finite_flags.sum().float(), nonzero_flags.sum().float(), torch.linalg.vector_norm(norms)))
+        finite_count, nonzero_count, norm = summary.detach().cpu().tolist()
+    else:
+        finite_count = nonzero_count = norm = 0
+    return {"trainable_parameters": len(trainable), "parameters_with_grad": len(gradients), "finite_gradient_tensors": int(finite_count), "nonzero_finite_gradient_tensors": int(nonzero_count), "finite_nonzero_gradient": bool(nonzero_count), "gradient_l2_norm": float(norm)}
 
 def _long_context_gradient_report(trainer) -> dict:
     layers = [_gradient_group_report(layer.parameters()) for layer in trainer.model.layers]
