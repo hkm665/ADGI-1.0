@@ -645,6 +645,7 @@ def estimate_full_context_compute(
     exchange_interval: int = 0,
     target_tokens: int = 0,
     target_batch_size: int | None = None,
+    request_token_counts: list[int] | None = None,
 ) -> dict[str, Any]:
     """Return transparent operation-count estimates, never a latency prediction.
 
@@ -666,16 +667,32 @@ def estimate_full_context_compute(
             raise ValueError(f"{name} must be an integer >= {minimum}")
     if chunk_size > config.max_seq_len:
         raise ValueError("chunk_size cannot exceed model max_seq_len")
+    if request_token_counts is None:
+        per_request_tokens = [token_count] * batch_size
+    else:
+        if not isinstance(request_token_counts, list) or len(request_token_counts) != batch_size:
+            raise ValueError("request_token_counts must be a list with one count per batch row")
+        for index, count in enumerate(request_token_counts):
+            if isinstance(count, bool) or not isinstance(count, int) or count <= 0 or count > token_count:
+                raise ValueError(f"request_token_counts[{index}] must be in [1, token_count]")
+        per_request_tokens = request_token_counts
+        if max(per_request_tokens) != token_count:
+            raise ValueError("token_count must equal the maximum request_token_counts value")
     lengths = [
         min(chunk_size, token_count - start)
         for start in range(0, token_count, chunk_size)
     ]
     chunks = len(lengths)
-    # The current FullContextComputer pads every final partial window to
-    # chunk_size before calling the shared Transformer stack.
-    execution_lengths = [chunk_size] * chunks
-    executed_token_slots = batch_size * sum(execution_lengths)
-    padding_token_slots = executed_token_slots - batch_size * token_count
+    # Empty request/chunk rows are filtered before the Transformer stack.
+    active_chunk_rows = sum(
+        sum(request_tokens > start for request_tokens in per_request_tokens)
+        for start in range(0, token_count, chunk_size)
+    )
+    executed_token_slots = active_chunk_rows * chunk_size
+    valid_token_total = sum(per_request_tokens)
+    padding_token_slots = executed_token_slots - valid_token_total
+    # Latent fusion still processes the complete masked [chunk, batch] layout.
+    fusion_token_slots = batch_size * chunks * chunk_size
     layers = config.n_layers
     if exchange_interval > layers:
         raise ValueError("exchange_interval cannot exceed model layer count")
@@ -686,14 +703,14 @@ def estimate_full_context_compute(
     width = config.d_model
     heads = config.n_heads
     head_dim = width // heads
-    local_pair_positions = batch_size * heads * sum(length * length for length in execution_lengths)
-    dense_pair_positions = batch_size * heads * token_count * token_count
+    local_pair_positions = active_chunk_rows * heads * chunk_size * chunk_size
+    dense_pair_positions = heads * sum(count * count for count in per_request_tokens)
     is_moe = config.ffn_type == "moe"
     ffn_multiplier = 1 if not is_moe else config.moe_top_k
     # Dense FFN computes padded positions too; MoE dispatch masks invalid tokens.
-    ffn_active_tokens = sum(execution_lengths) if not is_moe else token_count
+    ffn_active_tokens = executed_token_slots if not is_moe else valid_token_total
     ffn_macs = (
-        batch_size * layers * ffn_active_tokens * 3 * width * config.d_ff * ffn_multiplier
+        layers * ffn_active_tokens * 3 * width * config.d_ff * ffn_multiplier
     )
     kv_width = config.n_kv_heads * head_dim
     attention_projection_macs = (
@@ -701,25 +718,24 @@ def estimate_full_context_compute(
         * (2 * width * width + 2 * width * kv_width)
     )
     attention_score_value_macs = (
-        2 * batch_size * layers
-        * sum(length * length for length in execution_lengths) * width
+        2 * layers * active_chunk_rows * chunk_size * chunk_size * width
     )
     router_macs = (
-        batch_size * layers * token_count * width * config.moe_num_experts
+        layers * valid_token_total * width * config.moe_num_experts
         if is_moe else 0
     )
     chunk_latent_tokens = chunks * chunk_latent_count
     local_chunk_fusion_pairs = (
-        batch_size * heads * chunk_latent_count * executed_token_slots
+        batch_size * heads * chunk_latent_count * fusion_token_slots
     )
     local_chunk_fusion_projection_macs = (
         batch_size * (
             2 * chunks * chunk_latent_count * width * width
-            + 2 * executed_token_slots * width * width
+            + 2 * fusion_token_slots * width * width
         )
     )
     local_chunk_fusion_score_value_macs = (
-        2 * batch_size * chunk_latent_count * executed_token_slots * width
+        2 * batch_size * chunk_latent_count * fusion_token_slots * width
     )
     local_chunk_fusion_macs = (
         local_chunk_fusion_projection_macs + local_chunk_fusion_score_value_macs
@@ -756,7 +772,7 @@ def estimate_full_context_compute(
         )
     ) if exchange_interval > 0 else 0
     pice_reader_score_value_macs = (
-        2 * batch_size * layers * executed_token_slots * latent_count * width
+        2 * layers * executed_token_slots * latent_count * width
     ) if exchange_interval > 0 else 0
     # The current PICE path recompresses each chunk to chunk_latent_count
     # local latents at every boundary, then reduces all M*Kc vectors globally.
@@ -794,9 +810,12 @@ def estimate_full_context_compute(
         "chunk_size": chunk_size,
         "chunk_count": chunks,
         "layer_count": layers,
-        "token_layer_evaluations": batch_size * token_count * layers,
+        "token_layer_evaluations": valid_token_total * layers,
+        "active_chunk_rows_per_pass": active_chunk_rows,
         "executed_token_slots_per_layer": executed_token_slots,
         "padding_token_slots_per_layer": padding_token_slots,
+        "local_fusion_token_slots": fusion_token_slots,
+        "request_token_counts": per_request_tokens,
         "local_attention_score_positions_per_layer": local_pair_positions,
         "dense_attention_score_positions_per_layer": dense_pair_positions,
         "local_to_dense_attention_ratio": (
@@ -812,7 +831,7 @@ def estimate_full_context_compute(
             0 if exchange_interval > 0 else global_fusion_pairs
         ),
         "pice_reader_score_positions": (
-            batch_size * layers * heads * executed_token_slots * latent_count
+            layers * heads * executed_token_slots * latent_count
             if exchange_interval > 0 else 0
         ),
         "pice_reducer_score_positions": (
