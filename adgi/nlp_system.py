@@ -17,7 +17,9 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Protocol
 
-from .causal_memory import CausalMemoryRuntime, MemoryRecord, MemoryHandle
+from .causal_memory import (
+    CausalMemoryRuntime, MemoryRecord, MemoryHandle, model_visible_memory_item,
+)
 
 from .language_provider import (
     LanguageProvider, LanguageRequest, OpenAICompatibleLanguageProvider,
@@ -50,46 +52,6 @@ def _digest(value: Any) -> str:
     raw = json.dumps(value, ensure_ascii=False, sort_keys=True,
                      separators=(",", ":"), allow_nan=False).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
-
-
-def _model_visible_memory_item(item: Mapping[str, Any]) -> dict[str, Any]:
-    """Project a canonical memory row onto an explicit provider-safe allowlist.
-
-    Storage/ACL fields and arbitrary metadata stay in the trusted runtime. This
-    projection is disclosure minimization, not an authorization decision: callers
-    must complete ACL, version and evidence checks before invoking it.
-    """
-    if not isinstance(item, Mapping):
-        raise NLPSystemError("retrieved memory item must be a mapping")
-    allowed = (
-        "memory_id", "version", "entity_type", "content", "source_refs",
-        "valid_from", "valid_to", "recorded_at", "decay_class", "importance",
-        "causal_value", "reliability", "reuse_utility", "confidence", "status",
-        "priority", "query_relevance", "semantic_relevance", "freshness",
-    )
-    projected = {key: _json_copy(item[key]) for key in allowed if key in item}
-    relations = item.get("causal_relations", [])
-    if isinstance(relations, list):
-        safe_relations = []
-        relation_fields = (
-            "edge_type", "epistemic_status", "confidence", "evidence_refs",
-            "valid_from", "valid_to",
-        )
-        for relation in relations:
-            if not isinstance(relation, Mapping):
-                continue
-            safe = {key: _json_copy(relation[key])
-                    for key in relation_fields if key in relation}
-            for endpoint in ("source", "target"):
-                value = relation.get(endpoint)
-                if isinstance(value, Mapping):
-                    safe[endpoint] = {
-                        key: _json_copy(value[key])
-                        for key in ("memory_id", "version") if key in value
-                    }
-            safe_relations.append(safe)
-        projected["causal_relations"] = safe_relations
-    return projected
 
 
 def _merge_context_loss_manifests(*manifests: Any) -> dict[str, Any]:
@@ -620,7 +582,7 @@ class NLPSystem:
         # This is the retrieval-stage token estimate, before the enclosing
         # conversation character budget may evict low-priority items.
         memory_context.setdefault("retrieval_tokens_used", memory_context.get("tokens_used", 0))
-        memory_context["tokens_used_scope"] = "retrieval_payload_before_context_eviction"
+        memory_context["tokens_used_scope"] = "model_visible_memory_projection_before_context_eviction"
         dropped_memory_ids: list[str] = []
         memory_items = memory_context.get("items", [])
         memory_handles = memory_context.get("handles", [])
@@ -631,7 +593,7 @@ class NLPSystem:
         # Never pass canonical DB rows, ACL grants, tenant/domain IDs, internal
         # idempotency keys or arbitrary metadata to the language provider.
         memory_context["items"] = [
-            _model_visible_memory_item(item) for item in memory_items
+            model_visible_memory_item(item) for item in memory_items
         ]
         memory_items = memory_context["items"]
 
