@@ -27,7 +27,9 @@ class HCCPRuntimeTests(unittest.TestCase):
         self.runtime.append_turn("s1", "t2", "请按这个预算安排。", role="user")
         self.runtime.append_turn("s1", "t3", "好的，我会按预算安排。", role="assistant")
         result = self.runtime.materialize(
-            "s1", token_budget=30, token_counter=self.count, recent_turn_limit=2,
+            "s1", token_budget=30, token_counter=self.count,
+            tokenizer_fingerprint="test-tokenizer-v1",
+            chat_template_fingerprint="test-chat-template-v1", recent_turn_limit=2,
         )
         self.assertEqual([x["turn_id"] for x in result["recent_turns"]], ["t2", "t3"])
         self.assertEqual(result["recent_turns"][0]["text"], "请按这个预算安排。")
@@ -49,7 +51,9 @@ class HCCPRuntimeTests(unittest.TestCase):
             }],
         )
         result = self.runtime.materialize(
-            "s1", token_budget=20, token_counter=self.count, recent_turn_limit=1,
+            "s1", token_budget=20, token_counter=self.count,
+            tokenizer_fingerprint="test-tokenizer-v1",
+            chat_template_fingerprint="test-chat-template-v1", recent_turn_limit=1,
         )
         self.assertEqual([x["text"] for x in result["recent_turns"]], ["更正，库存是80"])
         self.assertEqual(result["active_older_evidence"], [])
@@ -68,6 +72,8 @@ class HCCPRuntimeTests(unittest.TestCase):
         )
         result = self.runtime.materialize(
             "s2", token_budget=10, token_counter=self.count,
+            tokenizer_fingerprint="test-tokenizer-v1",
+            chat_template_fingerprint="test-chat-template-v1",
         )
         self.assertEqual(result["recent_turns"], [])
         self.assertEqual(result["active_older_evidence"], [])
@@ -77,6 +83,8 @@ class HCCPRuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "recent verbatim conversation exceeds"):
             self.runtime.materialize(
                 "s1", token_budget=2, token_counter=self.count,
+            tokenizer_fingerprint="test-tokenizer-v1",
+            chat_template_fingerprint="test-chat-template-v1",
                 recent_turn_limit=1,
             )
 
@@ -91,6 +99,8 @@ class HCCPRuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "protected older evidence exceeds"):
             self.runtime.materialize(
                 "s1", token_budget=4, token_counter=self.count,
+            tokenizer_fingerprint="test-tokenizer-v1",
+            chat_template_fingerprint="test-chat-template-v1",
                 recent_turn_limit=1,
             )
 
@@ -103,7 +113,9 @@ class HCCPRuntimeTests(unittest.TestCase):
             }],
         )
         result = self.runtime.materialize(
-            "s1", token_budget=10, token_counter=self.count, recent_turn_limit=1,
+            "s1", token_budget=10, token_counter=self.count,
+            tokenizer_fingerprint="test-tokenizer-v1",
+            chat_template_fingerprint="test-chat-template-v1", recent_turn_limit=1,
         )
         self.assertEqual(result["active_older_evidence"], [])
         self.assertEqual(result["metrics"]["recent_verbatim_turn_count"], 1)
@@ -125,6 +137,8 @@ class HCCPRuntimeTests(unittest.TestCase):
         )
         result = self.runtime.materialize(
             "s1", token_budget=20, token_counter=self.count,
+            tokenizer_fingerprint="test-tokenizer-v1",
+            chat_template_fingerprint="test-chat-template-v1",
             recent_turn_limit=1,
         )
         self.assertEqual(result["active_older_evidence"], [])
@@ -175,6 +189,8 @@ class HCCPRuntimeTests(unittest.TestCase):
         self.runtime.clear_session("s1")
         result = self.runtime.materialize(
             "s2", token_budget=10, token_counter=self.count,
+            tokenizer_fingerprint="test-tokenizer-v1",
+            chat_template_fingerprint="test-chat-template-v1",
         )
         self.assertEqual(result["recent_turns"][0]["text"], "second")
 
