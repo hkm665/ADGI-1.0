@@ -28,6 +28,7 @@ class TextDocument:
     source: str
     context: tuple[CognitiveContextItem, ...] = ()
     source_group_id: str | None = None
+    source_corpus_id: str | None = None
 
 
 def _require_torch() -> None:
@@ -75,6 +76,11 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                     not isinstance(source_group_id, str) or not source_group_id.strip()
                 ):
                     raise ValueError(f"invalid source_group_id at {relative}:{line_number}")
+                source_corpus_id = record.get("source_corpus_id")
+                if source_corpus_id is not None and (
+                    not isinstance(source_corpus_id, str) or not source_corpus_id.strip()
+                ):
+                    raise ValueError(f"invalid source_corpus_id at {relative}:{line_number}")
                 raw_context = record.get("context", [])
                 if not isinstance(raw_context, list):
                     raise ValueError(f"context at {relative}:{line_number} must be a list")
@@ -96,6 +102,7 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                 documents.append(TextDocument(
                     document_id.strip(), text_value, relative, tuple(context_items),
                     source_group_id.strip() if source_group_id is not None else None,
+                    source_corpus_id.strip() if source_corpus_id is not None else None,
                 ))
         else:
             text_value = raw.strip()
@@ -177,6 +184,59 @@ def split_text_documents(
     train = [doc for doc in documents if doc.document_id not in validation_doc_ids]
     validation = [doc for doc in documents if doc.document_id in validation_doc_ids]
     return train, validation
+
+
+def round_source_corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
+    """Digest the exact MRKE source corpus and its untrusted evidence bindings.
+
+    Task/memory context is intentionally excluded: task context contains the
+    digest itself, while memory context is a separately pinned prior ledger.
+    """
+    rows = []
+    seen_ids = set()
+    corpus_ids = set()
+    for doc in documents:
+        if not isinstance(doc, TextDocument):
+            raise TypeError("round source corpus must contain TextDocument records")
+        if not doc.document_id or doc.document_id in seen_ids:
+            raise ValueError("round source corpus requires unique non-empty document IDs")
+        seen_ids.add(doc.document_id)
+        if not isinstance(doc.source_corpus_id, str) or not doc.source_corpus_id.strip():
+            raise ValueError(f"document {doc.document_id!r} lacks source_corpus_id")
+        corpus_ids.add(doc.source_corpus_id.strip())
+        evidence = []
+        for item in doc.context:
+            if item.channel != "evidence":
+                continue
+            if item.trust != "untrusted" or not item.source_ref:
+                raise ValueError(f"document {doc.document_id!r} has invalid source evidence binding")
+            evidence.append({
+                "source_ref": item.source_ref,
+                "text_sha256": hashlib.sha256(item.text.encode("utf-8")).hexdigest(),
+                "trust": item.trust,
+            })
+        if not evidence:
+            raise ValueError(f"document {doc.document_id!r} lacks source evidence")
+        evidence.sort(key=lambda item: (item["source_ref"], item["text_sha256"], item["trust"]))
+        rows.append({
+            "document_id": doc.document_id,
+            "source": doc.source,
+            "source_group_id": doc.source_group_id,
+            "source_corpus_id": doc.source_corpus_id.strip(),
+            "text_sha256": hashlib.sha256(doc.text.encode("utf-8")).hexdigest(),
+            "evidence": evidence,
+        })
+    if not rows:
+        raise ValueError("round source corpus cannot be empty")
+    if len(corpus_ids) != 1:
+        raise ValueError("round source documents must share one source_corpus_id")
+    payload = {
+        "schema": "adgi-mrke-source-corpus-v1",
+        "source_corpus_id": next(iter(corpus_ids)),
+        "documents": sorted(rows, key=lambda row: row["document_id"]),
+    }
+    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
