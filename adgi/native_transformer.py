@@ -358,7 +358,7 @@ if torch is not None:
   def forward_layer_range(
    self,hidden_states,*,layer_start,layer_end,attention_mask=None,
    cognitive_state_vectors=None,cognitive_state_mask=None,
-   cognitive_state_mode="pooled",position_ids=None,
+   cognitive_state_mode="pooled",position_ids=None,apply_final_norm=True,
   ):
    """Run an explicit half-open layer range over already embedded hidden states.
 
@@ -427,7 +427,7 @@ if torch is not None:
     )
     if aux_loss is not None: aux_losses.append(aux_loss)
     if stats is not None: router_stats.append(stats)
-   if layer_end==self.config.n_layers:
+   if layer_end==self.config.n_layers and apply_final_norm:
     x=self.final_norm(x)
    result={
     "hidden_states":x,
@@ -435,6 +435,7 @@ if torch is not None:
     "layer_end":layer_end,
     "executed_layers":layer_end-layer_start,
     "is_final_range":layer_end==self.config.n_layers,
+   "is_normalized":layer_end==self.config.n_layers and apply_final_norm,
    }
    if aux_losses: result["moe_aux_loss"]=torch.stack(aux_losses).mean()
    if router_stats: result["moe_router_stats"]=router_stats
