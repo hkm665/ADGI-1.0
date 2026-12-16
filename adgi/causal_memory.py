@@ -567,11 +567,14 @@ class CausalMemoryRuntime:
 
             # Add only fully materialized edges. If edge metadata would exceed the
             # caller's aggregate token budget, roll back that edge on both endpoints.
+            edge_status_weight = {"VERIFIED": 1.0, "SUPPORTED": 0.9,
+                                  "OBSERVED": 0.75, "DECLARED": 0.6,
+                                  "HYPOTHESIS": 0.4}
             ranked_edges = sorted(
                 expanded_edges,
                 key=lambda edge: (
+                    float(edge["confidence"]) * edge_status_weight[edge["epistemic_status"]],
                     float(edge["confidence"]),
-                    edge["epistemic_status"],
                     edge["edge_id"] if "edge_id" in edge else "",
                 ),
                 reverse=True,
@@ -599,6 +602,24 @@ class CausalMemoryRuntime:
                     right["causal_relations"].pop()
                 else:
                     used = estimate
+
+            # A graph-expanded node without a retained relation is not useful
+            # causal context: its connecting edge may have been rejected by the
+            # same token budget. Keep direct lexical matches, but remove orphaned
+            # graph-only nodes and keep the handle list positionally aligned.
+            retained_output = []
+            retained_handles = []
+            for payload, handle in zip(output, handles):
+                is_graph_only = float(payload.get("query_relevance", 0.0)) <= 0.0
+                if is_graph_only and not payload.get("causal_relations"):
+                    omitted += 1
+                    continue
+                retained_output.append(payload)
+                retained_handles.append(handle)
+            if len(retained_output) != len(output):
+                output = retained_output
+                handles = retained_handles
+                used = self._count_tokens({"items": output})
             return RetrievalResult(output, handles, used, len(candidates), hits, omitted)
 
     def correct(self, handle: MemoryHandle, replacement: MemoryRecord,
