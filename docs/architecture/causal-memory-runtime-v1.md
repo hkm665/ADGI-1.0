@@ -367,7 +367,7 @@ The first executable vertical slice lives in `adgi/causal_memory.py` and is expo
 
 ### Not yet implemented or not yet validated
 - Full L0/L1/L2/L3 cache hierarchy and dependency-aware cost-optimal eviction; current code has one bounded in-process LRU cache.
-- Native lexical + vector hybrid retrieval; current reference retrieval is lexical/structured and causal-graph expansion.
+- A pluggable semantic-retriever boundary now augments lexical/structured retrieval with version-pinned candidate IDs and scores. The reference runtime still does not bundle an embedding model or vector database; every semantic candidate is reloaded from the canonical tenant/domain store and passes current ACL/time checks.
 - Automatic conversation-turn capture/promotion; live-turn retrieval is now optionally integrated into `NLPSystem` through an explicit tenant/domain/subject/purpose scope resolver. It does not auto-promote user utterances to active memory.
 - A production evidence resolver backed by canonical evidence records; the validator is an injected boundary.
 - PostgreSQL/RLS + Redis production storage adapters; current persistence is SQLite.
