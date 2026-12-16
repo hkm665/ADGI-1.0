@@ -363,7 +363,7 @@ The first executable vertical slice lives in `adgi/causal_memory.py` and is expo
 - Bounded graph expansion with deterministic fan-out, exact version joins, and endpoint ACL checks before returning edge/evidence metadata.
 - ACL-aware in-process LRU cache; every read rechecks static and optional dynamic ACL, including cache hits.
 - Correction, conflict marking, archival, feedback, audit events, and approved-only training export.
-- Token counting through an injected `token_counter` over the serialized materialized payload; UTF-8 byte/4 is only a fallback estimate.
+- Token counting uses the same allowlisted model-visible memory projection for budget admission and final `tokens_used`. An injected `token_counter` counts the serialized projection envelope and is labeled `injected_projection_token_counter`; without one, CMR counts semantic content/source/evidence units and labels the result `semantic_projection_estimate`. Neither label proves parity with the serving provider unless the injected counter is that provider's actual tokenizer and the full prompt/envelope contract is shared.
 
 ### Not yet implemented or not yet validated
 - Full L0/L1/L2/L3 cache hierarchy and dependency-aware cost-optimal eviction; current code has one bounded in-process LRU cache.
