@@ -14,7 +14,9 @@ from adgi.native_training import (
     save_native_checkpoint,
     train_native_transformer,
 )
-from adgi.native_data import build_text_dataloaders
+from adgi.native_data import TextDocument, build_text_dataloaders, load_text_documents, round_source_corpus_fingerprint
+from adgi.cognitive_context import CognitiveContextItem
+from adgi.multi_round_extraction import LEDGER_SCHEMA, ExtractionLedgerEntry, ledger_digest
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 
 
@@ -68,15 +70,18 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
 
 
     def test_round_context_requires_task_and_untrusted_evidence(self):
-        metadata = _validated_multi_round_metadata(self.round_one())
-        documents = [SimpleNamespace(
-            document_id="doc-1",
+        document = TextDocument(
+            document_id="doc-1", text="target text", source="fixture",
+            source_corpus_id="corpus-a",
             context=(
-                SimpleNamespace(channel="task", text='{"round":{"round_id":"corpus-a-round-1","round_index":1,"round_objective":"extract atomic facts"}}', trust="candidate"),
-                SimpleNamespace(channel="evidence", text="source text", source_ref="source://doc-1", trust="untrusted"),
+                CognitiveContextItem("task", '{"round":{"round_id":"corpus-a-round-1","round_index":1,"round_objective":"extract atomic facts"}}', "manifest://r1", "candidate"),
+                CognitiveContextItem("evidence", "source text", "source://doc-1", "untrusted"),
             ),
-        )]
-        _validate_round_context(documents, metadata)
+        )
+        metadata = self.round_one()
+        metadata["source_digest"] = round_source_corpus_fingerprint([document])
+        metadata = _validated_multi_round_metadata(metadata)
+        _validate_round_context([document], metadata)
 
     def test_round_context_rejects_missing_prior_ledger_on_later_round(self):
         value = self.round_one()
@@ -87,16 +92,18 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
             "prior_extractions_ref": "ledger://corpus-a/round-1",
             "prior_ledger_digest": "b" * 64,
         })
-        metadata = _validated_multi_round_metadata(value)
-        documents = [SimpleNamespace(
-            document_id="doc-2",
+        document = TextDocument(
+            document_id="doc-2", text="target text", source="fixture",
+            source_corpus_id="corpus-a",
             context=(
-                SimpleNamespace(channel="task", text='{"round":{"round_id":"corpus-a-round-2","round_index":2,"round_objective":"extract atomic facts"}}', trust="candidate"),
-                SimpleNamespace(channel="evidence", text="source text", source_ref="source://doc-2", trust="untrusted"),
+                CognitiveContextItem("task", '{"round":{"round_id":"corpus-a-round-2","round_index":2,"round_objective":"extract atomic facts"}}', "manifest://r2", "candidate"),
+                CognitiveContextItem("evidence", "source text", "source://doc-2", "untrusted"),
             ),
-        )]
+        )
+        value["source_digest"] = round_source_corpus_fingerprint([document])
+        metadata = _validated_multi_round_metadata(value)
         with self.assertRaisesRegex(ValueError, "candidate prior-ledger"):
-            _validate_round_context(documents, metadata)
+            _validate_round_context([document], metadata)
 
     def test_round_aware_loader_model_checkpoint_resume_end_to_end(self):
         import torch
