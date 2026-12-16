@@ -1,0 +1,467 @@
+"""Causal, temporal and budget-aware memory runtime for ADGI.
+
+The SQLite implementation is a standard-library reference runtime. It is deliberately
+separate from CognitiveStateStore: the latter remains the evidence/claim ledger, while
+this module manages reusable memory entities, typed relations, retrieval and cache.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+import sqlite3
+import threading
+import time
+import uuid
+from collections import OrderedDict, deque
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable, Mapping
+
+
+ENTITY_TYPES = {"FACT", "RULE", "DECISION", "EVENT", "PLAN", "TASK_STATE",
+                "HYPOTHESIS", "EVIDENCE", "CORRECTION"}
+STATUSES = {"PENDING", "VERIFYING", "ACTIVE", "CONFLICTED", "SUPERSEDED",
+            "ARCHIVED", "FROZEN"}
+DECAY_CLASSES = {"STABLE", "SLOW", "MEDIUM", "FAST", "EVENT", "INVALIDATED"}
+EDGE_TYPES = {"CAUSES", "ENABLES", "BLOCKS", "PRECEDES", "SUPPORTS",
+              "CONTRADICTS", "DERIVED_FROM", "SUPERSEDES", "PART_OF", "REQUIRES"}
+EPISTEMIC = {"VERIFIED", "SUPPORTED", "HYPOTHESIS", "OBSERVED", "DECLARED"}
+_DECAY_SECONDS = {"STABLE": None, "SLOW": 90 * 86400, "MEDIUM": 14 * 86400,
+                  "FAST": 3600, "EVENT": None, "INVALIDATED": 0}
+
+
+class CausalMemoryError(ValueError):
+    """Invalid memory contract or operation."""
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _tokens(text: str) -> set[str]:
+    return {x.casefold() for x in re.findall(r"[\w\u3400-\u9fff]+", text) if x}
+
+
+@dataclass(frozen=True)
+class MemoryRecord:
+    tenant_id: str
+    domain_id: str
+    idempotency_key: str
+    entity_type: str
+    content: str
+    source_refs: tuple[str, ...] = ()
+    source_hash: str = ""
+    valid_from: str | None = None
+    valid_to: str | None = None
+    decay_class: str = "MEDIUM"
+    importance: float = 0.5
+    causal_value: float = 0.0
+    reliability: float = 0.5
+    reuse_utility: float = 0.0
+    confidence: float = 0.5
+    status: str = "ACTIVE"
+    allowed_subjects: tuple[str, ...] = ("*",)
+    allowed_purposes: tuple[str, ...] = ("*",)
+    sensitivity: str = "INTERNAL"
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class MemoryHandle:
+    memory_id: str
+    version: int
+
+
+@dataclass
+class RetrievalResult:
+    items: list[dict[str, Any]]
+    handles: list[MemoryHandle]
+    tokens_used: int
+    candidate_count: int
+    cache_hits: int
+    omitted_due_to_budget: int
+
+
+class CausalMemoryRuntime:
+    """Versioned SQLite memory with evidence-gated graph and ACL-aware caches."""
+
+    def __init__(self, path: str | Path = ":memory:", *, cache_capacity: int = 512):
+        if cache_capacity < 0:
+            raise CausalMemoryError("cache_capacity must be non-negative")
+        self.path = str(path)
+        self.cache_capacity = cache_capacity
+        self._cache: OrderedDict[tuple, dict[str, Any]] = OrderedDict()
+        self._lock = threading.RLock()
+        self._db = sqlite3.connect(self.path, check_same_thread=False)
+        self._db.row_factory = sqlite3.Row
+        self._db.execute("PRAGMA foreign_keys=ON")
+        if self.path != ":memory:":
+            self._db.execute("PRAGMA journal_mode=WAL")
+        self._init_schema()
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+            self._cache.clear()
+
+    def _init_schema(self) -> None:
+        self._db.executescript("""
+        CREATE TABLE IF NOT EXISTS memories (
+          memory_id TEXT NOT NULL, tenant_id TEXT NOT NULL, domain_id TEXT NOT NULL,
+          idempotency_key TEXT NOT NULL, version INTEGER NOT NULL, entity_type TEXT NOT NULL,
+          content TEXT NOT NULL, source_refs TEXT NOT NULL, source_hash TEXT NOT NULL,
+          valid_from TEXT, valid_to TEXT, recorded_at TEXT NOT NULL,
+          decay_class TEXT NOT NULL, importance REAL NOT NULL, causal_value REAL NOT NULL,
+          reliability REAL NOT NULL, reuse_utility REAL NOT NULL, confidence REAL NOT NULL,
+          status TEXT NOT NULL, allowed_subjects TEXT NOT NULL, allowed_purposes TEXT NOT NULL,
+          sensitivity TEXT NOT NULL, metadata TEXT NOT NULL,
+          PRIMARY KEY(memory_id, version),
+          UNIQUE(tenant_id, domain_id, idempotency_key, version)
+        );
+        CREATE INDEX IF NOT EXISTS idx_mem_key ON memories(tenant_id,domain_id,idempotency_key,version);
+        CREATE INDEX IF NOT EXISTS idx_mem_status ON memories(tenant_id,domain_id,status,entity_type);
+        CREATE TABLE IF NOT EXISTS edges (
+          edge_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain_id TEXT NOT NULL,
+          source_id TEXT NOT NULL, source_version INTEGER NOT NULL,
+          target_id TEXT NOT NULL, target_version INTEGER NOT NULL,
+          edge_type TEXT NOT NULL, epistemic_status TEXT NOT NULL,
+          confidence REAL NOT NULL, evidence_refs TEXT NOT NULL, scope TEXT NOT NULL,
+          valid_from TEXT, valid_to TEXT, created_at TEXT NOT NULL,
+          FOREIGN KEY(source_id,source_version) REFERENCES memories(memory_id,version),
+          FOREIGN KEY(target_id,target_version) REFERENCES memories(memory_id,version)
+        );
+        CREATE INDEX IF NOT EXISTS idx_edges_source ON edges(tenant_id,domain_id,source_id,edge_type);
+        CREATE INDEX IF NOT EXISTS idx_edges_target ON edges(tenant_id,domain_id,target_id,edge_type);
+        CREATE TABLE IF NOT EXISTS feedback (
+          feedback_id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, version INTEGER NOT NULL,
+          outcome TEXT NOT NULL, usefulness REAL NOT NULL, evidence_ref TEXT, created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS audit (
+          event_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain_id TEXT NOT NULL,
+          action TEXT NOT NULL, memory_id TEXT, detail TEXT NOT NULL, created_at TEXT NOT NULL
+        );
+        """)
+        self._db.commit()
+
+    @staticmethod
+    def _validate_record(record: MemoryRecord) -> None:
+        if not isinstance(record, MemoryRecord):
+            raise CausalMemoryError("record must be a MemoryRecord")
+        for name in ("tenant_id", "domain_id", "idempotency_key", "content"):
+            if not isinstance(getattr(record, name), str) or not getattr(record, name).strip():
+                raise CausalMemoryError(f"{name} must be a non-empty string")
+        if record.entity_type not in ENTITY_TYPES:
+            raise CausalMemoryError("unsupported entity_type")
+        if record.status not in STATUSES or record.decay_class not in DECAY_CLASSES:
+            raise CausalMemoryError("unsupported status or decay_class")
+        for name in ("importance", "causal_value", "reliability", "reuse_utility", "confidence"):
+            value = getattr(record, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= 1:
+                raise CausalMemoryError(f"{name} must be finite and in [0,1]")
+        if record.valid_from and record.valid_to and record.valid_from > record.valid_to:
+            raise CausalMemoryError("valid_from must not be later than valid_to")
+        if not record.allowed_subjects or not record.allowed_purposes:
+            raise CausalMemoryError("ACL subject and purpose sets must be non-empty")
+
+    def _audit(self, tenant: str, domain: str, action: str,
+               memory_id: str | None, detail: Mapping[str, Any]) -> None:
+        self._db.execute("INSERT INTO audit VALUES(?,?,?,?,?,?,?)",
+                         (str(uuid.uuid4()), tenant, domain, action, memory_id, _json(detail), _now()))
+
+    def write(self, record: MemoryRecord) -> MemoryHandle:
+        self._validate_record(record)
+        with self._lock:
+            row = self._db.execute(
+                "SELECT memory_id,version FROM memories WHERE tenant_id=? AND domain_id=? AND idempotency_key=? ORDER BY version DESC LIMIT 1",
+                (record.tenant_id, record.domain_id, record.idempotency_key)).fetchone()
+            now = _now()
+            memory_id = row["memory_id"] if row else str(uuid.uuid4())
+            version = int(row["version"]) + 1 if row else 1
+            if row:
+                self._db.execute("UPDATE memories SET status='SUPERSEDED' WHERE memory_id=? AND version=?",
+                                 (memory_id, row["version"]))
+            source_hash = record.source_hash or hashlib.sha256(record.content.encode("utf-8")).hexdigest()
+            values = (memory_id, record.tenant_id, record.domain_id, record.idempotency_key,
+                      version, record.entity_type, record.content, _json(record.source_refs),
+                      source_hash, record.valid_from, record.valid_to, now, record.decay_class,
+                      float(record.importance), float(record.causal_value), float(record.reliability),
+                      float(record.reuse_utility), float(record.confidence), record.status,
+                      _json(record.allowed_subjects), _json(record.allowed_purposes),
+                      record.sensitivity, _json(dict(record.metadata)))
+            self._db.execute("INSERT INTO memories VALUES(" + ",".join("?" for _ in values) + ")", values)
+            self._audit(record.tenant_id, record.domain_id, "memory_write", memory_id,
+                        {"version": version, "entity_type": record.entity_type})
+            self._db.commit()
+            self._invalidate(memory_id)
+            return MemoryHandle(memory_id, version)
+
+    def _invalidate(self, memory_id: str) -> None:
+        for key in list(self._cache):
+            if key[0] == memory_id:
+                self._cache.pop(key, None)
+
+    def link(self, source: MemoryHandle, target: MemoryHandle, edge_type: str,
+             *, tenant_id: str, domain_id: str, evidence_refs: Iterable[str] = (),
+             epistemic_status: str = "HYPOTHESIS", confidence: float = 0.5,
+             scope: Mapping[str, str] | None = None,
+             valid_from: str | None = None, valid_to: str | None = None) -> str:
+        evidence_refs = tuple(evidence_refs)
+        if edge_type not in EDGE_TYPES or epistemic_status not in EPISTEMIC:
+            raise CausalMemoryError("unsupported edge_type or epistemic_status")
+        if not 0 <= confidence <= 1 or not math.isfinite(confidence):
+            raise CausalMemoryError("edge confidence must be in [0,1]")
+        if edge_type == "CAUSES" and (epistemic_status not in {"VERIFIED", "SUPPORTED"} or not evidence_refs):
+            raise CausalMemoryError("CAUSES requires VERIFIED/SUPPORTED status and evidence references")
+        if valid_from and valid_to and valid_from > valid_to:
+            raise CausalMemoryError("edge valid_from must not be later than valid_to")
+        with self._lock:
+            for handle in (source, target):
+                row = self._db.execute(
+                    "SELECT 1 FROM memories WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
+                    (handle.memory_id, handle.version, tenant_id, domain_id)).fetchone()
+                if not row:
+                    raise CausalMemoryError("edge endpoints must exist in the same tenant/domain")
+            edge_id = str(uuid.uuid4())
+            self._db.execute("INSERT INTO edges VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (edge_id, tenant_id, domain_id, source.memory_id, source.version,
+                 target.memory_id, target.version, edge_type, epistemic_status,
+                 confidence, _json(evidence_refs), _json(dict(scope or {})),
+                 valid_from, valid_to, _now()))
+            self._audit(tenant_id, domain_id, "memory_link", source.memory_id,
+                        {"target_id": target.memory_id, "edge_type": edge_type,
+                         "epistemic_status": epistemic_status})
+            self._db.commit()
+            self._cache.clear()
+            return edge_id
+
+    def _row_payload(self, row: sqlite3.Row) -> dict[str, Any]:
+        item = dict(row)
+        for key in ("source_refs", "allowed_subjects", "allowed_purposes", "metadata"):
+            item[key] = json.loads(item[key])
+        return item
+
+    @staticmethod
+    def _authorized(item: Mapping[str, Any], subject: str, purpose: str,
+                    tenant_id: str, domain_id: str) -> bool:
+        return (item["tenant_id"] == tenant_id and item["domain_id"] == domain_id
+                and ("*" in item["allowed_subjects"] or subject in item["allowed_subjects"])
+                and ("*" in item["allowed_purposes"] or purpose in item["allowed_purposes"]))
+
+    def get(self, handle: MemoryHandle, *, subject: str, purpose: str,
+            tenant_id: str, domain_id: str, policy_version: str = "1") -> dict[str, Any]:
+        if not all((subject, purpose, tenant_id, domain_id, policy_version)):
+            raise CausalMemoryError("subject, purpose, tenant, domain and policy_version are required")
+        with self._lock:
+            # Fetch and re-check ACL even on cache hits; cache is never authorization.
+            row = self._db.execute("SELECT * FROM memories WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
+                                   (handle.memory_id, handle.version, tenant_id, domain_id)).fetchone()
+            if row is None:
+                raise KeyError(handle.memory_id)
+            item = self._row_payload(row)
+            if not self._authorized(item, subject, purpose, tenant_id, domain_id):
+                self._audit(tenant_id, domain_id, "memory_read_denied", handle.memory_id, {"subject": subject, "purpose": purpose})
+                self._db.commit()
+                raise PermissionError("memory read denied by current ACL")
+            key = (handle.memory_id, handle.version, subject, tenant_id, domain_id, purpose, policy_version)
+            cached = self._cache.get(key)
+            if cached is not None:
+                self._cache.move_to_end(key)
+                return dict(cached)
+            if self.cache_capacity:
+                self._cache[key] = dict(item)
+                while len(self._cache) > self.cache_capacity:
+                    self._cache.popitem(last=False)
+            self._audit(tenant_id, domain_id, "memory_read", handle.memory_id, {"version": handle.version})
+            self._db.commit()
+            return item
+
+    @staticmethod
+    def _freshness(item: Mapping[str, Any], target_time: str) -> float:
+        decay = item["decay_class"]
+        if decay == "INVALIDATED" or item["status"] in {"SUPERSEDED", "ARCHIVED", "FROZEN"}:
+            return 0.0
+        if item["valid_from"] and target_time < item["valid_from"]:
+            return 0.0
+        if item["valid_to"] and target_time > item["valid_to"]:
+            return 0.0
+        ttl = _DECAY_SECONDS[decay]
+        if ttl is None:
+            return 1.0
+        age = max(0.0, (datetime.fromisoformat(target_time) -
+                        datetime.fromisoformat(item["recorded_at"])).total_seconds())
+        return math.exp(-age / ttl)
+
+    def _edges_for(self, ids: set[str], tenant: str, domain: str) -> list[dict[str, Any]]:
+        if not ids:
+            return []
+        marks = ",".join("?" for _ in ids)
+        rows = self._db.execute(
+            f"SELECT * FROM edges WHERE tenant_id=? AND domain_id=? AND (source_id IN ({marks}) OR target_id IN ({marks}))",
+            (tenant, domain, *ids, *ids)).fetchall()
+        return [dict(row) for row in rows]
+
+    def search(self, query: str, *, subject: str, purpose: str, tenant_id: str,
+               domain_id: str, token_budget: int, target_time: str | None = None,
+               entity_types: Iterable[str] | None = None, max_hops: int = 1,
+               max_fanout: int = 8, policy_version: str = "1") -> RetrievalResult:
+        if not isinstance(query, str) or not query.strip():
+            raise CausalMemoryError("query must be non-empty")
+        if token_budget < 0 or max_hops < 0 or max_fanout < 1:
+            raise CausalMemoryError("invalid retrieval budget or graph bounds")
+        if not all((subject, purpose, tenant_id, domain_id, policy_version)):
+            raise CausalMemoryError("subject, purpose, tenant, domain and policy_version are required")
+        target_time = target_time or _now()
+        qtokens = _tokens(query)
+        type_filter = set(entity_types or ())
+        if type_filter - ENTITY_TYPES:
+            raise CausalMemoryError("unsupported entity type filter")
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM memories WHERE tenant_id=? AND domain_id=? AND status IN ('ACTIVE','CONFLICTED','VERIFYING') ORDER BY version DESC",
+                (tenant_id, domain_id)).fetchall()
+            candidates = []
+            for raw in rows:
+                item = self._row_payload(raw)
+                if not self._authorized(item, subject, purpose, tenant_id, domain_id):
+                    continue
+                if type_filter and item["entity_type"] not in type_filter:
+                    continue
+                freshness = self._freshness(item, target_time)
+                if freshness <= 0:
+                    continue
+                terms = _tokens(item["content"] + " " + " ".join(item["metadata"].keys()))
+                relevance = len(qtokens & terms) / max(1, len(qtokens))
+                if relevance <= 0 and query.casefold() not in item["content"].casefold():
+                    continue
+                relevance = max(relevance, 1.0 if query.casefold() in item["content"].casefold() else 0.0)
+                conflict_penalty = 0.2 if item["status"] == "CONFLICTED" else 0.0
+                score = (0.20 * item["importance"] + 0.20 * item["causal_value"]
+                         + 0.15 * freshness + 0.20 * item["reliability"]
+                         + 0.10 * item["reuse_utility"] + 0.15 * relevance
+                         - conflict_penalty)
+                item.update({"freshness": freshness, "query_relevance": relevance, "priority": score})
+                candidates.append(item)
+            candidates.sort(key=lambda x: (x["priority"], x["recorded_at"]), reverse=True)
+            selected: dict[str, dict[str, Any]] = {x["memory_id"]: x for x in candidates}
+            expanded_edges: list[dict[str, Any]] = []
+            frontier = set(selected)
+            for _ in range(max_hops):
+                if not frontier:
+                    break
+                edges = self._edges_for(frontier, tenant_id, domain_id)
+                next_ids: set[str] = set()
+                for edge in edges:
+                    if edge["epistemic_status"] not in {"VERIFIED", "SUPPORTED", "OBSERVED", "DECLARED"}:
+                        continue
+                    if edge["valid_from"] and target_time < edge["valid_from"]:
+                        continue
+                    if edge["valid_to"] and target_time > edge["valid_to"]:
+                        continue
+                    expanded_edges.append(edge)
+                    next_ids.update({edge["source_id"], edge["target_id"]} - set(selected))
+                frontier = set()
+                for mid in list(next_ids)[:max_fanout]:
+                    latest = self._db.execute(
+                        "SELECT * FROM memories WHERE memory_id=? AND tenant_id=? AND domain_id=? ORDER BY version DESC LIMIT 1",
+                        (mid, tenant_id, domain_id)).fetchone()
+                    if latest:
+                        item = self._row_payload(latest)
+                        if (self._authorized(item, subject, purpose, tenant_id, domain_id)
+                            and self._freshness(item, target_time) > 0):
+                            item.update({"freshness": self._freshness(item, target_time),
+                                         "query_relevance": 0.0, "priority": 0.10 * item["causal_value"] + 0.10 * item["importance"]})
+                            selected[mid] = item
+                            frontier.add(mid)
+            # Direct matches rank before graph-only context. Budget uses conservative
+            # character/4 estimate; callers can replace with tokenizer-aware accounting.
+            ordered = sorted(selected.values(), key=lambda x: (x["priority"], x["recorded_at"]), reverse=True)
+            output, handles, used, omitted, hits = [], [], 0, 0, 0
+            for item in ordered:
+                estimate = max(1, math.ceil(len(item["content"]) / 4))
+                if used + estimate > token_budget:
+                    omitted += 1
+                    continue
+                handle = MemoryHandle(item["memory_id"], int(item["version"]))
+                # get() performs fresh ACL evaluation; this is also where cache is used.
+                payload = self.get(handle, subject=subject, purpose=purpose, tenant_id=tenant_id,
+                                   domain_id=domain_id, policy_version=policy_version)
+                cache_key = (handle.memory_id, handle.version, subject, tenant_id, domain_id, purpose, policy_version)
+                hits += int(cache_key in self._cache)
+                payload.update({"priority": item["priority"], "freshness": item["freshness"],
+                                "query_relevance": item["query_relevance"]})
+                output.append(payload)
+                handles.append(handle)
+                used += estimate
+            return RetrievalResult(output, handles, used, len(candidates), hits, omitted)
+
+    def correct(self, handle: MemoryHandle, replacement: MemoryRecord,
+                *, authority: str, evidence_refs: Iterable[str]) -> MemoryHandle:
+        if not authority.strip() or not tuple(evidence_refs):
+            raise CausalMemoryError("correction requires authority and evidence references")
+        if (replacement.tenant_id, replacement.domain_id, replacement.idempotency_key) == ("", "", ""):
+            raise CausalMemoryError("invalid replacement identity")
+        with self._lock:
+            row = self._db.execute("SELECT * FROM memories WHERE memory_id=? AND version=?",
+                                   (handle.memory_id, handle.version)).fetchone()
+            if row is None:
+                raise KeyError(handle.memory_id)
+            old = self._row_payload(row)
+            if (replacement.tenant_id, replacement.domain_id, replacement.idempotency_key) != (
+                    old["tenant_id"], old["domain_id"], old["idempotency_key"]):
+                raise CausalMemoryError("correction must retain tenant/domain/idempotency identity")
+            merged_meta = dict(replacement.metadata)
+            merged_meta["correction_of"] = {"memory_id": handle.memory_id, "version": handle.version}
+            merged_meta["correction_authority"] = authority
+            merged_meta["correction_evidence_refs"] = list(evidence_refs)
+            updated = MemoryRecord(**{**asdict(replacement), "metadata": merged_meta})
+            new_handle = self.write(updated)
+            self._audit(old["tenant_id"], old["domain_id"], "memory_correct", handle.memory_id,
+                        {"old_version": handle.version, "new_version": new_handle.version, "authority": authority})
+            self._db.commit()
+            return new_handle
+
+    def feedback(self, handle: MemoryHandle, outcome: str, usefulness: float,
+                 evidence_ref: str | None = None) -> None:
+        if not outcome.strip() or isinstance(usefulness, bool) or not math.isfinite(usefulness) or not 0 <= usefulness <= 1:
+            raise CausalMemoryError("outcome must be non-empty and usefulness in [0,1]")
+        with self._lock:
+            row = self._db.execute("SELECT tenant_id,domain_id FROM memories WHERE memory_id=? AND version=?",
+                                   (handle.memory_id, handle.version)).fetchone()
+            if not row:
+                raise KeyError(handle.memory_id)
+            self._db.execute("INSERT INTO feedback VALUES(?,?,?,?,?,?,?)",
+                             (str(uuid.uuid4()), handle.memory_id, handle.version, outcome,
+                              usefulness, evidence_ref, _now()))
+            # Feedback changes reuse utility only; never confidence/reliability.
+            agg = self._db.execute("SELECT AVG(usefulness),COUNT(*) FROM feedback WHERE memory_id=?",
+                                   (handle.memory_id,)).fetchone()
+            self._db.execute("UPDATE memories SET reuse_utility=? WHERE memory_id=? AND version=?",
+                             (float(agg[0]), handle.memory_id, handle.version))
+            self._audit(row["tenant_id"], row["domain_id"], "memory_feedback", handle.memory_id,
+                        {"outcome": outcome, "usefulness": usefulness})
+            self._db.commit()
+            self._invalidate(handle.memory_id)
+
+    def audit_events(self, *, tenant_id: str, domain_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db.execute("SELECT * FROM audit WHERE tenant_id=? AND domain_id=? ORDER BY created_at",
+                                    (tenant_id, domain_id)).fetchall()
+            return [{**dict(row), "detail": json.loads(row["detail"])} for row in rows]
+
+    def stats(self, *, tenant_id: str, domain_id: str) -> dict[str, int]:
+        with self._lock:
+            rows = self._db.execute("SELECT status,COUNT(*) n FROM memories WHERE tenant_id=? AND domain_id=? GROUP BY status",
+                                    (tenant_id, domain_id)).fetchall()
+            result = {status: 0 for status in STATUSES}
+            result.update({row["status"]: row["n"] for row in rows})
+            result["edges"] = self._db.execute("SELECT COUNT(*) FROM edges WHERE tenant_id=? AND domain_id=?",
+                                               (tenant_id, domain_id)).fetchone()[0]
+            result["cache_entries"] = len(self._cache)
+            return result
