@@ -147,7 +147,7 @@ def main():
         save_native_checkpoint(
             output_path,
             model,
-            optimizer=result["optimizer"],
+            optimizer=None,
             training_state={
                 "completed_epochs": result["completed_epochs"],
                 "global_step": result["global_step"],
@@ -163,10 +163,9 @@ def main():
                     "cognitive_state_mode": training_config.cognitive_state_mode,
                 },
                 "partial_epoch": bool(result["stopped_at_max_steps"]),
-                "resume_policy": (
-                    "restart_incomplete_epoch_from_start"
-                    if result["stopped_at_max_steps"] else "continue_next_epoch"
-                ),
+                "checkpoint_kind": "partial_inference_snapshot",
+                "resume_supported": False,
+                "resume_policy": "inference_only",
             },
             tokenizer_metadata=metadata,
         )
@@ -175,6 +174,7 @@ def main():
         "checkpoint_saved": output_path.is_file(),
         "checkpoint_saved_by_epoch_trainer": checkpoint_saved_by_epoch_trainer,
         "partial_epoch_checkpoint": bool(result["stopped_at_max_steps"]),
+        "resume_supported": checkpoint_saved_by_trainer or False,
         "output_checkpoint": str(output_path),
         "dataset_sha256": dataset_sha256,
         "pretrained_checkpoint_sha256": pretrained_sha256,
