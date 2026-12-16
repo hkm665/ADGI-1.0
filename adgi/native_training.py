@@ -450,6 +450,8 @@ def load_native_checkpoint(
         child_index = expected_multi_round["round_index"]
         if child_index != parent_index + 1:
             raise ValueError("cross-round transition must advance exactly one round")
+        if expected_multi_round["round_id"] == normalized_saved_multi_round["round_id"]:
+            raise ValueError("child round_id must differ from the parent round_id")
         if expected_multi_round.get("parent_round_id") != normalized_saved_multi_round["round_id"]:
             raise ValueError("child parent_round_id does not match checkpoint round_id")
         expected_parent_sha = expected_multi_round.get("parent_checkpoint_sha256")
