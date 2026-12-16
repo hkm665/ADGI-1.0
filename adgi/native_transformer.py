@@ -248,13 +248,14 @@ if torch is not None:
      nn.GELU(),
      nn.Linear(config.d_model*2,config.d_model),
     )
-   # Keep the new record encoder exactly identity-equivalent at initialization.
-   if config.enable_lcsi:
-    nn.init.zeros_(self.cognitive_state_record_mlp[2].weight)
-    nn.init.zeros_(self.cognitive_state_record_mlp[2].bias)
    self.layers=nn.ModuleList([TransformerBlock(config) for _ in range(config.n_layers)])
    self.final_norm=RMSNorm(config.d_model,config.norm_eps); self.lm_head=nn.Linear(config.d_model,config.vocab_size,bias=False)
    self.apply(self._init_weights)
+   # Keep the new record encoder exactly identity-equivalent at initialization.
+   # This must run after the generic Linear initializer.
+   if config.enable_lcsi:
+    nn.init.zeros_(self.cognitive_state_record_mlp[2].weight)
+    nn.init.zeros_(self.cognitive_state_record_mlp[2].bias)
    # The generic Linear initializer also visits the LCSI projection. Preserve its
    # normal trainable initialization while the zero gate guarantees identity.
    if config.tie_embeddings: self.lm_head.weight=self.token_embedding.weight
