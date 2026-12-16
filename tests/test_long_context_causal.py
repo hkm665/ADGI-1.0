@@ -226,7 +226,7 @@ def test_long_context_causal_checkpoint_round_trip_restores_memory_and_optimizer
         tokenizer_metadata={"tokenizer": "byte-tokenizer-v1", "vocab_size": 64},
     )
     assert metadata["global_step"] == 7
-    assert metadata["objective_id"] == "LONG_CONTEXT_CAUSAL_LM"
+    assert metadata["objective_id"] == "LONG_CONTEXT_CAUSAL_LM_V2"
     for name, value in restored.state_dict().items():
         assert torch.equal(value, expected[name]), name
     assert restored_optimizer.state_dict()["state"]
