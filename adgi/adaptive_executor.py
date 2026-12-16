@@ -122,6 +122,7 @@ def adaptive_forward(
     max_executed_layers: int | None = None,
     halting_controller: Any | None = None,
     halt_probability_threshold: float = 0.90,
+    allow_early_exit: bool = False,
 ) -> dict[str, Any]:
     """Run staged inference, returning logits and an auditable decision trace.
 
@@ -144,6 +145,8 @@ def adaptive_forward(
         raise ValueError("policy max_layers must equal model.config.n_layers")
     if isinstance(task_complexity, bool) or not math.isfinite(float(task_complexity)) or not 0 <= task_complexity <= 1:
         raise ValueError("task_complexity must be finite and in [0, 1]")
+    if not isinstance(allow_early_exit, bool):
+        raise ValueError("allow_early_exit must be a boolean")
     if (
         isinstance(halt_probability_threshold, bool)
         or not math.isfinite(float(halt_probability_threshold))
@@ -271,7 +274,16 @@ def adaptive_forward(
         )
         decision = active_policy.decide(layer_end, signals)
         halt_probability = None
-        if decision.action == "halt_early" and halting_controller is not None:
+        if decision.action == "halt_early" and not allow_early_exit:
+            decision = AdaptiveComputeDecision(
+                action="continue",
+                current_layer=layer_end,
+                next_layer_end=min(layer_end + active_policy.stage_size, budget_cap),
+                required_minimum_depth=decision.required_minimum_depth,
+                reason="early_exit_disabled_until_calibration_gate",
+                requires_abstention_or_qualification=False,
+            )
+        if decision.action == "halt_early" and allow_early_exit and halting_controller is not None:
             features = torch.tensor([[
                 signals.task_complexity,
                 signals.prediction_uncertainty,
