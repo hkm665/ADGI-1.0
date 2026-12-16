@@ -168,3 +168,35 @@ This is useful and should be reused as the execution microbenchmark rather than 
 - Make the run emit a machine-readable artifact with exact code/config/data/tokenizer/checkpoint digests.
 
 **Review severity:** P1 for architecture selection; not a blocker for using the current script as a preliminary execution profiler. No benchmark performance result is claimed by this audit.
+## 11. Quality-evaluation readiness audit — frozen native long-context gold set is still missing
+
+Reviewed the PR #71 branch benchmark/evaluation inventory and these files:
+- benchmarks/nlp_understanding_cases.manifest.json
+- docs/NLP_MODEL_QUALITY_EVALUATION.md
+- docs/NATIVE_MULTITURN_EVALUATION_V1.md
+- docs/ADGI_NATIVE_TRANSFORMER.md
+- examples/chinese_raw/heldout_gold.json
+
+### What exists
+
+- The 30-case Chinese understanding suite is frozen by SHA-256 and explicitly forbidden for training, which is useful as a regression set.
+- Its manifest explicitly says assertions are author-written and not independent human gold. It must not be used as the sole quality-promotion dataset.
+- The native multi-turn evaluation contract is substantially stronger: heldout split, human_adjudicated status, at least two annotators, adjudication, source manifest and complete phenomenon coverage are required.
+- The four-case raw-Chinese segmentation holdout is a small tokenizer diagnostic, not a language-understanding or long-context benchmark.
+
+### Critical gap
+
+The branch inventory contains the multi-turn evaluation specification and evaluator, but no actual dataset satisfying the human-adjudicated V2 contract. There is also no frozen 600KiB-scale cross-chunk reasoning gold set in the reviewed benchmark inventory.
+
+Furthermore, docs/ADGI_NATIVE_TRANSFORMER.md explicitly states that the native Transformer is randomly initialized/research-only and is not yet the model behind NLPSystem; the current serving path still calls the configured LanguageProvider. This is an important truth boundary: current native CI and synthetic compute benchmarks do not demonstrate that ADGI can yet conduct ordinary user dialogue using its own trained model.
+
+### Required next dataset milestone
+
+1. Freeze a human-adjudicated Chinese multi-turn V2 set with at least two annotators, adjudication records, license/source manifest and sealed heldout split.
+2. Add long-context cases at multiple byte/token lengths, including true 600KiB inputs, with evidence placed before/after chunk boundaries and at near/medium/far distances.
+3. Include exact numbers/units/dates/IDs, code and JSON, negation/exceptions, contradiction updates, chronology, distractors, multilingual/mixed-script and exact byte-span attribution.
+4. Store per-case expected outputs, source spans, scoring rubric and dataset digest; forbid training, prompt tuning and model-selection leakage on the sealed split.
+5. Report per-category denominators, exact-match and semantic adjudication scores, NLL/PPL where applicable, calibration/abstention, context truncation, latency and source-attribution accuracy.
+6. Keep the existing 30-case author-written suite as a visible regression suite, not a replacement for independent gold.
+
+**Review severity:** P1 for any language-quality or architecture-promotion claim; P0 if current random-initialized native code is represented as an already usable ADGI dialogue model. No language-quality validation is claimed.
