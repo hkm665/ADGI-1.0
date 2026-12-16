@@ -9,8 +9,8 @@ from adgi.adaptive_controller import (
     AdaptiveHaltingController,
     halting_controller_objective,
 )
-from adgi.adaptive_compute import AdaptiveComputePolicy
-from adgi.adaptive_executor import TrustedRuntimeEvidence, adaptive_forward
+from adgi.adaptive_compute import AdaptiveComputeCalibration, AdaptiveComputePolicy
+from adgi.adaptive_executor import TrustedRuntimeEvidence, adaptive_forward, compute_model_fingerprint
 from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
@@ -30,11 +30,24 @@ class AdaptiveControllerTests(unittest.TestCase):
     def test_controller_below_threshold_blocks_policy_early_exit(self):
         torch.manual_seed(9)
         model = build_model(NativeTransformerConfig(
-            vocab_size=32, d_model=16, n_layers=4, n_heads=4,
+            vocab_size=32, d_model=16, n_layers=48, n_heads=4,
             n_kv_heads=2, d_ff=32, max_seq_len=16, dropout=0.0,
         )).eval()
+        model.lm_head = torch.nn.Linear(16, 32, bias=True)
+        torch.nn.init.zeros_(model.lm_head.weight)
+        torch.nn.init.full_(model.lm_head.bias, -10.0)
+        model.lm_head.bias.data[0] = 10.0
+        fingerprint = compute_model_fingerprint(model)
+        calibration = AdaptiveComputeCalibration(
+            model_fingerprint=fingerprint,
+            benchmark_sha256="b" * 64,
+            validation_report_sha256="c" * 64,
+            attestation_sha256="d" * 64,
+            quality_lower_bounds={16: 0.999, 48: 1.0},
+            max_quality_regression=0.01,
+        )
         policy = AdaptiveComputePolicy(
-            max_layers=4, stage_size=1, minimum_layers=2,
+            max_layers=48, stage_size=1, minimum_layers=16,
             max_task_complexity=1.0, max_prediction_uncertainty=1.0,
             min_prediction_stability=0.0, min_representation_convergence=0.0,
         )
@@ -47,20 +60,34 @@ class AdaptiveControllerTests(unittest.TestCase):
             task_complexity=0.0,
             trusted_evidence=TrustedRuntimeEvidence(1.0, 1.0),
             halting_controller=controller, halt_probability_threshold=0.9,
+            calibration=calibration, model_fingerprint=fingerprint,
             allow_early_exit=True,
         )
-        self.assertEqual(result["executed_layers"], 4)
-        self.assertIsNotNone(result["audit"][1].halting_probability)
-        self.assertLess(result["audit"][1].halting_probability, 0.9)
+        self.assertEqual(result["executed_layers"], 48)
+        self.assertIsNotNone(result["audit"][15].halting_probability)
+        self.assertLess(result["audit"][15].halting_probability, 0.9)
 
     def test_controller_above_threshold_allows_policy_approved_exit(self):
         torch.manual_seed(10)
         model = build_model(NativeTransformerConfig(
-            vocab_size=32, d_model=16, n_layers=4, n_heads=4,
+            vocab_size=32, d_model=16, n_layers=48, n_heads=4,
             n_kv_heads=2, d_ff=32, max_seq_len=16, dropout=0.0,
         )).eval()
+        model.lm_head = torch.nn.Linear(16, 32, bias=True)
+        torch.nn.init.zeros_(model.lm_head.weight)
+        torch.nn.init.full_(model.lm_head.bias, -10.0)
+        model.lm_head.bias.data[0] = 10.0
+        fingerprint = compute_model_fingerprint(model)
+        calibration = AdaptiveComputeCalibration(
+            model_fingerprint=fingerprint,
+            benchmark_sha256="b" * 64,
+            validation_report_sha256="c" * 64,
+            attestation_sha256="d" * 64,
+            quality_lower_bounds={16: 0.999, 48: 1.0},
+            max_quality_regression=0.01,
+        )
         policy = AdaptiveComputePolicy(
-            max_layers=4, stage_size=1, minimum_layers=2,
+            max_layers=48, stage_size=1, minimum_layers=16,
             max_task_complexity=1.0, max_prediction_uncertainty=1.0,
             min_prediction_stability=0.0, min_representation_convergence=0.0,
         )
@@ -73,8 +100,10 @@ class AdaptiveControllerTests(unittest.TestCase):
             task_complexity=0.0,
             trusted_evidence=TrustedRuntimeEvidence(1.0, 1.0),
             halting_controller=controller, halt_probability_threshold=0.9,
+            calibration=calibration, model_fingerprint=fingerprint,
+            allow_early_exit=True,
         )
-        self.assertEqual(result["executed_layers"], 2)
+        self.assertEqual(result["executed_layers"], 16)
         self.assertTrue(result["early_exit"])
 
 
