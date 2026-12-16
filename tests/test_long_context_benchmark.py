@@ -107,6 +107,8 @@ def test_benchmark_checkpoint_round_trip_reports_restored_state(tmp_path: Path):
     assert round_trip["optimizer_state_restored_exactly"] is True
     # The reload must not be a no-op: the fresh objects differed before loading.
     assert round_trip["fresh_objects_were_distinct_before_load"] is True
+    assert round_trip["fresh_process"] is True
+    assert round_trip["round_trip_process_id"] != round_trip["parent_process_id"]
     assert round_trip["persisted_tokenizer_metadata_matches"] is True
     assert round_trip["persisted_optimizer_config_matches"] is True
 
