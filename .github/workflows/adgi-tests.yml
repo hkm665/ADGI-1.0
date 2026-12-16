@@ -35,6 +35,12 @@ jobs:
         run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: ADGI native Transformer forward, gradient and causal-mask tests
         run: python -m unittest tests.test_native_transformer -v
+      - name: ADGI adaptive compute policy and safety contracts
+        run: python -m unittest tests.test_adaptive_compute -v
+      - name: ADGI staged adaptive inference, refinement and multi-exit training
+        run: python -m unittest tests.test_adaptive_executor -v
+      - name: ADGI held-out exit-depth calibration utility
+        run: python -m unittest tests.test_adaptive_calibration -v
       - name: ADGI native Transformer training and checkpoint lifecycle
         run: python -m unittest tests.test_native_training -v
       - name: ADGI native continual learning Fisher EWC and replay lifecycle
