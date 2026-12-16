@@ -172,6 +172,12 @@ class InMemoryConversationStore:
             if actual != expected_version:
                 raise ConversationConflict(
                     f"conversation version conflict: expected {expected_version}, actual {actual}")
+            if current is not None and (
+                len(state.turns) < len(current.turns)
+                or tuple(state.turns[:len(current.turns)]) != current.turns
+            ):
+                raise NLPSystemError(
+                    "persisted conversation turns are immutable and append-only")
             saved = ConversationState(
                 conversation_id=state.conversation_id,
                 version=actual + 1,
@@ -290,12 +296,20 @@ class SQLiteConversationStore:
                         raise NLPSystemError("idempotency record exists without conversation state")
                     return self._decode(state.conversation_id, row[0], row[1])
             row = connection.execute(
-                "SELECT version FROM conversations WHERE conversation_id=?",
+                "SELECT version, payload FROM conversations WHERE conversation_id=?",
                 (state.conversation_id,)).fetchone()
             actual = row[0] if row else 0
             if actual != expected_version:
                 raise ConversationConflict(
                     f"conversation version conflict: expected {expected_version}, actual {actual}")
+            if row is not None:
+                current = self._decode(state.conversation_id, row[0], row[1])
+                if (
+                    len(state.turns) < len(current.turns)
+                    or tuple(state.turns[:len(current.turns)]) != current.turns
+                ):
+                    raise NLPSystemError(
+                        "persisted conversation turns are immutable and append-only")
             saved = ConversationState(
                 conversation_id=state.conversation_id, version=actual + 1,
                 turns=tuple(state.turns), interpretations=tuple(state.interpretations),
