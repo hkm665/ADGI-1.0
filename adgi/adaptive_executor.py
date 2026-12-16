@@ -261,8 +261,7 @@ def adaptive_forward(
             answerability=float(evidence.answerability),
             source_reliability=float(evidence.source_reliability),
             budget_remaining_fraction=(
-                1.0 if layer_end == cfg.n_layers
-                else max(0.0, (budget_cap - layer_end) / cfg.n_layers)
+                max(0.0, (budget_cap - layer_end) / cfg.n_layers)
             ),
             unresolved_conflict=evidence.unresolved_conflict,
             out_of_distribution=evidence.out_of_distribution,
