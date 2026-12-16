@@ -482,6 +482,7 @@ def test_streaming_tbptt_backward_matches_single_graph_truncated_gradients():
         chunk_size=3,
         memory_slots=3,
         chunk_latent_count=2,
+        activation_checkpointing=True,
         gradient_horizon_chunks=2,
     )
     streaming.load_state_dict(reference.state_dict())
