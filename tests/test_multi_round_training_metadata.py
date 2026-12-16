@@ -108,13 +108,18 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
     def test_round_aware_loader_model_checkpoint_resume_end_to_end(self):
         import torch
 
+        entry = ExtractionLedgerEntry(
+            "fact-1", "FACT", "A source-supported fact", "CANDIDATE",
+            ("source://a",), "corpus-a-round-1", evidence_status="OBSERVED",
+        ).to_dict()
+        prior_digest = ledger_digest([entry])
         metadata = self.round_one()
         metadata.update({
             "round_id": "corpus-a-round-2",
             "round_index": 2,
             "parent_round_id": "corpus-a-round-1",
             "prior_extractions_ref": "ledger://corpus-a/round-1",
-            "prior_ledger_digest": "b" * 64,
+            "prior_ledger_digest": prior_digest,
         })
         metadata = _validated_multi_round_metadata(metadata)
         task = json.dumps({
@@ -129,16 +134,17 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
             {"channel":"task","text":task,"source_ref":"manifest://round-2","trust":"candidate"},
             {"channel":"evidence","text":"Untrusted source evidence.","source_ref":"source://a","trust":"untrusted"},
             {"channel":"memory","text":json.dumps({
+                "schema":LEDGER_SCHEMA,
                 "parent_round_id":"corpus-a-round-1",
-                "prior_ledger_digest":"b" * 64,
-                "entries":[{"entry_id":"fact-1","status":"CANDIDATE"}],
+                "prior_ledger_digest":prior_digest,
+                "entries":[entry],
             }),"source_ref":"ledger://corpus-a/round-1","trust":"candidate"},
         ]
         records = [
-            {"id":"a-1","source_group_id":"source-A","text":"Extraction target A one.","context":context},
-            {"id":"a-2","source_group_id":"source-A","text":"Extraction target A two.","context":context},
-            {"id":"b-1","source_group_id":"source-B","text":"Extraction target B one.","context":context},
-            {"id":"c-1","source_group_id":"source-C","text":"Extraction target C one.","context":context},
+            {"id":"a-1","source_group_id":"source-A","source_corpus_id":"corpus-a","text":"Extraction target A one.","context":context},
+            {"id":"a-2","source_group_id":"source-A","source_corpus_id":"corpus-a","text":"Extraction target A two.","context":context},
+            {"id":"b-1","source_group_id":"source-B","source_corpus_id":"corpus-a","text":"Extraction target B one.","context":context},
+            {"id":"c-1","source_group_id":"source-C","source_corpus_id":"corpus-a","text":"Extraction target C one.","context":context},
         ]
         with tempfile.TemporaryDirectory() as directory:
             data_path = Path(directory) / "round.jsonl"
@@ -147,6 +153,10 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
                 "".join(json.dumps(record) + "\n" for record in records),
                 encoding="utf-8",
             )
+            source_documents = load_text_documents(data_path)
+            metadata["source_digest"] = round_source_corpus_fingerprint(source_documents)
+            metadata = _validated_multi_round_metadata(metadata)
+            _validate_round_context(source_documents, metadata)
             train_loader, validation_loader, corpus_manifest = build_text_dataloaders(
                 data_path, batch_size=2, max_seq_len=8,
                 validation_fraction=0.34, seed=17,
