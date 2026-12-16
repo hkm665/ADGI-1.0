@@ -36,6 +36,11 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertEqual(len(model.layers),80)
   self.assertEqual(model.config.n_layers,80)
 
+ def test_position_capacity_must_cover_active_sequence_window(self):
+  with self.assertRaisesRegex(ValueError,"max_position_embeddings must be >= max_seq_len"):
+   self.config(max_seq_len=64,max_position_embeddings=32).validate()
+  self.assertEqual(self.config(max_seq_len=64,max_position_embeddings=128).max_position_embeddings,128)
+
  def test_moe_is_opt_in_and_default_ffn_remains_dense(self):
   dense=build_model(self.config())
   self.assertEqual(self.config().ffn_type,"swiglu")
