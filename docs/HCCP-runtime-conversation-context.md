@@ -22,7 +22,7 @@ derived, versioned evidence.
   not automatically a correction.
 - **Materialization:** inject recent raw turns plus active evidence from older
   turns. Evidence already present in recent verbatim turns is not injected a
-  second time.
+  second time, including when a recent duplicate was collapsed behind an older canonical record.
 - **Budget:** count with the exact serving tokenizer. If protected recent turns
   alone exceed the budget, fail closed and request a larger budget or an
   explicit user-approved policy; never silently truncate.
