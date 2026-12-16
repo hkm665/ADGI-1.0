@@ -324,6 +324,7 @@ class FullContextComputeTests(unittest.TestCase):
         observed = torch.cat(seen_position_ids, dim=0)
         expected = torch.tensor([
             list(range(8)), list(range(8, 16)), list(range(16, 24)),
+            list(range(8)), list(range(8, 16)), list(range(16, 24)),
         ])
         self.assertTrue(torch.equal(observed, expected))
         self.assertEqual(result["processed_tokens"].tolist(), [17])
