@@ -524,10 +524,10 @@ def configure_native_lcsi_trainability(
     train_lora_adapters: bool = False,
     train_moe_parameters: bool = False,
 ) -> dict[str, Any]:
-    """Freeze the Native backbone and expose the canonical in-block LCSI readers.
+    """Freeze the Native backbone and expose LCSI readers plus typed-record encoder.
 
-    The typed record encoder has no private parameters: it uses the shared token
-    and context-type embeddings. Those embeddings stay frozen in adapter-only
+    The learned record-level encoder is private LCSI state. Token and context-type
+    embeddings remain shared with the backbone and stay frozen in adapter-only
     mode unless train_shared_state_embeddings=True is explicitly requested.
     """
     _require_torch()
