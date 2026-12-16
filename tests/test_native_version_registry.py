@@ -92,11 +92,12 @@ class NativeVersionRegistryTests(unittest.TestCase):
     def test_pending_intent_is_reconciled_after_pointer_swap_crash(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            digest, _, _ = self.make_registered(root / "source", root / "registry", "one")
+            first, _, _ = self.make_registered(root / "source-a", root / "registry", "one")
+            second, _, _ = self.make_registered(root / "source-b", root / "registry", "two")
             registry = root / "registry"
             intent = {
                 "from_package_sha256": None,
-                "to_package_sha256": digest,
+                "to_package_sha256": first,
                 "generation": 1,
                 "operation": "PROMOTE",
                 "reason": "simulated crash recovery",
@@ -105,16 +106,19 @@ class NativeVersionRegistryTests(unittest.TestCase):
             _write_pointer(registry, {
                 "schema": "adgi-training-version-registry-v1",
                 "generation": 1,
-                "package_sha256": digest,
+                "package_sha256": first,
                 "previous_package_sha256": None,
                 "operation": "PROMOTE",
                 "reason": "simulated crash recovery",
             })
+            self.assertTrue(verify_version_registry(registry)["pending_promotion_commit"])
+            promote_version(
+                registry, second, expected_active_sha256=first,
+                reason="next operation triggers recovery",
+            )
             report = verify_version_registry(registry)
-            self.assertTrue(report["pending_promotion_commit"])
-            active = get_active_version(registry)
-            self.assertEqual(active["pointer"]["package_sha256"], digest)
-            self.assertFalse(verify_version_registry(registry)["pending_promotion_commit"] is False)
+            self.assertFalse(report["pending_promotion_commit"])
+            self.assertEqual(report["active_package_sha256"], second)
 
     def test_event_journal_tampering_is_detected(self):
         with tempfile.TemporaryDirectory() as directory:
