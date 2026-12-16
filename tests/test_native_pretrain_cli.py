@@ -14,9 +14,14 @@ class LongContextPretrainCliTests(unittest.TestCase):
     def test_long_context_objective_runs_causal_trainer_and_writes_identity_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            corpus = root / "one-document.txt"
-            corpus.write_text(
+            corpus = root / "corpus"
+            corpus.mkdir()
+            (corpus / "train.txt").write_text(
                 "ADGI causal training preserves document order across chunk boundaries. " * 4,
+                encoding="utf-8",
+            )
+            (corpus / "validation.txt").write_text(
+                "Validation document remains isolated from training targets.",
                 encoding="utf-8",
             )
             checkpoint = root / "long-context.pt"
@@ -40,7 +45,8 @@ class LongContextPretrainCliTests(unittest.TestCase):
                     "--d-ff", "32",
                     "--tokenizer-vocab-size", "260",
                     "--tokenizer-sample-bytes", "1024",
-                    "--validation-fraction", "0",
+                    "--validation-fraction", "0.5",
+                    "--full-bptt",
                     "--max-steps", "1",
                     "--device", "cpu",
                 ])
