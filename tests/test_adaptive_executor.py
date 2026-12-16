@@ -29,7 +29,7 @@ class AdaptiveExecutorTests(unittest.TestCase):
         # A deterministic confident exit head makes the calibration tests stable.
         model.lm_head = torch.nn.Linear(16, 32, bias=True)
         torch.nn.init.zeros_(model.lm_head.weight)
-        torch.nn.init.full_(model.lm_head.bias, -10.0)
+        torch.nn.init.constant_(model.lm_head.bias, -10.0)
         model.lm_head.bias.data[0] = 10.0
         return model
 
@@ -224,6 +224,50 @@ class AdaptiveExecutorTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one value per stage"):
             multi_exit_training_forward(
                 model, tokens, tokens, stage_size=8, exit_loss_weights=(1.0, 1.0)
+            )
+
+
+    def test_default_refinement_depth_adapts_to_small_models(self):
+        tokens = torch.tensor([[1, 4, 5]])
+        for layers in (1, 2, 4):
+            with self.subTest(layers=layers):
+                cfg = NativeTransformerConfig(
+                    vocab_size=32, d_model=16, n_layers=layers, n_heads=4,
+                    n_kv_heads=2, d_ff=32, max_seq_len=16, dropout=0.0,
+                )
+                model = build_model(cfg).eval()
+                result = adaptive_forward(model, tokens, trusted_evidence=self.evidence())
+                self.assertEqual(result["executed_layers"], layers)
+                self.assertTrue(torch.isfinite(result["logits"]).all())
+
+    def test_default_refinement_uses_bounded_model_depth(self):
+        cfg = NativeTransformerConfig(
+            vocab_size=32, d_model=16, n_layers=4, n_heads=4,
+            n_kv_heads=2, d_ff=32, max_seq_len=16, dropout=0.0,
+        )
+        model = build_model(cfg).eval()
+        result = adaptive_forward(
+            model, torch.tensor([[1, 4, 5]]),
+            trusted_evidence=self.evidence(unresolved_conflict=True),
+            max_refinement_passes=1,
+        )
+        self.assertEqual(result["base_executed_layers"], 4)
+        self.assertEqual(result["refinement_passes"], 1)
+        self.assertEqual(result["executed_layers"], 8)
+        self.assertEqual(result["refinement_audit"][0]["reused_layer_start"], 0)
+
+    def test_explicit_refinement_depth_above_model_depth_is_rejected(self):
+        cfg = NativeTransformerConfig(
+            vocab_size=32, d_model=16, n_layers=4, n_heads=4,
+            n_kv_heads=2, d_ff=32, max_seq_len=16, dropout=0.0,
+        )
+        model = build_model(cfg).eval()
+        with self.assertRaisesRegex(ValueError, "within model depth"):
+            adaptive_forward(
+                model, torch.tensor([[1, 4, 5]]),
+                trusted_evidence=self.evidence(),
+                max_refinement_passes=1,
+                refinement_layers=5,
             )
 
 
