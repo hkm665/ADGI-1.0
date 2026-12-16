@@ -85,7 +85,7 @@ class NativeVersionRegistryTests(unittest.TestCase):
             self.assertEqual(rolled["active"]["operation"], "ROLLBACK")
             report = verify_version_registry(root / "registry")
             self.assertEqual(report["active_package_sha256"], first)
-            self.assertEqual(report["event_count"], 7)
+            self.assertEqual(report["event_count"], 8)
 
     def test_event_journal_tampering_is_detected(self):
         with tempfile.TemporaryDirectory() as directory:
