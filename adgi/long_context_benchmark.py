@@ -51,30 +51,28 @@ def _gradient_audit(model: torch.nn.Module, trainer: LongContextCausalTrainer) -
     layer_audit = []
     for index, layer in enumerate(model.layers):
         gradients = [p.grad for p in layer.parameters() if p.requires_grad]
-        finite = bool(gradients) and all(
-            grad is not None and torch.isfinite(grad).all().item()
-            for grad in gradients
-        )
-        nonzero = any(
-            grad is not None and torch.count_nonzero(grad).item() > 0
-            for grad in gradients
-        )
-        layer_audit.append({"layer": index, "finite": finite, "nonzero": nonzero})
+        present = [grad for grad in gradients if grad is not None]
+        finite = bool(present) and all(torch.isfinite(grad).all().item() for grad in present)
+        nonzero = any(torch.count_nonzero(grad).item() > 0 for grad in present)
+        layer_audit.append({
+            "layer": index,
+            "finite": finite,
+            "nonzero": nonzero,
+            "parameters_with_grad": len(present),
+            "parameters_without_grad": len(gradients) - len(present),
+        })
     for name, module in (
         ("chunk_compressor", trainer.chunk_compressor),
         ("memory_reducer", trainer.memory_reducer),
     ):
         gradients = [p.grad for p in module.parameters() if p.requires_grad]
+        present = [grad for grad in gradients if grad is not None]
         layer_audit.append({
             "layer": name,
-            "finite": bool(gradients) and all(
-                grad is not None and torch.isfinite(grad).all().item()
-                for grad in gradients
-            ),
-            "nonzero": any(
-                grad is not None and torch.count_nonzero(grad).item() > 0
-                for grad in gradients
-            ),
+            "finite": bool(present) and all(torch.isfinite(grad).all().item() for grad in present),
+            "nonzero": any(torch.count_nonzero(grad).item() > 0 for grad in present),
+            "parameters_with_grad": len(present),
+            "parameters_without_grad": len(gradients) - len(present),
         })
     return {
         "all_components_finite": all(item["finite"] for item in layer_audit),
