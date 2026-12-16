@@ -22,6 +22,42 @@ class FullContextComputeTests(unittest.TestCase):
         )
         return build_model(config)
 
+
+    def test_canonical_48_layer_profile_is_shared_by_every_context_chunk(self):
+        config = NativeTransformerConfig.adgi_48l_profile(
+            vocab_size=260, d_model=32, n_heads=4, n_kv_heads=2,
+            d_ff=64, max_seq_len=8, max_position_embeddings=64,
+            enable_lcsi=True,
+        )
+        model = build_model(config)
+        self.assertEqual(config.n_layers, 48)
+        self.assertEqual(len(model.layers), 48)
+        computer = FullContextComputer(
+            model, chunk_size=8, chunk_batch_size=1, latent_count=2,
+            gradient_checkpointing=False,
+        )
+        input_ids = torch.tensor([[4, 5, 6, 7, 8, 9, 10, 11,
+                                   12, 13, 14, 15, 16, 17, 18, 19]])
+        result = computer(input_ids)
+        self.assertEqual(result["processed_tokens"].tolist(), [16])
+        self.assertTrue(result["all_tokens_processed"])
+        result["context_vectors"].square().mean().backward()
+        for index, layer in enumerate(model.layers):
+            gradients = [
+                parameter.grad for parameter in layer.parameters()
+                if parameter.grad is not None
+            ]
+            self.assertTrue(gradients, f"physical layer {index} received no gradient")
+            self.assertTrue(
+                any(torch.isfinite(gradient).all().item() and
+                    float(gradient.abs().sum()) > 0.0 for gradient in gradients),
+                f"physical layer {index} has no finite non-zero gradient",
+            )
+        clone = build_model(config)
+        clone.load_state_dict(model.state_dict(), strict=True)
+        self.assertEqual(len(clone.layers), 48)
+
+
     def test_baseline_chunks_preserve_request_global_rope_positions(self):
         model = self._model().eval()
         observed = []
