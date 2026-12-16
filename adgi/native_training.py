@@ -301,7 +301,30 @@ def load_native_checkpoint(
         }
     for key in ("moe_num_experts", "moe_top_k", "moe_aux_loss_coefficient", "moe_max_routed_tokens"):
         saved_config.setdefault(key, defaults[key])
-    if saved_config != expected_config:
+    # max_position_embeddings is a non-parametric RoPE capacity. Old configs
+    # did not store it, so infer their historical capacity from max_seq_len.
+    saved_config.setdefault(
+        "max_position_embeddings",
+        saved_config.get("max_seq_len", defaults["max_position_embeddings"]),
+    )
+    saved_position_capacity = (
+        saved_config["max_position_embeddings"] or saved_config["max_seq_len"]
+    )
+    expected_position_capacity = (
+        expected_config["max_position_embeddings"] or expected_config["max_seq_len"]
+    )
+    saved_architecture = {
+        key: value for key, value in saved_config.items()
+        if key != "max_position_embeddings"
+    }
+    expected_architecture = {
+        key: value for key, value in expected_config.items()
+        if key != "max_position_embeddings"
+    }
+    if (
+        saved_architecture != expected_architecture
+        or expected_position_capacity < saved_position_capacity
+    ):
         raise ValueError("checkpoint model configuration does not match target model")
     expected_state = model.state_dict()
     expected_keys = set(expected_state)
