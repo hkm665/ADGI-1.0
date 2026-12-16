@@ -437,6 +437,15 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             self.runtime._audit = audit
         self.assertEqual(self.runtime.get(archive_handle, **self.scope)["status"], "ACTIVE")
 
+    def test_idempotent_write_retry_preserves_derived_feedback_utility(self):
+        record = self.record("feedback-retry", "stable reusable fact")
+        handle = self.runtime.write(record)
+        self.runtime.feedback(handle, "helped", 1.0, "eval:retry")
+        retry = self.runtime.write(record)
+        self.assertEqual(retry, handle)
+        stored = self.runtime.get(retry, **self.scope)
+        self.assertEqual(stored["reuse_utility"], 1.0)
+
     def test_feedback_utility_is_scoped_to_exact_memory_version(self):
         first = self.runtime.write(self.record("version-feedback", "first version",
                                                reuse_utility=0.0))
