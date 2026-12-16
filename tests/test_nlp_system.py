@@ -83,6 +83,14 @@ class NLPSystemTests(unittest.TestCase):
             self.assertEqual(loaded["items"][0]["status"], "VERIFYING")
             self.assertEqual(loaded["items"][0]["confidence"], 0.25)
             self.assertEqual(loaded["handles"][0]["version"], 1)
+            # Provider context receives a minimal reasoning projection, never
+            # canonical storage or ACL/governance fields.
+            for private_field in (
+                "tenant_id", "domain_id", "idempotency_key",
+                "allowed_subjects", "allowed_purposes", "sensitivity",
+                "metadata", "source_hash",
+            ):
+                self.assertNotIn(private_field, loaded["items"][0])
             rules = self.provider.requests[-1].context["context_rules"]
             self.assertTrue(any("Memory status is a workflow state" in rule for rule in rules))
         finally:
