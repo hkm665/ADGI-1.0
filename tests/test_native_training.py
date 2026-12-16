@@ -336,6 +336,33 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertTrue(all(torch.equal(value, restored.state_dict()[key])
                                 for key, value in model.state_dict().items()))
 
+    def test_pre_record_encoder_lcsi_checkpoint_loads_with_identity_encoder_defaults(self):
+        source = build_model(self.config(enable_lcsi=True))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-lcsi-without-record-encoder.pt"
+            save_native_checkpoint(path, source)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            removed = {
+                key for key in payload["model_state"]
+                if key.startswith("cognitive_state_record_mlp.")
+                or key.startswith("cognitive_state_record_norm.")
+            }
+            self.assertTrue(removed)
+            for key in removed:
+                del payload["model_state"][key]
+            torch.save(payload, path)
+
+            restored = build_model(self.config(enable_lcsi=True))
+            metadata = load_native_checkpoint(path, restored)
+            self.assertTrue(metadata["legacy_lcsi_checkpoint"])
+            for key, value in source.state_dict().items():
+                if key not in removed:
+                    self.assertTrue(torch.equal(value, restored.state_dict()[key]))
+            self.assertTrue(all(
+                torch.count_nonzero(restored.state_dict()[key]).item() == 0
+                for key in removed if key.endswith(".2.weight") or key.endswith(".2.bias")
+            ))
+
     def test_checkpoint_rejects_partially_missing_lcsi_parameters(self):
         model = build_model(self.config(enable_lcsi=True))
         with tempfile.TemporaryDirectory() as directory:
