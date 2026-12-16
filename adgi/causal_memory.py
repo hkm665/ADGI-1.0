@@ -374,9 +374,14 @@ class CausalMemoryRuntime:
                         continue
                     if edge["valid_to"] and _time_gt(target_time, edge["valid_to"]):
                         continue
+                    endpoints = ((edge["source_id"], edge["source_version"]),
+                                 (edge["target_id"], edge["target_version"]))
+                    # A relation is valid only for the exact versions it names.
+                    if any(mid in selected and selected[mid]["version"] != version
+                           for mid, version in endpoints):
+                        continue
                     expanded_edges.append(edge)
-                    for mid, version in ((edge["source_id"], edge["source_version"]),
-                                         (edge["target_id"], edge["target_version"])):
+                    for mid, version in endpoints:
                         if mid not in selected:
                             next_ids.add((mid, version))
                 frontier = set()
@@ -517,10 +522,14 @@ class CausalMemoryRuntime:
         handles = tuple(handles)
         if token_budget < 0:
             raise CausalMemoryError("token_budget must be non-negative")
-        output, accepted, used, omitted = [], [], 0, 0
+        output, accepted, used, omitted, hits = [], [], 0, 0, 0
         for handle in handles:
+            key = (handle.memory_id, handle.version, subject, tenant_id,
+                   domain_id, purpose, policy_version)
+            was_cached = key in self._cache
             item = self.get(handle, subject=subject, purpose=purpose, tenant_id=tenant_id,
                             domain_id=domain_id, policy_version=policy_version)
+            hits += int(was_cached)
             estimate = max(1, math.ceil(len(item["content"]) / 4))
             if used + estimate > token_budget:
                 omitted += 1
@@ -528,7 +537,7 @@ class CausalMemoryRuntime:
             output.append(item)
             accepted.append(handle)
             used += estimate
-        return RetrievalResult(output, accepted, used, len(handles), 0, omitted)
+        return RetrievalResult(output, accepted, used, len(handles), hits, omitted)
 
     def export_training_records(self, *, subject, purpose, tenant_id, domain_id):
         """Export only explicitly approved active records with source lineage."""
