@@ -52,11 +52,15 @@ class NativeTrainingTests(unittest.TestCase):
     def test_typed_record_encoder_is_order_aware_and_padding_invariant(self):
         model = build_model(self.config(enable_lcsi=True)).eval()
         with torch.no_grad():
-            torch.nn.init.normal_(model.cognitive_state_record_mlp[2].weight)
-            torch.nn.init.normal_(model.cognitive_state_record_mlp[2].bias)
             tokens = torch.tensor([[[10, 11, 12], [12, 11, 10]]])
             types = torch.zeros_like(tokens)
             mask = torch.ones_like(tokens)
+            embedded = model.token_embedding(tokens) + model.context_type_embedding(types)
+            expected_mean = embedded.mean(dim=2)
+            initial, _ = model.encode_cognitive_state_records(tokens, types, mask)
+            self.assertTrue(torch.allclose(initial, expected_mean, atol=1e-6, rtol=1e-6))
+            torch.nn.init.normal_(model.cognitive_state_record_mlp[2].weight)
+            torch.nn.init.normal_(model.cognitive_state_record_mlp[2].bias)
             ordered, _ = model.encode_cognitive_state_records(tokens, types, mask)
             self.assertFalse(torch.allclose(ordered[:, 0], ordered[:, 1]))
 
