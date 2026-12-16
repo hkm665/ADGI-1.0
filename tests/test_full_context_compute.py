@@ -82,6 +82,39 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(positions, list(range(24)))
         self.assertGreater(max(positions), model.config.max_seq_len - 1)
 
+    def test_partial_final_chunk_uses_safe_masked_positions_at_capacity(self):
+        ids = torch.tensor([[4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+                             14, 15, 16, 17, 18, 19, 20, 21, 22]])
+        for exchange_interval in (0, 1):
+            model = build_model(NativeTransformerConfig(
+                vocab_size=64, d_model=32, n_layers=2, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=8,
+                max_position_embeddings=19, enable_lcsi=True,
+            )).eval()
+            computer = FullContextComputer(
+                model, chunk_size=8, chunk_batch_size=2, latent_count=4,
+                exchange_interval=exchange_interval, gradient_checkpointing=False,
+            ).eval()
+            with torch.no_grad():
+                result = computer(ids)
+            self.assertEqual(result["processed_tokens"].tolist(), [19])
+            self.assertEqual(result["processed_chunks"].tolist(), [3])
+            self.assertEqual(result["information_flow_mode"], "BIDIRECTIONAL_EVIDENCE")
+
+    def test_full_context_rejects_valid_tokens_beyond_position_capacity_before_execution(self):
+        model = build_model(NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=2, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=8,
+            max_position_embeddings=19, enable_lcsi=True,
+        ))
+        computer = FullContextComputer(
+            model, chunk_size=8, chunk_batch_size=2, latent_count=4,
+            exchange_interval=1, gradient_checkpointing=False,
+        )
+        with self.assertRaisesRegex(ValueError, "exceeds max_position_embeddings"):
+            computer(torch.tensor([[4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+                                    14, 15, 16, 17, 18, 19, 20, 21, 22, 23]]))
+
     def test_every_chunk_is_encoded_and_globally_fused(self):
         torch.manual_seed(7)
         model = self._model()
