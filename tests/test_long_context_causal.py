@@ -400,11 +400,13 @@ def test_causal_retrieval_backend_is_causal_bounded_and_trainable():
         memory_slots=4,
         causal_retrieval_slots=2,
         memory_backend="causal_retrieval",
-        gradient_horizon_chunks=4,
+        gradient_horizon_chunks=2,
     )
     tokens = torch.tensor([[4, 7, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39]])
-    result = trainer(tokens)
+    result = trainer.backward_document(tokens)
 
+    assert result["backward_performed"] is True
+    assert result["streaming_backward_windows"] == 2
     assert result["memory_backend"] == "causal_retrieval"
     assert result["target_tokens"] == 12
     assert result["target_coverage_exactly_once"] is True
@@ -414,7 +416,6 @@ def test_causal_retrieval_backend_is_causal_bounded_and_trainable():
     assert state.timestamps.tolist() == [[2, 5, 8]]
     assert set(state.parent_memory_ids[0, 2].tolist()) == {0, 1}
 
-    result["loss"].backward()
     runtime = trainer.causal_memory_runtime
     for parameter in (
         runtime.key_projection.weight,
