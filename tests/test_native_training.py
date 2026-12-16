@@ -49,6 +49,27 @@ class NativeTrainingTests(unittest.TestCase):
         self.assertEqual(digest, cloned)
         self.assertNotEqual(digest, changed)
 
+    def test_typed_record_encoder_is_order_aware_and_padding_invariant(self):
+        model = build_model(self.config(enable_lcsi=True)).eval()
+        with torch.no_grad():
+            torch.nn.init.normal_(model.cognitive_state_record_mlp[2].weight)
+            torch.nn.init.normal_(model.cognitive_state_record_mlp[2].bias)
+            tokens = torch.tensor([[[10, 11, 12], [12, 11, 10]]])
+            types = torch.zeros_like(tokens)
+            mask = torch.ones_like(tokens)
+            ordered, _ = model.encode_cognitive_state_records(tokens, types, mask)
+            self.assertFalse(torch.allclose(ordered[:, 0], ordered[:, 1]))
+
+            padded_tokens = torch.tensor([[[0, 10, 11, 12]]])
+            padded_types = torch.zeros_like(padded_tokens)
+            padded_mask = torch.tensor([[[0, 1, 1, 1]]])
+            padded, _ = model.encode_cognitive_state_records(
+                padded_tokens, padded_types, padded_mask
+            )
+            self.assertTrue(torch.allclose(
+                ordered[:, :1], padded, atol=1e-6, rtol=1e-6
+            ))
+
     def test_lcsi_manifest_uses_exact_parameter_allowlist_and_covers_all_reader_weights(self):
         model = build_model(self.config(enable_lcsi=True))
         manifest = native_lcsi_parameter_manifest(model)
