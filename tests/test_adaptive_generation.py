@@ -21,6 +21,7 @@ class AdaptiveGenerationTests(unittest.TestCase):
         )).eval()
         self.policy = AdaptiveComputePolicy(
             max_layers=4, stage_size=1, minimum_layers=2,
+            allow_noncanonical_depth=True,
             max_task_complexity=1.0, max_prediction_uncertainty=1.0,
             min_prediction_stability=0.0, min_representation_convergence=0.0,
         )
