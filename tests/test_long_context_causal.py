@@ -163,7 +163,12 @@ def test_long_context_causal_checkpoint_round_trip_restores_memory_and_optimizer
         tokenizer_fingerprint="byte-tokenizer-v1",
         data_manifest_sha256="a" * 64,
         global_step=7,
+        tokenizer_metadata={"tokenizer": "byte-tokenizer-v1", "vocab_size": 64},
+        optimizer_config={"class": "AdamW", "learning_rate": 1e-3, "gradient_horizon_chunks": None},
     )
+    payload = torch.load(path, map_location="cpu", weights_only=True)
+    assert payload["metadata"]["tokenizer"]["vocab_size"] == 64
+    assert payload["identity"]["optimizer_config"]["learning_rate"] == 1e-3
     restored = LongContextCausalTrainer(
         _model(layers=2, max_seq_len=4),
         chunk_size=3,
@@ -177,6 +182,7 @@ def test_long_context_causal_checkpoint_round_trip_restores_memory_and_optimizer
         optimizer=restored_optimizer,
         tokenizer_fingerprint="byte-tokenizer-v1",
         data_manifest_sha256="a" * 64,
+        optimizer_config={"class": "AdamW", "learning_rate": 1e-3, "gradient_horizon_chunks": None},
     )
     assert metadata["global_step"] == 7
     assert metadata["objective_id"] == "LONG_CONTEXT_CAUSAL_LM"
