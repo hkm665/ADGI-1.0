@@ -169,8 +169,8 @@ def adaptive_forward(
     if model.training:
         raise ValueError("adaptive_forward is inference-only; call model.eval() first")
     cfg = model.config
-    # Bound default refinement depth for small test/research models; explicit
-    # values remain subject to strict model-depth validation below.
+    # Bound the default refinement pass for small test/research models while
+    # preserving strict validation for explicit caller-provided depths.
     if refinement_layers is None:
         refinement_layers = min(8, cfg.n_layers)
     active_policy = policy or AdaptiveComputePolicy(
