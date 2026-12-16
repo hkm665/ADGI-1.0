@@ -207,7 +207,7 @@ class TaskModelCandidateTests(unittest.TestCase):
         store = InMemoryConversationStore()
         nlp = NLPSystem(
             provider=provider, store=store,
-            config=NLPConfig(context_turn_limit=20, context_char_limit=700),
+            config=NLPConfig(context_turn_limit=20, context_char_limit=1200),
         )
         nlp.process("conv-truncated", "历史约束：" + "不要删除" * 100)
         result = nlp.process("conv-truncated", "处理刚才的员工")
