@@ -217,3 +217,34 @@ Exact branch commits:
 - PR #85: 0bb4b6eb3c22f53c6a0ef6ab472145a21d9fb39f
 
 All three are PATCHED_PENDING_EXACT_HEAD_CI. New PR workflows have been created but were pending/queued at the time of this review. PR #72's separate checkpoint lifecycle failure and PR #85's stale-base issue remain independent and unresolved; do not infer their causes from this EWC fixture traceback.
+
+## 13. Exact-head status reconciliation — 2026-12-16 02:25 UTC
+
+This section supersedes earlier workflow-state descriptions above where they refer to older heads or say that runs were merely queued/in progress.
+
+### PR #71 — 80L / 600KiB full-context baseline
+
+- Exact HEAD reviewed: `1f7f7384c2637bec5188487866953be15e54cbf0`.
+- `ADGI Native Transformer` run `49699629686`: **success**.
+- `ADGI test suite` run `49699629698`: **failure**. The focused job succeeded; the `full-suite` job failed at the `Full regression suite` step.
+- The run's source-snapshot artifact is present, but the available API response did not expose readable failure logs. The failing test and traceback therefore remain **unknown**; do not infer a root cause.
+- A parameter-accounting correction is present in this HEAD: the benchmark now reports total `FullContextComputer` parameters, wrapped Transformer parameters, and the difference for context-computer-owned trainable parameters.
+- Promotion remains blocked by the full-suite failure, missing traceback, and absence of a named-target accelerator run at 600KiB/614,400-token stress size. The synthetic latent-L2 benchmark is not an LM quality or training benchmark.
+
+### PR #86 — HCCP padding-layout guard
+
+- Exact HEAD reviewed: `3903df16461f345d29cfc861a6fef7ca468eb244`.
+- `ADGI Native Transformer` run `49699357201`: **success**.
+- The explicit `HCCP fixed-block sequence compressor correctness tests` step: **success**.
+- This validates the targeted regression suite only. The contract still deliberately rejects left padding, interior mask holes and empty rows; arbitrary-mask compaction and source-index/byte-span remapping are not implemented.
+- Keep the prototype standalone until downstream consumers share the same mask/layout contract and causal-prefix requirements are proven.
+
+### PR #72 and PR #74
+
+- PR #72 current HEAD observed in this refresh: `ac66ba89bdf4e6859faac75758b420c4cc3f07b4`; its independent exact-head CI must be checked against this SHA before any status promotion.
+- PR #74 remains a proposal/review document branch, not an accepted architecture decision.
+- No independent Doubao-authored review was present in the Issue #1 comments checked during this refresh. This is a missing review input, not agreement.
+
+### Decision impact
+
+The route-level conclusion does not change: preserve the full-resolution route as the correctness/control candidate, keep HCCP isolated, and evaluate PICE/CVA as separate axes. Neither a green targeted workflow nor successful compilation proves 80-layer 600KiB hardware feasibility or trained language quality. Exact-head CI, target-hardware profiling, token-layer coverage, causal information-flow tests, and a sealed human-adjudicated long-context set remain separate promotion gates.
