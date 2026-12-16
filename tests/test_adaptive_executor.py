@@ -199,5 +199,38 @@ class AdaptiveExecutorTests(unittest.TestCase):
             )
 
 
+    def test_default_refinement_depth_adapts_to_small_models(self):
+        tokens = torch.tensor([[1, 4, 5]])
+        for layers in (1, 2, 4):
+            with self.subTest(layers=layers):
+                model = self.make_model(layers=layers)
+                result = adaptive_forward(model, tokens, trusted_evidence=self.evidence())
+                self.assertEqual(result["executed_layers"], layers)
+                self.assertTrue(torch.isfinite(result["logits"]).all())
+
+    def test_default_refinement_uses_bounded_model_depth(self):
+        model = self.make_model(layers=4)
+        tokens = torch.tensor([[1, 4, 5]])
+        result = adaptive_forward(
+            model, tokens,
+            trusted_evidence=self.evidence(unresolved_conflict=True),
+            max_refinement_passes=1,
+        )
+        self.assertEqual(result["base_executed_layers"], 4)
+        self.assertEqual(result["refinement_passes"], 1)
+        self.assertEqual(result["executed_layers"], 8)
+        self.assertEqual(result["refinement_audit"][0]["reused_layer_start"], 0)
+
+    def test_explicit_refinement_depth_above_model_depth_is_rejected(self):
+        model = self.make_model(layers=4)
+        with self.assertRaisesRegex(ValueError, "within model depth"):
+            adaptive_forward(
+                model, torch.tensor([[1, 4, 5]]),
+                trusted_evidence=self.evidence(),
+                max_refinement_passes=1,
+                refinement_layers=5,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
