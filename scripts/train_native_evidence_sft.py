@@ -174,7 +174,7 @@ def main():
         "checkpoint_saved": output_path.is_file(),
         "checkpoint_saved_by_epoch_trainer": checkpoint_saved_by_epoch_trainer,
         "partial_epoch_checkpoint": bool(result["stopped_at_max_steps"]),
-        "resume_supported": checkpoint_saved_by_trainer or False,
+        "resume_supported": checkpoint_saved_by_epoch_trainer,
         "output_checkpoint": str(output_path),
         "dataset_sha256": dataset_sha256,
         "pretrained_checkpoint_sha256": pretrained_sha256,
