@@ -142,7 +142,7 @@ class NativeTrainingTests(unittest.TestCase):
                 replay_buffer=restored_replay, replay_fraction=0.25, replay_seed=29,
                 resume_from=checkpoint,
             )
-            self.assertEqual(resumed["completed_epochs"], 1)
+            self.assertEqual(resumed["completed_epochs"], 2)
             self.assertEqual(resumed["history"][-1]["replay_example_count"], 1)
 
     def test_typed_lcsi_replay_metadata_runs_through_training_step(self):
