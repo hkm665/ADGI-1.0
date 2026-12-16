@@ -91,6 +91,7 @@ def run_benchmark(
     checkpoint_path: str | None = None,
 ) -> dict:
     source = _load_exact_utf8_source(source_path, byte_count)
+    source_kind = "provided_utf8_file" if source_path else "synthetic_compute_control"
     source_text = source.decode("utf-8", errors="strict")
     tokenizer = ByteTokenizer()
     token_ids = tokenizer.encode(source_text, add_bos=True, add_eos=True)
@@ -192,6 +193,8 @@ def run_benchmark(
         "profile_id": "adgi_48l",
         "physical_layers": config.n_layers,
         "source_bytes": len(source),
+        "source_kind": source_kind,
+        "semantic_corpus_evidence": source_path is not None,
         "source_sha256": data_digest,
         "tokenizer": "byte-utf8-v1",
         "tokenizer_fingerprint": tokenizer_fingerprint,
