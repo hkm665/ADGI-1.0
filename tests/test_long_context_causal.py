@@ -495,7 +495,7 @@ def test_streaming_tbptt_backward_matches_single_graph_truncated_gradients():
     streaming_output = streaming.backward_document(tokens)
 
     assert streaming_output["backward_performed"] is True
-    assert streaming_output["streaming_backward_windows"] == 2
+    assert streaming_output["streaming_backward_windows"] == 3
     assert streaming_output["target_tokens"] == 15
     assert streaming_output["target_coverage_exactly_once"] is True
     assert streaming_output["target_coverage_count"] == 15
