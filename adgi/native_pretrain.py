@@ -18,6 +18,7 @@ from .native_tokenizer import ByteBPETokenizer
 from .native_tokenizer_artifact import (
     load_tokenizer_artifact, save_tokenizer_artifact, tokenizer_to_artifact_metadata,
 )
+from .multi_round_extraction import LEDGER_SCHEMA, ledger_digest
 from .native_training import _validated_multi_round_metadata
 from .native_training import (
     CHECKPOINT_SCHEMA,
@@ -138,16 +139,24 @@ def _validate_round_context(documents, round_metadata):
         if round_metadata["round_index"] > 1:
             memory_matches = []
             for item in by_channel.get("memory", []):
-                if item.trust != "candidate":
+                if item.trust != "candidate" or item.source_ref != round_metadata.get("prior_extractions_ref"):
                     continue
                 try:
                     payload = json.loads(item.text)
-                except (TypeError, json.JSONDecodeError):
+                    if not isinstance(payload, dict) or payload.get("schema") != LEDGER_SCHEMA:
+                        continue
+                    entries = payload.get("entries")
+                    if not isinstance(entries, list):
+                        continue
+                    # Recompute from the actual entry payload. Never trust a digest
+                    # string copied alongside tampered or incomplete ledger entries.
+                    actual_digest = ledger_digest(entries)
+                except (TypeError, ValueError, json.JSONDecodeError):
                     continue
                 if (
-                    isinstance(payload, dict)
-                    and payload.get("parent_round_id") == round_metadata.get("parent_round_id")
-                    and payload.get("prior_ledger_digest") == round_metadata.get("prior_ledger_digest")
+                    payload.get("parent_round_id") == round_metadata.get("parent_round_id")
+                    and payload.get("prior_ledger_digest") == actual_digest
+                    and actual_digest == round_metadata.get("prior_ledger_digest")
                 ):
                     memory_matches.append(item)
             if not memory_matches:
