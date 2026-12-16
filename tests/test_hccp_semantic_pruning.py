@@ -71,6 +71,31 @@ class HCCPSemanticPruningTests(unittest.TestCase):
                 {"id": "b", "text": "B", "supersedes": ["missing"]},
             ])
 
+    def test_correction_kind_is_not_collapsed_into_identical_fact_text(self):
+        result = prepare_context_evidence([
+            {"id": "fact", "text": "库存为80", "kind": "fact", "claim_key": "stock"},
+            {"id": "correction", "text": "库存为80", "kind": "correction",
+             "claim_key": "stock", "supersedes": ["fact"]},
+        ])
+        self.assertEqual([x["id"] for x in result["active_records"]], ["correction"])
+
+    def test_supersession_cycles_fail_closed(self):
+        with self.assertRaisesRegex(ValueError, "contains a cycle"):
+            prepare_context_evidence([
+                {"id": "a", "text": "A", "kind": "fact", "claim_key": "x",
+                 "supersedes": ["b"]},
+                {"id": "b", "text": "B", "kind": "correction", "claim_key": "x",
+                 "supersedes": ["a"]},
+            ])
+
+    def test_supersession_requires_non_empty_claim_key(self):
+        with self.assertRaisesRegex(ValueError, "non-empty claim_key"):
+            prepare_context_evidence([
+                {"id": "a", "text": "A", "kind": "fact"},
+                {"id": "b", "text": "B", "kind": "correction",
+                 "supersedes": ["a"]},
+            ])
+
     def test_token_budget_requires_real_token_counter(self):
         with self.assertRaisesRegex(ValueError, "token_counter is required"):
             prepare_context_evidence(
