@@ -161,6 +161,49 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         self.assertEqual(old["status"], "SUPERSEDED")
         self.assertEqual(new["metadata"]["correction_of"]["version"], 1)
 
+    def test_correction_rolls_back_version_and_audit_on_failure(self):
+        original = self.runtime.write(self.record("atomic-correction", "before"))
+        original_audit = len(self.runtime.audit_events(tenant_id="t1", domain_id="d1"))
+        audit = self.runtime._audit
+
+        def fail_correction_audit(tenant, domain, action, memory_id, detail):
+            if action == "memory_correct":
+                raise RuntimeError("injected audit failure")
+            return audit(tenant, domain, action, memory_id, detail)
+
+        self.runtime._audit = fail_correction_audit
+        try:
+            with self.assertRaisesRegex(RuntimeError, "injected audit failure"):
+                self.runtime.correct(
+                    original, self.record("atomic-correction", "after"),
+                    authority="owner", evidence_refs=("audit:atomic",),
+                )
+        finally:
+            self.runtime._audit = audit
+        self.assertEqual(self.runtime.get(original, **self.scope)["status"], "ACTIVE")
+        rows = self.runtime._db.execute(
+            "SELECT version FROM memories WHERE memory_id=? ORDER BY version",
+            (original.memory_id,),
+        ).fetchall()
+        self.assertEqual([row["version"] for row in rows], [1])
+        self.assertEqual(len(self.runtime.audit_events(tenant_id="t1", domain_id="d1")),
+                         original_audit)
+
+    def test_materialize_uses_injected_token_counter(self):
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("materialize-tokenizer.sqlite"),
+            token_counter=lambda content: 9,
+        )
+        try:
+            handle = runtime.write(self.record("tokenized-materialize", "短文本"))
+            result = runtime.materialize((handle,), token_budget=8, **self.scope)
+            self.assertEqual(result.items, [])
+            self.assertEqual(result.tokens_used, 0)
+            accepted = runtime.materialize((handle,), token_budget=9, **self.scope)
+            self.assertEqual(accepted.tokens_used, 9)
+        finally:
+            runtime.close()
+
     def test_feedback_changes_reuse_utility_not_reliability(self):
         handle = self.runtime.write(self.record("feedback", "useful fact", reuse_utility=0.0))
         self.runtime.feedback(handle, "helped", 1.0, "eval:1")
