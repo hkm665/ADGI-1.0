@@ -35,6 +35,21 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertEqual(len(docs), 4)
             self.assertEqual(corpus_fingerprint(docs), corpus_fingerprint(list(reversed(docs))))
 
+    def test_plain_text_ingestion_preserves_exact_utf8_bytes_and_line_endings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "one-stream.txt"
+            original = "  第一行\r\n第二行包含中文和 emoji 🙂  \n"
+            original_bytes = original.encode("utf-8")
+            path.write_bytes(original_bytes)
+            docs = load_text_documents(path)
+            self.assertEqual(len(docs), 1)
+            self.assertEqual(docs[0].text, original)
+            self.assertEqual(len(docs[0].text.encode("utf-8")), len(original_bytes))
+            self.assertEqual(
+                corpus_fingerprint(docs),
+                corpus_fingerprint([TextDocument("one-stream.txt", original, "one-stream.txt")]),
+            )
+
     def test_document_split_is_deterministic_and_disjoint(self):
         docs = [TextDocument(f"d{i}", f"text {i}", "fixture") for i in range(10)]
         train_a, validation_a = split_text_documents(docs, seed=31)
