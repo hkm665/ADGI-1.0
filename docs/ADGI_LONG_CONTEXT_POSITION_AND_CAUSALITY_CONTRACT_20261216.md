@@ -164,3 +164,30 @@ Do not silently clamp or wrap positions. Choose and record an explicit long-cont
 ### Current source status
 
 At this head, explicit `position_ids` are passed by the periodic full-context caller, but they are clamped to 4095 and the attention layer rejects larger IDs. This is a confirmed implementation defect, not merely a missing test. PICE remains globally pooled and broadcast across chunks, hence bidirectional; no causal prefix latent path is present. Both issues remain **OPEN / NOT ACCEPTED**.
+
+
+## 8. PR #71 implementation increment — explicit semantic positions (CI pending)
+
+PR #71 now has an implementation candidate for the position half of this contract:
+
+- `GroupedQueryAttention.forward` accepts optional `position_ids` independently of `position_offset`.
+- `position_offset` continues to mean KV-cache append offset and remains checked against cached past length.
+- `position_ids` accepts shared `[sequence]` or per-example `[batch, sequence]` absolute coordinates; RoPE supports both shapes.
+- `TransformerBlock` and `ADGINativeTransformer.forward_layer_range` propagate explicit positions.
+- `FullContextComputer._forward_periodic_exchange` constructs chunk-global position IDs for every flattened chunk/batch row and passes them through each layer range. Padding positions are clamped only in masked padding slots; valid token positions retain their request-global coordinates.
+- Regression tests cover batched per-example offsets, equivalence between batched and separate execution, layer-range parity, and invalid position shape.
+
+The code is a candidate implementation, not yet accepted. Exact-head CPU CI is pending; a workflow attempt for the current PR head has already shown a failure at the Transformer architecture numerical-test step, but its log has not yet been retrieved. Therefore do not treat these tests or this implementation as passed.
+
+The causal PICE half remains unimplemented: periodic exchange still uses a request-global latent bank and is still BIDIRECTIONAL_EVIDENCE. No causal-prefix non-interference claim is made.
+
+## 9. Learned typed-record encoder and compatibility boundary
+
+The LCSI typed-record path now has a root-level private encoder:
+
+- RMSNorm plus a two-layer MLP over each masked-mean record vector;
+- residual composition with a zero-initialized final projection, preserving the previous masked-mean representation at initialization;
+- parameters are included in the private LCSI encoder manifest and are trainable in the canonical LCSI trainability mode;
+- checkpoint loading allows exactly the complete new typed-record encoder key set to be absent from older LCSI checkpoints, filling those keys from the identity-initialized target model. Arbitrary partial missing LCSI keys remain rejected.
+
+Regression coverage has been added for manifest ownership, encoder training, EWC scope and old-checkpoint migration. These changes are also pending exact-head CI. This encoder is a small trainable record composer, not a replacement for the Transformer backbone or evidence store.
