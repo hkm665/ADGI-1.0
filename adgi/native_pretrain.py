@@ -11,6 +11,7 @@ import torch
 from .native_data import (
     build_text_dataloaders,
     load_text_documents,
+    round_source_corpus_fingerprint,
     split_text_documents,
 )
 from .native_tokenizer import ByteBPETokenizer
@@ -92,6 +93,16 @@ def _validate_round_context(documents, round_metadata):
         return
     round_id = round_metadata["round_id"]
     objective = round_metadata["round_objective"]
+    actual_source_digest = round_source_corpus_fingerprint(documents)
+    if actual_source_digest != round_metadata["source_digest"]:
+        raise ValueError(
+            "loaded source corpus/evidence digest does not match round manifest source_digest"
+        )
+    actual_corpus_ids = {document.source_corpus_id for document in documents}
+    if actual_corpus_ids != {round_metadata["source_corpus_id"]}:
+        raise ValueError(
+            "loaded source_corpus_id values do not match round manifest source_corpus_id"
+        )
     for document in documents:
         by_channel = {}
         for item in document.context:
