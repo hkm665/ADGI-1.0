@@ -129,3 +129,38 @@ Consequences:
 4. Add explicit position IDs through the full call chain before claiming chunk-size/microbatch/padding-invariant RoPE coordinates. Do not route chunk-global positions through the cache append offset.
 
 **Current status:** PROPOSED contract; implementation gap confirmed by source inspection. No causal PICE implementation or position-invariance test pass is claimed.
+
+
+## 8. Follow-up source audit at PR #71 HEAD 62a482c7 (2026-12-16)
+
+A newer PR #71 head has partially introduced `position_ids`, so the earlier §7 statement that no explicit IDs are passed is stale. The newer code fixes the *API separation direction* but exposes a second P0 boundary defect:
+
+- `FullContextComputer._forward_periodic_exchange` now constructs chunk-global positions with `torch.arange(chunk_start, chunk_start + chunk_size)`, but then applies `.clamp(max=model.config.max_seq_len - 1)`.
+- The 80L profile still sets `max_seq_len=4096`. Consequently, every source token at absolute position 4095 or later receives the same RoPE position 4095. This is not global-position fidelity; it aliases the entire long tail to one coordinate.
+- Removing the clamp alone is not sufficient: `GroupedQueryAttention.forward` currently rejects any `position_ids.max() >= rope.max_seq_len`. The current `max_seq_len` therefore conflates the bounded active chunk window with the maximum supported semantic position.
+- The attention API still retains `position_offset == past_len` as its cache invariant. Keep that invariant for cache append semantics; do not weaken it to accommodate long-context positions.
+
+### Required correction
+
+Separate at least these configuration concepts:
+
+1. `active_chunk_size` / bounded local attention window: limits the tensor length processed in one pass.
+2. `max_position_embeddings` or an explicit RoPE position policy: defines the supported absolute source-position range.
+3. `cache_position_offset`: physical cache append coordinate, validated against actual cached length.
+4. `position_ids`: absolute semantic positions used by RoPE.
+
+For the initial 600KiB ingress target, derive the required maximum position from the *actual frozen tokenizer output*, including special tokens; do not assume 600KiB equals 600K model tokens. The current byte tokenizer is a special case where each UTF-8 byte maps to a token, so it can approach the raw byte count.
+
+Do not silently clamp or wrap positions. Choose and record an explicit long-context RoPE policy (for example, native extrapolation as a baseline plus a separately evaluated scaling policy such as YaRN/NTK-aware scaling). Compare policies on held-out long-context tasks and numerical stability; preserve the same policy across prefill, chunked context encoding, and generation.
+
+### Additional required tests
+
+- **No position aliasing:** for every supported source position, assert the generated RoPE position is the intended absolute position; specifically test positions 4095, 4096, 4097, and the final supported 600KiB-tokenized position.
+- **Long-position numerical test:** verify finite cos/sin, attention outputs, loss, and gradients at the configured maximum position for each supported dtype.
+- **Chunk equivalence beyond 4K:** compare chunked execution position tensors with a single logical sequence's absolute positions across multiple chunk boundaries.
+- **Configuration rejection:** if the tokenized request exceeds the configured position policy, fail clearly before model execution; never silently collapse positions.
+- **Cache compatibility:** prefill/decode tests must independently assert semantic position IDs and physical cache offsets.
+
+### Current source status
+
+At this head, explicit `position_ids` are passed by the periodic full-context caller, but they are clamped to 4095 and the attention layer rejects larger IDs. This is a confirmed implementation defect, not merely a missing test. PICE remains globally pooled and broadcast across chunks, hence bidirectional; no causal prefix latent path is present. Both issues remain **OPEN / NOT ACCEPTED**.
