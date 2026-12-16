@@ -165,7 +165,7 @@ class LongContextCausalTrainer(nn.Module):
             if moe_aux_numerator is not None else lm_loss.new_zeros(())
         )
         return {
-            "loss": lm_loss + moe_aux_loss * getattr(self.model.config, "moe_aux_loss_coef", 0.0),
+            "loss": lm_loss + moe_aux_loss * getattr(self.model.config, "moe_aux_loss_coefficient", 0.0),
             "lm_loss": lm_loss,
             "moe_aux_loss": moe_aux_loss,
             "objective_id": self.objective_id,
