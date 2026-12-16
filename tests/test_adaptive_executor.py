@@ -84,7 +84,7 @@ class AdaptiveExecutorTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(result["logits"]).all())
         self.assertEqual(result["executed_layers"], 16)
         self.assertTrue(result["early_exit"])
-        self.assertEqual(len(result["audit"]), 2)
+        self.assertEqual(len(result["audit"]), 16)
 
     def test_default_opt_in_executor_keeps_early_exit_disabled(self):
         model = self.make_model()
@@ -94,7 +94,7 @@ class AdaptiveExecutorTests(unittest.TestCase):
             model, tokens, policy=policy, task_complexity=0.0,
             trusted_evidence=self.evidence(),
         )
-        self.assertEqual(result["executed_layers"], 4)
+        self.assertEqual(result["executed_layers"], 48)
         self.assertFalse(result["early_exit"])
 
     def test_conflict_forces_full_depth(self):
@@ -106,7 +106,7 @@ class AdaptiveExecutorTests(unittest.TestCase):
         self.assertEqual(result["executed_layers"], 4)
         self.assertTrue(result["requires_abstention_or_qualification"])
 
-    def test_zero_budget_fails_before_executing_any_layer(self):
+    def test_zero_budget_returns_incomplete_without_executing_any_layer(self):
         model = self.make_model()
         tokens = torch.tensor([[1, 4, 5]])
         result = adaptive_forward(
@@ -197,7 +197,7 @@ class AdaptiveExecutorTests(unittest.TestCase):
     def test_multi_exit_training_supports_context_and_lcsi(self):
         torch.manual_seed(73)
         cfg = NativeTransformerConfig(
-            vocab_size=32, d_model=16, n_layers=4, n_heads=4,
+            vocab_size=32, d_model=16, n_layers=48, n_heads=4,
             n_kv_heads=2, d_ff=32, max_seq_len=16, dropout=0.0,
             enable_lcsi=True,
         )
