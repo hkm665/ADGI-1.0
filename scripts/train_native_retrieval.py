@@ -161,7 +161,7 @@ def main() -> int:
             "history": result["history"],
             "status": "stopped_at_max_steps" if result["stopped_at_max_steps"] else "completed",
             "partial_epoch_checkpoint": bool(result["stopped_at_max_steps"]),
-        "resume_supported": checkpoint_saved_by_trainer or False,
+            "resume_supported": checkpoint_saved_by_epoch_trainer,
             "checkpoint_saved_by_epoch_trainer": checkpoint_saved_by_epoch_trainer,
         },
         "sealed_test": sealed,
