@@ -914,22 +914,24 @@ def train_native_transformer(
             saved_total = saved_warmup.get("total_steps", 0)
             saved_completed = saved_warmup.get("completed_steps", 0)
             saved_base_lrs = saved_warmup.get("base_lrs")
+            if isinstance(saved_total, bool) or not isinstance(saved_total, int) or saved_total < 0:
+                raise ValueError("checkpoint LR warmup total_steps is invalid")
+            if (
+                isinstance(saved_completed, bool) or not isinstance(saved_completed, int)
+                or saved_completed < 0 or saved_completed > saved_total
+            ):
+                raise ValueError("checkpoint LR warmup progress is invalid")
+            if not isinstance(saved_base_lrs, list) or len(saved_base_lrs) != len(optimizer.param_groups):
+                raise ValueError("checkpoint LR warmup base learning rates are invalid")
+            if any(
+                isinstance(value, bool) or not isinstance(value, (int, float))
+                or not math.isfinite(float(value)) or float(value) < 0
+                for value in saved_base_lrs
+            ):
+                raise ValueError("checkpoint LR warmup base learning rates are invalid")
             if not restart_lr_warmup and saved_total != lr_warmup_steps:
                 raise ValueError("checkpoint LR warmup policy differs; set restart_lr_warmup=True to start a new warmup")
             if not restart_lr_warmup:
-                if (
-                    isinstance(saved_completed, bool) or not isinstance(saved_completed, int)
-                    or saved_completed < 0 or saved_completed > saved_total
-                ):
-                    raise ValueError("checkpoint LR warmup progress is invalid")
-                if not isinstance(saved_base_lrs, list) or len(saved_base_lrs) != len(optimizer.param_groups):
-                    raise ValueError("checkpoint LR warmup base learning rates are invalid")
-                if any(
-                    isinstance(value, bool) or not isinstance(value, (int, float))
-                    or not math.isfinite(float(value)) or float(value) <= 0
-                    for value in saved_base_lrs
-                ):
-                    raise ValueError("checkpoint LR warmup base learning rates are invalid")
                 warmup_base_lrs = [float(value) for value in saved_base_lrs]
                 warmup_steps_completed = saved_completed
             else:
