@@ -106,6 +106,9 @@ def adaptive_forward(
     input_ids: "torch.Tensor",
     *,
     attention_mask: "torch.Tensor | None" = None,
+    context_input_ids: "torch.Tensor | None" = None,
+    context_type_ids: "torch.Tensor | None" = None,
+    context_attention_mask: "torch.Tensor | None" = None,
     position_ids: "torch.Tensor | None" = None,
     cognitive_state_vectors: "torch.Tensor | None" = None,
     cognitive_state_mask: "torch.Tensor | None" = None,
@@ -167,6 +170,50 @@ def adaptive_forward(
         raise ValueError("refinement_layers must be an integer within model depth")
     if input_ids.device != model.token_embedding.weight.device:
         raise ValueError("input_ids must be on the model device")
+    if attention_mask is not None and attention_mask.shape != input_ids.shape:
+        raise ValueError("attention_mask must match input_ids")
+    if context_input_ids is None:
+        if context_type_ids is not None or context_attention_mask is not None:
+            raise ValueError("context_type_ids/context_attention_mask require context_input_ids")
+        hidden = model.token_embedding(input_ids)
+    else:
+        if context_input_ids.ndim != 2 or context_input_ids.shape[0] != input_ids.shape[0]:
+            raise ValueError("context_input_ids must be [batch, context_sequence]")
+        if context_type_ids is None or context_type_ids.shape != context_input_ids.shape:
+            raise ValueError("context_type_ids must match context_input_ids")
+        if context_input_ids.device != input_ids.device or context_type_ids.device != input_ids.device:
+            raise ValueError("context tensors must be on the input device")
+        if context_input_ids.numel() and (
+            context_input_ids.min() < 0 or context_input_ids.max() >= cfg.vocab_size
+        ):
+            raise ValueError("context token ID outside vocabulary")
+        if context_type_ids.numel() and (
+            context_type_ids.min() < 0 or context_type_ids.max() >= cfg.context_types
+        ):
+            raise ValueError("context type ID outside configured channels")
+        context = model.token_embedding(context_input_ids) + model.context_type_embedding(context_type_ids)
+        hidden = torch.cat((context, model.token_embedding(input_ids)), dim=1)
+        if context_attention_mask is not None and context_attention_mask.shape != context_input_ids.shape:
+            raise ValueError("context_attention_mask must match context_input_ids")
+        if context_attention_mask is not None and context_attention_mask.device != input_ids.device:
+            raise ValueError("context_attention_mask must be on the input device")
+        if attention_mask is not None:
+            context_mask = context_attention_mask if context_attention_mask is not None else torch.ones(
+                context_input_ids.shape, device=input_ids.device, dtype=attention_mask.dtype
+            )
+            attention_mask = torch.cat((context_mask.to(attention_mask.dtype), attention_mask), dim=1)
+        elif context_attention_mask is not None:
+            attention_mask = torch.cat((
+                context_attention_mask.to(torch.long),
+                torch.ones(input_ids.shape, device=input_ids.device, dtype=torch.long),
+            ), dim=1)
+    if hidden.shape[1] > cfg.max_seq_len:
+        raise ValueError("combined context/input sequence exceeds max_seq_len")
+    if position_ids is not None:
+        if position_ids.ndim == 1 and position_ids.shape[0] != hidden.shape[1]:
+            raise ValueError("position_ids must cover combined context/input sequence")
+        if position_ids.ndim == 2 and position_ids.shape != hidden.shape[:2]:
+            raise ValueError("batched position_ids must cover combined context/input sequence")
     total_layer_budget = (
         cfg.n_layers + max_refinement_passes * refinement_layers
         if max_executed_layers is None
@@ -177,7 +224,6 @@ def adaptive_forward(
     budget_cap = (budget_cap // active_policy.stage_size) * active_policy.stage_size
     if budget_cap < active_policy.stage_size:
         raise ValueError("compute budget is smaller than one complete stage")
-    hidden = model.token_embedding(input_ids)
     previous_logits = None
     previous_hidden = None
     audit: list[AdaptiveStageAudit] = []
