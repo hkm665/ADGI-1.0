@@ -159,37 +159,14 @@ def build_cmr_cognitive_state(
     selected: list[dict[str, Any]] = []
     used_tokens = 0
     omitted = max(0, len(unique) - len(ordered))
-    candidate_handles = {
-        (item["memory_id"], int(item["version"])) for item in ordered
-    }
-
+    # First pack records without relations. This establishes the exact accepted
+    # handle set before any edge is allowed into model-visible context.
+    selected_items: list[Mapping[str, Any]] = []
     for item in ordered:
         handle = (item["memory_id"], int(item["version"]))
-        relations = []
-        for edge in item.get("causal_relations") or []:
-            if not isinstance(edge, Mapping):
-                continue
-            source, target = edge.get("source") or {}, edge.get("target") or {}
-            source_handle = (source.get("memory_id"), source.get("version"))
-            target_handle = (target.get("memory_id"), target.get("version"))
-            if source_handle not in candidate_handles or target_handle not in candidate_handles:
-                continue
-            relations.append({
-                "edge_type": edge.get("edge_type"),
-                "epistemic_status": edge.get("epistemic_status"),
-                "confidence": edge.get("confidence"),
-                "source": {"memory_id": source_handle[0], "version": source_handle[1]},
-                "target": {"memory_id": target_handle[0], "version": target_handle[1]},
-                "evidence_refs": list(edge.get("evidence_refs") or []),
-            })
-        document = _record_document(item, relations)
+        document = _record_document(item, [])
         tokens = _encode(tokenizer, _canonical(document))
-        if len(tokens) > max_record_tokens:
-            # Keep structured provenance intact; do not emit a partially encoded
-            # record whose metadata or content could be misleading.
-            omitted += 1
-            continue
-        if used_tokens + len(tokens) > max_total_tokens:
+        if len(tokens) > max_record_tokens or used_tokens + len(tokens) > max_total_tokens:
             omitted += 1
             continue
         channel_id = (
@@ -209,7 +186,57 @@ def build_cmr_cognitive_state(
                 "score_components": dict(item.get("score_components") or {}),
             },
         })
+        selected_items.append(item)
         used_tokens += len(tokens)
+
+    accepted_handles = {
+        (record["handle"]["memory_id"], record["handle"]["version"])
+        for record in selected
+    }
+    # Then attach each edge only if both exact version-pinned endpoints survived
+    # record packing. If relation text exceeds either budget, omit that relation
+    # without removing or corrupting the underlying records.
+    for record, item in zip(selected, selected_items):
+        handle = (record["handle"]["memory_id"], record["handle"]["version"])
+        relations = []
+        seen_edges = set()
+        for edge in item.get("causal_relations") or []:
+            if not isinstance(edge, Mapping):
+                continue
+            source, target = edge.get("source") or {}, edge.get("target") or {}
+            source_handle = (source.get("memory_id"), source.get("version"))
+            target_handle = (target.get("memory_id"), target.get("version"))
+            if (source_handle not in accepted_handles or target_handle not in accepted_handles
+                or handle not in (source_handle, target_handle)):
+                continue
+            edge_key = (
+                edge.get("edge_type"), source_handle, target_handle,
+                edge.get("epistemic_status"), tuple(edge.get("evidence_refs") or ()),
+            )
+            if edge_key in seen_edges:
+                continue
+            seen_edges.add(edge_key)
+            relations.append({
+                "edge_type": edge.get("edge_type"),
+                "epistemic_status": edge.get("epistemic_status"),
+                "confidence": edge.get("confidence"),
+                "source": {"memory_id": source_handle[0], "version": source_handle[1]},
+                "target": {"memory_id": target_handle[0], "version": target_handle[1]},
+                "evidence_refs": list(edge.get("evidence_refs") or []),
+            })
+        if not relations:
+            continue
+        original_document = record["document"]
+        original_tokens = record["tokens"]
+        candidate_document = dict(original_document)
+        candidate_document["causal_relations"] = relations
+        candidate_tokens = _encode(tokenizer, _canonical(candidate_document))
+        token_delta = len(candidate_tokens) - len(original_tokens)
+        if (len(candidate_tokens) <= max_record_tokens
+            and used_tokens + token_delta <= max_total_tokens):
+            record["document"] = candidate_document
+            record["tokens"] = candidate_tokens
+            used_tokens += token_delta
 
     try:
         import torch
