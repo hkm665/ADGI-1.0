@@ -399,6 +399,8 @@ class LongContextCausalTrainer(nn.Module):
         )
         memory_state: torch.Tensor | CausalMemoryState | None = None
         weighted_loss = input_ids.new_zeros((), dtype=torch.float32)
+        weighted_lm_loss = input_ids.new_zeros((), dtype=torch.float32)
+        weighted_moe_aux_loss = input_ids.new_zeros((), dtype=torch.float32)
         chunk_ranges: list[tuple[int, int]] = []
         chunk_target_ranges: list[tuple[int, int]] = []
         chunk_target_counts: list[int] = []
@@ -428,6 +430,8 @@ class LongContextCausalTrainer(nn.Module):
             scale = window_targets / total_targets
             (result["loss"] * scale).backward()
             weighted_loss = weighted_loss + result["loss"].detach().float() * scale
+            weighted_lm_loss = weighted_lm_loss + result["lm_loss"].detach().float() * scale
+            weighted_moe_aux_loss = weighted_moe_aux_loss + result["moe_aux_loss"].detach().float() * scale
             for target_start, target_end in result["chunk_target_ranges"]:
                 coverage[target_start - 1:target_end - 1] += 1
             chunk_ranges.extend(result["chunk_ranges"])
@@ -454,6 +458,8 @@ class LongContextCausalTrainer(nn.Module):
 
         return {
             "loss": weighted_loss,
+            "lm_loss": weighted_lm_loss,
+            "moe_aux_loss": weighted_moe_aux_loss,
             "objective_id": self.objective_id,
             "source_tokens": input_ids.numel(),
             "processed_tokens": total_targets,
