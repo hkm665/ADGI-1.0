@@ -90,6 +90,28 @@ class AdaptiveComputePolicyTests(unittest.TestCase):
         self.assertEqual(decision.required_minimum_depth, 48)
         self.assertEqual(decision.action, "continue")
 
+    def test_minimum_depth_is_a_hard_floor(self):
+        policy = AdaptiveComputePolicy(minimum_layers=24)
+        decision = policy.decide(
+            16, self.easy, model_fingerprint=self.fingerprint,
+            calibration=self.calibration,
+        )
+        self.assertEqual(decision.required_minimum_depth, 24)
+        self.assertEqual(decision.action, "continue")
+
+    def test_task_complexity_threshold_blocks_early_exit(self):
+        policy = AdaptiveComputePolicy(max_task_complexity=0.20)
+        signals = AdaptiveComputeSignals(
+            **{**self.easy.__dict__, "task_complexity": 0.30}
+        )
+        decision = policy.decide(
+            24, signals, model_fingerprint=self.fingerprint,
+            calibration=self.calibration,
+        )
+        self.assertEqual(decision.required_minimum_depth, 24)
+        self.assertEqual(decision.action, "continue")
+        self.assertEqual(decision.reason, "convergence_signals_not_sufficient")
+
     def test_conflict_forces_full_depth_and_qualification(self):
         signals = AdaptiveComputeSignals(
             **{**self.easy.__dict__, "unresolved_conflict": True}
