@@ -439,6 +439,19 @@ class LongContextCausalTrainer(nn.Module):
             windows += 1
             del result
 
+        if isinstance(memory_state, torch.Tensor):
+            memory_state = memory_state.detach()
+        elif isinstance(memory_state, CausalMemoryState):
+            memory_state = CausalMemoryState(
+                keys=memory_state.keys.detach(),
+                values=memory_state.values.detach(),
+                importance=memory_state.importance.detach(),
+                timestamps=memory_state.timestamps,
+                memory_ids=memory_state.memory_ids,
+                parent_memory_ids=memory_state.parent_memory_ids,
+                next_memory_id=memory_state.next_memory_id,
+            )
+
         return {
             "loss": weighted_loss,
             "objective_id": self.objective_id,
