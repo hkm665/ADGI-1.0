@@ -110,6 +110,46 @@ def test_chunked_causal_loss_backpropagates_through_all_layers_and_memory():
     assert not torch.equal(before, model.token_embedding.weight.detach())
 
 
+def test_tbptt_horizon_one_keeps_finite_gradients_across_optimizer_steps():
+    torch.manual_seed(3801)
+    model = _model(layers=48, max_seq_len=4, d_model=16)
+    trainer = LongContextCausalTrainer(
+        model,
+        chunk_size=2,
+        memory_slots=2,
+        chunk_latent_count=2,
+        gradient_horizon_chunks=1,
+    )
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=1e-4)
+    documents = (
+        torch.tensor([[4, 8, 12, 16, 20, 24, 28, 32, 36]]),
+        torch.tensor([[5, 9, 13, 17, 21, 25, 29, 33, 37]]),
+    )
+    for step, tokens in enumerate(documents, start=1):
+        optimizer.zero_grad(set_to_none=True)
+        result = trainer.backward_document(tokens)
+        assert result["backward_strategy"] == "WINDOWED_TBPTT"
+        assert result["streaming_backward_windows"] == 4
+        assert result["target_coverage_exactly_once"] is True
+        missing = [
+            name for name, parameter in trainer.named_parameters()
+            if parameter.requires_grad and parameter.grad is None
+        ]
+        non_finite = [
+            name for name, parameter in trainer.named_parameters()
+            if parameter.grad is not None and not torch.isfinite(parameter.grad).all()
+        ]
+        assert not missing, {"step": step, "missing_gradients": missing}
+        assert not non_finite, {"step": step, "non_finite_gradients": non_finite}
+        for index, layer in enumerate(model.layers):
+            gradients = [
+                parameter.grad for parameter in layer.parameters()
+                if parameter.requires_grad and parameter.grad is not None
+            ]
+            assert any(torch.count_nonzero(gradient).item() for gradient in gradients), index
+        optimizer.step()
+
+
 def test_canonical_48_layer_causal_step_and_memory_gradients():
     torch.manual_seed(29)
     model = _model(layers=48, max_seq_len=4, d_model=16)
