@@ -1,0 +1,250 @@
+"""End-to-end UTF-8 long-context causal-LM training benchmark.
+
+This is a real numerical training run, not a routing/proxy benchmark. The
+default workload is exactly 614,400 source UTF-8 bytes and the canonical
+48-layer ADGI profile. It intentionally performs two optimizer steps: the
+first warms the zero-initialized LCSI gates; the second audits gradient flow
+through the causal memory compressor/reducer.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import platform
+import time
+from pathlib import Path
+
+import torch
+
+from .long_context_causal import (
+    LongContextCausalTrainer,
+    save_long_context_causal_checkpoint,
+)
+from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+
+
+DEFAULT_SOURCE_BYTES = 614_400
+
+
+def _load_exact_utf8_source(path: str | None, byte_count: int) -> bytes:
+    if isinstance(byte_count, bool) or not isinstance(byte_count, int) or byte_count < 2:
+        raise ValueError("byte_count must be an integer >= 2")
+    if path:
+        raw = Path(path).read_bytes()
+        if len(raw) < byte_count:
+            raise ValueError(f"source has {len(raw)} bytes; {byte_count} required")
+        raw = raw[:byte_count]
+        # Refuse to silently truncate through a multi-byte UTF-8 code point.
+        raw.decode("utf-8", errors="strict")
+        return raw
+    pattern = b"ADGI-1.0 long-context causal language-model training benchmark. "
+    repeats, remainder = divmod(byte_count, len(pattern))
+    raw = pattern * repeats + pattern[:remainder]
+    if len(raw) != byte_count:
+        raise AssertionError("synthetic UTF-8 source byte count construction failed")
+    raw.decode("utf-8", errors="strict")
+    return raw
+
+
+def _gradient_audit(model: torch.nn.Module, trainer: LongContextCausalTrainer) -> dict:
+    layer_audit = []
+    for index, layer in enumerate(model.layers):
+        gradients = [p.grad for p in layer.parameters() if p.requires_grad]
+        finite = bool(gradients) and all(
+            grad is not None and torch.isfinite(grad).all().item()
+            for grad in gradients
+        )
+        nonzero = any(
+            grad is not None and torch.count_nonzero(grad).item() > 0
+            for grad in gradients
+        )
+        layer_audit.append({"layer": index, "finite": finite, "nonzero": nonzero})
+    for name, module in (
+        ("chunk_compressor", trainer.chunk_compressor),
+        ("memory_reducer", trainer.memory_reducer),
+    ):
+        gradients = [p.grad for p in module.parameters() if p.requires_grad]
+        layer_audit.append({
+            "layer": name,
+            "finite": bool(gradients) and all(
+                grad is not None and torch.isfinite(grad).all().item()
+                for grad in gradients
+            ),
+            "nonzero": any(
+                grad is not None and torch.count_nonzero(grad).item() > 0
+                for grad in gradients
+            ),
+        })
+    return {
+        "all_components_finite": all(item["finite"] for item in layer_audit),
+        "all_components_nonzero": all(item["nonzero"] for item in layer_audit),
+        "components": layer_audit,
+    }
+
+
+def run_benchmark(
+    *,
+    source_path: str | None = None,
+    byte_count: int = DEFAULT_SOURCE_BYTES,
+    chunk_size: int = 4096,
+    device: str = "cpu",
+    learning_rate: float = 1e-4,
+    checkpoint_path: str | None = None,
+) -> dict:
+    source = _load_exact_utf8_source(source_path, byte_count)
+    source_text = source.decode("utf-8", errors="strict")
+    tokenizer = ByteTokenizer()
+    token_ids = tokenizer.encode(source_text, add_bos=True, add_eos=True)
+    if len(token_ids) != len(source) + 2:
+        raise AssertionError("ByteTokenizer must emit exactly one token per source byte plus BOS/EOS")
+    data_digest = hashlib.sha256(source).hexdigest()
+    tokenizer_fingerprint = hashlib.sha256(b"byte-utf8-v1:vocab=260:bos=1:eos=2").hexdigest()
+
+    config = NativeTransformerConfig.adgi_48l_profile(
+        vocab_size=tokenizer.vocab_size,
+        enable_lcsi=True,
+        dropout=0.0,
+    )
+    model = build_model(config).to(device)
+    trainer = LongContextCausalTrainer(
+        model,
+        chunk_size=chunk_size,
+        memory_slots=16,
+        chunk_latent_count=4,
+        activation_checkpointing=True,
+    ).to(device)
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=learning_rate)
+    input_ids = torch.tensor([token_ids], dtype=torch.long, device=device)
+
+    if device.startswith("cuda"):
+        if not torch.cuda.is_available():
+            raise RuntimeError("CUDA was requested but is unavailable")
+        torch.cuda.reset_peak_memory_stats(device)
+    start_time = time.perf_counter()
+    reports = []
+    gradient_audit = None
+    for step in range(2):
+        optimizer.zero_grad(set_to_none=True)
+        result = trainer(input_ids)
+        if not result["target_coverage_exactly_once"]:
+            raise AssertionError("target coverage is not exactly once")
+        if result["target_tokens"] != len(token_ids) - 1:
+            raise AssertionError("target token count does not cover the complete shifted stream")
+        if result["target_coverage_count"] != len(token_ids) - 1:
+            raise AssertionError("target coverage count mismatch")
+        if sum(result["chunk_target_counts"]) != len(token_ids) - 1:
+            raise AssertionError("chunk target counts do not sum to the global target count")
+        if not torch.isfinite(result["loss"]).item():
+            raise FloatingPointError("causal LM loss is not finite")
+        result["loss"].backward()
+        if step == 1:
+            gradient_audit = _gradient_audit(model, trainer)
+            if not gradient_audit["all_components_finite"]:
+                raise FloatingPointError("non-finite or missing gradient in a physical layer/memory component")
+            if not gradient_audit["all_components_nonzero"]:
+                raise RuntimeError("zero gradient in a physical layer or causal-memory component")
+        optimizer.step()
+        reports.append({
+            "step": step + 1,
+            "loss": float(result["loss"].detach().cpu()),
+            "lm_loss": float(result["lm_loss"].detach().cpu()),
+            "target_tokens": result["target_tokens"],
+            "processed_predictor_tokens": result["processed_tokens"],
+            "chunk_count": len(result["chunk_ranges"]),
+            "memory_updates": result["memory_updates"],
+            "target_coverage_exactly_once": result["target_coverage_exactly_once"],
+        })
+        del result
+    elapsed = time.perf_counter() - start_time
+
+    token_digest = hashlib.sha256(
+        torch.tensor(token_ids, dtype=torch.int32).numpy().tobytes()
+    ).hexdigest()
+    chunk_digests = []
+    for start in range(0, len(token_ids) - 1, chunk_size):
+        end = min(start + chunk_size, len(token_ids) - 1)
+        chunk_bytes = torch.tensor(token_ids[start:end], dtype=torch.int32).numpy().tobytes()
+        chunk_digests.append({
+            "range": [start, end],
+            "token_count": end - start,
+            "sha256": hashlib.sha256(chunk_bytes).hexdigest(),
+        })
+
+    if checkpoint_path:
+        save_long_context_causal_checkpoint(
+            checkpoint_path,
+            trainer,
+            optimizer=optimizer,
+            tokenizer_fingerprint=tokenizer_fingerprint,
+            data_manifest_sha256=data_digest,
+            global_step=2,
+        )
+
+    cuda_memory = None
+    if device.startswith("cuda"):
+        cuda_memory = {
+            "peak_allocated_bytes": torch.cuda.max_memory_allocated(device),
+            "peak_reserved_bytes": torch.cuda.max_memory_reserved(device),
+        }
+    predictor_tokens = len(token_ids) - 1
+    return {
+        "status": "completed",
+        "objective_id": trainer.objective_id,
+        "profile_id": "adgi_48l",
+        "physical_layers": config.n_layers,
+        "source_bytes": len(source),
+        "source_sha256": data_digest,
+        "tokenizer": "byte-utf8-v1",
+        "tokenizer_fingerprint": tokenizer_fingerprint,
+        "token_count_including_bos_eos": len(token_ids),
+        "token_ids_sha256": token_digest,
+        "predictor_tokens": predictor_tokens,
+        "target_tokens": predictor_tokens,
+        "target_coverage_exactly_once": True,
+        "chunk_size": chunk_size,
+        "chunk_count": len(chunk_digests),
+        "chunk_digests": chunk_digests,
+        "executed_token_layer_evaluations_per_step": predictor_tokens * config.n_layers,
+        "direct_attention_span": chunk_size,
+        "activation_checkpointing": True,
+        "optimizer_steps": reports,
+        "gradient_audit_after_gate_warmup": gradient_audit,
+        "elapsed_seconds": elapsed,
+        "predictor_tokens_per_second_including_two_steps": (
+            predictor_tokens * 2 / elapsed if elapsed > 0 else None
+        ),
+        "cuda_memory": cuda_memory,
+        "environment": {
+            "python": platform.python_version(),
+            "pytorch": torch.__version__,
+            "cuda_runtime": torch.version.cuda,
+            "device": device,
+        },
+        "checkpoint": checkpoint_path,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", help="optional UTF-8 source file; the first --bytes bytes are used")
+    parser.add_argument("--bytes", type=int, default=DEFAULT_SOURCE_BYTES)
+    parser.add_argument("--chunk-size", type=int, default=4096)
+    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument("--learning-rate", type=float, default=1e-4)
+    parser.add_argument("--checkpoint")
+    args = parser.parse_args(argv)
+    report = run_benchmark(
+        source_path=args.data,
+        byte_count=args.bytes,
+        chunk_size=args.chunk_size,
+        device=args.device,
+        learning_rate=args.learning_rate,
+        checkpoint_path=args.checkpoint,
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
