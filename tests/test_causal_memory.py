@@ -53,6 +53,73 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             exact_runtime.close()
 
 
+
+    def test_second_runtime_archive_invalidates_cached_final_materialization(self):
+        handle = self.runtime.write(self.record("cross-runtime-archive", "current value"))
+        self.runtime.get(handle, **self.scope)  # populate runtime A's hot cache
+        other = CausalMemoryRuntime(self.path)
+        try:
+            other.archive(
+                handle, tenant_id="t1", domain_id="d1", reason="cross-runtime invalidation",
+            )
+            with self.assertRaisesRegex(CausalMemoryError, "not valid"):
+                self.runtime.get(handle, **self.scope)
+            with self.assertRaisesRegex(CausalMemoryError, "not valid"):
+                self.runtime.materialize(
+                    (handle,), token_budget=4096, target_time=_now(), **self.scope,
+                )
+        finally:
+            other.close()
+
+    def test_second_runtime_acl_change_is_rechecked_after_cache_hit(self):
+        handle = self.runtime.write(self.record("cross-runtime-acl", "restricted value"))
+        self.runtime.get(handle, **self.scope)
+        other = CausalMemoryRuntime(self.path)
+        try:
+            other._db.execute(
+                "UPDATE memories SET allowed_subjects=? WHERE memory_id=? AND version=?",
+                (_json(["different-subject"]), handle.memory_id, handle.version),
+            )
+            other._db.commit()
+            with self.assertRaisesRegex(PermissionError, "current ACL"):
+                self.runtime.get(handle, **self.scope)
+        finally:
+            other.close()
+
+    def test_get_and_materialize_recheck_valid_time_at_requested_as_of(self):
+        handle = self.runtime.write(self.record(
+            "valid-window", "valid only in the past",
+            valid_from="2020-01-01T00:00:00+00:00",
+            valid_to="2020-01-02T00:00:00+00:00",
+        ))
+        with self.assertRaisesRegex(CausalMemoryError, "not valid"):
+            self.runtime.get(
+                handle, target_time="2020-01-03T00:00:00+00:00", **self.scope,
+            )
+        with self.assertRaisesRegex(CausalMemoryError, "not valid"):
+            self.runtime.materialize(
+                (handle,), token_budget=4096,
+                target_time="2020-01-03T00:00:00+00:00", **self.scope,
+            )
+
+    def test_search_passes_historical_target_time_to_final_get(self):
+        handle = self.runtime.write(self.record("as-of-search", "target time anchor"))
+        observed = []
+        original_get = self.runtime.get
+        def recording_get(candidate, **kwargs):
+            observed.append(kwargs.get("target_time"))
+            return original_get(candidate, **kwargs)
+        self.runtime.get = recording_get
+        target_time = "2026-12-16T12:00:00+00:00"
+        result = self.runtime.search(
+            "target time anchor", **self.scope, token_budget=4096,
+            target_time=target_time,
+        )
+        self.assertIn(handle, result.handles)
+        self.assertTrue(observed)
+        self.assertTrue(all(value == target_time for value in observed))
+
+
     def test_write_is_idempotency_keyed_and_versioned(self):
         first = self.runtime.write(self.record("fact-1", "the sky is blue"))
         retry = self.runtime.write(self.record("fact-1", "the sky is blue"))
