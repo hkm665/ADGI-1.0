@@ -163,7 +163,15 @@ def main() -> None:
                 "exchange_interval": exchange_interval,
                 "exchange_count": int(last.get("exchange_count", 0)),
                 "chunks": int(last["processed_chunks"][0].item()),
-                "parameters": count_parameters(model),
+                # Count the complete optimized system: FullContextComputer owns
+                # trainable latent/fusion/reducer parameters in addition to
+                # the wrapped Transformer. Reporting only model parameters
+                # understates the actual architecture being benchmarked.
+                "parameters": count_parameters(computer),
+                "model_parameters": count_parameters(model),
+                "full_context_parameters": (
+                    count_parameters(computer) - count_parameters(model)
+                ),
                 "mean_seconds": mean_seconds,
                 "p50_seconds": median_seconds,
                 "p95_seconds": p95_seconds,
