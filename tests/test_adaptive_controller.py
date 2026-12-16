@@ -49,7 +49,7 @@ class AdaptiveControllerTests(unittest.TestCase):
             halting_controller=controller, halt_probability_threshold=0.9,
         )
         self.assertEqual(result["executed_layers"], 4)
-        self.assertEqual(result["audit"][1].halting_probability, None if False else result["audit"][1].halting_probability)
+        self.assertIsNotNone(result["audit"][1].halting_probability)
         self.assertLess(result["audit"][1].halting_probability, 0.9)
 
     def test_controller_above_threshold_allows_policy_approved_exit(self):
