@@ -116,11 +116,12 @@ Report task success, exact evidence-use accuracy, contradiction recall, unsuppor
 This bridge is accepted only when the CMR→adapter→checkpoint-backed native model→validated output path runs end to end on a frozen SHA, with reproducible tests and held-out comparisons. Until then:
 - CMR vertical slice = implemented;
 - native LCSI primitive = implemented;
-- CMR-to-LCSI adapter = specified, not implemented;
-- live native serving integration = not accepted;
+- CMR-to-LCSI adapter = implemented in `adgi/cmr_lcsi_adapter.py`;
+- native provider bridge = implemented in `adgi/native_language_provider.py` for already-materialized `retrieved_memory` when LCSI is enabled;
+- full checkpoint-backed NLPSystem + CMR end-to-end acceptance = pending exact-head execution and held-out evaluation;
 - useful language capability / pretraining = not established.
 
-The pure adapter and its isolated contract tests are now implemented in:
+The pure adapter, native provider call-path integration, and their contract tests are now implemented in:
 - `adgi/cmr_lcsi_adapter.py`
 - `tests/test_cmr_lcsi_adapter.py`
 
@@ -128,10 +129,10 @@ The adapter:
 - consumes only an already-materialized `RetrievalResult` (or its `items` mapping); it does not call CMR or resolve ACL/scope;
 - deduplicates exact `(memory_id, version)` handles and preserves distinct versions;
 - produces batch-size-one `input_ids`, `type_ids`, token masks, record masks, budget accounting and sidecar provenance;
-- keeps all records on the memory channel unless the exact EVIDENCE handle is explicitly supplied by a trusted evidence-validation caller;
+- uses LCSI channels 3 (memory) and 4 (evidence), keeping existing dialogue channels 0–2 disjoint; all records stay on memory channel unless the exact EVIDENCE handle is explicitly supplied by a trusted evidence-validation caller;
 - labels `metadata.epistemic_status` as an unverified claim, never as validator output;
 - prioritizes counterevidence for explicit dispute/counterexample intents without filtering it from ordinary retrieval;
-- packs base records first, then attaches a relation only when both exact endpoints survived record packing and the relation fits both token budgets;
+- packs base records first, then retains a relation only when both exact endpoint versions survived all record and token budgets;
 - represents empty retrieval as one fully masked padding slot because the current native encoder rejects zero-sized record/token dimensions.
 
-The isolated test module includes adapter-to-native `forward()` and `generate()` smoke coverage. These tests are committed but must still be executed on an exact frozen SHA. The next step is a small integration harness with an authorized CMR retrieval result and a checkpoint-backed native model; do not wire the production NLPSystem provider until checkpoint loading, generation protocol, output validation and held-out benchmark gates pass.
+The native provider now consumes the trusted `retrieved_memory` payload from NLPSystem, calls the adapter, merges the bounded memory records with the existing dialogue-state records, encodes the combined LCSI side sequence, and passes the resulting vectors into `generate()`. Dialogue state and CMR memory have separate 1,024-token sub-budgets (2,048 combined); CMR is capped at 16 records × 128 tokens. Chinese and English dispute/counterexample intent can prioritize contested/counterevidence records. Evidence channel 4 remains opt-in through an explicit trusted exact-handle allowlist; ordinary CMR records use channel 3. Provider tests cover the materialized handle, provenance sidecar, memory channel and generation kwargs. This establishes a code path, not a production acceptance claim: exact-head tests, real checkpoint-backed NLPSystem+CMR execution, and held-out quality/latency/VRAM evaluation remain required.
