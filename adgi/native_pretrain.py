@@ -149,6 +149,7 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     random.seed(args.seed)
     torch.manual_seed(args.seed)
+    # Frozen artifact mode is explicit; never silently rebuild an existing base tokenizer.
     if args.initialize_tokenizer_artifact and not args.tokenizer_artifact:
         raise ValueError("--initialize-tokenizer-artifact requires --tokenizer-artifact")
     round_metadata = _load_round_manifest(args.round_manifest)
