@@ -365,14 +365,17 @@ class CausalMemoryRuntime:
                     if edge["valid_to"] and target_time > edge["valid_to"]:
                         continue
                     expanded_edges.append(edge)
-                    next_ids.update({edge["source_id"], edge["target_id"]} - set(selected))
+                    for mid, version in ((edge["source_id"], edge["source_version"]),
+                                         (edge["target_id"], edge["target_version"])):
+                        if mid not in selected:
+                            next_ids.add((mid, version))
                 frontier = set()
-                for mid in list(next_ids)[:max_fanout]:
-                    latest = self._db.execute(
-                        "SELECT * FROM memories WHERE memory_id=? AND tenant_id=? AND domain_id=? ORDER BY version DESC LIMIT 1",
-                        (mid, tenant_id, domain_id)).fetchone()
-                    if latest:
-                        item = self._row_payload(latest)
+                for mid, version in list(next_ids)[:max_fanout]:
+                    pinned = self._db.execute(
+                        "SELECT * FROM memories WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
+                        (mid, version, tenant_id, domain_id)).fetchone()
+                    if pinned:
+                        item = self._row_payload(pinned)
                         if (self._authorized(item, subject, purpose, tenant_id, domain_id)
                             and self._freshness(item, target_time) > 0):
                             item.update({"freshness": self._freshness(item, target_time),
