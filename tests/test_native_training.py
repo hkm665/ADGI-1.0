@@ -55,7 +55,18 @@ class NativeTrainingTests(unittest.TestCase):
             {
                 key for key in model.state_dict()
                 if any(part in expected_segments for part in key.split("."))
+                or key.startswith("cognitive_state_record_mlp.")
+                or key.startswith("cognitive_state_record_norm.")
             },
+        )
+        expected_private_encoder = {
+            name for name, _ in model.named_parameters()
+            if name.startswith("cognitive_state_record_mlp.")
+            or name.startswith("cognitive_state_record_norm.")
+        }
+        self.assertSetEqual(
+            set(manifest["private_encoder_parameter_names"]),
+            expected_private_encoder,
         )
         model.layers[0].register_parameter(
             "unregistered_cognitive_state_probe",
