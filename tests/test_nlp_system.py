@@ -340,11 +340,15 @@ class NLPSystemTests(unittest.TestCase):
         self.assertEqual(second["conversation_version"], 2)
         request = self.provider.requests[1]
         context = request.context
-        # The current utterance is the request text; context contains only prior turns.
+        # The current utterance is supplied as request.text and also marked in
+        # recent_turns for grounding; it is never eligible as a prior target.
         self.assertEqual(request.text, "不对，他现在属于市场部")
-        self.assertEqual(len(context["recent_turns"]), 1)
+        self.assertEqual(len(context["recent_turns"]), 2)
         self.assertEqual(context["recent_turns"][0]["source"], "user_input")
         self.assertEqual(context["recent_turns"][0]["content"], "员工 E-100 属于销售部")
+        self.assertFalse(context["recent_turns"][0]["is_current"])
+        self.assertEqual(context["recent_turns"][1]["content"], "不对，他现在属于市场部")
+        self.assertTrue(context["recent_turns"][1]["is_current"])
         self.assertEqual(second["epistemic_status"], "candidate_not_verified_fact")
         self.assertEqual(second["semantic_frame"]["discourse_updates"][0]["update_type"], "correct")
         self.assertEqual(
