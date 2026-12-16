@@ -33,6 +33,7 @@ class LongContextCausalTrainer(nn.Module):
         chunk_size: int = 1024,
         memory_slots: int = 16,
         chunk_latent_count: int = 4,
+        activation_checkpointing: bool = False,
     ) -> None:
         super().__init__()
         for name, value in (
@@ -48,9 +49,12 @@ class LongContextCausalTrainer(nn.Module):
             raise ValueError("LONG_CONTEXT_CAUSAL_LM requires model.config.enable_lcsi=True")
         if model.config.d_model % model.config.n_heads:
             raise ValueError("d_model must be divisible by n_heads")
+        if not isinstance(activation_checkpointing, bool):
+            raise TypeError("activation_checkpointing must be a boolean")
         self.model = model
         self.chunk_size = chunk_size
         self.chunk_latent_count = chunk_latent_count
+        self.activation_checkpointing = activation_checkpointing
         self.chunk_queries = nn.Parameter(
             torch.empty(1, chunk_latent_count, model.config.d_model)
         )
@@ -120,22 +124,46 @@ class LongContextCausalTrainer(nn.Module):
             end = min(start + self.chunk_size, total_tokens - 1)
             chunk_ids = input_ids[:, start:end]
             positions = torch.arange(start, end, device=input_ids.device, dtype=torch.long)
-            model_kwargs: dict[str, Any] = {
-                "position_ids": positions,
-                "return_hidden_states": True,
-                "compute_logits": True,
-            }
-            if memory is not None:
-                model_kwargs.update(
-                    cognitive_state_vectors=memory,
-                    cognitive_state_mask=torch.ones(
-                        memory.shape[:2], device=memory.device, dtype=torch.bool,
-                    ),
-                    cognitive_state_mode="cross_attention",
-                )
-            output = self.model(chunk_ids, **model_kwargs)
-            logits = output["logits"]
-            hidden = output["hidden_states"]
+            def _forward_chunk(ids: torch.Tensor, prior_memory: torch.Tensor | None):
+                model_kwargs: dict[str, Any] = {
+                    "position_ids": positions,
+                    "return_hidden_states": True,
+                    "compute_logits": True,
+                }
+                if prior_memory is not None:
+                    model_kwargs.update(
+                        cognitive_state_vectors=prior_memory,
+                        cognitive_state_mask=torch.ones(
+                            prior_memory.shape[:2], device=prior_memory.device, dtype=torch.bool,
+                        ),
+                        cognitive_state_mode="cross_attention",
+                    )
+                output = self.model(ids, **model_kwargs)
+                aux_value = output.get("moe_aux_loss")
+                if aux_value is None:
+                    aux_value = output["logits"].new_zeros(())
+                return output["logits"], output["hidden_states"], aux_value
+
+            use_checkpoint = (
+                self.activation_checkpointing and self.training and torch.is_grad_enabled()
+            )
+            if use_checkpoint:
+                from torch.utils.checkpoint import checkpoint
+                if memory is None:
+                    logits, hidden, aux = checkpoint(
+                        lambda ids: _forward_chunk(ids, None),
+                        chunk_ids,
+                        use_reentrant=False,
+                    )
+                else:
+                    logits, hidden, aux = checkpoint(
+                        _forward_chunk,
+                        chunk_ids,
+                        memory,
+                        use_reentrant=False,
+                    )
+            else:
+                logits, hidden, aux = _forward_chunk(chunk_ids, memory)
             chunk_hidden_checksums.append(hidden.detach().float().sum())
 
             # Global shift: input[t] predicts input[t+1], including the
@@ -157,8 +185,7 @@ class LongContextCausalTrainer(nn.Module):
             if return_chunk_logits:
                 chunk_logits.append(logits[:, :count, :])
 
-            aux = output.get("moe_aux_loss")
-            if aux is not None:
+            if self.model.config.ffn_type == "moe":
                 weighted = aux * max(count, 1)
                 moe_aux_numerator = weighted if moe_aux_numerator is None else moe_aux_numerator + weighted
                 moe_aux_chunks += max(count, 1)
@@ -254,6 +281,7 @@ def _long_context_checkpoint_identity(
         "chunk_size": trainer.chunk_size,
         "memory_slots": trainer.memory_reducer.latent_count,
         "chunk_latent_count": trainer.chunk_latent_count,
+        "activation_checkpointing": trainer.activation_checkpointing,
     }
 
 
