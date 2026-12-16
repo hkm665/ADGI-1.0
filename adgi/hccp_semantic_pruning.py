@@ -85,23 +85,43 @@ def prepare_context_evidence(
                 raise ValueError(f"{item['id']} cannot supersede itself")
             superseded_by[old_id].append(item["id"])
 
-    # An explicit correction only deactivates the named earlier assertion.
+    # Explicit supersession must remain inside a declared claim scope.
     superseded_ids = set(superseded_by)
     for old_id in superseded_ids:
         old = by_id[old_id]
-        if old.get("claim_key") and any(
+        if not old.get("claim_key") or any(
             by_id[new_id].get("claim_key") != old["claim_key"]
             for new_id in superseded_by[old_id]
         ):
             raise ValueError(
-                f"superseding records for {old_id} must retain the same claim_key"
+                f"superseding records for {old_id} must retain the same non-empty claim_key"
             )
 
-    # Collapse only exact textual duplicates within the same claim scope.
-    duplicate_groups: dict[tuple[str, str], list[str]] = defaultdict(list)
+    # Reject cycles in the supersession graph. A cyclic correction chain has
+    # no well-defined active assertion and must never silently erase all nodes.
+    visiting: set[str] = set()
+    visited: set[str] = set()
+
+    def visit(record_id: str) -> None:
+        if record_id in visiting:
+            raise ValueError("supersession graph contains a cycle")
+        if record_id in visited:
+            return
+        visiting.add(record_id)
+        for previous_id in by_id[record_id]["supersedes"]:
+            visit(previous_id)
+        visiting.remove(record_id)
+        visited.add(record_id)
+
+    for record_id in ids:
+        visit(record_id)
+
+    # Collapse only exact textual duplicates within the same claim scope and
+    # semantic record kind; a correction is not interchangeable with a fact.
+    duplicate_groups: dict[tuple[str, str, str], list[str]] = defaultdict(list)
     for item in items:
         normalized = _normalise_text(item["text"])
-        duplicate_groups[(item["claim_key"], _digest(normalized))].append(item["id"])
+        duplicate_groups[(item["claim_key"], item["kind"], _digest(normalized))].append(item["id"])
     duplicate_of: dict[str, str] = {}
     for group in duplicate_groups.values():
         if len(group) < 2:
