@@ -53,7 +53,7 @@ def _read_artifact_snapshot(root: Path, relative: Any) -> tuple[bytes, str]:
         raise RuntimeError("secure version-package reads require O_NOFOLLOW and O_DIRECTORY support")
 
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    file_flags = os.O_RDONLY | os.O_NOFOLLOW
+    file_flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
     root_fd = os.open(str(root.resolve(strict=True)), directory_flags)
     current_fd = root_fd
     file_fd = None
