@@ -77,6 +77,7 @@ The first end-to-end research slice now consists of:
 - `adgi/adaptive_executor.py`: staged inference over the existing blocks via `forward_layer_range`; stage-boundary logits share the existing final norm and LM head, so no duplicate vocabulary-sized exit heads are added.
 - `adgi/adaptive_calibration.py`: validation-split utility that selects the shallowest fixed exit meeting a declared non-inferiority margin against the full-depth baseline.
 - `adgi/adaptive_controller.py`: learned eleven-signal halting head and supervised BCE + differentiable expected-compute objective. Halt labels must come from training-only teacher/quality data.
+- `scripts/train_adaptive_controller.py`: train/validation JSONL CLI, rejects overlapping leakage groups, records SHA-256 fingerprints, and calibrates a halt threshold to a minimum validation precision.
 - `adgi/adaptive_generation.py`: autoregressive adaptive generation with a global layer-execution budget. This reference implementation recomputes the full prefix per token and does not yet use KV cache.
 - `multi_exit_training_forward`: deep-supervision at every stage boundary, shared output head, optional full-depth teacher distillation, and optional LCSI side-state inputs.
 - `max_refinement_passes`: opt-in bounded re-execution of a shared-weight tail block range; hard-capped at two passes and included in actual layer-invocation accounting.
@@ -95,7 +96,8 @@ Safety behavior:
 
 Training/calibration protocol:
 1. Train all intermediate exits with `multi_exit_training_forward`; optionally distill shallow exits from the detached full-depth teacher logits.
-2. Generate controller halt labels from training-only teacher/quality comparisons, then train `AdaptiveHaltingController` with `halting_controller_objective`; the compute penalty is differentiable through halt probabilities.
+2. Generate controller halt labels from training-only teacher/quality comparisons; create JSONL rows with 11 normalized signals, a stable `group_id`, and `halt_target`. Keep source/entity/conversation groups disjoint between train and validation.
+3. Train `AdaptiveHaltingController` with `python scripts/train_adaptive_controller.py --train-jsonl ... --validation-jsonl ... --output ...`; the CLI rejects group leakage, records dataset digests, and calibrates a threshold against the declared minimum validation halt precision.
 3. Use a dedicated calibration split to select minimum exit depth and controller probability threshold under a pre-registered quality-drop margin; do not tune on the final held-out test.
 4. Evaluate the signal-conditioned controller on a separate untouched test set, grouped to prevent source/entity/conversation leakage.
 5. Compare fixed 48-layer, fixed exits, adaptive controller, and bounded refinement using identical checkpoints and decoding settings.
