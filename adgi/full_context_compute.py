@@ -429,20 +429,25 @@ class FullContextComputer(nn.Module):
         # padding and interior mask holes while retaining a reversible mapping
         # from compacted positions to caller-supplied source columns.
         compacted_length = int(valid_token_counts.max().item())
-        source_position_indices = torch.full(
-            (batch_size, compacted_length), -1,
-            dtype=torch.long, device=input_ids.device,
-        )
+        source_positions = torch.arange(
+            sequence_length, device=input_ids.device, dtype=torch.long,
+        ).expand(batch_size, -1)
+        compact_positions = valid_tokens.to(torch.long).cumsum(dim=1) - 1
+        scatter_positions = compact_positions.clamp_min(0)
+        valid_values = valid_tokens.to(torch.long)
         compacted_input_ids = input_ids.new_zeros((batch_size, compacted_length))
-        for batch_index in range(batch_size):
-            source_indices = torch.nonzero(
-                valid_tokens[batch_index], as_tuple=False
-            ).flatten()
-            count = int(source_indices.numel())
-            compacted_input_ids[batch_index, :count] = input_ids[
-                batch_index
-            ].index_select(0, source_indices)
-            source_position_indices[batch_index, :count] = source_indices
+        compacted_input_ids.scatter_add_(
+            1, scatter_positions, input_ids * valid_values.to(input_ids.dtype),
+        )
+        # Encode source index + 1 so zero remains the "no valid source" value;
+        # integer scatter-add avoids per-row nonzero()/host synchronization.
+        encoded_source_positions = torch.zeros(
+            (batch_size, compacted_length), dtype=torch.long, device=input_ids.device,
+        )
+        encoded_source_positions.scatter_add_(
+            1, scatter_positions, (source_positions + 1) * valid_values,
+        )
+        source_position_indices = encoded_source_positions - 1
         input_ids = compacted_input_ids
         valid_tokens = (
             torch.arange(compacted_length, device=input_ids.device)[None, :]
