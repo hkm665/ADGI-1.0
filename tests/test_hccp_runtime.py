@@ -1,0 +1,110 @@
+import unittest
+
+from adgi.hccp_runtime import HCCPRuntime
+
+
+class HCCPRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.runtime = HCCPRuntime()
+        self.count = lambda value: len(value.split())
+
+    def test_recent_dialogue_is_verbatim_and_old_evidence_is_injected(self):
+        self.runtime.append_turn(
+            "s1", "t1", "我们预算是100元",
+            evidence_records=[{
+                "id": "budget-1", "text": "预算是100元", "kind": "fact",
+                "claim_key": "budget", "importance": 1.0,
+            }],
+        )
+        self.runtime.append_turn("s1", "t2", "请按这个预算安排。", role="user")
+        self.runtime.append_turn("s1", "t3", "好的，我会按预算安排。", role="assistant")
+        result = self.runtime.materialize(
+            "s1", token_budget=30, token_counter=self.count, recent_turn_limit=2,
+        )
+        self.assertEqual([x["turn_id"] for x in result["recent_turns"]], ["t2", "t3"])
+        self.assertEqual(result["recent_turns"][0]["text"], "请按这个预算安排。")
+        self.assertEqual([x["id"] for x in result["active_older_evidence"]], ["budget-1"])
+
+    def test_correction_updates_old_evidence_but_preserves_recent_raw_turn(self):
+        self.runtime.append_turn(
+            "s1", "t1", "库存100",
+            evidence_records=[{
+                "id": "stock-old", "text": "库存100", "kind": "fact",
+                "claim_key": "stock",
+            }],
+        )
+        self.runtime.append_turn(
+            "s1", "t2", "更正，库存是80",
+            evidence_records=[{
+                "id": "stock-new", "text": "库存80", "kind": "correction",
+                "claim_key": "stock", "supersedes": ["stock-old"],
+            }],
+        )
+        result = self.runtime.materialize(
+            "s1", token_budget=20, token_counter=self.count, recent_turn_limit=1,
+        )
+        self.assertEqual([x["text"] for x in result["recent_turns"]], ["更正，库存是80"])
+        self.assertEqual(result["active_older_evidence"], [])
+        self.assertEqual(result["lineage"][0]["state"], "superseded")
+
+    def test_identical_turn_replay_is_idempotent_but_conflicting_replay_fails(self):
+        self.runtime.append_turn("s1", "t1", "hello")
+        self.assertEqual(self.runtime.append_turn("s1", "t1", "hello")["status"], "already_present")
+        with self.assertRaisesRegex(ValueError, "different content"):
+            self.runtime.append_turn("s1", "t1", "different")
+
+    def test_sessions_are_isolated(self):
+        self.runtime.append_turn(
+            "s1", "t1", "secret context",
+            evidence_records=[{"id": "fact", "text": "secret", "kind": "fact"}],
+        )
+        result = self.runtime.materialize(
+            "s2", token_budget=10, token_counter=self.count,
+        )
+        self.assertEqual(result["recent_turns"], [])
+        self.assertEqual(result["active_older_evidence"], [])
+
+    def test_recent_verbatim_turns_are_never_silently_pruned(self):
+        self.runtime.append_turn("s1", "t1", "one two three four")
+        with self.assertRaisesRegex(ValueError, "recent verbatim conversation exceeds"):
+            self.runtime.materialize(
+                "s1", token_budget=2, token_counter=self.count,
+                recent_turn_limit=1,
+            )
+
+    def test_evidence_from_recent_turn_is_not_injected_twice(self):
+        self.runtime.append_turn(
+            "s1", "t1", "库存100",
+            evidence_records=[{
+                "id": "stock", "text": "库存100", "kind": "fact",
+                "claim_key": "stock",
+            }],
+        )
+        result = self.runtime.materialize(
+            "s1", token_budget=10, token_counter=self.count, recent_turn_limit=1,
+        )
+        self.assertEqual(result["active_older_evidence"], [])
+        self.assertEqual(result["metrics"]["recent_verbatim_turn_count"], 1)
+
+    def test_correction_cannot_reference_unknown_evidence(self):
+        with self.assertRaisesRegex(ValueError, "unknown prior evidence"):
+            self.runtime.append_turn(
+                "s1", "t1", "更正",
+                evidence_records=[{
+                    "id": "new", "text": "new", "kind": "correction",
+                    "claim_key": "x", "supersedes": ["missing"],
+                }],
+            )
+
+    def test_clear_session_does_not_clear_other_sessions(self):
+        self.runtime.append_turn("s1", "t1", "first")
+        self.runtime.append_turn("s2", "t1", "second")
+        self.runtime.clear_session("s1")
+        result = self.runtime.materialize(
+            "s2", token_budget=10, token_counter=self.count,
+        )
+        self.assertEqual(result["recent_turns"][0]["text"], "second")
+
+
+if __name__ == "__main__":
+    unittest.main()
