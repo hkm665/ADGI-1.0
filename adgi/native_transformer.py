@@ -114,7 +114,7 @@ if torch is not None:
    self.v_proj=nn.Linear(c.d_model,self.n_kv_heads*self.head_dim,bias=False)
    self.o_proj=nn.Linear(c.d_model,c.d_model,bias=False)
    self.rope=RotaryEmbedding(self.head_dim,c.max_position_embeddings or c.max_seq_len,c.rope_theta); self.dropout=c.dropout
-  def forward(self,x,*,position_offset=0,position_ids=None,attention_mask=None,past_key_value=None,use_cache=False):
+  def forward(self,x,*,position_offset=0,position_ids=None,position_ids_validated=False,attention_mask=None,past_key_value=None,use_cache=False):
    b,t,d=x.shape
    past_len=0
    if past_key_value is not None:
@@ -134,10 +134,10 @@ if torch is not None:
      raise ValueError("position_ids must be [sequence] or [batch, sequence]")
     if position_ids.device!=x.device:
      raise ValueError("position_ids must be on the input device")
-    if position_ids.dtype not in (torch.int32,torch.int64) or (position_ids.numel() and position_ids.min()<0):
+    if position_ids.dtype not in (torch.int32,torch.int64) or (not position_ids_validated and position_ids.numel() and position_ids.min()<0):
      raise ValueError("position_ids must contain non-negative integer positions")
     pos=position_ids
-   if pos.numel() and int(pos.max().item())>=self.rope.max_seq_len:
+   if not position_ids_validated and pos.numel() and int(pos.max().item())>=self.rope.max_seq_len:
     raise ValueError("position_ids exceed max_position_embeddings")
    cos,sin=self.rope(pos,x.dtype)
    q=self.q_proj(x).view(b,t,self.n_heads,self.head_dim).transpose(1,2)
@@ -189,11 +189,12 @@ if torch is not None:
     self.cognitive_state_cross_o=nn.Linear(c.d_model,c.d_model,bias=False)
     self.cognitive_state_cross_gate=nn.Parameter(torch.zeros(()))
     self.cognitive_state_heads=c.n_heads
-  def forward(self,x,attention_mask=None,*,past_key_value=None,position_offset=0,position_ids=None,use_cache=False,
+  def forward(self,x,attention_mask=None,*,past_key_value=None,position_offset=0,position_ids=None,position_ids_validated=False,use_cache=False,
               cognitive_state_vectors=None,cognitive_state_mask=None,cognitive_state_mode="pooled"): 
    attention_result=self.attention(
     self.attn_norm(x),attention_mask=attention_mask,past_key_value=past_key_value,
-    position_offset=position_offset,position_ids=position_ids,use_cache=use_cache,
+    position_offset=position_offset,position_ids=position_ids,
+    position_ids_validated=position_ids_validated,use_cache=use_cache,
    )
    if use_cache:
     attention_output,present=attention_result
@@ -383,6 +384,8 @@ if torch is not None:
      raise ValueError("position_ids must contain non-negative integer positions")
     if position_ids.numel() and int(position_ids.max().item())>=(self.config.max_position_embeddings or self.config.max_seq_len):
      raise ValueError("position_ids exceed max_position_embeddings")
+   elif hidden_states.shape[1] > (self.config.max_position_embeddings or self.config.max_seq_len):
+    raise ValueError("implicit position range exceeds max_position_embeddings")
    if attention_mask is not None:
     if attention_mask.shape!=hidden_states.shape[:2] or attention_mask.device!=hidden_states.device:
      raise ValueError("attention_mask must match hidden-state batch/sequence and device")
@@ -412,6 +415,7 @@ if torch is not None:
      cognitive_state_vectors=cognitive_state_vectors,
      cognitive_state_mask=cognitive_state_mask,
      cognitive_state_mode=cognitive_state_mode,position_ids=position_ids,
+     position_ids_validated=True,
     )
     if aux_loss is not None: aux_losses.append(aux_loss)
     if stats is not None: router_stats.append(stats)
@@ -467,6 +471,8 @@ if torch is not None:
      raise ValueError("position_ids must be on the input device")
     if position_ids.dtype not in (torch.int32,torch.int64) or (position_ids.numel() and position_ids.min()<0):
      raise ValueError("position_ids must contain non-negative integer positions")
+    if position_ids.numel() and int(position_ids.max().item()) >= (self.config.max_position_embeddings or self.config.max_seq_len):
+     raise ValueError("position_ids exceed max_position_embeddings")
    if cognitive_state_vectors is not None:
     if not self.config.enable_lcsi:
      raise ValueError("cognitive state vectors require enable_lcsi=True")
@@ -527,7 +533,7 @@ if torch is not None:
      position_offset=past_len,position_ids=position_ids,use_cache=use_cache,
      cognitive_state_vectors=cognitive_state_vectors,
      cognitive_state_mask=cognitive_state_mask,
-     cognitive_state_mode=cognitive_state_mode,
+     cognitive_state_mode=cognitive_state_mode,position_ids_validated=True,
     )
     if use_cache:
      x,present,aux_loss,router_stats=layer_result
