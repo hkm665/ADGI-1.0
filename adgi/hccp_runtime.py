@@ -7,6 +7,7 @@ This in-memory reference implementation is not a persistence backend.
 from __future__ import annotations
 
 from collections import OrderedDict
+from copy import deepcopy
 from typing import Any, Callable
 
 from adgi.hccp_semantic_pruning import prepare_context_evidence
@@ -15,7 +16,14 @@ from adgi.hccp_semantic_pruning import prepare_context_evidence
 class HCCPRuntime:
     """Maintain per-session conversation turns and provenance-aware evidence."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        evidence_verifier: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> None:
+        if evidence_verifier is not None and not callable(evidence_verifier):
+            raise TypeError("evidence_verifier must be callable")
+        self._evidence_verifier = evidence_verifier
         self._turns: dict[str, OrderedDict[str, dict[str, Any]]] = {}
         self._evidence: dict[str, OrderedDict[str, dict[str, Any]]] = {}
 
@@ -68,11 +76,12 @@ class HCCPRuntime:
             if evidence_id in evidence or evidence_id in incoming_ids:
                 raise ValueError(f"evidence ID already exists: {evidence_id}")
             incoming_ids.add(evidence_id)
-            if (role.strip().lower() == "assistant" or item.get("origin") == "model_candidate") and item.get("verified") is not True:
-                raise ValueError(
-                    "assistant/model-generated evidence must be independently verified "
-                    "before entering active session evidence"
-                )
+            if role.strip().lower() == "assistant" or item.get("origin") == "model_candidate":
+                if self._evidence_verifier is None or self._evidence_verifier(deepcopy(item)) is not True:
+                    raise ValueError(
+                        "assistant/model-generated evidence requires an independent "
+                        "evidence_verifier approval"
+                    )
             for old_id in item.get("supersedes", []):
                 if old_id not in evidence and old_id not in incoming_ids and old_id not in {
                     candidate.get("id") for candidate in incoming
@@ -80,8 +89,8 @@ class HCCPRuntime:
                     raise ValueError(f"correction references unknown prior evidence: {old_id}")
 
         # Validate the combined evidence graph before mutating session state.
-        prepared_input = [dict(value) for value in evidence.values()] + [
-            {**item, "source": {**(item.get("source") or {}), "turn_id": turn_id}}
+        prepared_input = [deepcopy(value) for value in evidence.values()] + [
+            {**deepcopy(item), "source": {**deepcopy(item.get("source") or {}), "turn_id": turn_id}}
             for item in incoming
         ]
         if prepared_input:
@@ -89,7 +98,7 @@ class HCCPRuntime:
 
         turns[turn_id] = payload
         for item in incoming:
-            enriched = dict(item)
+            enriched = deepcopy(item)
             source = dict(enriched.get("source") or {})
             source.setdefault("turn_id", turn_id)
             enriched["source"] = source
@@ -143,9 +152,22 @@ class HCCPRuntime:
             )
 
         prepared = prepare_context_evidence(list(evidence.values()))
+        # A recent-turn duplicate may have been collapsed behind an older
+        # canonical record. Exclude both its own ID and that canonical ID so
+        # the same assertion is not injected alongside the verbatim recent turn.
+        recent_evidence_ids: set[str] = set()
+        recent_canonical_ids: set[str] = set()
+        for entry in prepared["lineage"]:
+            source_turn = (entry.get("source") or {}).get("turn_id")
+            if source_turn in recent_ids:
+                recent_evidence_ids.add(entry["id"])
+                if entry.get("duplicate_of"):
+                    recent_canonical_ids.add(entry["duplicate_of"])
         old_active = [
             item for item in prepared["active_records"]
             if (item.get("source") or {}).get("turn_id") not in recent_ids
+            and item.get("id") not in recent_evidence_ids
+            and item.get("id") not in recent_canonical_ids
         ]
         protected_kinds = {
             "fact", "constraint", "decision", "correction", "instruction",
