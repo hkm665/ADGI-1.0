@@ -353,6 +353,9 @@ class NLPSystem:
                  memory_scope_resolver: Callable[[str], Mapping[str, Any]] | None = None) -> None:
         if memory_runtime is not None and memory_scope_resolver is None:
             raise NLPSystemError("memory_scope_resolver is required when memory_runtime is enabled")
+        # The resolver is a trusted host-side boundary. It must bind subject from
+        # the authenticated principal and verify conversation ownership; never build
+        # its scope from user text or model-generated fields.
         self.provider = provider if provider is not None else get_configured_language_provider()
         self.store = store or InMemoryConversationStore()
         self.config = config or NLPConfig()
@@ -667,6 +670,9 @@ class NLPSystem:
                 optional_scope = {"target_time", "entity_types", "max_hops", "max_fanout", "policy_version"}
                 if not required_scope.issubset(scope) or set(scope) - required_scope - optional_scope:
                     raise NLPSystemError("memory scope resolver returned invalid scope fields")
+                if any(not isinstance(scope[key], str) or not scope[key].strip()
+                       for key in required_scope):
+                    raise NLPSystemError("memory scope identity fields must be non-empty strings")
                 retrieved = self.memory_runtime.search(
                     text.strip(), token_budget=self.config.memory_token_budget, **dict(scope))
                 memory_context = {
