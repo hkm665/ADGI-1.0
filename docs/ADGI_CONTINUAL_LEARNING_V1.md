@@ -45,6 +45,17 @@ Resume compatibility requires architecture and tokenizer fingerprints to match. 
 
 The tokenizer is frozen by exact artifact fingerprint, not by an untested assumption that 32K BPE is optimal. Select vocabulary size using coverage, fertility, compression, Chinese/code/English evaluation and embedding/output parameter cost before the first production training batch. Once selected, all ordinary batches must load the same tokenizer artifact.
 
+### Fingerprint implementation status (partial)
+
+The branch adds `adgi/native_fingerprints.py` with deterministic canonical-JSON SHA-256 identities for:
+- full architecture configuration plus (when a model instance is supplied) sorted parameter names, shapes and dtypes;
+- tokenizer algorithm/schema and exact metadata (including BPE merges or the fixed UTF-8 byte-token contract);
+- a combined base identity derived from those two fingerprints.
+
+The corresponding tests cover deterministic output, architecture drift, tokenizer-merge drift, parameter-schema drift, manifest tampering and the canonical 48-layer profile. Corpus digests are intentionally excluded from the base fingerprint so data lineage can change independently.
+
+**This is not yet a complete freeze workflow.** The current code does not yet persist/verify this manifest in native checkpoints or the CLI, does not yet provide an immutable tokenizer artifact registry, and does not yet prevent a fresh CLI run from retraining Byte-BPE. Do not mark the freeze workstream complete until checkpoint/CLI integration and exact-head CI pass.
+
 ## 3. Batch training protocol and minimum size
 
 Each candidate batch is immutable and includes:
