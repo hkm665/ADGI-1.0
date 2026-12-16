@@ -380,7 +380,7 @@ These gaps must remain visible in release notes and acceptance reports. A module
 
 ### Graph-ranking calibration protocol (weights remain provisional)
 
-The current graph-only score combines node importance, causal value, reliability, evidence-weighted edge strength, and temporal freshness. These coefficients are engineering priors, not learned or validated optima.
+The current graph-only score combines node importance, causal value, reliability, evidence-weighted edge strength, edge-type priority (including explicit counter-evidence priority for `CONTRADICTS`), and temporal freshness. These coefficients are engineering priors, not learned or validated optima.
 
 Before tuning or promoting them:
 1. Build a human-judged retrieval set with query, relevant nodes, irrelevant nodes, required prerequisites, and counter-evidence. Group splits by project/domain and entity lineage so near-duplicate versions cannot cross splits.
