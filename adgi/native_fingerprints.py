@@ -26,7 +26,14 @@ def canonical_sha256(value: Any) -> str:
     return hashlib.sha256(_canonical_json(value)).hexdigest()
 
 
-def _tokenizer_metadata(tokenizer: Any) -> dict:
+def _tokenizer_metadata(tokenizer: Any = None, *, metadata: Mapping | None = None) -> dict:
+    if metadata is not None:
+        if not isinstance(metadata, Mapping):
+            raise TypeError("tokenizer metadata must be a mapping")
+        # Corpus/batch lineage is deliberately excluded from base identity.
+        clean = dict(metadata)
+        clean.pop("corpus", None)
+        return clean
     if hasattr(tokenizer, "to_metadata"):
         metadata = tokenizer.to_metadata()
         if not isinstance(metadata, Mapping):
@@ -70,14 +77,17 @@ def _architecture_payload(config: Any, model: Any | None) -> dict:
     return payload
 
 
-def build_base_fingerprint_manifest(config: Any, tokenizer: Any, model: Any | None = None) -> dict:
+def build_base_fingerprint_manifest(
+    config: Any, tokenizer: Any = None, model: Any | None = None, *,
+    tokenizer_metadata: Mapping | None = None,
+) -> dict:
     """Build an immutable identity manifest for the architecture and tokenizer.
 
     Training corpus, replay contents, MRKE round and run IDs are intentionally
     not inputs: they belong to separate lineage identities.
     """
     architecture = _architecture_payload(config, model)
-    tokenizer_data = _tokenizer_metadata(tokenizer)
+    tokenizer_data = _tokenizer_metadata(tokenizer, metadata=tokenizer_metadata)
     architecture_fingerprint = canonical_sha256(architecture)
     tokenizer_fingerprint = canonical_sha256(tokenizer_data)
     identity = {
@@ -99,7 +109,9 @@ def validate_base_fingerprint_manifest(
     """Fail closed if a supplied manifest differs from current model/tokenizer."""
     if not isinstance(manifest, Mapping) or manifest.get("schema") != FINGERPRINT_SCHEMA:
         raise ValueError("unsupported or missing ADGI base fingerprint manifest")
-    expected = build_base_fingerprint_manifest(config, tokenizer, model)
+    expected = build_base_fingerprint_manifest(
+        config, tokenizer, model, tokenizer_metadata=tokenizer_metadata,
+    )
     for field in (
         "architecture_fingerprint", "tokenizer_fingerprint", "base_fingerprint",
     ):
