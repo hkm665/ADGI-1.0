@@ -207,7 +207,7 @@ class FullContextComputer(nn.Module):
                         chunk_index * self.chunk_size + self.chunk_size,
                         device=input_ids.device,
                         dtype=torch.long,
-                    ).clamp(max=self.model.config.max_seq_len - 1).unsqueeze(0).expand(
+                    ).unsqueeze(0).expand(
                         batch_size, -1
                     )
                     for chunk_index in group_indices
