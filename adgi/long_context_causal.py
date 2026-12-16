@@ -124,9 +124,13 @@ class LongContextCausalTrainer(nn.Module):
             end = min(start + self.chunk_size, total_tokens - 1)
             chunk_ids = input_ids[:, start:end]
             positions = torch.arange(start, end, device=input_ids.device, dtype=torch.long)
-            def _forward_chunk(ids: torch.Tensor, prior_memory: torch.Tensor | None):
+            def _forward_chunk(
+                ids: torch.Tensor,
+                prior_memory: torch.Tensor | None,
+                position_ids: torch.Tensor = positions,
+            ):
                 model_kwargs: dict[str, Any] = {
-                    "position_ids": positions,
+                    "position_ids": position_ids,
                     "return_hidden_states": True,
                     "compute_logits": True,
                 }
