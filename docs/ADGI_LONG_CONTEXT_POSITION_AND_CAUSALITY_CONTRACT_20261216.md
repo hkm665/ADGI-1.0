@@ -279,3 +279,10 @@ Status: **PROPOSED experiment plan**. No long-context RoPE policy has yet won or
 The implementation candidate now includes an explicit order-sensitivity and padding-invariance regression: after opening the final residual projection, reversing the same record tokens must change its encoded vector, while inserting masked left padding must leave the encoded valid record unchanged. These are structural checks only; semantic benefit still requires a held-out task ablation against masked-mean and position-only baselines.
 
 The order-aware encoder candidate has not yet passed exact-head CI. It is not accepted as a quality improvement until it demonstrates held-out gains without regressing legacy checkpoints or shared-embedding isolation.
+
+
+### RoPE translation-invariance caveat (important)
+
+Standard RoPE self-attention is invariant to adding the same constant offset to every position in an isolated sequence: pairwise relative offsets are unchanged. Therefore a test that expects a chunk's logits to change solely because all its positions were shifted is scientifically invalid. The regression now uses non-uniform position gaps to prove that explicit position IDs are actually consumed, and separately checks batched-vs-single execution equivalence.
+
+This also limits the architectural claim: passing request-global IDs through a chunk-local attention stack is an API/coordinate-integrity guarantee, not by itself proof that the model learns absolute relationships across chunks. Cross-chunk position semantics still depend on PICE's chunk/latent position encoding and information exchange, and must be measured independently. The causal PICE non-interference tests remain outstanding.
