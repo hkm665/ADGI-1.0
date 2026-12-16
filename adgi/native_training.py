@@ -6,7 +6,6 @@ import hashlib
 import math
 import os
 import tempfile
-from itertools import chain
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
@@ -848,11 +847,11 @@ def train_native_transformer(
         raise ValueError("specify replay_fraction or replay_count, not both")
     if isinstance(replay_seed, bool) or not isinstance(replay_seed, int):
         raise ValueError("replay_seed must be an integer")
-    if replay_count > 0:
+    if replay_count > 0 or (replay_fraction is not None and replay_fraction > 0):
         if replay_buffer is None or not all(hasattr(replay_buffer, name) for name in (
             "sample", "state_dict", "load_state_dict", "max_examples", "max_tokens",
         )):
-            raise ValueError("replay_buffer is required when replay_count is positive")
+            raise ValueError("replay_buffer is required when replay training is enabled")
         if len(replay_buffer) == 0 and resume_from is None:
             raise ValueError("replay_buffer must contain approved examples when starting replay training")
     if device is None:
@@ -872,9 +871,13 @@ def train_native_transformer(
             expected_ewc_strength=ewc_strength,
             expected_cognitive_state_mode=config.cognitive_state_mode,
             allow_legacy_pooled_mode=(config.cognitive_state_mode == "pooled"),
-            expected_replay_config={"samples_per_epoch": replay_count, "seed": replay_seed},
+            expected_replay_config=(
+                {"requested_fraction": float(replay_fraction), "seed": replay_seed}
+                if replay_fraction is not None
+                else {"samples_per_epoch": replay_count, "seed": replay_seed}
+            ),
             replay_buffer=replay_buffer,
-            require_replay_state=replay_count > 0,
+            require_replay_state=(replay_count > 0 or (replay_fraction is not None and replay_fraction > 0)),
             expected_multi_round_metadata=multi_round_metadata,
             expected_base_fingerprint_manifest=base_fingerprint_manifest,
         )
@@ -1076,6 +1079,7 @@ def train_native_transformer(
                     },
                     "replay": {
                         "samples_per_epoch": effective_replay_count,
+                        "legacy_samples_per_epoch": replay_count,
                         "requested_fraction": float(replay_fraction) if replay_fraction is not None else None,
                         "seed": replay_seed,
                         "epoch_cursor": epoch_index + 1,
