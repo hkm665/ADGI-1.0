@@ -851,17 +851,10 @@ class NLPSystem:
                 }
             except Exception as exc:
                 raise NLPSystemError("causal memory retrieval failed; refusing silent context fallback") from exc
-        # The current user turn must participate in the provider context even
-        # though it is committed only after the interpretation succeeds.
-        context_state = ConversationState(
-            conversation_id=state.conversation_id,
-            version=state.version,
-            turns=state.turns + (turn,),
-            interpretations=state.interpretations,
-            created_at=state.created_at,
-            updated_at=state.updated_at,
-        )
-        context = self._context(context_state, memory_context=memory_context)
+        # The current utterance is supplied separately as LanguageRequest.text.
+        # Keep recent_turns limited to persisted prior turns so discourse-update
+        # targets cannot accidentally resolve to the current utterance itself.
+        context = self._context(state, memory_context=memory_context)
         request = LanguageRequest(
             request_id=effective_request_id,
             text=text.strip(), context=context,
