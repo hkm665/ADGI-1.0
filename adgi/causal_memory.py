@@ -230,7 +230,8 @@ class CausalMemoryRuntime:
                         and current["importance"] == float(record.importance)
                         and current["causal_value"] == float(record.causal_value)
                         and current["reliability"] == float(record.reliability)
-                        and current["reuse_utility"] == float(record.reuse_utility)
+                        # reuse_utility is derived from feedback, not part of the
+                        # canonical write payload; retries must preserve that signal.
                         and current["confidence"] == float(record.confidence)
                         and current["status"] == record.status
                         and current["allowed_subjects"] == _json(record.allowed_subjects)
