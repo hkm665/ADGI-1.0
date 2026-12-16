@@ -120,6 +120,35 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         self.assertTrue(all(value == target_time for value in observed))
 
 
+
+    def test_fallback_token_budget_is_conservative_for_repetition_chinese_and_relations(self):
+        cases = [
+            self.record("repeat-budget", "repeated " * 1000),
+            self.record("chinese-budget", "汉字无空格重复" * 1000),
+            self.record("json-budget", '{"nested":[1,2,3],"code":"x += 1;"}' * 100),
+        ]
+        for record in cases:
+            projected = model_visible_memory_item(asdict(record))
+            serialized = _json({"items": [projected]}).encode("utf-8")
+            self.assertEqual(self.runtime._count_model_tokens([asdict(record)]), len(serialized))
+            self.assertGreaterEqual(
+                self.runtime._count_model_tokens([asdict(record)]),
+                len(record.content.encode("utf-8")),
+            )
+        base = asdict(self.record("relation-budget", "anchor"))
+        with_relation = dict(base)
+        with_relation["causal_relations"] = [{
+            "edge_type": "SUPPORTS", "epistemic_status": "DECLARED",
+            "confidence": 0.8, "source": {"memory_id": "a", "version": 1},
+            "target": {"memory_id": "b", "version": 1},
+            "evidence_refs": ["source:one", "source:two"],
+        }]
+        self.assertGreater(
+            self.runtime._count_model_tokens([with_relation]),
+            self.runtime._count_model_tokens([base]),
+        )
+
+
     def test_write_is_idempotency_keyed_and_versioned(self):
         first = self.runtime.write(self.record("fact-1", "the sky is blue"))
         retry = self.runtime.write(self.record("fact-1", "the sky is blue"))
