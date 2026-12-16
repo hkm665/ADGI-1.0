@@ -1,0 +1,278 @@
+"""Staged adaptive execution and multi-exit training for ADGI's native Transformer.
+
+The executor is opt-in and research-only. It uses existing parameterized blocks;
+it does not mutate model depth or change the default forward/generate path.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+import math
+from typing import Any
+
+from .adaptive_compute import (
+    AdaptiveComputeDecision,
+    AdaptiveComputePolicy,
+    AdaptiveComputeSignals,
+)
+
+try:
+    import torch
+    from torch.nn import functional as F
+except ImportError:  # pragma: no cover - optional dependency
+    torch = None
+    F = None
+
+
+@dataclass(frozen=True)
+class TrustedRuntimeEvidence:
+    """Evidence signals from the trusted retrieval/runtime layer, never model prose."""
+
+    sufficiency: float
+    answerability: float
+    unresolved_conflict: bool = False
+    out_of_distribution: bool = False
+
+    def validate(self) -> None:
+        for name in ("sufficiency", "answerability"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} must be a finite number in [0, 1]")
+            if not math.isfinite(float(value)) or not 0 <= float(value) <= 1:
+                raise ValueError(f"{name} must be a finite number in [0, 1]")
+        if not isinstance(self.unresolved_conflict, bool):
+            raise ValueError("unresolved_conflict must be boolean")
+        if not isinstance(self.out_of_distribution, bool):
+            raise ValueError("out_of_distribution must be boolean")
+
+
+@dataclass(frozen=True)
+class AdaptiveStageAudit:
+    layer_end: int
+    task_complexity: float
+    prediction_uncertainty: float
+    prediction_stability: float
+    representation_convergence: float
+    evidence_sufficiency: float
+    answerability: float
+    budget_remaining_fraction: float
+    unresolved_conflict: bool
+    out_of_distribution: bool
+    decision: str
+    reason: str
+
+
+def _normalized_entropy(logits: "torch.Tensor") -> float:
+    probs = torch.softmax(logits.detach().float(), dim=-1)
+    entropy = -(probs * probs.clamp_min(1e-12).log()).sum(dim=-1)
+    denom = math.log(max(int(logits.shape[-1]), 2))
+    return float((entropy.mean() / denom).clamp(0, 1).item())
+
+
+def _prediction_stability(previous: "torch.Tensor | None", current: "torch.Tensor") -> float:
+    if previous is None:
+        return 0.0
+    p = torch.softmax(previous.detach().float(), dim=-1)
+    q = torch.softmax(current.detach().float(), dim=-1)
+    # Mean total-variation agreement over batch and positions.
+    return float((1.0 - 0.5 * (p - q).abs().sum(dim=-1).mean()).clamp(0, 1).item())
+
+
+def _representation_convergence(
+    previous: "torch.Tensor | None", current: "torch.Tensor"
+) -> float:
+    if previous is None:
+        return 0.0
+    a = previous.detach().float().reshape(-1, previous.shape[-1])
+    b = current.detach().float().reshape(-1, current.shape[-1])
+    cosine = F.cosine_similarity(a, b, dim=-1).mean()
+    return float(cosine.clamp(0, 1).item())
+
+
+def _exit_logits(model: Any, hidden: "torch.Tensor", is_final: bool) -> "torch.Tensor":
+    normalized = hidden if is_final else model.final_norm(hidden)
+    return model.lm_head(normalized)
+
+
+def adaptive_forward(
+    model: Any,
+    input_ids: "torch.Tensor",
+    *,
+    attention_mask: "torch.Tensor | None" = None,
+    position_ids: "torch.Tensor | None" = None,
+    cognitive_state_vectors: "torch.Tensor | None" = None,
+    cognitive_state_mask: "torch.Tensor | None" = None,
+    cognitive_state_mode: str = "pooled",
+    policy: AdaptiveComputePolicy | None = None,
+    task_complexity: float = 1.0,
+    trusted_evidence: TrustedRuntimeEvidence | None = None,
+    budget_remaining_fraction: float = 1.0,
+) -> dict[str, Any]:
+    """Run staged inference, returning logits and an auditable decision trace.
+
+    Safety defaults intentionally force full depth: absent trusted evidence is
+    treated as insufficient, and absent task analysis is treated as complex.
+    """
+    if torch is None:
+        raise RuntimeError("adaptive_forward requires PyTorch")
+    if input_ids.ndim != 2 or input_ids.shape[1] == 0:
+        raise ValueError("input_ids must be non-empty [batch, sequence]")
+    if not hasattr(model, "forward_layer_range"):
+        raise TypeError("model must expose forward_layer_range")
+    cfg = model.config
+    active_policy = policy or AdaptiveComputePolicy(
+        max_layers=cfg.n_layers,
+        stage_size=8 if cfg.n_layers % 8 == 0 else 1,
+        minimum_layers=min(cfg.n_layers, 16 if cfg.n_layers % 8 == 0 else cfg.n_layers),
+    )
+    if active_policy.max_layers != cfg.n_layers:
+        raise ValueError("policy max_layers must equal model.config.n_layers")
+    if not math.isfinite(float(task_complexity)) or not 0 <= task_complexity <= 1:
+        raise ValueError("task_complexity must be finite and in [0, 1]")
+    if not math.isfinite(float(budget_remaining_fraction)) or not 0 <= budget_remaining_fraction <= 1:
+        raise ValueError("budget_remaining_fraction must be finite and in [0, 1]")
+    evidence = trusted_evidence or TrustedRuntimeEvidence(
+        sufficiency=0.0, answerability=0.0, unresolved_conflict=False,
+        out_of_distribution=True,
+    )
+    evidence.validate()
+
+    if input_ids.device != model.token_embedding.weight.device:
+        raise ValueError("input_ids must be on the model device")
+    hidden = model.token_embedding(input_ids)
+    previous_logits = None
+    previous_hidden = None
+    audit: list[AdaptiveStageAudit] = []
+    decisions: list[AdaptiveComputeDecision] = []
+    last_logits = None
+    executed = 0
+
+    for layer_end in range(active_policy.stage_size, cfg.n_layers + 1, active_policy.stage_size):
+        result = model.forward_layer_range(
+            hidden,
+            layer_start=executed,
+            layer_end=layer_end,
+            attention_mask=attention_mask,
+            cognitive_state_vectors=cognitive_state_vectors,
+            cognitive_state_mask=cognitive_state_mask,
+            cognitive_state_mode=cognitive_state_mode,
+            position_ids=position_ids,
+        )
+        hidden = result["hidden_states"]
+        is_final = bool(result["is_final_range"])
+        logits = _exit_logits(model, hidden, is_final)
+        signals = AdaptiveComputeSignals(
+            task_complexity=float(task_complexity),
+            prediction_uncertainty=_normalized_entropy(logits),
+            prediction_stability=_prediction_stability(previous_logits, logits),
+            representation_convergence=_representation_convergence(previous_hidden, hidden),
+            evidence_sufficiency=float(evidence.sufficiency),
+            answerability=float(evidence.answerability),
+            budget_remaining_fraction=float(budget_remaining_fraction),
+            unresolved_conflict=evidence.unresolved_conflict,
+            out_of_distribution=evidence.out_of_distribution,
+        )
+        decision = active_policy.decide(layer_end, signals)
+        decisions.append(decision)
+        audit.append(AdaptiveStageAudit(
+            layer_end=layer_end,
+            task_complexity=signals.task_complexity,
+            prediction_uncertainty=signals.prediction_uncertainty,
+            prediction_stability=signals.prediction_stability,
+            representation_convergence=signals.representation_convergence,
+            evidence_sufficiency=signals.evidence_sufficiency,
+            answerability=signals.answerability,
+            budget_remaining_fraction=signals.budget_remaining_fraction,
+            unresolved_conflict=signals.unresolved_conflict,
+            out_of_distribution=signals.out_of_distribution,
+            decision=decision.action,
+            reason=decision.reason,
+        ))
+        last_logits = logits
+        executed = layer_end
+        if decision.action in ("halt_early", "halt_budget", "halt_max_depth"):
+            break
+        previous_logits = logits
+        previous_hidden = hidden
+
+    final_decision = decisions[-1]
+    return {
+        "logits": last_logits,
+        "executed_layers": executed,
+        "total_layers": cfg.n_layers,
+        "early_exit": final_decision.action == "halt_early",
+        "incomplete": final_decision.action == "halt_budget",
+        "requires_abstention_or_qualification": (
+            final_decision.requires_abstention_or_qualification
+        ),
+        "decision": final_decision,
+        "audit": tuple(audit),
+    }
+
+
+def multi_exit_training_forward(
+    model: Any,
+    input_ids: "torch.Tensor",
+    labels: "torch.Tensor",
+    *,
+    attention_mask: "torch.Tensor | None" = None,
+    stage_size: int = 8,
+    exit_loss_weights: tuple[float, ...] | None = None,
+    ponder_coefficient: float = 0.0,
+) -> dict[str, Any]:
+    """Compute deep-supervision losses at every stage boundary.
+
+    All exits share final_norm and lm_head, avoiding six independent large
+    vocabulary heads. The full-depth exit is always included.
+    """
+    if torch is None:
+        raise RuntimeError("multi_exit_training_forward requires PyTorch")
+    if input_ids.ndim != 2 or labels.shape != input_ids.shape:
+        raise ValueError("input_ids and labels must share [batch, sequence] shape")
+    if isinstance(stage_size, bool) or not isinstance(stage_size, int) or stage_size <= 0:
+        raise ValueError("stage_size must be a positive integer")
+    if not math.isfinite(float(ponder_coefficient)) or ponder_coefficient < 0:
+        raise ValueError("ponder_coefficient must be finite and non-negative")
+    cfg = model.config
+    if cfg.n_layers % stage_size:
+        raise ValueError("stage_size must divide model layer count")
+    exits = []
+    hidden = model.token_embedding(input_ids)
+    start = 0
+    for end in range(stage_size, cfg.n_layers + 1, stage_size):
+        result = model.forward_layer_range(
+            hidden, layer_start=start, layer_end=end, attention_mask=attention_mask
+        )
+        hidden = result["hidden_states"]
+        logits = _exit_logits(model, hidden, bool(result["is_final_range"]))
+        shifted_logits = logits[:, :-1, :].contiguous().reshape(-1, logits.shape[-1])
+        shifted_labels = labels[:, 1:].contiguous().reshape(-1)
+        if attention_mask is not None:
+            shifted_mask = attention_mask[:, 1:].contiguous().reshape(-1).bool()
+            shifted_labels = shifted_labels.masked_fill(~shifted_mask, -100)
+        loss = F.cross_entropy(shifted_logits, shifted_labels, ignore_index=-100)
+        exits.append({"layer_end": end, "logits": logits, "loss": loss})
+        start = end
+
+    if exit_loss_weights is None:
+        weights = tuple(1.0 / len(exits) for _ in exits)
+    else:
+        if len(exit_loss_weights) != len(exits):
+            raise ValueError("exit_loss_weights must have one value per stage exit")
+        if any(not math.isfinite(float(w)) or w < 0 for w in exit_loss_weights):
+            raise ValueError("exit_loss_weights must be finite and non-negative")
+        if sum(exit_loss_weights) <= 0:
+            raise ValueError("exit_loss_weights must have positive sum")
+        total = float(sum(exit_loss_weights))
+        weights = tuple(float(w) / total for w in exit_loss_weights)
+    supervised_loss = sum(w * item["loss"] for w, item in zip(weights, exits))
+    expected_depth = sum(
+        w * item["layer_end"] for w, item in zip(weights, exits)
+    ) / cfg.n_layers
+    total_loss = supervised_loss + float(ponder_coefficient) * expected_depth
+    return {
+        "loss": total_loss,
+        "supervised_loss": supervised_loss,
+        "ponder_loss": expected_depth,
+        "exits": tuple(exits),
+        "exit_loss_weights": weights,
+    }
