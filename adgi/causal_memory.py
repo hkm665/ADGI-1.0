@@ -408,8 +408,20 @@ class CausalMemoryRuntime:
                 payload = self.get(handle, subject=subject, purpose=purpose, tenant_id=tenant_id,
                                    domain_id=domain_id, policy_version=policy_version)
                 hits += int(was_cached)
+                relations = []
+                for edge in expanded_edges:
+                    if item["memory_id"] in {edge["source_id"], edge["target_id"]}:
+                        relations.append({
+                            "edge_type": edge["edge_type"],
+                            "epistemic_status": edge["epistemic_status"],
+                            "confidence": edge["confidence"],
+                            "evidence_refs": json.loads(edge["evidence_refs"]),
+                            "source": {"memory_id": edge["source_id"], "version": edge["source_version"]},
+                            "target": {"memory_id": edge["target_id"], "version": edge["target_version"]},
+                        })
                 payload.update({"priority": item["priority"], "freshness": item["freshness"],
-                                "query_relevance": item["query_relevance"]})
+                                "query_relevance": item["query_relevance"],
+                                "causal_relations": relations})
                 output.append(payload)
                 handles.append(handle)
                 used += estimate
