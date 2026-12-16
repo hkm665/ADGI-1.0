@@ -413,6 +413,19 @@ class FullContextComputer(nn.Module):
         if not valid_tokens.any(dim=1).all().item():
             raise ValueError("every request in the batch must contain at least one valid context token")
 
+        # Chunk boundaries are defined in physical sequence columns. Until
+        # per-request valid-token compaction and source-index remapping exist,
+        # only right-padded contiguous prefixes are semantically safe. Reject
+        # left padding and internal mask holes rather than silently regrouping
+        # valid tokens into different local-attention / latent blocks.
+        if valid_tokens.shape[1] > 1 and torch.any(
+            valid_tokens[:, 1:] & ~valid_tokens[:, :-1]
+        ).item():
+            raise ValueError(
+                "attention_mask must be right-padded contiguous prefixes; "
+                "left padding and interior mask holes are unsupported"
+            )
+
         batch_size, sequence_length = input_ids.shape
         position_capacity = (
             getattr(self.model.config, "max_position_embeddings", None)
