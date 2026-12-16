@@ -215,6 +215,7 @@ def _run_long_context_objective(args) -> int:
             tokenizer_fingerprint=tokenizer_fingerprint,
             data_manifest_sha256=data_digest, map_location=args.device,
             optimizer_config=optimizer_config,
+            tokenizer_metadata=tokenizer.to_metadata(),
         )
         global_step = restored["global_step"]
     history = []
