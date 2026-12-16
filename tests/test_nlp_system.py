@@ -126,6 +126,9 @@ class NLPSystemTests(unittest.TestCase):
             self.assertEqual(stored["status"], "PENDING")
             self.assertEqual(stored["tenant_id"], "tenant-1")
             self.assertEqual(stored["domain_id"], "project-1")
+            self.assertEqual(stored["metadata"]["capture_provenance"]["conversation_id"],
+                             "owned-conversation")
+            self.assertEqual(stored["metadata"]["capture_provenance"]["conversation_version"], 1)
             with self.assertRaises(PermissionError):
                 memory.get(handle, subject="mallory", purpose="admin",
                            tenant_id="tenant-1", domain_id="project-1")
@@ -151,6 +154,53 @@ class NLPSystemTests(unittest.TestCase):
                     ))
             with self.assertRaises(ValueError):
                 nlp.capture_memory_candidate("foreign-conversation", candidate)
+        finally:
+            memory.close()
+
+    def test_live_capture_rejects_concurrent_conversation_change(self):
+        class MutatingStore(InMemoryConversationStore):
+            mutate_on_second_load = False
+            load_count = 0
+
+            def load(self, conversation_id):
+                self.load_count += 1
+                if self.mutate_on_second_load and self.load_count == 2:
+                    current = super().load(conversation_id)
+                    replacement = ConversationState(
+                        conversation_id=conversation_id,
+                        version=current.version,
+                        turns=tuple(turn for turn in current.turns if turn.source != "user_input"),
+                        interpretations=current.interpretations,
+                        created_at=current.created_at,
+                        updated_at=current.updated_at,
+                    )
+                    self.save(replacement, expected_version=current.version)
+                return super().load(conversation_id)
+
+        memory = CausalMemoryRuntime()
+        store = MutatingStore()
+        try:
+            nlp = NLPSystem(
+                provider=self.provider, store=store, memory_runtime=memory,
+                memory_scope_resolver=lambda conversation_id: {
+                    "subject": "alice", "purpose": "conversation",
+                    "tenant_id": "tenant-1", "domain_id": "project-1",
+                },
+            )
+            nlp.process("race-conversation", "source turn")
+            user_turn = next(t for t in nlp.get_conversation("race-conversation").turns
+                             if t.source == "user_input")
+            store.load_count = 0
+            store.mutate_on_second_load = True
+            candidate = MemoryRecord(
+                tenant_id="attacker", domain_id="attacker",
+                idempotency_key="race", entity_type="FACT", content="candidate",
+                source_refs=("conversation:race-conversation", f"turn:{user_turn.turn_id}"),
+                status="PENDING",
+            )
+            with self.assertRaises(ValueError):
+                nlp.capture_memory_candidate("race-conversation", candidate)
+            self.assertEqual(memory.stats(tenant_id="tenant-1", domain_id="project-1")["ACTIVE"], 0)
         finally:
             memory.close()
 
