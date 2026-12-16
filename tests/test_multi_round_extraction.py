@@ -13,7 +13,7 @@ class MultiRoundExtractionTests(unittest.TestCase):
         spec=self.first()
         self.assertEqual(spec.to_dict()["round_index"],1)
         self.assertEqual(round_cache_key(spec),round_cache_key(spec))
-        other=ExtractionRound("r2",2,"causal relations","corpus",sha("source"),parent_round_id="r1",prior_extractions_ref="ledger://r1",prior_ledger_digest=sha("ledger"))
+        other=ExtractionRound("r2",2,"causal relations","corpus",sha("source"),parent_round_id="r1",prior_extractions_ref="ledger://r1",prior_ledger_digest=sha("ledger"),parent_checkpoint_sha256=sha("parent-checkpoint"))
         self.assertNotEqual(round_cache_key(spec),round_cache_key(other))
 
     def test_later_round_requires_parent_and_prior_ref(self):
@@ -50,7 +50,7 @@ class MultiRoundExtractionTests(unittest.TestCase):
 
     def test_later_round_requires_prior_ledger_and_checks_digest(self):
         entry=ExtractionLedgerEntry("e1","FACT","A exists","VALIDATED",("doc://1",),"r1", evidence_status="VERIFIED", validation_ref="validator://run/1").to_dict()
-        spec=ExtractionRound("r2",2,"causal relations","corpus",sha("source"),parent_round_id="r1",prior_extractions_ref="ledger://r1",prior_ledger_digest=ledger_digest([entry]))
+        spec=ExtractionRound("r2",2,"causal relations","corpus",sha("source"),parent_round_id="r1",prior_extractions_ref="ledger://r1",prior_ledger_digest=ledger_digest([entry]),parent_checkpoint_sha256=sha("parent-checkpoint"))
         items=build_round_conditioning_context(spec,source_text="A causes B",source_ref="doc://1",prior_ledger=[entry])
         self.assertEqual(items[-1]["channel"],"memory")
         self.assertEqual(items[-1]["trust"],"candidate")
@@ -73,7 +73,7 @@ class MultiRoundExtractionTests(unittest.TestCase):
         entry=ExtractionLedgerEntry("e1","FACT","A exists","VALIDATED",("doc://1",),"r1", evidence_status="VERIFIED", validation_ref="validator://run/1").to_dict()
         digest=ledger_digest([entry])
         spec=ExtractionRound("r2",2,"causal relations","corpus",sha("source"),
-            parent_round_id="r1",prior_extractions_ref="ledger://r1",prior_ledger_digest=digest)
+            parent_round_id="r1",prior_extractions_ref="ledger://r1",prior_ledger_digest=digest,parent_checkpoint_sha256=sha("parent-checkpoint"))
         items=build_round_conditioning_context(spec,source_text="A causes B",
             source_ref="doc://1",prior_ledger=[entry])
         import json
@@ -85,7 +85,7 @@ class MultiRoundExtractionTests(unittest.TestCase):
     def test_explicit_cache_digest_cannot_override_round_pin(self):
         spec=ExtractionRound("r2",2,"relations","corpus",sha("source"),
             parent_round_id="r1",prior_extractions_ref="ledger://r1",
-            prior_ledger_digest=sha("ledger-a"))
+            prior_ledger_digest=sha("ledger-a"),parent_checkpoint_sha256=sha("parent-checkpoint"))
         with self.assertRaisesRegex(ValueError,"conflicts with round metadata"):
             round_cache_key(spec,prior_ledger_digest=sha("ledger-b"))
 
