@@ -443,6 +443,27 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         finally:
             runtime.close()
 
+    def test_supported_edge_evidence_is_revalidated_after_cache_warmup(self):
+        evidence_valid = {"value": True}
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("evidence-revocation.sqlite"),
+            evidence_validator=lambda refs, tenant, domain: evidence_valid["value"],
+        )
+        try:
+            cause = runtime.write(self.record("cause", "heater active"))
+            effect = runtime.write(self.record("effect", "room temperature rising"))
+            runtime.link(cause, effect, "CAUSES", tenant_id="t1", domain_id="d1",
+                         evidence_refs=("experiment:revocable",),
+                         epistemic_status="SUPPORTED", confidence=0.9)
+            first = runtime.search("heater", **self.scope, token_budget=500)
+            self.assertTrue(any(item["causal_relations"] for item in first.items))
+            evidence_valid["value"] = False
+            second = runtime.search("heater", **self.scope, token_budget=500)
+            self.assertEqual(len(second.items), 1)
+            self.assertEqual(second.items[0]["causal_relations"], [])
+        finally:
+            runtime.close()
+
     def test_graph_cache_is_invalidated_when_new_edge_is_linked(self):
         left = self.runtime.write(self.record("cache-left", "heater active"))
         right = self.runtime.write(self.record("cache-right", "room temperature rising"))
