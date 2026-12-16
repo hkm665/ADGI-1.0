@@ -318,3 +318,17 @@ Artifact reads use directory-relative opens with `O_NOFOLLOW` / `O_DIRECTORY`, t
 This is a manifest integrity layer, not a signed package, registry, atomic production pointer or rollback service. Training-report integrity is currently byte-level only; it is not yet semantically cross-checked against the run ID, code commit, seed, training config and checkpoint internals. Source and split checks bind declared fingerprints but do not independently prove source quality or absence of data leakage. The package cannot prove artifact authorship, custody, benchmark independence or pre-training registration.
 
 Focused tests cover round-trip verification, artifact tampering, immutable manifest publication, parent-checkpoint pinning, unsafe/duplicate paths, evaluation protocol linkage and unknown metadata. Native Transformer CI has a dedicated package-integrity test step.
+
+
+## Atomic version registry and promotion/rollback (2026-12-16)
+
+The `adgi/native_version_registry.py` layer consumes verified immutable version packages; it does not replace package construction or the frozen forgetting evaluator.
+
+- Registration verifies the package manifest and every bound artifact, then copies the package into a content-addressed registry directory. Re-registering the same package digest is idempotent.
+- Promotion requires the caller to provide the expected current active-package digest (compare-and-swap) and a non-empty audit reason. A stale writer is rejected.
+- The active pointer is written through a same-directory temporary file, fsync, and atomic replacement while holding a process lock.
+- The event journal is append-only through the registry API and hash-chained. Promotion records use an intent/commit pair. If a process stops after pointer replacement but before the commit event, the next mutation reconciles the pending intent only when the pointer exactly matches it; mismatches fail closed.
+- Rollback targets an already registered package, re-verifies it, requires the expected current digest, and creates a new generation and audit events. It never rewrites prior events or historical package contents.
+- Registry verification re-hashes every registered package, including inactive versions, and validates the journal event schemas and intent/commit linkage.
+
+**Trust boundary:** package hashes and the event hash chain provide integrity/tamper evidence, not cryptographic signatures, trusted timestamps, independent custody, or authorization. A privileged writer able to rewrite the whole journal can recompute an unsigned hash chain. The registry does not automatically promote a candidate merely because the forgetting evaluator marks it eligible; promotion remains a separate explicit decision. No model-quality or retention gain is implied.
