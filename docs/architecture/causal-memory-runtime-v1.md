@@ -366,6 +366,17 @@ The first executable vertical slice lives in `adgi/causal_memory.py` and is expo
 - Token counting uses the same allowlisted model-visible memory projection for budget admission and final `tokens_used`. An injected `token_counter` counts the serialized projection envelope and is labeled `injected_projection_token_counter`; without one, CMR uses the UTF-8 byte length of the complete serialized projection envelope as a conservative budget upper bound and labels the result `utf8_byte_upper_bound`. This fallback is a byte-budget unit, not an exact provider-token count. Provider-token parity is established only when the injected counter is the serving provider's actual tokenizer and the full prompt/envelope contract is shared.
 - Final retrieval/materialization reloads the canonical exact-version row and rechecks ACL plus current lifecycle/valid-time at the requested `target_time`; cache entries are performance hints only. Historical exact-version `get()` remains available when no current-only/as-of gate is requested. This is not a full bitemporal snapshot store: current lifecycle revocation wins over historical `target_time` reads.
 
+### Mutation authorization boundary (P2 — host gateway required)
+
+The current runtime exposes `write()`, `link()`, `correct()`, `feedback()`, `mark_conflict()` and `archive()` as trusted-internal primitives. They do **not** authenticate an actor or establish mutation authorization for tenant/domain/purpose. In particular:
+
+- `correct(authority=...)` treats the string as audit attribution, not proof of authority.
+- `feedback()` accepts an exact handle and outcome but does not independently authenticate the evaluator.
+- `mark_conflict()` records evidence references; references are not themselves evidence validation.
+- Evidence validation on supported/verified causal edges is a separate injected boundary and does not authorize unrelated mutations.
+
+The current `capability_registry` has no direct memory-mutation capability route. `NLPSystem.capture_memory_candidate()` is a host-internal, scope-resolver-gated path; it is not an authorization gateway for arbitrary callers. Therefore direct mutation APIs must not be exposed to untrusted requests, provider-generated tool calls or external plugins. Actor/role-level mutation authorization is **NOT_IMPLEMENTED** and must be enforced by a future host gateway before any external exposure.
+
 ### Not yet implemented or not yet validated
 - Full L0/L1/L2/L3 cache hierarchy and dependency-aware cost-optimal eviction; current code has one bounded in-process LRU cache.
 - A pluggable semantic-retriever boundary now augments lexical/structured retrieval with version-pinned candidate IDs and scores. The reference runtime still does not bundle an embedding model or vector database; every semantic candidate is reloaded from the canonical tenant/domain store and passes current ACL/time checks.
