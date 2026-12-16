@@ -132,6 +132,23 @@ class NativeBaseFingerprintTests(unittest.TestCase):
                     expected_base_fingerprint_manifest=manifest,
                 )
 
+    def test_validate_manifest_accepts_metadata_without_tokenizer_object(self):
+        config = self.small_config()
+        model = build_model(config)
+        metadata = {
+            "tokenizer": "fixed-byte-v1",
+            "vocab_size": 260,
+            "corpus": {"digest": "a" * 64},
+        }
+        manifest = build_base_fingerprint_manifest(
+            config, tokenizer_metadata=metadata, model=model,
+        )
+        validate_base_fingerprint_manifest(
+            manifest, config, model=model, tokenizer_metadata={
+                **metadata, "corpus": {"digest": "b" * 64},
+            },
+        )
+
     def test_manifest_payload_tampering_is_rejected(self):
         config = self.small_config()
         tokenizer = ByteTokenizer()
