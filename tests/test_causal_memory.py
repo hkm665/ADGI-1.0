@@ -192,7 +192,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
                             if item["memory_id"] == seed.memory_id)
         base_seed_payload = dict(seed_payload)
         base_seed_payload["causal_relations"] = []
-        seed_only_budget = self.runtime._count_tokens({"items": [base_seed_payload]})
+        seed_only_budget = self.runtime._count_model_tokens([base_seed_payload])
 
         limited = self.runtime.search(
             "unique seed query", **self.scope, token_budget=seed_only_budget, max_hops=1,
@@ -384,15 +384,16 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
                 )
         finally:
             self.runtime._audit = audit
+        # Read the audit count before calling get(), because get() correctly
+        # appends its own memory_read event.
+        after_failure_audit = len(self.runtime.audit_events(tenant_id="t1", domain_id="d1"))
+        self.assertEqual(after_failure_audit, original_audit)
         self.assertEqual(self.runtime.get(original, **self.scope)["status"], "ACTIVE")
         rows = self.runtime._db.execute(
             "SELECT version FROM memories WHERE memory_id=? ORDER BY version",
             (original.memory_id,),
         ).fetchall()
         self.assertEqual([row["version"] for row in rows], [1])
-        self.assertEqual(len(self.runtime.audit_events(tenant_id="t1", domain_id="d1")),
-                         original_audit)
-
     def test_materialize_uses_injected_token_counter(self):
         runtime = CausalMemoryRuntime(
             self.path.with_name("materialize-tokenizer.sqlite"),
@@ -848,10 +849,10 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
     def test_graph_fanout_includes_memory_confidence(self):
         seed = self.runtime.write(self.record("confidence-seed", "confidence anchor"))
         low = self.runtime.write(self.record(
-            "graph-low-confidence", "low confidence neighbor", importance=0.8,
+            "graph-low-confidence", "low neighbor", importance=0.8,
             causal_value=0.5, reliability=0.8, confidence=0.1))
         high = self.runtime.write(self.record(
-            "graph-high-confidence", "high confidence neighbor", importance=0.8,
+            "graph-high-confidence", "high neighbor", importance=0.8,
             causal_value=0.5, reliability=0.8, confidence=0.95))
         self.runtime.link(
             seed, low, "SUPPORTS", tenant_id="t1", domain_id="d1",
