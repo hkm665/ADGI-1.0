@@ -109,12 +109,41 @@ class FullContextComputer(nn.Module):
         encoding = torch.where((dimensions.to(torch.long) % 2) == 0, torch.sin(angles), torch.cos(angles))
         return encoding.to(dtype)
 
+    def _position_ids_for_chunks(
+        self,
+        chunk_indices: list[int],
+        *,
+        batch_size: int,
+        sequence_length: int,
+        device: torch.device,
+    ) -> torch.Tensor:
+        """Build request-global RoPE positions in the same [chunk, batch] order as inputs.
+
+        Padding positions in a partial final chunk reuse its last real position;
+        real token positions are never clamped and remain subject to the model's
+        max_position_embeddings validation.
+        """
+        rows: list[torch.Tensor] = []
+        for chunk_index in chunk_indices:
+            start = chunk_index * self.chunk_size
+            valid_length = min(self.chunk_size, sequence_length - start)
+            positions = torch.arange(
+                start, start + self.chunk_size, device=device, dtype=torch.long,
+            )
+            if valid_length < self.chunk_size:
+                positions[valid_length:] = max(start + valid_length - 1, 0)
+            rows.append(positions.unsqueeze(0).expand(batch_size, -1))
+        if not rows:
+            raise ValueError("chunk_indices must not be empty")
+        return torch.cat(rows, dim=0)
+
     def _encode_chunk(
-        self, token_ids: torch.Tensor, mask: torch.Tensor
+        self, token_ids: torch.Tensor, mask: torch.Tensor, position_ids: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor, list[dict[str, Any]]]:
         output = self.model(
             token_ids,
             attention_mask=mask,
+            position_ids=position_ids,
             return_hidden_states=True,
             compute_logits=False,
         )
@@ -201,17 +230,12 @@ class FullContextComputer(nn.Module):
                 ).reshape(len(group_indices) * batch_size, latent_mask.shape[1])
                 # RoPE semantic positions are absolute within the original request;
                 # KV-cache append offsets remain a separate attention concern.
-                group_position_ids = torch.cat([
-                    torch.arange(
-                        chunk_index * self.chunk_size,
-                        chunk_index * self.chunk_size + self.chunk_size,
-                        device=input_ids.device,
-                        dtype=torch.long,
-                    ).unsqueeze(0).expand(
-                        batch_size, -1
-                    )
-                    for chunk_index in group_indices
-                ], dim=0)
+                group_position_ids = self._position_ids_for_chunks(
+                    group_indices,
+                    batch_size=batch_size,
+                    sequence_length=sequence_length,
+                    device=input_ids.device,
+                )
                 def run_range(
                     hidden, mask, state, state_mask, position_ids,
                     _layer_start=layer_start, _layer_end=layer_end,
@@ -398,7 +422,7 @@ class FullContextComputer(nn.Module):
         # Micro-batch independent windows to reduce per-chunk kernel launches
         # and improve device occupancy while keeping activation memory bounded.
         for group_start in range(0, len(chunk_starts), self.chunk_batch_size):
-            group_indices = range(group_start, min(group_start + self.chunk_batch_size, len(chunk_starts)))
+            group_indices = list(range(group_start, min(group_start + self.chunk_batch_size, len(chunk_starts))))
             ids_group: list[torch.Tensor] = []
             masks_group: list[torch.Tensor] = []
             for chunk_index in group_indices:
@@ -425,12 +449,21 @@ class FullContextComputer(nn.Module):
                     "chunk microbatch exceeds MoE max_routed_tokens; reduce "
                     "chunk_size, chunk_batch_size, or request batch size"
                 )
+            group_position_ids = self._position_ids_for_chunks(
+                group_indices,
+                batch_size=batch_size,
+                sequence_length=sequence_length,
+                device=input_ids.device,
+            )
             if self.gradient_checkpointing and self.training and torch.is_grad_enabled():
                 hidden, aux_loss, router_stats = checkpoint(
-                    self._encode_chunk, flat_ids, flat_mask, use_reentrant=False
+                    self._encode_chunk, flat_ids, flat_mask, group_position_ids,
+                    use_reentrant=False,
                 )
             else:
-                hidden, aux_loss, router_stats = self._encode_chunk(flat_ids, flat_mask)
+                hidden, aux_loss, router_stats = self._encode_chunk(
+                    flat_ids, flat_mask, group_position_ids,
+                )
             router_stats_by_microbatch.append(router_stats)
             group_valid_tokens = int(flat_mask.sum().item())
             if group_valid_tokens:
