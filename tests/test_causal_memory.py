@@ -28,6 +28,8 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
 
     def test_write_is_idempotency_keyed_and_versioned(self):
         first = self.runtime.write(self.record("fact-1", "the sky is blue"))
+        retry = self.runtime.write(self.record("fact-1", "the sky is blue"))
+        self.assertEqual(retry, first)
         second = self.runtime.write(self.record("fact-1", "the sky appears blue"))
         self.assertEqual(first.memory_id, second.memory_id)
         self.assertEqual((first.version, second.version), (1, 2))
