@@ -6,16 +6,21 @@ from adgi.native_transformer import ByteTokenizer,NativeTransformerConfig,build_
 class NativeTransformerTests(unittest.TestCase):
  def config(self,**kw):
   v=dict(vocab_size=260,d_model=32,n_layers=2,n_heads=4,n_kv_heads=2,d_ff=64,max_seq_len=32,dropout=0.0); v.update(kw); return NativeTransformerConfig(**v)
- def test_adgi_80_layer_profile_is_explicit_and_keeps_bounded_active_window(self):
-  config=NativeTransformerConfig.adgi_80l_profile()
-  self.assertEqual(config.n_layers,80)
+ def test_adgi_48_layer_profile_is_explicit_and_keeps_bounded_active_window(self):
+  config=NativeTransformerConfig.adgi_48l_profile()
+  self.assertEqual(config.n_layers,48)
   self.assertEqual(config.max_seq_len,4096)
   self.assertEqual(config.max_position_embeddings,1_000_000)
   self.assertEqual(config.d_model,256)
   self.assertEqual(config.ffn_type,"swiglu")
   self.assertEqual(NativeTransformerConfig().n_layers,6)
-  custom=NativeTransformerConfig.adgi_80l_profile(max_seq_len=8192,n_layers=80)
+  custom=NativeTransformerConfig.adgi_48l_profile(max_seq_len=8192)
+  self.assertEqual(custom.n_layers,48)
   self.assertEqual(custom.max_seq_len,8192)
+  with self.assertRaisesRegex(ValueError,"exactly 48"):
+   NativeTransformerConfig.adgi_48l_profile(n_layers=80)
+  with self.assertRaisesRegex(ValueError,"retired"):
+   NativeTransformerConfig.adgi_80l_profile()
 
  def test_rope_absolute_positions_can_exceed_active_window(self):
   model=build_model(self.config(max_seq_len=8,max_position_embeddings=8192)).eval()
@@ -27,14 +32,14 @@ class NativeTransformerTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,"max_position_embeddings"):
    model.forward_layer_range(hidden,layer_start=0,layer_end=2,position_ids=torch.arange(8192,8200))
 
- def test_80_layer_profile_builds_an_actual_80_block_stack(self):
-  config=NativeTransformerConfig.adgi_80l_profile(
+ def test_48_layer_profile_builds_an_actual_48_block_stack(self):
+  config=NativeTransformerConfig.adgi_48l_profile(
    vocab_size=260,d_model=32,n_heads=4,n_kv_heads=2,d_ff=64,
    max_seq_len=8,dropout=0.0
   )
   model=build_model(config)
-  self.assertEqual(len(model.layers),80)
-  self.assertEqual(model.config.n_layers,80)
+  self.assertEqual(len(model.layers),48)
+  self.assertEqual(model.config.n_layers,48)
 
  def test_rope_executes_at_600k_absolute_position_without_truncation(self):
   model=build_model(self.config(max_seq_len=8,max_position_embeddings=614401)).eval()
