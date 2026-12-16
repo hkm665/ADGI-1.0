@@ -943,10 +943,8 @@ def train_native_transformer(
         if isinstance(saved_config, Mapping) and saved_config:
             if saved_config.get("cognitive_state_mode", "pooled") != config.cognitive_state_mode:
                 raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
+        pending_rng_state = restored.get("rng_state")
         rng_state_restored = False
-        if restored.get("rng_state") is not None:
-            rng_restore_report = restore_training_rng_state(restored["rng_state"])
-            rng_state_restored = True
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
@@ -969,6 +967,9 @@ def train_native_transformer(
         raise ValueError("no training epochs requested")
     if config.epochs > 1 and iter(train_batches) is train_batches:
         raise TypeError("train_batches must be re-iterable when epochs > 1")
+    if resume_from is not None and pending_rng_state is not None:
+        restore_training_rng_state(pending_rng_state)
+        rng_state_restored = True
 
     model.train()
     stop = False
