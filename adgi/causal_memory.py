@@ -495,6 +495,15 @@ class CausalMemoryRuntime:
             self._db.commit()
             return item
 
+    @property
+    def token_count_mode(self) -> str:
+        """Expose exactness of the configured model-visible projection counter."""
+        return (
+            "semantic_projection_estimate"
+            if self.token_counter is None
+            else "injected_projection_token_counter"
+        )
+
     def _count_tokens(self, payload: Mapping[str, Any]) -> int:
         serialized = _json(payload)
         if self.token_counter is not None:
