@@ -20,8 +20,10 @@ class AdaptiveComputeSignals:
     evidence_sufficiency: float
     answerability: float
     budget_remaining_fraction: float
+    source_reliability: float = 1.0
     unresolved_conflict: bool = False
     out_of_distribution: bool = False
+    high_stakes_precision: bool = False
 
     def validate(self) -> None:
         for name in (
@@ -32,6 +34,7 @@ class AdaptiveComputeSignals:
             "evidence_sufficiency",
             "answerability",
             "budget_remaining_fraction",
+            "source_reliability",
         ):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -42,6 +45,8 @@ class AdaptiveComputeSignals:
             raise ValueError("unresolved_conflict must be a boolean")
         if not isinstance(self.out_of_distribution, bool):
             raise ValueError("out_of_distribution must be a boolean")
+        if not isinstance(self.high_stakes_precision, bool):
+            raise ValueError("high_stakes_precision must be a boolean")
 
 
 @dataclass(frozen=True)
@@ -66,6 +71,7 @@ class AdaptiveComputePolicy:
     min_prediction_stability: float = 0.90
     min_representation_convergence: float = 0.90
     min_evidence_sufficiency: float = 0.80
+    min_source_reliability: float = 0.75
     min_answerability: float = 0.90
 
     def __post_init__(self) -> None:
@@ -83,6 +89,7 @@ class AdaptiveComputePolicy:
             "min_prediction_stability",
             "min_representation_convergence",
             "min_evidence_sufficiency",
+            "min_source_reliability",
             "min_answerability",
         ):
             value = getattr(self, name)
@@ -109,7 +116,9 @@ class AdaptiveComputePolicy:
             signals.unresolved_conflict
             or signals.out_of_distribution
             or signals.evidence_sufficiency < self.min_evidence_sufficiency
+            or signals.source_reliability < self.min_source_reliability
             or signals.answerability < self.min_answerability
+            or signals.high_stakes_precision
         )
         required_depth = self.max_layers if risky else self.minimum_layers
         needs_qualification = risky
