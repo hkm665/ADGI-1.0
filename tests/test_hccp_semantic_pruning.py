@@ -61,6 +61,18 @@ class HCCPSemanticPruningTests(unittest.TestCase):
         self.assertEqual([x["id"] for x in result["active_records"]], ["fact", "unknown"])
         self.assertEqual(result["budget_omitted_count"], 1)
 
+    def test_user_preference_is_protected_from_budget_pruning(self):
+        result = prepare_context_evidence(
+            [
+                {"id": "pref", "text": "用户偏好中文回答", "kind": "user_preference"},
+                {"id": "optional", "text": "背景补充", "kind": "background", "importance": 0.1},
+            ],
+            token_budget=1,
+            token_counter=lambda value: 1,
+        )
+        self.assertEqual([x["id"] for x in result["active_records"]], ["pref"])
+        self.assertEqual(result["budget_omitted_count"], 1)
+
     def test_budget_fails_closed_when_protected_evidence_does_not_fit(self):
         with self.assertRaisesRegex(ValueError, "protected/unclassified"):
             prepare_context_evidence(
