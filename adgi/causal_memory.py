@@ -274,7 +274,8 @@ class CausalMemoryRuntime:
             if row is None:
                 raise KeyError(handle.memory_id)
             item = self._row_payload(row)
-            if (not self._authorized(item, subject, purpose, tenant_id, domain_id)\n                    or (self.acl_checker is not None and not self.acl_checker(item, subject, purpose))):
+            if (not self._authorized(item, subject, purpose, tenant_id, domain_id)
+                or (self.acl_checker is not None and not self.acl_checker(item, subject, purpose))):
                 self._audit(tenant_id, domain_id, "memory_read_denied", handle.memory_id, {"subject": subject, "purpose": purpose})
                 self._db.commit()
                 raise PermissionError("memory read denied by current ACL")
