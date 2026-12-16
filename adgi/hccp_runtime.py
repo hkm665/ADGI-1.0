@@ -188,6 +188,7 @@ class HCCPRuntime:
         protected_kinds = {
             "fact", "constraint", "decision", "correction", "instruction",
             "safety_rule", "permission", "prohibition", "open_question",
+            "preference", "user_preference", "goal", "temporal_constraint",
             "unclassified",
         }
         mandatory = [
@@ -215,7 +216,8 @@ class HCCPRuntime:
                 selected.append(item)
             else:
                 omitted.append(item["id"])
-        selected.sort(key=lambda item: str(item.get("id", "")))
+        evidence_order = {record_id: index for index, record_id in enumerate(evidence)}
+        selected.sort(key=lambda item: evidence_order[item["id"]])
         final_total_cost = count_context(recent, selected)
         remaining = token_budget - final_total_cost
 
