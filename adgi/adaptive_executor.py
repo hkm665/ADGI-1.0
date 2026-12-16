@@ -179,6 +179,8 @@ def adaptive_forward(
         raise ValueError("task_complexity must be finite and in [0, 1]")
     if not isinstance(allow_early_exit, bool):
         raise ValueError("allow_early_exit must be a boolean")
+    if allow_early_exit and halting_controller is not None and getattr(halting_controller, "training", False):
+        raise ValueError("halting controller must be in eval mode for calibrated inference")
     if (
         isinstance(halt_probability_threshold, bool)
         or not math.isfinite(float(halt_probability_threshold))
