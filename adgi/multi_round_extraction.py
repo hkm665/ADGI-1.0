@@ -102,19 +102,49 @@ class ExtractionLedgerEntry:
         return asdict(self)
 
 
-def ledger_digest(entries: Iterable[ExtractionLedgerEntry | Mapping[str, Any]]) -> str:
-    rows = []
+def _validated_ledger_rows(
+    entries: Iterable[ExtractionLedgerEntry | Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Validate ledger records and enforce unique stable IDs before hashing/serialization."""
+    rows: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
     for entry in entries:
-        rows.append(entry.to_dict() if isinstance(entry, ExtractionLedgerEntry) else dict(entry))
-    rows.sort(key=lambda row: str(row.get("entry_id", "")))
+        if isinstance(entry, ExtractionLedgerEntry):
+            normalized = entry
+        elif isinstance(entry, Mapping):
+            payload = dict(entry)
+            for field in ("source_refs", "supersedes", "derived_from"):
+                value = payload.get(field)
+                if isinstance(value, list):
+                    payload[field] = tuple(value)
+            try:
+                normalized = ExtractionLedgerEntry(**payload)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"invalid ledger entry mapping: {exc}") from exc
+        else:
+            raise ValueError("ledger entries must be ExtractionLedgerEntry or mappings")
+        normalized.validate()
+        if normalized.entry_id in seen_ids:
+            raise ValueError(f"duplicate ledger entry_id: {normalized.entry_id}")
+        seen_ids.add(normalized.entry_id)
+        rows.append(normalized.to_dict())
+    rows.sort(key=lambda row: row["entry_id"])
+    return rows
+
+
+def ledger_digest(entries: Iterable[ExtractionLedgerEntry | Mapping[str, Any]]) -> str:
+    rows = _validated_ledger_rows(entries)
     return hashlib.sha256(_canonical({"schema": LEDGER_SCHEMA, "entries": rows}).encode("utf-8")).hexdigest()
 
 
 def round_cache_key(spec: ExtractionRound, *, prior_ledger_digest: str | None = None) -> str:
     spec.validate()
+    if prior_ledger_digest is not None and spec.prior_ledger_digest is not None:
+        if _digest(prior_ledger_digest, "prior_ledger_digest") != spec.prior_ledger_digest:
+            raise ValueError("explicit prior ledger digest conflicts with round metadata")
     ledger = prior_ledger_digest or spec.prior_ledger_digest or "none"
     if ledger != "none":
-        _digest(ledger, "prior_ledger_digest")
+        ledger = _digest(ledger, "prior_ledger_digest")
     value = {
         "source_corpus_id": spec.source_corpus_id, "source_digest": spec.source_digest,
         "round_index": spec.round_index, "round_objective": spec.round_objective,
@@ -141,10 +171,16 @@ def build_round_conditioning_context(
     if prior_ledger:
         if spec.prior_extractions_ref is None:
             raise ValueError("prior ledger supplied without prior_extractions_ref")
-        actual = ledger_digest(prior_ledger)
+        rows = _validated_ledger_rows(prior_ledger)
+        actual = ledger_digest(rows)
         if spec.prior_ledger_digest is not None and actual != spec.prior_ledger_digest:
             raise ValueError("prior ledger digest does not match round metadata")
-        items.append({"channel":"memory","text":_canonical({"schema":LEDGER_SCHEMA,"entries":list(prior_ledger)}),"source_ref":spec.prior_extractions_ref,"trust":"candidate"})
+        items.append({"channel":"memory","text":_canonical({
+            "schema":LEDGER_SCHEMA,
+            "parent_round_id":spec.parent_round_id,
+            "prior_ledger_digest":actual,
+            "entries":rows,
+        }),"source_ref":spec.prior_extractions_ref,"trust":"candidate"})
     elif spec.round_index > 1:
         raise ValueError("later rounds require the prior extraction ledger")
     return items
