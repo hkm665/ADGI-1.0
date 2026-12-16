@@ -16,6 +16,7 @@ from typing import Any, Callable, Iterable
 _PROTECTED_KINDS = {
     "fact", "constraint", "decision", "correction", "instruction",
     "safety_rule", "permission", "prohibition", "open_question",
+    "preference", "user_preference", "goal", "temporal_constraint",
 }
 
 
