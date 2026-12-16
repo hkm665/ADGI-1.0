@@ -1,7 +1,8 @@
 import torch
 import pytest
+from tempfile import TemporaryDirectory
 
-from adgi.long_context_causal import LongContextCausalTrainer
+from adgi.long_context_causal import (\n    LongContextCausalTrainer,\n    save_long_context_causal_checkpoint,\n    load_long_context_causal_checkpoint,\n)
 from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
@@ -18,7 +19,7 @@ def _model(*, layers=2, max_seq_len=8):
         enable_lcsi=True,
         dropout=0.0,
     )
-    return build_model(config)
+    model = build_model(config)\n    # Open the zero-initialized cross-attention gates so this test measures\n    # gradient flow into the memory encoder, not only gate warm-up.\n    for layer in model.layers:\n        layer.cognitive_state_cross_gate.data.fill_(0.1)\n    return model
 
 
 def test_single_chunk_causal_objective_matches_native_next_token_loss():
@@ -28,9 +29,9 @@ def test_single_chunk_causal_objective_matches_native_next_token_loss():
     tokens = torch.tensor([[4, 8, 12, 16, 20, 24]])
     expected = model(tokens, labels=tokens)["language_model_loss"]
     trainer = LongContextCausalTrainer(model, chunk_size=8, memory_slots=3, chunk_latent_count=2)
-    actual = trainer(tokens)
+    actual = trainer(tokens, return_chunk_logits=True)
     assert torch.allclose(actual["lm_loss"], expected, atol=1e-6, rtol=1e-6)
-    assert actual["target_tokens"] == 5
+    assert actual["target_tokens"] == 5\n    assert torch.all(actual["target_coverage"] == 1)\n    assert torch.allclose(actual["chunk_logits"][0], model(tokens[:, :-1], return_hidden_states=True)["logits"], atol=1e-6, rtol=1e-6)
     assert actual["target_coverage_exactly_once"] is True
 
 
@@ -176,3 +177,68 @@ def test_long_context_causal_checkpoint_rejects_identity_mismatch_before_restore
         )
     for name, value in trainer.state_dict().items():
         assert torch.equal(value, before[name]), name
+
+
+
+def test_canonical_48_layer_causal_step_and_memory_gradients():
+    torch.manual_seed(29)
+    model = _model(layers=48, max_seq_len=4)
+    trainer = LongContextCausalTrainer(model, chunk_size=2, memory_slots=3, chunk_latent_count=2)
+    tokens = torch.tensor([[4, 8, 12, 16, 20]])
+    result = trainer(tokens)
+    result["loss"].backward()
+    for index, layer in enumerate(model.layers):
+        active = (
+            list(layer.attention.parameters())
+            + list(layer.feed_forward.parameters())
+            + list(layer.cognitive_state_cross_q.parameters())
+            + list(layer.cognitive_state_cross_k.parameters())
+            + list(layer.cognitive_state_cross_v.parameters())
+            + list(layer.cognitive_state_cross_o.parameters())
+            + [layer.cognitive_state_cross_gate]
+        )
+        assert any(
+            p.grad is not None and torch.isfinite(p.grad).all()
+            and torch.count_nonzero(p.grad).item()
+            for p in active
+        ), index
+    assert any(
+        p.grad is not None and torch.isfinite(p.grad).all()
+        and torch.count_nonzero(p.grad).item()
+        for p in trainer.memory_reducer.parameters()
+    )
+
+
+def test_dedicated_checkpoint_round_trip_and_identity_rejection():
+    torch.manual_seed(31)
+    model = _model()
+    trainer = LongContextCausalTrainer(model, chunk_size=3, memory_slots=3, chunk_latent_count=2)
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=1e-3)
+    tokens = torch.tensor([[4, 8, 12, 16, 20, 24]])
+    trainer(tokens)["loss"].backward()
+    optimizer.step()
+    with TemporaryDirectory() as directory:
+        path = f"{directory}/causal.pt"
+        save_long_context_causal_checkpoint(
+            path, trainer, optimizer=optimizer,
+            tokenizer_fingerprint="tokenizer-sha",
+            data_manifest_sha256="a" * 64,
+            global_step=7,
+        )
+        restored_model = _model()
+        restored = LongContextCausalTrainer(
+            restored_model, chunk_size=3, memory_slots=3, chunk_latent_count=2
+        )
+        restored_optimizer = torch.optim.AdamW(restored.parameters(), lr=1e-3)
+        report = load_long_context_causal_checkpoint(
+            path, restored, optimizer=restored_optimizer,
+            tokenizer_fingerprint="tokenizer-sha",
+            data_manifest_sha256="a" * 64,
+        )
+        assert report["global_step"] == 7
+        with pytest.raises(ValueError, match="identity mismatch"):
+            load_long_context_causal_checkpoint(
+                path, restored, optimizer=restored_optimizer,
+                tokenizer_fingerprint="wrong-tokenizer",
+                data_manifest_sha256="a" * 64,
+            )
