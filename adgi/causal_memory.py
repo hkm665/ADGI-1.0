@@ -158,7 +158,7 @@ class RetrievalResult:
     candidate_count: int
     cache_hits: int
     omitted_due_to_budget: int
-    token_count_mode: str = "utf8_bytes_div_4_approx"
+    token_count_mode: str = "utf8_byte_upper_bound"
 
 
 class CausalMemoryRuntime:
@@ -533,7 +533,7 @@ class CausalMemoryRuntime:
     def token_count_mode(self) -> str:
         """Expose exactness of the configured model-visible projection counter."""
         return (
-            "utf8_bytes_upper_bound"
+            "utf8_byte_upper_bound"
             if self.token_counter is None
             else "injected_projection_token_counter"
         )
