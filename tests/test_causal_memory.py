@@ -41,10 +41,24 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         b = self.runtime.write(self.record("b", "room temperature increased"))
         with self.assertRaises(CausalMemoryError):
             self.runtime.link(a, b, "CAUSES", tenant_id="t1", domain_id="d1")
-        edge = self.runtime.link(a, b, "CAUSES", tenant_id="t1", domain_id="d1",
-                                 evidence_refs=("experiment:42",),
-                                 epistemic_status="SUPPORTED", confidence=0.8)
-        self.assertTrue(edge)
+        with self.assertRaises(CausalMemoryError):
+            self.runtime.link(a, b, "CAUSES", tenant_id="t1", domain_id="d1",
+                              evidence_refs=("experiment:42",),
+                              epistemic_status="SUPPORTED", confidence=0.8)
+        verified_runtime = CausalMemoryRuntime(
+            self.path.with_name("verified.sqlite"),
+            evidence_validator=lambda refs, tenant, domain: refs == ("experiment:42",)
+            and tenant == "t1" and domain == "d1",
+        )
+        try:
+            va = verified_runtime.write(self.record("verified-a", "heater enabled"))
+            vb = verified_runtime.write(self.record("verified-b", "room temperature increased"))
+            edge = verified_runtime.link(
+                va, vb, "CAUSES", tenant_id="t1", domain_id="d1",
+                evidence_refs=("experiment:42",), epistemic_status="SUPPORTED", confidence=0.8)
+            self.assertTrue(edge)
+        finally:
+            verified_runtime.close()
 
     def test_graph_search_does_not_disclose_acl_hidden_edge_endpoint(self):
         visible = self.runtime.write(self.record("visible", "heater is enabled"))
@@ -53,9 +67,9 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             allowed_subjects=("bob",),
         ))
         self.runtime.link(
-            visible, hidden, "CAUSES", tenant_id="t1", domain_id="d1",
+            visible, hidden, "SUPPORTS", tenant_id="t1", domain_id="d1",
             evidence_refs=("private-evidence:secret-42",),
-            epistemic_status="SUPPORTED", confidence=0.9,
+            epistemic_status="DECLARED", confidence=0.9,
         )
 
         result = self.runtime.search("heater", **self.scope, token_budget=100)
@@ -160,7 +174,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         left = self.runtime.write(self.record("left", "policy allows remote work"))
         right = self.runtime.write(self.record("right", "policy forbids remote work"))
         self.runtime.link(left, right, "CONTRADICTS", tenant_id="t1", domain_id="d1",
-                          evidence_refs=("policy:rev2",), epistemic_status="SUPPORTED")
+                          evidence_refs=("policy:rev2",), epistemic_status="DECLARED")
         result = self.runtime.search("remote work", **self.scope, token_budget=200)
         relations = [rel for item in result.items for rel in item["causal_relations"]]
         self.assertTrue(any(rel["edge_type"] == "CONTRADICTS" and
