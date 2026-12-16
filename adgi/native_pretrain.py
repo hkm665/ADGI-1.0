@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 
@@ -28,18 +29,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--resume", help="resume from an ADGI checkpoint with identical corpus/tokenizer metadata")
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
-    parser.add_argument("--max-seq-len", type=int, default=768)
+    parser.add_argument("--profile", choices=("smoke", "adgi_48l", "experimental_80l"), default="smoke", help="explicit model scale; smoke is non-canonical")
+    parser.add_argument("--max-seq-len", type=int)
     parser.add_argument("--max-context-tokens", type=int, default=256)
     parser.add_argument("--use-cognitive-context", action="store_true")
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--max-steps", type=int)
-    parser.add_argument("--d-model", type=int, default=128)
-    parser.add_argument("--layers", type=int, default=4)
-    parser.add_argument("--heads", type=int, default=4)
-    parser.add_argument("--kv-heads", type=int, default=2)
-    parser.add_argument("--d-ff", type=int, default=352)
+    parser.add_argument("--d-model", type=int)
+    parser.add_argument("--layers", type=int)
+    parser.add_argument("--heads", type=int)
+    parser.add_argument("--kv-heads", type=int)
+    parser.add_argument("--d-ff", type=int)
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
     parser.add_argument("--device", default="cpu")
@@ -69,6 +71,60 @@ def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int)
         raise ValueError("training partition contains no tokenizer training text")
     return samples
 
+
+
+def _canonical_json_sha256(value) -> str:
+    payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _build_model_config(args, *, vocab_size: int) -> NativeTransformerConfig:
+    """Resolve an explicit profile without allowing smoke defaults to leak into 48L."""
+    if args.profile == "smoke":
+        defaults = {
+            "d_model": 128, "n_layers": 4, "n_heads": 4,
+            "n_kv_heads": 2, "d_ff": 352, "max_seq_len": 768,
+        }
+        factory = NativeTransformerConfig
+    elif args.profile == "adgi_48l":
+        defaults = {"max_seq_len": 4096}
+        factory = NativeTransformerConfig.adgi_48l_profile
+    else:
+        defaults = {"max_seq_len": 4096}
+        factory = NativeTransformerConfig.adgi_80l_profile
+
+    values = {"vocab_size": vocab_size}
+    for arg_name, config_name in (
+        ("d_model", "d_model"), ("layers", "n_layers"),
+        ("heads", "n_heads"), ("kv_heads", "n_kv_heads"), ("d_ff", "d_ff"),
+    ):
+        supplied = getattr(args, arg_name)
+        if supplied is not None:
+            values[config_name] = supplied
+    values["max_seq_len"] = args.max_seq_len if args.max_seq_len is not None else defaults["max_seq_len"]
+    if args.profile == "smoke":
+        for key in ("d_model", "n_layers", "n_heads", "n_kv_heads", "d_ff"):
+            values.setdefault(key, defaults[key])
+    if args.use_cognitive_context:
+        values["max_seq_len"] += args.max_context_tokens
+
+    config = factory(**values)
+    config.validate()
+    return config
+
+
+def _training_identity(profile_id, model_config, tokenizer_metadata, manifest):
+    tokenizer_fingerprint = _canonical_json_sha256({
+        key: value for key, value in tokenizer_metadata.items()
+        if key not in ("corpus", "adgi_training_identity")
+    })
+    return {
+        "profile_id": profile_id,
+        "model_config_sha256": _canonical_json_sha256(model_config.to_dict()),
+        "tokenizer_fingerprint": tokenizer_fingerprint,
+        "data_manifest_sha256": _canonical_json_sha256(manifest),
+        "training_objective_id": "causal_next_token_cross_entropy_v1",
+    }
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
@@ -120,25 +176,25 @@ def main(argv=None) -> int:
         model_config = NativeTransformerConfig(**resume_payload["model_config"])
         if model_config.vocab_size != tokenizer.vocab_size:
             raise ValueError("resume checkpoint model vocabulary does not match tokenizer")
-        if model_config.max_seq_len != args.max_seq_len + (
-            args.max_context_tokens if args.use_cognitive_context else 0
-        ):
+        expected_seq_len = args.max_seq_len or (768 if args.profile == "smoke" else 4096)
+        expected_seq_len += args.max_context_tokens if args.use_cognitive_context else 0
+        if model_config.max_seq_len != expected_seq_len:
             raise ValueError("resume sequence/context configuration does not match checkpoint")
+        saved_identity = saved_metadata.get("adgi_training_identity")
+        if not isinstance(saved_identity, dict):
+            raise ValueError("resume checkpoint is missing ADGI training identity; legacy checkpoint cannot be promoted")
+        expected_identity = _training_identity(args.profile, model_config, saved_metadata, manifest)
+        if saved_identity != expected_identity:
+            raise ValueError("resume profile/model/tokenizer/data/objective identity does not match checkpoint")
+        tokenizer_metadata = dict(saved_metadata)
     else:
+        model_config = _build_model_config(args, vocab_size=tokenizer.vocab_size)
         tokenizer_metadata = {
             **tokenizer.to_metadata(),
             "corpus": manifest,
         }
-        model_config = NativeTransformerConfig(
-            vocab_size=tokenizer.vocab_size,
-            d_model=args.d_model,
-            n_layers=args.layers,
-            n_heads=args.heads,
-            n_kv_heads=args.kv_heads,
-            d_ff=args.d_ff,
-            max_seq_len=args.max_seq_len + (
-                args.max_context_tokens if args.use_cognitive_context else 0
-            ),
+        tokenizer_metadata["adgi_training_identity"] = _training_identity(
+            args.profile, model_config, tokenizer_metadata, manifest
         )
     model = build_model(model_config)
     result = train_native_transformer(
@@ -164,6 +220,9 @@ def main(argv=None) -> int:
         "corpus": manifest,
         "tokenizer": tokenizer.to_metadata(),
         "model_config": model_config.to_dict(),
+        "profile_id": args.profile,
+        "training_identity": tokenizer_metadata.get("adgi_training_identity"),
+        "run_classification": "NON_CANONICAL_SMOKE_RUN" if args.profile == "smoke" else ("EXPERIMENTAL_SCALE_UP" if args.profile == "experimental_80l" else "CANONICAL_48L_PROFILE"),
         "parameter_count": sum(parameter.numel() for parameter in model.parameters()),
         "warning": "Pretraining loss is not evidence of semantic understanding; use the live Chinese holdout benchmark.",
     }
