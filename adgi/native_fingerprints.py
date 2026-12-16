@@ -104,7 +104,8 @@ def build_base_fingerprint_manifest(
 
 
 def validate_base_fingerprint_manifest(
-    manifest: Mapping, config: Any, tokenizer: Any, model: Any | None = None,
+    manifest: Mapping, config: Any, tokenizer: Any = None, model: Any | None = None, *,
+    tokenizer_metadata: Mapping | None = None,
 ) -> None:
     """Fail closed if a supplied manifest differs from current model/tokenizer."""
     if not isinstance(manifest, Mapping) or manifest.get("schema") != FINGERPRINT_SCHEMA:
