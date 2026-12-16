@@ -63,6 +63,13 @@ class LongContextCausalTrainer(nn.Module):
         self.memory_reducer = RequestLocalLatentReducer(
             model.config.d_model, model.config.n_heads, memory_slots,
         )
+        # Trainer-owned compressor/reducer parameters must follow the wrapped
+        # model's device and dtype; otherwise CUDA/half-precision training
+        # would fail at the first chunk summary.
+        self.to(
+            device=model.token_embedding.weight.device,
+            dtype=model.token_embedding.weight.dtype,
+        )
 
     def forward(
         self,
