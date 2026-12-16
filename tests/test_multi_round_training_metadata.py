@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from adgi.native_pretrain import _validate_round_context
+from adgi.native_pretrain import _validate_parent_checkpoint_binding, _validate_round_context
 
 from adgi.native_training import (
     NativeTrainingConfig,
@@ -69,6 +69,53 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "source_digest"):
             _validated_multi_round_metadata(value)
 
+
+    def test_child_round_requires_exact_parent_checkpoint_and_output_ledger(self):
+        parent = self.round_one()
+        ledger = "b" * 64
+        parent_payload = {
+            "training_state": {
+                "multi_round": {**parent, "output_ledger_digest": ledger},
+            },
+        }
+        child = {
+            **self.round_one(),
+            "round_id": "corpus-a-round-2",
+            "round_index": 2,
+            "parent_round_id": "corpus-a-round-1",
+            "prior_extractions_ref": "ledger://corpus-a/round-1",
+            "prior_ledger_digest": ledger,
+            "parent_checkpoint_sha256": "c" * 64,
+        }
+        self.assertTrue(
+            _validate_parent_checkpoint_binding(child, parent_payload, "c" * 64)
+        )
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            _validate_parent_checkpoint_binding(child, parent_payload, "d" * 64)
+        wrong_ledger_payload = {
+            "training_state": {
+                "multi_round": {**parent, "output_ledger_digest": "e" * 64},
+            },
+        }
+        with self.assertRaisesRegex(ValueError, "output_ledger_digest"):
+            _validate_parent_checkpoint_binding(child, wrong_ledger_payload, "c" * 64)
+
+    def test_same_round_resume_is_not_mistaken_for_parent_transition(self):
+        child = {
+            **self.round_one(),
+            "round_id": "corpus-a-round-2",
+            "round_index": 2,
+            "parent_round_id": "corpus-a-round-1",
+            "prior_extractions_ref": "ledger://corpus-a/round-1",
+            "prior_ledger_digest": "b" * 64,
+            "parent_checkpoint_sha256": "c" * 64,
+        }
+        same_round_payload = {
+            "training_state": {"multi_round": {**child}},
+        }
+        self.assertFalse(
+            _validate_parent_checkpoint_binding(child, same_round_payload, "f" * 64)
+        )
 
     def test_round_context_requires_task_and_untrusted_evidence(self):
         document = TextDocument(
