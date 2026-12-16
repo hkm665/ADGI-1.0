@@ -92,7 +92,7 @@ class RetrievalResult:
 class CausalMemoryRuntime:
     """Versioned SQLite memory with evidence-gated graph and ACL-aware caches."""
 
-    def __init__(self, path: str | Path = ":memory:", *, cache_capacity: int = 512):
+    def __init__(self, path: str | Path = ":memory:", *, cache_capacity: int = 512, acl_checker=None):
         if cache_capacity < 0:
             raise CausalMemoryError("cache_capacity must be non-negative")
         self.path = str(path)
@@ -265,7 +265,7 @@ class CausalMemoryRuntime:
             if row is None:
                 raise KeyError(handle.memory_id)
             item = self._row_payload(row)
-            if not self._authorized(item, subject, purpose, tenant_id, domain_id):
+            if (not self._authorized(item, subject, purpose, tenant_id, domain_id)\n                    or (self.acl_checker is not None and not self.acl_checker(item, subject, purpose))):
                 self._audit(tenant_id, domain_id, "memory_read_denied", handle.memory_id, {"subject": subject, "purpose": purpose})
                 self._db.commit()
                 raise PermissionError("memory read denied by current ACL")
