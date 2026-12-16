@@ -188,8 +188,13 @@ def main(argv=None) -> int:
     )
     if resume_payload is not None:
         tokenizer_metadata = resume_payload.get("tokenizer_metadata") or {}
-        if tokenizer_metadata.get("corpus") != manifest:
-            raise ValueError("resume corpus/split/context manifest does not match checkpoint")
+        # A new batch is allowed to have a different corpus/split digest.
+        # The frozen tokenizer/architecture identity is validated in
+        # train_native_transformer against the checkpoint base fingerprint.
+        tokenizer_metadata = {
+            **{key: value for key, value in tokenizer_metadata.items() if key != "corpus"},
+            "corpus": manifest,
+        }
         model_config = NativeTransformerConfig(**resume_payload["model_config"])
         if model_config.vocab_size != tokenizer.vocab_size:
             raise ValueError("resume checkpoint model vocabulary does not match tokenizer")

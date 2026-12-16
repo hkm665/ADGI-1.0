@@ -263,6 +263,7 @@ def save_native_checkpoint(
     tokenizer_metadata: Optional[Mapping[str, Any]] = None,
     continual_learning_state: Optional[Mapping[str, Any]] = None,
     replay_buffer_state: Optional[Mapping[str, Any]] = None,
+    base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
 ) -> Path:
     """Atomically save model/optimizer state and safe, versioned metadata."""
     _require_torch()
@@ -270,6 +271,12 @@ def save_native_checkpoint(
     tokenizer = dict(tokenizer_metadata or {})
     continual_state = _validated_ewc_checkpoint_state(continual_learning_state)
     replay_state = _validated_replay_buffer_state(replay_buffer_state)
+    if base_fingerprint_manifest is not None:
+        from .native_fingerprints import validate_base_fingerprint_manifest
+        validate_base_fingerprint_manifest(
+            base_fingerprint_manifest, model.config,
+            tokenizer_metadata=tokenizer, model=model,
+        )
     _safe_metadata(state, "training_state")
     _safe_metadata(tokenizer, "tokenizer_metadata")
     payload = {
@@ -281,6 +288,7 @@ def save_native_checkpoint(
         "tokenizer_metadata": tokenizer,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
+        "base_fingerprint_manifest": dict(base_fingerprint_manifest) if base_fingerprint_manifest is not None else None,
     }
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -312,6 +320,7 @@ def load_native_checkpoint(
     replay_buffer: Any = None,
     require_replay_state: bool = False,
     expected_multi_round_metadata: Optional[Mapping[str, Any]] = None,
+    expected_base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -416,6 +425,17 @@ def load_native_checkpoint(
     )
     if normalized_saved_multi_round != expected_multi_round:
         raise ValueError("checkpoint multi-round identity does not match the requested run")
+    saved_base_fingerprint = payload.get("base_fingerprint_manifest")
+    if expected_base_fingerprint_manifest is not None:
+        if not isinstance(saved_base_fingerprint, Mapping):
+            raise ValueError("checkpoint is missing the frozen base fingerprint manifest")
+        if dict(saved_base_fingerprint) != dict(expected_base_fingerprint_manifest):
+            raise ValueError("checkpoint frozen base fingerprint does not match the requested model/tokenizer")
+        from .native_fingerprints import validate_base_fingerprint_manifest
+        validate_base_fingerprint_manifest(
+            saved_base_fingerprint, model.config,
+            tokenizer_metadata=payload.get("tokenizer_metadata", {}), model=model,
+        )
     if optimizer is not None and training_metadata.get("resume_supported") is False:
         raise ValueError(
             "checkpoint is an inference-only partial snapshot and cannot resume training"
@@ -545,6 +565,7 @@ def load_native_checkpoint(
         "legacy_lcsi_checkpoint": legacy_lcsi_checkpoint,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
+        "base_fingerprint_manifest": saved_base_fingerprint,
     }
 
 
@@ -746,6 +767,12 @@ def train_native_transformer(
     _require_torch()
     config.validate()
     validated_multi_round = _validated_multi_round_metadata(multi_round_metadata)
+    base_fingerprint_manifest = None
+    if tokenizer_metadata is not None:
+        from .native_fingerprints import build_base_fingerprint_manifest
+        base_fingerprint_manifest = build_base_fingerprint_manifest(
+            model.config, tokenizer_metadata=tokenizer_metadata, model=model,
+        )
     if (
         isinstance(ewc_strength, bool) or not isinstance(ewc_strength, (int, float))
         or not math.isfinite(float(ewc_strength)) or ewc_strength < 0
@@ -785,9 +812,15 @@ def train_native_transformer(
             replay_buffer=replay_buffer,
             require_replay_state=replay_count > 0,
             expected_multi_round_metadata=multi_round_metadata,
+            expected_base_fingerprint_manifest=base_fingerprint_manifest,
         )
-        if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
-            raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
+        if tokenizer_metadata is not None:
+            from .native_fingerprints import build_base_fingerprint_manifest
+            restored_identity = build_base_fingerprint_manifest(
+                model.config, tokenizer_metadata=restored["tokenizer_metadata"], model=model,
+            )
+            if restored_identity != base_fingerprint_manifest:
+                raise ValueError("checkpoint tokenizer/architecture base identity does not match the requested run")
         prior_state = restored["training_state"]
         prior_cl = prior_state.get("continual_learning", {})
         expected_method = "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled"
@@ -943,6 +976,7 @@ def train_native_transformer(
                 tokenizer_metadata=tokenizer_metadata,
                 continual_learning_state=ewc_state if ewc_strength > 0 else None,
                 replay_buffer_state=replay_buffer.state_dict() if replay_buffer is not None else None,
+                base_fingerprint_manifest=base_fingerprint_manifest,
             )
         if stop:
             break
