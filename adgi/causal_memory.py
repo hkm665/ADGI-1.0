@@ -114,19 +114,23 @@ class CausalMemoryRuntime:
     """Versioned SQLite memory with evidence-gated graph and ACL-aware caches."""
 
     def __init__(self, path: str | Path = ":memory:", *, cache_capacity: int = 512,
+                 cache_byte_capacity: int = 8 * 1024 * 1024,
                  graph_cache_capacity: int = 256, acl_checker=None,
                  evidence_validator=None, token_counter=None,
                  semantic_retriever=None):
-        if cache_capacity < 0 or graph_cache_capacity < 0:
+        if cache_capacity < 0 or cache_byte_capacity < 0 or graph_cache_capacity < 0:
             raise CausalMemoryError("cache capacities must be non-negative")
         self.path = str(path)
         self.cache_capacity = cache_capacity
+        self.cache_byte_capacity = cache_byte_capacity
         self.graph_cache_capacity = graph_cache_capacity
         self.acl_checker = acl_checker
         self.evidence_validator = evidence_validator
         self.token_counter = token_counter
         self.semantic_retriever = semantic_retriever
         self._cache: OrderedDict[tuple, dict[str, Any]] = OrderedDict()
+        self._cache_meta: dict[tuple, dict[str, float | int]] = {}
+        self._cache_bytes = 0
         self._graph_cache: OrderedDict[tuple, list[dict[str, Any]]] = OrderedDict()
         self._lock = threading.RLock()
         self._db = sqlite3.connect(self.path, check_same_thread=False)
@@ -140,6 +144,8 @@ class CausalMemoryRuntime:
         with self._lock:
             self._db.close()
             self._cache.clear()
+            self._cache_meta.clear()
+            self._cache_bytes = 0
             self._graph_cache.clear()
 
     def _init_schema(self) -> None:
@@ -274,6 +280,9 @@ class CausalMemoryRuntime:
         for key in list(self._cache):
             if key[0] == memory_id:
                 self._cache.pop(key, None)
+                meta = self._cache_meta.pop(key, None)
+                if meta is not None:
+                    self._cache_bytes = max(0, self._cache_bytes - int(meta["size"]))
 
     def link(self, source: MemoryHandle, target: MemoryHandle, edge_type: str,
              *, tenant_id: str, domain_id: str, evidence_refs: Iterable[str] = (),
@@ -316,6 +325,8 @@ class CausalMemoryRuntime:
                 self._db.rollback()
                 raise
             self._cache.clear()
+            self._cache_meta.clear()
+            self._cache_bytes = 0
             self._graph_cache.clear()
             return edge_id
 
@@ -331,6 +342,44 @@ class CausalMemoryRuntime:
         return (item["tenant_id"] == tenant_id and item["domain_id"] == domain_id
                 and ("*" in item["allowed_subjects"] or subject in item["allowed_subjects"])
                 and ("*" in item["allowed_purposes"] or purpose in item["allowed_purposes"]))
+
+    @staticmethod
+    def _cache_value_density(item: Mapping[str, Any], size: int) -> float:
+        """Provisional utility-per-byte score; calibrate against held-out reuse traces."""
+        score = (
+            0.25 * float(item.get("importance", 0.0))
+            + 0.25 * float(item.get("causal_value", 0.0))
+            + 0.20 * float(item.get("reliability", 0.0))
+            + 0.15 * float(item.get("confidence", 0.0))
+            + 0.15 * float(item.get("reuse_utility", 0.0))
+        )
+        return max(0.0, score) / max(1, size)
+
+    def _admit_hot_payload(self, key: tuple, item: dict[str, Any]) -> None:
+        if not self.cache_capacity or not self.cache_byte_capacity or key in self._cache:
+            return
+        size = len(_json(item).encode("utf-8"))
+        if size > self.cache_byte_capacity:
+            return
+        density = self._cache_value_density(item, size)
+        while self._cache and (
+            len(self._cache) >= self.cache_capacity
+            or self._cache_bytes + size > self.cache_byte_capacity
+        ):
+            victim = min(
+                self._cache,
+                key=lambda cached_key: float(self._cache_meta[cached_key]["density"]),
+            )
+            if density <= float(self._cache_meta[victim]["density"]):
+                return
+            self._cache.pop(victim, None)
+            meta = self._cache_meta.pop(victim, None)
+            if meta is not None:
+                self._cache_bytes = max(0, self._cache_bytes - int(meta["size"]))
+        if len(self._cache) < self.cache_capacity and self._cache_bytes + size <= self.cache_byte_capacity:
+            self._cache[key] = dict(item)
+            self._cache_meta[key] = {"size": size, "density": density}
+            self._cache_bytes += size
 
     def get(self, handle: MemoryHandle, *, subject: str, purpose: str,
             tenant_id: str, domain_id: str, policy_version: str = "1") -> dict[str, Any]:
@@ -356,10 +405,7 @@ class CausalMemoryRuntime:
                             {"version": handle.version, "cache_hit": True})
                 self._db.commit()
                 return dict(cached)
-            if self.cache_capacity:
-                self._cache[key] = dict(item)
-                while len(self._cache) > self.cache_capacity:
-                    self._cache.popitem(last=False)
+            self._admit_hot_payload(key, item)
             self._audit(tenant_id, domain_id, "memory_read", handle.memory_id, {"version": handle.version})
             self._db.commit()
             return item
@@ -874,5 +920,7 @@ class CausalMemoryRuntime:
                                                (tenant_id, domain_id)).fetchone()[0]
             result["cache_entries"] = len(self._cache)
             result["hot_cache_entries"] = len(self._cache)
+            result["hot_cache_bytes"] = self._cache_bytes
+            result["hot_cache_byte_capacity"] = self.cache_byte_capacity
             result["causal_cache_entries"] = len(self._graph_cache)
             return result
