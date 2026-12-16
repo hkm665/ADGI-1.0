@@ -7,13 +7,17 @@ from pathlib import Path
 
 import torch
 
-from adgi.native_pretrain import build_parser, main
+from adgi.native_pretrain import _resolve_layer_count, build_parser, main
 
 
 class LongContextPretrainCliTests(unittest.TestCase):
-    def test_pretrain_cli_defaults_to_canonical_48_layers(self):
+    def test_pretrain_cli_resolves_48_layer_default_and_small_smoke_profile(self):
         args = build_parser().parse_args(["--data", "corpus", "--output", "checkpoint.pt"])
-        self.assertEqual(args.layers, 48)
+        self.assertIsNone(args.layers)
+        self.assertEqual(_resolve_layer_count(None, args.layers), 48)
+        self.assertEqual(_resolve_layer_count("adgi_48l", args.layers), 48)
+        self.assertEqual(_resolve_layer_count("smoke", args.layers), 4)
+        self.assertEqual(_resolve_layer_count("smoke", 2), 2)
 
     def test_long_context_objective_runs_causal_trainer_and_writes_identity_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
