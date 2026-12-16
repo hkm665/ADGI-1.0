@@ -369,3 +369,18 @@ The first executable vertical slice lives in `adgi/causal_memory.py` and is expo
 - GPU/80-layer/600KiB performance or quality measurements.
 
 These gaps must remain visible in release notes and acceptance reports. A module import or passing unit test does not mean that live conversation retrieval, Transformer integration, production scaling, or training quality has been accepted.
+
+
+### Graph-ranking calibration protocol (weights remain provisional)
+
+The current graph-only score combines node importance, causal value, reliability, evidence-weighted edge strength, and temporal freshness. These coefficients are engineering priors, not learned or validated optima.
+
+Before tuning or promoting them:
+1. Build a human-judged retrieval set with query, relevant nodes, irrelevant nodes, required prerequisites, and counter-evidence. Group splits by project/domain and entity lineage so near-duplicate versions cannot cross splits.
+2. Freeze the same token budget, hop/fanout limits, and latency target for all candidates.
+3. Compare: direct lexical only; current graph score; each single feature ablation; edge-strength only; no freshness; random-ID fanout baseline; and a pairwise-trained ranker.
+4. Tune only on training judgments; choose using validation NDCG@k, recall of required prerequisites/counter-evidence, precision, and task success per token. Keep a final untouched test split.
+5. Calibrate evidence confidence separately by epistemic status using Brier score/ECE and reliability diagrams. Do not mix confidence calibration with node importance.
+6. Report p50/p95 latency, graph expansion count, token usage, and result quality together. Reject a quality gain that exceeds the fixed compute/token budget or increases unsupported causal claims.
+
+No coefficient should be called optimal until this protocol has been run and independently reproduced.
