@@ -158,7 +158,7 @@ class RetrievalResult:
     candidate_count: int
     cache_hits: int
     omitted_due_to_budget: int
-    token_count_mode: str = "utf8_byte_upper_bound"
+    token_count_mode: str = "utf8_bytes_upper_bound"
 
 
 class CausalMemoryRuntime:
@@ -518,7 +518,7 @@ class CausalMemoryRuntime:
                              "status": item["status"], "valid_from": item["valid_from"],
                              "valid_to": item["valid_to"], "recorded_at": item["recorded_at"]})
                 self._db.commit()
-                raise MemoryNotCurrentError("memory is no longer current or temporally valid")
+                raise MemoryNotCurrentError("memory is no longer current or not valid at the requested as_of time")
             key = (handle.memory_id, handle.version, subject, tenant_id, domain_id, purpose, policy_version)
             cached = self._cache.get(key)
             if cached is not None:
@@ -550,7 +550,7 @@ class CausalMemoryRuntime:
     def token_count_mode(self) -> str:
         """Expose exactness of the configured model-visible projection counter."""
         return (
-            "utf8_byte_upper_bound"
+            "utf8_bytes_upper_bound"
             if self.token_counter is None
             else "injected_projection_token_counter"
         )
