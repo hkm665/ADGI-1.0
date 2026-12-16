@@ -262,6 +262,33 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
                                        conflict_type="test", evidence_refs=("e:1",))
         self.assertEqual(self.runtime.get(valid, **self.scope)["status"], "ACTIVE")
 
+    def test_failed_version_insert_rolls_back_supersede(self):
+        original = self.runtime.write(self.record("rollback", "original value"))
+        self.runtime._db.execute("""
+            CREATE TRIGGER reject_memory_insert BEFORE INSERT ON memories
+            WHEN NEW.idempotency_key = 'rollback'
+            BEGIN SELECT RAISE(ABORT, 'injected insert failure'); END
+        """)
+        with self.assertRaises(Exception):
+            self.runtime.write(self.record("rollback", "replacement value"))
+        self.assertEqual(self.runtime.get(original, **self.scope)["status"], "ACTIVE")
+
+    def test_correction_audit_failure_rolls_back_new_version(self):
+        original = self.runtime.write(self.record("atomic-correction", "original"))
+        self.runtime._db.execute("""
+            CREATE TRIGGER reject_correction_audit BEFORE INSERT ON audit
+            WHEN NEW.action = 'memory_correct'
+            BEGIN SELECT RAISE(ABORT, 'injected audit failure'); END
+        """)
+        with self.assertRaises(Exception):
+            self.runtime.correct(original, self.record("atomic-correction", "corrected"),
+                                 authority="owner", evidence_refs=("audit:atomic",))
+        self.assertEqual(self.runtime.get(original, **self.scope)["status"], "ACTIVE")
+        rows = self.runtime._db.execute(
+            "SELECT COUNT(*) FROM memories WHERE memory_id=?", (original.memory_id,)
+        ).fetchone()[0]
+        self.assertEqual(rows, 1)
+
     def test_timezone_offset_is_required_for_temporal_queries(self):
         handle = self.runtime.write(self.record("time", "time scoped memory",
                                                  valid_from="2026-01-01T00:00:00+00:00"))
