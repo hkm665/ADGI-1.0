@@ -400,7 +400,16 @@ class NLPSystem:
             raise NLPSystemError("live conversation capture must remain PENDING or VERIFYING")
         if not record.source_refs:
             raise NLPSystemError("memory candidates require source provenance")
+        # A non-empty source_refs tuple is not proof of provenance. Bind at least
+        # one reference to this exact persisted conversation and one to a turn
+        # actually present in that conversation before accepting a live capture.
         try:
+            state = self.store.load(conversation_id)
+            if f"conversation:{conversation_id}" not in record.source_refs:
+                raise NLPSystemError("memory candidate must reference its exact conversation")
+            persisted_turn_refs = {f"turn:{turn.turn_id}" for turn in state.turns}
+            if not any(ref in persisted_turn_refs for ref in record.source_refs):
+                raise NLPSystemError("memory candidate must reference a persisted conversation turn")
             scope = self.memory_scope_resolver(conversation_id)
             if not isinstance(scope, Mapping):
                 raise NLPSystemError("memory scope resolver must return a mapping")
