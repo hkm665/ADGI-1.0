@@ -19,7 +19,7 @@ from .native_fingerprints import canonical_sha256
 PACKAGE_SCHEMA = "adgi-training-version-package-v1"
 MANIFEST_NAME = "MANIFEST.json"
 REQUIRED_ARTIFACTS = {
-    "model_checkpoint", "tokenizer_artifact", "source_manifest",
+    "model_checkpoint", "tokenizer_artifact", "base_fingerprint_manifest", "source_manifest",
     "split_manifest", "training_report", "evaluation_protocol", "evaluation_report",
 }
 OPTIONAL_ARTIFACTS = {
@@ -145,6 +145,22 @@ def build_version_package(
     inventory = _artifact_inventory(root, artifacts)
     if inventory["split_manifest"]["sha256"] != clean_metadata["split_manifest_sha256"]:
         raise ValueError("split manifest file digest does not match version metadata")
+    base_manifest_path, _ = _safe_artifact_path(root, artifacts["base_fingerprint_manifest"])
+    source_manifest_path, _ = _safe_artifact_path(root, artifacts["source_manifest"])
+    try:
+        base_manifest_payload = json.loads(base_manifest_path.read_text(encoding="utf-8"))
+        source_manifest_payload = json.loads(source_manifest_path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("base fingerprint and source manifests must be UTF-8 JSON") from exc
+    if not isinstance(base_manifest_payload, Mapping) or (
+        base_manifest_payload.get("base_fingerprint") != clean_metadata["base_fingerprint"]
+        or base_manifest_payload.get("tokenizer_fingerprint") != clean_metadata["tokenizer_fingerprint"]
+    ):
+        raise ValueError("base fingerprint manifest does not match version metadata")
+    if not isinstance(source_manifest_payload, Mapping) or (
+        source_manifest_payload.get("training_data_fingerprint") != clean_metadata["training_data_fingerprint"]
+    ):
+        raise ValueError("source manifest does not match training data fingerprint")
     if inventory["evaluation_report"]["sha256"] != clean_metadata["evaluation_report_sha256"]:
         raise ValueError("evaluation report file digest does not match version metadata")
     evaluation_protocol_path, _ = _safe_artifact_path(root, artifacts["evaluation_protocol"])
@@ -257,6 +273,22 @@ def verify_version_package(
             raise ValueError(f"version package artifact integrity mismatch: {name}")
     if inventory["split_manifest"]["sha256"] != metadata["split_manifest_sha256"]:
         raise ValueError("split manifest metadata digest mismatch")
+    base_manifest_path, _ = _safe_artifact_path(root, inventory["base_fingerprint_manifest"]["path"])
+    source_manifest_path, _ = _safe_artifact_path(root, inventory["source_manifest"]["path"])
+    try:
+        base_manifest_payload = json.loads(base_manifest_path.read_text(encoding="utf-8"))
+        source_manifest_payload = json.loads(source_manifest_path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("base fingerprint and source manifests must be UTF-8 JSON") from exc
+    if not isinstance(base_manifest_payload, Mapping) or (
+        base_manifest_payload.get("base_fingerprint") != metadata["base_fingerprint"]
+        or base_manifest_payload.get("tokenizer_fingerprint") != metadata["tokenizer_fingerprint"]
+    ):
+        raise ValueError("base fingerprint manifest metadata mismatch")
+    if not isinstance(source_manifest_payload, Mapping) or (
+        source_manifest_payload.get("training_data_fingerprint") != metadata["training_data_fingerprint"]
+    ):
+        raise ValueError("source manifest training data fingerprint mismatch")
     if inventory["evaluation_report"]["sha256"] != metadata["evaluation_report_sha256"]:
         raise ValueError("evaluation report metadata digest mismatch")
     protocol_path, _ = _safe_artifact_path(root, inventory["evaluation_protocol"]["path"])
