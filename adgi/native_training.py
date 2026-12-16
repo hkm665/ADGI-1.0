@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import io
 import math
 import os
 import tempfile
@@ -324,7 +325,17 @@ def load_native_checkpoint(
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
-    payload = torch.load(path, map_location=map_location, weights_only=True)
+    if not isinstance(allow_multi_round_transition, bool):
+        raise TypeError("allow_multi_round_transition must be a boolean")
+    checkpoint_file_sha256 = None
+    if allow_multi_round_transition:
+        # Hash and deserialize the same immutable byte snapshot to avoid a
+        # path-replacement race between digest verification and torch.load().
+        checkpoint_bytes = Path(path).read_bytes()
+        checkpoint_file_sha256 = hashlib.sha256(checkpoint_bytes).hexdigest()
+        payload = torch.load(io.BytesIO(checkpoint_bytes), map_location=map_location, weights_only=True)
+    else:
+        payload = torch.load(path, map_location=map_location, weights_only=True)
     if not isinstance(payload, dict) or payload.get("schema") != CHECKPOINT_SCHEMA:
         raise ValueError("unsupported or invalid ADGI checkpoint schema")
     expected_config = model.config.to_dict()
@@ -439,11 +450,7 @@ def load_native_checkpoint(
         expected_parent_sha = expected_multi_round.get("parent_checkpoint_sha256")
         if expected_parent_sha is None:
             raise ValueError("cross-round transition requires parent_checkpoint_sha256")
-        checkpoint_hasher = hashlib.sha256()
-        with open(path, "rb") as checkpoint_file:
-            for chunk in iter(lambda: checkpoint_file.read(1024 * 1024), b""):
-                checkpoint_hasher.update(chunk)
-        if checkpoint_hasher.hexdigest() != expected_parent_sha:
+        if checkpoint_file_sha256 != expected_parent_sha:
             raise ValueError("parent checkpoint SHA-256 does not match the supplied checkpoint")
         expected_ledger = expected_multi_round.get("prior_ledger_digest")
         parent_output_ledger = normalized_saved_multi_round.get("output_ledger_digest")
