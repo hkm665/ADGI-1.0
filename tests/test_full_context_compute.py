@@ -495,22 +495,24 @@ class FullContextComputeTests(unittest.TestCase):
         computer.eval()
         ids = torch.tensor([
             [4, 5, 6, 7, 8, 9, 10, 11, 40, 41, 42, 43, 44, 45, 46, 47],
-            [40, 41, 42, 43, 44, 45, 46, 47, 12, 13, 14, 15, 16, 17, 18, 19],
+            [40, 41, 42, 43, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
         ])
         mask = torch.tensor([
             [1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0],
-            [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1],
+            [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
         ], dtype=torch.bool)
         with torch.no_grad():
             result = computer(ids, attention_mask=mask)
-        self.assertEqual(result["chunk_mask"].tolist(), [[True, False], [False, True]])
+        # Valid tokens are compacted before chunking: row 0 has one real chunk
+        # and one empty chunk; row 1 has two real chunks.
+        self.assertEqual(result["chunk_mask"].tolist(), [[True, False], [True, True]])
         self.assertEqual(
             result["chunk_latent_mask"].tolist(),
             [[True, True, True, True, False, False, False, False],
-             [False, False, False, False, True, True, True, True]],
+             [True, True, True, True, True, True, True, True]],
         )
         self.assertTrue(torch.isfinite(result["cognitive_state_vectors"]).all().item())
-        self.assertEqual(result["processed_tokens"].tolist(), [8, 8])
+        self.assertEqual(result["processed_tokens"].tolist(), [8, 12])
 
     def test_periodic_exchange_processes_all_tokens_and_keeps_request_rows_isolated(self):
         torch.manual_seed(401)
@@ -534,11 +536,13 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(together["processed_tokens"].tolist(), [16, 8])
         self.assertEqual(together["executed_token_layer_evaluations"].tolist(), [32, 16])
         self.assertEqual(together["exchange_count"], 2)
-        self.assertEqual(together["chunk_mask"].tolist(), [[True, True], [False, True]])
+        # The second request's valid tokens are compacted from source columns
+        # 8..15 into semantic chunk 0, not left in physical chunk 1.
+        self.assertEqual(together["chunk_mask"].tolist(), [[True, True], [True, False]])
         self.assertEqual(together["chunk_latents"].shape, (2, 8, 32))
         self.assertEqual(
             together["chunk_latent_mask"].tolist(),
-            [[True] * 8, [False] * 4 + [True] * 4],
+            [[True] * 8, [True] * 4 + [False] * 4],
         )
         self.assertEqual(together["chunk_latents"].shape, (2, 8, 32))
         self.assertEqual(together["chunk_latent_mask"].shape, (2, 8))
@@ -700,7 +704,7 @@ class FullContextComputeTests(unittest.TestCase):
                 self.calls = 0
                 self.seen_tokens = 0
 
-            def forward(self, input_ids, *, attention_mask=None, return_hidden_states=False, compute_logits=True):
+            def forward(self, input_ids, *, attention_mask=None, position_ids=None, return_hidden_states=False, compute_logits=True):
                 self.calls += 1
                 self.seen_tokens += int(attention_mask.sum().item())
                 return {"hidden_states": self.token_embedding(input_ids)}
@@ -853,7 +857,7 @@ class FullContextComputeTests(unittest.TestCase):
                     moe_top_k=2, moe_num_experts=4,
                 )
                 self.token_embedding = nn.Embedding(16, 8)
-            def forward(self, input_ids, *, attention_mask=None, return_hidden_states=False, compute_logits=True):
+            def forward(self, input_ids, *, attention_mask=None, position_ids=None, return_hidden_states=False, compute_logits=True):
                 return {"hidden_states": self.token_embedding(input_ids)}
 
         tokenizer = MergeTokenizer()
@@ -982,7 +986,7 @@ class FullContextComputeTests(unittest.TestCase):
                     enable_lcsi=True, max_seq_len=8, d_model=8, n_heads=2, vocab_size=260,
                 )
                 self.token_embedding = nn.Embedding(260, 8)
-            def forward(self, input_ids, *, attention_mask=None, return_hidden_states=False, compute_logits=True):
+            def forward(self, input_ids, *, attention_mask=None, position_ids=None, return_hidden_states=False, compute_logits=True):
                 return {"hidden_states": self.token_embedding(input_ids)}
 
         manifest = ingest_request_context("small", chunk_bytes=8)
