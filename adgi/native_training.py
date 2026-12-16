@@ -971,14 +971,15 @@ def train_native_transformer(
         raise ValueError("LR warmup base learning-rate groups do not match optimizer")
     def _optimizer_step_with_warmup():
         nonlocal warmup_steps_completed
-        if lr_warmup_steps > 0 and warmup_steps_completed < lr_warmup_steps:
-            factor = float(warmup_steps_completed + 1) / float(lr_warmup_steps)
-            for group, base_lr in zip(optimizer.param_groups, warmup_base_lrs):
-                group["lr"] = base_lr * factor
-            warmup_steps_completed += 1
-        else:
-            for group, base_lr in zip(optimizer.param_groups, warmup_base_lrs):
-                group["lr"] = base_lr
+        if lr_warmup_steps > 0:
+            if warmup_steps_completed < lr_warmup_steps:
+                factor = float(warmup_steps_completed + 1) / float(lr_warmup_steps)
+                for group, base_lr in zip(optimizer.param_groups, warmup_base_lrs):
+                    group["lr"] = base_lr * factor
+                warmup_steps_completed += 1
+            else:
+                for group, base_lr in zip(optimizer.param_groups, warmup_base_lrs):
+                    group["lr"] = base_lr
         optimizer.step()
 
     model.train()
