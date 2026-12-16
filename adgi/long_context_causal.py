@@ -13,6 +13,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .inter_chunk_exchange import RequestLocalLatentReducer
+from .causal_memory_runtime import CausalMemoryRuntime, CausalMemoryState
 
 
 class LongContextCausalTrainer(nn.Module):
@@ -35,6 +36,9 @@ class LongContextCausalTrainer(nn.Module):
         chunk_latent_count: int = 4,
         activation_checkpointing: bool = False,
         gradient_horizon_chunks: int | None = None,
+        memory_backend: str = "latent_reducer",
+        causal_retrieval_slots: int = 8,
+        causal_temporal_decay: float = 1e-4,
     ) -> None:
         super().__init__()
         for name, value in (
@@ -50,6 +54,10 @@ class LongContextCausalTrainer(nn.Module):
             raise ValueError("LONG_CONTEXT_CAUSAL_LM requires model.config.enable_lcsi=True")
         if model.config.d_model % model.config.n_heads:
             raise ValueError("d_model must be divisible by n_heads")
+        if memory_backend not in ("latent_reducer", "causal_retrieval"):
+            raise ValueError("memory_backend must be 'latent_reducer' or 'causal_retrieval'")
+        if isinstance(causal_retrieval_slots, bool) or not isinstance(causal_retrieval_slots, int) or causal_retrieval_slots <= 0:
+            raise ValueError("causal_retrieval_slots must be a positive integer")
         if not isinstance(activation_checkpointing, bool):
             raise TypeError("activation_checkpointing must be a boolean")
         if gradient_horizon_chunks is not None and (
@@ -63,18 +71,36 @@ class LongContextCausalTrainer(nn.Module):
         self.chunk_latent_count = chunk_latent_count
         self.activation_checkpointing = activation_checkpointing
         self.gradient_horizon_chunks = gradient_horizon_chunks
-        self.chunk_queries = nn.Parameter(
-            torch.empty(1, chunk_latent_count, model.config.d_model)
-        )
-        nn.init.normal_(self.chunk_queries, mean=0.0, std=0.02)
-        self.chunk_compressor = nn.MultiheadAttention(
-            model.config.d_model, model.config.n_heads,
-            batch_first=True, dropout=0.0,
-        )
-        self.chunk_norm = nn.LayerNorm(model.config.d_model)
-        self.memory_reducer = RequestLocalLatentReducer(
-            model.config.d_model, model.config.n_heads, memory_slots,
-        )
+        self.memory_backend = memory_backend
+        self.memory_slots = memory_slots
+        self.causal_retrieval_slots = causal_retrieval_slots
+        self.causal_temporal_decay = float(causal_temporal_decay)
+        if memory_backend == "latent_reducer":
+            self.chunk_queries = nn.Parameter(
+                torch.empty(1, chunk_latent_count, model.config.d_model)
+            )
+            nn.init.normal_(self.chunk_queries, mean=0.0, std=0.02)
+            self.chunk_compressor = nn.MultiheadAttention(
+                model.config.d_model, model.config.n_heads,
+                batch_first=True, dropout=0.0,
+            )
+            self.chunk_norm = nn.LayerNorm(model.config.d_model)
+            self.memory_reducer = RequestLocalLatentReducer(
+                model.config.d_model, model.config.n_heads, memory_slots,
+            )
+            self.causal_memory_runtime = None
+        else:
+            self.register_parameter("chunk_queries", None)
+            self.chunk_compressor = None
+            self.chunk_norm = None
+            self.memory_reducer = None
+            self.causal_memory_runtime = CausalMemoryRuntime(
+                model.config.d_model,
+                model.config.n_heads,
+                capacity=memory_slots,
+                retrieval_slots=causal_retrieval_slots,
+                temporal_decay=causal_temporal_decay,
+            )
         # Trainer-owned compressor/reducer parameters must follow the wrapped
         # model's device and dtype; otherwise CUDA/half-precision training
         # would fail at the first chunk summary.
@@ -112,6 +138,13 @@ class LongContextCausalTrainer(nn.Module):
             raise ValueError("token ID outside model vocabulary")
 
         memory = None
+        causal_memory_state = None
+        if self.memory_backend == "causal_retrieval":
+            causal_memory_state = self.causal_memory_runtime.empty_state(
+                input_ids.shape[0],
+                device=input_ids.device,
+                dtype=self.model.token_embedding.weight.dtype,
+            )
         loss_numerator = None
         target_count = 0
         chunk_target_counts: list[int] = []
@@ -129,15 +162,41 @@ class LongContextCausalTrainer(nn.Module):
         # Only predictor positions [0, T-1) enter the decoder. The final
         # token is a target label; it is not needlessly run as a predictor.
         for chunk_index, start in enumerate(range(0, total_tokens - 1, self.chunk_size)):
-            if memory is not None and self.gradient_horizon_chunks is not None and chunk_index % self.gradient_horizon_chunks == 0:
-                # Preserve the recurrent forward value while bounding gradient history.
-                memory = memory.detach()
+            if self.gradient_horizon_chunks is not None and chunk_index % self.gradient_horizon_chunks == 0:
+                # Preserve recurrent values while bounding gradient history.
+                if memory is not None:
+                    memory = memory.detach()
+                if causal_memory_state is not None:
+                    causal_memory_state = CausalMemoryState(
+                        keys=causal_memory_state.keys.detach(),
+                        values=causal_memory_state.values.detach(),
+                        importance=causal_memory_state.importance.detach(),
+                        timestamps=causal_memory_state.timestamps,
+                        memory_ids=causal_memory_state.memory_ids,
+                        parent_memory_ids=causal_memory_state.parent_memory_ids,
+                        next_memory_id=causal_memory_state.next_memory_id,
+                    )
             end = min(start + self.chunk_size, total_tokens - 1)
             chunk_ids = input_ids[:, start:end]
             positions = torch.arange(start, end, device=input_ids.device, dtype=torch.long)
+            prior_memory = memory
+            prior_memory_mask = None
+            causal_memory_read = None
+            if self.memory_backend == "causal_retrieval":
+                query = self.model.token_embedding(chunk_ids).mean(dim=1)
+                causal_memory_read = self.causal_memory_runtime.retrieve(
+                    query, causal_memory_state, current_position=start,
+                )
+                if causal_memory_read.values.shape[1] > 0:
+                    prior_memory = causal_memory_read.values
+                    prior_memory_mask = causal_memory_read.mask
+                else:
+                    prior_memory = None
+
             def _forward_chunk(
                 ids: torch.Tensor,
                 prior_memory: torch.Tensor | None,
+                prior_mask: torch.Tensor | None,
                 position_ids: torch.Tensor = positions,
             ):
                 model_kwargs: dict[str, Any] = {
@@ -148,8 +207,10 @@ class LongContextCausalTrainer(nn.Module):
                 if prior_memory is not None:
                     model_kwargs.update(
                         cognitive_state_vectors=prior_memory,
-                        cognitive_state_mask=torch.ones(
-                            prior_memory.shape[:2], device=prior_memory.device, dtype=torch.bool,
+                        cognitive_state_mask=(
+                            prior_mask if prior_mask is not None else torch.ones(
+                                prior_memory.shape[:2], device=prior_memory.device, dtype=torch.bool,
+                            )
                         ),
                         cognitive_state_mode="cross_attention",
                     )
@@ -164,9 +225,9 @@ class LongContextCausalTrainer(nn.Module):
             )
             if use_checkpoint:
                 from torch.utils.checkpoint import checkpoint
-                if memory is None:
+                if prior_memory is None:
                     logits, hidden, aux = checkpoint(
-                        lambda ids: _forward_chunk(ids, None),
+                        lambda ids: _forward_chunk(ids, None, None),
                         chunk_ids,
                         use_reentrant=False,
                     )
@@ -174,11 +235,14 @@ class LongContextCausalTrainer(nn.Module):
                     logits, hidden, aux = checkpoint(
                         _forward_chunk,
                         chunk_ids,
-                        memory,
+                        prior_memory,
+                        prior_memory_mask,
                         use_reentrant=False,
                     )
             else:
-                logits, hidden, aux = _forward_chunk(chunk_ids, memory)
+                logits, hidden, aux = _forward_chunk(
+                    chunk_ids, prior_memory, prior_memory_mask,
+                )
             chunk_hidden_checksums.append(hidden.detach().float().sum())
 
             # Global shift: input[t] predicts input[t+1], including the
@@ -211,17 +275,33 @@ class LongContextCausalTrainer(nn.Module):
             # never materialized. Every memory update is consumed by a later
             # chunk and can therefore receive a meaningful training gradient.
             if end < total_tokens - 1:
-                queries = self.chunk_queries.expand(input_ids.shape[0], -1, -1)
-                chunk_latents, _ = self.chunk_compressor(
-                    queries, hidden, hidden, need_weights=False,
-                )
-                chunk_latents = self.chunk_norm(queries + chunk_latents)
-                chunk_mask = torch.ones(
-                    chunk_latents.shape[:2], device=chunk_latents.device, dtype=torch.bool,
-                )
-                memory = self.memory_reducer(
-                    chunk_latents, chunk_mask, previous_latents=memory,
-                )
+                if self.memory_backend == "causal_retrieval":
+                    parent_ids = None
+                    if causal_memory_read is not None and causal_memory_read.memory_ids.shape[1]:
+                        parent_ids = torch.where(
+                            causal_memory_read.mask,
+                            causal_memory_read.memory_ids,
+                            torch.full_like(causal_memory_read.memory_ids, -1),
+                        )
+                    causal_memory_state = self.causal_memory_runtime.write(
+                        hidden,
+                        causal_memory_state,
+                        position_start=start,
+                        position_end=end,
+                        parent_memory_ids=parent_ids,
+                    )
+                else:
+                    queries = self.chunk_queries.expand(input_ids.shape[0], -1, -1)
+                    chunk_latents, _ = self.chunk_compressor(
+                        queries, hidden, hidden, need_weights=False,
+                    )
+                    chunk_latents = self.chunk_norm(queries + chunk_latents)
+                    chunk_mask = torch.ones(
+                        chunk_latents.shape[:2], device=chunk_latents.device, dtype=torch.bool,
+                    )
+                    memory = self.memory_reducer(
+                        chunk_latents, chunk_mask, previous_latents=memory,
+                    )
                 memory_updates += 1
 
         if target_count <= 0 or loss_numerator is None:
@@ -246,7 +326,8 @@ class LongContextCausalTrainer(nn.Module):
             "chunk_target_ranges": chunk_target_ranges,
             "chunk_hidden_checksums": torch.stack(chunk_hidden_checksums),
             "chunk_target_counts": chunk_target_counts,
-            "memory_state": memory,
+            "memory_state": memory if self.memory_backend == "latent_reducer" else causal_memory_state,
+            "memory_backend": self.memory_backend,
             "memory_updates": memory_updates,
             # Forward-only physical layer work. Backward may recompute chunk
             # forwards when activation checkpointing is enabled; throughput
@@ -304,8 +385,11 @@ def _long_context_checkpoint_identity(
         "tokenizer_fingerprint": tokenizer_fingerprint,
         "data_manifest_sha256": data_manifest_sha256.lower(),
         "chunk_size": trainer.chunk_size,
-        "memory_slots": trainer.memory_reducer.latent_count,
+        "memory_slots": trainer.memory_slots,
         "chunk_latent_count": trainer.chunk_latent_count,
+        "memory_backend": trainer.memory_backend,
+        "causal_retrieval_slots": trainer.causal_retrieval_slots,
+        "causal_temporal_decay": trainer.causal_temporal_decay,
         "activation_checkpointing": trainer.activation_checkpointing,
         "gradient_mode": "TBPTT" if trainer.gradient_horizon_chunks is not None else "FULL_BPTT",
         "gradient_horizon_chunks": trainer.gradient_horizon_chunks,

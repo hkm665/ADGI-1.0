@@ -388,3 +388,77 @@ def test_checkpoint_identity_binds_tbptt_horizon(tmp_path):
             tokenizer_fingerprint="byte-tokenizer-v1",
             data_manifest_sha256="d" * 64,
         )
+
+
+
+def test_causal_retrieval_backend_is_causal_bounded_and_trainable():
+    torch.manual_seed(131)
+    model = _model(layers=2, max_seq_len=4)
+    trainer = LongContextCausalTrainer(
+        model,
+        chunk_size=3,
+        memory_slots=4,
+        causal_retrieval_slots=2,
+        memory_backend="causal_retrieval",
+        gradient_horizon_chunks=4,
+    )
+    tokens = torch.tensor([[4, 7, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39]])
+    result = trainer(tokens)
+
+    assert result["memory_backend"] == "causal_retrieval"
+    assert result["target_tokens"] == 12
+    assert result["target_coverage_exactly_once"] is True
+    assert result["memory_updates"] == 3
+    state = result["memory_state"]
+    assert state.memory_ids.tolist() == [[0, 1, 2]]
+    assert state.timestamps.tolist() == [[2, 5, 8]]
+    assert set(state.parent_memory_ids[0, 2].tolist()) == {0, 1}
+
+    result["loss"].backward()
+    runtime = trainer.causal_memory_runtime
+    for parameter in (
+        runtime.key_projection.weight,
+        runtime.value_projection.weight,
+        runtime.query_projection.weight,
+        runtime.importance_projection.weight,
+    ):
+        assert parameter.grad is not None
+        assert torch.isfinite(parameter.grad).all()
+        assert torch.count_nonzero(parameter.grad).item() > 0
+
+
+def test_causal_memory_backend_is_part_of_checkpoint_identity(tmp_path):
+    trainer = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4),
+        chunk_size=3,
+        memory_slots=4,
+        memory_backend="causal_retrieval",
+        causal_retrieval_slots=2,
+        gradient_horizon_chunks=2,
+    )
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=1e-3)
+    path = tmp_path / "causal-memory.pt"
+    save_long_context_causal_checkpoint(
+        str(path),
+        trainer,
+        optimizer=optimizer,
+        tokenizer_fingerprint="byte-tokenizer-v1",
+        data_manifest_sha256="c" * 64,
+        global_step=0,
+    )
+    restored = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4),
+        chunk_size=3,
+        memory_slots=4,
+        memory_backend="latent_reducer",
+        gradient_horizon_chunks=2,
+    )
+    restored_optimizer = torch.optim.AdamW(restored.parameters(), lr=1e-3)
+    with pytest.raises(ValueError, match="identity mismatch"):
+        load_long_context_causal_checkpoint(
+            str(path),
+            restored,
+            optimizer=restored_optimizer,
+            tokenizer_fingerprint="byte-tokenizer-v1",
+            data_manifest_sha256="c" * 64,
+        )
