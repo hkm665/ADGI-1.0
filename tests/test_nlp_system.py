@@ -157,6 +157,44 @@ class NLPSystemTests(unittest.TestCase):
         finally:
             memory.close()
 
+    def test_live_capture_provenance_works_with_sqlite_conversation_store(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteConversationStore(str(Path(directory) / "conversations.sqlite"))
+            memory = CausalMemoryRuntime()
+            try:
+                nlp = NLPSystem(
+                    provider=self.provider, store=store, memory_runtime=memory,
+                    memory_scope_resolver=lambda conversation_id: {
+                        "subject": "alice", "purpose": "conversation",
+                        "tenant_id": "tenant-1", "domain_id": "project-1",
+                    },
+                )
+                nlp.process("sqlite-capture", "Persisted user statement")
+                source_turn = next(
+                    turn for turn in nlp.get_conversation("sqlite-capture").turns
+                    if turn.source == "user_input"
+                )
+                handle = nlp.capture_memory_candidate(
+                    "sqlite-capture",
+                    MemoryRecord(
+                        tenant_id="untrusted", domain_id="untrusted",
+                        idempotency_key="sqlite-candidate", entity_type="FACT",
+                        content="Persisted user statement",
+                        source_refs=("conversation:sqlite-capture", f"turn:{source_turn.turn_id}"),
+                        status="PENDING",
+                    ),
+                )
+                stored = memory.get(
+                    handle, subject="alice", purpose="conversation",
+                    tenant_id="tenant-1", domain_id="project-1")
+                self.assertEqual(stored["status"], "PENDING")
+                self.assertEqual(
+                    stored["metadata"]["capture_provenance"]["turn_digests"].keys(),
+                    {f"turn:{source_turn.turn_id}"},
+                )
+            finally:
+                memory.close()
+
     def test_live_capture_rejects_concurrent_conversation_change(self):
         class MutatingStore(InMemoryConversationStore):
             mutate_on_second_load = False
