@@ -4,7 +4,7 @@ import unittest
 
 import torch
 
-from adgi.native_model import NativeTransformerConfig, build_model
+from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.native_training import NativeTrainingConfig, load_native_checkpoint, train_native_transformer
 from adgi.native_rng_state import (
     RNG_STATE_SCHEMA,
