@@ -413,19 +413,6 @@ class FullContextComputer(nn.Module):
         if not valid_tokens.any(dim=1).all().item():
             raise ValueError("every request in the batch must contain at least one valid context token")
 
-        # Chunk boundaries are defined in physical sequence columns. Until
-        # per-request valid-token compaction and source-index remapping exist,
-        # only right-padded contiguous prefixes are semantically safe. Reject
-        # left padding and internal mask holes rather than silently regrouping
-        # valid tokens into different local-attention / latent blocks.
-        if valid_tokens.shape[1] > 1 and torch.any(
-            valid_tokens[:, 1:] & ~valid_tokens[:, :-1]
-        ).item():
-            raise ValueError(
-                "attention_mask must be right-padded contiguous prefixes; "
-                "left padding and interior mask holes are unsupported"
-            )
-
         batch_size, sequence_length = input_ids.shape
         position_capacity = (
             getattr(self.model.config, "max_position_embeddings", None)
@@ -436,8 +423,37 @@ class FullContextComputer(nn.Module):
             raise ValueError(
                 "valid input token count exceeds max_position_embeddings"
             )
+
+        # Compact each request independently in original token order before
+        # physical chunking. This makes chunk membership invariant to left
+        # padding and interior mask holes while retaining a reversible mapping
+        # from compacted positions to caller-supplied source columns.
+        compacted_length = int(valid_token_counts.max().item())
+        source_position_indices = torch.full(
+            (batch_size, compacted_length), -1,
+            dtype=torch.long, device=input_ids.device,
+        )
+        compacted_input_ids = input_ids.new_zeros((batch_size, compacted_length))
+        for batch_index in range(batch_size):
+            source_indices = torch.nonzero(
+                valid_tokens[batch_index], as_tuple=False
+            ).flatten()
+            count = int(source_indices.numel())
+            compacted_input_ids[batch_index, :count] = input_ids[
+                batch_index
+            ].index_select(0, source_indices)
+            source_position_indices[batch_index, :count] = source_indices
+        input_ids = compacted_input_ids
+        valid_tokens = (
+            torch.arange(compacted_length, device=input_ids.device)[None, :]
+            < valid_token_counts[:, None]
+        )
+        batch_size, sequence_length = input_ids.shape
+
         if self.exchange_interval > 0:
-            return self._forward_periodic_exchange(input_ids, valid_tokens)
+            result = self._forward_periodic_exchange(input_ids, valid_tokens)
+            result["source_position_indices"] = source_position_indices
+            return result
         chunk_starts = list(range(0, sequence_length, self.chunk_size))
         summaries: list[torch.Tensor | None] = [None] * len(chunk_starts)
         chunk_latents_by_index: list[torch.Tensor | None] = [None] * len(chunk_starts)
@@ -581,6 +597,7 @@ class FullContextComputer(nn.Module):
             "processed_chunks": chunk_mask.sum(dim=1),
             "chunk_token_counts": torch.stack(chunk_lengths, dim=1),
             "chunk_batch_size": self.chunk_batch_size,
+            "source_position_indices": source_position_indices,
         }
 
 
