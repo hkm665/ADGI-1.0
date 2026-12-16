@@ -89,6 +89,7 @@ class MultiRoundExtractionTests(unittest.TestCase):
         memory=json.loads(items[-1]["text"])
         self.assertEqual(memory["prior_ledger_digest"],digest)
         self.assertEqual(memory["parent_round_id"],"r1")
+        self.assertEqual(memory["parent_checkpoint_sha256"],sha("parent-checkpoint"))
         self.assertEqual(items[-1]["trust"],"candidate")
 
     def test_explicit_cache_digest_cannot_override_round_pin(self):
