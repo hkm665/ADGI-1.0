@@ -64,6 +64,24 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         finally:
             verified_runtime.close()
 
+    def test_direct_retrieval_ranking_includes_memory_confidence(self):
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("confidence-ranking.sqlite"),
+            token_counter=lambda serialized: serialized.count('"memory_id"'),
+        )
+        try:
+            low = runtime.write(self.record(
+                "low-confidence", "shared claim content", importance=0.8,
+                causal_value=0.5, reliability=0.8, confidence=0.1))
+            high = runtime.write(self.record(
+                "high-confidence", "shared claim content", importance=0.8,
+                causal_value=0.5, reliability=0.8, confidence=0.95))
+            result = runtime.search("shared claim", **self.scope, token_budget=1)
+            self.assertEqual(result.handles, [high])
+            self.assertNotIn(low, result.handles)
+        finally:
+            runtime.close()
+
     def test_graph_fanout_ranks_nodes_by_value_not_identifier_order(self):
         # Make UUID order deliberately oppose node value: the old lexical-ID
         # fanout cap would select the low-value node.
