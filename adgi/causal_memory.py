@@ -752,6 +752,34 @@ class CausalMemoryRuntime:
             rows = self._db.execute(
                 "SELECT * FROM memories WHERE tenant_id=? AND domain_id=? AND status='ACTIVE'",
                 (tenant_id, domain_id)).fetchall()
+            # Build conservative connected components across all causal edges,
+            # including non-exported intermediates, so related approved records
+            # cannot leak across training/validation/test partitions.
+            parent: dict[str, str] = {}
+            def find(value: str) -> str:
+                parent.setdefault(value, value)
+                while parent[value] != value:
+                    parent[value] = parent[parent[value]]
+                    value = parent[value]
+                return value
+            def union(left: str, right: str) -> None:
+                root_left, root_right = find(left), find(right)
+                if root_left != root_right:
+                    parent[max(root_left, root_right)] = min(root_left, root_right)
+            for edge in self._db.execute(
+                "SELECT source_id,target_id FROM edges WHERE tenant_id=? AND domain_id=?",
+                (tenant_id, domain_id)).fetchall():
+                union(edge["source_id"], edge["target_id"])
+            eligible_ids = {row["memory_id"] for row in rows}
+            components: dict[str, list[str]] = {}
+            for memory_id in eligible_ids:
+                components.setdefault(find(memory_id), []).append(memory_id)
+            group_ids = {
+                memory_id: "causal:" + hashlib.sha256(
+                    _json(sorted(components[find(memory_id)])).encode("utf-8")
+                ).hexdigest()[:20]
+                for memory_id in eligible_ids
+            }
             result = []
             for row in rows:
                 item = self._row_payload(row)
@@ -770,6 +798,7 @@ class CausalMemoryRuntime:
                     "recorded_at", "valid_from", "valid_to")})
                 result[-1]["synthetic"] = bool(item["metadata"].get("synthetic", False))
                 result[-1]["approval_ref"] = item["metadata"].get("training_approval_ref")
+                result[-1]["causal_group_id"] = group_ids[item["memory_id"]]
             return result
 
     def audit_events(self, *, tenant_id: str, domain_id: str) -> list[dict[str, Any]]:
