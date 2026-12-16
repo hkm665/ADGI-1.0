@@ -211,8 +211,7 @@ class AdaptiveComputePolicy:
             reason = "calibration_missing_mismatched_or_quality_regression"
         else:
             stable = (
-                signals.task_complexity <= self.max_task_complexity
-                and signals.prediction_uncertainty <= self.max_prediction_uncertainty
+                signals.prediction_uncertainty <= self.max_prediction_uncertainty
                 and signals.prediction_stability >= self.min_prediction_stability
                 and signals.representation_convergence >= self.min_representation_convergence
             )
