@@ -443,6 +443,41 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         finally:
             runtime.close()
 
+    def test_graph_cache_is_invalidated_when_new_edge_is_linked(self):
+        left = self.runtime.write(self.record("cache-left", "heater active"))
+        right = self.runtime.write(self.record("cache-right", "room temperature rising"))
+        first = self.runtime.search("heater", **self.scope, token_budget=500)
+        self.assertEqual(len(first.items), 1)
+        self.assertGreaterEqual(
+            self.runtime.stats(tenant_id="t1", domain_id="d1")["causal_cache_entries"], 1)
+        self.runtime.link(left, right, "SUPPORTS", tenant_id="t1", domain_id="d1",
+                          evidence_refs=("observation:1",), epistemic_status="DECLARED")
+        second = self.runtime.search("heater", **self.scope, token_budget=500)
+        self.assertEqual(len(second.items), 2)
+        self.assertTrue(any(item["causal_relations"] for item in second.items))
+
+    def test_graph_cache_rechecks_dynamic_acl_before_returning_edges(self):
+        allow_hidden = {"value": True}
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("graph-acl.sqlite"),
+            acl_checker=lambda item, subject, purpose:
+                allow_hidden["value"] or item["content"] != "hidden sensor reading",
+        )
+        try:
+            visible = runtime.write(self.record("visible", "heater is active"))
+            hidden = runtime.write(self.record("hidden", "hidden sensor reading"))
+            runtime.link(visible, hidden, "SUPPORTS", tenant_id="t1", domain_id="d1",
+                         evidence_refs=("private:1",), epistemic_status="DECLARED")
+            warm = runtime.search("heater", **self.scope, token_budget=500)
+            self.assertTrue(any(item["causal_relations"] for item in warm.items))
+            allow_hidden["value"] = False
+            denied = runtime.search("heater", **self.scope, token_budget=500)
+            self.assertEqual(len(denied.items), 1)
+            self.assertEqual(denied.items[0]["causal_relations"], [])
+            self.assertNotIn("private:1", repr(denied.items))
+        finally:
+            runtime.close()
+
     def test_timezone_offset_is_required_for_temporal_queries(self):
         handle = self.runtime.write(self.record("time", "time scoped memory",
                                                  valid_from="2026-01-01T00:00:00+00:00"))
