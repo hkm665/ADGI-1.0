@@ -93,7 +93,8 @@ if torch is not None:
    self.register_buffer("inv_freq",1.0/(theta**(torch.arange(0,head_dim,2).float()/head_dim)),persistent=False)
    self.max_seq_len=max_seq_len
   def forward(self,positions,dtype):
-   freqs=torch.outer(positions.float(),self.inv_freq); emb=torch.cat((freqs,freqs),dim=-1)
+   freqs=positions.float().unsqueeze(-1)*self.inv_freq
+   emb=torch.cat((freqs,freqs),dim=-1)
    return emb.cos().to(dtype),emb.sin().to(dtype)
  def _apply_rope(x,cos,sin):
   if cos.ndim==2:
