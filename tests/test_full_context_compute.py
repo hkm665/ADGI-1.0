@@ -581,12 +581,12 @@ class FullContextComputeTests(unittest.TestCase):
             )
 
     def test_cost_estimate_exposes_attention_reduction_and_dense_ffn_work(self):
-        config = NativeTransformerConfig.adgi_80l_profile()
+        config = NativeTransformerConfig.adgi_48l_profile()
         estimate = estimate_full_context_compute(config, token_count=614400, chunk_size=2048, latent_count=32)
         self.assertEqual(estimate["chunk_count"], 300)
-        self.assertEqual(estimate["layer_count"], 80)
+        self.assertEqual(estimate["layer_count"], 48)
         self.assertAlmostEqual(estimate["local_to_dense_attention_ratio"], 1 / 300)
-        self.assertEqual(estimate["estimated_swiglu_ffn_macs"], 80 * 614400 * 3 * 256 * 704)
+        self.assertEqual(estimate["estimated_swiglu_ffn_macs"], 48 * 614400 * 3 * 256 * 704)
         self.assertIn("does not remove", estimate["important_boundary"])
         self.assertEqual(
             estimate["estimated_attention_projection_macs"],
@@ -594,7 +594,7 @@ class FullContextComputeTests(unittest.TestCase):
         )
         self.assertEqual(
             estimate["estimated_attention_score_value_macs"],
-            2 * 80 * 300 * 2048 * 2048 * 256,
+            2 * 48 * 300 * 2048 * 2048 * 256,
         )
         self.assertGreater(estimate["estimated_local_chunk_fusion_macs"], 0)
         self.assertGreater(estimate["estimated_global_latent_fusion_macs"], 0)
@@ -610,10 +610,10 @@ class FullContextComputeTests(unittest.TestCase):
             + with_target["estimated_global_latent_fusion_macs"]
             + with_target["estimated_reasoning_lcsi_macs"],
         )
-        self.assertEqual(estimate["estimated_attention_score_value_macs"], 2 * 80 * 614400 * 2048 * 256)
+        self.assertEqual(estimate["estimated_attention_score_value_macs"], 2 * 48 * 614400 * 2048 * 256)
         self.assertEqual(
             estimate["estimated_attention_projection_macs"],
-            80 * 614400 * (2 * 256 * 256 + 2 * 256 * 128),
+            48 * 614400 * (2 * 256 * 256 + 2 * 256 * 128),
         )
         self.assertEqual(
             estimate["estimated_core_transformer_macs"],
@@ -651,7 +651,7 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(result["token_count"], 1)
 
     def test_compute_estimate_accounts_for_padded_final_chunk(self):
-        config = NativeTransformerConfig.adgi_80l_profile(n_layers=2)
+        config = NativeTransformerConfig.adgi_test_profile(n_layers=2)
         estimate = estimate_full_context_compute(
             config, token_count=10, chunk_size=8, latent_count=4,
         )
@@ -671,7 +671,7 @@ class FullContextComputeTests(unittest.TestCase):
         )
 
     def test_moe_compute_estimate_counts_valid_tokens_not_padding(self):
-        config = NativeTransformerConfig.adgi_80l_profile(
+        config = NativeTransformerConfig.adgi_test_profile(
             n_layers=2, ffn_type="moe", moe_num_experts=4, moe_top_k=2,
         )
         estimate = estimate_full_context_compute(
