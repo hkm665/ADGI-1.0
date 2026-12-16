@@ -1,8 +1,10 @@
 from argparse import Namespace
+import unittest
 
-import pytest
-
-torch = pytest.importorskip("torch")
+try:
+    import torch  # noqa: F401
+except ImportError:
+    raise unittest.SkipTest("native pretraining CLI contracts require PyTorch")
 
 from adgi.native_pretrain import _build_model_config, _training_identity
 from adgi.native_transformer import NativeTransformerConfig
@@ -26,37 +28,45 @@ def _args(profile, **overrides):
     return Namespace(**values)
 
 
-def test_native_pretrain_defaults_to_noncanonical_smoke_profile():
-    config = _build_model_config(_args("smoke"), vocab_size=512)
-    assert config.n_layers == 4
-    assert config.d_model == 128
-    assert config.max_seq_len == 768
+class NativePretrainCliTests(unittest.TestCase):
+    def test_native_pretrain_defaults_to_noncanonical_smoke_profile(self):
+        config = _build_model_config(_args("smoke"), vocab_size=512)
+        self.assertEqual(config.n_layers, 4)
+        self.assertEqual(config.d_model, 128)
+        self.assertEqual(config.max_seq_len, 768)
+
+    def test_native_pretrain_selects_canonical_48_layer_profile(self):
+        config = _build_model_config(_args("adgi_48l"), vocab_size=512)
+        self.assertEqual(config.n_layers, 48)
+        self.assertEqual(config.d_model, 256)
+        self.assertEqual(config.max_seq_len, 4096)
+        self.assertEqual(config.max_position_embeddings, 1_000_000)
+
+    def test_80_layer_profile_is_explicitly_experimental(self):
+        config = _build_model_config(_args("experimental_80l"), vocab_size=512)
+        self.assertEqual(config.n_layers, 80)
+
+    def test_canonical_profile_rejects_mislabeled_depth_override(self):
+        with self.assertRaisesRegex(ValueError, "fixes n_layers=48"):
+            _build_model_config(_args("adgi_48l", layers=4), vocab_size=512)
+
+    def test_training_identity_binds_profile_config_tokenizer_data_and_objective(self):
+        config = NativeTransformerConfig.adgi_48l_profile(vocab_size=512)
+        tokenizer = {"kind": "test-tokenizer", "version": 1}
+        manifest = {"documents": 3, "digest": "abc"}
+        identity = _training_identity("adgi_48l", config, tokenizer, manifest)
+        self.assertEqual(identity["profile_id"], "adgi_48l")
+        self.assertEqual(
+            identity["training_objective_id"],
+            "causal_next_token_cross_entropy_v1",
+        )
+        changed = _training_identity(
+            "adgi_48l", config, tokenizer, {**manifest, "digest": "tampered"},
+        )
+        self.assertNotEqual(
+            changed["data_manifest_sha256"], identity["data_manifest_sha256"],
+        )
 
 
-def test_native_pretrain_selects_canonical_48_layer_profile():
-    config = _build_model_config(_args("adgi_48l"), vocab_size=512)
-    assert config.n_layers == 48
-    assert config.d_model == 256
-    assert config.max_seq_len == 4096
-    assert config.max_position_embeddings == 1_000_000
-
-
-def test_80_layer_profile_is_explicitly_experimental():
-    config = _build_model_config(_args("experimental_80l"), vocab_size=512)
-    assert config.n_layers == 80
-
-
-def test_canonical_profile_rejects_mislabeled_depth_override():
-    with pytest.raises(ValueError, match="fixes n_layers=48"):
-        _build_model_config(_args("adgi_48l", layers=4), vocab_size=512)
-
-
-def test_training_identity_binds_profile_config_tokenizer_data_and_objective():
-    config = NativeTransformerConfig.adgi_48l_profile(vocab_size=512)
-    tokenizer = {"kind": "test-tokenizer", "version": 1}
-    manifest = {"documents": 3, "digest": "abc"}
-    identity = _training_identity("adgi_48l", config, tokenizer, manifest)
-    assert identity["profile_id"] == "adgi_48l"
-    assert identity["training_objective_id"] == "causal_next_token_cross_entropy_v1"
-    changed = _training_identity("adgi_48l", config, tokenizer, {**manifest, "digest": "tampered"})
-    assert changed["data_manifest_sha256"] != identity["data_manifest_sha256"]
+if __name__ == "__main__":
+    unittest.main()
