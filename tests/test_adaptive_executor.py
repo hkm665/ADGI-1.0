@@ -85,6 +85,18 @@ class AdaptiveExecutorTests(unittest.TestCase):
         self.assertEqual(adaptive["executed_layers"], 4)
         self.assertTrue(torch.allclose(native, adaptive["logits"], atol=1e-6, rtol=1e-5))
 
+    def test_bounded_recursive_refinement_respects_hard_pass_cap(self):
+        model = self.make_model()
+        tokens = torch.tensor([[1, 4, 5]])
+        result = adaptive_forward(
+            model, tokens,
+            trusted_evidence=self.evidence(unresolved_conflict=True),
+            max_refinement_passes=2, refinement_layers=2,
+        )
+        self.assertEqual(result["executed_layers"], 4)
+        self.assertEqual(result["refinement_passes"], 2)
+        self.assertEqual(len(result["refinement_audit"]), 2)
+
     def test_multi_exit_training_backpropagates_through_all_stages(self):
         model = self.make_model()
         model.train()
