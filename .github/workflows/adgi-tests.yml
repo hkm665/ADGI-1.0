@@ -41,6 +41,10 @@ jobs:
         run: python -m unittest tests.test_adaptive_executor -v
       - name: ADGI held-out exit-depth calibration utility
         run: python -m unittest tests.test_adaptive_calibration -v
+      - name: ADGI learned halting controller and training objective
+        run: python -m unittest tests.test_adaptive_controller -v
+      - name: ADGI autoregressive adaptive generation and global compute budget
+        run: python -m unittest tests.test_adaptive_generation -v
       - name: ADGI native Transformer training and checkpoint lifecycle
         run: python -m unittest tests.test_native_training -v
       - name: ADGI native continual learning Fisher EWC and replay lifecycle
