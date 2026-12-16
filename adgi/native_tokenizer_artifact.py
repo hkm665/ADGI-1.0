@@ -70,9 +70,16 @@ def save_tokenizer_artifact(tokenizer: Any, path: str | os.PathLike[str]) -> dic
     }
 
 
-def load_tokenizer_artifact(path: str | os.PathLike[str], *, expected_sha256: str | None = None):
-    source = Path(path)
-    artifact = json.loads(source.read_text(encoding="utf-8"))
+def load_tokenizer_artifact_bytes(
+    encoded: bytes, *, expected_sha256: str | None = None,
+):
+    """Load and verify an immutable tokenizer artifact from one byte snapshot."""
+    if not isinstance(encoded, bytes):
+        raise TypeError("encoded tokenizer artifact must be bytes")
+    try:
+        artifact = json.loads(encoded.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("tokenizer artifact must be valid UTF-8 JSON") from exc
     if not isinstance(artifact, Mapping) or artifact.get("schema") != ARTIFACT_SCHEMA:
         raise ValueError("unsupported tokenizer artifact schema")
     metadata = artifact.get("tokenizer_metadata")
@@ -96,3 +103,10 @@ def load_tokenizer_artifact(path: str | os.PathLike[str], *, expected_sha256: st
         "tokenizer_sha256": digest,
         "tokenizer_metadata": dict(metadata),
     }
+
+
+def load_tokenizer_artifact(path: str | os.PathLike[str], *, expected_sha256: str | None = None):
+    source = Path(path)
+    return load_tokenizer_artifact_bytes(
+        source.read_bytes(), expected_sha256=expected_sha256,
+    )
