@@ -11,6 +11,7 @@ from adgi.native_training import (
     NativeTrainingConfig,
     _validated_multi_round_metadata,
     load_native_checkpoint,
+    save_native_checkpoint,
     train_native_transformer,
 )
 from adgi.native_data import build_text_dataloaders
@@ -183,6 +184,77 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
                 load_native_checkpoint(
                     checkpoint, build_model(model_config),
                     expected_multi_round_metadata=self.round_one(),
+                )
+
+    def test_explicit_cross_round_transition_pins_parent_checkpoint_and_ledger(self):
+        import hashlib
+
+        config = NativeTransformerConfig(
+            vocab_size=ByteTokenizer().vocab_size, d_model=16,
+            n_layers=1, n_heads=2, n_kv_heads=1, d_ff=32,
+            max_seq_len=16, dropout=0.0,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "round-1.pt"
+            parent_model = build_model(config)
+            output_ledger_digest = "c" * 64
+            parent_metadata = self.round_one()
+            parent_metadata["output_ledger_digest"] = output_ledger_digest
+            save_native_checkpoint(
+                checkpoint, parent_model,
+                # Persist the normalized round_aware marker; the loader rejects raw unnormalized round metadata.
+                training_state={"multi_round": _validated_multi_round_metadata(parent_metadata)},
+            )
+            parent_sha = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+            child_metadata = self.round_one()
+            child_metadata.update({
+                "round_id": "corpus-a-round-2",
+                "round_index": 2,
+                "parent_round_id": "corpus-a-round-1",
+                "prior_extractions_ref": "ledger://corpus-a/round-1",
+                "prior_ledger_digest": output_ledger_digest,
+                "parent_checkpoint_sha256": parent_sha,
+            })
+            restored = build_model(config)
+            result = load_native_checkpoint(
+                checkpoint, restored,
+                expected_multi_round_metadata=child_metadata,
+                allow_multi_round_transition=True,
+            )
+            self.assertEqual(result["training_state"]["multi_round"]["round_id"], "corpus-a-round-1")
+
+            duplicate_round_id = dict(child_metadata)
+            duplicate_round_id["round_id"] = "corpus-a-round-1"
+            with self.assertRaisesRegex(ValueError, "child round_id must differ"):
+                load_native_checkpoint(
+                    checkpoint, build_model(config),
+                    expected_multi_round_metadata=duplicate_round_id,
+                    allow_multi_round_transition=True,
+                )
+
+            wrong_sha = dict(child_metadata)
+            wrong_sha["parent_checkpoint_sha256"] = "d" * 64
+            with self.assertRaisesRegex(ValueError, "parent checkpoint SHA-256"):
+                load_native_checkpoint(
+                    checkpoint, build_model(config),
+                    expected_multi_round_metadata=wrong_sha,
+                    allow_multi_round_transition=True,
+                )
+
+            wrong_ledger = dict(child_metadata)
+            wrong_ledger["prior_ledger_digest"] = "e" * 64
+            with self.assertRaisesRegex(ValueError, "parent output ledger"):
+                load_native_checkpoint(
+                    checkpoint, build_model(config),
+                    expected_multi_round_metadata=wrong_ledger,
+                    allow_multi_round_transition=True,
+                )
+
+            with self.assertRaisesRegex(ValueError, "multi-round identity"):
+                load_native_checkpoint(
+                    checkpoint, build_model(config),
+                    expected_multi_round_metadata=child_metadata,
+                    allow_multi_round_transition=False,
                 )
 
     def test_rejects_boolean_round_index(self):
