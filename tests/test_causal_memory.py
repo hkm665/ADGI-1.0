@@ -34,7 +34,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         default_result = self.runtime.search(
             "sky blue", **self.scope, token_budget=4096,
         )
-        self.assertEqual(default_result.token_count_mode, "utf8_bytes_div_4_approx")
+        self.assertEqual(default_result.token_count_mode, "semantic_projection_estimate")
         exact_runtime = CausalMemoryRuntime(
             self.path.with_name("exact-token-counter.sqlite"),
             token_counter=lambda serialized: len(serialized.split()),
@@ -44,7 +44,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             exact_result = exact_runtime.search(
                 "sky blue", **self.scope, token_budget=4096,
             )
-            self.assertEqual(exact_result.token_count_mode, "injected_token_counter")
+            self.assertEqual(exact_result.token_count_mode, "injected_projection_token_counter")
             self.assertEqual(
                 exact_result.tokens_used,
                 exact_runtime._count_model_tokens(exact_result.items),
