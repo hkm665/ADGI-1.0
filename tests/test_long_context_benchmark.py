@@ -54,17 +54,29 @@ def test_token_digest_encoding_is_deterministic_without_numpy():
     assert hashlib.sha256(packed).hexdigest() == hashlib.sha256(expected).hexdigest()
 
 
-def test_benchmark_defaults_to_bounded_tbptt():
-    import inspect
+def test_benchmark_cli_defaults_to_bounded_tbptt(monkeypatch, capsys):
+    import adgi.long_context_benchmark as benchmark
 
-    assert inspect.signature(run_benchmark).parameters[
-        "gradient_horizon_chunks"
-    ].default == 8
+    captured = {}
+    def fake_run_benchmark(**kwargs):
+        captured.update(kwargs)
+        return {"status": "test"}
+
+    monkeypatch.setattr(benchmark, "run_benchmark", fake_run_benchmark)
+    assert benchmark.main([]) == 0
+    assert captured["gradient_horizon_chunks"] == 8
+    assert '"status": "test"' in capsys.readouterr().out
 
 
-def test_benchmark_can_explicitly_select_full_bptt():
-    import inspect
+def test_benchmark_cli_can_explicitly_select_full_bptt(monkeypatch, capsys):
+    import adgi.long_context_benchmark as benchmark
 
-    assert inspect.signature(run_benchmark).parameters[
-        "gradient_horizon_chunks"
-    ].default is not None
+    captured = {}
+    def fake_run_benchmark(**kwargs):
+        captured.update(kwargs)
+        return {"status": "test"}
+
+    monkeypatch.setattr(benchmark, "run_benchmark", fake_run_benchmark)
+    assert benchmark.main(["--full-bptt"]) == 0
+    assert captured["gradient_horizon_chunks"] is None
+    capsys.readouterr()
