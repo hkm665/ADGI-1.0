@@ -65,6 +65,31 @@ class HCCPRuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "different content"):
             self.runtime.append_turn("s1", "t1", "different")
 
+    def test_materialized_output_cannot_mutate_stored_session_state(self):
+        self.runtime.append_turn(
+            "s1", "t1", "原始对话",
+            evidence_records=[{
+                "id": "fact", "text": "原始事实", "kind": "fact",
+                "source": {"origin": "user"},
+            }],
+        )
+        first = self.runtime.materialize(
+            "s1", token_budget=20, token_counter=self.count,
+            tokenizer_fingerprint="test-tokenizer-v1",
+            chat_template_fingerprint="test-chat-template-v1",
+            recent_turn_limit=1,
+        )
+        first["recent_turns"][0]["text"] = "被篡改"
+        first["lineage"][0]["source"]["origin"] = "tampered"
+        second = self.runtime.materialize(
+            "s1", token_budget=20, token_counter=self.count,
+            tokenizer_fingerprint="test-tokenizer-v1",
+            chat_template_fingerprint="test-chat-template-v1",
+            recent_turn_limit=1,
+        )
+        self.assertEqual(second["recent_turns"][0]["text"], "原始对话")
+        self.assertEqual(second["lineage"][0]["source"]["origin"], "user")
+
     def test_sessions_are_isolated(self):
         self.runtime.append_turn(
             "s1", "t1", "secret context",
