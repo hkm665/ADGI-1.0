@@ -123,6 +123,16 @@ class AdaptiveComputePolicy:
         required_depth = self.max_layers if risky else self.minimum_layers
         needs_qualification = risky
 
+        if current_layer >= self.max_layers:
+            return AdaptiveComputeDecision(
+                action="halt_max_depth",
+                current_layer=current_layer,
+                next_layer_end=None,
+                required_minimum_depth=required_depth,
+                reason="maximum_depth_reached",
+                requires_abstention_or_qualification=needs_qualification,
+            )
+
         if signals.budget_remaining_fraction <= 0.0:
             return AdaptiveComputeDecision(
                 action="halt_budget",
@@ -133,16 +143,6 @@ class AdaptiveComputePolicy:
                 requires_abstention_or_qualification=(
                     needs_qualification or current_layer < required_depth
                 ),
-            )
-
-        if current_layer >= self.max_layers:
-            return AdaptiveComputeDecision(
-                action="halt_max_depth",
-                current_layer=current_layer,
-                next_layer_end=None,
-                required_minimum_depth=required_depth,
-                reason="maximum_depth_reached",
-                requires_abstention_or_qualification=needs_qualification,
             )
 
         if current_layer < required_depth:
