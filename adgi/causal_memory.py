@@ -236,6 +236,10 @@ class CausalMemoryRuntime:
         );
         CREATE INDEX IF NOT EXISTS idx_edges_source ON edges(tenant_id,domain_id,source_id,edge_type);
         CREATE INDEX IF NOT EXISTS idx_edges_target ON edges(tenant_id,domain_id,target_id,edge_type);
+        CREATE TABLE IF NOT EXISTS graph_revisions (
+          tenant_id TEXT NOT NULL, domain_id TEXT NOT NULL, revision INTEGER NOT NULL,
+          PRIMARY KEY(tenant_id, domain_id)
+        );
         CREATE TABLE IF NOT EXISTS feedback (
           feedback_id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, version INTEGER NOT NULL,
           outcome TEXT NOT NULL, usefulness REAL NOT NULL, evidence_ref TEXT, created_at TEXT NOT NULL
@@ -380,6 +384,11 @@ class CausalMemoryRuntime:
                 self._audit(tenant_id, domain_id, "memory_link", source.memory_id,
                             {"target_id": target.memory_id, "edge_type": edge_type,
                              "epistemic_status": epistemic_status})
+                self._db.execute(
+                    "INSERT INTO graph_revisions(tenant_id,domain_id,revision) VALUES(?,?,1) "
+                    "ON CONFLICT(tenant_id,domain_id) DO UPDATE SET revision=revision+1",
+                    (tenant_id, domain_id),
+                )
                 self._db.commit()
             except Exception:
                 self._db.rollback()
@@ -598,7 +607,14 @@ class CausalMemoryRuntime:
         """Return edges touching exact version-pinned handles, never entity IDs alone."""
         if not handles:
             return []
-        key = (tenant, domain, tuple(sorted(handles)))
+        revision_row = self._db.execute(
+            "SELECT revision FROM graph_revisions WHERE tenant_id=? AND domain_id=?",
+            (tenant, domain),
+        ).fetchone()
+        graph_revision = int(revision_row["revision"]) if revision_row else 0
+        # The revision is read from the shared database on every lookup, so a
+        # different Runtime instance/process cannot leave this cache permanently stale.
+        key = (tenant, domain, graph_revision, tuple(sorted(handles)))
         cached = self._graph_cache.get(key)
         if cached is not None:
             self._graph_cache.move_to_end(key)
