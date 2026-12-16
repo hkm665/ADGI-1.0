@@ -328,6 +328,9 @@ The `adgi/native_version_registry.py` layer consumes verified immutable version 
 - Promotion requires the caller to provide the expected current active-package digest (compare-and-swap) and a non-empty audit reason. A stale writer is rejected.
 - The active pointer is written through a same-directory temporary file, fsync, and atomic replacement while holding a process lock.
 - The event journal is append-only through the registry API and hash-chained. Promotion records use an intent/commit pair. If a process stops after pointer replacement but before the commit event, the next mutation reconciles the pending intent only when the pointer exactly matches it; mismatches fail closed.
+- If a process stops after writing the intent but before replacing the active pointer, the operation remains pending. An explicit `abort_pending_promotion` action can close it only after confirming the pointer still equals the recorded prior digest; it appends a linked abort event and never guesses or silently reverses a completed pointer swap.
+- Journal appends loop until all bytes are written before fsync, so a short write does not leave a truncated partial event.
+- The current lock implementation uses POSIX `fcntl.flock`; this registry implementation is Linux/POSIX-scoped and does not claim Windows lock portability.
 - Rollback targets an already registered package, re-verifies it, requires the expected current digest, and creates a new generation and audit events. It never rewrites prior events or historical package contents.
 - Registry verification re-hashes every registered package, including inactive versions, and validates the journal event schemas and intent/commit linkage.
 
