@@ -271,6 +271,38 @@ def test_tbptt_preserves_forward_values_and_reports_distinct_gradient_policy():
         assert torch.allclose(full_logits, bounded_logits, atol=1e-6, rtol=1e-6)
 
 
+def test_checkpoint_identity_binds_tbptt_gradient_horizon(tmp_path):
+    trainer = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4),
+        chunk_size=3,
+        memory_slots=3,
+        chunk_latent_count=2,
+        gradient_horizon_chunks=2,
+    )
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=1e-3)
+    path = tmp_path / "tbptt-horizon.pt"
+    save_long_context_causal_checkpoint(
+        str(path), trainer, optimizer=optimizer,
+        tokenizer_fingerprint="byte-tokenizer-v1",
+        data_manifest_sha256="d" * 64,
+        global_step=0,
+    )
+    changed_horizon = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4),
+        chunk_size=3,
+        memory_slots=3,
+        chunk_latent_count=2,
+        gradient_horizon_chunks=3,
+    )
+    changed_optimizer = torch.optim.AdamW(changed_horizon.parameters(), lr=1e-3)
+    with pytest.raises(ValueError, match="identity mismatch"):
+        load_long_context_causal_checkpoint(
+            str(path), changed_horizon, optimizer=changed_optimizer,
+            tokenizer_fingerprint="byte-tokenizer-v1",
+            data_manifest_sha256="d" * 64,
+        )
+
+
 def test_checkpoint_identity_binds_activation_checkpointing_mode(tmp_path):
     trainer = LongContextCausalTrainer(
         _model(layers=2, max_seq_len=4),
