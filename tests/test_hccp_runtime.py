@@ -6,7 +6,15 @@ from adgi.hccp_runtime import HCCPRuntime
 class HCCPRuntimeTests(unittest.TestCase):
     def setUp(self):
         self.runtime = HCCPRuntime()
-        self.count = lambda value: len(value.split())
+        def count_context(context):
+            turns = context["recent_turns"]
+            evidence = context["active_older_evidence"]
+            return (
+                sum(len(item["text"].split()) for item in turns + evidence)
+                + 2 * len(turns)
+                + 2 * len(evidence)
+            )
+        self.count = count_context
 
     def test_recent_dialogue_is_verbatim_and_old_evidence_is_injected(self):
         self.runtime.append_turn(
@@ -82,7 +90,7 @@ class HCCPRuntimeTests(unittest.TestCase):
         self.runtime.append_turn("s1", "t2", "继续讨论")
         with self.assertRaisesRegex(ValueError, "protected older evidence exceeds"):
             self.runtime.materialize(
-                "s1", token_budget=1, token_counter=self.count,
+                "s1", token_budget=4, token_counter=self.count,
                 recent_turn_limit=1,
             )
 
