@@ -225,8 +225,8 @@ class CausalMemoryRuntime(nn.Module):
             raise ValueError("position range must be a valid non-empty half-open interval")
         batch_size = hidden_states.shape[0]
         self._validate_state(state, batch_size, hidden_states.device, hidden_states.dtype)
-        if state.timestamps.numel() and not torch.all(state.timestamps < position_end).item():
-            raise ValueError("cannot write a chunk before or overlapping a future memory timestamp")
+        if state.timestamps.numel() and not torch.all(state.timestamps < position_start).item():
+            raise ValueError("cannot write a chunk before or overlapping an existing memory timestamp")
         queries = self.summary_query.expand(batch_size, -1, -1)
         summary, _ = self.summary_attention(
             queries, hidden_states, hidden_states, need_weights=False,
@@ -259,7 +259,14 @@ class CausalMemoryRuntime(nn.Module):
             )
             parent_count = min(self.retrieval_slots, parent_memory_ids.shape[1])
             if parent_count:
-                parents[:, :parent_count] = parent_memory_ids[:, :parent_count]
+                candidate_parents = parent_memory_ids[:, :parent_count]
+                is_reference = candidate_parents >= 0
+                exists = (
+                    candidate_parents.unsqueeze(-1) == state.memory_ids.unsqueeze(1)
+                ).any(dim=-1)
+                if not torch.all(~is_reference | exists).item():
+                    raise ValueError("parent_memory_ids must reference existing prior memory entries")
+                parents[:, :parent_count] = candidate_parents
 
         new_ids = state.next_memory_id.unsqueeze(1)
         new_timestamps = torch.full(
