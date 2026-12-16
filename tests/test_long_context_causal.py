@@ -141,22 +141,36 @@ def test_tbptt_horizon_one_keeps_finite_gradients_across_optimizer_steps():
         assert all(parameter.grad is not None for parameter in memory_parameters)
         assert all(torch.isfinite(parameter.grad).all() for parameter in memory_parameters)
         assert all(torch.count_nonzero(parameter.grad).item() > 0 for parameter in memory_parameters)
-        missing = [
-            name for name, parameter in trainer.named_parameters()
-            if parameter.requires_grad and parameter.grad is None
+        # This causal-LM objective does not consume typed context embeddings
+        # or the separate pooled-state adapter. Require gradients for every
+        # parameter on the active token, cross-attention and memory paths.
+        active_parameters = [
+            ("model.token_embedding.weight", model.token_embedding.weight),
+            ("model.final_norm.weight", model.final_norm.weight),
+            ("model.lm_head.weight", model.lm_head.weight),
         ]
+        for index, layer in enumerate(model.layers):
+            active_parameters.extend(
+                (f"model.layers.{index}.active.{j}", parameter)
+                for j, parameter in enumerate(_active_layer_parameters(layer))
+            )
+        active_parameters.extend(
+            (f"trainer.memory.{name}", parameter)
+            for name, parameter in trainer.named_parameters()
+            if name.startswith(("chunk_queries", "chunk_compressor.", "chunk_norm.", "memory_reducer."))
+        )
+        missing = [name for name, parameter in active_parameters if parameter.grad is None]
         non_finite = [
-            name for name, parameter in trainer.named_parameters()
+            name for name, parameter in active_parameters
             if parameter.grad is not None and not torch.isfinite(parameter.grad).all()
         ]
-        assert not missing, {"step": step, "missing_gradients": missing}
+        zero = [
+            name for name, parameter in active_parameters
+            if parameter.grad is not None and torch.count_nonzero(parameter.grad).item() == 0
+        ]
+        assert not missing, {"step": step, "missing_active_gradients": missing}
         assert not non_finite, {"step": step, "non_finite_gradients": non_finite}
-        for index, layer in enumerate(model.layers):
-            gradients = [
-                parameter.grad for parameter in layer.parameters()
-                if parameter.requires_grad and parameter.grad is not None
-            ]
-            assert any(torch.count_nonzero(gradient).item() for gradient in gradients), index
+        assert not zero, {"step": step, "zero_active_gradients": zero}
         optimizer.step()
 
 
