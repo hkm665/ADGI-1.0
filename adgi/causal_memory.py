@@ -118,8 +118,11 @@ class CausalMemoryRuntime:
                  graph_cache_capacity: int = 256, acl_checker=None,
                  evidence_validator=None, token_counter=None,
                  semantic_retriever=None):
-        if cache_capacity < 0 or cache_byte_capacity < 0 or graph_cache_capacity < 0:
-            raise CausalMemoryError("cache capacities must be non-negative")
+        for name, value in (("cache_capacity", cache_capacity),
+                            ("cache_byte_capacity", cache_byte_capacity),
+                            ("graph_cache_capacity", graph_cache_capacity)):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise CausalMemoryError(f"{name} must be a non-negative integer")
         self.path = str(path)
         self.cache_capacity = cache_capacity
         self.cache_byte_capacity = cache_byte_capacity
@@ -378,7 +381,9 @@ class CausalMemoryRuntime:
                 self._cache_bytes = max(0, self._cache_bytes - int(meta["size"]))
         if len(self._cache) < self.cache_capacity and self._cache_bytes + size <= self.cache_byte_capacity:
             self._cache[key] = dict(item)
-            self._cache_meta[key] = {"size": size, "density": density}
+            self._cache_meta[key] = {
+                "size": size, "base_density": density, "density": density, "hits": 0,
+            }
             self._cache_bytes += size
 
     def get(self, handle: MemoryHandle, *, subject: str, purpose: str,
@@ -401,6 +406,12 @@ class CausalMemoryRuntime:
             cached = self._cache.get(key)
             if cached is not None:
                 self._cache.move_to_end(key)
+                meta = self._cache_meta.get(key)
+                if meta is not None:
+                    meta["hits"] = int(meta.get("hits", 0)) + 1
+                    meta["density"] = float(meta["base_density"]) * (
+                        1.0 + math.log1p(int(meta["hits"]))
+                    )
                 self._audit(tenant_id, domain_id, "memory_read", handle.memory_id,
                             {"version": handle.version, "cache_hit": True})
                 self._db.commit()
