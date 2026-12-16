@@ -504,9 +504,27 @@ class CausalMemoryRuntime:
         return max(1, math.ceil(len(serialized.encode("utf-8")) / 4))
 
     def _count_model_tokens(self, items: Iterable[Mapping[str, Any]]) -> int:
-        """Count exactly the allowlisted memory projection sent to model consumers."""
+        """Count the allowlisted memory projection, using an explicit fallback estimate.
+
+        An injected tokenizer receives the serialized projection envelope. Without
+        one, count semantic content/evidence units only; this is an estimate, not
+        an exact provider-token count, and structural metadata is bounded separately
+        by the enclosing context-size guard.
+        """
         projected = [model_visible_memory_item(item) for item in items]
-        return self._count_tokens({"items": projected})
+        if self.token_counter is not None:
+            return self._count_tokens({"items": projected})
+        total = 0
+        for item in projected:
+            content = item.get("content", "")
+            total += max(1, len(_tokens(content))) if isinstance(content, str) else 1
+            refs = item.get("source_refs", [])
+            if isinstance(refs, (list, tuple)):
+                total += len(refs)
+            for relation in item.get("causal_relations", []):
+                evidence = relation.get("evidence_refs", [])
+                total += 1 + (len(evidence) if isinstance(evidence, (list, tuple)) else 0)
+        return total
 
     @staticmethod
     def _freshness(item: Mapping[str, Any], target_time: str) -> float:
