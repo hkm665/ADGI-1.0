@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 
 try:
     import torch
@@ -53,6 +54,15 @@ class CMRLCSIAdapterTests(unittest.TestCase):
         )
         self.assertEqual(result["cognitive_state_input_ids"].shape[0], 1)
         self.assertEqual(result["record_mask"].tolist(), [[True, True]])
+
+    def test_materialized_item_must_match_exact_version_pinned_handle(self):
+        item = self.item("memory-1", 2)
+        result = SimpleNamespace(
+            items=[item],
+            handles=[SimpleNamespace(memory_id="memory-1", version=1)],
+        )
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            build_cmr_cognitive_state(result, tokenizer=ByteTokenizer())
 
     def test_epistemic_and_provenance_fields_survive_adapter(self):
         result = self.build([self.item()])
