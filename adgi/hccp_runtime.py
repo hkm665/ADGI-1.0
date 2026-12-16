@@ -197,7 +197,6 @@ class HCCPRuntime:
                 "increase budget or explicitly review the evidence"
             )
         selected = list(mandatory)
-        current_total_cost = mandatory_total_cost
         optional.sort(key=lambda item: (
             -float(item.get("importance", 0.0)),
             str(item.get("id", "")),
@@ -208,7 +207,6 @@ class HCCPRuntime:
             candidate_cost = count_context(recent, candidate)
             if candidate_cost <= token_budget:
                 selected.append(item)
-                current_total_cost = candidate_cost
             else:
                 omitted.append(item["id"])
         selected.sort(key=lambda item: str(item.get("id", "")))
