@@ -481,6 +481,12 @@ class NLPSystem:
             "tokens_used": 0, "cache_hits": 0, "omitted_due_to_budget": 0,
         }))
         dropped_memory_ids: list[str] = []
+        memory_items = memory_context.get("items", [])
+        memory_handles = memory_context.get("handles", [])
+        if not isinstance(memory_items, list) or not isinstance(memory_handles, list):
+            raise NLPSystemError("retrieved memory items and handles must be lists")
+        if len(memory_items) != len(memory_handles):
+            raise NLPSystemError("retrieved memory items/handles are misaligned")
 
         def loss_summary(*, compact: bool = False) -> dict[str, Any]:
             summary = {
@@ -542,7 +548,33 @@ class NLPSystem:
             context_complete=not bool(payload.get("context_truncated", False)),
         )
         while len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
-            if payload["discourse_update_ledger"]:
+            # Search results are ranked highest-first; evict the tail before
+            # touching recent dialogue or correction history.
+            retained_memory = payload["retrieved_memory"]["items"]
+            retained_handles = payload["retrieved_memory"]["handles"]
+            if retained_memory:
+                removed = retained_memory.pop()
+                removed_handle = retained_handles.pop()
+                memory_id = removed.get("memory_id") if isinstance(removed, Mapping) else None
+                if not isinstance(memory_id, str) or not memory_id:
+                    memory_id = removed_handle.get("memory_id", "") if isinstance(removed_handle, Mapping) else ""
+                dropped_memory_ids.append(memory_id or _digest(removed))
+                payload["retrieved_memory"]["omitted_due_to_context_budget"] = (
+                    payload["retrieved_memory"].get("omitted_due_to_context_budget", 0) + 1
+                )
+                payload["context_truncated"] = True
+                payload["context_continuity_status"] = "incomplete_requires_clarification"
+                payload["context_loss_manifest"]["character_budget"] = loss_summary()
+                payload["dialogue_state_proposal"] = build_dialogue_state_proposal(
+                    update_ledger, context_complete=False,
+                )
+                warning = (
+                    "Some retrieved memories were omitted by the context budget; "
+                    "do not infer that omitted or absent memories are false."
+                )
+                if warning not in payload["context_rules"]:
+                    payload["context_rules"].append(warning)
+            elif payload["discourse_update_ledger"]:
                 item = payload["discourse_update_ledger"].pop(0)
                 dropped_update_ids.append(item["event_id"])
             elif payload["prior_interpretation_candidates"]:
