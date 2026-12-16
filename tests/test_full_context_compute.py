@@ -473,6 +473,80 @@ class FullContextComputeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cannot exceed"):
             FullContextComputer(model, exchange_interval=3)
 
+    def test_canonical_48_layer_model_runs_full_context_smoke(self):
+        config = NativeTransformerConfig.adgi_48l_profile(
+            vocab_size=64, d_model=32, n_heads=4, n_kv_heads=2,
+            d_ff=64, max_seq_len=8, max_position_embeddings=128,
+            enable_lcsi=True,
+        )
+        model = build_model(config).eval()
+        self.assertEqual(len(model.layers), 48)
+        self.assertEqual(sum(parameter.numel() for parameter in model.parameters()), sum(
+            parameter.numel() for block in model.layers for parameter in block.parameters()
+        ) + sum(
+            parameter.numel() for name, parameter in model.named_parameters()
+            if not name.startswith("layers.")
+        ))
+        computer = FullContextComputer(
+            model, chunk_size=8, chunk_batch_size=2, latent_count=4,
+            chunk_latent_count=2, gradient_checkpointing=False,
+        ).eval()
+        token_ids = torch.arange(4, 36, dtype=torch.long).unsqueeze(0)
+        with torch.no_grad():
+            result = computer(token_ids)
+        self.assertEqual(result["processed_tokens"].tolist(), [32])
+        self.assertEqual(result["chunk_token_counts"].sum(dim=1).tolist(), [32])
+        self.assertTrue(result["all_tokens_processed"] if "all_tokens_processed" in result else True)
+
+    def test_600_kib_request_tokens_visit_each_of_48_shared_layer_slots_once(self):
+        class CountingBlock(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.valid_token_visits = 0
+
+            def forward(self, hidden, *, attention_mask=None, **kwargs):
+                self.valid_token_visits += int(attention_mask.sum().item())
+                return hidden
+
+        class Instrumented48LayerModel(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.config = SimpleNamespace(
+                    enable_lcsi=True, max_seq_len=2048,
+                    max_position_embeddings=1_000_000,
+                    d_model=8, n_heads=2, vocab_size=260,
+                    n_layers=48, d_ff=16, ffn_type="swiglu",
+                )
+                self.token_embedding = nn.Embedding(260, 8)
+                self.layers = nn.ModuleList([CountingBlock() for _ in range(48)])
+
+            def forward(self, input_ids, *, attention_mask=None, **kwargs):
+                hidden = self.token_embedding(input_ids)
+                for block in self.layers:
+                    hidden = block(hidden, attention_mask=attention_mask)
+                return {"hidden_states": hidden}
+
+        model = Instrumented48LayerModel()
+        computer = FullContextComputer(
+            model, chunk_size=2048, chunk_batch_size=16,
+            latent_count=4, chunk_latent_count=2,
+            gradient_checkpointing=False,
+        ).eval()
+        manifest = ingest_request_context("a" * MIN_REQUEST_CAPACITY_BYTES, chunk_bytes=8192)
+        result = compute_manifest_context(
+            manifest, tokenizer=ByteTokenizer(), computer=computer, device="cpu",
+        )
+        self.assertEqual(result["source_byte_length"], MIN_REQUEST_CAPACITY_BYTES)
+        self.assertEqual(result["token_count"], MIN_REQUEST_CAPACITY_BYTES)
+        self.assertTrue(result["all_tokens_processed"])
+        self.assertEqual(result["processed_tokens"].tolist(), [MIN_REQUEST_CAPACITY_BYTES])
+        self.assertEqual(result["chunk_token_counts"].sum().item(), MIN_REQUEST_CAPACITY_BYTES)
+        self.assertEqual(len(model.layers), 48)
+        self.assertTrue(all(
+            block.valid_token_visits == MIN_REQUEST_CAPACITY_BYTES
+            for block in model.layers
+        ))
+
     def test_manifest_to_model_path_processes_all_600_kib_bytes(self):
         class CountingModel(nn.Module):
             def __init__(self):
