@@ -204,10 +204,15 @@ class NLPSystemTests(unittest.TestCase):
                 self.load_count += 1
                 if self.mutate_on_second_load and self.load_count == 2:
                     current = super().load(conversation_id)
+                    concurrent_turn = ConversationTurn(
+                        turn_id="concurrent-append", role="system",
+                        content="concurrent append", source="system_notice",
+                        created_at="2026-01-02T00:00:00+00:00",
+                    )
                     replacement = ConversationState(
                         conversation_id=conversation_id,
                         version=current.version,
-                        turns=tuple(turn for turn in current.turns if turn.source != "user_input"),
+                        turns=current.turns + (concurrent_turn,),
                         interpretations=current.interpretations,
                         created_at=current.created_at,
                         updated_at=current.updated_at,
