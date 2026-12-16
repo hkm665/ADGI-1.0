@@ -103,12 +103,16 @@ class NLPSystemTests(unittest.TestCase):
                 provider=self.provider, store=self.store, memory_runtime=memory,
                 memory_scope_resolver=trusted_scope,
             )
+            # Create a real persisted source turn; capture must bind to it rather
+            # than trusting caller-supplied source reference strings.
+            nlp.process("owned-conversation", "User stated a project constraint")
+            source_turn = nlp.get_conversation("owned-conversation").turns[-1]
             # Deliberately hostile candidate scope and wildcard ACL must be ignored.
             candidate = MemoryRecord(
                 tenant_id="attacker-tenant", domain_id="attacker-domain",
                 idempotency_key="turn-candidate", entity_type="FACT",
                 content="User stated a project constraint",
-                source_refs=("conversation:c-capture", "turn:turn-1"),
+                source_refs=("conversation:owned-conversation", f"turn:{source_turn.turn_id}"),
                 status="PENDING", allowed_subjects=("*", "mallory"),
                 allowed_purposes=("*", "admin"),
             )
@@ -128,8 +132,19 @@ class NLPSystemTests(unittest.TestCase):
                     MemoryRecord(
                         tenant_id="tenant-1", domain_id="project-1",
                         idempotency_key="unsafe", entity_type="FACT",
-                        content="unverified statement", source_refs=("turn:2",),
-                        status="ACTIVE",
+                        content="unverified statement",
+                        source_refs=("conversation:owned-conversation",
+                                     "turn:not-a-persisted-turn"),
+                        status="PENDING",
+                    ))
+            with self.assertRaises(ValueError):
+                nlp.capture_memory_candidate(
+                    "owned-conversation",
+                    MemoryRecord(
+                        tenant_id="tenant-1", domain_id="project-1",
+                        idempotency_key="wrong-conversation", entity_type="FACT",
+                        content="wrong source", source_refs=("conversation:other",),
+                        status="PENDING",
                     ))
             with self.assertRaises(ValueError):
                 nlp.capture_memory_candidate("foreign-conversation", candidate)
