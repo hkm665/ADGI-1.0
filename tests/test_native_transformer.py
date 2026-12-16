@@ -10,11 +10,22 @@ class NativeTransformerTests(unittest.TestCase):
   config=NativeTransformerConfig.adgi_80l_profile()
   self.assertEqual(config.n_layers,80)
   self.assertEqual(config.max_seq_len,4096)
+  self.assertEqual(config.max_position_embeddings,1_000_000)
   self.assertEqual(config.d_model,256)
   self.assertEqual(config.ffn_type,"swiglu")
   self.assertEqual(NativeTransformerConfig().n_layers,6)
   custom=NativeTransformerConfig.adgi_80l_profile(max_seq_len=8192,n_layers=80)
   self.assertEqual(custom.max_seq_len,8192)
+
+ def test_rope_absolute_positions_can_exceed_active_window(self):
+  model=build_model(self.config(max_seq_len=8,max_position_embeddings=8192)).eval()
+  hidden=model.token_embedding(torch.tensor([[1,10,11,12,13,14,15,16]]))
+  positions=torch.arange(4096,4104,dtype=torch.long)
+  with torch.no_grad():
+   result=model.forward_layer_range(hidden,layer_start=0,layer_end=2,position_ids=positions)
+  self.assertTrue(torch.isfinite(result["hidden_states"]).all())
+  with self.assertRaisesRegex(ValueError,"max_position_embeddings"):
+   model.forward_layer_range(hidden,layer_start=0,layer_end=2,position_ids=torch.arange(8192,8200))
 
  def test_80_layer_profile_builds_an_actual_80_block_stack(self):
   config=NativeTransformerConfig.adgi_80l_profile(
