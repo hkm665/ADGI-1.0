@@ -489,8 +489,16 @@ class CausalMemoryRuntime:
                max_fanout: int = 8, policy_version: str = "1") -> RetrievalResult:
         if not isinstance(query, str) or not query.strip():
             raise CausalMemoryError("query must be non-empty")
-        if token_budget < 0 or max_hops < 0 or max_fanout < 1:
+        if (isinstance(token_budget, bool) or not isinstance(token_budget, int)
+            or token_budget < 0 or isinstance(max_hops, bool)
+            or not isinstance(max_hops, int) or max_hops < 0
+            or isinstance(max_fanout, bool) or not isinstance(max_fanout, int)
+            or max_fanout < 1):
             raise CausalMemoryError("invalid retrieval budget or graph bounds")
+        # Hard ceilings prevent caller-supplied graph settings from multiplying
+        # database reads, semantic candidates and relation materialization without bound.
+        if max_hops > 8 or max_fanout > 64:
+            raise CausalMemoryError("graph bounds exceed the configured safety ceiling")
         if not all((subject, purpose, tenant_id, domain_id, policy_version)):
             raise CausalMemoryError("subject, purpose, tenant, domain and policy_version are required")
         target_time = target_time or _now()
@@ -500,9 +508,15 @@ class CausalMemoryRuntime:
             raise CausalMemoryError("unsupported entity type filter")
         semantic_scores: dict[tuple[str, int], float] = {}
         if self.semantic_retriever is not None:
-            proposed = self.semantic_retriever(
-                query, tenant_id, domain_id, max(32, max_fanout * max(1, max_hops)))
-            for candidate in proposed:
+            candidate_limit = min(256, max(32, max_fanout * max(1, max_hops)))
+            try:
+                proposed = iter(self.semantic_retriever(
+                    query, tenant_id, domain_id, candidate_limit))
+            except Exception as exc:
+                raise CausalMemoryError("semantic_retriever must return an iterable") from exc
+            for candidate_index, candidate in enumerate(proposed):
+                if candidate_index >= candidate_limit:
+                    raise CausalMemoryError("semantic_retriever exceeded the candidate limit")
                 if not isinstance(candidate, (tuple, list)) or len(candidate) != 3:
                     raise CausalMemoryError("semantic_retriever must return (memory_id, version, score) triples")
                 memory_id, version, score = candidate
