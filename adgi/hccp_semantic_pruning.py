@@ -111,6 +111,18 @@ def prepare_context_evidence(
             duplicate_of[duplicate_id] = canonical
 
     # A duplicate that is explicitly corrected must not resurrect its content.
+    # If one member of an exact-duplicate group is corrected, all aliases of
+    # that same assertion become inactive; otherwise a duplicate could
+    # accidentally resurrect a fact that the user explicitly corrected.
+    duplicate_groups_by_id: dict[str, set[str]] = {}
+    for group in duplicate_groups.values():
+        group_ids = set(group)
+        for record_id in group:
+            duplicate_groups_by_id[record_id] = group_ids
+    propagated_superseded = set(superseded_ids)
+    for record_id in tuple(superseded_ids):
+        propagated_superseded.update(duplicate_groups_by_id.get(record_id, set()))
+    superseded_ids = propagated_superseded
     inactive_ids = superseded_ids | set(duplicate_of)
     active = [
         item for item in items
