@@ -764,7 +764,7 @@ def estimate_full_context_compute(
     pice_reader_projection_macs = (
         layers * (
             2 * executed_token_slots * width * width
-            + 2 * batch_size * chunks * latent_count * width * width
+            + 2 * active_chunk_rows * latent_count * width * width
         )
     ) if exchange_interval > 0 else 0
     pice_reader_score_value_macs = (
