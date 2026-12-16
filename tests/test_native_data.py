@@ -14,10 +14,12 @@ from adgi.native_data import (
     build_knowledge_candidate_dataloaders,
     collate_token_blocks,
     corpus_fingerprint,
+    round_source_corpus_fingerprint,
     load_text_documents,
     split_text_documents,
 )
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+from adgi.cognitive_context import CognitiveContextItem
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_training import NativeTrainingConfig, train_native_transformer
 
@@ -34,6 +36,69 @@ class NativeTextCorpusTests(unittest.TestCase):
             docs = load_text_documents(path)
             self.assertEqual(len(docs), 4)
             self.assertEqual(corpus_fingerprint(docs), corpus_fingerprint(list(reversed(docs))))
+
+    def test_mrke_source_corpus_digest_binds_documents_and_evidence(self):
+        def doc(doc_id, source, body, evidence_ref, evidence_text):
+            return TextDocument(
+                doc_id, body, source,
+                (CognitiveContextItem(
+                    channel="evidence", text=evidence_text,
+                    source_ref=evidence_ref, trust="untrusted",
+                ),),
+                source_group_id=f"group-{doc_id}",
+                source_corpus_id="corpus-v1",
+            )
+
+        documents = [
+            doc("d1", "source/a.jsonl", "body A", "source://A", "evidence A"),
+            doc("d2", "source/b.jsonl", "body B", "source://B", "evidence B"),
+        ]
+        digest = round_source_corpus_fingerprint(documents)
+        self.assertEqual(digest, round_source_corpus_fingerprint(list(reversed(documents))))
+        self.assertNotEqual(
+            digest,
+            round_source_corpus_fingerprint([
+                doc("d1", "source/a.jsonl", "body A", "source://A", "tampered evidence"),
+                documents[1],
+            ]),
+        )
+        self.assertNotEqual(
+            digest,
+            round_source_corpus_fingerprint([
+                doc("d1", "source/a.jsonl", "body A", "source://B", "evidence A"),
+                doc("d2", "source/b.jsonl", "body B", "source://A", "evidence B"),
+            ]),
+        )
+        self.assertNotEqual(digest, round_source_corpus_fingerprint(documents[:1]))
+
+    def test_mrke_source_corpus_digest_rejects_mixed_or_missing_corpus_identity(self):
+        good = TextDocument(
+            "d1", "body", "source/a.jsonl",
+            (CognitiveContextItem(
+                channel="evidence", text="evidence", source_ref="source://A",
+                trust="untrusted",
+            ),),
+            source_corpus_id="corpus-v1",
+        )
+        missing = TextDocument(
+            "d2", "body 2", "source/b.jsonl",
+            (CognitiveContextItem(
+                channel="evidence", text="evidence 2", source_ref="source://B",
+                trust="untrusted",
+            ),),
+        )
+        with self.assertRaisesRegex(ValueError, "source_corpus_id"):
+            round_source_corpus_fingerprint([good, missing])
+        mismatched = TextDocument(
+            "d2", "body 2", "source/b.jsonl",
+            (CognitiveContextItem(
+                channel="evidence", text="evidence 2", source_ref="source://B",
+                trust="untrusted",
+            ),),
+            source_corpus_id="another-corpus",
+        )
+        with self.assertRaisesRegex(ValueError, "share one source_corpus_id"):
+            round_source_corpus_fingerprint([good, mismatched])
 
     def test_document_split_is_deterministic_and_disjoint(self):
         docs = [TextDocument(f"d{i}", f"text {i}", "fixture") for i in range(10)]
