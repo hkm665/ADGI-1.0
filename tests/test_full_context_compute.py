@@ -64,6 +64,7 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(first["chunk_latents"].shape, (1, 8, 32))
         self.assertEqual(first["chunk_latent_mask"].shape, (1, 8))
         self.assertEqual(first["chunk_latent_count"], 4)
+        self.assertEqual(first["information_flow_mode"], "BIDIRECTIONAL_EVIDENCE")
         self.assertFalse(torch.allclose(
             first["chunk_latents"][:, 0], first["chunk_latents"][:, 1]
         ))
