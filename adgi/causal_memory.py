@@ -525,13 +525,17 @@ class CausalMemoryRuntime:
                 payload.update({"priority": item["priority"], "freshness": item["freshness"],
                                 "query_relevance": item["query_relevance"],
                                 "causal_relations": relations})
-                estimate = self._count_tokens(payload)
-                if used + estimate > token_budget:
+                # Count the complete serialized result envelope after adding this
+                # item; summing per-item counts misses framing and tokenizer
+                # boundary effects and can exceed the caller's actual budget.
+                candidate_output = [*output, payload]
+                estimate = self._count_tokens({"items": candidate_output})
+                if estimate > token_budget:
                     omitted += 1
                     continue
                 output.append(payload)
                 handles.append(handle)
-                used += estimate
+                used = estimate
             return RetrievalResult(output, handles, used, len(candidates), hits, omitted)
 
     def correct(self, handle: MemoryHandle, replacement: MemoryRecord,
@@ -574,8 +578,11 @@ class CausalMemoryRuntime:
                                  (str(uuid.uuid4()), handle.memory_id, handle.version, outcome,
                                   usefulness, evidence_ref, _now()))
                 # Feedback changes reuse utility only; never confidence/reliability.
-                agg = self._db.execute("SELECT AVG(usefulness),COUNT(*) FROM feedback WHERE memory_id=?",
-                                       (handle.memory_id,)).fetchone()
+                # Utility is version-scoped: corrected factual content must not
+                # inherit feedback from a superseded version.
+                agg = self._db.execute(
+                    "SELECT AVG(usefulness),COUNT(*) FROM feedback WHERE memory_id=? AND version=?",
+                    (handle.memory_id, handle.version)).fetchone()
                 self._db.execute("UPDATE memories SET reuse_utility=? WHERE memory_id=? AND version=?",
                                  (float(agg[0]), handle.memory_id, handle.version))
                 self._audit(row["tenant_id"], row["domain_id"], "memory_feedback", handle.memory_id,
@@ -644,13 +651,15 @@ class CausalMemoryRuntime:
             item = self.get(handle, subject=subject, purpose=purpose, tenant_id=tenant_id,
                             domain_id=domain_id, policy_version=policy_version)
             hits += int(was_cached)
-            estimate = self._count_tokens(item)
-            if used + estimate > token_budget:
+            # Count the aggregate payload shape returned to the caller.
+            candidate_output = [*output, item]
+            estimate = self._count_tokens({"items": candidate_output})
+            if estimate > token_budget:
                 omitted += 1
                 continue
             output.append(item)
             accepted.append(handle)
-            used += estimate
+            used = estimate
         return RetrievalResult(output, accepted, used, len(handles), hits, omitted)
 
     def export_training_records(self, *, subject, purpose, tenant_id, domain_id):
