@@ -417,6 +417,8 @@ def load_native_checkpoint(
             **{key: expected_state[key] for key in missing_keys},
         }
     continual_state = _validated_ewc_checkpoint_state(payload.get("continual_learning_state"))
+    if not isinstance(restore_rng_state, bool) or not isinstance(require_rng_state, bool):
+        raise TypeError("restore_rng_state and require_rng_state must be booleans")
     saved_rng_state = payload.get("rng_state")
     if saved_rng_state is None:
         if require_rng_state:
@@ -424,8 +426,6 @@ def load_native_checkpoint(
         clean_rng_state = None
     else:
         clean_rng_state = validate_training_rng_state(saved_rng_state)
-    if not isinstance(restore_rng_state, bool) or not isinstance(require_rng_state, bool):
-        raise TypeError("restore_rng_state and require_rng_state must be booleans")
     replay_state = _validated_replay_buffer_state(payload.get("replay_buffer_state"))
     training_metadata = payload.get("training_state", {})
     if not isinstance(training_metadata, Mapping):
