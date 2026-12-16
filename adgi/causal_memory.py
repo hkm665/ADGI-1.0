@@ -229,7 +229,7 @@ class CausalMemoryRuntime:
                 if not row:
                     raise CausalMemoryError("edge endpoints must exist in the same tenant/domain")
             edge_id = str(uuid.uuid4())
-            self._db.execute("INSERT INTO edges VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            self._db.execute("INSERT INTO edges VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (edge_id, tenant_id, domain_id, source.memory_id, source.version,
                  target.memory_id, target.version, edge_type, epistemic_status,
                  confidence, _json(evidence_refs), _json(dict(scope or {})),
