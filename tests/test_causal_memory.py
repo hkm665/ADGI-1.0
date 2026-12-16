@@ -29,6 +29,30 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         values.update(kwargs)
         return MemoryRecord(**values)
 
+
+    def test_retrieval_token_count_mode_distinguishes_exact_and_approximate(self):
+        default_result = self.runtime.search(
+            "sky blue", **self.scope, token_budget=4096,
+        )
+        self.assertEqual(default_result.token_count_mode, "utf8_bytes_div_4_approx")
+        exact_runtime = CausalMemoryRuntime(
+            self.path.with_name("exact-token-counter.sqlite"),
+            token_counter=lambda serialized: len(serialized.split()),
+        )
+        try:
+            exact_runtime.write(self.record("exact-token", "sky blue"))
+            exact_result = exact_runtime.search(
+                "sky blue", **self.scope, token_budget=4096,
+            )
+            self.assertEqual(exact_result.token_count_mode, "injected_token_counter")
+            self.assertEqual(
+                exact_result.tokens_used,
+                exact_runtime._count_model_tokens(exact_result.items),
+            )
+        finally:
+            exact_runtime.close()
+
+
     def test_write_is_idempotency_keyed_and_versioned(self):
         first = self.runtime.write(self.record("fact-1", "the sky is blue"))
         retry = self.runtime.write(self.record("fact-1", "the sky is blue"))
