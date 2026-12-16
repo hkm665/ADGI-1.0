@@ -230,6 +230,7 @@ class CMRLCSIAdapterTests(unittest.TestCase):
         with torch.no_grad():
             for layer in model.layers:
                 layer.cognitive_state_cross_gate.fill_(0.25)
+            baseline = model(tokens)["logits"]
             output = model(
                 tokens,
                 cognitive_state_input_ids=memory["cognitive_state_input_ids"],
@@ -248,10 +249,12 @@ class CMRLCSIAdapterTests(unittest.TestCase):
         self.assertEqual(tuple(output["logits"].shape), (1, 3, 260))
         self.assertEqual(tuple(generated.shape), (1, 5))
         self.assertTrue(torch.isfinite(output["logits"]).all().item())
+        # A non-empty CMR record must actually influence native model computation;
+        # merely accepting adapter tensors or producing finite logits is insufficient.
+        self.assertFalse(torch.allclose(baseline, output["logits"], atol=1e-7, rtol=1e-7))
 
         empty = self.build([])
         with torch.no_grad():
-            baseline = model(tokens)["logits"]
             masked = model(
                 tokens,
                 cognitive_state_input_ids=empty["cognitive_state_input_ids"],
