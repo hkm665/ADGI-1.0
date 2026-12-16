@@ -4,6 +4,8 @@ import unittest
 
 import torch
 
+from adgi.native_model import NativeTransformerConfig, build_model
+from adgi.native_training import NativeTrainingConfig, load_native_checkpoint, train_native_transformer
 from adgi.native_rng_state import (
     RNG_STATE_SCHEMA,
     capture_training_rng_state,
@@ -63,6 +65,39 @@ class TrainingRngStateTests(unittest.TestCase):
             validate_training_rng_state(malformed)
         self.assertEqual(random.random(), expected_python)
         self.assertTrue(torch.equal(torch.rand(1), expected_torch))
+
+
+    def test_native_training_checkpoint_restores_rng_for_next_batch(self):
+        config = NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.1,
+        )
+        batch = {"input_ids": torch.tensor([[1, 10, 11, 12]])}
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "rng-resume.pt"
+            model = build_model(config)
+            train_native_transformer(
+                model, [batch],
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=712),
+                checkpoint_path=checkpoint,
+            )
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            self.assertIn("rng_state", payload)
+            self.assertEqual(payload["rng_state"]["schema"], RNG_STATE_SCHEMA)
+            restore_training_rng_state(payload["rng_state"])
+            expected_python = random.random()
+            expected_torch = torch.rand(3)
+
+            target = build_model(config)
+            metadata = load_native_checkpoint(
+                checkpoint, target, restore_rng_state=True,
+            )
+            self.assertTrue(metadata["rng_state_restored"])
+            self.assertTrue(metadata["rng_restore_report"]["torch_cpu_restored"])
+            self.assertEqual(random.random(), expected_python)
+            self.assertTrue(torch.equal(torch.rand(3), expected_torch))
 
     def test_snapshot_is_weights_only_serializable(self):
         snapshot = capture_training_rng_state(include_cuda=False)
