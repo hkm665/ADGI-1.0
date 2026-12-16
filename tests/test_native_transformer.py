@@ -244,10 +244,11 @@ class NativeTransformerTests(unittest.TestCase):
  def test_context_prefix_position_ids_cover_combined_sequence_and_cache_parity(self):
   torch.manual_seed(1307)
   model=build_model(self.config(max_seq_len=16,max_position_embeddings=32)).eval()
-  context=torch.tensor([[31,32,33]])
-  types=torch.tensor([[0,2,4]])
-  tokens=torch.tensor([[1,10,11,12]])
+  context=torch.tensor([[31,32,33],[31,32,33]])
+  types=torch.tensor([[0,2,4],[0,2,4]])
+  tokens=torch.tensor([[1,10,11,12],[1,20,21,22]])
   combined_positions=torch.arange(7,dtype=torch.long)
+  batched_positions=combined_positions.unsqueeze(0).expand(2,-1).clone()
   with torch.no_grad():
    one_dimensional=model(
     tokens,context_input_ids=context,context_type_ids=types,
@@ -255,7 +256,7 @@ class NativeTransformerTests(unittest.TestCase):
    )["hidden_states"]
    batched=model(
     tokens,context_input_ids=context,context_type_ids=types,
-    position_ids=combined_positions.unsqueeze(0),return_hidden_states=True,
+    position_ids=batched_positions,return_hidden_states=True,
    )["hidden_states"]
   self.assertTrue(torch.allclose(one_dimensional,batched,atol=1e-6,rtol=1e-6))
   with self.assertRaisesRegex(ValueError,"combined context/input sequence"):
