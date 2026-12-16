@@ -26,6 +26,8 @@ def adaptive_generate(
     policy: AdaptiveComputePolicy | None = None,
     task_complexity: float = 1.0,
     trusted_evidence: TrustedRuntimeEvidence | None = None,
+    halting_controller=None,
+    halt_probability_threshold: float = 0.90,
     max_total_layer_executions: int | None = None,
 ):
     if input_ids.ndim != 2 or input_ids.shape[1] == 0:
@@ -72,6 +74,8 @@ def adaptive_generate(
             policy=policy,
             task_complexity=task_complexity,
             trusted_evidence=trusted_evidence,
+            halting_controller=halting_controller,
+            halt_probability_threshold=halt_probability_threshold,
             max_executed_layers=remaining,
             max_refinement_passes=0,
         )
