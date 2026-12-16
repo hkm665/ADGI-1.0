@@ -54,18 +54,36 @@ class NativeTransformerConfig:
    raise ValueError("moe_aux_loss_coefficient must be finite and non-negative")
  def to_dict(self): return asdict(self)
  @classmethod
- def adgi_80l_profile(cls, **overrides):
-  """Return the 80-layer bounded-context research profile.
+ def adgi_48l_profile(cls, **overrides):
+  """Return the canonical 48-layer bounded-context model profile.
 
-  Long raw requests are ingested by the separate hierarchical context
-  pipeline; max_seq_len here is the model's bounded active evidence window,
-  not the raw request byte limit.
+  The physical stack is fixed at 48 layers. Long raw requests are ingested by
+  the separate hierarchical context pipeline; max_seq_len here is the model's
+  bounded active evidence window, not the raw request byte limit.
   """
-  values={"n_layers":80,"max_seq_len":4096,"max_position_embeddings":1_000_000}
+  if "n_layers" in overrides and overrides["n_layers"] != 48:
+   raise ValueError("canonical ADGI profile is fixed at exactly 48 physical layers")
+  values={"n_layers":48,"max_seq_len":4096,"max_position_embeddings":1_000_000}
   values.update(overrides)
   config=cls(**values)
   config.validate()
   return config
+
+ @classmethod
+ def adgi_test_profile(cls, **overrides):
+  """Return an explicitly small profile for unit tests and local development."""
+  values={"n_layers":2,"max_seq_len":128}
+  values.update(overrides)
+  if isinstance(values["n_layers"],bool) or not isinstance(values["n_layers"],int) or not 1 <= values["n_layers"] <= 48:
+   raise ValueError("test profile layer count must be between 1 and the 48-layer physical maximum")
+  config=cls(**values)
+  config.validate()
+  return config
+
+ @classmethod
+ def adgi_80l_profile(cls, **overrides):
+  """Reject the retired 80-layer profile instead of silently constructing it."""
+  raise ValueError("80-layer profile is retired; use the canonical adgi_48l_profile")
 
 class ByteTokenizer:
  PAD,BOS,EOS,UNK=0,1,2,3
