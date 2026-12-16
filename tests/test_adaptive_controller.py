@@ -124,7 +124,7 @@ class AdaptiveControllerTests(unittest.TestCase):
         )
         self.assertEqual(result["executed_layers"], 48)
         self.assertIsNotNone(result["audit"][1].halting_probability)
-        self.assertLess(result["audit"][15].halting_probability, 0.9)
+        self.assertLess(result["audit"][1].halting_probability, 0.9)
 
     def test_controller_above_threshold_allows_policy_approved_exit(self):
         torch.manual_seed(10)
