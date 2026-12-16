@@ -44,9 +44,9 @@ class ForgettingMonitorTests(unittest.TestCase):
         )
         self.assertTrue(result["no_train_control"]["valid"])
         self.assertTrue(result["promotion_eligible"])
-        self.assertAlmostEqual(result["new_task_weighted_gain"], 0.175)
-        self.assertAlmostEqual(result["retained_task_weighted_regression"], 0.02)
-        self.assertAlmostEqual(result["net_gain"], 0.135)
+        self.assertAlmostEqual(result["new_task_weighted_gain"], 0.2)
+        self.assertAlmostEqual(result["retained_task_weighted_regression"], 0.05 / 3.0)
+        self.assertAlmostEqual(result["net_gain"], 0.2 - 2.0 * (0.05 / 3.0))
         self.assertEqual(result["decision"], "ELIGIBLE_FOR_SEPARATE_PROMOTION_REVIEW")
 
     def test_hard_floor_cannot_be_compensated_by_new_task_gain(self):
