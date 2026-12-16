@@ -289,6 +289,70 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         ).fetchone()[0]
         self.assertEqual(rows, 1)
 
+    def test_mutation_audit_failures_roll_back_all_side_effects(self):
+        def fail_action(action):
+            original_audit = self.runtime._audit
+
+            def injected(tenant, domain, event, memory_id, detail):
+                if event == action:
+                    raise RuntimeError("injected audit failure: " + action)
+                return original_audit(tenant, domain, event, memory_id, detail)
+
+            self.runtime._audit = injected
+            return original_audit
+
+        # Link: neither the edge nor its audit event may survive a failed audit.
+        left = self.runtime.write(self.record("atomic-link-left", "left endpoint"))
+        right = self.runtime.write(self.record("atomic-link-right", "right endpoint"))
+        before_edges = self.runtime.stats(tenant_id="t1", domain_id="d1")["edges"]
+        audit = fail_action("memory_link")
+        try:
+            with self.assertRaisesRegex(RuntimeError, "memory_link"):
+                self.runtime.link(left, right, "SUPPORTS", tenant_id="t1", domain_id="d1")
+        finally:
+            self.runtime._audit = audit
+        self.assertEqual(self.runtime.stats(tenant_id="t1", domain_id="d1")["edges"], before_edges)
+
+        # Feedback: row insertion and utility update must roll back together.
+        feedback_handle = self.runtime.write(self.record("atomic-feedback", "feedback target",
+                                                         reuse_utility=0.0))
+        audit = fail_action("memory_feedback")
+        try:
+            with self.assertRaisesRegex(RuntimeError, "memory_feedback"):
+                self.runtime.feedback(feedback_handle, "failed audit", 1.0)
+        finally:
+            self.runtime._audit = audit
+        feedback_count = self.runtime._db.execute(
+            "SELECT COUNT(*) FROM feedback WHERE memory_id=?", (feedback_handle.memory_id,)
+        ).fetchone()[0]
+        self.assertEqual(feedback_count, 0)
+        self.assertEqual(self.runtime.get(feedback_handle, **self.scope)["reuse_utility"], 0.0)
+
+        # Conflict: every status transition must roll back if the audit fails.
+        conflict_a = self.runtime.write(self.record("atomic-conflict-a", "claim A"))
+        conflict_b = self.runtime.write(self.record("atomic-conflict-b", "claim B"))
+        audit = fail_action("memory_conflict_mark")
+        try:
+            with self.assertRaisesRegex(RuntimeError, "memory_conflict_mark"):
+                self.runtime.mark_conflict((conflict_a, conflict_b), tenant_id="t1",
+                                           domain_id="d1", conflict_type="test",
+                                           evidence_refs=("test:evidence",))
+        finally:
+            self.runtime._audit = audit
+        self.assertEqual(self.runtime.get(conflict_a, **self.scope)["status"], "ACTIVE")
+        self.assertEqual(self.runtime.get(conflict_b, **self.scope)["status"], "ACTIVE")
+
+        # Archive: status change and audit record must be atomic.
+        archive_handle = self.runtime.write(self.record("atomic-archive", "archive me"))
+        audit = fail_action("memory_archive")
+        try:
+            with self.assertRaisesRegex(RuntimeError, "memory_archive"):
+                self.runtime.archive(archive_handle, tenant_id="t1", domain_id="d1",
+                                     reason="test rollback")
+        finally:
+            self.runtime._audit = audit
+        self.assertEqual(self.runtime.get(archive_handle, **self.scope)["status"], "ACTIVE")
+
     def test_timezone_offset_is_required_for_temporal_queries(self):
         handle = self.runtime.write(self.record("time", "time scoped memory",
                                                  valid_from="2026-01-01T00:00:00+00:00"))
