@@ -847,5 +847,37 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
 
 
 
+    def test_search_rejects_unbounded_graph_and_invalid_numeric_budgets(self):
+        for kwargs in (
+            {"max_hops": 9},
+            {"max_fanout": 65},
+            {"max_hops": 1.5},
+            {"max_fanout": True},
+            {"token_budget": True},
+        ):
+            options = {"token_budget": 100, "max_hops": 1, "max_fanout": 8}
+            options.update(kwargs)
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(CausalMemoryError):
+                    self.runtime.search("bounded query", **self.scope, **options)
+
+    def test_semantic_retriever_candidate_limit_is_enforced(self):
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("semantic-candidate-limit.sqlite"),
+            semantic_retriever=lambda query, tenant, domain, limit: [
+                (f"candidate-{index}", 1, 0.5) for index in range(limit + 1)
+            ],
+        )
+        try:
+            with self.assertRaisesRegex(CausalMemoryError, "candidate limit"):
+                runtime.search(
+                    "semantic query", **self.scope, token_budget=100,
+                    max_hops=1, max_fanout=8,
+                )
+        finally:
+            runtime.close()
+
+
+
 if __name__ == "__main__":
     unittest.main()
