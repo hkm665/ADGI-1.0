@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from adgi.forgetting_monitor import build_forgetting_protocol
-from adgi.native_fingerprints import build_base_fingerprint_manifest
+from adgi.native_fingerprints import build_base_fingerprint_manifest, canonical_sha256
 from adgi.native_tokenizer_artifact import save_tokenizer_artifact
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig
 from adgi.native_version_package import (
@@ -153,6 +153,72 @@ class NativeVersionPackageTests(unittest.TestCase):
             metadata["unreviewed_flag"] = True
             with self.assertRaisesRegex(ValueError, "unsupported fields"):
                 build_version_package(root, metadata=metadata, artifacts=paths)
+
+
+    def test_build_rejects_malformed_but_self_labeled_evaluation_protocol(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "package"
+            metadata, paths = self.make_package(root)
+            protocol_path = root / paths["evaluation_protocol"]
+            protocol = json.loads(protocol_path.read_text(encoding="utf-8"))
+            protocol["unreviewed_field"] = "must fail closed"
+            protocol_path.write_text(json.dumps(protocol, sort_keys=True), encoding="utf-8")
+            metadata["evaluation_protocol_sha256"] = protocol["protocol_sha256"]
+            with self.assertRaisesRegex(ValueError, "fields do not match"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
+    def test_verify_rejects_rehashed_malformed_evaluation_protocol(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "package"
+            metadata, paths = self.make_package(root)
+            build_version_package(root, metadata=metadata, artifacts=paths)
+            protocol_path = root / paths["evaluation_protocol"]
+            protocol = json.loads(protocol_path.read_text(encoding="utf-8"))
+            protocol["unreviewed_field"] = "must fail closed"
+            protocol_path.write_text(json.dumps(protocol, sort_keys=True), encoding="utf-8")
+            manifest_path = root / MANIFEST_NAME
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            raw = protocol_path.read_bytes()
+            manifest["artifacts"]["evaluation_protocol"]["sha256"] = hashlib.sha256(raw).hexdigest()
+            manifest["artifacts"]["evaluation_protocol"]["size_bytes"] = len(raw)
+            payload = dict(manifest)
+            payload.pop("package_sha256")
+            manifest["package_sha256"] = canonical_sha256(payload)
+            manifest_path.write_text(json.dumps(manifest, sort_keys=True, separators=(",", ":")), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "fields do not match"):
+                verify_version_package(root)
+
+    def test_build_rejects_tokenizer_artifact_with_forged_internal_digest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "package"
+            metadata, paths = self.make_package(root)
+            tokenizer_path = root / paths["tokenizer_artifact"]
+            tokenizer = json.loads(tokenizer_path.read_text(encoding="utf-8"))
+            tokenizer["tokenizer_metadata"]["vocab_size"] = 999
+            tokenizer_path.write_text(json.dumps(tokenizer, sort_keys=True), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "strict schema, digest"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
+    def test_verify_rejects_rehashed_tokenizer_with_forged_internal_digest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "package"
+            metadata, paths = self.make_package(root)
+            build_version_package(root, metadata=metadata, artifacts=paths)
+            tokenizer_path = root / paths["tokenizer_artifact"]
+            tokenizer = json.loads(tokenizer_path.read_text(encoding="utf-8"))
+            tokenizer["tokenizer_metadata"]["vocab_size"] = 999
+            tokenizer_path.write_text(json.dumps(tokenizer, sort_keys=True), encoding="utf-8")
+            manifest_path = root / MANIFEST_NAME
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            raw = tokenizer_path.read_bytes()
+            manifest["artifacts"]["tokenizer_artifact"]["sha256"] = hashlib.sha256(raw).hexdigest()
+            manifest["artifacts"]["tokenizer_artifact"]["size_bytes"] = len(raw)
+            payload = dict(manifest)
+            payload.pop("package_sha256")
+            manifest["package_sha256"] = canonical_sha256(payload)
+            manifest_path.write_text(json.dumps(manifest, sort_keys=True, separators=(",", ":")), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "strict schema, digest"):
+                verify_version_package(root)
 
 
 if __name__ == "__main__":
