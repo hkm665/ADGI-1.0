@@ -30,6 +30,48 @@ Do not describe the native Transformer as the model currently understanding user
 - The 80-layer profile remains an experimental scale-up candidate only; it is not the active baseline. Expansion requires 48-layer training stability, gradient-flow, long-context, memory-fusion, throughput/latency and accelerator-memory evidence, followed by matched 48-vs-80 held-out ablations.
 - Lightweight dataclass defaults remain intended for unit-test/smoke configurations; research runs must select the explicit 48-layer profile and record the full config in each checkpoint.
 
+## Recursive adaptive-compute controller — proposed ADGI direction
+
+The 48-layer stack is the stable parameterized base, while a recursive controller decides how much of that capacity a request should consume. "Dynamic depth" must not mean mutating the parameter graph during a live forward pass.
+
+### Two distinct control loops
+
+1. **Runtime compute-depth control (first implementation target):** execute the ordered 48-layer stack in six 8-layer stages. At each stage boundary, evaluate a learned halting controller and either stop with an intermediate exit head or continue. Candidate exit points are 8, 16, 24, 32, 40 and 48 layers. The first release should use conservative minimum depth (at least 16 layers) until early-exit heads are trained and calibrated; do not assume shallow exits are useful merely because they run.
+2. **Recursive refinement (optional second mechanism):** if the final-stage controller detects unresolved uncertainty or conflicting evidence and budget remains, run a bounded refinement pass through a shared-weight subset of the existing blocks, then re-evaluate. Cap refinement passes (initial experiment: 1; hard maximum: 2), preserve the original state and provenance, and never permit an unbounded reasoning loop.
+3. **Structural layer-count evolution (offline only):** changing the actual number of parameterized blocks is a separate architecture-search/checkpoint migration operation. It must not occur inside a request. Start at 48; only prune/grow after matched training and held-out comparisons demonstrate a quality/cost gain.
+
+### Controller signals and decision rule
+
+Do not let the model's verbal confidence or a single entropy value decide depth. Use a calibrated combination of:
+- task-complexity features (reasoning steps, constraints, input length, required precision);
+- token-distribution uncertainty and stability of predictions between stage exits;
+- hidden-state change / representation convergence across successive stages;
+- evidence sufficiency, source reliability, and unresolved contradiction/counterevidence from CMR;
+- answerability / abstention likelihood;
+- remaining latency, memory and energy budget.
+
+The controller should emit an auditable decision record: chosen exit layer, signals, threshold/model version, estimated and actual compute, whether refinement ran, and reason for stopping. A hard compute budget always overrides a request for more depth.
+
+### Training and safety constraints
+
+- Train intermediate exit heads and the halting policy; distill shallow exits from the full-depth 48-layer path, then calibrate thresholds on a validation split. Do not enable learned early exit before these gates.
+- Optimize task loss together with an explicit compute/ponder penalty, e.g. expected executed-layer cost. Report quality-vs-compute curves rather than a single preferred threshold.
+- Keep a full-depth 48-layer fallback. If controller output is malformed, out of distribution, or poorly calibrated, continue to the next stage / full depth rather than prematurely stopping.
+- CMR evidence conflicts, low confidence, missing evidence or high-stakes precision requirements should raise the minimum depth or trigger abstention/retrieval; they must not be hidden by early exit.
+- Compare fixed 48-layer baseline against exits at 16/24/32/40/48, controller-only, refinement-only, and combined controller+refinement. Use identical checkpoints, data splits and decoding settings.
+- Evaluate task success and evidence-use accuracy alongside executed layers, tokens/FLOPs, p50/p95 latency, peak VRAM/RAM, energy if measurable, calibration error, premature-halt rate and abstention quality. Publish per-task-family results and denominators.
+
+### Acceptance gates
+
+1. Numerical parity and gradient-flow tests for all stage boundaries and exit heads.
+2. Full-depth output unchanged when adaptive compute is disabled.
+3. No batch/example cross-contamination; deterministic behavior under fixed seeds and budget.
+4. Adversarial tests: unstable predictions, contradictory CMR evidence, empty memory, malformed controller output, exhausted budget and long-context inputs.
+5. Held-out calibration: early exit must meet a pre-registered non-inferiority margin on task success and evidence-use accuracy while materially reducing measured compute/latency.
+6. Only after runtime adaptive compute passes should offline layer pruning/growth experiments be considered.
+
+**Decision:** 48 layers remains the canonical base. Adaptive execution depth is the next research direction; physical layer-count changes remain offline and evidence-gated. The first prototype should be stage-boundary early exit, not arbitrary per-layer skipping.
+
 ## Implemented
 
 - Deterministic UTF-8 byte tokenizer (reserved PAD/BOS/EOS/UNK); lossless but
