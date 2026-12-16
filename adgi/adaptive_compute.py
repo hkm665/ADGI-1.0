@@ -198,7 +198,7 @@ class AdaptiveComputePolicy:
             return AdaptiveComputeDecision(
                 "halt_budget", current_layer, None, required_depth,
                 "hard_compute_budget_exhausted",
-                risky or current_layer < required_depth, attestation,
+                True, attestation,
             )
 
         if risky:
