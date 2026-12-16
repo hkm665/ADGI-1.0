@@ -333,7 +333,7 @@ def multi_exit_training_forward(
     attention_mask: "torch.Tensor | None" = None,
     stage_size: int = 8,
     exit_loss_weights: tuple[float, ...] | None = None,
-    ponder_coefficient: float = 0.0,
+    distillation_coefficient: float = 0.0,
     cognitive_state_vectors: "torch.Tensor | None" = None,
     cognitive_state_mask: "torch.Tensor | None" = None,
     cognitive_state_mode: str = "pooled",
@@ -349,8 +349,12 @@ def multi_exit_training_forward(
         raise ValueError("input_ids and labels must share [batch, sequence] shape")
     if isinstance(stage_size, bool) or not isinstance(stage_size, int) or stage_size <= 0:
         raise ValueError("stage_size must be a positive integer")
-    if not math.isfinite(float(ponder_coefficient)) or ponder_coefficient < 0:
-        raise ValueError("ponder_coefficient must be finite and non-negative")
+    if (
+        isinstance(distillation_coefficient, bool)
+        or not math.isfinite(float(distillation_coefficient))
+        or distillation_coefficient < 0
+    ):
+        raise ValueError("distillation_coefficient must be finite and non-negative")
     cfg = model.config
     if cfg.n_layers % stage_size:
         raise ValueError("stage_size must divide model layer count")
@@ -378,6 +382,19 @@ def multi_exit_training_forward(
         exits.append({"layer_end": end, "logits": logits, "loss": loss})
         start = end
 
+    teacher_logits = exits[-1]["logits"].detach()
+    for item in exits[:-1]:
+        student_log_probs = F.log_softmax(
+            item["logits"][:, :-1, :].float(), dim=-1
+        )
+        teacher_probs = F.softmax(teacher_logits[:, :-1, :].float(), dim=-1)
+        per_token_kl = F.kl_div(
+            student_log_probs, teacher_probs, reduction="none"
+        ).sum(dim=-1)
+        if attention_mask is not None:
+            valid = attention_mask[:, 1:].bool()
+            per_token_kl = per_token_kl.masked_select(valid)
+        item["distillation_loss"] = per_token_kl.mean()
     if exit_loss_weights is None:
         weights = tuple(1.0 / len(exits) for _ in exits)
     else:
@@ -390,14 +407,19 @@ def multi_exit_training_forward(
         total = float(sum(exit_loss_weights))
         weights = tuple(float(w) / total for w in exit_loss_weights)
     supervised_loss = sum(w * item["loss"] for w, item in zip(weights, exits))
+    distillation_loss = sum(
+        w * item.get("distillation_loss", torch.zeros_like(item["loss"]))
+        for w, item in zip(weights, exits)
+    )
     expected_depth = sum(
         w * item["layer_end"] for w, item in zip(weights, exits)
     ) / cfg.n_layers
-    total_loss = supervised_loss + float(ponder_coefficient) * expected_depth
+    total_loss = supervised_loss + float(distillation_coefficient) * distillation_loss
     return {
         "loss": total_loss,
         "supervised_loss": supervised_loss,
-        "ponder_loss": expected_depth,
+        "distillation_loss": distillation_loss,
+        "expected_depth_fraction": expected_depth / cfg.n_layers,
         "exits": tuple(exits),
         "exit_loss_weights": weights,
     }
