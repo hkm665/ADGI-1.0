@@ -142,20 +142,39 @@ class HCCPRuntime:
             item for item in prepared["active_records"]
             if (item.get("source") or {}).get("turn_id") not in recent_ids
         ]
-        old_active.sort(key=lambda item: (
+        protected_kinds = {
+            "fact", "constraint", "decision", "correction", "instruction",
+            "safety_rule", "permission", "prohibition", "open_question",
+            "unclassified",
+        }
+        mandatory = [
+            item for item in old_active
+            if item.get("kind", "unclassified") in protected_kinds
+            or item.get("protected") is True
+        ]
+        optional = [item for item in old_active if item not in mandatory]
+        remaining = token_budget - recent_cost
+        mandatory_cost = sum(count(item["text"]) for item in mandatory)
+        if mandatory_cost > remaining:
+            raise ValueError(
+                "protected older evidence exceeds remaining token budget; "
+                "increase budget or explicitly review the evidence"
+            )
+        selected = list(mandatory)
+        remaining -= mandatory_cost
+        optional.sort(key=lambda item: (
             -float(item.get("importance", 0.0)),
             str(item.get("id", "")),
         ))
-        selected = []
-        remaining = token_budget - recent_cost
         omitted = []
-        for item in old_active:
+        for item in optional:
             item_cost = count(item["text"])
             if item_cost <= remaining:
                 selected.append(item)
                 remaining -= item_cost
             else:
                 omitted.append(item["id"])
+        selected.sort(key=lambda item: str(item.get("id", "")))
 
         return {
             "schema": "adgi-hccp-runtime-context-v1",
