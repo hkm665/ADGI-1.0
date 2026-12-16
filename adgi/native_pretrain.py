@@ -202,6 +202,7 @@ def _run_long_context_objective(args) -> int:
         "amsgrad": False,
         "grad_clip_norm": 1.0,
         "gradient_horizon_chunks": gradient_horizon,
+        "backward_strategy": "WINDOWED_TBPTT" if gradient_horizon is not None else "FULL_BPTT",
     }
     tokenizer_fingerprint = hashlib.sha256(json.dumps(
         tokenizer.to_metadata(), sort_keys=True, separators=(",", ":"), ensure_ascii=False
@@ -300,6 +301,7 @@ def _run_long_context_objective(args) -> int:
         "activation_checkpointing": args.activation_checkpointing,
         "gradient_mode": "TBPTT" if gradient_horizon is not None else "FULL_BPTT",
         "gradient_horizon_chunks": gradient_horizon,
+        "backward_strategy": "WINDOWED_TBPTT" if gradient_horizon is not None else "FULL_BPTT",
         "warning": "Validation documents are held out but validation loss is not yet computed by this CLI.",
     }
     print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
