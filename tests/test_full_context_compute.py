@@ -275,9 +275,11 @@ class FullContextComputeTests(unittest.TestCase):
             vocab_size=64, d_model=32, n_layers=3, n_heads=4,
             n_kv_heads=2, d_ff=64, max_seq_len=8, enable_lcsi=True,
         ))
+        seen_position_ids = []
         def fake_range(hidden, *, layer_start, layer_end, attention_mask=None,
                        cognitive_state_vectors=None, cognitive_state_mask=None,
                        cognitive_state_mode="cross_attention", position_ids=None):
+            seen_position_ids.append(position_ids.detach().clone())
             return {
                 "hidden_states": hidden,
                 "moe_aux_loss": hidden.new_tensor(1.0 if layer_end - layer_start == 2 else 3.0),
@@ -291,6 +293,10 @@ class FullContextComputeTests(unittest.TestCase):
         )
         result = computer(torch.tensor([[4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]]))
         self.assertEqual(result["exchange_count"], 2)
+        self.assertTrue(torch.equal(
+            seen_position_ids[0],
+            torch.tensor([list(range(8)), list(range(8, 16))]),
+        ))
         self.assertTrue(torch.allclose(result["moe_aux_loss"], torch.tensor(5.0 / 3.0)))
         self.assertIn("layer-weighted", result["moe_aux_loss_scope"])
 
