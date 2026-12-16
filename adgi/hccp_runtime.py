@@ -143,7 +143,7 @@ class HCCPRuntime:
 
         turns = self._turns.get(session_id, OrderedDict())
         evidence = self._evidence.get(session_id, OrderedDict())
-        recent = list(turns.values())[-recent_turn_limit:] if recent_turn_limit else []
+        recent = deepcopy(list(turns.values())[-recent_turn_limit:]) if recent_turn_limit else []
         recent_ids = {item["turn_id"] for item in recent}
 
         def count_context(
@@ -152,10 +152,10 @@ class HCCPRuntime:
         ) -> int:
             # The serving adapter must apply the actual chat template and tokenizer
             # to this complete candidate context, not sum isolated text fragments.
-            value = token_counter({
+            value = token_counter(deepcopy({
                 "recent_turns": recent_turns,
                 "active_older_evidence": older_evidence,
-            })
+            }))
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise ValueError("token_counter must return a non-negative integer")
             return value
@@ -167,7 +167,7 @@ class HCCPRuntime:
                 "increase budget or use an explicit user-approved context policy"
             )
 
-        prepared = prepare_context_evidence(list(evidence.values()))
+        prepared = prepare_context_evidence(deepcopy(list(evidence.values())))
         # A recent-turn duplicate may have been collapsed behind an older
         # canonical record. Exclude both its own ID and that canonical ID so
         # the same assertion is not injected alongside the verbatim recent turn.
