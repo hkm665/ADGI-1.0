@@ -90,7 +90,9 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             result = runtime.search("shared claim", **self.scope, token_budget=1)
             self.assertEqual(result.handles, [high])
             self.assertNotIn(low, result.handles)
-            self.assertAlmostEqual(result.items[0]["score_components"]["confidence"], 0.095)
+            components = result.items[0]["score_components"]
+            self.assertAlmostEqual(components["confidence"], 0.095)
+            self.assertAlmostEqual(result.items[0]["priority"], sum(components.values()))
         finally:
             runtime.close()
 
@@ -843,7 +845,12 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         self.assertIn(high.memory_id, result_ids)
         self.assertNotIn(low.memory_id, result_ids)
         high_payload = next(item for item in result.items if item["memory_id"] == high.memory_id)
-        self.assertAlmostEqual(high_payload["score_components"]["confidence"], 0.114)
+        components = high_payload["score_components"]
+        self.assertAlmostEqual(components["confidence"], 0.114)
+        freshness = components["freshness_multiplier"]
+        base_score = sum(value for key, value in components.items()
+                         if key != "freshness_multiplier")
+        self.assertAlmostEqual(high_payload["priority"], base_score * freshness)
 
 
 
