@@ -59,6 +59,7 @@ class AdaptiveStageAudit:
     out_of_distribution: bool
     decision: str
     reason: str
+    halting_probability: float | None = None
 
 
 def _normalized_entropy(logits: "torch.Tensor") -> float:
@@ -110,6 +111,8 @@ def adaptive_forward(
     max_refinement_passes: int = 0,
     refinement_layers: int = 8,
     max_executed_layers: int | None = None,
+    halting_controller: Any | None = None,
+    halt_probability_threshold: float = 0.90,
 ) -> dict[str, Any]:
     """Run staged inference, returning logits and an auditable decision trace.
 
@@ -132,6 +135,12 @@ def adaptive_forward(
         raise ValueError("policy max_layers must equal model.config.n_layers")
     if not math.isfinite(float(task_complexity)) or not 0 <= task_complexity <= 1:
         raise ValueError("task_complexity must be finite and in [0, 1]")
+    if (
+        isinstance(halt_probability_threshold, bool)
+        or not math.isfinite(float(halt_probability_threshold))
+        or not 0 <= halt_probability_threshold <= 1
+    ):
+        raise ValueError("halt_probability_threshold must be finite and in [0, 1]")
     if not math.isfinite(float(budget_remaining_fraction)) or not 0 < budget_remaining_fraction <= 1:
         raise ValueError("budget_remaining_fraction must be finite and in (0, 1]")
     if max_executed_layers is not None and (
@@ -196,6 +205,36 @@ def adaptive_forward(
             out_of_distribution=evidence.out_of_distribution,
         )
         decision = active_policy.decide(layer_end, signals)
+        halt_probability = None
+        if decision.action == "halt_early" and halting_controller is not None:
+            features = torch.tensor([[
+                signals.task_complexity,
+                signals.prediction_uncertainty,
+                signals.prediction_stability,
+                signals.representation_convergence,
+                signals.evidence_sufficiency,
+                signals.answerability,
+                signals.budget_remaining_fraction,
+            ]], device=input_ids.device, dtype=model.token_embedding.weight.dtype)
+            try:
+                parameter = next(halting_controller.parameters())
+                with torch.no_grad():
+                    controller_logits = halting_controller(
+                        features.to(device=parameter.device, dtype=parameter.dtype)
+                    )
+                if controller_logits.numel() == 1 and torch.isfinite(controller_logits).all().item():
+                    halt_probability = float(torch.sigmoid(controller_logits.reshape(-1)[0]).item())
+            except (StopIteration, RuntimeError, TypeError, ValueError):
+                halt_probability = None
+            if halt_probability is None or halt_probability < halt_probability_threshold:
+                decision = AdaptiveComputeDecision(
+                    action="continue",
+                    current_layer=layer_end,
+                    next_layer_end=min(layer_end + active_policy.stage_size, budget_cap),
+                    required_minimum_depth=decision.required_minimum_depth,
+                    reason="learned_halting_gate_not_calibrated_or_below_threshold",
+                    requires_abstention_or_qualification=False,
+                )
         if (
             layer_end == budget_cap
             and budget_cap < cfg.n_layers
@@ -223,6 +262,7 @@ def adaptive_forward(
             out_of_distribution=signals.out_of_distribution,
             decision=decision.action,
             reason=decision.reason,
+            halting_probability=halt_probability,
         ))
         last_logits = logits
         executed = layer_end
