@@ -43,6 +43,10 @@ class AdaptiveControllerTests(unittest.TestCase):
             vocab_size=32, d_model=16, n_layers=48, n_heads=4,
             n_kv_heads=2, d_ff=32, max_seq_len=16, dropout=0.0,
         )).eval()
+        model.lm_head = torch.nn.Linear(16, 32, bias=True)
+        torch.nn.init.zeros_(model.lm_head.weight)
+        torch.nn.init.full_(model.lm_head.bias, -10.0)
+        model.lm_head.bias.data[0] = 10.0
         controller = AdaptiveHaltingController(hidden_dim=4).eval()
         for parameter in controller.parameters():
             torch.nn.init.zeros_(parameter)
