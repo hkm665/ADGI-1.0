@@ -94,7 +94,7 @@ def load_adaptive_halting_controller(checkpoint_path, *, map_location="cpu"):
     """Load a versioned controller checkpoint and its validation calibration."""
     if torch is None:
         raise RuntimeError("load_adaptive_halting_controller requires PyTorch")
-    payload = torch.load(Path(checkpoint_path), map_location=map_location, weights_only=False)
+    payload = torch.load(Path(checkpoint_path), map_location=map_location, weights_only=True)
     if not isinstance(payload, dict) or payload.get("schema_version") != 1:
         raise ValueError("unsupported adaptive controller checkpoint schema")
     if payload.get("feature_count") != len(FEATURE_ORDER):
