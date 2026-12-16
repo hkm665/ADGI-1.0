@@ -1,7 +1,7 @@
-# ADGI 80-Layer Architecture and 600 KiB+ Context Design
+# ADGI 48-Layer Base and 600 KiB+ Context Design
 
 **Document status:** Architecture proposal with an executable research baseline  
-**Implementation locations:** PR #67 (full-context computation) and PR #68 (lossless request intake)  
+**Implementation location:** PR #71 (full-context computation + lossless request intake; still Draft and not accepted)  
 **Primary objective:** Ensure a request containing at least 600 KiB of UTF-8 text can be accepted without truncation, processed through a deep shared Transformer backbone, and inspected later at exact source-byte spans—without applying dense global attention to the entire request.
 
 ---
@@ -47,9 +47,9 @@ The system must record separately:
 
 Do not label byte capacity as model context-window capacity.
 
-### 2.3 The 80-layer target
+### 2.3 The 48-layer canonical base
 
-The architecture target is an 80-layer Native Transformer profile. The existing small/default model configuration remains useful for tests and development. A profile setting is not evidence that an 80-layer model has been trained, fits a target accelerator, or provides better reasoning.
+The canonical ADGI Native Transformer base is fixed at exactly 48 physical layers. This supersedes the earlier 80-layer proposal. The existing small/default model configuration remains useful for tests and development. Adaptive computation may select a stopping stage within the same 48 existing blocks, but the staged forward path is not yet integrated; a policy scaffold alone is not evidence that layers are skipped safely or that quality is preserved. A profile setting is not evidence that a 48-layer model has been trained, fits a target accelerator, or provides better reasoning.
 
 ## 3. Full-context computation baseline
 
@@ -86,15 +86,15 @@ Approximate dominant terms:
 | Feed-forward stack | (O(LND D_{ff})) | Still evaluates every token at every layer |
 | Global latent fusion | (O(KCD)) | Latents aggregate information across chunk states; exact cost depends on implementation |
 
-For a conservative byte-tokenized case with (N=614{,}400), (W=2{,}048), and (L=80):
+For a conservative byte-tokenized case with (N=614{,}400), (W=2{,}048), and (L=48):
 
 - (C=300) chunks.
 - Dense attention has about 377.5 billion token-pair positions per layer.
 - Chunk-local attention has about 1.26 billion token-pair positions per layer.
 - The local-attention pair count is approximately 300 times smaller than dense global attention.
-- Across 80 layers, the local-attention count is still about 100.7 billion token-pair positions.
+- Across 48 layers, the local-attention count is still about 60.4 billion token-pair positions.
 
-These are operation-count comparisons, not measured FLOPs, speedups, memory use or latency. They exclude projections, feed-forward layers, activations, memory traffic, padding, kernel efficiency and hardware behavior. Chunking reduces the attention interaction term; it does not make a 600 KiB / 80-layer workload inexpensive.
+These are operation-count comparisons, not measured FLOPs, speedups, memory use or latency. They exclude projections, feed-forward layers, activations, memory traffic, padding, kernel efficiency and hardware behavior. Chunking reduces the attention interaction term; it does not make a 600 KiB / 48-layer workload inexpensive.
 
 ## 5. Global communication and information preservation
 
@@ -136,7 +136,7 @@ The byte manifest and exact-span API provide source fidelity. Retrieval can use 
 ## 7. Validation and benchmark plan
 
 Run the same sealed task set across:
-- 40, 60 and 80 layers;
+- the fixed 48-layer physical stack; execution-depth experiments are deferred until staged forward integration exists;
 - multiple chunk sizes, including 1,024, 2,048 and 4,096 tokens;
 - post-encoding fusion versus periodic exchange every 4 or 8 layers;
 - full-context-only, evidence-retrieval-only diagnostic baseline, and combined hybrid path.
@@ -175,7 +175,7 @@ A valid benchmark must identify hardware, software versions, dtype, attention ba
 - Verify checkpointed and non-checkpointed training paths are numerically and gradient consistent within defined tolerances.
 
 ### Gate D — resource feasibility
-- Complete 40/60/80-layer benchmarks at the target request sizes.
+- Complete 48-layer resource benchmarks at target request sizes; do not describe these as adaptive-depth benchmarks.
 - Report peak memory, throughput and latency on named hardware.
 - Define service limits and failure behavior; do not silently truncate or drop chunks.
 
@@ -186,10 +186,10 @@ A valid benchmark must identify hardware, software versions, dtype, attention ba
 
 ## 9. Current implementation boundary
 
-PR #71 consolidates the 80-layer profile, lossless request intake, exact byte-span retrieval, full-context computation, multi-latent chunk compression and opt-in PICE path into one review unit.
+PR #71 contains the full-context computation, lossless request intake, exact byte-span retrieval, multi-latent chunk compression and opt-in PICE path. Its original 80-layer profile is being replaced by the canonical 48-layer profile; this PR remains Draft until exact-head full-suite and architecture integration acceptance.
 
 The current baseline does **not** establish:
-- production feasibility for 600 KiB at 80 layers on unspecified hardware;
+- production feasibility for 600 KiB at 48 layers on unspecified hardware;
 - reasoning-quality improvement;
 - lossless preservation of every token in the finite latent representation;
 - production promotion of periodic inter-chunk exchange;
