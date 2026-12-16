@@ -646,5 +646,39 @@ class NLPSystemTests(unittest.TestCase):
         self.assertFalse(result["memory_promoted"])
 
 
+    def test_persisted_conversation_turns_are_append_only_for_both_stores(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            stores = [
+                InMemoryConversationStore(),
+                SQLiteConversationStore(str(Path(temp_dir) / "conversation.sqlite")),
+            ]
+            for index, store in enumerate(stores):
+                conversation_id = f"append-only-{index}"
+                original = ConversationTurn(
+                    turn_id=f"turn-{index}", role="user", content="immutable source",
+                    source="user_input", created_at="2026-01-01T00:00:00+00:00",
+                )
+                store.save(
+                    ConversationState(conversation_id=conversation_id, turns=(original,)),
+                    expected_version=0,
+                )
+                with self.assertRaisesRegex(ValueError, "append-only"):
+                    store.save(
+                        ConversationState(conversation_id=conversation_id, turns=()),
+                        expected_version=1,
+                    )
+                with self.assertRaisesRegex(ValueError, "append-only"):
+                    changed = ConversationTurn(
+                        turn_id=original.turn_id, role="user", content="rewritten source",
+                        source="user_input", created_at=original.created_at,
+                    )
+                    store.save(
+                        ConversationState(conversation_id=conversation_id, turns=(changed,)),
+                        expected_version=1,
+                    )
+                self.assertEqual(store.load(conversation_id).turns, (original,))
+
+
+
 if __name__ == "__main__":
     unittest.main()
