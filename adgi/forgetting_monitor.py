@@ -47,9 +47,14 @@ def build_forgetting_protocol(
     for task_id, raw in task_specs.items():
         if not isinstance(task_id, str) or not task_id or not isinstance(raw, Mapping):
             raise ValueError("each task requires a non-empty string ID and mapping specification")
+        unknown_task_fields = set(raw) - {"role", "weight", "minimum_score", "max_regression"}
+        if unknown_task_fields:
+            raise ValueError(f"task {task_id} has unsupported fields: {sorted(unknown_task_fields)}")
         role = raw.get("role")
         if role not in {"retained", "new"}:
             raise ValueError(f"task {task_id} role must be retained or new")
+        if "minimum_score" in raw and role != "retained":
+            raise ValueError("minimum_score is only valid for retained tasks")
         weight = _finite_number(raw.get("weight"), f"{task_id}.weight", minimum=0.0)
         if weight <= 0:
             raise ValueError(f"{task_id}.weight must be > 0")
@@ -84,12 +89,40 @@ def build_forgetting_protocol(
 
 
 def validate_forgetting_protocol(protocol: Mapping[str, Any]) -> None:
+    """Validate both the content hash and the complete v1 protocol contract.
+
+    A valid hash proves only that bytes are internally consistent. It does not
+    make an otherwise malformed or semantically unsupported protocol valid.
+    Rebuild the canonical payload through the same strict constructor so
+    correctly re-hashed malformed documents fail closed as well.
+    """
     if not isinstance(protocol, Mapping) or protocol.get("schema") != SCHEMA:
         raise ValueError("unsupported forgetting protocol")
+    required_fields = {
+        "schema", "score_contract", "benchmark_digest", "tasks",
+        "penalty_lambda", "min_net_gain", "max_no_train_drift",
+        "protocol_sha256",
+    }
+    if set(protocol) != required_fields:
+        raise ValueError("forgetting protocol fields do not match the v1 schema")
     supplied = dict(protocol)
-    digest = supplied.pop("protocol_sha256", None)
+    digest = supplied.pop("protocol_sha256")
     if not isinstance(digest, str) or digest != canonical_sha256(supplied):
         raise ValueError("forgetting protocol SHA-256 mismatch")
+    if supplied.get("score_contract") != "normalized-0-to-1-higher-is-better":
+        raise ValueError("unsupported forgetting score contract")
+    try:
+        rebuilt = build_forgetting_protocol(
+            supplied["benchmark_digest"],
+            supplied["tasks"],
+            penalty_lambda=supplied["penalty_lambda"],
+            min_net_gain=supplied["min_net_gain"],
+            max_no_train_drift=supplied["max_no_train_drift"],
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"invalid forgetting protocol structure: {exc}") from exc
+    if rebuilt != dict(protocol):
+        raise ValueError("forgetting protocol is not in canonical v1 form")
 
 
 def evaluate_forgetting_sentinels(
