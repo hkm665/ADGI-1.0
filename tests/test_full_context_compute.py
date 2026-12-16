@@ -277,7 +277,7 @@ class FullContextComputeTests(unittest.TestCase):
         ))
         def fake_range(hidden, *, layer_start, layer_end, attention_mask=None,
                        cognitive_state_vectors=None, cognitive_state_mask=None,
-                       cognitive_state_mode="cross_attention"):
+                       cognitive_state_mode="cross_attention", position_ids=None):
             return {
                 "hidden_states": hidden,
                 "moe_aux_loss": hidden.new_tensor(1.0 if layer_end - layer_start == 2 else 3.0),
