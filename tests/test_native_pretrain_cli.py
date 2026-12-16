@@ -79,6 +79,38 @@ class LongContextPretrainCliTests(unittest.TestCase):
             self.assertEqual(payload["identity"]["gradient_mode"], "FULL_BPTT")
             self.assertEqual(payload["global_step"], 2)
 
+            # Resume must supply the same tokenizer metadata used when saving;
+            # otherwise the strengthened checkpoint identity must reject it.
+            resumed_stream = io.StringIO()
+            with contextlib.redirect_stdout(resumed_stream):
+                resumed_exit = main([
+                    "--data", str(corpus),
+                    "--output", str(checkpoint),
+                    "--resume", str(checkpoint),
+                    "--objective", "LONG_CONTEXT_CAUSAL_LM",
+                    "--profile", "smoke",
+                    "--epochs", "1",
+                    "--batch-size", "1",
+                    "--max-seq-len", "32",
+                    "--chunk-size", "8",
+                    "--memory-slots", "2",
+                    "--chunk-latent-count", "2",
+                    "--d-model", "16",
+                    "--layers", "2",
+                    "--heads", "4",
+                    "--kv-heads", "2",
+                    "--d-ff", "32",
+                    "--tokenizer-vocab-size", "260",
+                    "--tokenizer-sample-bytes", "1024",
+                    "--validation-fraction", "0",
+                    "--full-bptt",
+                    "--max-steps", "3",
+                    "--device", "cpu",
+                ])
+            self.assertEqual(resumed_exit, 0)
+            resumed_report = json.loads(resumed_stream.getvalue())
+            self.assertEqual(resumed_report["global_step"], 3)
+
 
     def test_long_context_cli_uses_streaming_tbptt_windows(self):
         with tempfile.TemporaryDirectory() as directory:
