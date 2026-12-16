@@ -174,8 +174,9 @@ def _validate_parent_checkpoint_binding(round_metadata, resume_payload, checkpoi
     """Return whether this is a valid parent->child transition; same-round resume returns False."""
     if round_metadata is None or round_metadata.get("round_index", 1) <= 1:
         raise ValueError("parent checkpoint binding is only valid for later MRKE rounds")
-    if not isinstance(resume_payload, dict):
-        raise ValueError("later MRKE rounds require a valid parent/resume checkpoint")
+    round_metadata = _validated_multi_round_metadata(round_metadata)
+    if not isinstance(resume_payload, dict) or resume_payload.get("schema") != CHECKPOINT_SCHEMA:
+        raise ValueError("later MRKE rounds require a valid ADGI native parent/resume checkpoint")
     training_state = resume_payload.get("training_state")
     if not isinstance(training_state, dict):
         raise ValueError("resume checkpoint is missing training_state")
@@ -212,8 +213,10 @@ def main(argv=None) -> int:
     round_metadata = _load_round_manifest(args.round_manifest)
     if round_metadata is not None and not args.use_cognitive_context:
         raise ValueError("--round-manifest requires --use-cognitive-context")
-    if args.allow_multi_round_transition and round_metadata is None:
-        raise ValueError("--allow-multi-round-transition requires --round-manifest")
+    if args.allow_multi_round_transition and (
+        round_metadata is None or round_metadata.get("round_index", 1) <= 1
+    ):
+        raise ValueError("--allow-multi-round-transition requires a later-round manifest")
     if round_metadata is not None and round_metadata["round_index"] > 1 and not args.resume:
         raise ValueError("later MRKE rounds require --resume with the declared parent checkpoint")
     documents = load_text_documents(args.data)
