@@ -87,34 +87,48 @@ class NLPSystemTests(unittest.TestCase):
     def test_live_capture_only_persists_reviewable_memory_candidates(self):
         memory = CausalMemoryRuntime()
         try:
-            nlp = NLPSystem(
-                provider=self.provider, store=self.store, memory_runtime=memory,
-                memory_scope_resolver=lambda conversation_id: {
+            def trusted_scope(conversation_id):
+                if conversation_id != "owned-conversation":
+                    raise PermissionError("conversation is not owned by authenticated subject")
+                return {
                     "subject": "alice", "purpose": "conversation",
                     "tenant_id": "tenant-1", "domain_id": "project-1",
-                },
+                }
+
+            nlp = NLPSystem(
+                provider=self.provider, store=self.store, memory_runtime=memory,
+                memory_scope_resolver=trusted_scope,
             )
+            # Deliberately hostile candidate scope and wildcard ACL must be ignored.
             candidate = MemoryRecord(
-                tenant_id="tenant-1", domain_id="project-1",
+                tenant_id="attacker-tenant", domain_id="attacker-domain",
                 idempotency_key="turn-candidate", entity_type="FACT",
                 content="User stated a project constraint",
                 source_refs=("conversation:c-capture", "turn:turn-1"),
-                status="PENDING", allowed_subjects=("alice",),
-                allowed_purposes=("conversation",),
+                status="PENDING", allowed_subjects=("*", "mallory"),
+                allowed_purposes=("*", "admin"),
             )
-            handle = nlp.capture_memory_candidate(candidate)
+            handle = nlp.capture_memory_candidate("owned-conversation", candidate)
             stored = memory.get(
                 handle, subject="alice", purpose="conversation",
                 tenant_id="tenant-1", domain_id="project-1")
             self.assertEqual(stored["status"], "PENDING")
+            self.assertEqual(stored["tenant_id"], "tenant-1")
+            self.assertEqual(stored["domain_id"], "project-1")
+            with self.assertRaises(PermissionError):
+                memory.get(handle, subject="mallory", purpose="admin",
+                           tenant_id="tenant-1", domain_id="project-1")
             with self.assertRaises(ValueError):
                 nlp.capture_memory_candidate(
+                    "owned-conversation",
                     MemoryRecord(
                         tenant_id="tenant-1", domain_id="project-1",
                         idempotency_key="unsafe", entity_type="FACT",
                         content="unverified statement", source_refs=("turn:2",),
                         status="ACTIVE",
                     ))
+            with self.assertRaises(ValueError):
+                nlp.capture_memory_candidate("foreign-conversation", candidate)
         finally:
             memory.close()
 
