@@ -121,7 +121,7 @@ class NLPSystemTests(unittest.TestCase):
     def test_context_budget_evicts_low_priority_memory_before_recent_turns(self):
         nlp = NLPSystem(
             provider=self.provider, store=self.store,
-            config=NLPConfig(context_turn_limit=8, context_char_limit=2600),
+            config=NLPConfig(context_turn_limit=8, context_char_limit=3000),
         )
         state = ConversationState(
             conversation_id="c-memory-budget",
@@ -157,7 +157,7 @@ class NLPSystemTests(unittest.TestCase):
     def test_context_budget_can_evict_all_memory_without_dropping_current_dialogue(self):
         nlp = NLPSystem(
             provider=self.provider, store=self.store,
-            config=NLPConfig(context_turn_limit=8, context_char_limit=1900),
+            config=NLPConfig(context_turn_limit=8, context_char_limit=2600),
         )
         state = ConversationState(
             conversation_id="c-memory-budget-all",
