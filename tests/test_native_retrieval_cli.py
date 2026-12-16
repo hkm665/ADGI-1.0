@@ -103,8 +103,12 @@ class NativeRetrievalTrainingCliTests(unittest.TestCase):
             )
             self.assertFalse(training_state["resume_supported"])
             self.assertEqual(training_state["checkpoint_kind"], "partial_inference_snapshot")
+            payload = torch.load(output_path, map_location="cpu", weights_only=True)
             self.assertIsNone(payload["optimizer_state"])
-            resume_model = build_model(config)
+            resume_model = build_model(NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=2048, dropout=0.0,
+            ))
             before_resume = {
                 name: value.detach().clone()
                 for name, value in resume_model.state_dict().items()
