@@ -186,6 +186,22 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
                     expected_multi_round_metadata=self.round_one(),
                 )
 
+    def test_schema_bearing_checkpoint_metadata_is_not_downgraded_to_legacy(self):
+        config = NativeTransformerConfig(
+            vocab_size=ByteTokenizer().vocab_size, d_model=16,
+            n_layers=1, n_heads=2, n_kv_heads=1, d_ff=32,
+            max_seq_len=16, dropout=0.0,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "malformed-round.pt"
+            model = build_model(config)
+            save_native_checkpoint(
+                checkpoint, model,
+                training_state={"multi_round": {"schema": "unrecognized-mrke-schema"}},
+            )
+            with self.assertRaisesRegex(ValueError, "schema is unsupported"):
+                load_native_checkpoint(checkpoint, build_model(config))
+
     def test_explicit_cross_round_transition_pins_parent_checkpoint_and_ledger(self):
         import hashlib
 
