@@ -162,7 +162,13 @@ class RetrievalResult:
 
 
 class CausalMemoryRuntime:
-    """Versioned SQLite memory with evidence-gated graph and ACL-aware caches."""
+    """Versioned SQLite memory with evidence-gated graph and ACL-aware caches.
+
+    Mutation methods are trusted-internal primitives, not caller authentication
+    boundaries. A host service must authorize the actor and scope before invoking
+    write/link/correct/feedback/mark_conflict/archive; provider output must never
+    call these methods directly.
+    """
 
     def __init__(self, path: str | Path = ":memory:", *, cache_capacity: int = 512,
                  cache_byte_capacity: int = 8 * 1024 * 1024,
