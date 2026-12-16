@@ -288,7 +288,7 @@ Standard RoPE self-attention is invariant to adding the same constant offset to 
 This also limits the architectural claim: passing request-global IDs through a chunk-local attention stack is an API/coordinate-integrity guarantee, not by itself proof that the model learns absolute relationships across chunks. Cross-chunk position semantics still depend on PICE's chunk/latent position encoding and information exchange, and must be measured independently. The causal PICE non-interference tests remain outstanding.
 
 
-## 12. PR #71 implementation delta at HEAD 8b3dbad4 (2026-12-16)
+## 12. PR #71 implementation delta (source HEAD 068bbbd8; tests through 4a2bcd42, 2026-12-16)
 
 A subsequent PR #71 source revision has removed the valid-token position clamp and introduced a distinct `max_position_embeddings` config field. The 80-layer profile now sets `max_seq_len=4096` for the active local window and `max_position_embeddings=1,000,000` for absolute RoPE coordinates. Attention checks semantic positions against the latter while retaining the existing `position_offset == past_len` KV-cache invariant.
 
