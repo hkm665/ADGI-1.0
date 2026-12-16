@@ -183,6 +183,7 @@ def test_long_context_causal_checkpoint_round_trip_restores_memory_and_optimizer
         tokenizer_fingerprint="byte-tokenizer-v1",
         data_manifest_sha256="a" * 64,
         optimizer_config={"class": "AdamW", "learning_rate": 1e-3, "gradient_horizon_chunks": None},
+        tokenizer_metadata={"tokenizer": "byte-tokenizer-v1", "vocab_size": 64},
     )
     assert metadata["global_step"] == 7
     assert metadata["objective_id"] == "LONG_CONTEXT_CAUSAL_LM"
@@ -219,6 +220,7 @@ def test_long_context_causal_checkpoint_rejects_identity_mismatch_before_restore
             tokenizer_fingerprint="byte-tokenizer-v1",
             data_manifest_sha256="b" * 64,
             optimizer_config={"class": "AdamW", "learning_rate": 2e-3, "gradient_horizon_chunks": None},
+            tokenizer_metadata={"tokenizer": "byte-tokenizer-v1", "vocab_size": 64},
         )
     for name, value in trainer.state_dict().items():
         assert torch.equal(value, before[name]), name
@@ -571,3 +573,28 @@ def test_activation_checkpointing_recomputes_partial_final_chunk_with_bound_posi
         and torch.count_nonzero(parameter.grad).item() > 0
         for parameter in model.parameters()
     )
+
+
+def test_v1_checkpoint_schema_is_rejected_after_identity_schema_upgrade(tmp_path):
+    trainer = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4),
+        chunk_size=3,
+        memory_slots=3,
+        chunk_latent_count=2,
+    )
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=1e-3)
+    path = tmp_path / "legacy-v1.pt"
+    torch.save({"schema": "adgi-long-context-causal-checkpoint-v1"}, path)
+    before = {name: value.detach().clone() for name, value in trainer.state_dict().items()}
+    with pytest.raises(ValueError, match="unsupported LONG_CONTEXT_CAUSAL_LM checkpoint schema"):
+        load_long_context_causal_checkpoint(
+            str(path),
+            trainer,
+            optimizer=optimizer,
+            tokenizer_fingerprint="byte-tokenizer-v1",
+            data_manifest_sha256="c" * 64,
+            tokenizer_metadata={"tokenizer": "byte-tokenizer-v1", "vocab_size": 64},
+        )
+    for name, value in trainer.state_dict().items():
+        assert torch.equal(value, before[name]), name
+    assert not optimizer.state_dict()["state"]
