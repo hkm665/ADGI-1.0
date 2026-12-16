@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "adgi"
+dynamic = ["version"]
+description = "ADGI cognitive architecture and native model runtime"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "Proprietary"}
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+]
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["adgi*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "adgi._version.__version__"}
+
+[tool.setuptools.package-data]
+adgi = ["**/*.json", "**/*.yaml", "**/*.yml", "**/*.txt"]
