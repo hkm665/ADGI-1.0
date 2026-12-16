@@ -245,6 +245,32 @@ def test_activation_checkpointing_matches_eager_loss_and_gradients():
         assert torch.allclose(param_a.grad, param_b.grad, atol=2e-5, rtol=2e-4), name_a
 
 
+def test_tbptt_preserves_forward_values_and_reports_distinct_gradient_policy():
+    torch.manual_seed(47)
+    full_model = _model(layers=2, max_seq_len=4)
+    tbptt_model = _model(layers=2, max_seq_len=4)
+    tbptt_model.load_state_dict(full_model.state_dict())
+    full = LongContextCausalTrainer(
+        full_model, chunk_size=3, memory_slots=3, chunk_latent_count=2,
+        gradient_horizon_chunks=None,
+    )
+    bounded = LongContextCausalTrainer(
+        tbptt_model, chunk_size=3, memory_slots=3, chunk_latent_count=2,
+        gradient_horizon_chunks=2,
+    )
+    bounded.load_state_dict(full.state_dict())
+    tokens = torch.tensor([[4, 7, 9, 12, 15, 18, 21, 24, 27]])
+    full_result = full(tokens, return_chunk_logits=True)
+    bounded_result = bounded(tokens, return_chunk_logits=True)
+    assert torch.allclose(full_result["loss"], bounded_result["loss"], atol=1e-6, rtol=1e-6)
+    assert full_result["gradient_mode"] == "FULL_BPTT"
+    assert bounded_result["gradient_mode"] == "TBPTT"
+    assert bounded_result["gradient_horizon_chunks"] == 2
+    assert len(full_result["chunk_logits"]) == len(bounded_result["chunk_logits"])
+    for full_logits, bounded_logits in zip(full_result["chunk_logits"], bounded_result["chunk_logits"]):
+        assert torch.allclose(full_logits, bounded_logits, atol=1e-6, rtol=1e-6)
+
+
 def test_checkpoint_identity_binds_activation_checkpointing_mode(tmp_path):
     trainer = LongContextCausalTrainer(
         _model(layers=2, max_seq_len=4),
