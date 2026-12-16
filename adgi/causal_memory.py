@@ -201,13 +201,39 @@ class CausalMemoryRuntime:
                 row = self._db.execute(
                     "SELECT memory_id,version FROM memories WHERE tenant_id=? AND domain_id=? AND idempotency_key=? ORDER BY version DESC LIMIT 1",
                     (record.tenant_id, record.domain_id, record.idempotency_key)).fetchone()
+                source_hash = record.source_hash or hashlib.sha256(record.content.encode("utf-8")).hexdigest()
+                if row:
+                    current = self._db.execute(
+                        "SELECT * FROM memories WHERE memory_id=? AND version=?",
+                        (row["memory_id"], row["version"]),
+                    ).fetchone()
+                    same_payload = (
+                        current["entity_type"] == record.entity_type
+                        and current["content"] == record.content
+                        and current["source_refs"] == _json(record.source_refs)
+                        and current["source_hash"] == source_hash
+                        and current["valid_from"] == record.valid_from
+                        and current["valid_to"] == record.valid_to
+                        and current["decay_class"] == record.decay_class
+                        and current["importance"] == float(record.importance)
+                        and current["causal_value"] == float(record.causal_value)
+                        and current["reliability"] == float(record.reliability)
+                        and current["reuse_utility"] == float(record.reuse_utility)
+                        and current["confidence"] == float(record.confidence)
+                        and current["status"] == record.status
+                        and current["allowed_subjects"] == _json(record.allowed_subjects)
+                        and current["allowed_purposes"] == _json(record.allowed_purposes)
+                        and current["sensitivity"] == record.sensitivity
+                        and current["metadata"] == _json(dict(record.metadata))
+                    )
+                    if same_payload:
+                        return MemoryHandle(row["memory_id"], int(row["version"]))
                 now = _now()
                 memory_id = row["memory_id"] if row else str(uuid.uuid4())
                 version = int(row["version"]) + 1 if row else 1
                 if row:
                     self._db.execute("UPDATE memories SET status='SUPERSEDED' WHERE memory_id=? AND version=?",
                                      (memory_id, row["version"]))
-                source_hash = record.source_hash or hashlib.sha256(record.content.encode("utf-8")).hexdigest()
                 values = (memory_id, record.tenant_id, record.domain_id, record.idempotency_key,
                           version, record.entity_type, record.content, _json(record.source_refs),
                           source_hash, record.valid_from, record.valid_to, now, record.decay_class,
