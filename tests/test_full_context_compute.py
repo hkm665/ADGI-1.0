@@ -22,6 +22,19 @@ class FullContextComputeTests(unittest.TestCase):
         )
         return build_model(config)
 
+    def test_left_padding_and_interior_mask_holes_are_rejected(self):
+        model = self._model()
+        computer = FullContextComputer(model, chunk_size=4, exchange_interval=0)
+        left_padded = torch.tensor([[0, 11, 12, 13]])
+        with self.assertRaisesRegex(ValueError, "right-padded contiguous prefixes"):
+            computer(left_padded, attention_mask=torch.tensor([[0, 1, 1, 1]]))
+        with self.assertRaisesRegex(ValueError, "right-padded contiguous prefixes"):
+            computer(left_padded, attention_mask=torch.tensor([[1, 0, 1, 0]]))
+
+        periodic = FullContextComputer(model, chunk_size=4, exchange_interval=2)
+        with self.assertRaisesRegex(ValueError, "right-padded contiguous prefixes"):
+            periodic(left_padded, attention_mask=torch.tensor([[0, 1, 1, 1]]))
+
     def test_baseline_chunks_preserve_request_global_rope_positions(self):
         model = self._model().eval()
         observed = []
