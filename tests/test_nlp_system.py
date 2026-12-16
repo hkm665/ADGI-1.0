@@ -87,7 +87,7 @@ class NLPSystemTests(unittest.TestCase):
             self.assertEqual(loaded["items"][0]["status"], "VERIFYING")
             self.assertEqual(loaded["items"][0]["confidence"], 0.25)
             self.assertEqual(loaded["handles"][0]["version"], 1)
-            self.assertEqual(loaded["tokens_used_method"], "utf8_byte_upper_bound")
+            self.assertEqual(loaded["tokens_used_method"], "utf8_bytes_upper_bound")
             # Provider context receives a minimal reasoning projection, never
             # canonical storage or ACL/governance fields.
             for private_field in (
@@ -631,10 +631,12 @@ class NLPSystemTests(unittest.TestCase):
         nlp = NLPSystem(
             provider=self.provider, store=self.store,
             config=NLPConfig(context_turn_limit=20, context_char_limit=700))
-        nlp.process("c-5", "第一轮" * 100)
-        result = nlp.process("c-5", "第二轮")
-        self.assertTrue(result["context_truncated"])
-        context = self.provider.requests[-1].context
+        # A 700-character envelope cannot preserve the current user turn plus
+        # the minimum safety metadata. The runtime must fail closed rather than
+        # return an over-budget or safety-stripped provider context.
+        with self.assertRaisesRegex(NLPSystemError, "context_char_limit is too small"):
+            nlp.process("c-5", "第一轮" * 100)
+        self.assertEqual(self.provider.requests, [])
         self.assertEqual(context["context_continuity_status"], "incomplete_requires_clarification")
         self.assertEqual(context["recent_turns"][-1]["content"], "第二轮")
         character_loss = context["context_loss_manifest"]["character_budget"]
