@@ -256,22 +256,26 @@ class CausalMemoryRuntime:
         if valid_from and valid_to and _time_gt(valid_from, valid_to):
             raise CausalMemoryError("edge valid_from must not be later than valid_to")
         with self._lock:
-            for handle in (source, target):
-                row = self._db.execute(
-                    "SELECT 1 FROM memories WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
-                    (handle.memory_id, handle.version, tenant_id, domain_id)).fetchone()
-                if not row:
-                    raise CausalMemoryError("edge endpoints must exist in the same tenant/domain")
-            edge_id = str(uuid.uuid4())
-            self._db.execute("INSERT INTO edges VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (edge_id, tenant_id, domain_id, source.memory_id, source.version,
-                 target.memory_id, target.version, edge_type, epistemic_status,
-                 confidence, _json(evidence_refs), _json(dict(scope or {})),
-                 valid_from, valid_to, _now()))
-            self._audit(tenant_id, domain_id, "memory_link", source.memory_id,
-                        {"target_id": target.memory_id, "edge_type": edge_type,
-                         "epistemic_status": epistemic_status})
-            self._db.commit()
+            try:
+                for handle in (source, target):
+                    row = self._db.execute(
+                        "SELECT 1 FROM memories WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
+                        (handle.memory_id, handle.version, tenant_id, domain_id)).fetchone()
+                    if not row:
+                        raise CausalMemoryError("edge endpoints must exist in the same tenant/domain")
+                edge_id = str(uuid.uuid4())
+                self._db.execute("INSERT INTO edges VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (edge_id, tenant_id, domain_id, source.memory_id, source.version,
+                     target.memory_id, target.version, edge_type, epistemic_status,
+                     confidence, _json(evidence_refs), _json(dict(scope or {})),
+                     valid_from, valid_to, _now()))
+                self._audit(tenant_id, domain_id, "memory_link", source.memory_id,
+                            {"target_id": target.memory_id, "edge_type": edge_type,
+                             "epistemic_status": epistemic_status})
+                self._db.commit()
+            except Exception:
+                self._db.rollback()
+                raise
             self._cache.clear()
             return edge_id
 
@@ -539,17 +543,21 @@ class CausalMemoryRuntime:
                                    (handle.memory_id, handle.version)).fetchone()
             if not row:
                 raise KeyError(handle.memory_id)
-            self._db.execute("INSERT INTO feedback VALUES(?,?,?,?,?,?,?)",
-                             (str(uuid.uuid4()), handle.memory_id, handle.version, outcome,
-                              usefulness, evidence_ref, _now()))
-            # Feedback changes reuse utility only; never confidence/reliability.
-            agg = self._db.execute("SELECT AVG(usefulness),COUNT(*) FROM feedback WHERE memory_id=?",
-                                   (handle.memory_id,)).fetchone()
-            self._db.execute("UPDATE memories SET reuse_utility=? WHERE memory_id=? AND version=?",
-                             (float(agg[0]), handle.memory_id, handle.version))
-            self._audit(row["tenant_id"], row["domain_id"], "memory_feedback", handle.memory_id,
-                        {"outcome": outcome, "usefulness": usefulness})
-            self._db.commit()
+            try:
+                self._db.execute("INSERT INTO feedback VALUES(?,?,?,?,?,?,?)",
+                                 (str(uuid.uuid4()), handle.memory_id, handle.version, outcome,
+                                  usefulness, evidence_ref, _now()))
+                # Feedback changes reuse utility only; never confidence/reliability.
+                agg = self._db.execute("SELECT AVG(usefulness),COUNT(*) FROM feedback WHERE memory_id=?",
+                                       (handle.memory_id,)).fetchone()
+                self._db.execute("UPDATE memories SET reuse_utility=? WHERE memory_id=? AND version=?",
+                                 (float(agg[0]), handle.memory_id, handle.version))
+                self._audit(row["tenant_id"], row["domain_id"], "memory_feedback", handle.memory_id,
+                            {"outcome": outcome, "usefulness": usefulness})
+                self._db.commit()
+            except Exception:
+                self._db.rollback()
+                raise
             self._invalidate(handle.memory_id)
 
     def mark_conflict(self, handles, *, tenant_id, domain_id, conflict_type, evidence_refs):
@@ -557,35 +565,44 @@ class CausalMemoryRuntime:
         if len(handles) < 2 or not conflict_type or not evidence_refs:
             raise CausalMemoryError("conflict marking requires 2+ handles, type and evidence")
         with self._lock:
-            # Validate the full set before mutating any row: conflict marking is atomic.
+            # Validate and mutate the complete set in one rollback-safe transaction.
+            try:
+                for handle in handles:
+                    row = self._db.execute(
+                        "SELECT status FROM memories WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
+                        (handle.memory_id, handle.version, tenant_id, domain_id)).fetchone()
+                    if row is None or row["status"] in {"ARCHIVED", "FROZEN"}:
+                        raise KeyError(handle.memory_id)
+                for handle in handles:
+                    self._db.execute(
+                        "UPDATE memories SET status='CONFLICTED' WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
+                        (handle.memory_id, handle.version, tenant_id, domain_id))
+                self._audit(tenant_id, domain_id, "memory_conflict_mark", None,
+                            {"handles": [asdict(h) for h in handles], "conflict_type": conflict_type,
+                             "evidence_refs": evidence_refs})
+                self._db.commit()
+            except Exception:
+                self._db.rollback()
+                raise
             for handle in handles:
-                row = self._db.execute(
-                    "SELECT status FROM memories WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
-                    (handle.memory_id, handle.version, tenant_id, domain_id)).fetchone()
-                if row is None or row["status"] in {"ARCHIVED", "FROZEN"}:
-                    raise KeyError(handle.memory_id)
-            for handle in handles:
-                self._db.execute(
-                    "UPDATE memories SET status='CONFLICTED' WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
-                    (handle.memory_id, handle.version, tenant_id, domain_id))
                 self._invalidate(handle.memory_id)
-            self._audit(tenant_id, domain_id, "memory_conflict_mark", None,
-                        {"handles": [asdict(h) for h in handles], "conflict_type": conflict_type,
-                         "evidence_refs": evidence_refs})
-            self._db.commit()
 
     def archive(self, handle, *, tenant_id, domain_id, reason):
         if not reason:
             raise CausalMemoryError("archive reason is required")
         with self._lock:
-            cur = self._db.execute(
-                "UPDATE memories SET status='ARCHIVED' WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=? AND status!='FROZEN'",
-                (handle.memory_id, handle.version, tenant_id, domain_id))
-            if cur.rowcount != 1:
-                raise KeyError(handle.memory_id)
-            self._audit(tenant_id, domain_id, "memory_archive", handle.memory_id,
-                        {"version": handle.version, "reason": reason})
-            self._db.commit()
+            try:
+                cur = self._db.execute(
+                    "UPDATE memories SET status='ARCHIVED' WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=? AND status!='FROZEN'",
+                    (handle.memory_id, handle.version, tenant_id, domain_id))
+                if cur.rowcount != 1:
+                    raise KeyError(handle.memory_id)
+                self._audit(tenant_id, domain_id, "memory_archive", handle.memory_id,
+                            {"version": handle.version, "reason": reason})
+                self._db.commit()
+            except Exception:
+                self._db.rollback()
+                raise
             self._invalidate(handle.memory_id)
 
     def materialize(self, handles, *, token_budget, subject, purpose, tenant_id,
