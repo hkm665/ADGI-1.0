@@ -109,6 +109,48 @@ LCSI remains experimental until all of the following hold:
 
 If a gate is not measured, it is unknown, not passed.
 
+## 8.1 Implementation contracts required before the first code change
+
+### Decode-time state availability
+
+The current Native Transformer permits the existing cognitive prefix only during prefill and rejects it when `past_key_values` are supplied. LCSI must not reuse or mutate the self-attention KV cache to store cognitive state.
+
+For the first prototype, treat LCSI state memory as immutable side input:
+- pass the same validated state vectors and validity mask to every decode step, including cached one-token steps;
+- do not append state vectors to token positions or advance RoPE positions for them;
+- do not place state K/V tensors in the ordinary self-attention KV tuple;
+- validate state identity/version once at generation start and preserve it for the full generation;
+- test full-sequence logits against incremental cached generation with identical state memory.
+
+A later optimization may precompute per-layer state K/V in a separate typed cache object, but that cache must be distinct from token KV and keyed by state version, model/checkpoint identity, layer and dtype/device. The first prototype should prefer explicit side input over cache optimization.
+
+### Initialization and gradient contract
+
+Use a normally initialized state-read projection and initialize only the residual modulation gate to exactly zero. Do not zero both the gate and the entire state branch: that can prevent gradients from reaching the state encoder/read projections.
+
+The required test sequence is:
+1. Before training, compare disabled baseline and enabled LCSI logits at zero gate; require exact equality where the implementation permits it, otherwise a strict documented numerical tolerance.
+2. Run a backward pass with a non-degenerate state intervention; verify a finite nonzero gradient reaches the gate.
+3. After one gate update (or a controlled nonzero gate), verify finite gradients can reach the state encoder and read projections.
+4. Confirm the original backbone parameters are unchanged in the zero-step equivalence test.
+
+### State-read numerical and masking contract
+
+Specify and test:
+- query normalization and state key/value normalization;
+- explicit state validity mask, with empty/all-masked memory producing an exact zero residual;
+- rejection of malformed batch/sequence/hidden dimensions, invalid type IDs, NaN/Inf values and incompatible dtype/device;
+- bounded maximum state-vector count and a deterministic overflow policy (reject, never silent truncation);
+- no use of untrusted raw text as validated state vectors; each vector must retain channel/type and provenance/version metadata outside the tensor payload.
+
+### Ablation accounting
+
+For prefix versus LCSI comparisons, report both:
+- equal user-visible context-token budget and equal training data/optimizer budget; and
+- parameter/compute accounting for the added state encoder and per-layer read modules.
+
+The LCSI-only arm must not receive more semantic information than the prefix arm. Prefix+LCSI must use the same validated source state, not a second or richer memory source.
+
 ## 9. Implementation sequence
 
 1. Audit the current Native block and cognitive-context interfaces against this contract.
