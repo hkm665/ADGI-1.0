@@ -696,7 +696,7 @@ class FullContextComputeTests(unittest.TestCase):
                 self.config = SimpleNamespace(
                     enable_lcsi=True, max_seq_len=2048,
                     max_position_embeddings=1_000_000,
-                    d_model=8, n_heads=2, vocab_size=260,
+                    d_model=8, n_heads=2, n_kv_heads=2, vocab_size=260,
                     n_layers=1, d_ff=16, ffn_type="swiglu",
                     moe_top_k=2, moe_num_experts=4,
                 )
@@ -852,7 +852,7 @@ class FullContextComputeTests(unittest.TestCase):
             def __init__(self):
                 super().__init__()
                 self.config = SimpleNamespace(
-                    enable_lcsi=True, max_seq_len=8, d_model=8, n_heads=2,
+                    enable_lcsi=True, max_seq_len=8, d_model=8, n_heads=2, n_kv_heads=2,
                     vocab_size=16, n_layers=1, d_ff=16, ffn_type="swiglu",
                     moe_top_k=2, moe_num_experts=4,
                 )
@@ -891,7 +891,7 @@ class FullContextComputeTests(unittest.TestCase):
         config = NativeTransformerConfig.adgi_80l_profile(n_layers=2, ffn_type="swiglu")
         estimate = estimate_full_context_compute(
             config, token_count=10, chunk_size=8, batch_size=2,
-            request_token_counts=[10, 1], latent_count=4,
+            request_token_counts=[10, 1], latent_count=4, chunk_latent_count=2,
         )
         self.assertEqual(estimate["active_chunk_rows_per_pass"], 3)
         self.assertEqual(estimate["executed_token_slots_per_layer"], 24)
@@ -901,7 +901,7 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(estimate["local_chunk_fusion_score_positions"], config.n_heads * 2 * 32)
         self.assertEqual(
             estimate["estimated_local_chunk_fusion_projection_macs"],
-            2 * 2 * 2 * 4 * config.d_model * config.d_model
+            2 * 2 * 2 * 2 * config.d_model * config.d_model
             + 2 * 32 * config.d_model * config.d_model,
         )
         self.assertEqual(estimate["local_attention_score_positions_per_layer"], 3 * config.n_heads * 8 * 8)
