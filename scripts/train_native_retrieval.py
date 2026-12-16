@@ -19,6 +19,7 @@ from adgi.native_training import (
     NativeTrainingConfig,
     evaluate_native_transformer,
     load_native_checkpoint,
+    save_native_checkpoint,
     train_native_transformer,
 )
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
@@ -104,21 +105,49 @@ def main() -> int:
         "sealed_test_count": manifest["sealed_test_count"],
         "training_authorized_by_caller": True,
     }
+    training_config = NativeTrainingConfig(
+        epochs=args.epochs,
+        learning_rate=args.learning_rate,
+        max_steps=args.max_steps,
+        seed=args.seed,
+    )
     result = train_native_transformer(
         model,
         train_loader,
-        config=NativeTrainingConfig(
-            epochs=args.epochs,
-            learning_rate=args.learning_rate,
-            max_steps=args.max_steps,
-            seed=args.seed,
-        ),
+        config=training_config,
         validation_batches=validation_loader,
         checkpoint_path=args.output,
         tokenizer_metadata=checkpoint_metadata,
         device=args.device,
     )
     sealed = evaluate_native_transformer(result["model"], sealed_test_loader, device=args.device)
+    checkpoint_saved_by_epoch_trainer = output_path.is_file()
+    if not checkpoint_saved_by_epoch_trainer:
+        save_native_checkpoint(
+            output_path,
+            result["model"],
+            optimizer=None,
+            training_state={
+                "completed_epochs": result["completed_epochs"],
+                "global_step": result["global_step"],
+                "history": result["history"],
+                "training_config": {
+                    "epochs": training_config.epochs,
+                    "learning_rate": training_config.learning_rate,
+                    "weight_decay": training_config.weight_decay,
+                    "grad_clip_norm": training_config.grad_clip_norm,
+                    "gradient_accumulation_steps": training_config.gradient_accumulation_steps,
+                    "max_steps": training_config.max_steps,
+                    "seed": training_config.seed,
+                    "cognitive_state_mode": training_config.cognitive_state_mode,
+                },
+                "partial_epoch": bool(result["stopped_at_max_steps"]),
+                "checkpoint_kind": "partial_inference_snapshot",
+                "resume_supported": False,
+                "resume_policy": "inference_only",
+            },
+            tokenizer_metadata=checkpoint_metadata,
+        )
     checkpoint_sha = hashlib.sha256(output_path.read_bytes()).hexdigest()
     report = {
         "schema": "adgi-native-retrieval-sft-report-v1",
@@ -130,6 +159,10 @@ def main() -> int:
         "training": {
             "global_step": result["global_step"],
             "history": result["history"],
+            "status": "stopped_at_max_steps" if result["stopped_at_max_steps"] else "completed",
+            "partial_epoch_checkpoint": bool(result["stopped_at_max_steps"]),
+            "resume_supported": checkpoint_saved_by_epoch_trainer,
+            "checkpoint_saved_by_epoch_trainer": checkpoint_saved_by_epoch_trainer,
         },
         "sealed_test": sealed,
         "capability_claim": "training_run_completed; retrieval_planning_quality_not_established_without_task_metrics",

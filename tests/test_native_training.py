@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 try:
@@ -16,6 +17,7 @@ from adgi.native_training import (
     save_native_checkpoint,
     train_native_transformer,
     configure_native_lcsi_trainability,
+    _named_tensor_sha256,
 )
 
 
@@ -35,6 +37,43 @@ class NativeTrainingTests(unittest.TestCase):
             {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])},
         ]
 
+    def test_parameter_snapshot_digest_does_not_require_numpy(self):
+        value = torch.tensor([[1.0, -2.0], [3.5, 4.25]], dtype=torch.float32)
+        with mock.patch.object(
+            torch.Tensor, "numpy",
+            side_effect=AssertionError("checkpoint hashing must not require NumPy"),
+        ):
+            digest = _named_tensor_sha256({"layer.weight": value})
+            cloned = _named_tensor_sha256({"layer.weight": value.clone()})
+            changed = _named_tensor_sha256({"layer.weight": value + 1})
+        self.assertEqual(digest, cloned)
+        self.assertNotEqual(digest, changed)
+
+    def test_typed_record_encoder_is_order_aware_and_padding_invariant(self):
+        model = build_model(self.config(enable_lcsi=True)).eval()
+        with torch.no_grad():
+            tokens = torch.tensor([[[10, 11, 12], [12, 11, 10]]])
+            types = torch.zeros_like(tokens)
+            mask = torch.ones_like(tokens)
+            embedded = model.token_embedding(tokens) + model.context_type_embedding(types)
+            expected_mean = embedded.mean(dim=2)
+            initial, _ = model.encode_cognitive_state_records(tokens, types, mask)
+            self.assertTrue(torch.allclose(initial, expected_mean, atol=1e-6, rtol=1e-6))
+            torch.nn.init.normal_(model.cognitive_state_record_mlp[2].weight)
+            torch.nn.init.normal_(model.cognitive_state_record_mlp[2].bias)
+            ordered, _ = model.encode_cognitive_state_records(tokens, types, mask)
+            self.assertFalse(torch.allclose(ordered[:, 0], ordered[:, 1]))
+
+            padded_tokens = torch.tensor([[[0, 10, 11, 12]]])
+            padded_types = torch.zeros_like(padded_tokens)
+            padded_mask = torch.tensor([[[0, 1, 1, 1]]])
+            padded, _ = model.encode_cognitive_state_records(
+                padded_tokens, padded_types, padded_mask
+            )
+            self.assertTrue(torch.allclose(
+                ordered[:, :1], padded, atol=1e-6, rtol=1e-6
+            ))
+
     def test_lcsi_manifest_uses_exact_parameter_allowlist_and_covers_all_reader_weights(self):
         model = build_model(self.config(enable_lcsi=True))
         manifest = native_lcsi_parameter_manifest(model)
@@ -50,12 +89,23 @@ class NativeTrainingTests(unittest.TestCase):
         }
         self.assertSetEqual(set(manifest["reader_parameter_names"]), expected)
         self.assertTrue(expected)
+        expected_lcsi_state = {
+            key for key in model.state_dict()
+            if any(part in expected_segments for part in key.split("."))
+            or key.startswith("cognitive_state_record_mlp.")
+            or key.startswith("cognitive_state_record_norm.")
+            or key.startswith("lcsi.encoder.")
+        }
+        self.assertSetEqual(set(manifest["lcsi_state_dict_keys"]), expected_lcsi_state)
+        expected_private_encoder = {
+            name for name, _ in model.named_parameters()
+            if name.startswith("cognitive_state_record_mlp.")
+            or name.startswith("cognitive_state_record_norm.")
+            or name.startswith("lcsi.encoder.")
+        }
         self.assertSetEqual(
-            set(manifest["lcsi_state_dict_keys"]),
-            {
-                key for key in model.state_dict()
-                if any(part in expected_segments for part in key.split("."))
-            },
+            set(manifest["private_encoder_parameter_names"]),
+            expected_private_encoder,
         )
         model.layers[0].register_parameter(
             "unregistered_cognitive_state_probe",
@@ -129,22 +179,22 @@ class NativeTrainingTests(unittest.TestCase):
         self.assertTrue(all(
             parameter.requires_grad
             for name, parameter in model.named_parameters()
-            if ".cognitive_state_" in name
+            if (".cognitive_state_" in name or name.startswith("cognitive_state_record_"))
         ))
         self.assertTrue(all(
             not parameter.requires_grad
             for name, parameter in model.named_parameters()
-            if ".cognitive_state_" not in name
+            if not (".cognitive_state_" in name or name.startswith("cognitive_state_record_"))
         ))
         base_before = {
             name: value.detach().clone()
             for name, value in model.state_dict().items()
-            if ".cognitive_state_" not in name
+            if not (".cognitive_state_" in name or name.startswith("cognitive_state_record_"))
         }
         reader_initial = {
             name: value.detach().clone()
             for name, value in model.state_dict().items()
-            if ".cognitive_state_" in name
+            if (".cognitive_state_" in name or name.startswith("cognitive_state_record_"))
         }
         records = {
             "cognitive_state_input_ids": torch.tensor([[[1, 31, 32], [1, 41, 42]]]),
@@ -159,6 +209,7 @@ class NativeTrainingTests(unittest.TestCase):
                 model, [batch, batch],
                 config=NativeTrainingConfig(
                     epochs=1, learning_rate=5e-2, weight_decay=0.0, seed=71,
+                    cognitive_state_mode="cross_attention",
                 ),
                 validation_batches=[batch],
                 checkpoint_path=checkpoint,
@@ -171,7 +222,7 @@ class NativeTrainingTests(unittest.TestCase):
             reader_before_reload = {
                 name: value.detach().clone()
                 for name, value in model.state_dict().items()
-                if ".cognitive_state_" in name
+                if (".cognitive_state_" in name or name.startswith("cognitive_state_record_"))
             }
             self.assertTrue(any(
                 torch.count_nonzero(value).item() > 0
@@ -310,6 +361,33 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertTrue(all(torch.equal(value, restored.state_dict()[key])
                                 for key, value in model.state_dict().items()))
 
+    def test_pre_record_encoder_lcsi_checkpoint_loads_with_identity_encoder_defaults(self):
+        source = build_model(self.config(enable_lcsi=True))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-lcsi-without-record-encoder.pt"
+            save_native_checkpoint(path, source)
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            removed = {
+                key for key in payload["model_state"]
+                if key.startswith("cognitive_state_record_mlp.")
+                or key.startswith("cognitive_state_record_norm.")
+            }
+            self.assertTrue(removed)
+            for key in removed:
+                del payload["model_state"][key]
+            torch.save(payload, path)
+
+            restored = build_model(self.config(enable_lcsi=True))
+            metadata = load_native_checkpoint(path, restored)
+            self.assertTrue(metadata["legacy_lcsi_checkpoint"])
+            for key, value in source.state_dict().items():
+                if key not in removed:
+                    self.assertTrue(torch.equal(value, restored.state_dict()[key]))
+            self.assertTrue(all(
+                torch.count_nonzero(restored.state_dict()[key]).item() == 0
+                for key in removed if key.endswith(".2.weight") or key.endswith(".2.bias")
+            ))
+
     def test_checkpoint_rejects_partially_missing_lcsi_parameters(self):
         model = build_model(self.config(enable_lcsi=True))
         with tempfile.TemporaryDirectory() as directory:
@@ -418,6 +496,7 @@ class NativeTrainingTests(unittest.TestCase):
                         model, [batch, batch],
                         config=NativeTrainingConfig(
                             epochs=2, learning_rate=5e-2, weight_decay=0.0, seed=41,
+                            cognitive_state_mode=mode,
                         ),
                         validation_batches=[batch],
                         checkpoint_path=Path(directory) / f"lcsi-{mode}.pt",
@@ -437,7 +516,7 @@ class NativeTrainingTests(unittest.TestCase):
             "input_ids": torch.tensor([[1, 10, 11]]),
             "cognitive_state_mode": "cross_attention",
         }
-        with self.assertRaisesRegex(ValueError, "requires cognitive_state_vectors"):
+        with self.assertRaisesRegex(ValueError, "cognitive state inputs"):
             train_native_transformer(
                 model, [batch],
                 config=NativeTrainingConfig(epochs=1, max_steps=1),
@@ -678,7 +757,7 @@ class NativeTrainingTests(unittest.TestCase):
         for name, parameter in model.named_parameters():
             if name.endswith(".lora_A") or name.endswith(".lora_B"):
                 self.assertTrue(parameter.requires_grad)
-            elif ".cognitive_state_" in name:
+            elif (".cognitive_state_" in name or name.startswith("cognitive_state_record_")):
                 self.assertTrue(parameter.requires_grad)
             else:
                 self.assertFalse(parameter.requires_grad)
@@ -699,7 +778,7 @@ class NativeTrainingTests(unittest.TestCase):
         self.assertGreater(report["lora_adapter_parameters"], 0)
         self.assertGreater(report["moe_parameters"], 0)
         for name, parameter in model.named_parameters():
-            is_reader = ".cognitive_state_" in name
+            is_reader = ".cognitive_state_" in name or name.startswith("cognitive_state_record_")
             is_lora = name.endswith(".lora_A") or name.endswith(".lora_B")
             is_moe = ".feed_forward.router." in name or ".feed_forward.experts." in name
             self.assertEqual(parameter.requires_grad, is_reader or is_lora or is_moe, name)
@@ -795,7 +874,11 @@ class NativeTrainingTests(unittest.TestCase):
         }
         fisher = estimate_diagonal_fisher(model, [batch], max_batches=1)
         state = build_ewc_state(model, fisher)
-        self.assertTrue(all(name.startswith("layers.") for name in state["fisher"]))
+        self.assertTrue(all(
+            name.startswith("layers.")
+            or name.startswith("cognitive_state_record_")
+            for name in state["fisher"]
+        ))
         self.assertTrue(all("cognitive_state_" in name for name in state["fisher"]))
 
         with tempfile.TemporaryDirectory() as directory:
