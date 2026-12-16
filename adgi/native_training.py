@@ -6,7 +6,6 @@ import hashlib
 import math
 import os
 import tempfile
-from itertools import chain
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
@@ -741,6 +740,60 @@ def evaluate_native_transformer(
     return {"loss": total_loss / count, "batch_count": count}
 
 
+def _measure_training_batch(batch: Mapping[str, Any]) -> tuple[int, int]:
+    """Return example and effective-token counts for text plus attached contexts."""
+    if not isinstance(batch, Mapping) or not isinstance(batch.get("input_ids"), torch.Tensor):
+        raise TypeError("training batch must contain tensor input_ids")
+    ids = batch["input_ids"]
+    if ids.ndim not in (1, 2):
+        raise ValueError("training input_ids must be [sequence] or [batch, sequence]")
+    examples = 1 if ids.ndim == 1 else int(ids.shape[0])
+    tokens = 0
+    for ids_key, mask_key in (
+        ("input_ids", "attention_mask"),
+        ("context_input_ids", "context_attention_mask"),
+        ("cognitive_state_input_ids", "cognitive_state_attention_mask"),
+    ):
+        values = batch.get(ids_key)
+        if values is None:
+            continue
+        if not isinstance(values, torch.Tensor):
+            raise TypeError(f"{ids_key} must be a tensor")
+        mask = batch.get(mask_key)
+        if mask is None:
+            tokens += int(values.numel())
+        else:
+            if not isinstance(mask, torch.Tensor) or mask.shape != values.shape:
+                raise ValueError(f"{mask_key} must match {ids_key}")
+            tokens += int(mask.to(dtype=torch.bool).sum().item())
+    return examples, tokens
+
+
+def _interleaved_replay_schedule(current_count: int, replay_count: int) -> list[bool]:
+    """Evenly place replay steps through the epoch; False=new, True=replay."""
+    if (isinstance(current_count, bool) or not isinstance(current_count, int)
+            or current_count < 0):
+        raise ValueError("current_count must be a non-negative integer")
+    if (isinstance(replay_count, bool) or not isinstance(replay_count, int)
+            or replay_count < 0):
+        raise ValueError("replay_count must be a non-negative integer")
+    total = current_count + replay_count
+    if total == 0:
+        return []
+    replay_positions = {
+        min(total - 1, int((index + 0.5) * total / replay_count))
+        for index in range(replay_count)
+    } if replay_count else set()
+    # Resolve any collisions without changing the requested number of replay steps.
+    while len(replay_positions) < replay_count:
+        for position in range(total):
+            if position not in replay_positions:
+                replay_positions.add(position)
+                if len(replay_positions) == replay_count:
+                    break
+    return [position in replay_positions for position in range(total)]
+
+
 def train_native_transformer(
     model: Any,
     train_batches: Iterable[Mapping[str, Any]],
@@ -756,6 +809,7 @@ def train_native_transformer(
     ewc_strength: float = 0.0,
     replay_buffer: Any = None,
     replay_count: int = 0,
+    replay_fraction: Optional[float] = None,
     replay_seed: int = 0,
     multi_round_metadata: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
@@ -782,13 +836,22 @@ def train_native_transformer(
         raise ValueError("ewc_state is required when starting a new EWC run")
     if isinstance(replay_count, bool) or not isinstance(replay_count, int) or replay_count < 0:
         raise ValueError("replay_count must be a non-negative integer")
+    if replay_fraction is not None and (
+        isinstance(replay_fraction, bool)
+        or not isinstance(replay_fraction, (int, float))
+        or not math.isfinite(float(replay_fraction))
+        or not 0.0 <= float(replay_fraction) < 1.0
+    ):
+        raise ValueError("replay_fraction must be finite and in [0, 1)")
+    if replay_fraction is not None and replay_count != 0:
+        raise ValueError("specify replay_fraction or replay_count, not both")
     if isinstance(replay_seed, bool) or not isinstance(replay_seed, int):
         raise ValueError("replay_seed must be an integer")
-    if replay_count > 0:
+    if replay_count > 0 or (replay_fraction is not None and replay_fraction > 0):
         if replay_buffer is None or not all(hasattr(replay_buffer, name) for name in (
             "sample", "state_dict", "load_state_dict", "max_examples", "max_tokens",
         )):
-            raise ValueError("replay_buffer is required when replay_count is positive")
+            raise ValueError("replay_buffer is required when replay training is enabled")
         if len(replay_buffer) == 0 and resume_from is None:
             raise ValueError("replay_buffer must contain approved examples when starting replay training")
     if device is None:
@@ -808,9 +871,13 @@ def train_native_transformer(
             expected_ewc_strength=ewc_strength,
             expected_cognitive_state_mode=config.cognitive_state_mode,
             allow_legacy_pooled_mode=(config.cognitive_state_mode == "pooled"),
-            expected_replay_config={"samples_per_epoch": replay_count, "seed": replay_seed},
+            expected_replay_config=(
+                {"requested_fraction": float(replay_fraction), "seed": replay_seed}
+                if replay_fraction is not None
+                else {"samples_per_epoch": replay_count, "seed": replay_seed}
+            ),
             replay_buffer=replay_buffer,
-            require_replay_state=replay_count > 0,
+            require_replay_state=(replay_count > 0 or (replay_fraction is not None and replay_fraction > 0)),
             expected_multi_round_metadata=multi_round_metadata,
             expected_base_fingerprint_manifest=base_fingerprint_manifest,
         )
@@ -861,10 +928,32 @@ def train_native_transformer(
         epoch_ewc_penalty = 0.0
         batch_count = 0
         current_batch_count = 0
+        # Measure the current stream without retaining a full dataset in memory.
+        # One-shot iterators are materialized only for their single supported epoch.
+        current_stream = train_batches
+        if iter(train_batches) is train_batches:
+            current_stream = list(train_batches)
+        current_batch_total = 0
+        current_example_total = 0
+        current_token_total = 0
+        for current_item in current_stream:
+            examples, tokens = _measure_training_batch(current_item)
+            current_batch_total += 1
+            current_example_total += examples
+            current_token_total += tokens
+        if current_batch_total == 0:
+            raise ValueError("train_batches must not be empty")
+        effective_replay_count = replay_count
+        if replay_fraction is not None:
+            effective_replay_count = int(round(
+                current_example_total * float(replay_fraction) / (1.0 - float(replay_fraction))
+            ))
+            if replay_fraction > 0 and current_example_total > 0:
+                effective_replay_count = max(1, effective_replay_count)
         replay_batches = []
-        if replay_count > 0:
+        if effective_replay_count > 0:
             replay_samples = replay_buffer.sample(
-                replay_count, seed=replay_seed + epoch_index
+                effective_replay_count, seed=replay_seed + epoch_index
             )
             for sample in replay_samples:
                 replay_batches.append({
@@ -872,10 +961,19 @@ def train_native_transformer(
                     for key, value in sample["example"].items()
                 })
         replay_batch_count = 0
-        for is_replay_batch, batch in chain(
-            ((False, item) for item in train_batches),
-            ((True, item) for item in replay_batches),
-        ):
+        replay_example_total = 0
+        replay_token_total = 0
+        replay_iter = iter(replay_batches)
+        current_iter = iter(current_stream)
+        schedule = _interleaved_replay_schedule(current_batch_total, len(replay_batches))
+        for is_replay_batch in schedule:
+            batch = next(replay_iter) if is_replay_batch else next(current_iter)
+            examples, tokens = _measure_training_batch(batch)
+            if is_replay_batch:
+                replay_example_total += examples
+                replay_token_total += tokens
+            else:
+                pass
             prepared = _prepare_batch(batch, device)
             has_state = any(key in prepared for key in (
                 "cognitive_state_vectors", "cognitive_state_input_ids",
@@ -942,6 +1040,18 @@ def train_native_transformer(
             "batch_count": batch_count,
             "current_batch_count": current_batch_count,
             "replay_batch_count": replay_batch_count,
+            "current_example_count": current_example_total,
+            "replay_example_count": replay_example_total,
+            "current_token_count": current_token_total,
+            "replay_token_count": replay_token_total,
+            "replay_example_fraction": (
+                replay_example_total / (current_example_total + replay_example_total)
+                if current_example_total + replay_example_total else 0.0
+            ),
+            "replay_token_fraction": (
+                replay_token_total / (current_token_total + replay_token_total)
+                if current_token_total + replay_token_total else 0.0
+            ),
             "global_step": global_step,
         }
         if validation_batches is not None:
@@ -968,7 +1078,9 @@ def train_native_transformer(
                         "state_schema": ewc_state.get("schema") if ewc_strength > 0 else None,
                     },
                     "replay": {
-                        "samples_per_epoch": replay_count,
+                        "samples_per_epoch": effective_replay_count,
+                        "legacy_samples_per_epoch": replay_count,
+                        "requested_fraction": float(replay_fraction) if replay_fraction is not None else None,
                         "seed": replay_seed,
                         "epoch_cursor": epoch_index + 1,
                     },
@@ -989,4 +1101,9 @@ def train_native_transformer(
         "stopped_at_max_steps": stop,
         "checkpoint_may_be_stale": bool(stop and checkpoint_path is not None),
         "multi_round": validated_multi_round,
+        "replay_policy": {
+            "requested_fraction": float(replay_fraction) if replay_fraction is not None else None,
+            "legacy_samples_per_epoch": replay_count,
+            "seed": replay_seed,
+        },
     }
