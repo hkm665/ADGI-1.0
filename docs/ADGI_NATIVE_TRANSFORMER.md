@@ -76,8 +76,10 @@ The first end-to-end research slice now consists of:
 - `adgi/adaptive_compute.py`: typed signal contract and deterministic safety policy.
 - `adgi/adaptive_executor.py`: staged inference over the existing blocks via `forward_layer_range`; stage-boundary logits share the existing final norm and LM head, so no duplicate vocabulary-sized exit heads are added.
 - `adgi/adaptive_calibration.py`: validation-split utility that selects the shallowest fixed exit meeting a declared non-inferiority margin against the full-depth baseline.
-- `multi_exit_training_forward`: deep-supervision loss at every stage boundary, shared output head, optional ponder-cost penalty, and optional LCSI side-state inputs.
-- `max_refinement_passes`: opt-in bounded re-execution of a shared-weight tail block range; hard-capped at two passes and recorded in the audit.
+- `adgi/adaptive_controller.py`: learned seven-signal halting head and supervised BCE + differentiable expected-compute objective. Halt labels must come from training-only teacher/quality data.
+- `adgi/adaptive_generation.py`: autoregressive adaptive generation with a global layer-execution budget. This reference implementation recomputes the full prefix per token and does not yet use KV cache.
+- `multi_exit_training_forward`: deep-supervision at every stage boundary, shared output head, optional full-depth teacher distillation, and optional LCSI side-state inputs.
+- `max_refinement_passes`: opt-in bounded re-execution of a shared-weight tail block range; hard-capped at two passes and included in actual layer-invocation accounting.
 - Native `forward_layer_range(..., apply_final_norm=False)`: allows retaining pre-final-normalization hidden states for refinement without changing the default model forward path.
 
 Safety behavior:
@@ -86,15 +88,18 @@ Safety behavior:
 - Evidence sufficiency, answerability, conflict and OOD must come from trusted runtime/CMR metadata, never model-generated prose.
 - Uncertainty, prediction stability and representation convergence are measured from stage logits/hidden states.
 - Hard budget exhaustion halts and marks output incomplete; conflict/low evidence/OOD force full depth and qualification/abstention flags.
-- Refinement is opt-in, accepts 0–2 passes, reuses existing parameters and does not alter physical layer count.
-- Default `forward()` and `generate()` remain unchanged; this is not yet a production serving switch.
+- Refinement is opt-in, accepts 0–2 passes, reuses existing parameters and does not alter physical layer count; actual repeated layer invocations are included in compute accounting.
+- A learned halting head can only veto a policy-approved early exit unless its probability exceeds a configured threshold; malformed/unavailable controller output fails closed to deeper execution.
+- A per-request layer cap and a generation-wide layer-invocation cap are enforced at stage boundaries; a budget too small for one complete stage is rejected before computation.
+- Default `forward()` and `generate()` remain unchanged; adaptive generation is a separate research reference path and recomputes the prefix rather than using KV cache.
 
 Training/calibration protocol:
-1. Train with `multi_exit_training_forward` and compare uniform vs depth-weighted exit losses; tune the ponder coefficient only on training/validation data.
-2. Use a dedicated calibration split to select minimum exit depth under a pre-registered quality-drop margin; do not tune on the final held-out test.
-3. Evaluate the signal-conditioned controller on a separate untouched test set, grouped to prevent source/entity/conversation leakage.
-4. Compare fixed 48-layer, fixed exits, adaptive controller, and bounded refinement using identical checkpoints and decoding settings.
-5. Report per-task-family quality/evidence-use accuracy, exit-depth distribution, premature-halt rate, calibration error, FLOPs/tokens, p50/p95 latency, peak VRAM/RAM and energy when measurable.
+1. Train all intermediate exits with `multi_exit_training_forward`; optionally distill shallow exits from the detached full-depth teacher logits.
+2. Generate controller halt labels from training-only teacher/quality comparisons, then train `AdaptiveHaltingController` with `halting_controller_objective`; the compute penalty is differentiable through halt probabilities.
+3. Use a dedicated calibration split to select minimum exit depth and controller probability threshold under a pre-registered quality-drop margin; do not tune on the final held-out test.
+4. Evaluate the signal-conditioned controller on a separate untouched test set, grouped to prevent source/entity/conversation leakage.
+5. Compare fixed 48-layer, fixed exits, adaptive controller, and bounded refinement using identical checkpoints and decoding settings.
+6. Report per-task-family quality/evidence-use accuracy, exit-depth distribution, premature-halt rate, calibration error, total actual layer invocations, FLOPs/tokens, p50/p95 latency, peak VRAM/RAM and energy when measurable.
 
 Current evidence boundary: code and unit tests establish the execution/training/calibration primitives only. They do not establish trained exit quality, calibrated signal thresholds, end-to-end CMR provenance in a production checkpoint, held-out non-inferiority, or actual compute/latency savings. Keep the path research-only until those results are recorded.
 
