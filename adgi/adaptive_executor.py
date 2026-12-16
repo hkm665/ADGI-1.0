@@ -196,9 +196,15 @@ def adaptive_forward(
         logits = _exit_logits(model, hidden)
         signals = AdaptiveComputeSignals(
             task_complexity=float(task_complexity),
-            prediction_uncertainty=_normalized_entropy(logits),
-            prediction_stability=_prediction_stability(previous_logits, logits),
-            representation_convergence=_representation_convergence(previous_hidden, hidden),
+            prediction_uncertainty=_normalized_entropy(logits[:, -1:, :]),
+            prediction_stability=_prediction_stability(
+                None if previous_logits is None else previous_logits[:, -1:, :],
+                logits[:, -1:, :],
+            ),
+            representation_convergence=_representation_convergence(
+                None if previous_hidden is None else previous_hidden[:, -1:, :],
+                hidden[:, -1:, :],
+            ),
             evidence_sufficiency=float(evidence.sufficiency),
             answerability=float(evidence.answerability),
             budget_remaining_fraction=(
@@ -422,7 +428,7 @@ def multi_exit_training_forward(
     )
     expected_depth = sum(
         w * item["layer_end"] for w, item in zip(weights, exits)
-    ) / cfg.n_layers
+    )
     total_loss = supervised_loss + float(distillation_coefficient) * distillation_loss
     return {
         "loss": total_loss,
