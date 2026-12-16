@@ -62,6 +62,54 @@ class FullContextComputeTests(unittest.TestCase):
                     [[0, 2, 3, 5, 6]],
                 )
 
+    def test_compaction_preserves_unequal_batch_rows_and_source_columns(self):
+        input_ids = torch.tensor([
+            [0, 11, 0, 12, 13, 14, 15],
+            [21, 0, 22, 0, 0, 0, 0],
+        ])
+        attention_mask = torch.tensor([
+            [0, 1, 0, 1, 1, 1, 1],
+            [1, 0, 1, 0, 0, 0, 0],
+        ])
+        expected_sources = [[1, 3, 4, 5, 6], [0, 2, -1, -1, -1]]
+        expected_counts = [5, 2]
+
+        for exchange_interval in (0, 1):
+            with self.subTest(exchange_interval=exchange_interval):
+                model = self._model().eval()
+                computer = FullContextComputer(
+                    model, chunk_size=2, chunk_batch_size=2,
+                    exchange_interval=exchange_interval,
+                    gradient_checkpointing=False,
+                ).eval()
+                with torch.no_grad():
+                    batched = computer(input_ids, attention_mask=attention_mask)
+                    independent = [
+                        computer(input_ids[row:row + 1, attention_mask[row].bool()])
+                        for row in range(input_ids.shape[0])
+                    ]
+
+                self.assertEqual(
+                    batched["source_position_indices"].tolist(), expected_sources,
+                )
+                self.assertEqual(batched["processed_tokens"].tolist(), expected_counts)
+                self.assertEqual(
+                    batched["processed_chunks"].tolist(),
+                    [item["processed_chunks"].item() for item in independent],
+                )
+                for row, single in enumerate(independent):
+                    self.assertTrue(torch.allclose(
+                        batched["cognitive_state_vectors"][row:row + 1],
+                        single["cognitive_state_vectors"],
+                        atol=1e-6, rtol=1e-6,
+                    ))
+                    valid_chunks = int(single["processed_chunks"].item())
+                    self.assertTrue(torch.allclose(
+                        batched["chunk_states"][row:row + 1, :valid_chunks],
+                        single["chunk_states"],
+                        atol=1e-6, rtol=1e-6,
+                    ))
+
     def test_baseline_chunks_preserve_request_global_rope_positions(self):
         model = self._model().eval()
         observed = []
