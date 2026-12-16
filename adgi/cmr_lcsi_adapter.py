@@ -61,7 +61,9 @@ def _record_document(item: Mapping[str, Any], relations: list[dict[str, Any]]) -
         "handle": {"memory_id": memory_id, "version": version},
         "entity_type": item.get("entity_type"),
         "lifecycle_status": item.get("status"),
-        "epistemic_status": metadata.get("epistemic_status"),
+        "epistemic_status": item.get("epistemic_status"),
+        "epistemic_status_claim": metadata.get("epistemic_status"),
+        "epistemic_status_claim_source": "unverified_memory_metadata" if metadata.get("epistemic_status") is not None else None,
         "confidence": item.get("confidence"),
         "reliability": item.get("reliability"),
         "valid_time": {"from": item.get("valid_from"), "to": item.get("valid_to")},
@@ -72,7 +74,8 @@ def _record_document(item: Mapping[str, Any], relations: list[dict[str, Any]]) -
         "causal_relations": relations,
         "interpretation_rule": (
             "Lifecycle status is not a truth label; ACTIVE does not mean verified. "
-            "Treat candidate, disputed, and counterevidence records with their stated uncertainty."
+            "Treat candidate, disputed, and counterevidence records with their stated uncertainty. "
+            "Any epistemic_status_claim copied from memory metadata is unverified metadata, not a validator result."
         ),
     }
 
@@ -280,6 +283,8 @@ def build_cmr_cognitive_state(
             "entity_type": record["document"]["entity_type"],
             "lifecycle_status": record["document"]["lifecycle_status"],
             "epistemic_status": record["document"]["epistemic_status"],
+            "epistemic_status_claim": record["document"]["epistemic_status_claim"],
+            "epistemic_status_claim_source": record["document"]["epistemic_status_claim_source"],
             "confidence": record["document"]["confidence"],
             "source_refs": list(record["document"]["source_refs"]),
             "content_sha256": record["document"]["content_sha256"],
