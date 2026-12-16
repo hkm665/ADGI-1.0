@@ -14,9 +14,14 @@ class LongContextPretrainCliTests(unittest.TestCase):
     def test_long_context_objective_runs_causal_trainer_and_writes_identity_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            corpus = root / "one-document.txt"
-            corpus.write_text(
+            corpus = root / "training-corpus"
+            corpus.mkdir()
+            (corpus / "one-document.txt").write_text(
                 "ADGI causal training preserves document order across chunk boundaries. " * 4,
+                encoding="utf-8",
+            )
+            (corpus / "two-document.txt").write_text(
+                "The second document warms the cognitive memory gate before gradient audit. " * 4,
                 encoding="utf-8",
             )
             checkpoint = root / "long-context.pt"
@@ -42,23 +47,23 @@ class LongContextPretrainCliTests(unittest.TestCase):
                     "--tokenizer-sample-bytes", "1024",
                     "--validation-fraction", "0",
                     "--full-bptt",
-                    "--max-steps", "1",
+                    "--max-steps", "2",
                     "--device", "cpu",
                 ])
             self.assertEqual(exit_code, 0)
             report = json.loads(report_stream.getvalue())
             self.assertEqual(report["objective_id"], "LONG_CONTEXT_CAUSAL_LM")
             self.assertEqual(report["gradient_mode"], "FULL_BPTT")
-            self.assertEqual(report["global_step"], 1)
-            self.assertEqual(report["train_documents"], 1)
+            self.assertEqual(report["global_step"], 2)
+            self.assertEqual(report["train_documents"], 2)
             self.assertEqual(report["validation_documents"], 0)
             self.assertEqual(report["validation_status"], "DISABLED_EXPLICITLY")
             self.assertTrue(report["history"][0]["target_coverage_exactly_once"])
-            self.assertGreater(report["history"][0]["target_tokens"], 1)
+            self.assertGreater(report["history"][1]["target_tokens"], 1)
             self.assertGreater(report["source_bytes_trained"], 0)
-            self.assertEqual(report["target_tokens"], report["history"][0]["target_tokens"])
+            self.assertEqual(report["target_tokens"], sum(item["target_tokens"] for item in report["history"]))
             self.assertGreater(report["elapsed_seconds"], 0)
-            gradients = report["history"][0]["gradient_health"]
+            gradients = report["history"][1]["gradient_health"]
             self.assertEqual(gradients["physical_layer_count"], 2)
             self.assertEqual(gradients["layers_with_finite_nonzero_grad"], 2)
             self.assertTrue(gradients["chunk_compressor"]["finite_nonzero_gradient"])
@@ -67,7 +72,7 @@ class LongContextPretrainCliTests(unittest.TestCase):
             payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
             self.assertEqual(payload["identity"]["objective_id"], "LONG_CONTEXT_CAUSAL_LM")
             self.assertEqual(payload["identity"]["gradient_mode"], "FULL_BPTT")
-            self.assertEqual(payload["global_step"], 1)
+            self.assertEqual(payload["global_step"], 2)
 
 
 if __name__ == "__main__":
