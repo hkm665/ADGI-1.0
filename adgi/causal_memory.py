@@ -595,7 +595,10 @@ class CausalMemoryRuntime:
             item = self.get(handle, subject=subject, purpose=purpose, tenant_id=tenant_id,
                             domain_id=domain_id, policy_version=policy_version)
             hits += int(was_cached)
-            estimate = max(1, math.ceil(len(item["content"]) / 4))
+            estimate = (self.token_counter(item["content"]) if self.token_counter
+                        else max(1, math.ceil(len(item["content"]) / 4)))
+            if isinstance(estimate, bool) or not isinstance(estimate, int) or estimate < 0:
+                raise CausalMemoryError("token_counter must return a non-negative integer")
             if used + estimate > token_budget:
                 omitted += 1
                 continue
