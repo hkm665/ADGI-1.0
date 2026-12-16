@@ -118,10 +118,16 @@ def prepare_context_evidence(
 
     # Collapse only exact textual duplicates within the same claim scope and
     # semantic record kind; a correction is not interchangeable with a fact.
-    duplicate_groups: dict[tuple[str, str, str], list[str]] = defaultdict(list)
+    duplicate_groups: dict[tuple[str, str, str, str], list[str]] = defaultdict(list)
     for item in items:
         normalized = _normalise_text(item["text"])
-        duplicate_groups[(item["claim_key"], item["kind"], _digest(normalized))].append(item["id"])
+        # Without an explicit claim scope, equal wording is not enough to prove
+        # that two records refer to the same entity, time, or conversational task.
+        # Keep each unscoped record independent rather than treating "" as a scope.
+        scope_discriminator = "" if item["claim_key"] else item["id"]
+        duplicate_groups[
+            (item["claim_key"], item["kind"], _digest(normalized), scope_discriminator)
+        ].append(item["id"])
     duplicate_of: dict[str, str] = {}
     for group in duplicate_groups.values():
         if len(group) < 2:
