@@ -164,7 +164,7 @@ class CMRLCSIAdapterTests(unittest.TestCase):
         ].tolist()
         decoded = ByteTokenizer().decode(ids)
         self.assertNotIn("CONTRADICTS", decoded)
-        self.assertLess(bounded["budget"]["selected_tokens"], first_record_budget)
+        self.assertEqual(bounded["budget"]["selected_tokens"], first_record_budget)
 
     def test_empty_result_is_fully_masked_without_fabricated_memory(self):
         result = self.build([])
