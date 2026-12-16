@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from adgi.language_provider import ProviderResponse
+from adgi.causal_memory import CausalMemoryRuntime, MemoryRecord
 from adgi.nlp_system import (
     ConversationConflict, InMemoryConversationStore, SQLiteConversationStore,
     ConversationTurn, CandidateInterpretation, ConversationState,
@@ -54,6 +55,42 @@ class NLPSystemTests(unittest.TestCase):
         self.nlp = NLPSystem(
             provider=self.provider, store=self.store,
             config=NLPConfig(context_turn_limit=8, context_char_limit=12000))
+
+    def test_authorized_causal_memory_is_retrieved_into_live_provider_context(self):
+        memory = CausalMemoryRuntime()
+        try:
+            memory.write(MemoryRecord(
+                tenant_id="tenant-1", domain_id="project-1", idempotency_key="architecture",
+                entity_type="DECISION", content="ADGI causal memory retrieval design",
+                source_refs=("decision:42",), decay_class="STABLE", importance=0.95,
+                reliability=0.95, confidence=0.95,
+                allowed_subjects=("alice",), allowed_purposes=("conversation",),
+            ))
+            nlp = NLPSystem(
+                provider=self.provider, store=self.store,
+                config=NLPConfig(context_turn_limit=8, context_char_limit=12000,
+                                 memory_token_budget=512),
+                memory_runtime=memory,
+                memory_scope_resolver=lambda conversation_id: {
+                    "subject": "alice", "purpose": "conversation",
+                    "tenant_id": "tenant-1", "domain_id": "project-1",
+                },
+            )
+            nlp.process("c-memory", "ADGI causal memory")
+            loaded = self.provider.requests[-1].context["retrieved_memory"]
+            self.assertEqual(loaded["status"], "loaded")
+            self.assertEqual(loaded["items"][0]["content"], "ADGI causal memory retrieval design")
+            self.assertEqual(loaded["handles"][0]["version"], 1)
+        finally:
+            memory.close()
+
+    def test_memory_runtime_requires_explicit_scope_resolver(self):
+        memory = CausalMemoryRuntime()
+        try:
+            with self.assertRaises(ValueError):
+                NLPSystem(provider=self.provider, store=self.store, memory_runtime=memory)
+        finally:
+            memory.close()
 
     def test_multi_turn_context_is_carried_with_provenance(self):
         first = self.nlp.process("c-1", "员工 E-100 属于销售部")
