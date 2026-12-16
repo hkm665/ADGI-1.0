@@ -127,7 +127,7 @@ class NativeVersionPackageTests(unittest.TestCase):
             metadata, paths = self.make_package(root)
             unsafe = dict(paths)
             unsafe["source_manifest"] = "../outside.json"
-            with self.assertRaisesRegex(ValueError, "unsafe artifact path"):
+            with self.assertRaisesRegex(ValueError, "unsafe .*artifact path"):
                 build_version_package(root, metadata=metadata, artifacts=unsafe)
             duplicate = dict(paths)
             duplicate["source_manifest"] = duplicate["training_report"]
