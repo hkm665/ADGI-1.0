@@ -173,7 +173,7 @@ class AdaptiveComputePolicy:
             or signals.answerability < self.min_answerability
             or signals.high_stakes_precision
         )
-        required_depth = 48 if risky else self._required_depth(signals)
+        required_depth = 48 if risky else max(self.minimum_layers, self._required_depth(signals))
         attestation = None
         calibrated = False
         if calibration is not None:
@@ -212,7 +212,8 @@ class AdaptiveComputePolicy:
             reason = "calibration_missing_mismatched_or_quality_regression"
         else:
             stable = (
-                signals.prediction_uncertainty <= self.max_prediction_uncertainty
+                signals.task_complexity <= self.max_task_complexity
+                and signals.prediction_uncertainty <= self.max_prediction_uncertainty
                 and signals.prediction_stability >= self.min_prediction_stability
                 and signals.representation_convergence >= self.min_representation_convergence
             )
