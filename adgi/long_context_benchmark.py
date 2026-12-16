@@ -187,6 +187,7 @@ def _checkpoint_round_trip(
         tokenizer_fingerprint=tokenizer_fingerprint,
         data_manifest_sha256=data_manifest_sha256,
         optimizer_config=optimizer_config,
+        tokenizer_metadata=tokenizer_metadata,
         map_location=device,
     )
     restored_trainer_digest = _state_digest(trainer.state_dict())
@@ -211,6 +212,7 @@ def _checkpoint_round_trip(
             "tokenizer_fingerprint": tokenizer_fingerprint,
             "data_manifest_sha256": data_manifest_sha256,
             "optimizer_config": optimizer_config,
+            "tokenizer_metadata": tokenizer_metadata,
         }
         kwargs.update(overrides)
         try:
@@ -239,6 +241,7 @@ def _checkpoint_round_trip(
         optimizer_config=dict(optimizer_config, learning_rate=float(learning_rate) * 2.0),
     )
     _guard("changed_tokenizer_fingerprint", tokenizer_fingerprint="0" * 64)
+    _guard("changed_tokenizer_metadata", tokenizer_metadata=dict(tokenizer_metadata, vocab_size=tokenizer_metadata["vocab_size"] + 1))
     _guard("changed_data_manifest_sha256", data_manifest_sha256="0" * 64)
 
     identity_guarded = all(
@@ -269,7 +272,7 @@ def _checkpoint_round_trip(
         ),
         "persisted_tokenizer_metadata_matches": persisted_metadata == tokenizer_metadata,
         "persisted_optimizer_config_matches": persisted_optimizer_config == optimizer_config,
-        "tokenizer_metadata_is_identity_checked": False,
+        "tokenizer_metadata_is_identity_checked": True,
         "identity_guards": guards,
         "identity_rejects_before_state_mutation": identity_guarded,
         "scope": (
