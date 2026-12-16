@@ -13,7 +13,7 @@ import json
 import sqlite3
 import threading
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Protocol
 
@@ -383,10 +383,17 @@ class NLPSystem:
     def get_conversation(self, conversation_id: str) -> ConversationState:
         return self.store.load(conversation_id)
 
-    def capture_memory_candidate(self, record: MemoryRecord) -> MemoryHandle:
-        """Persist a reviewable candidate; never promote conversation text directly to ACTIVE."""
-        if self.memory_runtime is None:
-            raise NLPSystemError("causal memory runtime is not configured")
+    def capture_memory_candidate(self, conversation_id: str, record: MemoryRecord) -> MemoryHandle:
+        """Persist a reviewable candidate under server-resolved conversation scope.
+
+        The candidate may supply content and provenance, but never authoritative
+        tenant/domain identity or ACL grants. Those are rebound from the trusted
+        host resolver for this exact conversation on every capture.
+        """
+        if self.memory_runtime is None or self.memory_scope_resolver is None:
+            raise NLPSystemError("causal memory runtime and trusted scope resolver are required")
+        if not isinstance(conversation_id, str) or not conversation_id.strip():
+            raise NLPSystemError("conversation_id must be non-empty")
         if not isinstance(record, MemoryRecord):
             raise NLPSystemError("record must be a MemoryRecord")
         if record.status not in {"PENDING", "VERIFYING"}:
@@ -394,9 +401,29 @@ class NLPSystem:
         if not record.source_refs:
             raise NLPSystemError("memory candidates require source provenance")
         try:
-            return self.memory_runtime.write(record)
+            scope = self.memory_scope_resolver(conversation_id)
+            if not isinstance(scope, Mapping):
+                raise NLPSystemError("memory scope resolver must return a mapping")
+            required = {"subject", "purpose", "tenant_id", "domain_id"}
+            optional = {"target_time", "entity_types", "max_hops", "max_fanout", "policy_version"}
+            if not required.issubset(scope) or set(scope) - required - optional:
+                raise NLPSystemError("memory scope resolver returned invalid scope fields")
+            if any(not isinstance(scope[key], str) or not scope[key].strip()
+                   for key in required):
+                raise NLPSystemError("memory scope identity fields must be non-empty strings")
+            # Scope and grants are never inherited from the candidate. A candidate
+            # is visible only to the authenticated subject for the resolver-approved
+            # purpose; later sharing requires a separate authorized governance flow.
+            trusted_record = replace(
+                record,
+                tenant_id=scope["tenant_id"],
+                domain_id=scope["domain_id"],
+                allowed_subjects=(scope["subject"],),
+                allowed_purposes=(scope["purpose"],),
+            )
+            return self.memory_runtime.write(trusted_record)
         except Exception as exc:
-            raise NLPSystemError("memory candidate capture failed") from exc
+            raise NLPSystemError("memory candidate capture failed or conversation scope was denied") from exc
 
 
     def _context(self, state: ConversationState,
