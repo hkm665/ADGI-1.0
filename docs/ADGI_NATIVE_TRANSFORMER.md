@@ -70,16 +70,33 @@ The controller should emit an auditable decision record: chosen exit layer, sign
 5. Held-out calibration: early exit must meet a pre-registered non-inferiority margin on task success and evidence-use accuracy while materially reducing measured compute/latency.
 6. Only after runtime adaptive compute passes should offline layer pruning/growth experiments be considered.
 
-### First implementation slice (policy scaffold only)
+### Implemented adaptive-compute research path (opt-in)
 
-Implemented in `adgi/adaptive_compute.py` with unit coverage in `tests/test_adaptive_compute.py`:
-- Six 8-layer stages over a 48-layer ceiling; early exit is not allowed before 16 layers.
-- A deterministic, explicit signal contract for task complexity, uncertainty, prediction stability, representation convergence, evidence sufficiency, answerability, remaining budget, unresolved conflict and out-of-distribution detection.
-- Unresolved conflict, insufficient evidence, low answerability or OOD status raises the required depth to 48 and marks the result for qualification/abstention.
-- Exhausted hard budget halts immediately and marks an incomplete result for qualification/abstention.
-- Stable, low-complexity and evidence-sufficient tasks may request early halt after the minimum depth.
+The first end-to-end research slice now consists of:
+- `adgi/adaptive_compute.py`: typed signal contract and deterministic safety policy.
+- `adgi/adaptive_executor.py`: staged inference over the existing blocks via `forward_layer_range`; stage-boundary logits share the existing final norm and LM head, so no duplicate vocabulary-sized exit heads are added.
+- `adgi/adaptive_calibration.py`: validation-split utility that selects the shallowest fixed exit meeting a declared non-inferiority margin against the full-depth baseline.
+- `multi_exit_training_forward`: deep-supervision loss at every stage boundary, shared output head, optional ponder-cost penalty, and optional LCSI side-state inputs.
+- `max_refinement_passes`: opt-in bounded re-execution of a shared-weight tail block range; hard-capped at two passes and recorded in the audit.
+- Native `forward_layer_range(..., apply_final_norm=False)`: allows retaining pre-final-normalization hidden states for refinement without changing the default model forward path.
 
-This is a **policy scaffold**, not a trained halting controller. It is not connected to the Transformer forward/generate serving path, and it does not yet save compute. No learned intermediate exit heads, calibration dataset, task-quality result or latency reduction is claimed. Next implementation must connect stage-boundary hidden states to trained exit heads, validate signal calibration, and compare against fixed-depth inference on held-out tasks.
+Safety behavior:
+- The default adaptive call treats absent trusted retrieval/evidence metadata as insufficient and out-of-distribution, therefore runs the full configured depth.
+- Task complexity defaults to 1.0 (complex); only explicit runtime assessment can lower it.
+- Evidence sufficiency, answerability, conflict and OOD must come from trusted runtime/CMR metadata, never model-generated prose.
+- Uncertainty, prediction stability and representation convergence are measured from stage logits/hidden states.
+- Hard budget exhaustion halts and marks output incomplete; conflict/low evidence/OOD force full depth and qualification/abstention flags.
+- Refinement is opt-in, accepts 0–2 passes, reuses existing parameters and does not alter physical layer count.
+- Default `forward()` and `generate()` remain unchanged; this is not yet a production serving switch.
+
+Training/calibration protocol:
+1. Train with `multi_exit_training_forward` and compare uniform vs depth-weighted exit losses; tune the ponder coefficient only on training/validation data.
+2. Use a dedicated calibration split to select minimum exit depth under a pre-registered quality-drop margin; do not tune on the final held-out test.
+3. Evaluate the signal-conditioned controller on a separate untouched test set, grouped to prevent source/entity/conversation leakage.
+4. Compare fixed 48-layer, fixed exits, adaptive controller, and bounded refinement using identical checkpoints and decoding settings.
+5. Report per-task-family quality/evidence-use accuracy, exit-depth distribution, premature-halt rate, calibration error, FLOPs/tokens, p50/p95 latency, peak VRAM/RAM and energy when measurable.
+
+Current evidence boundary: code and unit tests establish the execution/training/calibration primitives only. They do not establish trained exit quality, calibrated signal thresholds, end-to-end CMR provenance in a production checkpoint, held-out non-inferiority, or actual compute/latency savings. Keep the path research-only until those results are recorded.
 
 **Decision:** 48 layers remains the canonical base. Adaptive execution depth is the next research direction; physical layer-count changes remain offline and evidence-gated. The first prototype should be stage-boundary early exit, not arbitrary per-layer skipping.
 
