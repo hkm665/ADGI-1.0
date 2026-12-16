@@ -183,3 +183,119 @@ class LongContextCausalTrainer(nn.Module):
             ),
             "direct_attention_span": self.chunk_size,
         }
+
+
+# Dedicated checkpoint contract for this objective. The native model-only
+# checkpoint schema cannot represent the trainer-owned compressor/reducer.
+LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA = "adgi-long-context-causal-checkpoint-v1"
+
+
+def _long_context_checkpoint_identity(
+    trainer: LongContextCausalTrainer,
+    *,
+    tokenizer_fingerprint: str,
+    data_manifest_sha256: str,
+) -> dict[str, Any]:
+    import hashlib
+    import json
+
+    if not isinstance(tokenizer_fingerprint, str) or not tokenizer_fingerprint.strip():
+        raise ValueError("tokenizer_fingerprint must be a non-empty string")
+    if (
+        not isinstance(data_manifest_sha256, str)
+        or len(data_manifest_sha256) != 64
+        or any(ch not in "0123456789abcdef" for ch in data_manifest_sha256.lower())
+    ):
+        raise ValueError("data_manifest_sha256 must be a 64-character hexadecimal SHA-256")
+    config = trainer.model.config.to_dict()
+    config_bytes = json.dumps(
+        config, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    return {
+        "objective_id": trainer.objective_id,
+        "model_config_sha256": hashlib.sha256(config_bytes).hexdigest(),
+        "tokenizer_fingerprint": tokenizer_fingerprint,
+        "data_manifest_sha256": data_manifest_sha256.lower(),
+        "chunk_size": trainer.chunk_size,
+        "memory_slots": trainer.memory_reducer.latent_count,
+        "chunk_latent_count": trainer.chunk_latent_count,
+    }
+
+
+def save_long_context_causal_checkpoint(
+    path: str,
+    trainer: LongContextCausalTrainer,
+    *,
+    optimizer: torch.optim.Optimizer,
+    tokenizer_fingerprint: str,
+    data_manifest_sha256: str,
+    global_step: int,
+) -> None:
+    """Atomically save model, causal-memory modules, optimizer and objective identity."""
+    import os
+    import tempfile
+    from pathlib import Path
+
+    if isinstance(global_step, bool) or not isinstance(global_step, int) or global_step < 0:
+        raise ValueError("global_step must be a non-negative integer")
+    payload = {
+        "schema": LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA,
+        "identity": _long_context_checkpoint_identity(
+            trainer,
+            tokenizer_fingerprint=tokenizer_fingerprint,
+            data_manifest_sha256=data_manifest_sha256,
+        ),
+        "global_step": global_step,
+        # Includes the shared Transformer plus compressor and reducer parameters.
+        "trainer_state": trainer.state_dict(),
+        "optimizer_state": optimizer.state_dict(),
+    }
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=destination.name + ".", suffix=".tmp", dir=str(destination.parent)
+    )
+    os.close(fd)
+    try:
+        torch.save(payload, temporary_name)
+        os.replace(temporary_name, destination)
+    finally:
+        if os.path.exists(temporary_name):
+            os.unlink(temporary_name)
+
+
+def load_long_context_causal_checkpoint(
+    path: str,
+    trainer: LongContextCausalTrainer,
+    *,
+    optimizer: torch.optim.Optimizer,
+    tokenizer_fingerprint: str,
+    data_manifest_sha256: str,
+    map_location: str | torch.device = "cpu",
+) -> dict[str, Any]:
+    """Restore only when every objective/config/data identity field matches exactly."""
+    payload = torch.load(path, map_location=map_location, weights_only=True)
+    if not isinstance(payload, dict) or payload.get("schema") != LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA:
+        raise ValueError("unsupported LONG_CONTEXT_CAUSAL_LM checkpoint schema")
+    expected = _long_context_checkpoint_identity(
+        trainer,
+        tokenizer_fingerprint=tokenizer_fingerprint,
+        data_manifest_sha256=data_manifest_sha256,
+    )
+    if payload.get("identity") != expected:
+        raise ValueError("LONG_CONTEXT_CAUSAL_LM checkpoint identity mismatch")
+    state = payload.get("trainer_state")
+    optimizer_state = payload.get("optimizer_state")
+    global_step = payload.get("global_step")
+    if not isinstance(state, dict) or not isinstance(optimizer_state, dict):
+        raise ValueError("causal checkpoint is missing trainer or optimizer state")
+    if isinstance(global_step, bool) or not isinstance(global_step, int) or global_step < 0:
+        raise ValueError("causal checkpoint global_step is invalid")
+    # Validate/load model and memory modules before restoring optimizer slots.
+    trainer.load_state_dict(state, strict=True)
+    optimizer.load_state_dict(optimizer_state)
+    return {
+        "global_step": global_step,
+        "objective_id": trainer.objective_id,
+        "identity": expected,
+    }
