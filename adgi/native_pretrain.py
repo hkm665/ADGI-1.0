@@ -13,6 +13,7 @@ from .native_data import (
     split_text_documents,
 )
 from .native_tokenizer import ByteBPETokenizer
+from .native_training import _validated_multi_round_metadata
 from .native_training import (
     CHECKPOINT_SCHEMA,
     NativeTrainingConfig,
@@ -26,6 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data", required=True, help="UTF-8 .txt/.md files or JSONL corpus directory/file")
     parser.add_argument("--output", required=True, help="checkpoint destination")
     parser.add_argument("--resume", help="resume from an ADGI checkpoint with identical corpus/tokenizer metadata")
+    parser.add_argument("--round-manifest", help="JSON MRKE round identity manifest; required to start/resume a round-aware run")
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-seq-len", type=int, default=768)
@@ -70,11 +72,50 @@ def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int)
     return samples
 
 
+def _load_round_manifest(path):
+    if path is None:
+        return None
+    with open(path, "r", encoding="utf-8") as handle:
+        value = json.load(handle)
+    return _validated_multi_round_metadata(value)
+
+
+def _validate_round_context(documents, round_metadata):
+    """Fail closed unless each extraction target carries matching typed context."""
+    if round_metadata is None:
+        return
+    round_id = round_metadata["round_id"]
+    objective = round_metadata["round_objective"]
+    for document in documents:
+        by_channel = {}
+        for item in document.context:
+            by_channel.setdefault(item.channel, []).append(item)
+        task_items = by_channel.get("task", [])
+        if not any(round_id in item.text and objective in item.text for item in task_items):
+            raise ValueError(
+                f"document {document.document_id!r} lacks matching MRKE task context"
+            )
+        if not any(item.trust == "untrusted" for item in by_channel.get("evidence", [])):
+            raise ValueError(
+                f"document {document.document_id!r} lacks untrusted source evidence context"
+            )
+        if round_metadata["round_index"] > 1 and not any(
+            item.trust == "candidate" for item in by_channel.get("memory", [])
+        ):
+            raise ValueError(
+                f"document {document.document_id!r} lacks candidate prior-ledger memory context"
+            )
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     random.seed(args.seed)
     torch.manual_seed(args.seed)
+    round_metadata = _load_round_manifest(args.round_manifest)
+    if round_metadata is not None and not args.use_cognitive_context:
+        raise ValueError("--round-manifest requires --use-cognitive-context")
     documents = load_text_documents(args.data)
+    _validate_round_context(documents, round_metadata)
     train_documents, _ = split_text_documents(
         documents,
         validation_fraction=args.validation_fraction,
@@ -155,6 +196,7 @@ def main(argv=None) -> int:
         resume_from=args.resume,
         tokenizer_metadata=tokenizer_metadata,
         device=args.device,
+        multi_round_metadata=round_metadata,
     )
     report = {
         "status": "training_completed",
@@ -164,6 +206,7 @@ def main(argv=None) -> int:
         "corpus": manifest,
         "tokenizer": tokenizer.to_metadata(),
         "model_config": model_config.to_dict(),
+        "multi_round": result["multi_round"],
         "parameter_count": sum(parameter.numel() for parameter in model.parameters()),
         "warning": "Pretraining loss is not evidence of semantic understanding; use the live Chinese holdout benchmark.",
     }
