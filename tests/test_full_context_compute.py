@@ -299,6 +299,7 @@ class FullContextComputeTests(unittest.TestCase):
         model = build_model(NativeTransformerConfig(
             vocab_size=64, d_model=32, n_layers=3, n_heads=4,
             n_kv_heads=2, d_ff=64, max_seq_len=8, enable_lcsi=True,
+            max_position_embeddings=8192,
         ))
         seen_position_ids = []
         def fake_range(hidden, *, layer_start, layer_end, attention_mask=None,
@@ -311,19 +312,46 @@ class FullContextComputeTests(unittest.TestCase):
                 "moe_router_stats": [],
             }
         model.forward_layer_range = fake_range
+        ids = torch.tensor([[4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]])
         computer = FullContextComputer(
             model, chunk_size=8, chunk_batch_size=2,
             latent_count=4, exchange_interval=2,
             gradient_checkpointing=False,
         )
-        result = computer(torch.tensor([[4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]]))
+        result = computer(ids)
         self.assertEqual(result["exchange_count"], 2)
-        self.assertTrue(torch.equal(
-            seen_position_ids[0],
-            torch.tensor([list(range(8)), list(range(8, 16))]),
-        ))
+        observed = torch.cat(seen_position_ids, dim=0)
+        expected = torch.tensor([
+            list(range(8)), list(range(8, 16)), list(range(16, 24)),
+        ])
+        self.assertTrue(torch.equal(observed, expected))
+        self.assertEqual(result["processed_tokens"].tolist(), [17])
+        self.assertEqual(result["processed_chunks"].tolist(), [3])
         self.assertTrue(torch.allclose(result["moe_aux_loss"], torch.tensor(5.0 / 3.0)))
         self.assertIn("layer-weighted", result["moe_aux_loss_scope"])
+
+    def test_real_attention_accepts_positions_beyond_4096_with_finite_gradients(self):
+        torch.manual_seed(20261216)
+        model = build_model(NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=2, n_heads=4, n_kv_heads=2,
+            d_ff=64, max_seq_len=8, max_position_embeddings=8192,
+            enable_lcsi=True,
+        ))
+        model.train()
+        input_ids = torch.tensor([[4, 5, 6, 7]])
+        hidden = model.token_embedding(input_ids)
+        positions = torch.tensor([[4095, 4096, 4097, 8191]], dtype=torch.long)
+        result = model.forward_layer_range(
+            hidden, layer_start=0, layer_end=2, position_ids=positions,
+        )
+        states = result["hidden_states"]
+        self.assertTrue(torch.isfinite(states).all().item())
+        loss = states.float().square().mean()
+        self.assertTrue(torch.isfinite(loss).item())
+        loss.backward()
+        for parameter in model.parameters():
+            if parameter.grad is not None:
+                self.assertTrue(torch.isfinite(parameter.grad).all().item())
 
     def test_periodic_exchange_interval_must_be_valid(self):
         model = self._model()
