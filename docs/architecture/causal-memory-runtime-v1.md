@@ -100,11 +100,18 @@ Every causal edge stores confidence, evidence_refs, method, scope, valid_time, c
 
 ## 4. Temporal model: importance is not recency
 
-Use bitemporal semantics:
-- **Valid time:** when the information is true in the world or business domain.
-- **Transaction time:** when ADGI learned, recorded, or corrected it.
+The target data model is bitemporal, but the current SQLite vertical slice implements only **valid-time filtering plus a recorded-at timestamp**. Do not describe the current implementation as full bitemporal querying.
 
-A record can be newly recorded but describe an old event; an old record can remain valid today. Queries must specify or infer the relevant time, and retrieval must filter by valid time before ranking.
+- **Valid time:** when the information is true in the world or business domain. The current `valid_from` / `valid_to` fields are filtered against `target_time`.
+- **Transaction time:** when ADGI learned, recorded, corrected, or stopped treating a version as current. The current `recorded_at` is retained, but there is no complete transaction-time interval or `knowledge_as_of` query contract yet. Status transitions such as SUPERSEDED are mutable, so the current API cannot reconstruct exactly what ADGI knew at an earlier system time.
+
+A newly recorded correction may describe an old event. The current `target_time` answers “what is valid in the world at this time?”; it does **not** answer “what did ADGI believe at this time?”. Until transaction-time intervals are implemented, callers must not present historical-knowledge queries as supported.
+
+Full bitemporal acceptance requires immutable version history with transaction-time start/end (or append-only status events), equivalent transaction-time handling for causal edges, and tests proving:
+1. a correction recorded at T2 but valid from T0 is excluded from a `knowledge_as_of=T1` query;
+2. the superseded version remains retrievable for the world-time interval it describes;
+3. a current-world query and an as-known-then query can intentionally return different versions;
+4. current authorization/ACL is still rechecked at read time and is never weakened by historical querying.
 
 Assign a decay class rather than one global TTL:
 
@@ -351,8 +358,8 @@ The first executable vertical slice lives in `adgi/causal_memory.py` and is expo
 - Tenant/domain-scoped versioned entities with source references and content hashes.
 - Idempotent exact-payload write retry; changed payload under the same entity key creates a new version.
 - Version-pinned typed edges; `CAUSES` cannot be asserted as VERIFIED/SUPPORTED unless an injected `evidence_validator` validates the evidence references for the tenant/domain.
-- Valid-time filtering with explicit timezone offsets and decay classes.
-- Importance, causal value, freshness, reliability, reuse utility, and lexical relevance as separate score features.
+- Valid-time filtering with explicit timezone offsets and decay classes; full transaction-time / `knowledge_as_of` querying remains unimplemented (see §4).
+- The current retrieval score uses importance, causal value, freshness, reliability, reuse utility, lexical relevance, and a conflict penalty. Explicit record-confidence calibration and status-aware ranking are not yet implemented; the §5 weights remain a research proposal, not calibrated production constants.
 - Bounded graph expansion with deterministic fan-out, exact version joins, and endpoint ACL checks before returning edge/evidence metadata.
 - ACL-aware in-process LRU cache; every read rechecks static and optional dynamic ACL, including cache hits.
 - Correction, conflict marking, archival, feedback, audit events, and approved-only training export.
