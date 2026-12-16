@@ -23,6 +23,17 @@ class HCCPSemanticPruningTests(unittest.TestCase):
         self.assertEqual(result["lineage"][0]["state"], "superseded")
         self.assertEqual(result["lineage"][0]["superseded_by"], ["new"])
 
+    def test_correcting_one_duplicate_alias_does_not_resurrect_the_other(self):
+        result = prepare_context_evidence([
+            {"id": "old-a", "text": "库存为100", "kind": "fact", "claim_key": "stock"},
+            {"id": "old-b", "text": " 库存为100 ", "kind": "fact", "claim_key": "stock"},
+            {"id": "new", "text": "库存为80", "kind": "correction",
+             "claim_key": "stock", "supersedes": ["old-a"]},
+        ])
+        self.assertEqual([x["id"] for x in result["active_records"]], ["new"])
+        self.assertEqual(result["lineage"][0]["state"], "superseded")
+        self.assertEqual(result["lineage"][1]["state"], "superseded")
+
     def test_later_contradiction_is_not_assumed_to_be_a_correction(self):
         result = prepare_context_evidence([
             {"id": "old", "text": "库存为100", "kind": "fact", "claim_key": "stock"},
