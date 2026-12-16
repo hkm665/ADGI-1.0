@@ -405,11 +405,45 @@ class NLPSystem:
         # actually present in that conversation before accepting a live capture.
         try:
             state = self.store.load(conversation_id)
-            if f"conversation:{conversation_id}" not in record.source_refs:
+            conversation_ref = f"conversation:{conversation_id}"
+            if conversation_ref not in record.source_refs:
                 raise NLPSystemError("memory candidate must reference its exact conversation")
-            persisted_turn_refs = {f"turn:{turn.turn_id}" for turn in state.turns}
-            if not any(ref in persisted_turn_refs for ref in record.source_refs):
-                raise NLPSystemError("memory candidate must reference a persisted conversation turn")
+            supplied_conversation_refs = {
+                ref for ref in record.source_refs if ref.startswith("conversation:")
+            }
+            if supplied_conversation_refs != {conversation_ref}:
+                raise NLPSystemError("memory candidate contains a cross-conversation reference")
+            persisted_turns = {
+                f"turn:{turn.turn_id}": turn for turn in state.turns
+            }
+            supplied_turn_refs = {
+                ref for ref in record.source_refs if ref.startswith("turn:")
+            }
+            if not supplied_turn_refs or not supplied_turn_refs.issubset(persisted_turns):
+                raise NLPSystemError("memory candidate must reference only persisted turns from this conversation")
+            turn_digests = {
+                ref: _digest({
+                    "turn_id": persisted_turns[ref].turn_id,
+                    "role": persisted_turns[ref].role,
+                    "source": persisted_turns[ref].source,
+                    "content": persisted_turns[ref].content,
+                    "created_at": persisted_turns[ref].created_at,
+                })
+                for ref in sorted(supplied_turn_refs)
+            }
+            # Re-read before write. If the conversation changed during capture
+            # preparation, reject rather than bind a candidate to a stale snapshot.
+            latest_state = self.store.load(conversation_id)
+            if latest_state.version != state.version:
+                raise NLPSystemError("conversation changed during memory capture")
+            latest_turns = {f"turn:{turn.turn_id}": turn for turn in latest_state.turns}
+            for ref, digest in turn_digests.items():
+                turn = latest_turns.get(ref)
+                if turn is None or _digest({
+                    "turn_id": turn.turn_id, "role": turn.role, "source": turn.source,
+                    "content": turn.content, "created_at": turn.created_at,
+                }) != digest:
+                    raise NLPSystemError("source turn changed during memory capture")
             scope = self.memory_scope_resolver(conversation_id)
             if not isinstance(scope, Mapping):
                 raise NLPSystemError("memory scope resolver must return a mapping")
@@ -423,12 +457,19 @@ class NLPSystem:
             # Scope and grants are never inherited from the candidate. A candidate
             # is visible only to the authenticated subject for the resolver-approved
             # purpose; later sharing requires a separate authorized governance flow.
+            capture_metadata = dict(record.metadata)
+            capture_metadata["capture_provenance"] = {
+                "conversation_id": conversation_id,
+                "conversation_version": state.version,
+                "turn_digests": turn_digests,
+            }
             trusted_record = replace(
                 record,
                 tenant_id=scope["tenant_id"],
                 domain_id=scope["domain_id"],
                 allowed_subjects=(scope["subject"],),
                 allowed_purposes=(scope["purpose"],),
+                metadata=capture_metadata,
             )
             return self.memory_runtime.write(trusted_record)
         except Exception as exc:
