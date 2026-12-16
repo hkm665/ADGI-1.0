@@ -76,9 +76,21 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             high = runtime.write(self.record(
                 "high-confidence", "shared claim content", importance=0.8,
                 causal_value=0.5, reliability=0.8, confidence=0.95))
+            # Make the high-confidence record older so recorded_at tie-breaking
+            # cannot accidentally satisfy this confidence-ranking regression.
+            runtime._db.execute(
+                "UPDATE memories SET recorded_at=? WHERE memory_id=? AND version=?",
+                ("2026-01-01T00:00:00+00:00", high.memory_id, high.version),
+            )
+            runtime._db.execute(
+                "UPDATE memories SET recorded_at=? WHERE memory_id=? AND version=?",
+                ("2026-01-02T00:00:00+00:00", low.memory_id, low.version),
+            )
+            runtime._db.commit()
             result = runtime.search("shared claim", **self.scope, token_budget=1)
             self.assertEqual(result.handles, [high])
             self.assertNotIn(low, result.handles)
+            self.assertEqual(result.items[0]["score_components"]["confidence"], 0.095)
         finally:
             runtime.close()
 
