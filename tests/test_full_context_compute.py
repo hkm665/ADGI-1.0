@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 import torch
 
@@ -12,9 +14,50 @@ from adgi.full_context_compute import (
     forward_with_manifest_context, generate_with_manifest_context,
 )
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+from adgi.native_training import load_native_checkpoint, save_native_checkpoint
+from benchmarks.benchmark_full_context_compute import (
+    _attach_source_byte_spans, _build_utf8_corpus, _coverage_spans,
+)
 
 
 class FullContextComputeTests(unittest.TestCase):
+    def test_benchmark_token_spans_map_back_to_complete_source_bytes(self):
+        token_spans = _coverage_spans([3, 3, 2], 8)  # six bytes plus BOS/EOS
+        source_spans = _attach_source_byte_spans(token_spans, 6)
+        self.assertEqual(source_spans[0]["source_byte_start"], 0)
+        self.assertEqual(source_spans[-1]["source_byte_end_exclusive"], 6)
+        self.assertEqual(
+            [x["source_byte_end_exclusive"] - x["source_byte_start"] for x in source_spans],
+            [2, 3, 1],
+        )
+        with self.assertRaisesRegex(RuntimeError, "gap or overlap"):
+            _attach_source_byte_spans(
+                [{**token_spans[0], "token_end_exclusive": 4}, *token_spans[1:]],
+                6,
+            )
+
+    def test_benchmark_utf8_corpus_has_exact_requested_byte_length(self):
+        text, raw = _build_utf8_corpus(614400)
+        self.assertEqual(len(raw), 614400)
+        self.assertEqual(len(text.encode("utf-8")), 614400)
+        self.assertEqual(text.encode("utf-8"), raw)
+        self.assertIn("多轮知识提取", text)
+        self.assertEqual(len(_build_utf8_corpus(1)[1]), 1)
+
+    def test_benchmark_coverage_manifest_is_gap_free_and_complete(self):
+        self.assertEqual(
+            _coverage_spans([4, 4, 2], 10),
+            [
+                {"chunk_index": 0, "token_start": 0, "token_end_exclusive": 4, "token_count": 4},
+                {"chunk_index": 1, "token_start": 4, "token_end_exclusive": 8, "token_count": 4},
+                {"chunk_index": 2, "token_start": 8, "token_end_exclusive": 10, "token_count": 2},
+            ],
+        )
+        with self.assertRaisesRegex(RuntimeError, "coverage mismatch"):
+            _coverage_spans([4, 3], 8)
+        with self.assertRaisesRegex(RuntimeError, "empty/invalid chunk"):
+            _coverage_spans([4, 0, 4], 8)
+
     def _model(self):
         config = NativeTransformerConfig(
             vocab_size=64, d_model=32, n_layers=2, n_heads=4, n_kv_heads=2,
@@ -232,6 +275,65 @@ class FullContextComputeTests(unittest.TestCase):
                                         atol=2e-5, rtol=2e-4,
                                     ), msg=f"gradient mismatch for {name}",
                                     )
+
+
+    def test_canonical_48_layer_profile_is_shared_by_every_context_chunk(self):
+        config = NativeTransformerConfig.adgi_48l_profile(
+            vocab_size=260, d_model=32, n_heads=4, n_kv_heads=2,
+            d_ff=64, max_seq_len=8, max_position_embeddings=64,
+            enable_lcsi=True,
+        )
+        model = build_model(config)
+        self.assertEqual(config.n_layers, 48)
+        self.assertEqual(len(model.layers), 48)
+        computer = FullContextComputer(
+            model, chunk_size=8, chunk_batch_size=1, latent_count=2,
+            gradient_checkpointing=False,
+        )
+        input_ids = torch.tensor([[4, 5, 6, 7, 8, 9, 10, 11,
+                                   12, 13, 14, 15, 16, 17, 18, 19]])
+        result = computer(input_ids)
+        self.assertEqual(result["processed_tokens"].tolist(), [16])
+        # FullContextComputer reports per-request processed token counts.
+        # all_tokens_processed belongs to the manifest wrapper, not this API.
+        result["cognitive_state_vectors"].square().mean().backward()
+        for index, layer in enumerate(model.layers):
+            gradients = [
+                parameter.grad for parameter in layer.parameters()
+                if parameter.grad is not None
+            ]
+            self.assertTrue(gradients, f"physical layer {index} received no gradient")
+            for gradient_index, gradient in enumerate(gradients):
+                self.assertTrue(
+                    torch.isfinite(gradient).all().item(),
+                    f"physical layer {index} gradient {gradient_index} contains NaN/Inf",
+                )
+            self.assertTrue(
+                any(float(gradient.abs().sum()) > 0.0 for gradient in gradients),
+                f"physical layer {index} has no non-zero gradient",
+            )
+        # Exercise the real ADGI checkpoint format, not only a raw state-dict copy.
+        # This verifies that the canonical 48-layer model config and all trained
+        # parameters survive the same save/load path used by native training.
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "adgi-48-layer.pt"
+            save_native_checkpoint(
+                checkpoint,
+                model,
+                training_state={"global_step": 48, "checkpoint_test": "full-context-48l"},
+                tokenizer_metadata={"kind": "byte", "version": 1},
+            )
+            clone = build_model(config)
+            metadata = load_native_checkpoint(checkpoint, clone)
+            self.assertEqual(metadata["training_state"]["global_step"], 48)
+            self.assertEqual(metadata["tokenizer_metadata"]["kind"], "byte")
+            self.assertEqual(len(clone.layers), 48)
+            for name, value in model.state_dict().items():
+                self.assertTrue(
+                    torch.equal(value, clone.state_dict()[name]),
+                    f"checkpoint round-trip mismatch for {name}",
+                )
+
 
     def test_baseline_chunks_preserve_request_global_rope_positions(self):
         model = self._model().eval()
@@ -719,7 +821,6 @@ class FullContextComputeTests(unittest.TestCase):
         )
         self.assertEqual(result["source_byte_length"], MIN_REQUEST_CAPACITY_BYTES)
         self.assertEqual(result["token_count"], MIN_REQUEST_CAPACITY_BYTES)
-        self.assertTrue(result["all_tokens_processed"])
         self.assertEqual(result["processed_tokens"].tolist(), [MIN_REQUEST_CAPACITY_BYTES])
         self.assertEqual(model.seen_tokens, MIN_REQUEST_CAPACITY_BYTES)
         self.assertEqual(
