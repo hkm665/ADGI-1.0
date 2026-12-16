@@ -1162,5 +1162,24 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
                 self.assertEqual(result.items, [])
 
 
+    def test_graph_cache_observes_edges_added_by_another_runtime_instance(self):
+        source = self.runtime.write(self.record("cross-runtime-graph-source", "source node"))
+        target = self.runtime.write(self.record("cross-runtime-graph-target", "target node"))
+        frontier = {(source.memory_id, source.version)}
+        # Runtime A caches an empty edge set for this exact version-pinned frontier.
+        self.assertEqual(self.runtime._edges_for(frontier, "t1", "d1"), [])
+        other = CausalMemoryRuntime(self.path)
+        try:
+            edge_id = other.link(
+                source, target, "PRECEDES", tenant_id="t1", domain_id="d1",
+                epistemic_status="OBSERVED", confidence=0.8,
+            )
+            # Runtime A must observe Runtime B's committed graph revision.
+            edges = self.runtime._edges_for(frontier, "t1", "d1")
+            self.assertEqual([edge["edge_id"] for edge in edges], [edge_id])
+        finally:
+            other.close()
+
+
 if __name__ == "__main__":
     unittest.main()
