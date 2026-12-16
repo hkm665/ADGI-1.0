@@ -16,7 +16,9 @@ derived, versioned evidence.
   task. These are protected from silent pruning.
 - **Long-lived evidence:** extracted facts, constraints, decisions, preferences,
   unresolved questions and corrections, each with a stable ID, claim key,
-  source turn, timestamp/version and confidence/importance metadata.
+  source turn, timestamp/version and confidence/importance metadata. Older
+  evidence is injected in conversation append order so temporal progression is
+  not scrambled by arbitrary record IDs.
 - **Correction graph:** a correction must explicitly point to the evidence IDs
   it supersedes and preserve claim scope. A later contradictory statement is
   not automatically a correction.
