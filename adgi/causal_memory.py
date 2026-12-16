@@ -338,7 +338,8 @@ class CausalMemoryRuntime:
             candidates = []
             for raw in rows:
                 item = self._row_payload(raw)
-                if not self._authorized(item, subject, purpose, tenant_id, domain_id):
+                if (not self._authorized(item, subject, purpose, tenant_id, domain_id)
+                    or (self.acl_checker is not None and not self.acl_checker(item, subject, purpose))):
                     continue
                 if type_filter and item["entity_type"] not in type_filter:
                     continue
