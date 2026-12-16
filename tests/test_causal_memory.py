@@ -34,7 +34,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         default_result = self.runtime.search(
             "sky blue", **self.scope, token_budget=4096,
         )
-        self.assertEqual(default_result.token_count_mode, "semantic_projection_estimate")
+        self.assertEqual(default_result.token_count_mode, "utf8_bytes_upper_bound")
         exact_runtime = CausalMemoryRuntime(
             self.path.with_name("exact-token-counter.sqlite"),
             token_counter=lambda serialized: len(serialized.split()),
@@ -1006,6 +1006,49 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         finally:
             runtime.close()
 
+
+
+    def test_warm_cache_rechecks_current_lifecycle_across_runtime_instances(self):
+        handle = self.runtime.write(self.record("cross-runtime-archive", "current fact"))
+        # Warm Runtime A's cache before Runtime B changes canonical lifecycle state.
+        first = self.runtime.get(handle, **self.scope)
+        self.assertEqual(first["status"], "ACTIVE")
+        other = CausalMemoryRuntime(self.path)
+        try:
+            other.archive(handle, tenant_id="t1", domain_id="d1", reason="superseded by policy")
+            # Exact-version historical access remains explicit/default behavior.
+            self.assertEqual(self.runtime.get(handle, **self.scope)["status"], "ARCHIVED")
+            # Retrieval/materialization must not serve the now-archived cached item.
+            with self.assertRaisesRegex(CausalMemoryError, "no longer current"):
+                self.runtime.get(handle, **self.scope, current_only=True)
+            result = self.runtime.materialize(
+                [handle], token_budget=10000, **self.scope,
+            )
+            self.assertEqual(result.items, [])
+            self.assertEqual(result.omitted_due_to_budget, 1)
+        finally:
+            other.close()
+
+
+    def test_fallback_budget_is_conservative_for_repetition_and_multilingual_text(self):
+        cases = (
+            "repeat " * 1000,
+            "中文连续文本" * 1000,
+            '{"payload":[' + ','.join('"value"' for _ in range(500)) + ']}',
+            "def f(x):\n    return x * 2\n" * 300,
+        )
+        for index, content in enumerate(cases):
+            with self.subTest(index=index):
+                handle = self.runtime.write(self.record(f"budget-adversarial-{index}", content))
+                payload = self.runtime.get(handle, **self.scope)
+                estimate = self.runtime._count_model_tokens([payload])
+                self.assertGreaterEqual(estimate, len(content.encode("utf-8")))
+                self.assertEqual(self.runtime.token_count_mode, "utf8_bytes_upper_bound")
+                result = self.runtime.materialize(
+                    [handle], token_budget=max(1, len(content.encode("utf-8")) // 2),
+                    **self.scope,
+                )
+                self.assertEqual(result.items, [])
 
 
 if __name__ == "__main__":
