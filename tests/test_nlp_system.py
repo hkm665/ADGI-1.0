@@ -19,7 +19,11 @@ class ContextAwareMock:
     def generate_intent_draft(self, request):
         self.requests.append(request)
         correction = "不是" in request.text or "不对" in request.text
-        prior_turns = request.context.get("recent_turns", [])
+        recent_turns = request.context.get("recent_turns", [])
+        prior_turns = [
+            turn for turn in recent_turns
+            if not turn.get("is_current", False)
+        ]
         updates = []
         if correction and prior_turns:
             updates = [{
