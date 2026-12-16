@@ -72,6 +72,20 @@ class HCCPRuntimeTests(unittest.TestCase):
                 recent_turn_limit=1,
             )
 
+    def test_protected_older_fact_is_not_silently_pruned_by_budget(self):
+        self.runtime.append_turn(
+            "s1", "t1", "历史预算信息",
+            evidence_records=[{
+                "id": "budget", "text": "预算一百元", "kind": "constraint",
+            }],
+        )
+        self.runtime.append_turn("s1", "t2", "继续讨论")
+        with self.assertRaisesRegex(ValueError, "protected older evidence exceeds"):
+            self.runtime.materialize(
+                "s1", token_budget=3, token_counter=self.count,
+                recent_turn_limit=1,
+            )
+
     def test_evidence_from_recent_turn_is_not_injected_twice(self):
         self.runtime.append_turn(
             "s1", "t1", "库存100",
