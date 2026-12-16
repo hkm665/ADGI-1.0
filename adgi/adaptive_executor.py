@@ -468,7 +468,9 @@ def adaptive_forward(
             "reason": "trusted_evidence_risk_or_conflict",
         })
     return {
-        "logits": last_logits,
+        # Partial-depth logits are never exposed as an answer when the hard
+        # budget ended before a complete calibrated exit/full-depth result.
+        "logits": None if final_decision.action == "halt_budget" else last_logits,
         "executed_layers": executed + refinement_count * refinement_layers,
         "base_executed_layers": executed,
         "total_layers": cfg.n_layers,
