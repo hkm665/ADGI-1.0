@@ -308,17 +308,30 @@ def load_native_checkpoint(
     saved_keys = set(model_state)
     missing_keys = expected_keys - saved_keys
     unexpected_keys = saved_keys - expected_keys
-    # A pre-LCSI checkpoint may load into an explicitly LCSI-enabled model only
-    # when the entire LCSI parameter set is absent; partial payloads are invalid.
+    # A pre-LCSI checkpoint may omit the entire LCSI set. Older LCSI
+    # checkpoints may also predate the newly introduced identity-initialized
+    # root typed-record encoder; allow exactly that complete new-key set to be
+    # absent, but continue rejecting arbitrary partial LCSI payloads.
     lcsi_keys = set(native_lcsi_parameter_manifest(model)["lcsi_state_dict_keys"])
-    legacy_lcsi_checkpoint = bool(lcsi_keys) and missing_keys == lcsi_keys
+    typed_record_encoder_keys = {
+        key for key in lcsi_keys
+        if key.startswith("cognitive_state_record_mlp.")
+        or key.startswith("cognitive_state_record_norm.")
+    }
+    legacy_lcsi_checkpoint = bool(lcsi_keys) and (
+        missing_keys == lcsi_keys
+        or (bool(typed_record_encoder_keys) and missing_keys == typed_record_encoder_keys)
+    )
     if unexpected_keys or (missing_keys and not legacy_lcsi_checkpoint):
         raise ValueError(
             "checkpoint model parameters do not match target model "
             f"(missing={sorted(missing_keys)}, unexpected={sorted(unexpected_keys)})"
         )
     if legacy_lcsi_checkpoint:
-        model_state = {**model_state, **{key: expected_state[key] for key in lcsi_keys}}
+        model_state = {
+            **model_state,
+            **{key: expected_state[key] for key in missing_keys},
+        }
     continual_state = _validated_ewc_checkpoint_state(payload.get("continual_learning_state"))
     replay_state = _validated_replay_buffer_state(payload.get("replay_buffer_state"))
     training_metadata = payload.get("training_state", {})
