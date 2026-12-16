@@ -267,3 +267,17 @@ The following remain incomplete and are not implied by the above slices:
 6. Adequately powered learning/retention experiments. CI and synthetic mechanism tests are pipeline evidence only, not proof of generalized capability gain.
 
 Canonical base architecture remains 48 layers. No tokenizer vocabulary change, model architecture change, or production promotion is authorized by these implementation slices.
+
+### MRKE cross-round checkpoint transition contract
+
+The native checkpoint loader supports an **explicit**, opt-in transition from round N to round N+1. Ordinary resume remains strict same-round identity equality.
+
+For a permitted transition, the child round metadata must pin all of the following:
+- `parent_round_id`: exactly the saved checkpoint's `round_id`;
+- `parent_checkpoint_sha256`: SHA-256 of the exact parent checkpoint file supplied for resume;
+- `prior_ledger_digest`: exactly the parent's saved `output_ledger_digest`;
+- `prior_extractions_ref`: stable reference to the immutable prior ledger artifact.
+
+The parent checkpoint must have been saved with its `output_ledger_digest`. The transition flag is `allow_multi_round_transition=True`; without it, round mismatch remains rejected. Skipping rounds, mismatched parent identity, missing ledger pins, altered checkpoint bytes, or ledger digest drift all fail closed. Historical parent checkpoint metadata is read-only and is never rewritten to the child round.
+
+This mechanism only authorizes the lineage transition and restores the parent model/optimizer state according to the separately selected optimizer policy. It does not itself create, validate, or sign the extraction ledger; the ledger producer/custodian must supply the digest and immutable reference. It is not proof of knowledge transfer or reduced forgetting.
