@@ -122,6 +122,46 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertIn("cognitive_state_vectors", model.generation_state)
         self.assertTrue(torch.equal(mask.bool().any(dim=2), torch.ones((1, 4), dtype=torch.bool)))
 
+    def test_lcsi_provider_injects_authorized_cmr_materialization_as_memory_channel(self):
+        model = FakeLCSINativeModel(valid_frame(), max_seq_len=4096)
+        provider = NativeTransformerLanguageProvider(
+            model, cognitive_state_mode="cross_attention",
+        )
+        memory_item = {
+            "memory_id": "memory-1", "version": 2,
+            "entity_type": "FACT", "content": "员工 E-100 属于销售部",
+            "status": "ACTIVE", "confidence": 0.91, "reliability": 0.88,
+            "recorded_at": "2026-12-16T00:00:00+00:00",
+            "valid_from": None, "valid_to": None,
+            "source_refs": ["conversation:c1", "turn:t1"],
+            "source_hash": "sha256-source",
+            "metadata": {"epistemic_status": "SUPPORTED"},
+            "priority": 0.9, "query_relevance": 1.0,
+            "semantic_relevance": 0.0, "score_components": {"confidence": 0.1},
+            "causal_relations": [],
+        }
+        context = {
+            "retrieved_memory": {
+                "status": "loaded",
+                "items": [memory_item],
+                "handles": [{"memory_id": "memory-1", "version": 2}],
+            },
+        }
+        result = provider.generate_intent_draft(LanguageRequest(
+            request_id="native-cmr-memory", text="员工 E-100 属于哪个部门？",
+            context=context,
+        ))
+        self.assertEqual(result.raw_response["cognitive_state"]["memory"]["selected_records"], 1)
+        self.assertEqual(
+            result.raw_response["cognitive_state"]["memory"]["provenance"][0]["handle"],
+            {"memory_id": "memory-1", "version": 2},
+        )
+        self.assertIn("cognitive_state_vectors", model.generation_state)
+        ids, types, mask = model.encoded_state
+        self.assertEqual(tuple(ids.shape[:2]), (1, 1))
+        self.assertTrue(mask.bool().all().item())
+        self.assertEqual(int(types[0, 0, 0].item()), 3)
+
     def test_lcsi_budget_fairly_preserves_user_interpretation_and_update_channels(self):
         model = FakeLCSINativeModel(valid_frame(), max_seq_len=50000)
         provider = NativeTransformerLanguageProvider(model)

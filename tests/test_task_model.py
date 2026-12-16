@@ -115,7 +115,10 @@ class TaskModelCandidateTests(unittest.TestCase):
                         "discourse_updates": [],
                     }
                 else:
-                    assistant_turn = request.context["recent_turns"][-1]
+                    assistant_turn = next(
+                        turn for turn in request.context["recent_turns"]
+                        if turn.get("role") == "assistant"
+                    )
                     frame = {
                         "operation_hint": "correct_claim",
                         "arguments": {},
@@ -204,9 +207,16 @@ class TaskModelCandidateTests(unittest.TestCase):
         store = InMemoryConversationStore()
         nlp = NLPSystem(
             provider=provider, store=store,
-            config=NLPConfig(context_turn_limit=20, context_char_limit=700),
+            config=NLPConfig(context_turn_limit=20, context_char_limit=2600),
         )
-        nlp.process("conv-truncated", "历史约束：" + "不要删除" * 100)
+        # Each individual turn fits the minimum safe envelope, but the
+        # accumulated dialogue exceeds it. The runtime must evict old context,
+        # preserve the current turn, and mark the resulting candidate incomplete.
+        for index in range(8):
+            nlp.process(
+                "conv-truncated",
+                f"历史约束{index}：" + "不要删除" * 50,
+            )
         result = nlp.process("conv-truncated", "处理刚才的员工")
         candidate = prepare_task_model_candidate(
             store, conversation_id="conv-truncated", turn_id=result["turn_id"],

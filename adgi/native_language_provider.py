@@ -28,6 +28,7 @@ from .language_provider import (
 from .native_training import CHECKPOINT_SCHEMA, load_native_checkpoint
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from .native_tokenizer import ByteBPETokenizer
+from .cmr_lcsi_adapter import build_cmr_cognitive_state
 from .native_semantic_prompt import (
     SEMANTIC_FRAME_PROMPT_V1,
     SUPPORTED_SEMANTIC_FRAME_PROMPTS,
@@ -267,7 +268,7 @@ class NativeTransformerLanguageProvider:
             if isinstance(rules, list) and warning not in rules:
                 rules.append(warning)
 
-    def _encode_cognitive_state_context(self, context: Mapping[str, Any]):
+    def _encode_cognitive_state_context(self, context: Mapping[str, Any], *, query_intent: str | None = None):
         """Encode only provenance-typed, explicitly non-authoritative dialogue state."""
         if not getattr(self.model.config, "enable_lcsi", False):
             return None, None, {"enabled": False, "record_count": 0, "token_count": 0}
@@ -323,10 +324,41 @@ class NativeTransformerLanguageProvider:
                     "status": "unapplied_candidate",
                 }, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
                 records.append((2, "UNAPPLIED_DIALOGUE_UPDATE_PROPOSAL: " + encoded))
-        # Keep the newest records per channel, then allocate the bounded
-        # state budget fairly. Without interleaving, 16 long user turns can
-        # consume all 2,048 ByteTokenizer tokens before any interpretation or
-        # unapplied correction reaches the model.
+        # Convert only the already-materialized CMR result. The adapter has no
+        # store access or authority; the trusted NLPSystem host has already
+        # performed retrieval and current ACL/temporal validation.
+        memory_token_rows: list[tuple[int, list[int]]] = []
+        memory_manifest: dict[str, Any] = {
+            "enabled": False, "record_count": 0, "token_count": 0,
+            "provenance": [],
+        }
+        retrieved_memory = context.get("retrieved_memory")
+        if isinstance(retrieved_memory, Mapping) and isinstance(retrieved_memory.get("items"), list):
+            memory_bundle = build_cmr_cognitive_state(
+                retrieved_memory,
+                tokenizer=self.tokenizer,
+                max_records=16,
+                max_record_tokens=1024,
+                max_total_tokens=1024,
+                query_intent=query_intent,
+            )
+            memory_ids = memory_bundle["cognitive_state_input_ids"]
+            memory_types = memory_bundle["cognitive_state_type_ids"]
+            memory_mask = memory_bundle["cognitive_state_attention_mask"]
+            for record_index in range(memory_ids.shape[1]):
+                valid = memory_mask[0, record_index]
+                token_ids = memory_ids[0, record_index][valid].tolist()
+                if token_ids:
+                    channel_id = int(memory_types[0, record_index][valid][0].item())
+                    memory_token_rows.append((channel_id, token_ids))
+            memory_manifest = {
+                "enabled": True,
+                **memory_bundle["budget"],
+                "provenance": memory_bundle["provenance"],
+            }
+        # Keep the newest dialogue records per channel, then allocate a
+        # separate bounded memory budget. This prevents a long memory tail from
+        # starving the current user turn or correction ledger.
         records = records[-32:]
         by_channel = {
             channel_id: [item for item in records if item[0] == channel_id][::-1]
@@ -352,8 +384,13 @@ class NativeTransformerLanguageProvider:
                 token_ids = token_ids[:remaining]
             token_rows.append((channel_id, token_ids))
             total_tokens += len(token_ids)
+        # Dialogue has a 2,048-token cap with 2:1:1 channel weighting. CMR
+        # memory has a separate 1,024-token cap; combined LCSI input is bounded
+        # at 3,072 tokens before encoding.
+        token_rows.extend(memory_token_rows)
+        total_tokens += sum(len(row[1]) for row in memory_token_rows)
         if not token_rows:
-            return None, None, {"enabled": True, "record_count": 0, "token_count": 0}
+            return None, None, {"enabled": True, "record_count": 0, "token_count": 0, "memory": memory_manifest}
         max_length = max(len(row[1]) for row in token_rows)
         ids = torch.full((1, len(token_rows), max_length), ByteTokenizer.PAD,
                          dtype=torch.long, device=self.device)
@@ -373,6 +410,7 @@ class NativeTransformerLanguageProvider:
             "record_count": len(token_rows),
             "token_count": total_tokens,
             "channel_counts": channel_counts,
+            "memory": memory_manifest,
         }
 
     def generate_intent_draft(self, request: LanguageRequest) -> ProviderResponse:
@@ -391,7 +429,7 @@ class NativeTransformerLanguageProvider:
         }
         with torch.inference_mode():
             cognitive_state_vectors, cognitive_state_mask, cognitive_state_manifest = (
-                self._encode_cognitive_state_context(fitted_context)
+                self._encode_cognitive_state_context(fitted_context, query_intent=request.text)
             )
             if cognitive_state_vectors is not None:
                 generation_kwargs.update({

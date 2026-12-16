@@ -61,3 +61,13 @@ __all__.extend([
     "prepare_independent_review_round", "execute_independent_review_round",
     "validate_review_rebuttals", "SQLiteReviewLedger",
 ])
+
+
+from .causal_memory import (CausalMemoryError, CausalMemoryRuntime, MemoryRecord,
+                            MemoryHandle, RetrievalResult)
+__all__.extend(["CausalMemoryError", "CausalMemoryRuntime", "MemoryRecord",
+                "MemoryHandle", "RetrievalResult"])
+
+
+from .memory_training import MemoryTrainingSplitError, split_approved_memory_records
+__all__.extend(["MemoryTrainingSplitError", "split_approved_memory_records"])
