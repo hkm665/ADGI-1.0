@@ -34,6 +34,7 @@ def adaptive_generate(
     trusted_evidence: TrustedRuntimeEvidence | None = None,
     halting_controller=None,
     halt_probability_threshold: float = 0.90,
+    allow_early_exit: bool = False,
     max_total_layer_executions: int | None = None,
 ):
     if input_ids.ndim != 2 or input_ids.shape[1] == 0:
@@ -89,6 +90,7 @@ def adaptive_generate(
             trusted_evidence=trusted_evidence,
             halting_controller=halting_controller,
             halt_probability_threshold=halt_probability_threshold,
+            allow_early_exit=allow_early_exit,
             max_executed_layers=remaining,
             max_refinement_passes=0,
         )
