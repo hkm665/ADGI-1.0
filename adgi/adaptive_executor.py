@@ -165,6 +165,8 @@ def adaptive_forward(
         raise ValueError("input_ids must be non-empty [batch, sequence]")
     if not hasattr(model, "forward_layer_range"):
         raise TypeError("model must expose forward_layer_range")
+    if model.training:
+        raise ValueError("adaptive_forward is inference-only; call model.eval() first")
     cfg = model.config
     active_policy = policy or AdaptiveComputePolicy(
         max_layers=cfg.n_layers,
