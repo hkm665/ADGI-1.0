@@ -147,7 +147,7 @@ def adaptive_forward(
     trusted_evidence: TrustedRuntimeEvidence | None = None,
     budget_remaining_fraction: float = 1.0,
     max_refinement_passes: int = 0,
-    refinement_layers: int = 8,
+    refinement_layers: int | None = None,
     max_executed_layers: int | None = None,
     halting_controller: Any | None = None,
     halt_probability_threshold: float = 0.90,
@@ -169,6 +169,10 @@ def adaptive_forward(
     if model.training:
         raise ValueError("adaptive_forward is inference-only; call model.eval() first")
     cfg = model.config
+    # Bound default refinement depth for small test/research models; explicit
+    # values remain subject to strict model-depth validation below.
+    if refinement_layers is None:
+        refinement_layers = min(8, cfg.n_layers)
     active_policy = policy or AdaptiveComputePolicy(
         max_layers=cfg.n_layers,
         stage_size=8 if cfg.n_layers % 8 == 0 else 1,
