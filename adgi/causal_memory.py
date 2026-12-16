@@ -471,6 +471,11 @@ class CausalMemoryRuntime:
                 for edge in edges:
                     if edge["epistemic_status"] not in {"VERIFIED", "SUPPORTED", "OBSERVED", "DECLARED"}:
                         continue
+                    if edge["epistemic_status"] in {"VERIFIED", "SUPPORTED"}:
+                        refs = tuple(json.loads(edge["evidence_refs"]))
+                        if (self.evidence_validator is None
+                            or not self.evidence_validator(refs, tenant_id, domain_id)):
+                            continue
                     if edge["valid_from"] and _time_lt(target_time, edge["valid_from"]):
                         continue
                     if edge["valid_to"] and _time_gt(target_time, edge["valid_to"]):
