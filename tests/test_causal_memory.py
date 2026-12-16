@@ -668,5 +668,33 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
 
 
 
+    def test_graph_fanout_prioritizes_counter_evidence_edge_type(self):
+        seed = self.runtime.write(self.record("counter-seed", "anchor system state"))
+        supporting = self.runtime.write(self.record(
+            "counter-supporting", "supporting observation"))
+        contradicting = self.runtime.write(self.record(
+            "counter-contradicting", "contradicting observation"))
+        self.runtime.link(
+            seed, supporting, "SUPPORTS", tenant_id="t1", domain_id="d1",
+            evidence_refs=("support:1",), epistemic_status="DECLARED", confidence=0.8,
+        )
+        self.runtime.link(
+            seed, contradicting, "CONTRADICTS", tenant_id="t1", domain_id="d1",
+            evidence_refs=("counter:1",), epistemic_status="DECLARED", confidence=0.8,
+        )
+
+        result = self.runtime.search(
+            "anchor system", **self.scope, token_budget=10000, max_hops=1, max_fanout=1)
+        result_ids = {handle.memory_id for handle in result.handles}
+        self.assertIn(seed.memory_id, result_ids)
+        self.assertIn(contradicting.memory_id, result_ids)
+        self.assertNotIn(supporting.memory_id, result_ids)
+        relation = next(
+            rel for item in result.items if item["memory_id"] == seed.memory_id
+            for rel in item["causal_relations"])
+        self.assertEqual(relation["edge_type"], "CONTRADICTS")
+
+
+
 if __name__ == "__main__":
     unittest.main()
