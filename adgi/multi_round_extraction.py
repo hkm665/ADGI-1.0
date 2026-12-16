@@ -75,12 +75,12 @@ class ExtractionLedgerEntry:
     source_refs: tuple[str, ...]
     round_id: str
     evidence_status: str = "UNASSESSED"
-    validation_ref: str | None = None
     confidence: float | None = None
     valid_from: str | None = None
     valid_until: str | None = None
     supersedes: tuple[str, ...] = ()
     derived_from: tuple[str, ...] = ()
+    validation_ref: str | None = None
 
     def validate(self) -> None:
         _text(self.entry_id, "entry_id")
