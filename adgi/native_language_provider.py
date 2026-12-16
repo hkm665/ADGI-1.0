@@ -268,7 +268,7 @@ class NativeTransformerLanguageProvider:
             if isinstance(rules, list) and warning not in rules:
                 rules.append(warning)
 
-    def _encode_cognitive_state_context(self, context: Mapping[str, Any]):
+    def _encode_cognitive_state_context(self, context: Mapping[str, Any], *, query_intent: str | None = None):
         """Encode only provenance-typed, explicitly non-authoritative dialogue state."""
         if not getattr(self.model.config, "enable_lcsi", False):
             return None, None, {"enabled": False, "record_count": 0, "token_count": 0}
@@ -340,6 +340,7 @@ class NativeTransformerLanguageProvider:
                 max_records=16,
                 max_record_tokens=128,
                 max_total_tokens=1024,
+                query_intent=query_intent,
             )
             memory_ids = memory_bundle["cognitive_state_input_ids"]
             memory_types = memory_bundle["cognitive_state_type_ids"]
@@ -427,7 +428,7 @@ class NativeTransformerLanguageProvider:
         }
         with torch.inference_mode():
             cognitive_state_vectors, cognitive_state_mask, cognitive_state_manifest = (
-                self._encode_cognitive_state_context(fitted_context)
+                self._encode_cognitive_state_context(fitted_context, query_intent=request.text)
             )
             if cognitive_state_vectors is not None:
                 generation_kwargs.update({
