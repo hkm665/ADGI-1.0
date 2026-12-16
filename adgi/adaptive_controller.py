@@ -54,7 +54,7 @@ def halting_controller_objective(
     if torch is None:
         raise RuntimeError("halting_controller_objective requires PyTorch")
     if features.ndim != 2 or features.shape[1] != 11:
-        raise ValueError("features must have shape [batch, 7]")
+        raise ValueError("features must have shape [batch, 11]")
     if halt_targets.shape != (features.shape[0],):
         raise ValueError("halt_targets must have shape [batch]")
     if not torch.isfinite(features).all().item():
