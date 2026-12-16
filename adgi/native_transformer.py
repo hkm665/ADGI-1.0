@@ -54,13 +54,21 @@ class NativeTransformerConfig:
    raise ValueError("moe_aux_loss_coefficient must be finite and non-negative")
  def to_dict(self): return asdict(self)
  @classmethod
- def adgi_80l_profile(cls, **overrides):
-  """Return the 80-layer bounded-context research profile.
+ def adgi_48l_profile(cls, **overrides):
+  """Return the canonical 48-layer ADGI base-model profile.
 
-  Long raw requests are ingested by the separate hierarchical context
-  pipeline; max_seq_len here is the model's bounded active evidence window,
-  not the raw request byte limit.
+  This is the current architecture baseline. Long raw requests are handled
+  by the hierarchical context pipeline; max_seq_len is the bounded active
+  evidence window, not the raw request byte limit.
   """
+  values={"n_layers":48,"max_seq_len":4096,"max_position_embeddings":1_000_000}
+  values.update(overrides)
+  config=cls(**values)
+  config.validate()
+  return config
+ @classmethod
+ def adgi_80l_profile(cls, **overrides):
+  """Return an experimental 80-layer scale-up candidate, not the baseline."""
   values={"n_layers":80,"max_seq_len":4096,"max_position_embeddings":1_000_000}
   values.update(overrides)
   config=cls(**values)
@@ -350,7 +358,7 @@ if torch is not None:
   def forward_layer_range(
    self,hidden_states,*,layer_start,layer_end,attention_mask=None,
    cognitive_state_vectors=None,cognitive_state_mask=None,
-   cognitive_state_mode="pooled",position_ids=None,
+   cognitive_state_mode="pooled",position_ids=None,apply_final_norm=True,
   ):
    """Run an explicit half-open layer range over already embedded hidden states.
 
@@ -419,7 +427,7 @@ if torch is not None:
     )
     if aux_loss is not None: aux_losses.append(aux_loss)
     if stats is not None: router_stats.append(stats)
-   if layer_end==self.config.n_layers:
+   if layer_end==self.config.n_layers and apply_final_norm:
     x=self.final_norm(x)
    result={
     "hidden_states":x,
@@ -427,6 +435,7 @@ if torch is not None:
     "layer_end":layer_end,
     "executed_layers":layer_end-layer_start,
     "is_final_range":layer_end==self.config.n_layers,
+   "is_normalized":layer_end==self.config.n_layers and apply_final_norm,
    }
    if aux_losses: result["moe_aux_loss"]=torch.stack(aux_losses).mean()
    if router_stats: result["moe_router_stats"]=router_stats

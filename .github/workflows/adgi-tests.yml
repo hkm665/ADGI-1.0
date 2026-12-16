@@ -7,9 +7,9 @@ concurrency:
 
 on:
   pull_request:
-    branches: [main, chatgpt/nlp-system-integrated-20261214, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-legacy-checkpoint-compat-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/context-target-position-contract-20261216]
+    branches: [main, chatgpt/nlp-system-integrated-20261214, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-legacy-checkpoint-compat-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/context-target-position-contract-20261216, chatgpt/causal-memory-runtime-20261216]
   push:
-    branches: [chatgpt/nlp-system-integrated-20261214, chatgpt/review-hardening-integrated-20261215, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/context-target-position-contract-20261216, chatgpt/causal-memory-runtime-20261216]
+    branches: [chatgpt/nlp-system-integrated-20261214, chatgpt/review-hardening-integrated-20261215, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/context-target-position-contract-20261216, chatgpt/causal-memory-runtime-20261216, chatgpt/48-layer-baseline-20261216]
   workflow_dispatch:
 
 permissions:
@@ -35,6 +35,20 @@ jobs:
         run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: ADGI native Transformer forward, gradient and causal-mask tests
         run: python -m unittest tests.test_native_transformer -v
+      - name: ADGI adaptive compute policy and safety contracts
+        run: python -m unittest tests.test_adaptive_compute -v
+      - name: ADGI staged adaptive inference, refinement and multi-exit training
+        run: python -m unittest tests.test_adaptive_executor -v
+      - name: ADGI held-out exit-depth calibration utility
+        run: python -m unittest tests.test_adaptive_calibration -v
+      - name: ADGI learned halting controller and training objective
+        run: python -m unittest tests.test_adaptive_controller -v
+      - name: ADGI leakage-safe halting controller training CLI
+        run: python scripts/train_adaptive_controller.py --help
+      - name: ADGI controller training checkpoint and group-leakage smoke
+        run: python -m unittest tests.test_adaptive_controller_training -v
+      - name: ADGI autoregressive adaptive generation and global compute budget
+        run: python -m unittest tests.test_adaptive_generation -v
       - name: ADGI native Transformer training and checkpoint lifecycle
         run: python -m unittest tests.test_native_training -v
       - name: ADGI native continual learning Fisher EWC and replay lifecycle

@@ -1,0 +1,82 @@
+import unittest
+
+try:
+    import torch
+except ImportError:
+    torch = None
+
+from adgi.adaptive_controller import (
+    AdaptiveHaltingController,
+    halting_controller_objective,
+)
+from adgi.adaptive_compute import AdaptiveComputePolicy
+from adgi.adaptive_executor import TrustedRuntimeEvidence, adaptive_forward
+from adgi.native_transformer import NativeTransformerConfig, build_model
+
+
+@unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+class AdaptiveControllerTests(unittest.TestCase):
+    def test_controller_objective_backpropagates(self):
+        controller = AdaptiveHaltingController(hidden_dim=8)
+        features = torch.rand(5, 11)
+        targets = torch.tensor([0, 1, 0, 1, 1], dtype=torch.float32)
+        result = halting_controller_objective(
+            controller, features, targets, ponder_coefficient=0.02
+        )
+        self.assertTrue(torch.isfinite(result["loss"]))
+        result["loss"].backward()
+        self.assertTrue(any(p.grad is not None for p in controller.parameters()))
+
+    def test_controller_below_threshold_blocks_policy_early_exit(self):
+        torch.manual_seed(9)
+        model = build_model(NativeTransformerConfig(
+            vocab_size=32, d_model=16, n_layers=4, n_heads=4,
+            n_kv_heads=2, d_ff=32, max_seq_len=16, dropout=0.0,
+        )).eval()
+        policy = AdaptiveComputePolicy(
+            max_layers=4, stage_size=1, minimum_layers=2,
+            max_task_complexity=1.0, max_prediction_uncertainty=1.0,
+            min_prediction_stability=0.0, min_representation_convergence=0.0,
+        )
+        controller = AdaptiveHaltingController(hidden_dim=4).eval()
+        for parameter in controller.parameters():
+            torch.nn.init.zeros_(parameter)
+        controller.network[-1].bias.data.fill_(-10.0)
+        result = adaptive_forward(
+            model, torch.tensor([[1, 4, 5]]), policy=policy,
+            task_complexity=0.0,
+            trusted_evidence=TrustedRuntimeEvidence(1.0, 1.0),
+            halting_controller=controller, halt_probability_threshold=0.9,
+            allow_early_exit=True,
+        )
+        self.assertEqual(result["executed_layers"], 4)
+        self.assertIsNotNone(result["audit"][1].halting_probability)
+        self.assertLess(result["audit"][1].halting_probability, 0.9)
+
+    def test_controller_above_threshold_allows_policy_approved_exit(self):
+        torch.manual_seed(10)
+        model = build_model(NativeTransformerConfig(
+            vocab_size=32, d_model=16, n_layers=4, n_heads=4,
+            n_kv_heads=2, d_ff=32, max_seq_len=16, dropout=0.0,
+        )).eval()
+        policy = AdaptiveComputePolicy(
+            max_layers=4, stage_size=1, minimum_layers=2,
+            max_task_complexity=1.0, max_prediction_uncertainty=1.0,
+            min_prediction_stability=0.0, min_representation_convergence=0.0,
+        )
+        controller = AdaptiveHaltingController(hidden_dim=4).eval()
+        for parameter in controller.parameters():
+            torch.nn.init.zeros_(parameter)
+        controller.network[-1].bias.data.fill_(10.0)
+        result = adaptive_forward(
+            model, torch.tensor([[1, 4, 5]]), policy=policy,
+            task_complexity=0.0,
+            trusted_evidence=TrustedRuntimeEvidence(1.0, 1.0),
+            halting_controller=controller, halt_probability_threshold=0.9,
+        )
+        self.assertEqual(result["executed_layers"], 2)
+        self.assertTrue(result["early_exit"])
+
+
+if __name__ == "__main__":
+    unittest.main()
