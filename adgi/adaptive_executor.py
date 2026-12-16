@@ -6,10 +6,13 @@ it does not mutate model depth or change the default forward/generate path.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import json
 import math
 from typing import Any
 
 from .adaptive_compute import (
+    AdaptiveComputeCalibration,
     AdaptiveComputeDecision,
     AdaptiveComputePolicy,
     AdaptiveComputeSignals,
@@ -68,6 +71,31 @@ class AdaptiveStageAudit:
     halting_probability: float | None = None
 
 
+def compute_model_fingerprint(model: Any) -> str:
+    """Hash the exact model config and state_dict for calibration binding.
+
+    Compute once when loading a model and pass the result to adaptive_forward;
+    do not recompute the full 48-layer hash on every request.
+    """
+    if torch is None:
+        raise RuntimeError("compute_model_fingerprint requires PyTorch")
+    config = getattr(model, "config", None)
+    if config is None or not hasattr(model, "state_dict"):
+        raise TypeError("model must expose config and state_dict()")
+    config_data = config.to_dict() if hasattr(config, "to_dict") else vars(config)
+    digest = hashlib.sha256()
+    digest.update(json.dumps(config_data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8"))
+    for name, value in sorted(model.state_dict().items(), key=lambda item: item[0]):
+        if not torch.is_tensor(value):
+            raise TypeError(f"model state entry {name!r} is not a tensor")
+        tensor = value.detach().to(device="cpu").contiguous()
+        digest.update(name.encode("utf-8"))
+        digest.update(str(tensor.dtype).encode("ascii"))
+        digest.update(json.dumps(list(tensor.shape), separators=(",", ":")).encode("ascii"))
+        digest.update(tensor.view(torch.uint8).numpy().tobytes())
+    return digest.hexdigest()
+
+
 def _normalized_entropy(logits: "torch.Tensor") -> float:
     probs = torch.softmax(logits.detach().float(), dim=-1)
     entropy = -(probs * probs.clamp_min(1e-12).log()).sum(dim=-1)
@@ -122,6 +150,8 @@ def adaptive_forward(
     max_executed_layers: int | None = None,
     halting_controller: Any | None = None,
     halt_probability_threshold: float = 0.90,
+    calibration: AdaptiveComputeCalibration | None = None,
+    model_fingerprint: str | None = None,
     allow_early_exit: bool = False,
 ) -> dict[str, Any]:
     """Run staged inference, returning logits and an auditable decision trace.
@@ -153,8 +183,8 @@ def adaptive_forward(
         or not 0 <= halt_probability_threshold <= 1
     ):
         raise ValueError("halt_probability_threshold must be finite and in [0, 1]")
-    if isinstance(budget_remaining_fraction, bool) or not math.isfinite(float(budget_remaining_fraction)) or not 0 < budget_remaining_fraction <= 1:
-        raise ValueError("budget_remaining_fraction must be finite and in (0, 1]")
+    if isinstance(budget_remaining_fraction, bool) or not math.isfinite(float(budget_remaining_fraction)) or not 0 <= budget_remaining_fraction <= 1:
+        raise ValueError("budget_remaining_fraction must be finite and in [0, 1]")
     if max_executed_layers is not None and (
         isinstance(max_executed_layers, bool)
         or not isinstance(max_executed_layers, int)
@@ -166,6 +196,15 @@ def adaptive_forward(
         unresolved_conflict=False, out_of_distribution=True,
     )
     evidence.validate()
+
+    calibrated = None
+    if calibration is not None and isinstance(model_fingerprint, str):
+        try:
+            calibration.validate()
+            if model_fingerprint == calibration.model_fingerprint:
+                calibrated = calibration
+        except (TypeError, ValueError):
+            calibrated = None
 
     if isinstance(max_refinement_passes, bool) or not isinstance(max_refinement_passes, int) or not 0 <= max_refinement_passes <= 2:
         raise ValueError("max_refinement_passes must be an integer in [0, 2]")
@@ -228,7 +267,29 @@ def adaptive_forward(
     budget_cap = min(total_layer_budget, fraction_cap, cfg.n_layers)
     budget_cap = (budget_cap // active_policy.stage_size) * active_policy.stage_size
     if budget_cap < active_policy.stage_size:
-        raise ValueError("compute budget is smaller than one complete stage")
+        decision = AdaptiveComputeDecision(
+            action="halt_budget",
+            current_layer=0,
+            next_layer_end=None,
+            required_minimum_depth=active_policy.minimum_layers,
+            reason="compute_budget_below_one_complete_stage",
+            requires_abstention_or_qualification=True,
+        )
+        return {
+            "logits": None,
+            "executed_layers": 0,
+            "base_executed_layers": 0,
+            "total_layers": cfg.n_layers,
+            "configured_base_layer_budget": budget_cap,
+            "configured_total_layer_budget": total_layer_budget,
+            "early_exit": False,
+            "incomplete": True,
+            "requires_abstention_or_qualification": True,
+            "decision": decision,
+            "audit": (),
+            "refinement_passes": 0,
+            "refinement_audit": (),
+        }
     previous_logits = None
     previous_hidden = None
     audit: list[AdaptiveStageAudit] = []
@@ -272,9 +333,15 @@ def adaptive_forward(
             out_of_distribution=evidence.out_of_distribution,
             high_stakes_precision=evidence.high_stakes_precision,
         )
-        decision = active_policy.decide(layer_end, signals)
+        decision = active_policy.decide(
+            layer_end, signals,
+            model_fingerprint=model_fingerprint if calibrated is not None else None,
+            calibration=calibrated,
+        )
         halt_probability = None
-        if decision.action == "halt_early" and not allow_early_exit:
+        if decision.action == "halt_early" and (
+            not allow_early_exit or halting_controller is None or calibrated is None
+        ):
             decision = AdaptiveComputeDecision(
                 action="continue",
                 current_layer=layer_end,
