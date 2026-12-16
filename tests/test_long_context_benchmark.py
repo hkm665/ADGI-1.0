@@ -32,8 +32,9 @@ def test_supplied_source_is_exactly_truncated_to_requested_utf8_bytes(tmp_path: 
 def test_supplied_source_rejects_truncation_inside_utf8_codepoint(tmp_path: Path):
     path = tmp_path / "source.txt"
     path.write_bytes("中".encode("utf-8"))
+    # Two bytes are a valid requested size, but split this three-byte code point.
     with pytest.raises(UnicodeDecodeError):
-        _load_exact_utf8_source(str(path), 1)
+        _load_exact_utf8_source(str(path), 2)
 
 
 def test_byte_tokenizer_counts_one_token_per_source_byte_plus_specials():
@@ -120,6 +121,7 @@ def test_benchmark_round_trip_rejects_identity_mismatch_before_mutation(tmp_path
         "changed_optimizer_learning_rate",
         "changed_tokenizer_fingerprint",
         "changed_data_manifest_sha256",
+        "changed_tokenizer_metadata",
     }
     for name, item in guards.items():
         assert item["identity_rejected"] is True, name
