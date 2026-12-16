@@ -321,3 +321,59 @@ Source branch now includes these additional candidate changes beyond §12:
 - Full-context outputs now declare `information_flow_mode=BIDIRECTIONAL_EVIDENCE` on both execution paths.
 
 Current PR #71 HEAD at this update: `6b9679951961e8f261ae3289168fc1d06c7d844e`. Exact-head workflows are pending; no passing CI is claimed. The 614,400-position test establishes numerical execution only. Original RoPE at 614K is not quality-validated; R0/R1/R2/R3 scaling comparison and heldout long-distance evaluation remain open. The causal PICE path remains unimplemented.
+
+
+## 14. Executable PICE causal-prefix design (PROPOSED; not implemented)
+
+The current request-global reducer/broadcast path remains `BIDIRECTIONAL_EVIDENCE`. Do not add a boolean flag that merely labels the same tensor flow as causal. A causal path needs a different state topology and execution contract.
+
+### 14.1 State topology: prefix state, not one request-global bank
+
+Let chunks be (C_0, C_1, \ldots, C_{N-1}), ordered by source-token position. At layer stage (s), define incoming prefix state (Z_{s,i}) for chunk (i):
+
+- (Z_{s,0}) is the learned empty-prefix state.
+- Chunk (i) may read only (Z_{s,i}), its own source tokens under the normal within-chunk causal mask, and permitted non-sequence conditioning.
+- After processing chunk (i), a compressor/reducer creates summary (U_{s,i}) from that chunk's eligible hidden states.
+- A causal state transition updates (Z_{s,i+1}=F_s(Z_{s,i},U_{s,i})).
+- (U_{s,i}) is unavailable to chunk (i) itself; it becomes eligible only for strictly later chunks.
+
+This gives a prefix scan over chunks. The implementation may use a sequential scan first; any parallel scan optimization must be proven equivalent to the sequential reference.
+
+### 14.2 Token-level eligibility and target alignment
+
+For next-token training, a summary derived from source interval ([a_i,b_i)) may condition only target positions (t ge b_i), subject to the model's exact shift convention. It must never condition a target whose prediction input is inside the summarized interval. Record for every summary:
+- source token interval and byte interval;
+- source-valid-token count;
+- first legal target position;
+- layer stage and summary version.
+
+Partial final chunks, padding and empty chunks must preserve the same eligibility rule. Padding never contributes to summary content or prefix advancement.
+
+### 14.3 API separation
+
+Keep the existing bidirectional function as an explicitly named evidence-context path. Add a separate causal entry point, e.g. `forward_causal_sequence(..., information_flow_mode="CAUSAL_SEQUENCE")`, with:
+- per-chunk incoming prefix states (not a broadcast request-global latent);
+- explicit chunk order and source intervals;
+- causal within-chunk attention;
+- summary source/target eligibility metadata;
+- no future-chunk tensors passed to the reducer for an earlier prefix state.
+
+Reject unknown modes. Do not silently route `CAUSAL_SEQUENCE` to the current bidirectional implementation. Return the declared mode in outputs and training/checkpoint metadata.
+
+### 14.4 Required negative and equivalence tests
+
+1. **Future perturbation:** modify only chunk (C_j) and later. For every (i<j), causal-mode hidden states and logits for chunk (C_i) must remain bitwise equal where deterministic kernels permit, otherwise within a documented numerical tolerance.
+2. **Prefix equivalence:** running the first (k) chunks alone must match the first (k) chunks of a longer run, with identical model state, positions and masks.
+3. **Summary eligibility:** perturb a chunk's content and prove its own outputs do not change through its own summary; only later chunks may change.
+4. **Batching invariance:** changing chunk microbatch size, padding shape or final-chunk length cannot change any valid prefix output.
+5. **Gradient isolation:** loss on an earlier prefix must have zero gradient contribution from future-chunk input embeddings/summary paths.
+6. **Reference equivalence:** compare sequential prefix scan with any optimized scan implementation.
+7. **Cache parity:** causal chunk prefill/decode must preserve the existing physical KV append-offset contract independently of semantic position IDs.
+
+### 14.5 Compute and memory implications
+
+The first correct implementation is expected to process chunk prefixes sequentially per layer stage, which may reduce parallelism. Benchmark this cost against the invalid shortcut of global broadcast; do not compare only wall-clock time without matching causal correctness. Store only the prefix states needed by later stages, and report their bytes separately from token hidden states, KV cache, reducer activations and temporary workspaces.
+
+### 14.6 Promotion gate
+
+The causal path remains `PROPOSED` until the API is separate, all negative/equivalence tests pass, autoregressive next-token training uses only this path, and held-out next-token loss plus long-range task quality are measured. A passing unit test alone does not establish language quality.
