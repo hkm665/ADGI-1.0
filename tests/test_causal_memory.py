@@ -90,7 +90,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             result = runtime.search("shared claim", **self.scope, token_budget=1)
             self.assertEqual(result.handles, [high])
             self.assertNotIn(low, result.handles)
-            self.assertEqual(result.items[0]["score_components"]["confidence"], 0.095)
+            self.assertAlmostEqual(result.items[0]["score_components"]["confidence"], 0.095)
         finally:
             runtime.close()
 
@@ -843,7 +843,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         self.assertIn(high.memory_id, result_ids)
         self.assertNotIn(low.memory_id, result_ids)
         high_payload = next(item for item in result.items if item["memory_id"] == high.memory_id)
-        self.assertEqual(high_payload["score_components"]["confidence"], 0.114)
+        self.assertAlmostEqual(high_payload["score_components"]["confidence"], 0.114)
 
 
 
