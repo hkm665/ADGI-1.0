@@ -24,6 +24,12 @@ Do not describe the native Transformer as the model currently understanding user
 5. The live ten-scenario benchmark and held-out Chinese evaluation against the same cases used for external providers, with per-case results and latency.
 6. A comparative acceptance gate showing when the native model is usable; until then the external provider remains the serving path and native model status remains research-only.
 
+## Current architecture baseline
+
+- Canonical ADGI research profile: **48 Transformer layers** (`NativeTransformerConfig.adgi_48l_profile()`).
+- The 80-layer profile remains an experimental scale-up candidate only; it is not the active baseline. Expansion requires 48-layer training stability, gradient-flow, long-context, memory-fusion, throughput/latency and accelerator-memory evidence, followed by matched 48-vs-80 held-out ablations.
+- Lightweight dataclass defaults remain intended for unit-test/smoke configurations; research runs must select the explicit 48-layer profile and record the full config in each checkpoint.
+
 ## Implemented
 
 - Deterministic UTF-8 byte tokenizer (reserved PAD/BOS/EOS/UNK); lossless but
