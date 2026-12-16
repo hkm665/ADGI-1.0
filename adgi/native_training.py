@@ -10,6 +10,12 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
 
+from .native_rng_state import (
+    capture_training_rng_state,
+    restore_training_rng_state,
+    validate_training_rng_state,
+)
+
 try:
     import torch
 except ImportError as exc:
@@ -263,6 +269,7 @@ def save_native_checkpoint(
     continual_learning_state: Optional[Mapping[str, Any]] = None,
     replay_buffer_state: Optional[Mapping[str, Any]] = None,
     base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
+    rng_state: Optional[Mapping[str, Any]] = None,
 ) -> Path:
     """Atomically save model/optimizer state and safe, versioned metadata."""
     _require_torch()
@@ -270,6 +277,7 @@ def save_native_checkpoint(
     tokenizer = dict(tokenizer_metadata or {})
     continual_state = _validated_ewc_checkpoint_state(continual_learning_state)
     replay_state = _validated_replay_buffer_state(replay_buffer_state)
+    clean_rng_state = validate_training_rng_state(rng_state) if rng_state is not None else capture_training_rng_state()
     if base_fingerprint_manifest is not None:
         from .native_fingerprints import validate_base_fingerprint_manifest
         validate_base_fingerprint_manifest(
@@ -288,6 +296,7 @@ def save_native_checkpoint(
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
         "base_fingerprint_manifest": dict(base_fingerprint_manifest) if base_fingerprint_manifest is not None else None,
+        "rng_state": clean_rng_state,
     }
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -320,6 +329,8 @@ def load_native_checkpoint(
     require_replay_state: bool = False,
     expected_multi_round_metadata: Optional[Mapping[str, Any]] = None,
     expected_base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
+    restore_rng_state: bool = False,
+    require_rng_state: bool = False,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -406,6 +417,15 @@ def load_native_checkpoint(
             **{key: expected_state[key] for key in missing_keys},
         }
     continual_state = _validated_ewc_checkpoint_state(payload.get("continual_learning_state"))
+    saved_rng_state = payload.get("rng_state")
+    if saved_rng_state is None:
+        if require_rng_state:
+            raise ValueError("resume checkpoint is missing training RNG state")
+        clean_rng_state = None
+    else:
+        clean_rng_state = validate_training_rng_state(saved_rng_state)
+    if not isinstance(restore_rng_state, bool) or not isinstance(require_rng_state, bool):
+        raise TypeError("restore_rng_state and require_rng_state must be booleans")
     replay_state = _validated_replay_buffer_state(payload.get("replay_buffer_state"))
     training_metadata = payload.get("training_state", {})
     if not isinstance(training_metadata, Mapping):
@@ -554,6 +574,9 @@ def load_native_checkpoint(
         optimizer_state_restored = True
     if replay_state is not None and replay_buffer is not None:
         replay_buffer.load_state_dict(replay_state)
+    rng_restore_report = None
+    if restore_rng_state and clean_rng_state is not None:
+        rng_restore_report = restore_training_rng_state(clean_rng_state)
     # Adding LCSI changes optimizer parameter-group positions. A pre-LCSI
     # optimizer state cannot be mapped safely; keep the caller's fresh optimizer.
     return {
@@ -565,6 +588,8 @@ def load_native_checkpoint(
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
         "base_fingerprint_manifest": saved_base_fingerprint,
+        "rng_state_restored": rng_restore_report is not None,
+        "rng_restore_report": rng_restore_report,
     }
 
 
@@ -885,6 +910,7 @@ def train_native_transformer(
             require_replay_state=(replay_count > 0 or (replay_fraction is not None and replay_fraction > 0)),
             expected_multi_round_metadata=multi_round_metadata,
             expected_base_fingerprint_manifest=base_fingerprint_manifest,
+            restore_rng_state=True,
         )
         if tokenizer_metadata is not None:
             from .native_fingerprints import build_base_fingerprint_manifest
@@ -920,7 +946,15 @@ def train_native_transformer(
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
     else:
+        random.seed(config.seed)
         torch.manual_seed(config.seed)
+        try:
+            import numpy as np
+            np.random.seed(config.seed % (2 ** 32))
+        except ImportError:
+            pass
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(config.seed)
         start_epoch = 0
         global_step = 0
         history = []
@@ -1104,6 +1138,7 @@ def train_native_transformer(
                 continual_learning_state=ewc_state if ewc_strength > 0 else None,
                 replay_buffer_state=replay_buffer.state_dict() if replay_buffer is not None else None,
                 base_fingerprint_manifest=base_fingerprint_manifest,
+                rng_state=capture_training_rng_state(),
             )
         if stop:
             break
@@ -1118,6 +1153,7 @@ def train_native_transformer(
         "multi_round": validated_multi_round,
         "optimizer_policy": optimizer_policy,
         "optimizer_state_action": optimizer_state_action,
+        "rng_state_restored": bool(resume_from is not None and restored.get("rng_state_restored", False)),
         "replay_policy": {
             "requested_fraction": float(replay_fraction) if replay_fraction is not None else None,
             "legacy_samples_per_epoch": replay_count,
