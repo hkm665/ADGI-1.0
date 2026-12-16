@@ -13,6 +13,14 @@ class HCCPSemanticPruningTests(unittest.TestCase):
         self.assertEqual(result["exact_duplicate_count"], 1)
         self.assertEqual(result["lineage"][1]["duplicate_of"], "a")
 
+    def test_identical_text_without_claim_scope_is_not_deduplicated(self):
+        result = prepare_context_evidence([
+            {"id": "a", "text": "已完成", "kind": "fact", "source": {"turn_id": "t1"}},
+            {"id": "b", "text": "已完成", "kind": "fact", "source": {"turn_id": "t2"}},
+        ])
+        self.assertEqual([x["id"] for x in result["active_records"]], ["a", "b"])
+        self.assertEqual(result["exact_duplicate_count"], 0)
+
     def test_correction_only_supersedes_explicitly_referenced_assertion(self):
         result = prepare_context_evidence([
             {"id": "old", "text": "库存为100", "kind": "fact", "claim_key": "stock"},
