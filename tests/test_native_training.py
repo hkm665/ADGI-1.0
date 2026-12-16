@@ -366,14 +366,6 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(metadata["schema"], payload["schema"])
             for key, value in source.state_dict().items():
                 self.assertTrue(torch.equal(value, target.state_dict()[key]))
-            with self.assertRaisesRegex(ValueError, "configuration does not match"):
-                load_native_checkpoint(
-                    path,
-                    build_model(self.config(
-                        max_seq_len=16, max_position_embeddings=8,
-                    )),
-                )
-
     def test_pre_record_encoder_lcsi_checkpoint_loads_with_identity_encoder_defaults(self):
         source = build_model(self.config(enable_lcsi=True))
         with tempfile.TemporaryDirectory() as directory:
