@@ -133,7 +133,7 @@ def adaptive_forward(
     )
     if active_policy.max_layers != cfg.n_layers:
         raise ValueError("policy max_layers must equal model.config.n_layers")
-    if not math.isfinite(float(task_complexity)) or not 0 <= task_complexity <= 1:
+    if isinstance(task_complexity, bool) or not math.isfinite(float(task_complexity)) or not 0 <= task_complexity <= 1:
         raise ValueError("task_complexity must be finite and in [0, 1]")
     if (
         isinstance(halt_probability_threshold, bool)
@@ -141,7 +141,7 @@ def adaptive_forward(
         or not 0 <= halt_probability_threshold <= 1
     ):
         raise ValueError("halt_probability_threshold must be finite and in [0, 1]")
-    if not math.isfinite(float(budget_remaining_fraction)) or not 0 < budget_remaining_fraction <= 1:
+    if isinstance(budget_remaining_fraction, bool) or not math.isfinite(float(budget_remaining_fraction)) or not 0 < budget_remaining_fraction <= 1:
         raise ValueError("budget_remaining_fraction must be finite and in (0, 1]")
     if max_executed_layers is not None and (
         isinstance(max_executed_layers, bool)
@@ -161,9 +161,13 @@ def adaptive_forward(
         raise ValueError("refinement_layers must be an integer within model depth")
     if input_ids.device != model.token_embedding.weight.device:
         raise ValueError("input_ids must be on the model device")
-    requested_layer_cap = cfg.n_layers if max_executed_layers is None else min(max_executed_layers, cfg.n_layers)
+    total_layer_budget = (
+        cfg.n_layers + max_refinement_passes * refinement_layers
+        if max_executed_layers is None
+        else max_executed_layers
+    )
     fraction_cap = int(cfg.n_layers * budget_remaining_fraction)
-    budget_cap = min(requested_layer_cap, fraction_cap, cfg.n_layers)
+    budget_cap = min(total_layer_budget, fraction_cap, cfg.n_layers)
     budget_cap = (budget_cap // active_policy.stage_size) * active_policy.stage_size
     if budget_cap < active_policy.stage_size:
         raise ValueError("compute budget is smaller than one complete stage")
@@ -283,9 +287,13 @@ def adaptive_forward(
             or evidence.answerability < active_policy.min_answerability
         )
         and final_decision.action == "halt_max_depth"
-        and budget_remaining_fraction > 0.0
+        and total_layer_budget - executed >= refinement_layers
     )
-    while should_refine and refinement_count < max_refinement_passes:
+    while (
+        should_refine
+        and refinement_count < max_refinement_passes
+        and total_layer_budget - executed - refinement_count * refinement_layers >= refinement_layers
+    ):
         refine_start = cfg.n_layers - refinement_layers
         refined = model.forward_layer_range(
             hidden,
@@ -312,7 +320,8 @@ def adaptive_forward(
         "executed_layers": executed + refinement_count * refinement_layers,
         "base_executed_layers": executed,
         "total_layers": cfg.n_layers,
-        "configured_layer_budget": budget_cap,
+        "configured_base_layer_budget": budget_cap,
+        "configured_total_layer_budget": total_layer_budget,
         "early_exit": final_decision.action == "halt_early",
         "incomplete": final_decision.action == "halt_budget",
         "requires_abstention_or_qualification": (
