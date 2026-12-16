@@ -170,6 +170,8 @@ def build_version_package(
         raise ValueError("evaluation protocol must be a UTF-8 JSON protocol") from exc
     if not isinstance(evaluation_protocol_payload, Mapping) or evaluation_protocol_payload.get("protocol_sha256") != clean_metadata["evaluation_protocol_sha256"]:
         raise ValueError("evaluation protocol identity digest does not match version metadata")
+    from .forgetting_monitor import validate_forgetting_protocol
+    validate_forgetting_protocol(evaluation_protocol_payload)
     evaluation_report_path, _ = _safe_artifact_path(root, artifacts["evaluation_report"])
     try:
         evaluation_report_payload = json.loads(evaluation_report_path.read_text(encoding="utf-8"))
@@ -298,6 +300,8 @@ def verify_version_package(
         raise ValueError("evaluation protocol must be a UTF-8 JSON protocol") from exc
     if not isinstance(protocol_payload, Mapping) or protocol_payload.get("protocol_sha256") != metadata["evaluation_protocol_sha256"]:
         raise ValueError("evaluation protocol identity digest mismatch")
+    from .forgetting_monitor import validate_forgetting_protocol
+    validate_forgetting_protocol(protocol_payload)
     report_path, _ = _safe_artifact_path(root, inventory["evaluation_report"]["path"])
     try:
         report_payload = json.loads(report_path.read_text(encoding="utf-8"))
