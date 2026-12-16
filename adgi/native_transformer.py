@@ -96,7 +96,11 @@ if torch is not None:
    freqs=torch.outer(positions.float(),self.inv_freq); emb=torch.cat((freqs,freqs),dim=-1)
    return emb.cos().to(dtype),emb.sin().to(dtype)
  def _apply_rope(x,cos,sin):
-  return x*cos[None,None,:,:]+_rotate_half(x)*sin[None,None,:,:]
+  if cos.ndim==2:
+   cos=cos[None,None,:,:]; sin=sin[None,None,:,:]
+  else:
+   cos=cos[:,None,:,:]; sin=sin[:,None,:,:]
+  return x*cos+_rotate_half(x)*sin
  class GroupedQueryAttention(nn.Module):
   def __init__(self,c):
    super().__init__(); self.n_heads=c.n_heads; self.n_kv_heads=c.n_kv_heads
@@ -118,8 +122,14 @@ if torch is not None:
    if position_ids is None:
     pos=torch.arange(position_offset,position_offset+t,device=x.device)
    else:
-    if position_ids.ndim!=1 or position_ids.shape[0]!=t or position_ids.device!=x.device:
-     raise ValueError("position_ids must be a one-dimensional tensor matching the current sequence and device")
+    if position_ids.ndim==1:
+     if position_ids.shape[0]!=t: raise ValueError("position_ids sequence length mismatch")
+    elif position_ids.ndim==2:
+     if position_ids.shape!=(b,t): raise ValueError("batched position_ids must match batch and sequence")
+    else:
+     raise ValueError("position_ids must be [sequence] or [batch, sequence]")
+    if position_ids.device!=x.device:
+     raise ValueError("position_ids must be on the input device")
     if position_ids.dtype not in (torch.int32,torch.int64) or (position_ids.numel() and position_ids.min()<0):
      raise ValueError("position_ids must contain non-negative integer positions")
     pos=position_ids
@@ -327,8 +337,14 @@ if torch is not None:
    if layer_start<0 or layer_end>self.config.n_layers or layer_start>=layer_end:
     raise ValueError("layer range must satisfy 0 <= layer_start < layer_end <= n_layers")
    if position_ids is not None:
-    if position_ids.ndim!=1 or position_ids.shape[0]!=hidden_states.shape[1] or position_ids.device!=hidden_states.device:
-     raise ValueError("position_ids must be [sequence] on the hidden-state device")
+    if position_ids.ndim==1:
+     if position_ids.shape[0]!=hidden_states.shape[1]: raise ValueError("position_ids sequence length mismatch")
+    elif position_ids.ndim==2:
+     if position_ids.shape!=hidden_states.shape[:2]: raise ValueError("batched position_ids must match hidden-state batch and sequence")
+    else:
+     raise ValueError("position_ids must be [sequence] or [batch, sequence]")
+    if position_ids.device!=hidden_states.device:
+     raise ValueError("position_ids must be on the hidden-state device")
     if position_ids.dtype not in (torch.int32,torch.int64) or (position_ids.numel() and position_ids.min()<0):
      raise ValueError("position_ids must contain non-negative integer positions")
     if position_ids.numel() and int(position_ids.max().item())>=self.config.max_seq_len:
@@ -407,8 +423,14 @@ if torch is not None:
      raise ValueError("cognitive context may only be supplied during cache prefill")
    x=self.token_embedding(input_ids)
    if position_ids is not None:
-    if position_ids.ndim!=1 or position_ids.shape[0]!=input_ids.shape[1] or position_ids.device!=input_ids.device:
-     raise ValueError("position_ids must be [input_sequence] on the input device")
+    if position_ids.ndim==1:
+     if position_ids.shape[0]!=input_ids.shape[1]: raise ValueError("position_ids sequence length mismatch")
+    elif position_ids.ndim==2:
+     if position_ids.shape!=input_ids.shape: raise ValueError("batched position_ids must match input_ids")
+    else:
+     raise ValueError("position_ids must be [sequence] or [batch, sequence]")
+    if position_ids.device!=input_ids.device:
+     raise ValueError("position_ids must be on the input device")
     if position_ids.dtype not in (torch.int32,torch.int64) or (position_ids.numel() and position_ids.min()<0):
      raise ValueError("position_ids must contain non-negative integer positions")
    if cognitive_state_vectors is not None:
