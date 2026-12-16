@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 try: import torch
 except ImportError: torch=None
 from adgi.native_transformer import ByteTokenizer,NativeTransformerConfig,build_model,count_parameters
@@ -127,6 +128,23 @@ class NativeTransformerTests(unittest.TestCase):
   m=build_model(self.config()).train(); x=torch.tensor([[1,5,6]])
   m.generate(x,max_new_tokens=1)
   self.assertTrue(m.training)
+ def test_generate_restores_mixed_submodule_modes_on_success(self):
+  m=build_model(self.config()).train(); x=torch.tensor([[1,5,6]])
+  m.layers[0].attention.eval()
+  m.layers[1].ffn_norm.eval()
+  before=[(module,module.training) for module in m.modules()]
+  m.generate(x,max_new_tokens=1)
+  self.assertTrue(all(module.training==was_training for module,was_training in before))
+
+ def test_generate_restores_mixed_submodule_modes_after_exception(self):
+  m=build_model(self.config()).train(); x=torch.tensor([[1,5,6]])
+  m.layers[0].attention.eval()
+  m.layers[1].ffn_norm.eval()
+  before=[(module,module.training) for module in m.modules()]
+  with patch.object(m,"forward",side_effect=RuntimeError("injected generation failure")):
+   with self.assertRaisesRegex(RuntimeError,"injected generation failure"):
+    m.generate(x,max_new_tokens=1)
+  self.assertTrue(all(module.training==was_training for module,was_training in before))
  def test_padding_labels_are_ignored(self):
   torch.manual_seed(11); m=build_model(self.config()).eval()
   x=torch.tensor([[1,5,6,0]])

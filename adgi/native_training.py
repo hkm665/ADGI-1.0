@@ -589,7 +589,9 @@ def evaluate_native_transformer(
         device = next(model.parameters()).device
     if cognitive_state_mode is not None and cognitive_state_mode not in ("pooled", "cross_attention"):
         raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
-    was_training = model.training
+    # Evaluation temporarily changes every child module's mode. Preserve
+    # the complete caller-owned mode topology, not only the root flag.
+    module_training_states = [(module, module.training) for module in model.modules()]
     model.eval()
     total_loss = 0.0
     count = 0
@@ -612,7 +614,8 @@ def evaluate_native_transformer(
                 total_loss += float(loss.item())
                 count += 1
     finally:
-        model.train(was_training)
+        for module, was_training in module_training_states:
+            module.train(was_training)
     if count == 0:
         raise ValueError("evaluation batches must not be empty")
     return {"loss": total_loss / count, "batch_count": count}
