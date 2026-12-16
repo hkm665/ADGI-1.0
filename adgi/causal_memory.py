@@ -108,15 +108,18 @@ class CausalMemoryRuntime:
     """Versioned SQLite memory with evidence-gated graph and ACL-aware caches."""
 
     def __init__(self, path: str | Path = ":memory:", *, cache_capacity: int = 512,
-                 acl_checker=None, evidence_validator=None, token_counter=None):
-        if cache_capacity < 0:
-            raise CausalMemoryError("cache_capacity must be non-negative")
+                 graph_cache_capacity: int = 256, acl_checker=None,
+                 evidence_validator=None, token_counter=None):
+        if cache_capacity < 0 or graph_cache_capacity < 0:
+            raise CausalMemoryError("cache capacities must be non-negative")
         self.path = str(path)
         self.cache_capacity = cache_capacity
+        self.graph_cache_capacity = graph_cache_capacity
         self.acl_checker = acl_checker
         self.evidence_validator = evidence_validator
         self.token_counter = token_counter
         self._cache: OrderedDict[tuple, dict[str, Any]] = OrderedDict()
+        self._graph_cache: OrderedDict[tuple, list[dict[str, Any]]] = OrderedDict()
         self._lock = threading.RLock()
         self._db = sqlite3.connect(self.path, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
@@ -129,6 +132,7 @@ class CausalMemoryRuntime:
         with self._lock:
             self._db.close()
             self._cache.clear()
+            self._graph_cache.clear()
 
     def _init_schema(self) -> None:
         self._db.executescript("""
@@ -303,6 +307,7 @@ class CausalMemoryRuntime:
                 self._db.rollback()
                 raise
             self._cache.clear()
+            self._graph_cache.clear()
             return edge_id
 
     def _row_payload(self, row: sqlite3.Row) -> dict[str, Any]:
@@ -379,6 +384,11 @@ class CausalMemoryRuntime:
         """Return edges touching exact version-pinned handles, never entity IDs alone."""
         if not handles:
             return []
+        key = (tenant, domain, tuple(sorted(handles)))
+        cached = self._graph_cache.get(key)
+        if cached is not None:
+            self._graph_cache.move_to_end(key)
+            return [dict(edge) for edge in cached]
         result = []
         values = sorted(handles)
         # Keep each query comfortably below SQLite's bind-variable limit.
@@ -395,6 +405,12 @@ class CausalMemoryRuntime:
                 "SELECT * FROM edges WHERE tenant_id=? AND domain_id=? AND (" +
                 " OR ".join(clauses) + ")", params).fetchall()
             result.extend(dict(row) for row in rows)
+        deduped = {edge["edge_id"]: edge for edge in result}
+        result = list(deduped.values())
+        if self.graph_cache_capacity:
+            self._graph_cache[key] = [dict(edge) for edge in result]
+            while len(self._graph_cache) > self.graph_cache_capacity:
+                self._graph_cache.popitem(last=False)
         return result
 
     def search(self, query: str, *, subject: str, purpose: str, tenant_id: str,
@@ -724,4 +740,6 @@ class CausalMemoryRuntime:
             result["edges"] = self._db.execute("SELECT COUNT(*) FROM edges WHERE tenant_id=? AND domain_id=?",
                                                (tenant_id, domain_id)).fetchone()[0]
             result["cache_entries"] = len(self._cache)
+            result["hot_cache_entries"] = len(self._cache)
+            result["causal_cache_entries"] = len(self._graph_cache)
             return result
