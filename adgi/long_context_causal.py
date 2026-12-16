@@ -69,6 +69,7 @@ class LongContextCausalTrainer(nn.Module):
         input_ids: torch.Tensor,
         *,
         attention_mask: torch.Tensor | None = None,
+        return_chunk_logits: bool = False,
     ) -> dict[str, Any]:
         if input_ids.ndim != 2 or input_ids.shape[0] <= 0 or input_ids.shape[1] < 2:
             raise ValueError("input_ids must be [batch, sequence] with at least two tokens")
@@ -97,11 +98,19 @@ class LongContextCausalTrainer(nn.Module):
         chunk_target_counts: list[int] = []
         chunk_ranges: list[tuple[int, int]] = []
         chunk_hidden_checksums: list[torch.Tensor] = []
+        chunk_target_ranges: list[tuple[int, int]] = []
+        chunk_logits: list[torch.Tensor] = []
+        target_coverage = torch.zeros(
+            total_tokens - 1, dtype=torch.int16, device=input_ids.device,
+        )
+        memory_updates = 0
         moe_aux_numerator = None
         moe_aux_chunks = 0
 
-        for start in range(0, total_tokens, self.chunk_size):
-            end = min(start + self.chunk_size, total_tokens)
+        # Only predictor positions [0, T-1) enter the decoder. The final
+        # token is a target label; it is not needlessly run as a predictor.
+        for start in range(0, total_tokens - 1, self.chunk_size):
+            end = min(start + self.chunk_size, total_tokens - 1)
             chunk_ids = input_ids[:, start:end]
             positions = torch.arange(start, end, device=input_ids.device, dtype=torch.long)
             model_kwargs: dict[str, Any] = {
@@ -124,9 +133,9 @@ class LongContextCausalTrainer(nn.Module):
 
             # Global shift: input[t] predicts input[t+1], including the
             # cross-chunk boundary target at position end.
-            count = min(end - start, total_tokens - start - 1)
+            count = end - start
             if count > 0:
-                targets = input_ids[:, start + 1:start + count + 1]
+                targets = input_ids[:, start + 1:end + 1]
                 token_loss = F.cross_entropy(
                     logits[:, :count, :].contiguous().view(-1, logits.shape[-1]),
                     targets.contiguous().view(-1),
@@ -136,6 +145,10 @@ class LongContextCausalTrainer(nn.Module):
                 target_count += count * input_ids.shape[0]
             chunk_target_counts.append(count * input_ids.shape[0])
             chunk_ranges.append((start, end))
+            chunk_target_ranges.append((start + 1, end + 1))
+            target_coverage[start:end] += 1
+            if return_chunk_logits:
+                chunk_logits.append(logits[:, :count, :])
 
             aux = output.get("moe_aux_loss")
             if aux is not None:
@@ -145,17 +158,22 @@ class LongContextCausalTrainer(nn.Module):
 
             # This chunk's memory is deliberately not passed into its own
             # forward. It becomes readable only by the next chunk.
-            queries = self.chunk_queries.expand(input_ids.shape[0], -1, -1)
-            chunk_latents, _ = self.chunk_compressor(
-                queries, hidden, hidden, need_weights=False,
-            )
-            chunk_latents = self.chunk_norm(queries + chunk_latents)
-            chunk_mask = torch.ones(
-                chunk_latents.shape[:2], device=chunk_latents.device, dtype=torch.bool,
-            )
-            memory = self.memory_reducer(
-                chunk_latents, chunk_mask, previous_latents=memory,
-            )
+            # The final predictor chunk has no successor, so its summary is
+            # never materialized. Every memory update is consumed by a later
+            # chunk and can therefore receive a meaningful training gradient.
+            if end < total_tokens - 1:
+                queries = self.chunk_queries.expand(input_ids.shape[0], -1, -1)
+                chunk_latents, _ = self.chunk_compressor(
+                    queries, hidden, hidden, need_weights=False,
+                )
+                chunk_latents = self.chunk_norm(queries + chunk_latents)
+                chunk_mask = torch.ones(
+                    chunk_latents.shape[:2], device=chunk_latents.device, dtype=torch.bool,
+                )
+                memory = self.memory_reducer(
+                    chunk_latents, chunk_mask, previous_latents=memory,
+                )
+                memory_updates += 1
 
         if target_count <= 0 or loss_numerator is None:
             raise ValueError("no valid next-token targets")
@@ -171,18 +189,27 @@ class LongContextCausalTrainer(nn.Module):
             "objective_id": self.objective_id,
             "processed_tokens": total_tokens * input_ids.shape[0],
             "target_tokens": target_count,
-            "target_coverage": target_count,
-            "target_coverage_exactly_once": target_count == (total_tokens - 1) * input_ids.shape[0],
+            "target_coverage": target_coverage,
+            "target_coverage_count": int(target_coverage.sum().item()),
+            "target_coverage_exactly_once": bool(torch.all(target_coverage == 1).item()),
             "chunk_ranges": chunk_ranges,
+            "chunk_target_ranges": chunk_target_ranges,
             "chunk_hidden_checksums": torch.stack(chunk_hidden_checksums),
             "chunk_target_counts": chunk_target_counts,
             "memory_state": memory,
-            "memory_updates": len(chunk_ranges),
+            "memory_updates": memory_updates,
             "executed_token_layer_evaluations": (
-                total_tokens * input_ids.shape[0] * self.model.config.n_layers
+                (total_tokens - 1) * input_ids.shape[0] * self.model.config.n_layers
             ),
             "direct_attention_span": self.chunk_size,
         }
+        if return_chunk_logits:
+            return_value = {
+                **result,
+                "chunk_logits": chunk_logits,
+            }
+            return return_value
+        return result
 
 
 # Dedicated checkpoint contract for this objective. The native model-only
