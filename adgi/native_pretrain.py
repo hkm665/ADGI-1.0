@@ -39,7 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--d-model", type=int, default=128)
-    parser.add_argument("--layers", type=int, default=4)
+    parser.add_argument("--layers", type=int, help="physical Transformer depth (defaults to 48; smoke profile defaults to 4)")
     parser.add_argument("--heads", type=int, default=4)
     parser.add_argument("--kv-heads", type=int, default=2)
     parser.add_argument("--d-ff", type=int, default=352)
@@ -55,6 +55,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--full-bptt", action="store_true")
     parser.add_argument("--device", default="cpu")
     return parser
+
+
+def _resolve_layer_count(profile: str | None, requested_layers: int | None) -> int:
+    """Resolve depth without making the smoke profile accidentally 48-layer."""
+    if requested_layers is not None:
+        return requested_layers
+    return 4 if profile == "smoke" else 48
 
 
 def _split_long_context_documents(documents, *, validation_fraction: float, seed: int):
@@ -140,8 +147,8 @@ def _run_long_context_objective(args) -> int:
     profile = args.profile or "adgi_48l"
     gradient_horizon = None if args.full_bptt else args.gradient_horizon_chunks
     if profile == "adgi_48l":
-        if args.layers != 4 and args.layers != 48:
-            raise ValueError("canonical adgi_48l profile cannot be combined with a non-48 --layers value")
+        if args.layers is not None and args.layers != 48:
+            raise ValueError("canonical adgi_48l profile requires --layers 48; use --profile smoke for smaller test models")
         config = NativeTransformerConfig.adgi_48l_profile(
             vocab_size=args.tokenizer_vocab_size,
             d_model=args.d_model,
@@ -156,7 +163,7 @@ def _run_long_context_objective(args) -> int:
         config = NativeTransformerConfig.adgi_test_profile(
             vocab_size=args.tokenizer_vocab_size,
             d_model=args.d_model,
-            n_layers=args.layers,
+            n_layers=_resolve_layer_count(profile, args.layers),
             n_heads=args.heads,
             n_kv_heads=args.kv_heads,
             d_ff=args.d_ff,
@@ -215,6 +222,7 @@ def _run_long_context_objective(args) -> int:
             tokenizer_fingerprint=tokenizer_fingerprint,
             data_manifest_sha256=data_digest, map_location=args.device,
             optimizer_config=optimizer_config,
+            tokenizer_metadata=tokenizer.to_metadata(),
         )
         global_step = restored["global_step"]
     history = []
@@ -408,7 +416,7 @@ def main(argv=None) -> int:
         model_config = NativeTransformerConfig(
             vocab_size=tokenizer.vocab_size,
             d_model=args.d_model,
-            n_layers=args.layers,
+            n_layers=_resolve_layer_count(args.profile, args.layers),
             n_heads=args.heads,
             n_kv_heads=args.kv_heads,
             d_ff=args.d_ff,

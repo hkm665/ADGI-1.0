@@ -7,10 +7,18 @@ from pathlib import Path
 
 import torch
 
-from adgi.native_pretrain import main
+from adgi.native_pretrain import _resolve_layer_count, build_parser, main
 
 
 class LongContextPretrainCliTests(unittest.TestCase):
+    def test_pretrain_cli_resolves_48_layer_default_and_small_smoke_profile(self):
+        args = build_parser().parse_args(["--data", "corpus", "--output", "checkpoint.pt"])
+        self.assertIsNone(args.layers)
+        self.assertEqual(_resolve_layer_count(None, args.layers), 48)
+        self.assertEqual(_resolve_layer_count("adgi_48l", args.layers), 48)
+        self.assertEqual(_resolve_layer_count("smoke", args.layers), 4)
+        self.assertEqual(_resolve_layer_count("smoke", 2), 2)
+
     def test_long_context_objective_runs_causal_trainer_and_writes_identity_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -74,6 +82,38 @@ class LongContextPretrainCliTests(unittest.TestCase):
             self.assertEqual(payload["identity"]["objective_id"], "LONG_CONTEXT_CAUSAL_LM")
             self.assertEqual(payload["identity"]["gradient_mode"], "FULL_BPTT")
             self.assertEqual(payload["global_step"], 2)
+
+            # Resume must supply the same tokenizer metadata used when saving;
+            # otherwise the strengthened checkpoint identity must reject it.
+            resumed_stream = io.StringIO()
+            with contextlib.redirect_stdout(resumed_stream):
+                resumed_exit = main([
+                    "--data", str(corpus),
+                    "--output", str(checkpoint),
+                    "--resume", str(checkpoint),
+                    "--objective", "LONG_CONTEXT_CAUSAL_LM",
+                    "--profile", "smoke",
+                    "--epochs", "1",
+                    "--batch-size", "1",
+                    "--max-seq-len", "32",
+                    "--chunk-size", "8",
+                    "--memory-slots", "2",
+                    "--chunk-latent-count", "2",
+                    "--d-model", "16",
+                    "--layers", "2",
+                    "--heads", "4",
+                    "--kv-heads", "2",
+                    "--d-ff", "32",
+                    "--tokenizer-vocab-size", "260",
+                    "--tokenizer-sample-bytes", "1024",
+                    "--validation-fraction", "0",
+                    "--full-bptt",
+                    "--max-steps", "3",
+                    "--device", "cpu",
+                ])
+            self.assertEqual(resumed_exit, 0)
+            resumed_report = json.loads(resumed_stream.getvalue())
+            self.assertEqual(resumed_report["global_step"], 3)
 
 
     def test_long_context_cli_uses_streaming_tbptt_windows(self):
