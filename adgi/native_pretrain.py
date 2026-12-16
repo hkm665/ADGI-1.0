@@ -108,6 +108,10 @@ def _run_long_context_objective(args) -> int:
 
     random.seed(args.seed)
     torch.manual_seed(args.seed)
+    if args.use_cognitive_context:
+        raise ValueError(
+            "LONG_CONTEXT_CAUSAL_LM uses recurrent chunk memory, not document cognitive-context prefixes"
+        )
     if args.batch_size != 1:
         raise ValueError("LONG_CONTEXT_CAUSAL_LM currently requires --batch-size 1 to preserve document boundaries")
     if args.max_seq_len < 2 or args.chunk_size < 2 or args.chunk_size > args.max_seq_len:
@@ -172,6 +176,9 @@ def _run_long_context_objective(args) -> int:
         "class": "torch.optim.AdamW",
         "learning_rate": args.learning_rate,
         "weight_decay": 0.01,
+        "betas": [0.9, 0.999],
+        "eps": 1e-8,
+        "amsgrad": False,
         "grad_clip_norm": 1.0,
         "gradient_horizon_chunks": gradient_horizon,
     }
