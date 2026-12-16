@@ -99,7 +99,7 @@ class NativeVersionPackageTests(unittest.TestCase):
                 root, expected_package_sha256=built["package_sha256"],
             )
             self.assertEqual(verified["schema"], "adgi-training-version-package-v1")
-            self.assertEqual(built["artifact_count"], 6)
+            self.assertEqual(built["artifact_count"], 7)
             (root / paths["model_checkpoint"]).write_bytes(b"tampered")
             with self.assertRaisesRegex(ValueError, "integrity mismatch: model_checkpoint"):
                 verify_version_package(root)
