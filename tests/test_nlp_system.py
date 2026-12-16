@@ -83,6 +83,7 @@ class NLPSystemTests(unittest.TestCase):
             self.assertEqual(loaded["items"][0]["status"], "VERIFYING")
             self.assertEqual(loaded["items"][0]["confidence"], 0.25)
             self.assertEqual(loaded["handles"][0]["version"], 1)
+            self.assertEqual(loaded["tokens_used_method"], "semantic_projection_estimate")
             # Provider context receives a minimal reasoning projection, never
             # canonical storage or ACL/governance fields.
             for private_field in (
