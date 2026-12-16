@@ -93,7 +93,10 @@ def compute_model_fingerprint(model: Any) -> str:
         digest.update(str(tensor.dtype).encode("ascii"))
         digest.update(json.dumps(list(tensor.shape), separators=(",", ":")).encode("ascii"))
         # Flatten first so scalar parameters (for example LCSI gates) are hashable too.
-        digest.update(tensor.reshape(-1).view(torch.uint8).numpy().tobytes())
+        raw = tensor.reshape(-1).view(torch.uint8)
+        # Stream bounded chunks; NumPy is intentionally not required by CPU CI.
+        for offset in range(0, raw.numel(), 1 << 20):
+            digest.update(bytes(raw[offset : offset + (1 << 20)].tolist()))
     return digest.hexdigest()
 
 
@@ -177,6 +180,7 @@ def adaptive_forward(
         max_layers=cfg.n_layers,
         stage_size=8 if cfg.n_layers % 8 == 0 else 1,
         minimum_layers=min(cfg.n_layers, 16 if cfg.n_layers % 8 == 0 else cfg.n_layers),
+        allow_noncanonical_depth=(cfg.n_layers != 48),
     )
     if active_policy.max_layers != cfg.n_layers:
         raise ValueError("policy max_layers must equal model.config.n_layers")
