@@ -259,6 +259,34 @@ class NativeTransformerTests(unittest.TestCase):
     position_ids=batched_positions,return_hidden_states=True,
    )["hidden_states"]
   self.assertTrue(torch.allclose(one_dimensional,batched,atol=1e-6,rtol=1e-6))
+
+  # A 2D position tensor must preserve genuinely different coordinates per row,
+  # not merely accept a broadcast copy of the same 1D positions.
+  row_positions=torch.tensor([
+   [0,1,2,3,4,5,6],
+   [1,3,5,7,9,11,13],
+  ],dtype=torch.long)
+  with torch.no_grad():
+   row_batched=model(
+    tokens,context_input_ids=context,context_type_ids=types,
+    position_ids=row_positions,return_hidden_states=True,
+   )["hidden_states"]
+   row_individual=torch.cat([
+    model(
+     tokens[row:row+1],context_input_ids=context[row:row+1],
+     context_type_ids=types[row:row+1],position_ids=row_positions[row],
+     return_hidden_states=True,
+    )["hidden_states"]
+    for row in range(2)
+   ],dim=0)
+  self.assertTrue(torch.allclose(row_batched,row_individual,atol=1e-6,rtol=1e-6))
+
+  with self.assertRaisesRegex(ValueError,"max_position_embeddings"):
+   model(
+    tokens,context_input_ids=context,context_type_ids=types,
+    position_ids=torch.tensor([0,1,2,3,4,5,32]),
+   )
+
   with self.assertRaisesRegex(ValueError,"combined context/input sequence"):
    model(
     tokens,context_input_ids=context,context_type_ids=types,
