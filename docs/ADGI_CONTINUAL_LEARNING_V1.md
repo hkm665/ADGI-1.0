@@ -7,7 +7,7 @@ This document records the required engineering contract; it does not claim that 
 
 ## 1. Findings from the current implementation
 
-The implementation inventory must distinguish existing primitives from missing integration. Do not mark the following as unbuilt:
+The implementation inventory must distinguish existing primitives from missing integration. The findings in this section are the baseline snapshot at PR #100; later implementation slices are recorded in section 11. Do not mark the following as unbuilt:
 
 - **Replay Buffer — EXISTING PRIMITIVE.** `adgi/native_replay.py` provides `ApprovedReplayBuffer`, including token-budget capacity, provenance validation, FIFO eviction, restore and associated focused tests (reported 21 tests). This is not yet a true interleaved new/replay batch sampler.
 - **EWC — EXISTING PRIMITIVE.** `adgi/native_continual_learning.py` provides `estimate_diagonal_fisher`, `capture_parameter_anchor`, and `ewc_penalty` (reported 10 focused tests); `train_native_transformer()` accepts `ewc_state` and `ewc_strength`. This does not yet prove that EWC prevents forgetting, nor that it remains valid under recurrent weight reuse.
@@ -18,7 +18,7 @@ Other existing reusable components:
 - Checkpoints already retain model configuration, tokenizer metadata, training state and continual-learning state.
 - MRKE ledger/context identity and source-family split hardening are present on PR #100.
 
-Therefore the eight broad workstreams are **not 0/8**. Replay and EWC primitives already exist; the remaining work is integration, governance and validation. The six major unfinished workstreams are: (1) frozen architecture/tokenizer fingerprints and cross-batch compatibility, (2) MRKE round-to-round training interface, (3) immutable version package/lineage, (4) independent frozen evaluation and promotion adjudication, (5) automatic forgetting monitor, and (6) adequately powered controlled experiments. Existing replay and EWC still need integration/ablation, not duplicate implementations.
+Therefore the eight broad workstreams are **not 0/8**. Replay and EWC primitives already exist. Since the PR #100 baseline, several integration slices have been added: base fingerprints and immutable tokenizer artifacts; deterministic interleaved replay; optimizer policy and linear warmup; explicit MRKE N→N+1 checkpoint lineage; and frozen forgetting/NO-TRAIN adjudication. Remaining gaps are governed artifact registry and full version-package promotion; approved replay ingestion/export CLI; full scheduler-family support; MRKE ledger generation/signing/custody and end-to-end CLI orchestration; periodic sentinel execution plus independently sealed benchmark custody and atomic promotion/rollback; and adequately powered controlled experiments. Existing replay and EWC need ablation and governance, not duplicate implementations.
 
 Source-inspected integration blockers:
 
@@ -246,7 +246,7 @@ Until the above gates and matched-budget experiments pass, do not claim:
 - that the current checkpoint is production-ready;
 - that a green focused workflow proves full repository regression or model quality.
 
-## 10. Implementation status update (2026-12-16)
+## 11. Implementation status update (2026-12-16)
 
 The following implementation slices have been submitted as separate Draft PRs and must not be treated as merged/released capabilities until their exact-head CI and review gates pass:
 
@@ -261,9 +261,9 @@ The following remain incomplete and are not implied by the above slices:
 
 1. A governed immutable artifact registry and full model/tokenizer/version package promotion service.
 2. A CLI-level approved replay-buffer ingestion/export workflow with source approval and privacy controls.
-3. Full scheduler family selection/calibration and scheduler-specific state checkpointing beyond the current linear warmup counter/base-LR contract.
-4. Governed MRKE cross-round transitions that pin parent checkpoint SHA and prior-ledger digest without rewriting historical round identity.
-5. Automated forgetting sentinels, independent sealed benchmark custody, pre-registered hard floors/weights, NO-TRAIN matched-compute evaluation, candidate promotion and atomic rollback.
+3. Full scheduler-family selection/calibration and scheduler-specific state checkpointing beyond the current linear warmup counter/base-LR contract.
+4. MRKE ledger generation, signing/custody and end-to-end CLI orchestration. The checkpoint transition gate itself is implemented below.
+5. Periodic sentinel execution, independent sealed benchmark custody, statistical power/precision analysis, matched-compute execution of all four training arms, and atomic promotion/rollback. The score adjudicator itself is implemented below.
 6. Adequately powered learning/retention experiments. CI and synthetic mechanism tests are pipeline evidence only, not proof of generalized capability gain.
 
 Canonical base architecture remains 48 layers. No tokenizer vocabulary change, model architecture change, or production promotion is authorized by these implementation slices.
@@ -281,3 +281,18 @@ For a permitted transition, the child round metadata must pin all of the followi
 The parent checkpoint must have been saved with its `output_ledger_digest`. The transition flag is `allow_multi_round_transition=True`; without it, round mismatch remains rejected. Skipping rounds, mismatched parent identity, missing ledger pins, altered checkpoint bytes, or ledger digest drift all fail closed. Historical parent checkpoint metadata is read-only and is never rewritten to the child round.
 
 This mechanism only authorizes the lineage transition and restores the parent model/optimizer state according to the separately selected optimizer policy. It does not itself create, validate, or sign the extraction ledger; the ledger producer/custodian must supply the digest and immutable reference. It is not proof of knowledge transfer or reduced forgetting.
+
+## Forgetting monitor implementation slice (2026-12-16)
+
+The new `adgi/forgetting_monitor.py` module adds a frozen-protocol adjudicator for task-level old/new capability scores:
+
+- `build_forgetting_protocol()` freezes the benchmark digest, retained/new task roles, positive task weights, retained-task minimum score floors, optional maximum regression limits, penalty lambda, minimum net gain and NO-TRAIN drift tolerance. It returns a canonical protocol SHA-256.
+- `evaluate_forgetting_sentinels()` requires exact task-ID coverage and normalized finite scores in [0,1] for parent, matched NO-TRAIN and trained candidate arms.
+- It rejects a noisy/invalid NO-TRAIN control when its maximum task drift from the parent exceeds the pre-registered tolerance.
+- It computes weighted new-task gain against NO-TRAIN, weighted positive retained-task regression, and `net_gain = new_gain - lambda * old_regression`.
+- Retained-task minimum score floors and maximum regression limits are hard gates; gains on new tasks cannot compensate for violating them.
+- The result is only `ELIGIBLE_FOR_SEPARATE_PROMOTION_REVIEW` or `REJECT_CANDIDATE`; it never promotes a checkpoint.
+
+Tests cover successful adjudication, hard-floor non-compensation, NO-TRAIN drift, protocol tampering, exact task coverage and invalid numeric scores. Native Transformer CI now has a dedicated step for these tests.
+
+**Limits:** this is the metric/protocol adjudication layer, not benchmark execution or independent benchmark custody. It does not generate a sealed dataset, estimate statistical power/confidence intervals, verify source-family independence, run the four training arms, or perform atomic promotion/rollback. A valid protocol hash is an integrity check, not proof that the protocol was independently authored or frozen before training. No learning or retention improvement is claimed from unit tests.
