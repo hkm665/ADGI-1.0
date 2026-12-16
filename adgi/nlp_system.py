@@ -584,7 +584,7 @@ class NLPSystem:
         memory_context.setdefault("retrieval_tokens_used", memory_context.get("tokens_used", 0))
         memory_context.setdefault(
             "tokens_used_method",
-            memory_context.get("token_count_mode", "semantic_projection_estimate"),
+            memory_context.get("token_count_mode", "utf8_byte_upper_bound"),
         )
         memory_context["tokens_used_scope"] = "model_visible_memory_projection_before_context_eviction"
         dropped_memory_ids: list[str] = []
