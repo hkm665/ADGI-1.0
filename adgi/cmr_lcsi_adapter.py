@@ -292,6 +292,11 @@ def build_cmr_cognitive_state(
             if (edge["source"]["memory_id"], edge["source"]["version"]) in selected_handles
             and (edge["target"]["memory_id"], edge["target"]["version"]) in selected_handles
         ]
+        # Re-encode after pruning. Otherwise token IDs could still contain a
+        # relation removed from the provenance sidecar when its other endpoint
+        # failed the final budget.
+        record["tokens"] = _encode(tokenizer, _canonical(record["document"]))
+    used_tokens = sum(len(record["tokens"]) for record in selected)
 
     provenance = []
     for index, record in enumerate(selected):
