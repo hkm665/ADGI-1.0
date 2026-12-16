@@ -73,6 +73,7 @@ class AdaptiveControllerTests(unittest.TestCase):
             task_complexity=0.0,
             trusted_evidence=TrustedRuntimeEvidence(1.0, 1.0),
             halting_controller=controller, halt_probability_threshold=0.9,
+            allow_early_exit=True,
         )
         self.assertEqual(result["executed_layers"], 2)
         self.assertTrue(result["early_exit"])

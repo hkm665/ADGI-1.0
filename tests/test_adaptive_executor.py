@@ -139,6 +139,33 @@ class AdaptiveExecutorTests(unittest.TestCase):
         )
         self.assertTrue(torch.allclose(native, adaptive["logits"], atol=1e-6, rtol=1e-5))
 
+    def test_default_refinement_depth_is_bounded_by_small_model(self):
+        model = self.make_model(layers=4)
+        tokens = torch.tensor([[1, 4, 5]])
+        result = adaptive_forward(model, tokens, trusted_evidence=self.evidence())
+        self.assertEqual(result["executed_layers"], 4)
+        self.assertEqual(result["configured_total_layer_budget"], 4)
+
+    def test_48_layer_default_refinement_uses_eight_layer_tail(self):
+        model = self.make_model(layers=48)
+        tokens = torch.tensor([[1, 4, 5]])
+        result = adaptive_forward(
+            model, tokens, trusted_evidence=self.evidence(unresolved_conflict=True),
+            max_refinement_passes=1,
+        )
+        self.assertEqual(result["base_executed_layers"], 48)
+        self.assertEqual(result["refinement_passes"], 1)
+        self.assertEqual(result["executed_layers"], 56)
+
+    def test_refinement_depth_above_model_is_rejected_when_enabled(self):
+        model = self.make_model(layers=4)
+        tokens = torch.tensor([[1, 4, 5]])
+        with self.assertRaisesRegex(ValueError, "must not exceed model depth"):
+            adaptive_forward(
+                model, tokens, trusted_evidence=self.evidence(unresolved_conflict=True),
+                max_refinement_passes=1, refinement_layers=8,
+            )
+
     def test_bounded_recursive_refinement_respects_hard_pass_cap(self):
         model = self.make_model()
         tokens = torch.tensor([[1, 4, 5]])

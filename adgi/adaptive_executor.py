@@ -118,7 +118,7 @@ def adaptive_forward(
     trusted_evidence: TrustedRuntimeEvidence | None = None,
     budget_remaining_fraction: float = 1.0,
     max_refinement_passes: int = 0,
-    refinement_layers: int = 8,
+    refinement_layers: int | None = None,
     max_executed_layers: int | None = None,
     halting_controller: Any | None = None,
     halt_probability_threshold: float = 0.90,
@@ -169,8 +169,14 @@ def adaptive_forward(
 
     if isinstance(max_refinement_passes, bool) or not isinstance(max_refinement_passes, int) or not 0 <= max_refinement_passes <= 2:
         raise ValueError("max_refinement_passes must be an integer in [0, 2]")
-    if isinstance(refinement_layers, bool) or not isinstance(refinement_layers, int) or not 1 <= refinement_layers <= cfg.n_layers:
-        raise ValueError("refinement_layers must be an integer within model depth")
+    if refinement_layers is None:
+        refinement_layers = min(8, cfg.n_layers)
+    if isinstance(refinement_layers, bool) or not isinstance(refinement_layers, int) or refinement_layers < 1:
+        raise ValueError("refinement_layers must be a positive integer")
+    if max_refinement_passes > 0 and refinement_layers > cfg.n_layers:
+        raise ValueError("refinement_layers must not exceed model depth when refinement is enabled")
+    # With refinement disabled this value is unused; bound it so budget/report
+    # arithmetic remains model-local without rejecting ordinary forward calls.
     if cognitive_state_vectors is None and cognitive_state_mode != "pooled":
         raise ValueError("non-default cognitive_state_mode requires cognitive state vectors")
     if input_ids.device != model.token_embedding.weight.device:
