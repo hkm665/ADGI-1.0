@@ -449,6 +449,9 @@ class LongContextCausalTrainer(nn.Module):
         weighted_lm_loss = input_ids.new_zeros((), dtype=torch.float32)
         weighted_moe_aux_loss = input_ids.new_zeros((), dtype=torch.float32)
         weighted_memory_aux_loss = input_ids.new_zeros((), dtype=torch.float32)
+        total_chunks = (total_predictors + self.chunk_size - 1) // self.chunk_size
+        total_memory_updates = max(total_chunks - 1, 0)
+        moe_coefficient = float(getattr(self.model.config, "moe_aux_loss_coefficient", 0.0))
         chunk_ranges: list[tuple[int, int]] = []
         chunk_target_ranges: list[tuple[int, int]] = []
         chunk_target_counts: list[int] = []
@@ -475,14 +478,33 @@ class LongContextCausalTrainer(nn.Module):
             window_targets = result["target_tokens"]
             if not result["target_coverage_exactly_once"]:
                 raise RuntimeError("TBPTT window target positions were not covered exactly once")
-            scale = window_targets / total_targets
-            (result["loss"] * scale).backward()
-            weighted_loss = weighted_loss + result["loss"].detach().float() * scale
-            weighted_lm_loss = weighted_lm_loss + result["lm_loss"].detach().float() * scale
-            weighted_moe_aux_loss = weighted_moe_aux_loss + result["moe_aux_loss"].detach().float() * scale
+            target_scale = window_targets / total_targets
+            memory_scale = (
+                result["memory_updates"] / total_memory_updates
+                if total_memory_updates else 0.0
+            )
+            # LM and MoE losses are token-weighted; memory consistency is
+            # update-weighted. Weighting every component by target count makes
+            # windowed TBPTT disagree with the equivalent single forward pass
+            # whenever the final window has a different number of memory writes.
+            window_objective = (
+                result["lm_loss"] * target_scale
+                + result["moe_aux_loss"] * (moe_coefficient * target_scale)
+                + result["memory_aux_loss"] * (
+                    self.MEMORY_AUX_LOSS_COEFFICIENT * memory_scale
+                )
+            )
+            window_objective.backward()
+            weighted_lm_loss = weighted_lm_loss + result["lm_loss"].detach().float() * target_scale
+            weighted_moe_aux_loss = weighted_moe_aux_loss + result["moe_aux_loss"].detach().float() * target_scale
             weighted_memory_aux_loss = (
                 weighted_memory_aux_loss
-                + result["memory_aux_loss"].detach().float() * scale
+                + result["memory_aux_loss"].detach().float() * memory_scale
+            )
+            weighted_loss = (
+                weighted_lm_loss
+                + weighted_moe_aux_loss * moe_coefficient
+                + weighted_memory_aux_loss * self.MEMORY_AUX_LOSS_COEFFICIENT
             )
             for target_start, target_end in result["chunk_target_ranges"]:
                 coverage[target_start - 1:target_end - 1] += 1
