@@ -49,6 +49,7 @@ class LongContextPretrainCliTests(unittest.TestCase):
             report = json.loads(report_stream.getvalue())
             self.assertEqual(report["objective_id"], "LONG_CONTEXT_CAUSAL_LM")
             self.assertEqual(report["gradient_mode"], "FULL_BPTT")
+            self.assertEqual(report["backward_strategy"], "FULL_BPTT")
             self.assertEqual(report["global_step"], 1)
             self.assertEqual(report["train_documents"], 1)
             self.assertEqual(report["validation_documents"], 0)
@@ -108,6 +109,7 @@ class LongContextPretrainCliTests(unittest.TestCase):
             report = json.loads(report_stream.getvalue())
             self.assertEqual(report["gradient_mode"], "TBPTT")
             self.assertEqual(report["gradient_horizon_chunks"], 2)
+            self.assertEqual(report["backward_strategy"], "WINDOWED_TBPTT")
             self.assertGreater(report["history"][0]["streaming_backward_windows"], 1)
             self.assertTrue(report["history"][0]["target_coverage_exactly_once"])
             gradients = report["history"][0]["gradient_health"]
