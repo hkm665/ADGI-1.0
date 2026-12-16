@@ -22,6 +22,41 @@ class FullContextComputeTests(unittest.TestCase):
         )
         return build_model(config)
 
+    def test_baseline_chunks_preserve_request_global_rope_positions(self):
+        model = self._model().eval()
+        observed = []
+        original = model.forward
+
+        def recording_forward(input_ids, **kwargs):
+            observed.append((
+                kwargs["position_ids"].detach().cpu().clone(),
+                kwargs["attention_mask"].detach().cpu().clone(),
+            ))
+            return original(input_ids, **kwargs)
+
+        model.forward = recording_forward
+        computer = FullContextComputer(
+            model, chunk_size=8, chunk_batch_size=2, latent_count=4,
+            gradient_checkpointing=False, exchange_interval=0,
+        ).eval()
+        ids = torch.tensor([[4, 5, 6, 7, 8, 9, 10, 11,
+                             12, 13, 14, 15, 16, 17, 18, 19,
+                             20, 21, 22]])
+        with torch.no_grad():
+            result = computer(ids)
+        self.assertEqual(result["processed_tokens"].tolist(), [19])
+        self.assertTrue(observed)
+        real_positions = []
+        for positions, mask in observed:
+            self.assertEqual(positions.shape, mask.shape)
+            real_positions.extend(positions[mask].tolist())
+        self.assertEqual(real_positions, list(range(19)))
+        # The three padding slots in the final partial chunk do not exceed the
+        # model's position capacity and cannot masquerade as additional tokens.
+        final_positions, final_mask = observed[-1]
+        self.assertEqual(final_mask.tolist(), [[True, True, True, False, False, False, False, False]])
+        self.assertEqual(final_positions.tolist(), [[16, 17, 18, 18, 18, 18, 18, 18]])
+
     def test_periodic_exchange_preserves_far_global_rope_positions(self):
         model = self._model().eval()
         observed = []
