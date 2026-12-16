@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 import uuid
@@ -917,6 +918,60 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             cached_ids = [key[0] for key in runtime._cache]
             self.assertIn(new_compact.memory_id, cached_ids)
             self.assertNotIn(old_large.memory_id, cached_ids)
+        finally:
+            runtime.close()
+
+
+
+    def test_hot_cache_admission_does_not_partially_evict_on_rejection(self):
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("cache-atomic-admission.sqlite"),
+            cache_capacity=4, cache_byte_capacity=10000,
+        )
+        try:
+            handles = [
+                runtime.write(self.record(f"cache-atomic-{i}", f"small-{i}"))
+                for i in range(3)
+            ]
+            with patch("adgi.causal_memory._now",
+                       return_value="2026-01-01T00:00:00+00:00"):
+                for handle in handles:
+                    runtime.get(handle, **self.scope)
+
+            original_keys = set(runtime._cache)
+            metas = list(runtime._cache_meta.values())
+            metas[0]["base_density"] = 0.1
+            metas[1]["base_density"] = 0.8
+            metas[2]["base_density"] = 0.9
+            for meta in metas:
+                meta["reuse_score"] = 0.0
+                meta["last_hit_at"] = "2026-01-01T00:00:00+00:00"
+
+            candidate = runtime.write(self.record(
+                "cache-atomic-candidate", "z" * 2000))
+            row = runtime._db.execute(
+                "SELECT * FROM memories WHERE memory_id=? AND version=?",
+                (candidate.memory_id, candidate.version),
+            ).fetchone()
+            candidate_item = runtime._row_payload(row)
+            candidate_size = len(json.dumps(
+                candidate_item, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8"))
+            sizes = sorted(int(meta["size"]) for meta in metas)
+            runtime.cache_byte_capacity = (
+                runtime._cache_bytes + candidate_size - sizes[0] - sizes[1] + 1
+            )
+            # Candidate density beats the first victim but not the second. It
+            # therefore cannot be admitted without evicting a higher-value item.
+            runtime._cache_value_density = lambda item, size: 0.5
+
+            with patch("adgi.causal_memory._now",
+                       return_value="2026-01-01T00:00:00+00:00"):
+                runtime.get(candidate, **self.scope)
+
+            self.assertEqual(set(runtime._cache), original_keys)
+            self.assertNotIn(candidate.memory_id, [key[0] for key in runtime._cache])
         finally:
             runtime.close()
 
