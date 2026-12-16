@@ -867,6 +867,9 @@ def estimate_full_context_compute(
         "estimated_reasoning_lcsi_projection_macs": reasoning_lcsi_projection_macs,
         "estimated_reasoning_lcsi_score_value_macs": reasoning_lcsi_score_value_macs,
         "estimated_reasoning_lcsi_macs": reasoning_lcsi_macs,
+        "estimated_core_transformer_macs": (
+            attention_score_value_macs + attention_projection_macs + ffn_macs
+        ),
         "estimated_context_encoder_macs": local_encoder_macs,
         "estimated_total_included_macs": (
             pice_total_macs if exchange_interval > 0 else baseline_total_macs
