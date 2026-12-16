@@ -89,8 +89,9 @@ def _representation_convergence(
 
 
 def _exit_logits(model: Any, hidden: "torch.Tensor", is_final: bool) -> "torch.Tensor":
-    normalized = hidden if is_final else model.final_norm(hidden)
-    return model.lm_head(normalized)
+    # The staged executor always requests pre-final-norm states so a bounded
+    # refinement pass can reuse the same hidden representation.
+    return model.lm_head(model.final_norm(hidden))
 
 
 def adaptive_forward(
@@ -106,6 +107,8 @@ def adaptive_forward(
     task_complexity: float = 1.0,
     trusted_evidence: TrustedRuntimeEvidence | None = None,
     budget_remaining_fraction: float = 1.0,
+    max_refinement_passes: int = 0,
+    refinement_layers: int = 8,
 ) -> dict[str, Any]:
     """Run staged inference, returning logits and an auditable decision trace.
 
@@ -136,6 +139,10 @@ def adaptive_forward(
     )
     evidence.validate()
 
+    if isinstance(max_refinement_passes, bool) or not isinstance(max_refinement_passes, int) or not 0 <= max_refinement_passes <= 2:
+        raise ValueError("max_refinement_passes must be an integer in [0, 2]")
+    if isinstance(refinement_layers, bool) or not isinstance(refinement_layers, int) or not 1 <= refinement_layers <= cfg.n_layers:
+        raise ValueError("refinement_layers must be an integer within model depth")
     if input_ids.device != model.token_embedding.weight.device:
         raise ValueError("input_ids must be on the model device")
     hidden = model.token_embedding(input_ids)
@@ -156,6 +163,7 @@ def adaptive_forward(
             cognitive_state_mask=cognitive_state_mask,
             cognitive_state_mode=cognitive_state_mode,
             position_ids=position_ids,
+            apply_final_norm=False,
         )
         hidden = result["hidden_states"]
         is_final = bool(result["is_final_range"])
@@ -195,6 +203,41 @@ def adaptive_forward(
         previous_hidden = hidden
 
     final_decision = decisions[-1]
+    refinement_count = 0
+    refinement_audit = []
+    should_refine = (
+        max_refinement_passes > 0
+        and (
+            evidence.unresolved_conflict
+            or evidence.out_of_distribution
+            or evidence.sufficiency < active_policy.min_evidence_sufficiency
+            or evidence.answerability < active_policy.min_answerability
+        )
+        and final_decision.action == "halt_max_depth"
+        and budget_remaining_fraction > 0.0
+    )
+    while should_refine and refinement_count < max_refinement_passes:
+        refine_start = cfg.n_layers - refinement_layers
+        refined = model.forward_layer_range(
+            hidden,
+            layer_start=refine_start,
+            layer_end=cfg.n_layers,
+            attention_mask=attention_mask,
+            cognitive_state_vectors=cognitive_state_vectors,
+            cognitive_state_mask=cognitive_state_mask,
+            cognitive_state_mode=cognitive_state_mode,
+            position_ids=position_ids,
+            apply_final_norm=False,
+        )
+        hidden = refined["hidden_states"]
+        last_logits = _exit_logits(model, hidden, True)
+        refinement_count += 1
+        refinement_audit.append({
+            "pass": refinement_count,
+            "reused_layer_start": refine_start,
+            "reused_layer_end": cfg.n_layers,
+            "reason": "trusted_evidence_risk_or_conflict",
+        })
     return {
         "logits": last_logits,
         "executed_layers": executed,
@@ -206,6 +249,8 @@ def adaptive_forward(
         ),
         "decision": final_decision,
         "audit": tuple(audit),
+        "refinement_passes": refinement_count,
+        "refinement_audit": tuple(refinement_audit),
     }
 
 
@@ -218,6 +263,9 @@ def multi_exit_training_forward(
     stage_size: int = 8,
     exit_loss_weights: tuple[float, ...] | None = None,
     ponder_coefficient: float = 0.0,
+    cognitive_state_vectors: "torch.Tensor | None" = None,
+    cognitive_state_mask: "torch.Tensor | None" = None,
+    cognitive_state_mode: str = "pooled",
 ) -> dict[str, Any]:
     """Compute deep-supervision losses at every stage boundary.
 
@@ -240,7 +288,11 @@ def multi_exit_training_forward(
     start = 0
     for end in range(stage_size, cfg.n_layers + 1, stage_size):
         result = model.forward_layer_range(
-            hidden, layer_start=start, layer_end=end, attention_mask=attention_mask
+            hidden, layer_start=start, layer_end=end, attention_mask=attention_mask,
+            cognitive_state_vectors=cognitive_state_vectors,
+            cognitive_state_mask=cognitive_state_mask,
+            cognitive_state_mode=cognitive_state_mode,
+            apply_final_norm=False,
         )
         hidden = result["hidden_states"]
         logits = _exit_logits(model, hidden, bool(result["is_final_range"]))
