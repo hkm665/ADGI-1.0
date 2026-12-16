@@ -1,0 +1,62 @@
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import torch
+
+from adgi.native_pretrain import main
+
+
+class LongContextPretrainCliTests(unittest.TestCase):
+    def test_long_context_objective_runs_causal_trainer_and_writes_identity_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            corpus = root / "one-document.txt"
+            corpus.write_text(
+                "ADGI causal training preserves document order across chunk boundaries. " * 4,
+                encoding="utf-8",
+            )
+            checkpoint = root / "long-context.pt"
+            report_stream = io.StringIO()
+            with contextlib.redirect_stdout(report_stream):
+                exit_code = main([
+                    "--data", str(corpus),
+                    "--output", str(checkpoint),
+                    "--objective", "LONG_CONTEXT_CAUSAL_LM",
+                    "--profile", "smoke",
+                    "--epochs", "1",
+                    "--batch-size", "1",
+                    "--max-seq-len", "32",
+                    "--chunk-size", "8",
+                    "--memory-slots", "2",
+                    "--chunk-latent-count", "2",
+                    "--d-model", "16",
+                    "--layers", "2",
+                    "--heads", "4",
+                    "--kv-heads", "2",
+                    "--d-ff", "32",
+                    "--tokenizer-vocab-size", "260",
+                    "--tokenizer-sample-bytes", "1024",
+                    "--validation-fraction", "0",
+                    "--max-steps", "1",
+                    "--device", "cpu",
+                ])
+            self.assertEqual(exit_code, 0)
+            report = json.loads(report_stream.getvalue())
+            self.assertEqual(report["objective_id"], "LONG_CONTEXT_CAUSAL_LM")
+            self.assertEqual(report["gradient_mode"], "FULL_BPTT")
+            self.assertEqual(report["global_step"], 1)
+            self.assertTrue(report["history"][0]["target_coverage_exactly_once"])
+            self.assertGreater(report["history"][0]["target_tokens"], 1)
+            self.assertTrue(checkpoint.is_file())
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            self.assertEqual(payload["identity"]["objective_id"], "LONG_CONTEXT_CAUSAL_LM")
+            self.assertEqual(payload["identity"]["gradient_mode"], "FULL_BPTT")
+            self.assertEqual(payload["global_step"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
