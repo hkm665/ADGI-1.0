@@ -130,5 +130,57 @@ class LongContextPretrainCliTests(unittest.TestCase):
             self.assertEqual(report["global_step"], 2)
 
 
+    def test_long_context_cli_evaluates_held_out_validation_loss_without_optimizer_step(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            corpus = root / "validation-corpus"
+            corpus.mkdir()
+            (corpus / "train-candidate-a.txt").write_text(
+                "ADGI training stream learns causal language patterns. " * 3,
+                encoding="utf-8",
+            )
+            (corpus / "validation-candidate-b.txt").write_text(
+                "Held out evaluation measures next token prediction on unseen documents. " * 3,
+                encoding="utf-8",
+            )
+            checkpoint = root / "validation-long-context.pt"
+            report_stream = io.StringIO()
+            with contextlib.redirect_stdout(report_stream):
+                exit_code = main([
+                    "--data", str(corpus),
+                    "--output", str(checkpoint),
+                    "--objective", "LONG_CONTEXT_CAUSAL_LM",
+                    "--profile", "smoke",
+                    "--epochs", "1",
+                    "--batch-size", "1",
+                    "--max-seq-len", "128",
+                    "--chunk-size", "16",
+                    "--memory-slots", "2",
+                    "--chunk-latent-count", "2",
+                    "--d-model", "16",
+                    "--layers", "2",
+                    "--heads", "4",
+                    "--kv-heads", "2",
+                    "--d-ff", "32",
+                    "--tokenizer-vocab-size", "260",
+                    "--tokenizer-sample-bytes", "2048",
+                    "--validation-fraction", "0.5",
+                    "--gradient-horizon-chunks", "2",
+                    "--max-steps", "1",
+                    "--device", "cpu",
+                ])
+            self.assertEqual(exit_code, 0)
+            report = json.loads(report_stream.getvalue())
+            self.assertEqual(report["train_documents"], 1)
+            self.assertEqual(report["validation_documents"], 1)
+            self.assertEqual(report["validation_documents_evaluated"], 1)
+            self.assertEqual(report["validation_status"], "EVALUATED")
+            self.assertGreater(report["validation_target_tokens"], 1)
+            self.assertTrue(torch.isfinite(torch.tensor(report["validation_loss"])).item())
+            self.assertEqual(report["global_step"], 1)
+            self.assertEqual(len(report["history"]), 1)
+            self.assertTrue(checkpoint.is_file())
+
+
 if __name__ == "__main__":
     unittest.main()
