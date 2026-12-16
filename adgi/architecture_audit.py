@@ -138,6 +138,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
             "adgi.evidence_use_evaluation": "Sealed-label answer/evidence evaluator used by model research workflows, not a Runtime capability handler.",
             "adgi.native_parameter_efficient": "Opt-in Native LoRA adapter injection and artifact lifecycle research primitive; not a default Runtime handler.",
             "adgi.native_moe": "Opt-in sparse MoE feed-forward selected by NativeTransformerConfig.ffn_type='moe'; dense SwiGLU remains the default, and MoE is not a default Runtime handler.",
+            "adgi.causal_memory_runtime": "Differentiable request-local causal memory primitive used by the long-context causal trainer; state is explicit and not persisted across requests.",
             "adgi.context_intake": "Lossless request-local UTF-8 manifest and byte-offset integrity library used by explicit long-context workflows.",
             "adgi.context_retrieval": "Exact source-span retrieval adapter for request-local context manifests; not a default Runtime capability.",
             "adgi.full_context_compute": "Opt-in full-token chunked Transformer computation and latent fusion path for long-context research.",
