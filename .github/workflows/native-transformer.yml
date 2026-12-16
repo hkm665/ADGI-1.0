@@ -21,8 +21,8 @@ jobs:
           python-version: "3.12"
       - name: Install CPU PyTorch and pytest
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install torch pytest --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --upgrade pip pytest
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile ADGI neural model and cognitive interfaces
         run: python -m compileall -q adgi tests
       - name: Verify alpha.89 package metadata and clean wheel/sdist installs
