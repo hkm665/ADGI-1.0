@@ -1,6 +1,7 @@
 import hashlib
 import unittest
 from adgi.multi_round_extraction import ExtractionLedgerEntry, ExtractionRound, RoundMetrics, RoundPolicy, build_round_conditioning_context, ledger_digest, recommend_next_round, round_cache_key
+from adgi.native_training import _validated_multi_round_metadata
 
 def sha(s): return hashlib.sha256(s.encode()).hexdigest()
 
@@ -12,12 +13,34 @@ class MultiRoundExtractionTests(unittest.TestCase):
         spec=self.first()
         self.assertEqual(spec.to_dict()["round_index"],1)
         self.assertEqual(round_cache_key(spec),round_cache_key(spec))
-        other=ExtractionRound("r2",2,"causal relations","corpus",sha("source"),parent_round_id="r1",prior_extractions_ref="ledger://r1")
+        other=ExtractionRound("r2",2,"causal relations","corpus",sha("source"),parent_round_id="r1",prior_extractions_ref="ledger://r1",prior_ledger_digest=sha("ledger"))
         self.assertNotEqual(round_cache_key(spec),round_cache_key(other))
 
     def test_later_round_requires_parent_and_prior_ref(self):
         with self.assertRaises(ValueError):
             ExtractionRound("r2",2,"relations","corpus",sha("s")).validate()
+        with self.assertRaisesRegex(ValueError, "prior_ledger_digest"):
+            ExtractionRound(
+                "r2", 2, "relations", "corpus", sha("s"),
+                parent_round_id="r1", prior_extractions_ref="ledger://r1",
+            ).validate()
+
+    def test_checkpoint_round_metadata_requires_prior_ledger_digest(self):
+        metadata = {
+            "schema": "adgi-mrke-round-v1",
+            "round_id": "r2",
+            "round_index": 2,
+            "round_objective": "causal relations",
+            "source_corpus_id": "corpus",
+            "source_digest": sha("source"),
+            "round_policy_version": "mrke-default-v1",
+            "parent_round_id": "r1",
+            "prior_extractions_ref": "ledger://r1",
+        }
+        with self.assertRaisesRegex(ValueError, "prior_ledger_digest"):
+            _validated_multi_round_metadata(metadata)
+        metadata["prior_ledger_digest"] = sha("ledger")
+        self.assertTrue(_validated_multi_round_metadata(metadata)["round_aware"])
 
     def test_context_contains_round_and_untrusted_source(self):
         items=build_round_conditioning_context(self.first(),source_text="A causes B",source_ref="doc://1")
