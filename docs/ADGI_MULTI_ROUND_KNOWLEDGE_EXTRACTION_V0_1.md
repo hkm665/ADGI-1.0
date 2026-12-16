@@ -69,3 +69,12 @@ python -m adgi.native_pretrain --data ./corpus --output ./round-2.pt \
 ```
 
 This is still not the complete MRKE acceptance gate. The source JSONL must already contain correctly constructed typed context; the CLI validates but does not yet synthesize extraction targets or prior-ledger contexts. The end-to-end loader/collator/model/checkpoint-resume tests and matched-budget pilot remain pending. No knowledge-gain or training-quality claim is made.
+
+
+## v0.3 ledger integrity hardening (2026-12-16)
+
+- Ledger hashing now validates every dataclass or mapping entry against the typed ledger schema before serialization.
+- Duplicate `entry_id` values are rejected rather than silently included in a digest.
+- The prior-ledger memory context serializes its exact parent round and prior-ledger digest, allowing the model input provenance to be audited against the round manifest.
+- An explicit cache-key prior-ledger digest may not override a different digest pinned by the round identity.
+- These checks provide structural integrity and version pinning only; they are not semantic deduplication and do not establish knowledge quality.
