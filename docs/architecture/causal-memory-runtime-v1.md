@@ -361,7 +361,7 @@ The first executable vertical slice lives in `adgi/causal_memory.py` and is expo
 ### Not yet implemented or not yet validated
 - Full L0/L1/L2/L3 cache hierarchy and dependency-aware cost-optimal eviction; current code has one bounded in-process LRU cache.
 - Native lexical + vector hybrid retrieval; current reference retrieval is lexical/structured and causal-graph expansion.
-- Conversation-turn ingestion and automatic live-turn retrieval/injection into `NLPSystem` or the Transformer provider call path.
+- Automatic conversation-turn capture/promotion; live-turn retrieval is now optionally integrated into `NLPSystem` through an explicit tenant/domain/subject/purpose scope resolver. It does not auto-promote user utterances to active memory.
 - A production evidence resolver backed by canonical evidence records; the validator is an injected boundary.
 - PostgreSQL/RLS + Redis production storage adapters; current persistence is SQLite.
 - Leakage-safe TRAIN/VALIDATION/SEALED_TEST assignment for training exports; export is approval-gated and lineage-bearing but not a corpus-splitting system.
