@@ -108,3 +108,27 @@ Quantization, sparsity, low-rank and pruning count as optimization only when tar
 Do not choose a monolithic route today. Keep PR #71's full-resolution path as the correctness/control candidate, keep PR #72's HCCP prototype isolated, and test PICE as a separate optional axis. Treat PR #73/#74 as one participant's evolving proposal. The likely final architecture may combine per-axis winners, but no hybrid should be accepted before its interaction effects are measured.
 
 This recommendation is conditional on exact-head review and benchmark evidence. It is not approval to merge or a claim that the current code meets the 80-layer/600KiB target.
+
+
+## 9. New candidate axis — PR #76 Compute-Value Allocation (CVA)
+
+PR #76 adds a scheduling/routing candidate above the existing model paths. It is not a competing backbone and must not be counted as a replacement for PR #71 or HCCP. Its value is in deciding which additional compute/communication/verification bundles are justified under resource constraints.
+
+### Positive findings
+- The revised CVA-v0 direction correctly withdraws pure gain/FLOPs greedy as the default and proposes hard feasibility constraints, action bundles, exact DP/ILP oracle for small cases, primal-dual/Lagrangian approximation for larger cases, and deterministic safe fallback.
+- It recognizes complementarity and shared costs; this is materially better than ranking isolated actions independently.
+- Minimum chunk service, maximum starvation age, worst-decile coverage and rare-fact recall are important safeguards against optimizing only average utility.
+- Shadow-mode logging and paired replay are preferable to immediately allowing an unvalidated controller to alter execution.
+
+### P0/P1 questions before implementation
+1. **Route contract:** Every request must declare its execution guarantee: FULL_RESOLUTION_TOKEN_X_LAYER, COMPRESSED_STUDENT, or SELECTIVE_COMPUTE. The controller must never label a request full-resolution if any valid token missed any required layer. Minimum chunk service is not equivalent to full token×80-layer coverage.
+2. **Feasibility under uncertain costs:** The scheduler needs a reserve/uncertainty policy for peak VRAM, HBM and latency. Point estimates can produce a mathematically feasible plan that OOMs at runtime. Define conservative cost bounds and deterministic fallback before materialization.
+3. **Bundle model:** Dependencies, mutual exclusions, shared setup costs and non-additive utility must be represented explicitly. The exact small-instance oracle must evaluate the same objective and constraints used by the approximation, not a simplified surrogate.
+4. **Fairness versus correctness:** Minimum service and starvation constraints must be expressed over source chunks/tokens, but they must not be mistaken for semantic coverage. Protected fact classes require exact source routes; they do not prove all context was computed.
+5. **Counterfactual validity:** Propensity logging and randomized tie-breaking support evaluation only when safe alternatives are genuinely equivalent and assignment probabilities are recorded. Paired replay must preserve request-level grouping and avoid leakage between policy-training and sealed evaluation sets.
+6. **Controller overhead:** Include feature extraction, utility inference, solver time, scheduling synchronization, materialization, verification and fallback cost in end-to-end results.
+
+### Recommended first experiment
+Use synthetic small instances with known feasible schedules to compare static safe schedule, score-greedy, exact oracle, and primal-dual + feasibility repair. Then replay a fixed, held-out workload in shadow mode. Do not enable execution-changing CVA until: zero hard-constraint violations; bounded optimality gap on oracle instances; calibrated utility by task family; no worst-decile/rare-fact regression; and measured Pareto improvement after controller overhead.
+
+**Status:** PR #76 is a useful proposed scheduler axis; no runtime implementation or measured benefit is established by the RFC. It should be evaluated after stable per-route telemetry exists, not used to obscure unresolved P0 correctness or checkpoint failures.
