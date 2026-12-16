@@ -237,9 +237,16 @@ class LongContextCausalTrainer(nn.Module):
             "chunk_target_counts": chunk_target_counts,
             "memory_state": memory,
             "memory_updates": memory_updates,
+            # Forward-only physical layer work. Backward may recompute chunk
+            # forwards when activation checkpointing is enabled; throughput
+            # measurements include that cost separately.
+            "forward_token_layer_evaluations": (
+                (total_tokens - 1) * input_ids.shape[0] * self.model.config.n_layers
+            ),
             "executed_token_layer_evaluations": (
                 (total_tokens - 1) * input_ids.shape[0] * self.model.config.n_layers
             ),
+            "activation_checkpointing": self.activation_checkpointing,
             "direct_attention_span": self.chunk_size,
         }
         if return_chunk_logits:
