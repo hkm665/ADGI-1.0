@@ -18,7 +18,7 @@ class UnifiedEntryPointTests(unittest.TestCase):
         self.assertTrue(callable(start_controller))
         self.assertTrue(callable(resume_controller))
         self.assertTrue(callable(controller_status))
-        self.assertEqual(__version__, "1.0-alpha.87")
+        self.assertEqual(__version__, "1.0-alpha.89")
 
     def test_core_discovery_is_reachable_from_runtime(self):
         self.assertIn("exact_symbolic_discovery", _HANDLERS)
