@@ -155,6 +155,26 @@ class AdaptiveExecutionRunnerTests(unittest.TestCase):
         self.assertFalse(result["answer_eligible"])
         self.assertIn("runtime_signal_provider_failure", result["fallback_reason"])
 
+    def test_invalid_calibration_falls_back_to_full_depth(self):
+        invalid = AdaptiveComputeCalibration(
+            model_fingerprint="not-a-digest",
+            benchmark_sha256="b" * 64,
+            validation_report_sha256="c" * 64,
+            attestation_sha256="d" * 64,
+            quality_lower_bounds={16: 0.99, 48: 1.0},
+            max_quality_regression=0.01,
+        )
+        runner = AdaptiveExecutionRunner(
+            signals_provider=lambda hidden, layer: self.easy,
+            controller=ConstantController(20.0),
+            controller_threshold=0.9,
+            calibration=invalid,
+            model_fingerprint=self.fingerprint,
+        )
+        result = runner(self.model, self.input_ids)
+        self.assertEqual(result["executed_layers"], 48)
+        self.assertEqual(result["fallback_reason"], "invalid_quality_calibration")
+
     def test_training_mode_is_rejected(self):
         self.model.train()
         with self.assertRaisesRegex(ValueError, "inference-only"):
