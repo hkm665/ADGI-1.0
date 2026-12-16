@@ -25,7 +25,8 @@ class LongContextCausalTrainer(nn.Module):
     scored exactly once; the final input token has no target.
     """
 
-    objective_id = "LONG_CONTEXT_CAUSAL_LM"
+    objective_id = "LONG_CONTEXT_CAUSAL_LM_V2"
+    MEMORY_AUX_LOSS_COEFFICIENT = 0.05
 
     def __init__(
         self,
@@ -169,6 +170,8 @@ class LongContextCausalTrainer(nn.Module):
             total_tokens - 1, dtype=torch.int16, device=input_ids.device,
         )
         memory_updates = 0
+        memory_aux_numerator = None
+        memory_aux_chunks = 0
         moe_aux_numerator = None
         moe_aux_chunks = 0
 
@@ -305,6 +308,30 @@ class LongContextCausalTrainer(nn.Module):
                         position_end=global_end,
                         parent_memory_ids=parent_ids,
                     )
+                    # A one-chunk TBPTT window detaches recurrent state before
+                    # the next chunk can consume it. Train the memory writer
+                    # locally as a causal compression objective so horizon=1
+                    # does not leave its parameters without a gradient path.
+                    target_summary = hidden.detach().float().mean(dim=1)
+                    value_prediction = causal_memory_state.values[:, -1, :].float()
+                    key_prediction = causal_memory_state.keys[:, -1, :].float()
+                    importance_prediction = causal_memory_state.importance[:, -1].float()
+                    causal_aux = (
+                        F.mse_loss(value_prediction, target_summary)
+                        + F.mse_loss(
+                            key_prediction,
+                            F.normalize(target_summary, dim=-1),
+                        )
+                        + F.mse_loss(
+                            importance_prediction,
+                            torch.full_like(importance_prediction, 0.5),
+                        )
+                    )
+                    memory_aux_numerator = (
+                        causal_aux if memory_aux_numerator is None
+                        else memory_aux_numerator + causal_aux
+                    )
+                    memory_aux_chunks += 1
                 else:
                     queries = self.chunk_queries.expand(input_ids.shape[0], -1, -1)
                     chunk_latents, _ = self.chunk_compressor(
@@ -317,6 +344,17 @@ class LongContextCausalTrainer(nn.Module):
                     memory = self.memory_reducer(
                         chunk_latents, chunk_mask, previous_latents=memory,
                     )
+                    # Local compression consistency gives the writer/reducer
+                    # a trainable signal even when TBPTT=1 detaches state at
+                    # every inter-chunk boundary.
+                    target_summary = hidden.detach().float().mean(dim=1)
+                    memory_summary = memory.float().mean(dim=1)
+                    latent_aux = F.mse_loss(memory_summary, target_summary)
+                    memory_aux_numerator = (
+                        latent_aux if memory_aux_numerator is None
+                        else memory_aux_numerator + latent_aux
+                    )
+                    memory_aux_chunks += 1
                 memory_updates += 1
 
         if target_count <= 0 or loss_numerator is None:
@@ -326,10 +364,19 @@ class LongContextCausalTrainer(nn.Module):
             moe_aux_numerator / max(moe_aux_chunks, 1)
             if moe_aux_numerator is not None else lm_loss.new_zeros(())
         )
+        memory_aux_loss = (
+            memory_aux_numerator / max(memory_aux_chunks, 1)
+            if memory_aux_numerator is not None else lm_loss.new_zeros(())
+        )
         result = {
-            "loss": lm_loss + moe_aux_loss * getattr(self.model.config, "moe_aux_loss_coefficient", 0.0),
+            "loss": (
+                lm_loss
+                + moe_aux_loss * getattr(self.model.config, "moe_aux_loss_coefficient", 0.0)
+                + memory_aux_loss * self.MEMORY_AUX_LOSS_COEFFICIENT
+            ),
             "lm_loss": lm_loss,
             "moe_aux_loss": moe_aux_loss,
+            "memory_aux_loss": memory_aux_loss,
             "objective_id": self.objective_id,
             "source_tokens": total_tokens * input_ids.shape[0],
             "processed_tokens": (total_tokens - 1) * input_ids.shape[0],
@@ -401,6 +448,7 @@ class LongContextCausalTrainer(nn.Module):
         weighted_loss = input_ids.new_zeros((), dtype=torch.float32)
         weighted_lm_loss = input_ids.new_zeros((), dtype=torch.float32)
         weighted_moe_aux_loss = input_ids.new_zeros((), dtype=torch.float32)
+        weighted_memory_aux_loss = input_ids.new_zeros((), dtype=torch.float32)
         chunk_ranges: list[tuple[int, int]] = []
         chunk_target_ranges: list[tuple[int, int]] = []
         chunk_target_counts: list[int] = []
@@ -432,6 +480,10 @@ class LongContextCausalTrainer(nn.Module):
             weighted_loss = weighted_loss + result["loss"].detach().float() * scale
             weighted_lm_loss = weighted_lm_loss + result["lm_loss"].detach().float() * scale
             weighted_moe_aux_loss = weighted_moe_aux_loss + result["moe_aux_loss"].detach().float() * scale
+            weighted_memory_aux_loss = (
+                weighted_memory_aux_loss
+                + result["memory_aux_loss"].detach().float() * scale
+            )
             for target_start, target_end in result["chunk_target_ranges"]:
                 coverage[target_start - 1:target_end - 1] += 1
             chunk_ranges.extend(result["chunk_ranges"])
@@ -460,6 +512,7 @@ class LongContextCausalTrainer(nn.Module):
             "loss": weighted_loss,
             "lm_loss": weighted_lm_loss,
             "moe_aux_loss": weighted_moe_aux_loss,
+            "memory_aux_loss": weighted_memory_aux_loss,
             "objective_id": self.objective_id,
             "source_tokens": input_ids.numel(),
             "processed_tokens": total_targets,
