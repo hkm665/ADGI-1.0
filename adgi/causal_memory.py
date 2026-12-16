@@ -308,6 +308,9 @@ class CausalMemoryRuntime:
             cached = self._cache.get(key)
             if cached is not None:
                 self._cache.move_to_end(key)
+                self._audit(tenant_id, domain_id, "memory_read", handle.memory_id,
+                            {"version": handle.version, "cache_hit": True})
+                self._db.commit()
                 return dict(cached)
             if self.cache_capacity:
                 self._cache[key] = dict(item)
