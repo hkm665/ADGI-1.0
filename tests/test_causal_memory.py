@@ -101,6 +101,31 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         self.assertIn(high.memory_id, result_ids)
         self.assertNotIn(low.memory_id, result_ids)
 
+    def test_search_does_not_return_edges_to_budget_omitted_nodes(self):
+        seed = self.runtime.write(self.record("budget-seed", "unique seed query anchor"))
+        neighbor = self.runtime.write(self.record("budget-neighbor", "unmatched causal neighbor"))
+        self.runtime.link(
+            seed, neighbor, "SUPPORTS", tenant_id="t1", domain_id="d1",
+            evidence_refs=("source:budget-edge",), epistemic_status="DECLARED",
+            confidence=0.9,
+        )
+
+        complete = self.runtime.search(
+            "unique seed query", **self.scope, token_budget=10000, max_hops=1,
+        )
+        seed_payload = next(item for item in complete.items
+                            if item["memory_id"] == seed.memory_id)
+        base_seed_payload = dict(seed_payload)
+        base_seed_payload["causal_relations"] = []
+        seed_only_budget = self.runtime._count_tokens({"items": [base_seed_payload]})
+
+        limited = self.runtime.search(
+            "unique seed query", **self.scope, token_budget=seed_only_budget, max_hops=1,
+        )
+        self.assertEqual([handle.memory_id for handle in limited.handles], [seed.memory_id])
+        self.assertEqual(limited.items[0]["causal_relations"], [])
+        self.assertNotIn(neighbor.memory_id, repr(limited.items))
+
     def test_graph_search_does_not_disclose_acl_hidden_edge_endpoint(self):
         visible = self.runtime.write(self.record("visible", "heater is enabled"))
         hidden = self.runtime.write(self.record(
