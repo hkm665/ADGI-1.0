@@ -3,7 +3,7 @@
 The package exports the unified runtime API; implementation modules remain
 available for focused research and testing.
 """
-__version__ = "1.0-alpha.87"
+from ._version import __version__
 
 from .runtime import RuntimeErrorADGI, run_workflow
 from .capability_registry import describe_capabilities
