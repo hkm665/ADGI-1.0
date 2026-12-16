@@ -28,6 +28,12 @@ STATUSES = {"PENDING", "VERIFYING", "ACTIVE", "CONFLICTED", "SUPERSEDED",
 DECAY_CLASSES = {"STABLE", "SLOW", "MEDIUM", "FAST", "EVENT", "INVALIDATED"}
 EDGE_TYPES = {"CAUSES", "ENABLES", "BLOCKS", "PRECEDES", "SUPPORTS",
               "CONTRADICTS", "DERIVED_FROM", "SUPERSEDES", "PART_OF", "REQUIRES"}
+EDGE_TYPE_PRIORITY = {
+    "CONTRADICTS": 1.00, "CAUSES": 0.98, "REQUIRES": 0.95,
+    "BLOCKS": 0.92, "SUPPORTS": 0.90, "ENABLES": 0.88,
+    "DERIVED_FROM": 0.82, "SUPERSEDES": 0.80, "PRECEDES": 0.70,
+    "PART_OF": 0.60,
+}
 EPISTEMIC = {"VERIFIED", "SUPPORTED", "HYPOTHESIS", "OBSERVED", "DECLARED"}
 _DECAY_SECONDS = {"STABLE": None, "SLOW": 90 * 86400, "MEDIUM": 14 * 86400,
                   "FAST": 3600, "EVENT": None, "INVALIDATED": 0}
@@ -530,7 +536,11 @@ class CausalMemoryRuntime:
                     # admissible edge score for each exact version-pinned node.
                     status_weight = {"VERIFIED": 1.0, "SUPPORTED": 0.9,
                                      "OBSERVED": 0.75, "DECLARED": 0.6}
-                    edge_strength = float(edge["confidence"]) * status_weight[edge["epistemic_status"]]
+                    edge_strength = (
+                        float(edge["confidence"])
+                        * status_weight[edge["epistemic_status"]]
+                        * EDGE_TYPE_PRIORITY[edge["edge_type"]]
+                    )
                     for endpoint in endpoints:
                         if endpoint not in selected:
                             next_candidates[endpoint] = max(
@@ -603,7 +613,8 @@ class CausalMemoryRuntime:
             ranked_edges = sorted(
                 unique_edges.values(),
                 key=lambda edge: (
-                    float(edge["confidence"]) * edge_status_weight[edge["epistemic_status"]],
+                    float(edge["confidence"]) * edge_status_weight[edge["epistemic_status"]]
+                    * EDGE_TYPE_PRIORITY[edge["edge_type"]],
                     float(edge["confidence"]),
                     edge["edge_id"],
                 ),
