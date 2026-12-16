@@ -15,21 +15,21 @@ except ImportError:
 
 if torch is not None:
     class AdaptiveHaltingController(nn.Module):
-        """Seven-signal MLP predicting whether the current exit is safe."""
+        """Eleven-signal MLP predicting whether the current exit is safe."""
 
         def __init__(self, hidden_dim: int = 16):
             super().__init__()
             if isinstance(hidden_dim, bool) or not isinstance(hidden_dim, int) or hidden_dim <= 0:
                 raise ValueError("hidden_dim must be a positive integer")
             self.network = nn.Sequential(
-                nn.Linear(7, hidden_dim),
+                nn.Linear(11, hidden_dim),
                 nn.GELU(),
                 nn.Linear(hidden_dim, 1),
             )
 
         def forward(self, features):
-            if features.ndim != 2 or features.shape[1] != 7:
-                raise ValueError("controller features must have shape [batch, 7]")
+            if features.ndim != 2 or features.shape[1] != 11:
+                raise ValueError("controller features must have shape [batch, 11]")
             if not torch.isfinite(features).all().item():
                 raise ValueError("controller features must be finite")
             return self.network(features).squeeze(-1)
@@ -53,7 +53,7 @@ def halting_controller_objective(
     """
     if torch is None:
         raise RuntimeError("halting_controller_objective requires PyTorch")
-    if features.ndim != 2 or features.shape[1] != 7:
+    if features.ndim != 2 or features.shape[1] != 11:
         raise ValueError("features must have shape [batch, 7]")
     if halt_targets.shape != (features.shape[0],):
         raise ValueError("halt_targets must have shape [batch]")
