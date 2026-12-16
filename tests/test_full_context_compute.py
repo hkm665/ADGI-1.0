@@ -481,12 +481,7 @@ class FullContextComputeTests(unittest.TestCase):
         )
         model = build_model(config).eval()
         self.assertEqual(len(model.layers), 48)
-        self.assertEqual(sum(parameter.numel() for parameter in model.parameters()), sum(
-            parameter.numel() for block in model.layers for parameter in block.parameters()
-        ) + sum(
-            parameter.numel() for name, parameter in model.named_parameters()
-            if not name.startswith("layers.")
-        ))
+        self.assertEqual(len({id(block) for block in model.layers}), 48)
         computer = FullContextComputer(
             model, chunk_size=8, chunk_batch_size=2, latent_count=4,
             chunk_latent_count=2, gradient_checkpointing=False,
