@@ -400,6 +400,7 @@ def test_causal_retrieval_backend_is_causal_bounded_and_trainable():
         memory_slots=4,
         causal_retrieval_slots=3,
         memory_backend="causal_retrieval",
+        activation_checkpointing=True,
         gradient_horizon_chunks=2,
     )
     tokens = torch.tensor([[4, 7, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39]])
