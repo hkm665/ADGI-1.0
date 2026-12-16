@@ -40,6 +40,7 @@ class ExtractionRound:
     prior_extractions_ref: str | None = None
     prior_ledger_digest: str | None = None
     strategy: str = "progressive"
+    parent_checkpoint_sha256: str | None = None
 
     def validate(self) -> None:
         _text(self.round_id, "round_id")
@@ -58,13 +59,16 @@ class ExtractionRound:
             _text(self.prior_extractions_ref, "prior_extractions_ref")
         if self.prior_ledger_digest is not None:
             _digest(self.prior_ledger_digest, "prior_ledger_digest")
+        if self.parent_checkpoint_sha256 is not None:
+            _digest(self.parent_checkpoint_sha256, "parent_checkpoint_sha256")
         if self.round_index > 1 and (
             self.parent_round_id is None
             or self.prior_extractions_ref is None
             or self.prior_ledger_digest is None
+            or self.parent_checkpoint_sha256 is None
         ):
             raise ValueError(
-                "later rounds require parent_round_id, prior_extractions_ref and prior_ledger_digest"
+                "later rounds require parent_round_id, prior_extractions_ref, prior_ledger_digest and parent_checkpoint_sha256"
             )
 
     def to_dict(self) -> dict[str, Any]:
@@ -166,6 +170,7 @@ def round_cache_key(spec: ExtractionRound, *, prior_ledger_digest: str | None = 
         "round_index": spec.round_index, "round_objective": spec.round_objective,
         "round_policy_version": spec.round_policy_version, "strategy": spec.strategy,
         "parent_round_id": spec.parent_round_id, "prior_ledger_digest": ledger,
+        "parent_checkpoint_sha256": spec.parent_checkpoint_sha256,
     }
     return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
 
@@ -195,6 +200,7 @@ def build_round_conditioning_context(
             "schema":LEDGER_SCHEMA,
             "parent_round_id":spec.parent_round_id,
             "prior_ledger_digest":actual,
+            "parent_checkpoint_sha256":spec.parent_checkpoint_sha256,
             "entries":rows,
         }),"source_ref":spec.prior_extractions_ref,"trust":"candidate"})
     elif spec.round_index > 1:
