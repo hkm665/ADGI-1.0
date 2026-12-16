@@ -103,6 +103,27 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "output_ledger_digest"):
             _validate_parent_checkpoint_binding(child, wrong_ledger_payload, "c" * 64)
 
+    def test_child_round_cannot_reuse_parent_ledger_from_another_corpus(self):
+        parent = self.round_one()
+        parent_payload = {
+            "schema": CHECKPOINT_SCHEMA,
+            "training_state": {
+                "multi_round": {**parent, "output_ledger_digest": "b" * 64},
+            },
+        }
+        child = {
+            **self.round_one(),
+            "round_id": "corpus-other-round-2",
+            "round_index": 2,
+            "source_corpus_id": "corpus-other",
+            "parent_round_id": "corpus-a-round-1",
+            "prior_extractions_ref": "ledger://corpus-a/round-1",
+            "prior_ledger_digest": "b" * 64,
+            "parent_checkpoint_sha256": "c" * 64,
+        }
+        with self.assertRaisesRegex(ValueError, "source_corpus_id"):
+            _validate_parent_checkpoint_binding(child, parent_payload, "c" * 64)
+
     def test_same_round_resume_is_not_mistaken_for_parent_transition(self):
         child = {
             **self.round_one(),
