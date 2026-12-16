@@ -879,5 +879,41 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
 
 
 
+    def test_hot_cache_reuse_value_decays_after_inactivity(self):
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("cache-reuse-decay.sqlite"),
+            cache_capacity=1, cache_byte_capacity=10000,
+        )
+        try:
+            old_large = runtime.write(self.record(
+                "old-hot-large", "x" * 1000, importance=0.5,
+                causal_value=0.5, reliability=0.5, confidence=0.5,
+                reuse_utility=0.0,
+            ))
+            new_compact = runtime.write(self.record(
+                "new-compact", "compact", importance=0.5,
+                causal_value=0.5, reliability=0.5, confidence=0.5,
+                reuse_utility=0.0,
+            ))
+            with patch("adgi.causal_memory._now",
+                       return_value="2026-01-01T00:00:00+00:00"):
+                runtime.get(old_large, **self.scope)
+                for _ in range(10):
+                    runtime.get(old_large, **self.scope)
+            self.assertIn(old_large.memory_id, [key[0] for key in runtime._cache])
+
+            # After inactivity, stale accumulated hits must decay; a more
+            # compact equal-value payload should be admitted instead.
+            with patch("adgi.causal_memory._now",
+                       return_value="2026-01-20T00:00:00+00:00"):
+                runtime.get(new_compact, **self.scope)
+            cached_ids = [key[0] for key in runtime._cache]
+            self.assertIn(new_compact.memory_id, cached_ids)
+            self.assertNotIn(old_large.memory_id, cached_ids)
+        finally:
+            runtime.close()
+
+
+
 if __name__ == "__main__":
     unittest.main()
