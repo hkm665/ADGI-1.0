@@ -48,9 +48,12 @@ class AdaptiveGenerationTests(unittest.TestCase):
             max_total_layer_executions=2,
         )
         self.assertEqual(result["total_layer_executions"], 2)
-        self.assertEqual(result["generated_tokens"], 1)
+        # Two layers are not a validated exit for this four-layer model.
+        # The executor withholds partial logits, so generation must not sample.
+        self.assertEqual(result["generated_tokens"], 0)
+        self.assertEqual(result["sequences"].shape, (1, 2))
         self.assertTrue(result["incomplete"])
-        self.assertEqual(result["stop_reason"], "total_layer_budget_exhausted")
+        self.assertEqual(result["stop_reason"], "adaptive_forward_incomplete")
 
 
 if __name__ == "__main__":
