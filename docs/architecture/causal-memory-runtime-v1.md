@@ -1,6 +1,6 @@
 # ADGI Causal Memory Runtime (CMR) v1.0
 
-**Status:** PROPOSED — architecture specification, not an implemented runtime  
+**Status:** IMPLEMENTED VERTICAL SLICE — runtime, live NLP integration and training-export bridge exist; empirical calibration and production-scale validation remain open  
 **Target:** ADGI runtime and training-data governance  
 **Date:** 2026-12-16  
 **Compatibility:** additive to the existing ADGI architecture; does not replace the symbolic control/verification/execution kernel or external LLM provider boundary.
@@ -391,3 +391,62 @@ Before tuning or promoting them:
 6. Report p50/p95 latency, graph expansion count, token usage, and result quality together. Reject a quality gain that exceeds the fixed compute/token budget or increases unsupported causal claims.
 
 No coefficient should be called optimal until this protocol has been run and independently reproduced.
+
+
+## 14. Implementation reality and evidence boundary (2026-12-16)
+
+This section supersedes any implication that the whole specification is either wholly proposed or production-complete. The current PR #96 vertical slice implements a meaningful subset; the following boundaries are deliberate.
+
+### Implemented in the current PR branch (source-level inventory; not a test-pass claim)
+
+- SQLite-backed, version-pinned memory entities and typed causal/evidence edges.
+- Current ACL re-checks on reads, including cache hits; evidence revalidation for VERIFIED/SUPPORTED edges.
+- Valid-time filtering plus a recorded-at future-knowledge guard. Full transaction-time / `knowledge_as_of` reconstruction is not implemented.
+- Hybrid candidate generation through lexical matching and an optional semantic-retriever callback. The callback is bounded; canonical tenant/domain lookup, ACL and time checks remain authoritative.
+- Bounded graph traversal, ranked fan-out, exact version-pinned endpoint handling, edge deduplication, and aggregate serialized-payload token accounting.
+- L0 request-local working set, L1 byte/entry-bounded hot payload cache with provisional value-density admission and decaying reuse observations, L2 causal-neighborhood metadata cache, and L3 SQLite persistence.
+- Live NLP retrieval/context injection, memory-tail eviction before recent dialogue, source-turn provenance checks, and review-gated PENDING/VERIFYING capture.
+- Explicitly approved training export and deterministic lineage/source/causal-group-aware train/validation/test partitioning.
+
+### Not implemented or not proven
+
+- No claim that a new ADGI foundation model has been pretrained or that retrieved memories are shared across separate provider calls.
+- No full bitemporal transaction-history query contract.
+- No learned or empirically optimal ranking/cache weights. The code's current direct and graph scoring coefficients are provisional and differ from the seed formula in §5; the source-level formula must be treated as the executable baseline until calibration chooses otherwise.
+- No measured production-scale latency/throughput result. Direct lexical retrieval currently scans eligible rows and tokenizes candidate text in Python; graph and semantic candidate bounds do not bound this direct-scan cost. A scalable lexical index (e.g. SQLite FTS5 with migration/consistency tests, or an external candidate index) is a priority, while SQL/ACL/temporal checks remain authoritative.
+- No distributed cache invalidation/coordination, provider-side shared state, or atomic cross-store conversation+memory commit.
+- No retrieval-judgment benchmark results or trace-replay evidence establishing ranking/cache superiority.
+
+### Frozen retrieval benchmark protocol
+
+Before changing score coefficients, create a versioned judgment corpus with at least these query families: direct fact/decision lookup, paraphrase/alias, temporal/current-vs-historical, correction/supersession, causal prerequisite/consequence, SUPPORTS, CONTRADICTS/counterexample, low-confidence hypothesis, ACL/tenant exclusion, and intentionally unanswerable query.
+
+Each judgment must identify query ID, task family, target time, authorized scope, relevant exact memory-version handles, graded relevance, required counter-evidence handles, and expected abstention/denial behavior. Keep the judgment source lineage and annotator/adjudication notes.
+
+Split by connected leakage groups, not individual rows: shared entity/version lineage, source document/turn, near-duplicate content fingerprint, and causal component must remain in one partition. Freeze the corpus fingerprint, split manifest, seed, tokenizer/provider version, retrieval configuration, and query set before tuning. Report denominators and excluded/ambiguous/abstained examples for every metric.
+
+Compare at least:
+1. Current executable ranking baseline.
+2. Confidence ablation.
+3. Lifecycle/epistemic-status ablation.
+4. Causal expansion disabled.
+5. Contradiction-aware edge prioritization disabled.
+6. Lexical-only vs semantic-only vs hybrid candidate generation.
+7. No-memory and vector-only baselines where the same downstream model/task can be held constant.
+
+Report Recall@1/5/10, nDCG@5/10, MRR, contradiction/counter-evidence recall, stale-version retrieval rate, unauthorized-disclosure count (must be zero), low-confidence top-1 error rate, abstention precision/recall, serialized token/byte cost, p50/p95 retrieval and materialization latency, and end-to-end task success. Use paired query-level comparisons and confidence intervals; do not tune on the final test partition.
+
+### Cache trace-replay protocol
+
+Capture privacy-safe traces with exact memory version, payload byte size, request timestamp, cache hit/miss, backend read/embedding/serialization latency, invalidation event, and task-level usefulness. Replay the same trace and byte/entry budgets against:
+- LRU;
+- LFU;
+- current density admission/eviction;
+- density plus decayed reuse;
+- a cost-aware policy using measured miss cost and invalidation risk.
+
+Report hit rate and, more importantly, backend milliseconds saved, bytes resident, churn/evictions, stale-hit prevention, and useful-hit rate. Use a chronological warm-up/evaluation split so future accesses never influence past admission decisions. Do not call a policy cost-optimal unless it wins on held-out traces under predeclared objectives.
+
+### Current validation gate
+
+Source inspection and test inventory are not execution evidence. A valid release record must bind compile, focused CMR/NLP/training tests, full ADGI tests, and any 80-layer/600KB integration tests to the same exact commit SHA, with Python/runtime version, command, pass/fail/skip counts, duration, workflow run IDs, and complete failure artifacts. A workflow named for Transformer integration is not a substitute for these suites. Keep PR #96 Draft/unmerged until the required gates and trust-boundary review are complete.
