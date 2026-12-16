@@ -1,0 +1,138 @@
+import unittest
+
+try:
+    import torch
+except ImportError:
+    torch = None
+
+from adgi.native_transformer import ByteTokenizer
+from adgi.cmr_lcsi_adapter import build_cmr_cognitive_state
+
+
+@unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+class CMRLCSIAdapterTests(unittest.TestCase):
+    def item(self, memory_id="m1", version=1, **overrides):
+        value = {
+            "memory_id": memory_id,
+            "version": version,
+            "entity_type": "FACT",
+            "content": "ADGI memory must preserve uncertainty and negation.",
+            "status": "VERIFYING",
+            "confidence": 0.42,
+            "reliability": 0.7,
+            "recorded_at": "2026-12-01T00:00:00+00:00",
+            "valid_from": None,
+            "valid_to": None,
+            "source_refs": ["conversation:c1", "turn:t1"],
+            "metadata": {"epistemic_status": "HYPOTHESIS"},
+            "priority": 0.5,
+            "query_relevance": 1.0,
+            "semantic_relevance": 0.0,
+            "score_components": {"confidence": 0.1},
+            "causal_relations": [],
+        }
+        value.update(overrides)
+        return value
+
+    def build(self, items, **kwargs):
+        return build_cmr_cognitive_state(
+            {"items": items}, tokenizer=ByteTokenizer(), **kwargs
+        )
+
+    def test_exact_handle_dedup_and_distinct_versions_are_preserved(self):
+        result = self.build([
+            self.item("same", 1),
+            self.item("same", 1, content="duplicate payload"),
+            self.item("same", 2, content="corrected version"),
+        ])
+        self.assertEqual(result["budget"]["candidate_records"], 2)
+        self.assertEqual(
+            [(p["handle"]["memory_id"], p["handle"]["version"])
+             for p in result["provenance"]],
+            [("same", 2), ("same", 1)],
+        )
+        self.assertEqual(result["cognitive_state_input_ids"].shape[0], 1)
+        self.assertEqual(result["record_mask"].tolist(), [[True, True]])
+
+    def test_epistemic_and_provenance_fields_survive_adapter(self):
+        result = self.build([self.item()])
+        record = result["provenance"][0]
+        self.assertEqual(record["lifecycle_status"], "VERIFYING")
+        self.assertEqual(record["epistemic_status"], "HYPOTHESIS")
+        self.assertAlmostEqual(record["confidence"], 0.42)
+        self.assertEqual(record["source_refs"], ["conversation:c1", "turn:t1"])
+        self.assertEqual(len(record["content_sha256"]), 64)
+        self.assertEqual(record["channel_id"], 2)
+
+    def test_evidence_channel_requires_explicit_validated_exact_handle(self):
+        evidence = self.item("evidence-1", entity_type="EVIDENCE")
+        ordinary = self.build([evidence])
+        validated = self.build(
+            [evidence], validated_evidence_handles={("evidence-1", 1)}
+        )
+        self.assertEqual(ordinary["provenance"][0]["channel_id"], 2)
+        self.assertEqual(validated["provenance"][0]["channel_id"], 3)
+        self.assertTrue(torch.all(validated["cognitive_state_type_ids"] == 3).item())
+
+    def test_counterevidence_is_prioritized_for_dispute_intent_not_discarded(self):
+        support = self.item("support", priority=0.99)
+        counter = self.item("counter", priority=0.1, status="CONFLICTED")
+        counter["causal_relations"] = [{
+            "edge_type": "CONTRADICTS",
+            "epistemic_status": "OBSERVED",
+            "confidence": 0.7,
+            "source": {"memory_id": "counter", "version": 1},
+            "target": {"memory_id": "support", "version": 1},
+            "evidence_refs": ["source:counter"],
+        }]
+        ordinary = self.build([support, counter], max_records=1)
+        dispute = self.build(
+            [support, counter], max_records=1, query_intent="counterexample"
+        )
+        self.assertEqual(ordinary["provenance"][0]["handle"]["memory_id"], "support")
+        self.assertEqual(dispute["provenance"][0]["handle"]["memory_id"], "counter")
+        self.assertTrue(dispute["budget"]["counterevidence_intent"])
+
+    def test_relation_is_omitted_when_other_exact_endpoint_was_not_packed(self):
+        left = self.item("left", priority=1.0)
+        right = self.item("right", priority=0.1)
+        edge = {
+            "edge_type": "CONTRADICTS",
+            "epistemic_status": "OBSERVED",
+            "confidence": 0.8,
+            "source": {"memory_id": "left", "version": 1},
+            "target": {"memory_id": "right", "version": 1},
+            "evidence_refs": ["source:edge"],
+        }
+        left["causal_relations"] = [edge]
+        right["causal_relations"] = [edge]
+        result = self.build([left, right], max_records=1)
+        self.assertEqual(len(result["provenance"]), 1)
+        self.assertEqual(result["provenance"][0]["causal_relations"], [])
+
+    def test_empty_result_is_fully_masked_without_fabricated_memory(self):
+        result = self.build([])
+        self.assertEqual(tuple(result["cognitive_state_input_ids"].shape), (1, 1, 1))
+        self.assertEqual(result["record_mask"].tolist(), [[False]])
+        self.assertEqual(result["cognitive_state_attention_mask"].tolist(), [[[False]]])
+        self.assertEqual(result["provenance"], [])
+        self.assertEqual(result["budget"]["selected_records"], 0)
+
+    def test_record_and_total_token_budgets_are_hard_caps(self):
+        items = [self.item("a"), self.item("b", content="second memory")]
+        result = self.build(items, max_record_tokens=1, max_total_tokens=1)
+        self.assertEqual(result["provenance"], [])
+        self.assertEqual(result["budget"]["selected_tokens"], 0)
+        self.assertEqual(result["budget"]["omitted_records"], 2)
+
+    def test_adapter_rejects_malformed_identity_and_budget(self):
+        with self.assertRaises(ValueError):
+            self.build([self.item(version=True)])
+        with self.assertRaises(ValueError):
+            self.build([self.item()], max_total_tokens=0)
+        with self.assertRaises(ValueError):
+            self.build([self.item()], memory_channel_id=2, evidence_channel_id=2)
+
+
+if __name__ == "__main__":
+    unittest.main()
