@@ -158,6 +158,49 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "candidate prior-ledger"):
             _validate_round_context([document], metadata)
 
+    def test_round_context_rejects_wrong_parent_checkpoint_pin_in_ledger_context(self):
+        entry = ExtractionLedgerEntry(
+            "fact-parent-pin", "FACT", "A prior fact", "CANDIDATE",
+            ("source://prior",), "corpus-a-round-1", evidence_status="OBSERVED",
+        ).to_dict()
+        digest = ledger_digest([entry])
+        task = json.dumps({
+            "round": {
+                "round_id": "corpus-a-round-2",
+                "round_index": 2,
+                "round_objective": "extract atomic facts",
+            },
+        })
+        memory = json.dumps({
+            "schema": LEDGER_SCHEMA,
+            "parent_round_id": "corpus-a-round-1",
+            "prior_ledger_digest": digest,
+            "parent_checkpoint_sha256": "d" * 64,
+            "entries": [entry],
+        })
+        document = TextDocument(
+            document_id="doc-parent-pin", text="target", source="fixture",
+            source_corpus_id="corpus-a",
+            context=(
+                CognitiveContextItem("task", task, "manifest://r2", "candidate"),
+                CognitiveContextItem("evidence", "source", "source://current", "untrusted"),
+                CognitiveContextItem("memory", memory, "ledger://corpus-a/round-1", "candidate"),
+            ),
+        )
+        metadata = self.round_one()
+        metadata.update({
+            "round_id": "corpus-a-round-2",
+            "round_index": 2,
+            "parent_round_id": "corpus-a-round-1",
+            "prior_extractions_ref": "ledger://corpus-a/round-1",
+            "prior_ledger_digest": digest,
+            "parent_checkpoint_sha256": "c" * 64,
+        })
+        metadata["source_digest"] = round_source_corpus_fingerprint([document])
+        metadata = _validated_multi_round_metadata(metadata)
+        with self.assertRaisesRegex(ValueError, "candidate prior-ledger"):
+            _validate_round_context([document], metadata)
+
     def test_round_context_rejects_source_digest_mismatch(self):
         document = TextDocument(
             document_id="doc-source-tamper", text="changed target", source="fixture",
