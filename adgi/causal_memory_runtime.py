@@ -130,8 +130,11 @@ class CausalMemoryRuntime(nn.Module):
             if not torch.isfinite(tensor).all().item():
                 raise ValueError(f"state.{name} must be finite")
         for name in ("timestamps", "memory_ids", "parent_memory_ids", "next_memory_id"):
-            if getattr(state, name).device != device:
+            tensor = getattr(state, name)
+            if tensor.device != device:
                 raise ValueError(f"state.{name} must be on the query device")
+            if tensor.dtype not in (torch.int32, torch.int64):
+                raise ValueError(f"state.{name} must use an integer dtype")
         if count > self.capacity:
             raise ValueError("memory state exceeds configured capacity")
 
@@ -267,6 +270,8 @@ class CausalMemoryRuntime(nn.Module):
                 raise ValueError("parent_memory_ids must be [batch, parent_count]")
             if parent_memory_ids.device != hidden_states.device:
                 raise ValueError("parent_memory_ids must be on the hidden-state device")
+            if parent_memory_ids.dtype not in (torch.int32, torch.int64):
+                raise ValueError("parent_memory_ids must use an integer dtype")
             parents = torch.full(
                 (batch_size, self.retrieval_slots), -1,
                 device=hidden_states.device, dtype=torch.long,
