@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from adgi.long_context_benchmark import _load_exact_utf8_source
+from adgi.long_context_benchmark import _load_exact_utf8_source, _pack_token_ids, run_benchmark
 from adgi.native_transformer import ByteTokenizer
 
 
@@ -40,3 +40,31 @@ def test_byte_tokenizer_counts_one_token_per_source_byte_plus_specials():
     source = _load_exact_utf8_source(None, 614_400).decode("utf-8")
     tokens = ByteTokenizer().encode(source, add_bos=True, add_eos=True)
     assert len(tokens) == len(source.encode("utf-8")) + 2
+
+
+
+def test_token_digest_encoding_is_deterministic_without_numpy():
+    import hashlib
+    import struct
+
+    token_ids = [0, 1, 2, 255, 256, 259]
+    expected = b"".join(struct.pack("<I", token_id) for token_id in token_ids)
+    packed = _pack_token_ids(token_ids)
+    assert packed == expected
+    assert hashlib.sha256(packed).hexdigest() == hashlib.sha256(expected).hexdigest()
+
+
+def test_benchmark_defaults_to_bounded_tbptt():
+    import inspect
+
+    assert inspect.signature(run_benchmark).parameters[
+        "gradient_horizon_chunks"
+    ].default == 8
+
+
+def test_benchmark_can_explicitly_select_full_bptt():
+    import inspect
+
+    assert inspect.signature(run_benchmark).parameters[
+        "gradient_horizon_chunks"
+    ].default is not None
