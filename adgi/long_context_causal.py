@@ -34,6 +34,7 @@ class LongContextCausalTrainer(nn.Module):
         memory_slots: int = 16,
         chunk_latent_count: int = 4,
         activation_checkpointing: bool = False,
+        gradient_horizon_chunks: int | None = None,
     ) -> None:
         super().__init__()
         for name, value in (
@@ -51,10 +52,17 @@ class LongContextCausalTrainer(nn.Module):
             raise ValueError("d_model must be divisible by n_heads")
         if not isinstance(activation_checkpointing, bool):
             raise TypeError("activation_checkpointing must be a boolean")
+        if gradient_horizon_chunks is not None and (
+            isinstance(gradient_horizon_chunks, bool)
+            or not isinstance(gradient_horizon_chunks, int)
+            or gradient_horizon_chunks <= 0
+        ):
+            raise ValueError("gradient_horizon_chunks must be a positive integer or None")
         self.model = model
         self.chunk_size = chunk_size
         self.chunk_latent_count = chunk_latent_count
         self.activation_checkpointing = activation_checkpointing
+        self.gradient_horizon_chunks = gradient_horizon_chunks
         self.chunk_queries = nn.Parameter(
             torch.empty(1, chunk_latent_count, model.config.d_model)
         )
@@ -120,7 +128,10 @@ class LongContextCausalTrainer(nn.Module):
 
         # Only predictor positions [0, T-1) enter the decoder. The final
         # token is a target label; it is not needlessly run as a predictor.
-        for start in range(0, total_tokens - 1, self.chunk_size):
+        for chunk_index, start in enumerate(range(0, total_tokens - 1, self.chunk_size)):
+            if memory is not None and self.gradient_horizon_chunks is not None and chunk_index % self.gradient_horizon_chunks == 0:
+                # Preserve the recurrent forward value while bounding gradient history.
+                memory = memory.detach()
             end = min(start + self.chunk_size, total_tokens - 1)
             chunk_ids = input_ids[:, start:end]
             positions = torch.arange(start, end, device=input_ids.device, dtype=torch.long)
@@ -247,6 +258,8 @@ class LongContextCausalTrainer(nn.Module):
                 (total_tokens - 1) * input_ids.shape[0] * self.model.config.n_layers
             ),
             "activation_checkpointing": self.activation_checkpointing,
+            "gradient_mode": "TBPTT" if self.gradient_horizon_chunks is not None else "FULL_BPTT",
+            "gradient_horizon_chunks": self.gradient_horizon_chunks,
             "direct_attention_span": self.chunk_size,
         }
         if return_chunk_logits:
@@ -294,7 +307,8 @@ def _long_context_checkpoint_identity(
         "memory_slots": trainer.memory_reducer.latent_count,
         "chunk_latent_count": trainer.chunk_latent_count,
         "activation_checkpointing": trainer.activation_checkpointing,
-        "gradient_mode": "FULL_BPTT",
+        "gradient_mode": "TBPTT" if trainer.gradient_horizon_chunks is not None else "FULL_BPTT",
+        "gradient_horizon_chunks": trainer.gradient_horizon_chunks,
         "optimizer_config": optimizer_config,
     }
 
