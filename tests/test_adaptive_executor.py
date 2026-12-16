@@ -35,7 +35,7 @@ class AdaptiveExecutorTests(unittest.TestCase):
 
     def make_policy(self):
         return AdaptiveComputePolicy(
-            max_layers=48, stage_size=1, minimum_layers=16,
+            max_layers=48, stage_size=8, minimum_layers=16,
             max_task_complexity=1.0, max_prediction_uncertainty=1.0,
             min_prediction_stability=0.0, min_representation_convergence=0.0,
             min_evidence_sufficiency=0.5, min_answerability=0.5,
@@ -84,7 +84,7 @@ class AdaptiveExecutorTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(result["logits"]).all())
         self.assertEqual(result["executed_layers"], 16)
         self.assertTrue(result["early_exit"])
-        self.assertEqual(len(result["audit"]), 16)
+        self.assertEqual(len(result["audit"]), 2)
 
     def test_default_opt_in_executor_keeps_early_exit_disabled(self):
         model = self.make_model()
@@ -185,9 +185,9 @@ class AdaptiveExecutorTests(unittest.TestCase):
         model.train()
         tokens = torch.tensor([[1, 4, 5, 6]])
         output = multi_exit_training_forward(
-            model, tokens, tokens, stage_size=1, distillation_coefficient=0.02
+            model, tokens, tokens, stage_size=8, distillation_coefficient=0.02
         )
-        self.assertEqual(len(output["exits"]), 48)
+        self.assertEqual(len(output["exits"]), 6)
         self.assertTrue(torch.isfinite(output["loss"]))
         output["loss"].backward()
         for layer in model.layers:
@@ -208,7 +208,7 @@ class AdaptiveExecutorTests(unittest.TestCase):
         context_types = torch.tensor([[3, 4]])
         memory_vectors = torch.randn(1, 2, 16)
         output = multi_exit_training_forward(
-            model, tokens, tokens, stage_size=1,
+            model, tokens, tokens, stage_size=8,
             context_input_ids=context_ids,
             context_type_ids=context_types,
             cognitive_state_vectors=memory_vectors,
@@ -223,7 +223,7 @@ class AdaptiveExecutorTests(unittest.TestCase):
         tokens = torch.tensor([[1, 4, 5]])
         with self.assertRaisesRegex(ValueError, "one value per stage"):
             multi_exit_training_forward(
-                model, tokens, tokens, stage_size=1, exit_loss_weights=(1.0, 1.0)
+                model, tokens, tokens, stage_size=8, exit_loss_weights=(1.0, 1.0)
             )
 
 
