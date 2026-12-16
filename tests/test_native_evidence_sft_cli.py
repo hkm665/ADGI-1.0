@@ -8,7 +8,7 @@ from pathlib import Path
 
 import torch
 
-from adgi.native_training import save_native_checkpoint
+from adgi.native_training import NativeTrainingConfig, save_native_checkpoint, train_native_transformer
 from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
@@ -97,8 +97,27 @@ class NativeEvidenceSFTCliTests(unittest.TestCase):
             self.assertTrue(training_state["partial_epoch"])
             self.assertEqual(
                 training_state["resume_policy"],
-                "restart_incomplete_epoch_from_start",
+                "inference_only",
             )
+            self.assertFalse(training_state["resume_supported"])
+            self.assertEqual(training_state["checkpoint_kind"], "partial_inference_snapshot")
+            self.assertIsNone(payload["optimizer_state"])
+            resume_model = build_model(config)
+            before_resume = {
+                name: value.detach().clone()
+                for name, value in resume_model.state_dict().items()
+            }
+            with self.assertRaisesRegex(ValueError, "inference-only partial snapshot"):
+                train_native_transformer(
+                    resume_model,
+                    [],
+                    config=NativeTrainingConfig(epochs=1),
+                    resume_from=output_path,
+                )
+            self.assertTrue(all(
+                torch.equal(value, resume_model.state_dict()[name])
+                for name, value in before_resume.items()
+            ))
             self.assertEqual(len(metadata["train_group_ids"]) + len(metadata["validation_group_ids"]), 3)
             self.assertEqual(json.loads(completed.stdout)["global_step"], 1)
 
