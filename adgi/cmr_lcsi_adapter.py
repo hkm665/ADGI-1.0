@@ -92,7 +92,7 @@ def build_cmr_cognitive_state(
     *,
     tokenizer: Any,
     max_records: int = 32,
-    max_record_tokens: int = 256,
+    max_record_tokens: int = 1024,
     max_total_tokens: int = 2048,
     query_intent: str | None = None,
     validated_evidence_handles: Iterable[tuple[str, int]] = (),
