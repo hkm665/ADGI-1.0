@@ -725,17 +725,13 @@ def estimate_full_context_compute(
         if is_moe else 0
     )
     chunk_latent_tokens = chunks * chunk_latent_count
-    local_chunk_fusion_pairs = (
-        batch_size * heads * chunk_latent_count * fusion_token_slots
-    )
+    local_chunk_fusion_pairs = heads * chunk_latent_count * fusion_token_slots
     local_chunk_fusion_projection_macs = (
-        batch_size * (
-            2 * chunks * chunk_latent_count * width * width
-            + 2 * fusion_token_slots * width * width
-        )
+        2 * batch_size * chunks * chunk_latent_count * width * width
+        + 2 * fusion_token_slots * width * width
     )
     local_chunk_fusion_score_value_macs = (
-        2 * batch_size * chunk_latent_count * fusion_token_slots * width
+        2 * chunk_latent_count * fusion_token_slots * width
     )
     local_chunk_fusion_macs = (
         local_chunk_fusion_projection_macs + local_chunk_fusion_score_value_macs
@@ -766,9 +762,9 @@ def estimate_full_context_compute(
     # layer, re-compresses each chunk at each exchange boundary, and reduces
     # M * chunk_latent_count vectors into K global latents at each boundary.
     pice_reader_projection_macs = (
-        batch_size * layers * (
+        layers * (
             2 * executed_token_slots * width * width
-            + 2 * chunks * latent_count * width * width
+            + 2 * batch_size * chunks * latent_count * width * width
         )
     ) if exchange_interval > 0 else 0
     pice_reader_score_value_macs = (
