@@ -489,6 +489,57 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         finally:
             runtime.close()
 
+    def test_pluggable_semantic_retrieval_adds_nonlexical_candidates_safely(self):
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("semantic.sqlite"),
+            semantic_retriever=lambda query, tenant, domain, limit: [
+                (handle.memory_id, handle.version, 0.93)
+            ],
+        )
+        try:
+            handle = runtime.write(self.record("semantic", "specialized architecture invariant"))
+            # Replace callback after the canonical handle is known.
+            runtime.semantic_retriever = lambda query, tenant, domain, limit: [
+                (handle.memory_id, handle.version, 0.93)
+            ]
+            result = runtime.search("unrelated wording", **self.scope, token_budget=500)
+            self.assertEqual(len(result.items), 1)
+            self.assertEqual(result.items[0]["semantic_relevance"], 0.93)
+            self.assertEqual(result.items[0]["memory_id"], handle.memory_id)
+        finally:
+            runtime.close()
+
+    def test_semantic_candidates_cannot_bypass_acl_or_canonical_tenant_filter(self):
+        allowed = {"value": True}
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("semantic-acl.sqlite"),
+            acl_checker=lambda item, subject, purpose: allowed["value"],
+            semantic_retriever=lambda query, tenant, domain, limit: [
+                ("nonexistent-or-cross-tenant-id", 1, 1.0)
+            ],
+        )
+        try:
+            handle = runtime.write(self.record("semantic-secret", "secret unrelated note"))
+            runtime.semantic_retriever = lambda query, tenant, domain, limit: [
+                (handle.memory_id, handle.version, 1.0)
+            ]
+            allowed["value"] = False
+            result = runtime.search("unrelated wording", **self.scope, token_budget=500)
+            self.assertEqual(result.items, [])
+        finally:
+            runtime.close()
+
+    def test_semantic_retriever_rejects_malformed_candidates(self):
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("semantic-invalid.sqlite"),
+            semantic_retriever=lambda query, tenant, domain, limit: [("id", 1, float("nan"))],
+        )
+        try:
+            with self.assertRaises(CausalMemoryError):
+                runtime.search("query", **self.scope, token_budget=100)
+        finally:
+            runtime.close()
+
     def test_graph_cache_is_invalidated_when_new_edge_is_linked(self):
         left = self.runtime.write(self.record("cache-left", "heater active"))
         right = self.runtime.write(self.record("cache-right", "room temperature rising"))
