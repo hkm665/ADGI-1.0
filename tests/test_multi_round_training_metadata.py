@@ -150,7 +150,9 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
             batch = next(iter(train_loader))
             # The extraction result is the supervised target; context is prefix-only.
             self.assertEqual(batch["labels"].shape, batch["input_ids"].shape)
-            self.assertTrue(torch.all(batch["labels"] != -100))
+            # At least one target token must be supervised; padded positions must remain masked.
+            self.assertTrue(torch.any(batch["labels"] != -100))
+            self.assertTrue(torch.all(batch["labels"][~batch["attention_mask"].bool()] == -100))
             context_channels = set(batch["context_type_ids"][batch["context_attention_mask"].bool()].tolist())
             self.assertTrue({0, 2, 3}.issubset(context_channels))
             model_config = NativeTransformerConfig(
