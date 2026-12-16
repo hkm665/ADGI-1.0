@@ -421,6 +421,9 @@ class NLPSystem:
             }
             if not supplied_turn_refs or not supplied_turn_refs.issubset(persisted_turns):
                 raise NLPSystemError("memory candidate must reference only persisted turns from this conversation")
+            if any(persisted_turns[ref].source not in {"user_input", "tool_observation"}
+                   for ref in supplied_turn_refs):
+                raise NLPSystemError("memory source turns must be user input or tool observations")
             turn_digests = {
                 ref: _digest({
                     "turn_id": persisted_turns[ref].turn_id,
