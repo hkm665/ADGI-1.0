@@ -35,6 +35,8 @@ jobs:
         run: python scripts/native_decode_benchmark.py --quick --output artifacts/native_decode_benchmark_smoke.json
       - name: Selective knowledge assimilation routing policy
         run: python -m unittest discover -s tests -p 'test_knowledge_assimilation.py' -v
+      - name: Calibrated adaptive compute controller and real 48-layer execution
+        run: python -m unittest discover -s tests -p 'test_adaptive_*.py' -v
       - name: Provenance and freshness-aware native evidence context
         run: python -m unittest discover -s tests -p 'test_native_evidence.py' -v
       - name: Held-out BM25 dense and hybrid retrieval evaluation metrics
