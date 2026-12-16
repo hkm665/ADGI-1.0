@@ -65,14 +65,24 @@ class AdaptiveExecutorTests(unittest.TestCase):
         self.assertEqual(result["executed_layers"], 4)
         self.assertTrue(result["requires_abstention_or_qualification"])
 
-    def test_budget_exhaustion_marks_incomplete(self):
+    def test_zero_budget_fails_before_executing_any_layer(self):
+        model = self.make_model()
+        tokens = torch.tensor([[1, 4, 5]])
+        with self.assertRaisesRegex(ValueError, "budget_remaining_fraction"):
+            adaptive_forward(
+                model, tokens, trusted_evidence=self.evidence(),
+                budget_remaining_fraction=0.0,
+            )
+
+    def test_layer_budget_halts_at_boundary_and_marks_incomplete(self):
         model = self.make_model()
         tokens = torch.tensor([[1, 4, 5]])
         result = adaptive_forward(
             model, tokens, trusted_evidence=self.evidence(),
-            budget_remaining_fraction=0.0,
+            max_executed_layers=2,
         )
-        self.assertEqual(result["executed_layers"], 1)
+        self.assertEqual(result["base_executed_layers"], 2)
+        self.assertEqual(result["executed_layers"], 2)
         self.assertTrue(result["incomplete"])
 
     def test_full_depth_adaptive_logits_match_native_forward(self):
@@ -93,7 +103,8 @@ class AdaptiveExecutorTests(unittest.TestCase):
             trusted_evidence=self.evidence(unresolved_conflict=True),
             max_refinement_passes=2, refinement_layers=2,
         )
-        self.assertEqual(result["executed_layers"], 4)
+        self.assertEqual(result["base_executed_layers"], 4)
+        self.assertEqual(result["executed_layers"], 8)
         self.assertEqual(result["refinement_passes"], 2)
         self.assertEqual(len(result["refinement_audit"]), 2)
 
