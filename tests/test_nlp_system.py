@@ -63,7 +63,7 @@ class NLPSystemTests(unittest.TestCase):
                 tenant_id="tenant-1", domain_id="project-1", idempotency_key="architecture",
                 entity_type="DECISION", content="ADGI causal memory retrieval design",
                 source_refs=("decision:42",), decay_class="STABLE", importance=0.95,
-                reliability=0.95, confidence=0.95,
+                reliability=0.95, confidence=0.25, status="VERIFYING",
                 allowed_subjects=("alice",), allowed_purposes=("conversation",),
             ))
             nlp = NLPSystem(
@@ -80,7 +80,11 @@ class NLPSystemTests(unittest.TestCase):
             loaded = self.provider.requests[-1].context["retrieved_memory"]
             self.assertEqual(loaded["status"], "loaded")
             self.assertEqual(loaded["items"][0]["content"], "ADGI causal memory retrieval design")
+            self.assertEqual(loaded["items"][0]["status"], "VERIFYING")
+            self.assertEqual(loaded["items"][0]["confidence"], 0.25)
             self.assertEqual(loaded["handles"][0]["version"], 1)
+            rules = self.provider.requests[-1].context["context_rules"]
+            self.assertTrue(any("Memory status is a workflow state" in rule for rule in rules))
         finally:
             memory.close()
 
