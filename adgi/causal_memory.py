@@ -703,6 +703,7 @@ class CausalMemoryRuntime:
                 payload.update({"priority": item["priority"], "freshness": item["freshness"],
                                 "query_relevance": item["query_relevance"],
                                 "semantic_relevance": item.get("semantic_relevance", 0.0),
+                                "score_components": dict(item.get("score_components", {})),
                                 "causal_relations": []})
                 estimate = self._count_tokens({"items": [*output, payload]})
                 if estimate > token_budget:
