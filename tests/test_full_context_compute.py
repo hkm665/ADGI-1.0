@@ -590,7 +590,7 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertIn("does not remove", estimate["important_boundary"])
         self.assertEqual(
             estimate["estimated_attention_projection_macs"],
-            614400 * 80 * (2 * 256 * 256 + 2 * 256 * 128),
+            614400 * 48 * (2 * 256 * 256 + 2 * 256 * 128),
         )
         self.assertEqual(
             estimate["estimated_attention_score_value_macs"],
