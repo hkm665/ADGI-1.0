@@ -429,11 +429,16 @@ def load_native_checkpoint(
     if not isinstance(saved_multi_round, Mapping):
         raise ValueError("checkpoint multi_round metadata must be a mapping")
     expected_multi_round = _validated_multi_round_metadata(expected_multi_round_metadata)
-    normalized_saved_multi_round = (
-        _validated_multi_round_metadata(saved_multi_round)
-        if saved_multi_round.get("round_aware") is True
-        else {"round_aware": False}
-    )
+    # A checkpoint may contain the raw MRKE v1 identity (for example,
+    # when saved by a lower-level checkpoint API) without the derived
+    # round_aware marker. The schema itself is authoritative: never downgrade
+    # schema-bearing metadata to a legacy round-unaware checkpoint.
+    if saved_multi_round.get("round_aware") is True or "schema" in saved_multi_round:
+        normalized_saved_multi_round = _validated_multi_round_metadata(saved_multi_round)
+    elif set(saved_multi_round).issubset({"round_aware"}) and saved_multi_round.get("round_aware", False) is False:
+        normalized_saved_multi_round = {"round_aware": False}
+    else:
+        raise ValueError("checkpoint multi_round metadata is malformed or missing its MRKE schema")
     if not isinstance(allow_multi_round_transition, bool):
         raise TypeError("allow_multi_round_transition must be a boolean")
     if normalized_saved_multi_round != expected_multi_round:
