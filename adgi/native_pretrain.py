@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import random
+import time
 
 import torch
 
@@ -188,6 +189,12 @@ def _run_long_context_objective(args) -> int:
         )
         global_step = restored["global_step"]
     history = []
+    total_source_bytes = 0
+    total_input_tokens = 0
+    total_target_tokens = 0
+    if str(args.device).startswith("cuda") and torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats(args.device)
+    started_at = time.perf_counter()
     trainer.train()
     for epoch in range(args.epochs):
         for document in train_documents:
@@ -207,6 +214,9 @@ def _run_long_context_objective(args) -> int:
             torch.nn.utils.clip_grad_norm_(trainer.parameters(), 1.0)
             optimizer.step()
             global_step += 1
+            total_source_bytes += len(document.text.encode("utf-8"))
+            total_input_tokens += len(token_ids)
+            total_target_tokens += int(output["target_tokens"])
             history.append({
                 "epoch": epoch + 1, "document_id": document.document_id,
                 "loss": float(output["loss"].detach().cpu()),
@@ -226,11 +236,24 @@ def _run_long_context_objective(args) -> int:
                 break
         if args.max_steps is not None and global_step >= args.max_steps:
             break
+    elapsed_seconds = time.perf_counter() - started_at
+    cuda_memory = None
+    if str(args.device).startswith("cuda") and torch.cuda.is_available():
+        cuda_memory = {
+            "peak_allocated_bytes": torch.cuda.max_memory_allocated(args.device),
+            "peak_reserved_bytes": torch.cuda.max_memory_reserved(args.device),
+        }
     report = {
         "status": "training_completed", "objective_id": trainer.objective_id,
         "profile": profile, "physical_layers": config.n_layers,
         "checkpoint": args.output, "global_step": global_step,
         "history": history, "train_documents": len(train_documents),
+        "source_bytes_trained": total_source_bytes,
+        "input_tokens": total_input_tokens,
+        "target_tokens": total_target_tokens,
+        "elapsed_seconds": elapsed_seconds,
+        "target_tokens_per_second": total_target_tokens / elapsed_seconds if elapsed_seconds > 0 else None,
+        "cuda_memory": cuda_memory,
         "validation_documents": len(validation_documents),
         "validation_status": (
             "HELD_OUT_NOT_EVALUATED" if validation_documents else "DISABLED_EXPLICITLY"
