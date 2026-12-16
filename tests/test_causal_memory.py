@@ -1,5 +1,7 @@
 import tempfile
 import unittest
+import uuid
+from unittest.mock import patch
 from pathlib import Path
 
 from adgi.causal_memory import (
@@ -61,6 +63,43 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             self.assertTrue(edge)
         finally:
             verified_runtime.close()
+
+    def test_graph_fanout_ranks_nodes_by_value_not_identifier_order(self):
+        # Make UUID order deliberately oppose node value: the old lexical-ID
+        # fanout cap would select the low-value node.
+        ids = iter([
+            "00000000-0000-0000-0000-000000000001",  # seed memory
+            "10000000-0000-0000-0000-000000000001",  # seed audit
+            "00000000-0000-0000-0000-000000000002",  # low-value memory
+            "10000000-0000-0000-0000-000000000002",  # low audit
+            "00000000-0000-0000-0000-000000000003",  # high-value memory
+            "10000000-0000-0000-0000-000000000003",  # high audit
+            "20000000-0000-0000-0000-000000000001",  # first edge
+            "30000000-0000-0000-0000-000000000001",  # first edge audit
+            "20000000-0000-0000-0000-000000000002",  # second edge
+            "30000000-0000-0000-0000-000000000002",  # second edge audit
+        ])
+        with patch("adgi.causal_memory.uuid.uuid4",
+                   side_effect=lambda: uuid.UUID(next(ids))):
+            seed = self.runtime.write(self.record("fanout-seed", "seed query anchor",
+                                                  importance=0.5, causal_value=0.5))
+            low = self.runtime.write(self.record("fanout-low", "low value connected note",
+                                                 importance=0.1, causal_value=0.1,
+                                                 reliability=0.2))
+            high = self.runtime.write(self.record("fanout-high", "high value connected note",
+                                                  importance=1.0, causal_value=1.0,
+                                                  reliability=1.0))
+            self.runtime.link(seed, low, "SUPPORTS", tenant_id="t1", domain_id="d1",
+                              epistemic_status="DECLARED", confidence=0.9)
+            self.runtime.link(seed, high, "SUPPORTS", tenant_id="t1", domain_id="d1",
+                              epistemic_status="DECLARED", confidence=0.9)
+
+        result = self.runtime.search("seed query", **self.scope, token_budget=10000,
+                                     max_hops=1, max_fanout=1)
+        result_ids = {handle.memory_id for handle in result.handles}
+        self.assertIn(seed.memory_id, result_ids)
+        self.assertIn(high.memory_id, result_ids)
+        self.assertNotIn(low.memory_id, result_ids)
 
     def test_graph_search_does_not_disclose_acl_hidden_edge_endpoint(self):
         visible = self.runtime.write(self.record("visible", "heater is enabled"))
