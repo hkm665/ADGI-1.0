@@ -480,6 +480,10 @@ class NLPSystem:
             "status": "disabled", "items": [], "candidate_count": 0,
             "tokens_used": 0, "cache_hits": 0, "omitted_due_to_budget": 0,
         }))
+        # This is the retrieval-stage token estimate, before the enclosing
+        # conversation character budget may evict low-priority items.
+        memory_context.setdefault("retrieval_tokens_used", memory_context.get("tokens_used", 0))
+        memory_context["tokens_used_scope"] = "retrieval_payload_before_context_eviction"
         dropped_memory_ids: list[str] = []
         memory_items = memory_context.get("items", [])
         memory_handles = memory_context.get("handles", [])
