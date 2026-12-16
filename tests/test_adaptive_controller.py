@@ -27,6 +27,40 @@ class AdaptiveControllerTests(unittest.TestCase):
         result["loss"].backward()
         self.assertTrue(any(p.grad is not None for p in controller.parameters()))
 
+    def test_model_fingerprint_is_deterministic_and_weight_sensitive(self):
+        model = build_model(NativeTransformerConfig(
+            vocab_size=32, d_model=16, n_layers=48, n_heads=4,
+            n_kv_heads=2, d_ff=32, max_seq_len=16, dropout=0.0,
+        )).eval()
+        first = compute_model_fingerprint(model)
+        self.assertEqual(first, compute_model_fingerprint(model))
+        with torch.no_grad():
+            model.layers[0].attention.q_proj.weight[0, 0].add_(0.01)
+        self.assertNotEqual(first, compute_model_fingerprint(model))
+
+    def test_controller_without_quality_calibration_cannot_early_exit(self):
+        model = build_model(NativeTransformerConfig(
+            vocab_size=32, d_model=16, n_layers=48, n_heads=4,
+            n_kv_heads=2, d_ff=32, max_seq_len=16, dropout=0.0,
+        )).eval()
+        controller = AdaptiveHaltingController(hidden_dim=4).eval()
+        for parameter in controller.parameters():
+            torch.nn.init.zeros_(parameter)
+        controller.network[-1].bias.data.fill_(10.0)
+        policy = AdaptiveComputePolicy(
+            max_layers=48, stage_size=1, minimum_layers=16,
+            max_task_complexity=1.0, max_prediction_uncertainty=1.0,
+            min_prediction_stability=0.0, min_representation_convergence=0.0,
+        )
+        result = adaptive_forward(
+            model, torch.tensor([[1, 4, 5]]), policy=policy,
+            task_complexity=0.0,
+            trusted_evidence=TrustedRuntimeEvidence(1.0, 1.0),
+            halting_controller=controller, allow_early_exit=True,
+        )
+        self.assertEqual(result["executed_layers"], 48)
+        self.assertFalse(result["early_exit"])
+
     def test_controller_below_threshold_blocks_policy_early_exit(self):
         torch.manual_seed(9)
         model = build_model(NativeTransformerConfig(
