@@ -14,7 +14,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections import OrderedDict, deque
+from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -320,7 +320,7 @@ class CausalMemoryRuntime:
             return []
         # Stay below SQLite's conservative bind-variable limit for large seed sets.
         result = []
-        values = list(ids)
+        values = sorted(ids)
         for offset in range(0, len(values), 400):
             chunk = values[offset:offset + 400]
             marks = ",".join("?" for _ in chunk)
@@ -399,7 +399,7 @@ class CausalMemoryRuntime:
                         if mid not in selected:
                             next_ids.add((mid, version))
                 frontier = set()
-                for mid, version in list(next_ids)[:max_fanout]:
+                for mid, version in sorted(next_ids)[:max_fanout]:
                     pinned = self._db.execute(
                         "SELECT * FROM memories WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=?",
                         (mid, version, tenant_id, domain_id)).fetchone()
