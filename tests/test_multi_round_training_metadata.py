@@ -105,6 +105,59 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "candidate prior-ledger"):
             _validate_round_context([document], metadata)
 
+    def test_round_context_rejects_source_digest_mismatch(self):
+        document = TextDocument(
+            document_id="doc-source-tamper", text="changed target", source="fixture",
+            source_corpus_id="corpus-a",
+            context=(
+                CognitiveContextItem("task", '{"round":{"round_id":"corpus-a-round-1","round_index":1,"round_objective":"extract atomic facts"}}', "manifest://r1", "candidate"),
+                CognitiveContextItem("evidence", "changed source", "source://doc", "untrusted"),
+            ),
+        )
+        metadata = self.round_one()
+        metadata["source_digest"] = "a" * 64
+        metadata = _validated_multi_round_metadata(metadata)
+        with self.assertRaisesRegex(ValueError, "source_digest"):
+            _validate_round_context([document], metadata)
+
+
+    def test_round_context_recomputes_actual_prior_ledger_entries(self):
+        entry = ExtractionLedgerEntry(
+            "fact-1", "FACT", "Original proposition", "CANDIDATE",
+            ("source://prior",), "corpus-a-round-1", evidence_status="OBSERVED",
+        ).to_dict()
+        actual_digest = ledger_digest([entry])
+        tampered = {**entry, "proposition": "tampered proposition"}
+        task = '{"round":{"round_id":"corpus-a-round-2","round_index":2,"round_objective":"extract atomic facts"}}'
+        memory = json.dumps({
+            "schema": LEDGER_SCHEMA,
+            "parent_round_id": "corpus-a-round-1",
+            "prior_ledger_digest": actual_digest,
+            "entries": [tampered],
+        })
+        document = TextDocument(
+            document_id="doc-ledger-tamper", text="target text", source="fixture",
+            source_corpus_id="corpus-a",
+            context=(
+                CognitiveContextItem("task", task, "manifest://r2", "candidate"),
+                CognitiveContextItem("evidence", "source text", "source://current", "untrusted"),
+                CognitiveContextItem("memory", memory, "ledger://corpus-a/round-1", "candidate"),
+            ),
+        )
+        metadata = self.round_one()
+        metadata.update({
+            "round_id": "corpus-a-round-2",
+            "round_index": 2,
+            "parent_round_id": "corpus-a-round-1",
+            "prior_extractions_ref": "ledger://corpus-a/round-1",
+            "prior_ledger_digest": actual_digest,
+        })
+        metadata["source_digest"] = round_source_corpus_fingerprint([document])
+        metadata = _validated_multi_round_metadata(metadata)
+        with self.assertRaisesRegex(ValueError, "candidate prior-ledger"):
+            _validate_round_context([document], metadata)
+
+
     def test_round_aware_loader_model_checkpoint_resume_end_to_end(self):
         import torch
 
