@@ -46,10 +46,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
     parser.add_argument("--objective", choices=("SHORT_CONTEXT_CAUSAL_LM", "LONG_CONTEXT_CAUSAL_LM"), default="SHORT_CONTEXT_CAUSAL_LM")
     parser.add_argument("--profile", choices=("smoke", "adgi_48l"), default="smoke")
-    parser.add_argument("--chunk-size", type=int, default=4096)
+    parser.add_argument("--chunk-size", type=int, default=512)
     parser.add_argument("--memory-slots", type=int, default=16)
     parser.add_argument("--chunk-latent-count", type=int, default=4)
     parser.add_argument("--activation-checkpointing", action="store_true")
+    parser.add_argument("--gradient-horizon-chunks", type=int)
     parser.add_argument("--device", default="cpu")
     return parser
 
@@ -88,6 +89,8 @@ def _run_long_context_objective(args) -> int:
         load_long_context_causal_checkpoint,
     )
 
+    random.seed(args.seed)
+    torch.manual_seed(args.seed)
     if args.batch_size != 1:
         raise ValueError("LONG_CONTEXT_CAUSAL_LM currently requires --batch-size 1 to preserve document boundaries")
     if args.max_seq_len < 2 or args.chunk_size < 2 or args.chunk_size > args.max_seq_len:
@@ -143,6 +146,7 @@ def _run_long_context_objective(args) -> int:
         model, chunk_size=args.chunk_size, memory_slots=args.memory_slots,
         chunk_latent_count=args.chunk_latent_count,
         activation_checkpointing=args.activation_checkpointing,
+        gradient_horizon_chunks=args.gradient_horizon_chunks,
     ).to(args.device)
     optimizer = torch.optim.AdamW(trainer.parameters(), lr=args.learning_rate)
     optimizer_config = {
@@ -150,6 +154,7 @@ def _run_long_context_objective(args) -> int:
         "learning_rate": args.learning_rate,
         "weight_decay": 0.01,
         "grad_clip_norm": 1.0,
+        "gradient_horizon_chunks": args.gradient_horizon_chunks,
     }
     tokenizer_fingerprint = hashlib.sha256(json.dumps(
         tokenizer.to_metadata(), sort_keys=True, separators=(",", ":"), ensure_ascii=False
@@ -214,7 +219,8 @@ def _run_long_context_objective(args) -> int:
         "chunk_size": args.chunk_size, "memory_slots": args.memory_slots,
         "chunk_latent_count": args.chunk_latent_count,
         "activation_checkpointing": args.activation_checkpointing,
-        "gradient_mode": "FULL_BPTT",
+        "gradient_mode": "TBPTT" if args.gradient_horizon_chunks is not None else "FULL_BPTT",
+        "gradient_horizon_chunks": args.gradient_horizon_chunks,
         "warning": "Validation documents are held out but validation loss is not yet computed by this CLI.",
     }
     print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
