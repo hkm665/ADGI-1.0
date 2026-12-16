@@ -235,10 +235,13 @@ def _run_long_context_objective(args) -> int:
                 )
             input_ids = torch.tensor([token_ids], dtype=torch.long, device=args.device)
             optimizer.zero_grad(set_to_none=True)
-            output = trainer(input_ids)
+            output = trainer.backward_document(input_ids)
             if not output["target_coverage_exactly_once"]:
                 raise RuntimeError("long-context target positions were not covered exactly once")
-            output["loss"].backward()
+            if not output.get("backward_performed"):
+                raise RuntimeError("long-context trainer returned without performing backward")
+            # TBPTT windows backpropagate immediately; gradients accumulate
+            # until this single per-document clipping/optimizer step.
             # Measure real gradients before clipping and optimizer mutation.
             gradient_report = _long_context_gradient_report(trainer)
             torch.nn.utils.clip_grad_norm_(trainer.parameters(), 1.0)
@@ -253,6 +256,7 @@ def _run_long_context_objective(args) -> int:
                 "tokens": len(token_ids), "target_tokens": output["target_tokens"],
                 "chunks": len(output["chunk_ranges"]),
                 "target_coverage_exactly_once": output["target_coverage_exactly_once"],
+                "streaming_backward_windows": output.get("streaming_backward_windows", 1),
                 "gradient_health": gradient_report,
             })
             if args.output:
