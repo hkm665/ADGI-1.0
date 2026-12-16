@@ -193,6 +193,8 @@ def _validate_parent_checkpoint_binding(round_metadata, resume_payload, checkpoi
         raise ValueError("resume checkpoint is neither the declared parent round nor this same round")
     if parent_metadata.get("round_index") != round_metadata.get("round_index") - 1:
         raise ValueError("resume checkpoint round index is not the immediate parent round")
+    if parent_metadata.get("source_corpus_id") != round_metadata.get("source_corpus_id"):
+        raise ValueError("parent checkpoint source_corpus_id does not match the child round")
     expected_sha = round_metadata.get("parent_checkpoint_sha256")
     if not isinstance(expected_sha, str) or checkpoint_sha256 != expected_sha:
         raise ValueError("parent checkpoint SHA-256 does not match round manifest")
