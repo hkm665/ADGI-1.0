@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 try:
     import torch
@@ -13,6 +14,7 @@ from adgi.native_training import (
     evaluate_native_transformer,
     load_native_checkpoint,
     native_lcsi_parameter_manifest,
+    _named_tensor_sha256,
     save_native_checkpoint,
     train_native_transformer,
     configure_native_lcsi_trainability,
@@ -203,6 +205,31 @@ class NativeTrainingTests(unittest.TestCase):
             )
             self.assertEqual(generated.shape[0], 1)
             self.assertEqual(generated.shape[1], 5)
+
+    def test_parameter_snapshot_digest_does_not_require_numpy(self):
+        value = torch.tensor([[1.0, -2.0], [3.5, 4.25]], dtype=torch.float32)
+        with mock.patch.object(
+            torch.Tensor, "numpy",
+            side_effect=AssertionError("checkpoint hashing must not require NumPy"),
+        ):
+            digest = _named_tensor_sha256({"layer.weight": value})
+            cloned = _named_tensor_sha256({"layer.weight": value.clone()})
+            changed = _named_tensor_sha256({"layer.weight": value + 1})
+        self.assertEqual(digest, cloned)
+        self.assertNotEqual(digest, changed)
+
+    def test_lcsi_manifest_includes_root_record_encoder_parameters(self):
+        model = build_model(self.config(enable_lcsi=True))
+        manifest = native_lcsi_parameter_manifest(model)
+        expected = {
+            "cognitive_state_record_norm.weight",
+            "cognitive_state_record_mlp.0.weight",
+            "cognitive_state_record_mlp.0.bias",
+            "cognitive_state_record_mlp.2.weight",
+            "cognitive_state_record_mlp.2.bias",
+        }
+        self.assertTrue(expected.issubset(set(manifest["private_encoder_parameter_names"])))
+        self.assertTrue(expected.issubset(set(manifest["lcsi_state_dict_keys"])))
 
     def test_missing_optimizer_state_rejects_before_model_mutation(self):
         source = build_model(self.config())
