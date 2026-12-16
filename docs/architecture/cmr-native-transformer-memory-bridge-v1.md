@@ -1,6 +1,6 @@
 # CMR → Native Transformer Memory Bridge v1
 
-**Status:** IMPLEMENTATION CONTRACT / NOT YET AN END-TO-END SERVING INTEGRATION  
+**Status:** PURE ADAPTER IMPLEMENTED / NOT YET AN END-TO-END SERVING INTEGRATION  
 **Target baseline:** PR #96, exact reviewed source baseline `479b6f0880b3782f945141e271387dec1642b9d6`
 
 ## 1. Finding: the model-side primitive already exists
@@ -120,4 +120,18 @@ This bridge is accepted only when the CMR→adapter→checkpoint-backed native m
 - live native serving integration = not accepted;
 - useful language capability / pretraining = not established.
 
-The next implementation batch should add the adapter and its isolated tests first, then connect it to the native provider only after the adapter and model-side contracts pass.
+The pure adapter and its isolated contract tests are now implemented in:
+- `adgi/cmr_lcsi_adapter.py`
+- `tests/test_cmr_lcsi_adapter.py`
+
+The adapter:
+- consumes only an already-materialized `RetrievalResult` (or its `items` mapping); it does not call CMR or resolve ACL/scope;
+- deduplicates exact `(memory_id, version)` handles and preserves distinct versions;
+- produces batch-size-one `input_ids`, `type_ids`, token masks, record masks, budget accounting and sidecar provenance;
+- keeps all records on the memory channel unless the exact EVIDENCE handle is explicitly supplied by a trusted evidence-validation caller;
+- labels `metadata.epistemic_status` as an unverified claim, never as validator output;
+- prioritizes counterevidence for explicit dispute/counterexample intents without filtering it from ordinary retrieval;
+- packs base records first, then attaches a relation only when both exact endpoints survived record packing and the relation fits both token budgets;
+- represents empty retrieval as one fully masked padding slot because the current native encoder rejects zero-sized record/token dimensions.
+
+The isolated test module includes adapter-to-native `forward()` and `generate()` smoke coverage. These tests are committed but must still be executed on an exact frozen SHA. The next step is a small integration harness with an authorized CMR retrieval result and a checkpoint-backed native model; do not wire the production NLPSystem provider until checkpoint loading, generation protocol, output validation and held-out benchmark gates pass.
