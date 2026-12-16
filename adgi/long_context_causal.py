@@ -357,7 +357,6 @@ class LongContextCausalTrainer(nn.Module):
             "activation_checkpointing": self.activation_checkpointing,
             "gradient_mode": "TBPTT" if self.gradient_horizon_chunks is not None else "FULL_BPTT",
             "gradient_horizon_chunks": self.gradient_horizon_chunks,
-            "backward_strategy": "WINDOWED_TBPTT" if self.gradient_horizon_chunks is not None else "FULL_BPTT",
             "direct_attention_span": self.chunk_size,
         }
         if return_chunk_logits:
@@ -386,6 +385,7 @@ class LongContextCausalTrainer(nn.Module):
             result = self.forward(input_ids, attention_mask=attention_mask)
             result["loss"].backward()
             result["backward_performed"] = True
+            result["backward_strategy"] = "FULL_BPTT"
             result["streaming_backward_windows"] = 1
             return result
 
