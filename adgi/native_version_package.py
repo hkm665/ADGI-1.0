@@ -20,7 +20,7 @@ PACKAGE_SCHEMA = "adgi-training-version-package-v1"
 MANIFEST_NAME = "MANIFEST.json"
 REQUIRED_ARTIFACTS = {
     "model_checkpoint", "tokenizer_artifact", "source_manifest",
-    "split_manifest", "training_report", "evaluation_report",
+    "split_manifest", "training_report", "evaluation_protocol", "evaluation_report",
 }
 OPTIONAL_ARTIFACTS = {
     "optimizer_state", "replay_buffer", "ewc_state", "parent_checkpoint",
@@ -62,6 +62,8 @@ def _file_digest(path: Path) -> tuple[str, int]:
 
 
 def _validate_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
+    if not isinstance(metadata, Mapping):
+        raise TypeError("version metadata must be a mapping")
     required = {
         "run_id", "code_commit", "python_version", "torch_version", "seed",
         "base_fingerprint", "tokenizer_fingerprint", "tokenizer_artifact_sha256",
@@ -138,6 +140,17 @@ def build_version_package(
         raise ValueError("split manifest file digest does not match version metadata")
     if inventory["evaluation_report"]["sha256"] != clean_metadata["evaluation_report_sha256"]:
         raise ValueError("evaluation report file digest does not match version metadata")
+    if inventory["evaluation_protocol"]["sha256"] != clean_metadata["evaluation_protocol_sha256"]:
+        raise ValueError("evaluation protocol file digest does not match version metadata")
+    evaluation_report_path, _ = _safe_artifact_path(root, artifacts["evaluation_report"])
+    try:
+        evaluation_report_payload = json.loads(evaluation_report_path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("evaluation report must be a UTF-8 JSON report") from exc
+    if evaluation_report_payload.get("protocol_sha256") != clean_metadata["evaluation_protocol_sha256"]:
+        raise ValueError("evaluation report does not reference the frozen evaluation protocol")
+    if ("parent_checkpoint" in inventory) != ("parent_checkpoint_sha256" in clean_metadata):
+        raise ValueError("parent checkpoint artifact and parent_checkpoint_sha256 must be supplied together")
     if clean_metadata.get("parent_checkpoint_sha256") is not None:
         parent = inventory.get("parent_checkpoint")
         if parent is None or parent["sha256"] != clean_metadata["parent_checkpoint_sha256"]:
@@ -222,6 +235,17 @@ def verify_version_package(
         raise ValueError("split manifest metadata digest mismatch")
     if inventory["evaluation_report"]["sha256"] != metadata["evaluation_report_sha256"]:
         raise ValueError("evaluation report metadata digest mismatch")
+    if inventory["evaluation_protocol"]["sha256"] != metadata["evaluation_protocol_sha256"]:
+        raise ValueError("evaluation protocol metadata digest mismatch")
+    report_path, _ = _safe_artifact_path(root, inventory["evaluation_report"]["path"])
+    try:
+        report_payload = json.loads(report_path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("evaluation report must be a UTF-8 JSON report") from exc
+    if report_payload.get("protocol_sha256") != metadata["evaluation_protocol_sha256"]:
+        raise ValueError("evaluation report does not reference the frozen evaluation protocol")
+    if ("parent_checkpoint" in inventory) != ("parent_checkpoint_sha256" in metadata):
+        raise ValueError("parent checkpoint artifact and parent_checkpoint_sha256 must be supplied together")
     if metadata.get("parent_checkpoint_sha256") is not None:
         parent = inventory.get("parent_checkpoint")
         if parent is None or parent["sha256"] != metadata["parent_checkpoint_sha256"]:
