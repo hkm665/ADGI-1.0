@@ -113,7 +113,7 @@ class AdaptiveExecutorTests(unittest.TestCase):
         model.train()
         tokens = torch.tensor([[1, 4, 5, 6]])
         output = multi_exit_training_forward(
-            model, tokens, tokens, stage_size=1, ponder_coefficient=0.02
+            model, tokens, tokens, stage_size=1, distillation_coefficient=0.02
         )
         self.assertEqual(len(output["exits"]), 4)
         self.assertTrue(torch.isfinite(output["loss"]))
