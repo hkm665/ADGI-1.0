@@ -370,7 +370,7 @@ def multi_exit_training_forward(
             apply_final_norm=False,
         )
         hidden = result["hidden_states"]
-        logits = _exit_logits(model, hidden, bool(result["is_final_range"]))
+        logits = _exit_logits(model, hidden)
         shifted_logits = logits[:, :-1, :].contiguous().reshape(-1, logits.shape[-1])
         shifted_labels = labels[:, 1:].contiguous().reshape(-1)
         if attention_mask is not None:
