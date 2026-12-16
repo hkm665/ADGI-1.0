@@ -131,6 +131,16 @@ def test_tbptt_horizon_one_keeps_finite_gradients_across_optimizer_steps():
         assert result["backward_strategy"] == "WINDOWED_TBPTT"
         assert result["streaming_backward_windows"] == 4
         assert result["target_coverage_exactly_once"] is True
+        assert torch.isfinite(result["memory_aux_loss"])
+        assert result["memory_aux_loss"].item() > 0
+        memory_parameters = [
+            parameter for name, parameter in trainer.named_parameters()
+            if name.startswith(("chunk_queries", "chunk_compressor.", "chunk_norm.", "memory_reducer."))
+        ]
+        assert memory_parameters
+        assert all(parameter.grad is not None for parameter in memory_parameters)
+        assert all(torch.isfinite(parameter.grad).all() for parameter in memory_parameters)
+        assert all(torch.count_nonzero(parameter.grad).item() > 0 for parameter in memory_parameters)
         missing = [
             name for name, parameter in trainer.named_parameters()
             if parameter.requires_grad and parameter.grad is None
