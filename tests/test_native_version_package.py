@@ -28,9 +28,19 @@ class NativeVersionPackageTests(unittest.TestCase):
             },
             penalty_lambda=1.0,
         )
+        config = NativeTransformerConfig(
+            vocab_size=260, d_model=16, n_layers=48, n_heads=2,
+            n_kv_heads=1, d_ff=32, max_seq_len=32,
+        )
+        base_manifest = build_base_fingerprint_manifest(config, tokenizer)
+        data_fingerprint = "c" * 64
         files = {
             "model_checkpoint": b"model-checkpoint-bytes",
-            "source_manifest": b'{"source":"approved"}',
+            "base_fingerprint_manifest": json.dumps(base_manifest, sort_keys=True).encode(),
+            "source_manifest": json.dumps({
+                "source": "approved",
+                "training_data_fingerprint": data_fingerprint,
+            }, sort_keys=True).encode(),
             "split_manifest": b'{"split":"frozen"}',
             "training_report": b'{"steps":1}',
             "evaluation_protocol": json.dumps(protocol, sort_keys=True).encode(),
@@ -44,6 +54,7 @@ class NativeVersionPackageTests(unittest.TestCase):
         paths = {
             "model_checkpoint": "model.pt",
             "tokenizer_artifact": "tokenizer.json",
+            "base_fingerprint_manifest": "base_fingerprint.json",
             "source_manifest": "source.json",
             "split_manifest": "split.json",
             "training_report": "training.json",
@@ -64,22 +75,10 @@ class NativeVersionPackageTests(unittest.TestCase):
             "python_version": "3.12.0",
             "torch_version": "2.6.0",
             "seed": 17,
-            "base_fingerprint": build_base_fingerprint_manifest(
-                NativeTransformerConfig(
-                    vocab_size=260, d_model=16, n_layers=48, n_heads=2,
-                    n_kv_heads=1, d_ff=32, max_seq_len=32,
-                ),
-                tokenizer,
-            )["base_fingerprint"],
-            "tokenizer_fingerprint": build_base_fingerprint_manifest(
-                NativeTransformerConfig(
-                    vocab_size=260, d_model=16, n_layers=48, n_heads=2,
-                    n_kv_heads=1, d_ff=32, max_seq_len=32,
-                ),
-                tokenizer,
-            )["tokenizer_fingerprint"],
+            "base_fingerprint": base_manifest["base_fingerprint"],
+            "tokenizer_fingerprint": base_manifest["tokenizer_fingerprint"],
             "tokenizer_artifact_sha256": tokenizer_result["tokenizer_sha256"],
-            "training_data_fingerprint": "c" * 64,
+            "training_data_fingerprint": data_fingerprint,
             "split_manifest_sha256": split_digest,
             "optimizer_policy": "FRESH",
             "training_config": {"epochs": 1, "learning_rate": 0.001},
@@ -99,7 +98,7 @@ class NativeVersionPackageTests(unittest.TestCase):
                 root, expected_package_sha256=built["package_sha256"],
             )
             self.assertEqual(verified["schema"], "adgi-training-version-package-v1")
-            self.assertEqual(built["artifact_count"], 7)
+            self.assertEqual(built["artifact_count"], 8)
             (root / paths["model_checkpoint"]).write_bytes(b"tampered")
             with self.assertRaisesRegex(ValueError, "integrity mismatch: model_checkpoint"):
                 verify_version_package(root)
