@@ -277,9 +277,9 @@ if torch is not None:
    if config.enable_lcsi:
     self.cognitive_state_record_norm=RMSNorm(config.d_model,config.norm_eps)
     self.cognitive_state_record_mlp=nn.Sequential(
-     nn.Linear(config.d_model,config.d_model),
-     nn.SiLU(),
-     nn.Linear(config.d_model,config.d_model),
+     nn.Linear(config.d_model,config.d_model*2),
+     nn.GELU(),
+     nn.Linear(config.d_model*2,config.d_model),
     )
    self.apply(self._init_weights)
    # A zero-initialized residual output preserves the pre-encoder behavior for
@@ -319,13 +319,29 @@ if torch is not None:
     raise ValueError("cognitive state attention mask must contain only zero/one values")
    valid=attention_mask.bool()
    embedded=self.token_embedding(input_ids)+self.context_type_embedding(type_ids)
-   weights=valid.to(embedded.dtype).unsqueeze(-1)
-   denominator=weights.sum(dim=2).clamp_min(1.0)
-   vectors=(embedded*weights).sum(dim=2)/denominator
-   # Learned record-level composition is residual and identity-initialized.
-   vectors=vectors+self.cognitive_state_record_mlp(
-    self.cognitive_state_record_norm(vectors)
+   # Position-conditioned nonlinear residual makes record encoding order-aware.
+   # The final MLP projection is zero-initialized, so this path is exactly the
+   # previous masked-mean embedding until the encoder learns a residual.
+   positions=(valid.to(torch.long).cumsum(dim=2)-1).clamp_min(0).to(torch.float32)
+   half=(self.config.d_model+1)//2
+   frequencies=torch.exp(
+    torch.arange(half,device=input_ids.device,dtype=torch.float32)
+    *(-torch.log(torch.tensor(10000.0,device=input_ids.device))/max(half-1,1))
    )
+   angles=positions.unsqueeze(-1)*frequencies[None,None,None,:]
+   positional=torch.zeros(
+    (*input_ids.shape,self.config.d_model),device=input_ids.device,dtype=torch.float32
+   )
+   positional[...,0::2]=torch.sin(angles[...,:positional[...,0::2].shape[-1]])
+   if self.config.d_model>1:
+    positional[...,1::2]=torch.cos(angles[...,:positional[...,1::2].shape[-1]])
+   positioned=embedded+positional.to(dtype=embedded.dtype)
+   encoded=embedded+self.cognitive_state_record_mlp(
+    self.cognitive_state_record_norm(positioned)
+   )
+   weights=valid.to(encoded.dtype).unsqueeze(-1)
+   denominator=weights.sum(dim=2).clamp_min(1.0)
+   vectors=(encoded*weights).sum(dim=2)/denominator
    return vectors,valid.any(dim=2)
   def forward_layer_range(
    self,hidden_states,*,layer_start,layer_end,attention_mask=None,
