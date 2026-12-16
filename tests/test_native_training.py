@@ -88,6 +88,54 @@ class NativeTrainingTests(unittest.TestCase):
             near_miss["reader_parameter_names"],
         )
 
+    def test_lr_warmup_progress_resumes_or_restarts_explicitly(self):
+        class LearningRateRecorder(torch.optim.AdamW):
+            def step(self, closure=None):
+                self.learning_rate_before_step = self.param_groups[0]["lr"]
+                return super().step(closure)
+
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "warmup.pt"
+            parent = build_model(self.config())
+            parent_optimizer = LearningRateRecorder(parent.parameters(), lr=1e-3)
+            first = train_native_transformer(
+                parent, self.batches()[:1],
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=992),
+                optimizer=parent_optimizer, checkpoint_path=checkpoint,
+                lr_warmup_steps=2,
+            )
+            self.assertAlmostEqual(parent_optimizer.learning_rate_before_step, 5e-4)
+            self.assertEqual(first["lr_warmup"]["completed_steps"], 1)
+
+            continued_model = build_model(self.config())
+            continued_optimizer = LearningRateRecorder(continued_model.parameters(), lr=1e-3)
+            continued = train_native_transformer(
+                continued_model, self.batches()[:1],
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=992),
+                optimizer=continued_optimizer, resume_from=checkpoint,
+                lr_warmup_steps=2,
+            )
+            self.assertAlmostEqual(continued_optimizer.learning_rate_before_step, 1e-3)
+            self.assertEqual(continued["lr_warmup"]["completed_steps"], 2)
+
+            restarted_model = build_model(self.config())
+            restarted_optimizer = LearningRateRecorder(restarted_model.parameters(), lr=1e-3)
+            restarted = train_native_transformer(
+                restarted_model, self.batches()[:1],
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=992),
+                optimizer=restarted_optimizer, resume_from=checkpoint,
+                lr_warmup_steps=2, restart_lr_warmup=True,
+            )
+            self.assertAlmostEqual(restarted_optimizer.learning_rate_before_step, 5e-4)
+            self.assertEqual(restarted["lr_warmup"]["completed_steps"], 1)
+
+            with self.assertRaisesRegex(ValueError, "restart_lr_warmup"):
+                train_native_transformer(
+                    build_model(self.config()), self.batches()[:1],
+                    config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=992),
+                    resume_from=checkpoint, lr_warmup_steps=3,
+                )
+
     def test_optimizer_continue_and_reset_policies_are_explicit(self):
         class TrackingAdamW(torch.optim.AdamW):
             def step(self, closure=None):
