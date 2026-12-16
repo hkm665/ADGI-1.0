@@ -275,3 +275,58 @@ def test_checkpoint_identity_binds_activation_checkpointing_mode(tmp_path):
             tokenizer_fingerprint="byte-tokenizer-v1",
             data_manifest_sha256="c" * 64,
         )
+
+
+
+def test_tbptt_preserves_forward_values_and_reports_gradient_horizon():
+    torch.manual_seed(53)
+    base = _model(layers=2, max_seq_len=4)
+    full_model = _model(layers=2, max_seq_len=4)
+    tbptt_model = _model(layers=2, max_seq_len=4)
+    full_model.load_state_dict(base.state_dict())
+    tbptt_model.load_state_dict(base.state_dict())
+    full = LongContextCausalTrainer(
+        full_model, chunk_size=2, memory_slots=3, chunk_latent_count=2,
+    )
+    bounded = LongContextCausalTrainer(
+        tbptt_model, chunk_size=2, memory_slots=3, chunk_latent_count=2,
+        gradient_horizon_chunks=2,
+    )
+    bounded.load_state_dict(full.state_dict())
+    tokens = torch.tensor([[4, 7, 9, 12, 15, 18, 21, 24, 27]])
+    full_result = full(tokens)
+    bounded_result = bounded(tokens)
+    assert torch.allclose(full_result["loss"], bounded_result["loss"], atol=1e-6, rtol=1e-6)
+    assert bounded_result["gradient_mode"] == "TBPTT"
+    assert bounded_result["gradient_horizon_chunks"] == 2
+    assert full_result["gradient_mode"] == "FULL_BPTT"
+    full_result["loss"].backward()
+    bounded_result["loss"].backward()
+    assert any(p.grad is not None for p in bounded.memory_reducer.parameters())
+
+
+def test_checkpoint_identity_binds_tbptt_horizon(tmp_path):
+    trainer = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4),
+        chunk_size=2, memory_slots=3, chunk_latent_count=2,
+        gradient_horizon_chunks=2,
+    )
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=1e-3)
+    path = tmp_path / "tbptt.pt"
+    save_long_context_causal_checkpoint(
+        str(path), trainer, optimizer=optimizer,
+        tokenizer_fingerprint="byte-tokenizer-v1",
+        data_manifest_sha256="d" * 64, global_step=0,
+    )
+    changed = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4),
+        chunk_size=2, memory_slots=3, chunk_latent_count=2,
+        gradient_horizon_chunks=3,
+    )
+    changed_optimizer = torch.optim.AdamW(changed.parameters(), lr=1e-3)
+    with pytest.raises(ValueError, match="identity mismatch"):
+        load_long_context_causal_checkpoint(
+            str(path), changed, optimizer=changed_optimizer,
+            tokenizer_fingerprint="byte-tokenizer-v1",
+            data_manifest_sha256="d" * 64,
+        )
