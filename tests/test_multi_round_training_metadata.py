@@ -1,10 +1,20 @@
 """Validation tests for round-aware native checkpoint metadata."""
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 from adgi.native_pretrain import _validate_round_context
 
-from adgi.native_training import _validated_multi_round_metadata
+from adgi.native_training import (
+    NativeTrainingConfig,
+    _validated_multi_round_metadata,
+    load_native_checkpoint,
+    train_native_transformer,
+)
+from adgi.native_data import build_text_dataloaders
+from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 
 
 class MultiRoundTrainingMetadataTests(unittest.TestCase):
@@ -61,8 +71,8 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
         documents = [SimpleNamespace(
             document_id="doc-1",
             context=(
-                SimpleNamespace(channel="task", text='{"round_id":"corpus-a-round-1","round_objective":"extract atomic facts"}', trust="candidate"),
-                SimpleNamespace(channel="evidence", text="source text", trust="untrusted"),
+                SimpleNamespace(channel="task", text='{"round":{"round_id":"corpus-a-round-1","round_index":1,"round_objective":"extract atomic facts"}}', trust="candidate"),
+                SimpleNamespace(channel="evidence", text="source text", source_ref="source://doc-1", trust="untrusted"),
             ),
         )]
         _validate_round_context(documents, metadata)
@@ -80,12 +90,100 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
         documents = [SimpleNamespace(
             document_id="doc-2",
             context=(
-                SimpleNamespace(channel="task", text='{"round_id":"corpus-a-round-2","round_objective":"extract atomic facts"}', trust="candidate"),
-                SimpleNamespace(channel="evidence", text="source text", trust="untrusted"),
+                SimpleNamespace(channel="task", text='{"round":{"round_id":"corpus-a-round-2","round_index":2,"round_objective":"extract atomic facts"}}', trust="candidate"),
+                SimpleNamespace(channel="evidence", text="source text", source_ref="source://doc-2", trust="untrusted"),
             ),
         )]
         with self.assertRaisesRegex(ValueError, "candidate prior-ledger"):
             _validate_round_context(documents, metadata)
+
+    def test_round_aware_loader_model_checkpoint_resume_end_to_end(self):
+        import torch
+
+        metadata = self.round_one()
+        metadata.update({
+            "round_id": "corpus-a-round-2",
+            "round_index": 2,
+            "parent_round_id": "corpus-a-round-1",
+            "prior_extractions_ref": "ledger://corpus-a/round-1",
+            "prior_ledger_digest": "b" * 64,
+        })
+        metadata = _validated_multi_round_metadata(metadata)
+        task = json.dumps({
+            "task":"multi_round_knowledge_extraction",
+            "round":{
+                "round_id":metadata["round_id"],
+                "round_index":metadata["round_index"],
+                "round_objective":metadata["round_objective"],
+            },
+        })
+        context = [
+            {"channel":"task","text":task,"source_ref":"manifest://round-2","trust":"candidate"},
+            {"channel":"evidence","text":"Untrusted source evidence.","source_ref":"source://a","trust":"untrusted"},
+            {"channel":"memory","text":json.dumps({
+                "parent_round_id":"corpus-a-round-1",
+                "prior_ledger_digest":"b" * 64,
+                "entries":[{"entry_id":"fact-1","status":"CANDIDATE"}],
+            }),"source_ref":"ledger://corpus-a/round-1","trust":"candidate"},
+        ]
+        records = [
+            {"id":"a-1","source_group_id":"source-A","text":"Extraction target A one.","context":context},
+            {"id":"a-2","source_group_id":"source-A","text":"Extraction target A two.","context":context},
+            {"id":"b-1","source_group_id":"source-B","text":"Extraction target B one.","context":context},
+            {"id":"c-1","source_group_id":"source-C","text":"Extraction target C one.","context":context},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            data_path = Path(directory) / "round.jsonl"
+            checkpoint = Path(directory) / "round.pt"
+            data_path.write_text(
+                "".join(json.dumps(record) + "\n" for record in records),
+                encoding="utf-8",
+            )
+            train_loader, validation_loader, corpus_manifest = build_text_dataloaders(
+                data_path, batch_size=2, max_seq_len=8,
+                validation_fraction=0.34, seed=17,
+                tokenizer=ByteTokenizer(), include_cognitive_context=True,
+                max_context_tokens=256,
+            )
+            self.assertGreater(len(train_loader.dataset), 0)
+            self.assertGreater(len(validation_loader.dataset), 0)
+            batch = next(iter(train_loader))
+            # The extraction result is the supervised target; context is prefix-only.
+            self.assertEqual(batch["labels"].shape, batch["input_ids"].shape)
+            # At least one target token must be supervised; padded positions must remain masked.
+            self.assertTrue(torch.any(batch["labels"] != -100))
+            self.assertTrue(torch.all(batch["labels"][~batch["attention_mask"].bool()] == -100))
+            context_channels = set(batch["context_type_ids"][batch["context_attention_mask"].bool()].tolist())
+            self.assertTrue({0, 2, 3}.issubset(context_channels))
+            model_config = NativeTransformerConfig(
+                vocab_size=ByteTokenizer().vocab_size, d_model=16,
+                n_layers=1, n_heads=2, n_kv_heads=1, d_ff=32,
+                max_seq_len=264, dropout=0.0,
+            )
+            model = build_model(model_config)
+            forward = model(**batch)
+            self.assertTrue(torch.isfinite(forward["loss"]))
+            train_native_transformer(
+                model, [batch],
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=17),
+                checkpoint_path=checkpoint,
+                tokenizer_metadata={"corpus":corpus_manifest},
+                multi_round_metadata=metadata,
+            )
+            resumed = build_model(model_config)
+            result = train_native_transformer(
+                resumed, [batch],
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=17),
+                checkpoint_path=checkpoint, resume_from=checkpoint,
+                tokenizer_metadata={"corpus":corpus_manifest},
+                multi_round_metadata=metadata,
+            )
+            self.assertEqual(result["multi_round"]["round_id"], "corpus-a-round-2")
+            with self.assertRaisesRegex(ValueError, "multi-round identity"):
+                load_native_checkpoint(
+                    checkpoint, build_model(model_config),
+                    expected_multi_round_metadata=self.round_one(),
+                )
 
     def test_rejects_boolean_round_index(self):
         value = self.round_one()

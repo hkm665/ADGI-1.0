@@ -44,6 +44,21 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertFalse({x.document_id for x in train_a} & {x.document_id for x in validation_a})
         self.assertEqual(len(train_a) + len(validation_a), len(docs))
 
+    def test_split_keeps_declared_source_groups_together(self):
+        documents = [
+            TextDocument("a1", "source A excerpt one", "a.jsonl", source_group_id="source-A"),
+            TextDocument("a2", "source A excerpt two", "a.jsonl", source_group_id="source-A"),
+            TextDocument("b1", "source B excerpt one", "b.jsonl", source_group_id="source-B"),
+            TextDocument("c1", "source C excerpt one", "c.jsonl", source_group_id="source-C"),
+        ]
+        train, validation = split_text_documents(
+            documents, validation_fraction=0.34, seed=29,
+        )
+        train_groups = {doc.source_group_id for doc in train}
+        validation_groups = {doc.source_group_id for doc in validation}
+        self.assertTrue(train_groups.isdisjoint(validation_groups))
+        self.assertEqual(len(train) + len(validation), len(documents))
+
     def test_normalized_duplicate_documents_never_cross_partitions(self):
         docs = [
             TextDocument("duplicate-a", "Repeated   Chinese sample", "fixture"),

@@ -69,3 +69,22 @@ python -m adgi.native_pretrain --data ./corpus --output ./round-2.pt \
 ```
 
 This is still not the complete MRKE acceptance gate. The source JSONL must already contain correctly constructed typed context; the CLI validates but does not yet synthesize extraction targets or prior-ledger contexts. The end-to-end loader/collator/model/checkpoint-resume tests and matched-budget pilot remain pending. No knowledge-gain or training-quality claim is made.
+
+
+## v0.3 ledger integrity hardening (2026-12-16)
+
+- Ledger hashing now validates every dataclass or mapping entry against the typed ledger schema before serialization.
+- Duplicate `entry_id` values are rejected rather than silently included in a digest.
+- The prior-ledger memory context serializes its exact parent round and prior-ledger digest, allowing the model input provenance to be audited against the round manifest.
+- An explicit cache-key prior-ledger digest may not override a different digest pinned by the round identity.
+- These checks provide structural integrity and version pinning only; they are not semantic deduplication and do not establish knowledge quality.
+
+
+## v0.4 source-group and end-to-end integration gate (2026-12-16)
+
+- JSONL records may declare `source_group_id`. The deterministic train/validation splitter now unions records sharing a source family as well as normalized duplicate content, so sibling records from one source family cannot leak across partitions.
+- The corpus fingerprint includes the declared source group.
+- MRKE CLI context validation now parses structured task identity and checks exact round ID, index and objective under the `round` object; substring matching is not sufficient.
+- For rounds after the first, candidate-trust memory must pin both the declared parent round and prior-ledger digest. Evidence remains explicitly untrusted and source-referenced.
+- Added an integration test covering JSONL ingestion, source-group split, typed context collation, supervised extraction target, native model forward, checkpoint save, same-round resume, and mismatched-round rejection.
+- The test is now included in the Native Transformer CI contract step. It has not yet been executed on this commit; see exact-head workflow status.

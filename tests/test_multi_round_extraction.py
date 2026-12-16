@@ -35,6 +35,37 @@ class MultiRoundExtractionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_round_conditioning_context(spec,source_text="A causes B",source_ref="doc://1",prior_ledger=[changed])
 
+    def test_ledger_digest_rejects_duplicate_entry_ids(self):
+        entry=ExtractionLedgerEntry("e1","FACT","A exists","VALIDATED",("doc://1",),"r1").to_dict()
+        with self.assertRaisesRegex(ValueError,"duplicate ledger entry_id"):
+            ledger_digest([entry,entry])
+
+    def test_ledger_digest_validates_mapping_records(self):
+        entry=ExtractionLedgerEntry("e1","FACT","A exists","VALIDATED",("doc://1",),"r1").to_dict()
+        malformed={**entry,"confidence":float("nan")}
+        with self.assertRaisesRegex(ValueError,"confidence"):
+            ledger_digest([malformed])
+
+    def test_memory_context_pins_prior_ledger_digest(self):
+        entry=ExtractionLedgerEntry("e1","FACT","A exists","VALIDATED",("doc://1",),"r1").to_dict()
+        digest=ledger_digest([entry])
+        spec=ExtractionRound("r2",2,"causal relations","corpus",sha("source"),
+            parent_round_id="r1",prior_extractions_ref="ledger://r1",prior_ledger_digest=digest)
+        items=build_round_conditioning_context(spec,source_text="A causes B",
+            source_ref="doc://1",prior_ledger=[entry])
+        import json
+        memory=json.loads(items[-1]["text"])
+        self.assertEqual(memory["prior_ledger_digest"],digest)
+        self.assertEqual(memory["parent_round_id"],"r1")
+        self.assertEqual(items[-1]["trust"],"candidate")
+
+    def test_explicit_cache_digest_cannot_override_round_pin(self):
+        spec=ExtractionRound("r2",2,"relations","corpus",sha("source"),
+            parent_round_id="r1",prior_extractions_ref="ledger://r1",
+            prior_ledger_digest=sha("ledger-a"))
+        with self.assertRaisesRegex(ValueError,"conflicts with round metadata"):
+            round_cache_key(spec,prior_ledger_digest=sha("ledger-b"))
+
     def test_correction_requires_lineage(self):
         entry=ExtractionLedgerEntry("e2","CORRECTION","corrected","CANDIDATE",("doc://2",),"r2")
         with self.assertRaises(ValueError): entry.validate()

@@ -90,21 +90,53 @@ def _validate_round_context(documents, round_metadata):
         by_channel = {}
         for item in document.context:
             by_channel.setdefault(item.channel, []).append(item)
-        task_items = by_channel.get("task", [])
-        if not any(round_id in item.text and objective in item.text for item in task_items):
+        task_matches = []
+        for item in by_channel.get("task", []):
+            if item.trust != "candidate":
+                continue
+            try:
+                payload = json.loads(item.text)
+            except (TypeError, json.JSONDecodeError):
+                continue
+            identity = payload.get("round") if isinstance(payload, dict) else None
+            if not isinstance(identity, dict):
+                identity = payload if isinstance(payload, dict) else {}
+            if (
+                identity.get("round_id") == round_id
+                and identity.get("round_index") == round_metadata["round_index"]
+                and identity.get("round_objective") == objective
+            ):
+                task_matches.append(item)
+        if not task_matches:
             raise ValueError(
-                f"document {document.document_id!r} lacks matching MRKE task context"
+                f"document {document.document_id!r} lacks exact candidate-trust MRKE task identity"
             )
-        if not any(item.trust == "untrusted" for item in by_channel.get("evidence", [])):
+        if not any(
+            item.trust == "untrusted" and item.source_ref
+            for item in by_channel.get("evidence", [])
+        ):
             raise ValueError(
                 f"document {document.document_id!r} lacks untrusted source evidence context"
             )
-        if round_metadata["round_index"] > 1 and not any(
-            item.trust == "candidate" for item in by_channel.get("memory", [])
-        ):
-            raise ValueError(
-                f"document {document.document_id!r} lacks candidate prior-ledger memory context"
-            )
+        if round_metadata["round_index"] > 1:
+            memory_matches = []
+            for item in by_channel.get("memory", []):
+                if item.trust != "candidate":
+                    continue
+                try:
+                    payload = json.loads(item.text)
+                except (TypeError, json.JSONDecodeError):
+                    continue
+                if (
+                    isinstance(payload, dict)
+                    and payload.get("parent_round_id") == round_metadata.get("parent_round_id")
+                    and payload.get("prior_ledger_digest") == round_metadata.get("prior_ledger_digest")
+                ):
+                    memory_matches.append(item)
+            if not memory_matches:
+                raise ValueError(
+                    f"document {document.document_id!r} lacks candidate prior-ledger memory pinned to round identity"
+                )
 
 
 def main(argv=None) -> int:

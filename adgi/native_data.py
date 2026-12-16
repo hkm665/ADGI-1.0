@@ -27,6 +27,7 @@ class TextDocument:
     text: str
     source: str
     context: tuple[CognitiveContextItem, ...] = ()
+    source_group_id: str | None = None
 
 
 def _require_torch() -> None:
@@ -69,6 +70,11 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                 document_id = record.get("id", f"{relative}:{line_number}")
                 if not isinstance(document_id, str) or not document_id.strip():
                     raise ValueError(f"invalid document id at {relative}:{line_number}")
+                source_group_id = record.get("source_group_id")
+                if source_group_id is not None and (
+                    not isinstance(source_group_id, str) or not source_group_id.strip()
+                ):
+                    raise ValueError(f"invalid source_group_id at {relative}:{line_number}")
                 raw_context = record.get("context", [])
                 if not isinstance(raw_context, list):
                     raise ValueError(f"context at {relative}:{line_number} must be a list")
@@ -87,7 +93,10 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                     except (TypeError, ValueError) as exc:
                         raise ValueError(f"invalid context item {item_index} at {relative}:{line_number}") from exc
                     context_items.append(context_item)
-                documents.append(TextDocument(document_id.strip(), text_value, relative, tuple(context_items)))
+                documents.append(TextDocument(
+                    document_id.strip(), text_value, relative, tuple(context_items),
+                    source_group_id.strip() if source_group_id is not None else None,
+                ))
         else:
             text_value = raw.strip()
             if text_value:
@@ -119,22 +128,54 @@ def split_text_documents(
         normalized = " ".join(document.text.split()).casefold()
         return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
-    groups: dict[str, list[TextDocument]] = {}
-    for document in documents:
-        groups.setdefault(content_group(document), []).append(document)
+    # Union exact/normalized duplicate content and declared source families.
+    parent = list(range(len(documents)))
+
+    def find(index: int) -> int:
+        if parent[index] != index:
+            parent[index] = find(parent[index])
+        return parent[index]
+
+    def union(left: int, right: int) -> None:
+        left_root, right_root = find(left), find(right)
+        if left_root != right_root:
+            parent[right_root] = left_root
+
+    content_owner: dict[str, int] = {}
+    source_owner: dict[str, int] = {}
+    for index, document in enumerate(documents):
+        content_key = content_group(document)
+        if content_key in content_owner:
+            union(index, content_owner[content_key])
+        else:
+            content_owner[content_key] = index
+        if document.source_group_id is not None:
+            if document.source_group_id in source_owner:
+                union(index, source_owner[document.source_group_id])
+            else:
+                source_owner[document.source_group_id] = index
+
+    groups: dict[int, list[TextDocument]] = {}
+    for index, document in enumerate(documents):
+        groups.setdefault(find(index), []).append(document)
     if len(groups) < 2:
         raise ValueError("at least two unique content groups are required for a train/validation split")
 
     ranked_group_ids = sorted(
         groups,
-        key=lambda group_id: hashlib.sha256(f"{seed}\0{group_id}".encode("utf-8")).digest(),
+        key=lambda group_id: hashlib.sha256(
+            f"{seed}\0{min(content_group(doc) for doc in groups[group_id])}".encode("utf-8")
+        ).digest(),
     )
     validation_group_count = max(
         1, min(len(groups) - 1, round(len(groups) * validation_fraction))
     )
     validation_group_ids = set(ranked_group_ids[:validation_group_count])
-    train = [doc for doc in documents if content_group(doc) not in validation_group_ids]
-    validation = [doc for doc in documents if content_group(doc) in validation_group_ids]
+    validation_doc_ids = {
+        doc.document_id for group_id in validation_group_ids for doc in groups[group_id]
+    }
+    train = [doc for doc in documents if doc.document_id not in validation_doc_ids]
+    validation = [doc for doc in documents if doc.document_id in validation_doc_ids]
     return train, validation
 
 
@@ -144,6 +185,8 @@ def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
         digest.update(doc.document_id.encode("utf-8"))
         digest.update(b"\0")
         digest.update(doc.text.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update((doc.source_group_id or "").encode("utf-8"))
         digest.update(b"\0")
         for item in doc.context:
             digest.update(json.dumps({"channel": item.channel, "text": item.text, "source_ref": item.source_ref, "trust": item.trust}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))
