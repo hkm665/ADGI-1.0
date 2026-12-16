@@ -539,5 +539,34 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         self.assertEqual(self.runtime.stats(tenant_id="t1", domain_id="d1")["cache_entries"], 2)
 
 
+    def test_graph_only_node_is_removed_when_its_edge_exceeds_token_budget(self):
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("edge-budget-orphan.sqlite"),
+            token_counter=lambda serialized: len(serialized),
+        )
+        try:
+            seed = runtime.write(self.record("edge-budget-seed", "heater is active"))
+            neighbor = runtime.write(self.record(
+                "edge-budget-neighbor", "room temperature is rising"))
+            runtime.link(
+                seed, neighbor, "SUPPORTS", tenant_id="t1", domain_id="d1",
+                evidence_refs=("evidence:" + ("x" * 5000),),
+                epistemic_status="DECLARED", confidence=0.8,
+            )
+
+            # Both node payloads fit, but the large evidence-bearing edge does not.
+            result = runtime.search(
+                "heater", **self.scope, token_budget=3000, max_hops=1, max_fanout=4)
+
+            self.assertEqual(list(result.handles), [seed])
+            self.assertEqual(len(result.items), 1)
+            self.assertEqual(result.items[0]["memory_id"], seed.memory_id)
+            self.assertEqual(result.items[0]["causal_relations"], [])
+            self.assertEqual(result.tokens_used, runtime._count_tokens({"items": result.items}))
+        finally:
+            runtime.close()
+
+
+
 if __name__ == "__main__":
     unittest.main()
