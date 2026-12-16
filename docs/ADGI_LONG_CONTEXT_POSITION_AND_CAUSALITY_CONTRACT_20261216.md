@@ -62,7 +62,7 @@ Every PICE execution must declare exactly one mode.
 
 ### 3.2 CAUSAL_SEQUENCE
 
-- A chunk at index `j) may read only information derived from chunks `0..j` (or a stricter target-position-specific prefix).
+- A chunk at index `j` may read only information derived from chunks `0..j` (or a stricter target-position-specific prefix).
 - Reducer attention must apply a chunk-order eligibility mask.
 - The latent bank supplied to chunk `j` must be prefix-specific; a single all-chunks pooled latent broadcast to every chunk is not an acceptable causal implementation.
 - Cross-attention into token states must preserve the same eligibility rule. A causal reducer followed by unmasked global cross-attention is still a leak.
@@ -111,3 +111,21 @@ State labels remain distinct: PROPOSED, IMPLEMENTED, UNIT-TESTED, INTEGRATION-TE
 - Do not use the current all-chunks periodic exchange as a causal sequence-training path until prefix-specific latent flow is implemented and leakage tests pass.
 - Add explicit `position_ids` rather than attempting to pass chunk offsets through the current cache-offset parameter.
 - Keep HCCP compression and PICE communication as separate experimental axes; neither substitutes for the position and causality contracts above.
+
+
+## 7. Implementation audit against PR #71 (2026-12-16)
+
+The contract above is not yet implemented in the reviewed PR #71 head.
+
+- `NativeSelfAttention.forward` currently constructs RoPE coordinates from `position_offset` and validates that value against the KV-cache past length. `NativeTransformer.forward_layer_range` and the full-context caller do not pass explicit chunk-global `position_ids`.
+- `FullContextComputer._forward_periodic_exchange` initializes one request-global latent bank, sends that same bank to each chunk microbatch in a layer range, compresses every chunk after the range, reduces all chunk latents together, and broadcasts the resulting global bank to all chunks in the next range. This is a **BIDIRECTIONAL_EVIDENCE** information flow, not a causal prefix exchange.
+- The current periodic path has no explicit `information_flow_mode` field that makes this semantic distinction machine-checkable. Its output metadata reports exchange interval/count but not the causal eligibility contract.
+
+Consequences:
+
+1. Do not use the current periodic-exchange path as a causal next-token sequence-training path. The global latent reducer can carry later-chunk information back into earlier chunks in a subsequent layer range.
+2. The current implementation can be evaluated as an evidence-context encoder when the full source is available before answer generation, but reports must label it bidirectional.
+3. Adding a causal mode requires prefix-specific latent state (or an equivalent block-causal structure) and masks at both reducer and cross-attention. Merely adding a causal mask to the reducer is insufficient if the next layer's token cross-attention still sees a globally pooled latent bank.
+4. Add explicit position IDs through the full call chain before claiming chunk-size/microbatch/padding-invariant RoPE coordinates. Do not route chunk-global positions through the cache append offset.
+
+**Current status:** PROPOSED contract; implementation gap confirmed by source inspection. No causal PICE implementation or position-invariance test pass is claimed.
