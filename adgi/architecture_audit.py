@@ -87,7 +87,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
         "adgi.native_evidence_answerer", "adgi.native_evidence_sft_data",
         "adgi.retrieval_evaluation",
         "adgi.evidence_use_evaluation", "adgi.native_parameter_efficient",
-        "adgi.native_moe",
+        "adgi.native_moe", "adgi.causal_memory_runtime",
         "adgi.context_intake", "adgi.context_retrieval",
         "adgi.full_context_compute", "adgi.inter_chunk_exchange",
         "adgi.long_context_benchmark", "adgi.long_context_causal",
