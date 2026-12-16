@@ -70,9 +70,16 @@ def _validate_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
         "training_data_fingerprint", "split_manifest_sha256", "optimizer_policy",
         "training_config", "evaluation_protocol_sha256", "evaluation_report_sha256",
     }
+    allowed = required | {
+        "parent_checkpoint_sha256", "round_identity", "replay_policy",
+        "ewc_policy", "lr_warmup", "created_at", "batch_id",
+    }
     missing = required - set(metadata)
+    unknown = set(metadata) - allowed
     if missing:
         raise ValueError(f"version metadata is missing fields: {sorted(missing)}")
+    if unknown:
+        raise ValueError(f"version metadata has unsupported fields: {sorted(unknown)}")
     clean = dict(metadata)
     for key in ("run_id", "python_version", "torch_version"):
         if not isinstance(clean[key], str) or not clean[key].strip():
@@ -206,7 +213,11 @@ def verify_version_package(
 ) -> dict[str, Any]:
     """Verify manifest schema/hash and re-hash every artifact from disk."""
     root = Path(package_root)
+    if not root.is_dir() or root.is_symlink():
+        raise ValueError("package_root must be a real directory")
     manifest_path = root / MANIFEST_NAME
+    if manifest_path.is_symlink():
+        raise ValueError("version package manifest must not be a symlink")
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -229,10 +240,18 @@ def verify_version_package(
         raise ValueError("version package artifact inventory is incomplete")
     if set(inventory) - REQUIRED_ARTIFACTS - OPTIONAL_ARTIFACTS:
         raise ValueError("version package contains unsupported artifact names")
+    seen_paths = set()
     for name, entry in inventory.items():
         if not isinstance(entry, Mapping) or set(entry) != {"path", "sha256", "size_bytes"}:
             raise ValueError(f"artifact inventory entry is malformed: {name}")
-        path, _ = _safe_artifact_path(root, entry["path"])
+        _require_digest(entry["sha256"], f"artifacts.{name}.sha256")
+        size_value = entry["size_bytes"]
+        if isinstance(size_value, bool) or not isinstance(size_value, int) or size_value < 0:
+            raise ValueError(f"artifact size is invalid: {name}")
+        path, relative = _safe_artifact_path(root, entry["path"])
+        if relative in seen_paths:
+            raise ValueError(f"artifact path is assigned more than once: {relative}")
+        seen_paths.add(relative)
         digest, size = _file_digest(path)
         if digest != entry["sha256"] or size != entry["size_bytes"]:
             raise ValueError(f"version package artifact integrity mismatch: {name}")
