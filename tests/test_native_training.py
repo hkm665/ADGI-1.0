@@ -88,6 +88,55 @@ class NativeTrainingTests(unittest.TestCase):
             near_miss["reader_parameter_names"],
         )
 
+    def test_optimizer_continue_and_reset_policies_are_explicit(self):
+        class TrackingAdamW(torch.optim.AdamW):
+            def step(self, closure=None):
+                self.state_entries_before_step = sum(bool(value) for value in self.state.values())
+                return super().step(closure)
+
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "optimizer-policy.pt"
+            parent = build_model(self.config())
+            train_native_transformer(
+                parent, self.batches()[:1],
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=991),
+                checkpoint_path=checkpoint,
+            )
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+
+            reset_model = build_model(self.config())
+            reset_optimizer = TrackingAdamW(reset_model.parameters(), lr=1e-3)
+            reset_optimizer.load_state_dict(payload["optimizer_state"])
+            self.assertGreater(
+                sum(bool(value) for value in reset_optimizer.state.values()), 0,
+            )
+            reset_result = train_native_transformer(
+                reset_model, self.batches()[:1],
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=991),
+                optimizer=reset_optimizer, resume_from=checkpoint,
+                optimizer_policy="RESET_OPTIMIZER",
+            )
+            self.assertEqual(reset_optimizer.state_entries_before_step, 0)
+            self.assertEqual(reset_result["optimizer_state_action"], "RESET")
+
+            continued_model = build_model(self.config())
+            continued_optimizer = TrackingAdamW(continued_model.parameters(), lr=1e-3)
+            continued_result = train_native_transformer(
+                continued_model, self.batches()[:1],
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=991),
+                optimizer=continued_optimizer, resume_from=checkpoint,
+                optimizer_policy="CONTINUE_OPTIMIZER",
+            )
+            self.assertGreater(continued_optimizer.state_entries_before_step, 0)
+            self.assertEqual(continued_result["optimizer_state_action"], "CONTINUED")
+
+    def test_invalid_optimizer_policy_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "optimizer_policy"):
+            train_native_transformer(
+                build_model(self.config()), self.batches()[:1],
+                optimizer_policy="SOMETIMES_RESET",
+            )
+
     def test_interleaved_replay_schedule_spreads_replay_across_epoch(self):
         self.assertEqual(
             _interleaved_replay_schedule(3, 1),

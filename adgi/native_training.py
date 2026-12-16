@@ -811,6 +811,7 @@ def train_native_transformer(
     replay_count: int = 0,
     replay_fraction: Optional[float] = None,
     replay_seed: int = 0,
+    optimizer_policy: str = "CONTINUE_OPTIMIZER",
     multi_round_metadata: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """Train with AdamW, accumulation, clipping, validation and resumable checkpoints.
@@ -821,6 +822,8 @@ def train_native_transformer(
     _require_torch()
     config.validate()
     validated_multi_round = _validated_multi_round_metadata(multi_round_metadata)
+    if optimizer_policy not in {"CONTINUE_OPTIMIZER", "RESET_OPTIMIZER"}:
+        raise ValueError("optimizer_policy must be CONTINUE_OPTIMIZER or RESET_OPTIMIZER")
     base_fingerprint_manifest = None
     if tokenizer_metadata is not None:
         from .native_fingerprints import build_base_fingerprint_manifest
@@ -865,7 +868,9 @@ def train_native_transformer(
         )
     if resume_from is not None:
         restored = load_native_checkpoint(
-            resume_from, model, optimizer=optimizer, map_location=device,
+            resume_from, model,
+            optimizer=optimizer if optimizer_policy == "CONTINUE_OPTIMIZER" else None,
+            map_location=device,
             expected_ewc_state=ewc_state if ewc_strength > 0 else None,
             require_ewc_state=ewc_strength > 0,
             expected_ewc_strength=ewc_strength,
@@ -888,6 +893,13 @@ def train_native_transformer(
             )
             if restored_identity != base_fingerprint_manifest:
                 raise ValueError("checkpoint tokenizer/architecture base identity does not match the requested run")
+        if optimizer_policy == "RESET_OPTIMIZER" or not restored["optimizer_state_restored"]:
+            # Keep restored model weights, but ensure a reset/legacy restore
+            # starts with no stale caller-supplied optimizer moments.
+            optimizer.state.clear()
+        optimizer_state_action = (
+            "CONTINUED" if restored["optimizer_state_restored"] else "RESET"
+        )
         prior_state = restored["training_state"]
         prior_cl = prior_state.get("continual_learning", {})
         expected_method = "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled"
@@ -912,6 +924,7 @@ def train_native_transformer(
         start_epoch = 0
         global_step = 0
         history = []
+        optimizer_state_action = "FRESH"
     if config.epochs + start_epoch <= start_epoch:
         raise ValueError("no training epochs requested")
     if config.epochs > 1 and iter(train_batches) is train_batches:
@@ -1072,6 +1085,8 @@ def train_native_transformer(
                     "global_step": global_step,
                     "history": history,
                     "training_config": asdict(config),
+                    "optimizer_policy": optimizer_policy,
+                    "optimizer_state_action": optimizer_state_action,
                     "continual_learning": {
                         "method": "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled",
                         "strength": float(ewc_strength),
@@ -1101,6 +1116,8 @@ def train_native_transformer(
         "stopped_at_max_steps": stop,
         "checkpoint_may_be_stale": bool(stop and checkpoint_path is not None),
         "multi_round": validated_multi_round,
+        "optimizer_policy": optimizer_policy,
+        "optimizer_state_action": optimizer_state_action,
         "replay_policy": {
             "requested_fraction": float(replay_fraction) if replay_fraction is not None else None,
             "legacy_samples_per_epoch": replay_count,

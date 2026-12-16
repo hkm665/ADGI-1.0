@@ -245,3 +245,24 @@ Until the above gates and matched-budget experiments pass, do not claim:
 - that a 500-example batch automatically provides adequate statistical power;
 - that the current checkpoint is production-ready;
 - that a green focused workflow proves full repository regression or model quality.
+
+## 10. Implementation status update (2026-12-16)
+
+The following implementation slices have been submitted as separate Draft PRs and must not be treated as merged/released capabilities until their exact-head CI and review gates pass:
+
+- **Base fingerprint primitives:** canonical architecture/tokenizer fingerprints and parameter-schema validation are implemented in `adgi/native_fingerprints.py`.
+- **Checkpoint identity integration:** native checkpoints can persist and validate the frozen base fingerprint. A new batch corpus digest is deliberately excluded from base identity; tokenizer/architecture drift remains a hard rejection.
+- **Immutable tokenizer artifact path:** `adgi/native_tokenizer_artifact.py` provides versioned SHA-256 integrity and no-overwrite publication; the native pretraining CLI exposes explicit artifact load/first-create flags. This is an explicit path; legacy invocations without artifact flags are not silently migrated.
+- **Interleaved replay API:** `train_native_transformer()` supports deterministic interleaving and a requested example-level `replay_fraction`; actual example and effective-token ratios are recorded separately. Short replay buffers may yield lower realized ratios.
+- **Optimizer policy API:** `CONTINUE_OPTIMIZER` restores optimizer moments; `RESET_OPTIMIZER` restores model weights but starts without prior optimizer moments. The chosen policy and actual action are recorded.
+
+The following remain incomplete and are not implied by the above slices:
+
+1. A governed immutable artifact registry and full model/tokenizer/version package promotion service.
+2. A CLI-level approved replay-buffer ingestion/export workflow with source approval and privacy controls.
+3. Learning-rate/scheduler warmup continuation and explicit scheduler-state checkpointing.
+4. Governed MRKE cross-round transitions that pin parent checkpoint SHA and prior-ledger digest without rewriting historical round identity.
+5. Automated forgetting sentinels, independent sealed benchmark custody, pre-registered hard floors/weights, NO-TRAIN matched-compute evaluation, candidate promotion and atomic rollback.
+6. Adequately powered learning/retention experiments. CI and synthetic mechanism tests are pipeline evidence only, not proof of generalized capability gain.
+
+Canonical base architecture remains 48 layers. No tokenizer vocabulary change, model architecture change, or production promotion is authorized by these implementation slices.
