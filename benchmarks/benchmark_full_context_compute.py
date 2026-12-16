@@ -38,6 +38,8 @@ def main() -> None:
     parser.add_argument("--mode", default="inference", choices=("inference", "training"))
     parser.add_argument("--dtype", default="auto", choices=("auto", "float32", "float16", "bfloat16"))
     parser.add_argument("--tokens", type=int, default=8192)
+    parser.add_argument("--seed", type=int, default=17,
+                        help="deterministic seed for synthetic token IDs and model initialization")
     parser.add_argument("--layers", type=_ints, default=[40, 80])
     parser.add_argument("--chunk-sizes", type=_ints, default=[1024, 2048])
     parser.add_argument("--chunk-batch-sizes", type=_ints, default=[2, 4])
@@ -52,8 +54,8 @@ def main() -> None:
                         help="enable activation checkpointing in training mode")
     args = parser.parse_args()
 
-    if args.tokens <= 0 or args.warmup < 0 or args.repeats <= 0:
-        parser.error("tokens/repeats must be positive and warmup must be non-negative")
+    if args.tokens <= 0 or args.warmup < 0 or args.repeats <= 0 or args.seed < 0:
+        parser.error("tokens/repeats must be positive, warmup and seed must be non-negative")
     if args.device == "cuda" and not torch.cuda.is_available():
         parser.error("CUDA requested but unavailable")
     device = torch.device("cuda" if args.device == "cuda" or (args.device == "auto" and torch.cuda.is_available()) else "cpu")
@@ -70,6 +72,9 @@ def main() -> None:
     if args.mode == "training" and dtype == torch.float16:
         parser.error("training benchmark does not use GradScaler; select bfloat16 or float32")
 
+    torch.manual_seed(args.seed)
+    if device.type == "cuda":
+        torch.cuda.manual_seed_all(args.seed)
     token_ids = torch.randint(4, 260, (1, args.tokens), device=device)
     results = []
     for layers, chunk_size, chunk_batch_size, chunk_latent_count, exchange_interval in itertools.product(
@@ -80,6 +85,11 @@ def main() -> None:
             parser.error("exchange interval cannot exceed the selected layer count")
         if chunk_size > 4096:
             parser.error("chunk size cannot exceed this benchmark profile's 4096-token active window")
+        # Reinitialize every configuration from the same seed so architecture
+        # comparisons do not accidentally inherit RNG state from prior sweeps.
+        torch.manual_seed(args.seed)
+        if device.type == "cuda":
+            torch.cuda.manual_seed_all(args.seed)
         config = NativeTransformerConfig.adgi_80l_profile(
             n_layers=layers, d_model=args.d_model, d_ff=args.d_ff,
             max_seq_len=4096, enable_lcsi=True,
@@ -137,6 +147,10 @@ def main() -> None:
             peak_reserved = torch.cuda.max_memory_reserved(device) if device.type == "cuda" else None
             row = {
                 "mode": args.mode,
+                "benchmark_kind": "synthetic_execution_only",
+                "input_kind": "synthetic_random_token_ids",
+                "seed": args.seed,
+                "quality_validation": False,
                 "benchmark_objective": "context_latent_l2_proxy" if args.mode == "training" else "forward_only",
                 "gradient_checkpointing": args.gradient_checkpointing if args.mode == "training" else False,
                 "layers": layers,
@@ -173,6 +187,10 @@ def main() -> None:
                 torch.cuda.empty_cache()
             row = {
                 "mode": args.mode,
+                "benchmark_kind": "synthetic_execution_only",
+                "input_kind": "synthetic_random_token_ids",
+                "seed": args.seed,
+                "quality_validation": False,
                 "layers": layers, "d_model": args.d_model, "dtype": str(dtype),
                 "tokens": args.tokens, "chunk_size": chunk_size,
                 "chunk_batch_size": chunk_batch_size,
