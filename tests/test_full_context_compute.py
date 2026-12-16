@@ -18,9 +18,34 @@ class FullContextComputeTests(unittest.TestCase):
     def _model(self):
         config = NativeTransformerConfig(
             vocab_size=64, d_model=32, n_layers=2, n_heads=4, n_kv_heads=2,
-            d_ff=64, max_seq_len=8, enable_lcsi=True,
+            d_ff=64, max_seq_len=8, max_position_embeddings=64, enable_lcsi=True,
         )
         return build_model(config)
+
+    def test_periodic_exchange_preserves_far_global_rope_positions(self):
+        model = self._model().eval()
+        observed = []
+        original = model.forward_layer_range
+
+        def recording_forward(hidden_states, **kwargs):
+            observed.append(kwargs["position_ids"].detach().cpu().clone())
+            return original(hidden_states, **kwargs)
+
+        model.forward_layer_range = recording_forward
+        computer = FullContextComputer(
+            model, chunk_size=8, chunk_batch_size=2, latent_count=4,
+            gradient_checkpointing=False, exchange_interval=1,
+        ).eval()
+        ids = torch.tensor([[4, 5, 6, 7, 8, 9, 10, 11,
+                             12, 13, 14, 15, 16, 17, 18, 19,
+                             20, 21, 22, 23, 24, 25, 26, 27]])
+        with torch.no_grad():
+            result = computer(ids)
+        self.assertEqual(result["processed_tokens"].tolist(), [24])
+        self.assertTrue(observed)
+        positions = torch.cat([item.reshape(-1) for item in observed]).unique().tolist()
+        self.assertEqual(positions, list(range(24)))
+        self.assertGreater(max(positions), model.config.max_seq_len - 1)
 
     def test_every_chunk_is_encoded_and_globally_fused(self):
         torch.manual_seed(7)
