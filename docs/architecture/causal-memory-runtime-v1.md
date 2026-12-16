@@ -156,7 +156,7 @@ Causal centrality must be query-conditioned and bounded. A high-degree hub must 
 ### L1 — Hot reusable cache
 - Frequently reused, verified, stable or slow-decay entities.
 - Cache compact canonical records and handles, not duplicate full documents.
-- Admission uses reuse benefit, load cost, confidence, freshness, and invalidation risk.
+- The current implementation enforces both entry and UTF-8 byte capacities. Its provisional admission density combines importance, causal value, reliability, confidence and observed reuse per byte; it is not yet a learned cost-optimal policy and does not yet model distributed invalidation risk.
 
 ### L2 — Causal-neighborhood cache
 - Parents, children, supporting/contradicting evidence, relevant decisions, and dependencies around recently used entities.
@@ -182,7 +182,7 @@ For each model turn or runtime task:
 3. Temporal filter: remove entities not valid for the target time, while retaining historical records if the query asks for history.
 4. Authority/ACL check: evaluate subject, tenant, domain, purpose, sensitivity, and current policy on every read.
 5. Evidence check: fetch source/version metadata; downgrade unsupported causal claims and surface conflicts.
-6. Causal expansion: selectively retrieve prerequisites, consequences, relevant decisions, and counter-evidence.
+6. Causal expansion: selectively retrieve prerequisites, consequences, relevant decisions, and counter-evidence. The reference runtime hard-caps traversal at 8 hops and 64 fan-out nodes per hop; an optional semantic candidate hook is capped at 256 candidates. These are safety ceilings, not performance targets.
 7. Rank under budget: maximize expected task utility subject to token, byte, latency, and tool-call budgets.
 8. Pack context: include concise payload, stable handle, version pin, provenance, validity, confidence, and unresolved uncertainty.
 9. Reason and act: model uses only the materialized authorized context. External actions still require the normal authorization contract.
@@ -380,7 +380,7 @@ These gaps must remain visible in release notes and acceptance reports. A module
 
 ### Graph-ranking calibration protocol (weights remain provisional)
 
-The current direct and graph-only scores keep importance, causal value, confidence, reliability, freshness, reuse utility, query relevance, evidence-weighted edge strength, and edge-type priority (including explicit counter-evidence priority for `CONTRADICTS`) as separate features. These coefficients are engineering priors, not learned or validated optima.
+The current direct score uses provisional weights I=.18, C=.18, F=.14, R=.17, confidence=.10, U=.08 and Q=.15, plus a conflict penalty. The graph-only score uses I=.25, C=.22, R=.17, confidence=.12 and edge strength=.24, then applies freshness. Edge strength combines edge confidence, epistemic-status weight and edge-type priority (including explicit counter-evidence priority for `CONTRADICTS`). These coefficients are engineering priors, not learned or validated optima.
 
 Before tuning or promoting them:
 1. Build a human-judged retrieval set with query, relevant nodes, irrelevant nodes, required prerequisites, and counter-evidence. Group splits by project/domain and entity lineage so near-duplicate versions cannot cross splits.
