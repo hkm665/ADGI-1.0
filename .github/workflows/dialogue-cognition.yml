@@ -1,0 +1,22 @@
+name: Dialogue cognition recovery tests
+on:
+  push:
+    branches:
+      - chatgpt/dialogue-cognition-recovery-20261215
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dialogue-cognition:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run focused regression tests
+        run: python -m unittest discover -s tests -p test_dialogue_cognition_runtime.py -v
+      - name: Compile package and tests
+        run: python -m compileall -q adgi tests
