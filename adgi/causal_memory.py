@@ -132,7 +132,7 @@ class CausalMemoryRuntime:
         self.token_counter = token_counter
         self.semantic_retriever = semantic_retriever
         self._cache: OrderedDict[tuple, dict[str, Any]] = OrderedDict()
-        self._cache_meta: dict[tuple, dict[str, float | int]] = {}
+        self._cache_meta: dict[tuple, dict[str, Any]] = {}
         self._cache_bytes = 0
         self._graph_cache: OrderedDict[tuple, list[dict[str, Any]]] = OrderedDict()
         self._lock = threading.RLock()
@@ -358,6 +358,16 @@ class CausalMemoryRuntime:
         )
         return max(0.0, score) / max(1, size)
 
+    @staticmethod
+    def _effective_cache_density(meta: Mapping[str, Any], now: str) -> float:
+        age = max(0.0, (
+            _parse_time(now) - _parse_time(str(meta["last_hit_at"]))
+        ).total_seconds())
+        effective_reuse = float(meta["reuse_score"]) * math.exp(
+            -age / 86400.0
+        )
+        return float(meta["base_density"]) * (1.0 + math.log1p(effective_reuse))
+
     def _admit_hot_payload(self, key: tuple, item: dict[str, Any]) -> None:
         if not self.cache_capacity or not self.cache_byte_capacity or key in self._cache:
             return
@@ -365,15 +375,18 @@ class CausalMemoryRuntime:
         if size > self.cache_byte_capacity:
             return
         density = self._cache_value_density(item, size)
+        now = _now()
         while self._cache and (
             len(self._cache) >= self.cache_capacity
             or self._cache_bytes + size > self.cache_byte_capacity
         ):
             victim = min(
                 self._cache,
-                key=lambda cached_key: float(self._cache_meta[cached_key]["density"]),
+                key=lambda cached_key: self._effective_cache_density(
+                    self._cache_meta[cached_key], now),
             )
-            if density <= float(self._cache_meta[victim]["density"]):
+            victim_density = self._effective_cache_density(self._cache_meta[victim], now)
+            if density <= victim_density:
                 return
             self._cache.pop(victim, None)
             meta = self._cache_meta.pop(victim, None)
@@ -382,7 +395,8 @@ class CausalMemoryRuntime:
         if len(self._cache) < self.cache_capacity and self._cache_bytes + size <= self.cache_byte_capacity:
             self._cache[key] = dict(item)
             self._cache_meta[key] = {
-                "size": size, "base_density": density, "density": density, "hits": 0,
+                "size": size, "base_density": density, "density": density,
+                "reuse_score": 0.0, "last_hit_at": now, "hits": 0,
             }
             self._cache_bytes += size
 
@@ -408,9 +422,18 @@ class CausalMemoryRuntime:
                 self._cache.move_to_end(key)
                 meta = self._cache_meta.get(key)
                 if meta is not None:
+                    now = _now()
+                    age = max(0.0, (
+                        _parse_time(now) - _parse_time(str(meta["last_hit_at"]))
+                    ).total_seconds())
+                    meta["reuse_score"] = (
+                        float(meta.get("reuse_score", 0.0)) * math.exp(-age / 86400.0)
+                        + 1.0
+                    )
+                    meta["last_hit_at"] = now
                     meta["hits"] = int(meta.get("hits", 0)) + 1
                     meta["density"] = float(meta["base_density"]) * (
-                        1.0 + math.log1p(int(meta["hits"]))
+                        1.0 + math.log1p(float(meta["reuse_score"]))
                     )
                 self._audit(tenant_id, domain_id, "memory_read", handle.memory_id,
                             {"version": handle.version, "cache_hit": True})
