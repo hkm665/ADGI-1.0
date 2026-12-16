@@ -232,6 +232,20 @@ class NativeVersionPackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unsafe or unavailable"):
                 build_version_package(root, metadata=metadata, artifacts=paths)
 
+
+    def test_fifo_artifact_is_rejected_without_blocking(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("FIFO creation is unavailable on this platform")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "package"
+            metadata, paths = self.make_package(root)
+            fifo = root / "source-manifest.fifo"
+            os.mkfifo(fifo)
+            paths["source_manifest"] = fifo.name
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
+
     def test_unknown_metadata_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "package"
