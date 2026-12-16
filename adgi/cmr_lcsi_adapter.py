@@ -275,6 +275,19 @@ def build_cmr_cognitive_state(
         token_mask = torch.zeros((1, 1, 1), dtype=torch.bool)
         record_mask = torch.zeros((1, 1), dtype=torch.bool)
 
+    # A relation is model-visible only when both exact endpoint versions
+    # survived every record/token budget. Candidate membership alone is not enough.
+    selected_handles = {
+        (record["handle"]["memory_id"], record["handle"]["version"])
+        for record in selected
+    }
+    for record in selected:
+        record["document"]["causal_relations"] = [
+            edge for edge in record["document"]["causal_relations"]
+            if (edge["source"]["memory_id"], edge["source"]["version"]) in selected_handles
+            and (edge["target"]["memory_id"], edge["target"]["version"]) in selected_handles
+        ]
+
     provenance = []
     for index, record in enumerate(selected):
         provenance.append({
