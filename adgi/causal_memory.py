@@ -449,6 +449,79 @@ class CausalMemoryRuntime:
             self._db.commit()
             self._invalidate(handle.memory_id)
 
+    def mark_conflict(self, handles, *, tenant_id, domain_id, conflict_type, evidence_refs):
+        handles, evidence_refs = tuple(handles), tuple(evidence_refs)
+        if len(handles) < 2 or not conflict_type or not evidence_refs:
+            raise CausalMemoryError("conflict marking requires 2+ handles, type and evidence")
+        with self._lock:
+            for handle in handles:
+                cur = self._db.execute(
+                    "UPDATE memories SET status='CONFLICTED' WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=? AND status NOT IN ('ARCHIVED','FROZEN')",
+                    (handle.memory_id, handle.version, tenant_id, domain_id))
+                if cur.rowcount != 1:
+                    raise KeyError(handle.memory_id)
+                self._invalidate(handle.memory_id)
+            self._audit(tenant_id, domain_id, "memory_conflict_mark", None,
+                        {"handles": [asdict(h) for h in handles], "conflict_type": conflict_type,
+                         "evidence_refs": evidence_refs})
+            self._db.commit()
+
+    def archive(self, handle, *, tenant_id, domain_id, reason):
+        if not reason:
+            raise CausalMemoryError("archive reason is required")
+        with self._lock:
+            cur = self._db.execute(
+                "UPDATE memories SET status='ARCHIVED' WHERE memory_id=? AND version=? AND tenant_id=? AND domain_id=? AND status!='FROZEN'",
+                (handle.memory_id, handle.version, tenant_id, domain_id))
+            if cur.rowcount != 1:
+                raise KeyError(handle.memory_id)
+            self._audit(tenant_id, domain_id, "memory_archive", handle.memory_id,
+                        {"version": handle.version, "reason": reason})
+            self._db.commit()
+            self._invalidate(handle.memory_id)
+
+    def materialize(self, handles, *, token_budget, subject, purpose, tenant_id,
+                    domain_id, policy_version="1"):
+        handles = tuple(handles)
+        if token_budget < 0:
+            raise CausalMemoryError("token_budget must be non-negative")
+        output, accepted, used, omitted = [], [], 0, 0
+        for handle in handles:
+            item = self.get(handle, subject=subject, purpose=purpose, tenant_id=tenant_id,
+                            domain_id=domain_id, policy_version=policy_version)
+            estimate = max(1, math.ceil(len(item["content"]) / 4))
+            if used + estimate > token_budget:
+                omitted += 1
+                continue
+            output.append(item)
+            accepted.append(handle)
+            used += estimate
+        return RetrievalResult(output, accepted, used, len(handles), 0, omitted)
+
+    def export_training_records(self, *, subject, purpose, tenant_id, domain_id):
+        """Export only explicitly approved active records with source lineage."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM memories WHERE tenant_id=? AND domain_id=? AND status='ACTIVE'",
+                (tenant_id, domain_id)).fetchall()
+            result = []
+            for row in rows:
+                item = self._row_payload(row)
+                if not self._authorized(item, subject, purpose, tenant_id, domain_id):
+                    continue
+                if self.acl_checker is not None and not self.acl_checker(item, subject, purpose):
+                    continue
+                if item["metadata"].get("approved_for_training") is not True:
+                    continue
+                if not item["source_refs"] or not item["source_hash"]:
+                    continue
+                result.append({k: item[k] for k in (
+                    "memory_id", "version", "content", "source_refs", "source_hash",
+                    "recorded_at", "valid_from", "valid_to")})
+                result[-1]["synthetic"] = bool(item["metadata"].get("synthetic", False))
+                result[-1]["approval_ref"] = item["metadata"].get("training_approval_ref")
+            return result
+
     def audit_events(self, *, tenant_id: str, domain_id: str) -> list[dict[str, Any]]:
         with self._lock:
             rows = self._db.execute("SELECT * FROM audit WHERE tenant_id=? AND domain_id=? ORDER BY created_at",
