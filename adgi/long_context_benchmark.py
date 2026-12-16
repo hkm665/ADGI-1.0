@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import platform
+import struct
 import time
 from pathlib import Path
 
@@ -45,6 +46,14 @@ def _load_exact_utf8_source(path: str | None, byte_count: int) -> bytes:
         raise AssertionError("synthetic UTF-8 source byte count construction failed")
     raw.decode("utf-8", errors="strict")
     return raw
+
+
+def _pack_token_ids(token_ids: list[int]) -> bytes:
+    """Encode token IDs deterministically without requiring NumPy."""
+    packed = bytearray(len(token_ids) * 4)
+    for index, token_id in enumerate(token_ids):
+        struct.pack_into("<I", packed, index * 4, int(token_id))
+    return bytes(packed)
 
 
 def _gradient_audit(model: torch.nn.Module, trainer: LongContextCausalTrainer) -> dict:
@@ -89,6 +98,7 @@ def run_benchmark(
     device: str = "cpu",
     learning_rate: float = 1e-4,
     checkpoint_path: str | None = None,
+    gradient_horizon_chunks: int | None = 8,
 ) -> dict:
     source = _load_exact_utf8_source(source_path, byte_count)
     source_kind = "provided_utf8_file" if source_path else "synthetic_compute_control"
@@ -112,6 +122,7 @@ def run_benchmark(
         memory_slots=16,
         chunk_latent_count=4,
         activation_checkpointing=True,
+        gradient_horizon_chunks=gradient_horizon_chunks,
     ).to(device)
     optimizer = torch.optim.AdamW(trainer.parameters(), lr=learning_rate)
     input_ids = torch.tensor([token_ids], dtype=torch.long, device=device)
@@ -157,13 +168,11 @@ def run_benchmark(
         del result
     elapsed = time.perf_counter() - start_time
 
-    token_digest = hashlib.sha256(
-        torch.tensor(token_ids, dtype=torch.int32).numpy().tobytes()
-    ).hexdigest()
+    token_digest = hashlib.sha256(_pack_token_ids(token_ids)).hexdigest()
     chunk_digests = []
     for start in range(0, len(token_ids) - 1, chunk_size):
         end = min(start + chunk_size, len(token_ids) - 1)
-        chunk_bytes = torch.tensor(token_ids[start:end], dtype=torch.int32).numpy().tobytes()
+        chunk_bytes = _pack_token_ids(token_ids[start:end])
         chunk_digests.append({
             "range": [start, end],
             "token_count": end - start,
@@ -210,6 +219,8 @@ def run_benchmark(
         "backward_recomputation": "activation-checkpointed; measured in end-to-end elapsed time",
         "direct_attention_span": chunk_size,
         "activation_checkpointing": True,
+        "gradient_mode": "TBPTT" if gradient_horizon_chunks is not None else "FULL_BPTT",
+        "gradient_horizon_chunks": gradient_horizon_chunks,
         "optimizer_steps": reports,
         "gradient_audit_after_gate_warmup": gradient_audit,
         "elapsed_seconds": elapsed,
@@ -235,6 +246,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--learning-rate", type=float, default=1e-4)
     parser.add_argument("--checkpoint")
+    parser.add_argument("--gradient-horizon-chunks", type=int, default=8)
+    parser.add_argument("--full-bptt", action="store_true")
     args = parser.parse_args(argv)
     report = run_benchmark(
         source_path=args.data,
@@ -243,6 +256,7 @@ def main(argv: list[str] | None = None) -> int:
         device=args.device,
         learning_rate=args.learning_rate,
         checkpoint_path=args.checkpoint,
+        gradient_horizon_chunks=None if args.full_bptt else args.gradient_horizon_chunks,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
     return 0
