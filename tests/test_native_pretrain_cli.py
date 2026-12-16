@@ -58,6 +58,11 @@ class LongContextPretrainCliTests(unittest.TestCase):
             self.assertGreater(report["source_bytes_trained"], 0)
             self.assertEqual(report["target_tokens"], report["history"][0]["target_tokens"])
             self.assertGreater(report["elapsed_seconds"], 0)
+            gradients = report["history"][0]["gradient_health"]
+            self.assertEqual(gradients["physical_layer_count"], 2)
+            self.assertEqual(gradients["layers_with_finite_nonzero_grad"], 2)
+            self.assertTrue(gradients["chunk_compressor"]["finite_nonzero_gradient"])
+            self.assertTrue(gradients["memory_reducer"]["finite_nonzero_gradient"])
             self.assertTrue(checkpoint.is_file())
             payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
             self.assertEqual(payload["identity"]["objective_id"], "LONG_CONTEXT_CAUSAL_LM")
