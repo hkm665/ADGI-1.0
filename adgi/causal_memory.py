@@ -49,12 +49,19 @@ def _tokens(text: str) -> set[str]:
     return {x.casefold() for x in re.findall(r"[\w\u3400-\u9fff]+", text) if x}
 
 
+def _parse_time(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise CausalMemoryError("timestamps must include an explicit UTC offset")
+    return parsed
+
+
 def _time_lt(left: str, right: str) -> bool:
-    return datetime.fromisoformat(left) < datetime.fromisoformat(right)
+    return _parse_time(left) < _parse_time(right)
 
 
 def _time_gt(left: str, right: str) -> bool:
-    return datetime.fromisoformat(left) > datetime.fromisoformat(right)
+    return _parse_time(left) > _parse_time(right)
 
 
 @dataclass(frozen=True)
@@ -304,18 +311,24 @@ class CausalMemoryRuntime:
         ttl = _DECAY_SECONDS[decay]
         if ttl is None:
             return 1.0
-        age = max(0.0, (datetime.fromisoformat(target_time) -
-                        datetime.fromisoformat(item["recorded_at"])).total_seconds())
+        age = max(0.0, (_parse_time(target_time) -
+                        _parse_time(item["recorded_at"])).total_seconds())
         return math.exp(-age / ttl)
 
     def _edges_for(self, ids: set[str], tenant: str, domain: str) -> list[dict[str, Any]]:
         if not ids:
             return []
-        marks = ",".join("?" for _ in ids)
-        rows = self._db.execute(
-            f"SELECT * FROM edges WHERE tenant_id=? AND domain_id=? AND (source_id IN ({marks}) OR target_id IN ({marks}))",
-            (tenant, domain, *ids, *ids)).fetchall()
-        return [dict(row) for row in rows]
+        # Stay below SQLite's conservative bind-variable limit for large seed sets.
+        result = []
+        values = list(ids)
+        for offset in range(0, len(values), 400):
+            chunk = values[offset:offset + 400]
+            marks = ",".join("?" for _ in chunk)
+            rows = self._db.execute(
+                f"SELECT * FROM edges WHERE tenant_id=? AND domain_id=? AND (source_id IN ({marks}) OR target_id IN ({marks}))",
+                (tenant, domain, *chunk, *chunk)).fetchall()
+            result.extend(dict(row) for row in rows)
+        return result
 
     def search(self, query: str, *, subject: str, purpose: str, tenant_id: str,
                domain_id: str, token_budget: int, target_time: str | None = None,
@@ -436,7 +449,8 @@ class CausalMemoryRuntime:
 
     def correct(self, handle: MemoryHandle, replacement: MemoryRecord,
                 *, authority: str, evidence_refs: Iterable[str]) -> MemoryHandle:
-        if not authority.strip() or not tuple(evidence_refs):
+        evidence_refs = tuple(evidence_refs)
+        if not isinstance(authority, str) or not authority.strip() or not evidence_refs:
             raise CausalMemoryError("correction requires authority and evidence references")
         if (replacement.tenant_id, replacement.domain_id, replacement.idempotency_key) == ("", "", ""):
             raise CausalMemoryError("invalid replacement identity")
@@ -554,6 +568,8 @@ class CausalMemoryRuntime:
                 if self.acl_checker is not None and not self.acl_checker(item, subject, purpose):
                     continue
                 if item["metadata"].get("approved_for_training") is not True:
+                    continue
+                if not item["metadata"].get("training_approval_ref"):
                     continue
                 if not item["source_refs"] or not item["source_hash"]:
                     continue
