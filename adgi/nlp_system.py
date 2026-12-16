@@ -477,7 +477,7 @@ class NLPSystem:
         dropped_update_ids = [item["event_id"] for item in dropped_update_events]
         update_ledger = all_update_events[-32:]
         memory_context = _json_copy(dict(memory_context or {
-            "status": "disabled", "items": [], "candidate_count": 0,
+            "status": "disabled", "items": [], "handles": [], "candidate_count": 0,
             "tokens_used": 0, "cache_hits": 0, "omitted_due_to_budget": 0,
         }))
         # This is the retrieval-stage token estimate, before the enclosing
