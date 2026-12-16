@@ -565,7 +565,10 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             self.assertEqual(len(result.items), 1)
             self.assertTrue(seen)
             self.assertIn('"items"', seen[-1])
-            self.assertIn("metadata-value", seen[-1])
+            self.assertNotIn("metadata-value", seen[-1])
+            self.assertNotIn('"tenant_id"', seen[-1])
+            self.assertNotIn('"allowed_subjects"', seen[-1])
+            self.assertNotIn('"idempotency_key"', seen[-1])
             self.assertIn("source:1", seen[-1])
             self.assertIn('"causal_relations"', seen[-1])
             self.assertEqual(result.tokens_used, len(seen[-1]))
@@ -585,7 +588,10 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             self.assertEqual(len(result.items), 1)
             self.assertTrue(seen)
             self.assertIn('"items"', seen[-1])
-            self.assertIn("materialize-metadata", seen[-1])
+            self.assertNotIn("materialize-metadata", seen[-1])
+            self.assertNotIn('"tenant_id"', seen[-1])
+            self.assertNotIn('"allowed_purposes"', seen[-1])
+            self.assertNotIn('"idempotency_key"', seen[-1])
             self.assertIn("source:1", seen[-1])
             self.assertEqual(result.tokens_used, len(seen[-1]))
         finally:
@@ -759,7 +765,7 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
             self.assertEqual(len(result.items), 1)
             self.assertEqual(result.items[0]["memory_id"], seed.memory_id)
             self.assertEqual(result.items[0]["causal_relations"], [])
-            self.assertEqual(result.tokens_used, runtime._count_tokens({"items": result.items}))
+            self.assertEqual(result.tokens_used, runtime._count_model_tokens(result.items))
         finally:
             runtime.close()
 
