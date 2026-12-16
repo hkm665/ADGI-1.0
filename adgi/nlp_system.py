@@ -785,6 +785,11 @@ class NLPSystem:
                                 for h in retrieved.handles],
                     "candidate_count": retrieved.candidate_count,
                     "tokens_used": retrieved.tokens_used,
+                    "tokens_used_method": (
+                        "semantic_projection_estimate"
+                        if self.memory_runtime.token_counter is None
+                        else "injected_projection_token_counter"
+                    ),
                     "cache_hits": retrieved.cache_hits,
                     "omitted_due_to_budget": retrieved.omitted_due_to_budget,
                 }
