@@ -166,6 +166,73 @@ class FullContextComputeTests(unittest.TestCase):
                     self.assertGreater(float(grad[11:20].abs().sum()), 0.0)
                     self.assertGreater(float(grad[21].abs().sum()), 0.0)
 
+    def test_ragged_batch_gradients_match_independent_requests(self):
+        input_ids = torch.tensor([
+            [11, 12, 13, 14, 15, 16, 17, 18, 19],
+            [21, 0, 0, 0, 0, 0, 0, 0, 0],
+        ])
+        attention_mask = torch.tensor([
+            [1, 1, 1, 1, 1, 1, 1, 1, 1],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0],
+        ])
+
+        for exchange_interval in (0, 1):
+            for gradient_checkpointing in (False, True):
+                with self.subTest(
+                    exchange_interval=exchange_interval,
+                    gradient_checkpointing=gradient_checkpointing,
+                ):
+                    torch.manual_seed(1701)
+                    model = self._model()
+                    computer = FullContextComputer(
+                        model, chunk_size=2, chunk_batch_size=2,
+                        latent_count=4, exchange_interval=exchange_interval,
+                        gradient_checkpointing=gradient_checkpointing,
+                    )
+                    parameters = tuple(computer.parameters())
+                    batched = computer(input_ids, attention_mask=attention_mask)
+                    batched_gradients = []
+                    for row in range(input_ids.shape[0]):
+                        loss = batched["cognitive_state_vectors"][row:row + 1].square().mean()
+                        gradients = torch.autograd.grad(
+                            loss, parameters, retain_graph=row + 1 < input_ids.shape[0],
+                            allow_unused=True,
+                        )
+                        batched_gradients.append(gradients)
+
+                    for row in range(input_ids.shape[0]):
+                        single_ids = input_ids[row:row + 1, attention_mask[row].bool()]
+                        single = computer(single_ids)
+                        self.assertTrue(torch.allclose(
+                            batched["cognitive_state_vectors"][row:row + 1],
+                            single["cognitive_state_vectors"],
+                            atol=2e-5, rtol=2e-4,
+                        ))
+                        single_loss = single["cognitive_state_vectors"].square().mean()
+                        single_gradients = torch.autograd.grad(
+                            single_loss, parameters, allow_unused=True,
+                        )
+                        for name, batched_grad, single_grad in zip(
+                            (name for name, _ in computer.named_parameters()),
+                            batched_gradients[row], single_gradients,
+                        ):
+                            with self.subTest(
+                                exchange_interval=exchange_interval,
+                                gradient_checkpointing=gradient_checkpointing,
+                                row=row,
+                                parameter=name,
+                            ):
+                                self.assertEqual(
+                                    batched_grad is None, single_grad is None,
+                                    msg=f"gradient-use mismatch for {name}",
+                                )
+                                if batched_grad is not None:
+                                    self.assertTrue(torch.allclose(
+                                        batched_grad, single_grad,
+                                        atol=2e-5, rtol=2e-4,
+                                    ), msg=f"gradient mismatch for {name}",
+                                    )
+
     def test_baseline_chunks_preserve_request_global_rope_positions(self):
         model = self._model().eval()
         observed = []
