@@ -727,41 +727,23 @@ class NLPSystem:
                     current_turn = payload["recent_turns"][-1]
                     compact_loss = loss_summary(compact=True)
                     payload = {
-                        "conversation_id": state.conversation_id,
-                        "conversation_version": state.version,
-                        "recent_turns": [current_turn],
-                        "prior_interpretation_candidates": [],
-                        "discourse_update_ledger": [],
-                        "retrieved_memory": {
-                            "status": memory_context.get("status", "loaded"),
-                            "items": [],
-                            "handles": [],
-                            "candidate_count": memory_context.get("candidate_count", 0),
-                            "tokens_used": memory_context.get("retrieval_tokens_used", 0),
-                            "retrieval_tokens_used": memory_context.get("retrieval_tokens_used", 0),
-                            "tokens_used_method": memory_context.get("tokens_used_method", "semantic_projection_estimate"),
-                            "tokens_used_scope": "model_visible_memory_projection_before_context_eviction",
-                            "cache_hits": memory_context.get("cache_hits", 0),
-                            "omitted_due_to_context_budget": (
-                                memory_context.get("omitted_due_to_context_budget", 0)
-                                + len(dropped_memory_ids)
-                            ),
-                        },
-                        "context_rules": [
-                            "Context is incomplete; use only the retained current turn and ask when prior evidence is needed."
-                        ],
+                        # Keep the current user statement and a compact loss
+                        # marker. The omitted provider metadata is recoverable
+                        # from host-side state; no action/reconciliation can be
+                        # authorized from this incomplete context.
+                        "recent_turns": [{
+                            "turn_id": current_turn["turn_id"],
+                            "role": current_turn["role"],
+                            "content": current_turn["content"],
+                            "source": current_turn.get("source", "user_input"),
+                        }],
                         "context_truncated": True,
                         "context_continuity_status": "incomplete_requires_clarification",
-                        "context_loss_manifest": {"character_budget": compact_loss},
-                        "dialogue_state_proposal": {
-                            "schema_version": "adgi-dialogue-state-proposal-v1",
-                            "status": "incomplete_requires_clarification",
-                            "items": [],
-                            "context_complete": False,
-                            "reconciliation_suppressed": True,
-                            "applied": False,
-                            "world_state_mutated": False,
-                            "dispatch_authority": "none",
+                        "context_loss_manifest": {
+                            "character_budget": {
+                                "dropped_turn_count": compact_loss["dropped_turn_count"],
+                                "dropped_ids_sha256": compact_loss["dropped_ids_sha256"],
+                            },
                         },
                     }
                     if len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > self.config.context_char_limit:
