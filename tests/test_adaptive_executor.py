@@ -184,6 +184,11 @@ class AdaptiveExecutorTests(unittest.TestCase):
         model = self.make_model()
         model.train()
         tokens = torch.tensor([[1, 4, 5, 6]])
+        # A zeroed LM head blocks gradients into the Transformer; use a
+        # non-degenerate head for the layer-participation assertion.
+        with torch.no_grad():
+            model.lm_head.weight.normal_(mean=0.0, std=0.02)
+            model.lm_head.bias.zero_()
         output = multi_exit_training_forward(
             model, tokens, tokens, stage_size=8, distillation_coefficient=0.02
         )
