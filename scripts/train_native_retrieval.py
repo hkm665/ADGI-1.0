@@ -126,7 +126,7 @@ def main() -> int:
         save_native_checkpoint(
             output_path,
             result["model"],
-            optimizer=result["optimizer"],
+            optimizer=None,
             training_state={
                 "completed_epochs": result["completed_epochs"],
                 "global_step": result["global_step"],
@@ -142,10 +142,9 @@ def main() -> int:
                     "cognitive_state_mode": training_config.cognitive_state_mode,
                 },
                 "partial_epoch": bool(result["stopped_at_max_steps"]),
-                "resume_policy": (
-                    "restart_incomplete_epoch_from_start"
-                    if result["stopped_at_max_steps"] else "continue_next_epoch"
-                ),
+                "checkpoint_kind": "partial_inference_snapshot",
+                "resume_supported": False,
+                "resume_policy": "inference_only",
             },
             tokenizer_metadata=checkpoint_metadata,
         )
@@ -162,6 +161,7 @@ def main() -> int:
             "history": result["history"],
             "status": "stopped_at_max_steps" if result["stopped_at_max_steps"] else "completed",
             "partial_epoch_checkpoint": bool(result["stopped_at_max_steps"]),
+        "resume_supported": checkpoint_saved_by_trainer or False,
             "checkpoint_saved_by_epoch_trainer": checkpoint_saved_by_epoch_trainer,
         },
         "sealed_test": sealed,
