@@ -146,6 +146,7 @@ class RetrievalResult:
     candidate_count: int
     cache_hits: int
     omitted_due_to_budget: int
+    token_count_mode: str = "utf8_bytes_div_4_approx"
 
 
 class CausalMemoryRuntime:
@@ -846,8 +847,11 @@ class CausalMemoryRuntime:
             if len(retained_output) != len(output):
                 output = retained_output
                 handles = retained_handles
-                used = self._count_tokens({"items": output})
-            return RetrievalResult(output, handles, used, len(candidates), hits, omitted)
+                used = self._count_model_tokens(output)
+            return RetrievalResult(
+                output, handles, used, len(candidates), hits, omitted,
+                token_count_mode=self.token_count_mode,
+            )
 
     def correct(self, handle: MemoryHandle, replacement: MemoryRecord,
                 *, authority: str, evidence_refs: Iterable[str]) -> MemoryHandle:
