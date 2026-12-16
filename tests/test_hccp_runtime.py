@@ -100,8 +100,29 @@ class HCCPRuntimeTests(unittest.TestCase):
         self.assertEqual(result["active_older_evidence"], [])
         self.assertEqual(result["metrics"]["recent_verbatim_turn_count"], 1)
 
+    def test_recent_duplicate_alias_does_not_reinject_older_canonical_fact(self):
+        self.runtime.append_turn(
+            "s1", "t1", "预算100元",
+            evidence_records=[{
+                "id": "budget-old", "text": "预算100元", "kind": "fact",
+                "claim_key": "budget",
+            }],
+        )
+        self.runtime.append_turn(
+            "s1", "t2", "预算100元，按这个执行",
+            evidence_records=[{
+                "id": "budget-recent", "text": "预算100元", "kind": "fact",
+                "claim_key": "budget",
+            }],
+        )
+        result = self.runtime.materialize(
+            "s1", token_budget=20, token_counter=self.count,
+            recent_turn_limit=1,
+        )
+        self.assertEqual(result["active_older_evidence"], [])
+
     def test_assistant_or_model_candidate_evidence_requires_independent_verification(self):
-        with self.assertRaisesRegex(ValueError, "independently verified"):
+        with self.assertRaisesRegex(ValueError, "independent evidence_verifier"):
             self.runtime.append_turn(
                 "s1", "assistant-1", "我认为库存100",
                 role="assistant",
@@ -109,20 +130,23 @@ class HCCPRuntimeTests(unittest.TestCase):
                     "id": "assistant-fact", "text": "库存100", "kind": "fact",
                 }],
             )
-        with self.assertRaisesRegex(ValueError, "independently verified"):
+        with self.assertRaisesRegex(ValueError, "independent evidence_verifier"):
             self.runtime.append_turn(
                 "s1", "user-1", "库存100",
                 evidence_records=[{
                     "id": "candidate", "text": "库存100", "kind": "fact",
-                    "origin": "model_candidate",
+                    "origin": "model_candidate", "verified": True,
                 }],
             )
-        result = self.runtime.append_turn(
+
+        approved_runtime = HCCPRuntime(
+            evidence_verifier=lambda item: item.get("text") == "库存100"
+        )
+        result = approved_runtime.append_turn(
             "s1", "assistant-2", "已验证的历史事实",
             role="assistant",
             evidence_records=[{
                 "id": "verified-fact", "text": "库存100", "kind": "fact",
-                "verified": True,
             }],
         )
         self.assertEqual(result["status"], "appended")
