@@ -110,6 +110,32 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         with self.assertRaises(CausalMemoryError):
             self.runtime.write(self.record("bad-acl", "bad", allowed_subjects=()))
 
+    def test_conflict_archive_and_training_export_gates(self):
+        a = self.runtime.write(self.record("a", "candidate A"))
+        b = self.runtime.write(self.record("b", "candidate B"))
+        self.runtime.mark_conflict((a, b), tenant_id="t1", domain_id="d1",
+                                   conflict_type="incompatible claims",
+                                   evidence_refs=("review:1",))
+        self.assertEqual(self.runtime.get(a, **self.scope)["status"], "CONFLICTED")
+        approved = self.runtime.write(self.record(
+            "approved", "approved corpus item",
+            metadata={"approved_for_training": True, "training_approval_ref": "approval:7"}))
+        unapproved = self.runtime.write(self.record("not-approved", "runtime-only memory"))
+        exported = self.runtime.export_training_records(**self.scope)
+        self.assertIn(approved.memory_id, [x["memory_id"] for x in exported])
+        self.assertNotIn(unapproved.memory_id, [x["memory_id"] for x in exported])
+        self.runtime.archive(approved, tenant_id="t1", domain_id="d1", reason="retention request")
+        self.assertEqual(self.runtime.get(approved, **self.scope)["status"], "ARCHIVED")
+
+    def test_materialize_respects_token_budget_and_acl(self):
+        h1 = self.runtime.write(self.record("short", "tiny"))
+        h2 = self.runtime.write(self.record("long", "a substantially longer memory payload"))
+        result = self.runtime.materialize((h1, h2), token_budget=2, **self.scope)
+        self.assertLessEqual(result.tokens_used, 2)
+        self.assertEqual(len(result.items), 1)
+        with self.assertRaises(PermissionError):
+            self.runtime.materialize((h1,), token_budget=20, **{**self.scope, "subject": "mallory"})
+
     def test_cache_keys_include_subject_purpose_and_policy_version(self):
         handle = self.runtime.write(self.record("cache", "cache value"))
         self.runtime.get(handle, **self.scope, policy_version="1")
