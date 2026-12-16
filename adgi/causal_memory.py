@@ -109,7 +109,8 @@ class CausalMemoryRuntime:
 
     def __init__(self, path: str | Path = ":memory:", *, cache_capacity: int = 512,
                  graph_cache_capacity: int = 256, acl_checker=None,
-                 evidence_validator=None, token_counter=None):
+                 evidence_validator=None, token_counter=None,
+                 semantic_retriever=None):
         if cache_capacity < 0 or graph_cache_capacity < 0:
             raise CausalMemoryError("cache capacities must be non-negative")
         self.path = str(path)
@@ -118,6 +119,7 @@ class CausalMemoryRuntime:
         self.acl_checker = acl_checker
         self.evidence_validator = evidence_validator
         self.token_counter = token_counter
+        self.semantic_retriever = semantic_retriever
         self._cache: OrderedDict[tuple, dict[str, Any]] = OrderedDict()
         self._graph_cache: OrderedDict[tuple, list[dict[str, Any]]] = OrderedDict()
         self._lock = threading.RLock()
@@ -428,6 +430,21 @@ class CausalMemoryRuntime:
         type_filter = set(entity_types or ())
         if type_filter - ENTITY_TYPES:
             raise CausalMemoryError("unsupported entity type filter")
+        semantic_scores: dict[tuple[str, int], float] = {}
+        if self.semantic_retriever is not None:
+            proposed = self.semantic_retriever(
+                query, tenant_id, domain_id, max(32, max_fanout * max(1, max_hops)))
+            for candidate in proposed:
+                if not isinstance(candidate, (tuple, list)) or len(candidate) != 3:
+                    raise CausalMemoryError("semantic_retriever must return (memory_id, version, score) triples")
+                memory_id, version, score = candidate
+                if (not isinstance(memory_id, str) or not memory_id
+                    or isinstance(version, bool) or not isinstance(version, int) or version < 1
+                    or isinstance(score, bool) or not isinstance(score, (int, float))
+                    or not math.isfinite(score) or not 0 <= score <= 1):
+                    raise CausalMemoryError("semantic retrieval candidate is malformed")
+                key = (memory_id, version)
+                semantic_scores[key] = max(float(score), semantic_scores.get(key, 0.0))
         with self._lock:
             rows = self._db.execute(
                 "SELECT * FROM memories WHERE tenant_id=? AND domain_id=? AND status IN ('ACTIVE','CONFLICTED','VERIFYING') ORDER BY version DESC",
@@ -444,16 +461,23 @@ class CausalMemoryRuntime:
                 if freshness <= 0:
                     continue
                 terms = _tokens(item["content"] + " " + " ".join(item["metadata"].keys()))
-                relevance = len(qtokens & terms) / max(1, len(qtokens))
-                if relevance <= 0 and query.casefold() not in item["content"].casefold():
+                lexical_relevance = len(qtokens & terms) / max(1, len(qtokens))
+                lexical_relevance = max(
+                    lexical_relevance,
+                    1.0 if query.casefold() in item["content"].casefold() else 0.0,
+                )
+                semantic_relevance = semantic_scores.get(
+                    (item["memory_id"], int(item["version"])), 0.0)
+                relevance = max(lexical_relevance, semantic_relevance)
+                if relevance <= 0:
                     continue
-                relevance = max(relevance, 1.0 if query.casefold() in item["content"].casefold() else 0.0)
                 conflict_penalty = 0.2 if item["status"] == "CONFLICTED" else 0.0
                 score = (0.20 * item["importance"] + 0.20 * item["causal_value"]
                          + 0.15 * freshness + 0.20 * item["reliability"]
                          + 0.10 * item["reuse_utility"] + 0.15 * relevance
                          - conflict_penalty)
-                item.update({"freshness": freshness, "query_relevance": relevance, "priority": score})
+                item.update({"freshness": freshness, "query_relevance": relevance,
+                             "semantic_relevance": semantic_relevance, "priority": score})
                 candidates.append(item)
             candidates.sort(key=lambda x: (x["priority"], x["recorded_at"]), reverse=True)
             # Version is part of node identity. Never collapse two pinned versions
@@ -533,6 +557,7 @@ class CausalMemoryRuntime:
                         + 0.25 * edge_strength
                     ) * freshness
                     item.update({"freshness": freshness, "query_relevance": 0.0,
+                                 "semantic_relevance": 0.0,
                                  "priority": node_score, "graph_edge_strength": edge_strength})
                     ranked_candidates.append((node_score, item["recorded_at"], mid, version, item))
                 ranked_candidates.sort(key=lambda row: (row[0], row[1], row[2], row[3]), reverse=True)
@@ -555,6 +580,7 @@ class CausalMemoryRuntime:
                 hits += int(was_cached)
                 payload.update({"priority": item["priority"], "freshness": item["freshness"],
                                 "query_relevance": item["query_relevance"],
+                                "semantic_relevance": item.get("semantic_relevance", 0.0),
                                 "causal_relations": []})
                 estimate = self._count_tokens({"items": [*output, payload]})
                 if estimate > token_budget:
