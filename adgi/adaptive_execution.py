@@ -60,9 +60,6 @@ class AdaptiveExecutionRunner:
                 or not 0.0 < float(controller_threshold) < 1.0
             ):
                 raise ValueError("controller_threshold must be in (0, 1)")
-        if calibration is not None:
-            calibration.validate()
-
     @staticmethod
     def _neutral_signals() -> AdaptiveComputeSignals:
         """No provider means full-depth only, not an automatic abstention."""
