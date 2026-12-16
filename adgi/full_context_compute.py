@@ -235,6 +235,10 @@ class FullContextComputer(nn.Module):
                         "periodic exchange chunk microbatch exceeds MoE max_routed_tokens; "
                         "reduce chunk_size, chunk_batch_size, or request batch size"
                     )
+                # Do not run the expensive Transformer on empty [chunk, request]
+                # rows created by ragged batches. Keep the same flattened row order
+                # for hidden states, masks, RoPE positions and request-local latents.
+                active_rows = torch.nonzero(flat_mask.any(dim=1), as_tuple=True)[0]
                 group_latents = latents.unsqueeze(0).expand(
                     len(group_indices), -1, -1, -1
                 ).reshape(len(group_indices) * batch_size, latents.shape[1], latents.shape[2])
@@ -248,6 +252,12 @@ class FullContextComputer(nn.Module):
                     valid_tokens=valid_tokens,
                     device=input_ids.device,
                 )
+                active_hidden = flat_hidden.index_select(0, active_rows)
+                active_mask = flat_mask.index_select(0, active_rows)
+                active_latents = group_latents.index_select(0, active_rows)
+                active_latent_mask = group_latent_mask.index_select(0, active_rows)
+                active_position_ids = group_position_ids.index_select(0, active_rows)
+
                 def run_range(
                     hidden, mask, state, state_mask, position_ids,
                     _layer_start=layer_start, _layer_end=layer_end,
@@ -267,15 +277,18 @@ class FullContextComputer(nn.Module):
                         aux = result["hidden_states"].sum() * 0.0
                     return result["hidden_states"], aux, result.get("moe_router_stats", [])
                 if self.gradient_checkpointing and self.training and torch.is_grad_enabled():
-                    hidden_out, aux_loss, router_stats = checkpoint(
-                        run_range, flat_hidden, flat_mask, group_latents,
-                        group_latent_mask, group_position_ids, use_reentrant=False,
+                    active_hidden_out, aux_loss, router_stats = checkpoint(
+                        run_range, active_hidden, active_mask, active_latents,
+                        active_latent_mask, active_position_ids, use_reentrant=False,
                     )
                 else:
-                    hidden_out, aux_loss, router_stats = run_range(
-                        flat_hidden, flat_mask, group_latents, group_latent_mask,
-                        group_position_ids,
+                    active_hidden_out, aux_loss, router_stats = run_range(
+                        active_hidden, active_mask, active_latents,
+                        active_latent_mask, active_position_ids,
                     )
+                hidden_out = active_hidden_out.new_zeros(flat_hidden.shape).index_copy(
+                    0, active_rows, active_hidden_out,
+                )
                 if group_valid_tokens:
                     range_layers = layer_end - layer_start
                     token_layer_weight = group_valid_tokens * range_layers
@@ -509,15 +522,24 @@ class FullContextComputer(nn.Module):
                 valid_tokens=valid_tokens,
                 device=input_ids.device,
             )
+            # Skip all-empty chunk/request rows before the deep Transformer stack.
+            # index_copy is out-of-place so gradients still flow to every active row.
+            active_rows = torch.nonzero(flat_mask.any(dim=1), as_tuple=True)[0]
+            active_ids = flat_ids.index_select(0, active_rows)
+            active_mask = flat_mask.index_select(0, active_rows)
+            active_position_ids = group_position_ids.index_select(0, active_rows)
             if self.gradient_checkpointing and self.training and torch.is_grad_enabled():
-                hidden, aux_loss, router_stats = checkpoint(
-                    self._encode_chunk, flat_ids, flat_mask, group_position_ids,
+                active_hidden, aux_loss, router_stats = checkpoint(
+                    self._encode_chunk, active_ids, active_mask, active_position_ids,
                     use_reentrant=False,
                 )
             else:
-                hidden, aux_loss, router_stats = self._encode_chunk(
-                    flat_ids, flat_mask, group_position_ids,
+                active_hidden, aux_loss, router_stats = self._encode_chunk(
+                    active_ids, active_mask, active_position_ids,
                 )
+            hidden = active_hidden.new_zeros(
+                (flat_ids.shape[0], self.chunk_size, active_hidden.shape[-1])
+            ).index_copy(0, active_rows, active_hidden)
             router_stats_by_microbatch.append(router_stats)
             group_valid_tokens = int(flat_mask.sum().item())
             if group_valid_tokens:
