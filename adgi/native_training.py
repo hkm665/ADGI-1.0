@@ -220,6 +220,8 @@ def _validated_multi_round_metadata(value: Optional[Mapping[str, Any]]) -> dict[
     if not isinstance(value, Mapping):
         raise TypeError("multi_round_metadata must be a mapping")
     clean = dict(value)
+    if clean.get("schema") != "adgi-mrke-round-v1":
+        raise ValueError("multi-round metadata schema is unsupported")
     required = {
         "schema", "round_id", "round_index", "round_objective",
         "source_corpus_id", "source_digest", "round_policy_version",
@@ -227,8 +229,6 @@ def _validated_multi_round_metadata(value: Optional[Mapping[str, Any]]) -> dict[
     missing = required - set(clean)
     if missing:
         raise ValueError(f"multi-round metadata is missing fields: {sorted(missing)}")
-    if clean.get("schema") != "adgi-mrke-round-v1":
-        raise ValueError("multi-round metadata schema is unsupported")
     for key in ("round_id", "round_objective", "source_corpus_id", "round_policy_version"):
         if not isinstance(clean.get(key), str) or not clean[key].strip():
             raise ValueError(f"multi-round metadata {key} must be a non-empty string")
