@@ -8,7 +8,7 @@ from pathlib import Path
 
 import torch
 
-from adgi.native_training import save_native_checkpoint
+from adgi.native_training import NativeTrainingConfig, save_native_checkpoint, train_native_transformer
 from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
@@ -91,6 +91,33 @@ class NativeEvidenceSFTCliTests(unittest.TestCase):
             self.assertEqual(metadata["objective"], "native-evidence-conditioned-answer-sft-v1")
             self.assertEqual(metadata["pretrained_checkpoint_sha256"], base_digest)
             self.assertEqual(metadata["pretrained_global_step"], 2)
+            training_state = payload["training_state"]
+            self.assertEqual(training_state["completed_epochs"], 0)
+            self.assertEqual(training_state["global_step"], 1)
+            self.assertTrue(training_state["partial_epoch"])
+            self.assertEqual(
+                training_state["resume_policy"],
+                "inference_only",
+            )
+            self.assertFalse(training_state["resume_supported"])
+            self.assertEqual(training_state["checkpoint_kind"], "partial_inference_snapshot")
+            self.assertIsNone(payload["optimizer_state"])
+            resume_model = build_model(config)
+            before_resume = {
+                name: value.detach().clone()
+                for name, value in resume_model.state_dict().items()
+            }
+            with self.assertRaisesRegex(ValueError, "inference-only partial snapshot"):
+                train_native_transformer(
+                    resume_model,
+                    [],
+                    config=NativeTrainingConfig(epochs=1),
+                    resume_from=output_path,
+                )
+            self.assertTrue(all(
+                torch.equal(value, resume_model.state_dict()[name])
+                for name, value in before_resume.items()
+            ))
             self.assertEqual(len(metadata["train_group_ids"]) + len(metadata["validation_group_ids"]), 3)
             self.assertEqual(json.loads(completed.stdout)["global_step"], 1)
 

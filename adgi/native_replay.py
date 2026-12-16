@@ -132,7 +132,7 @@ def _fingerprint(example, provenance):
             digest.update(str(tuple(tensor.shape)).encode())
             # Viewing as bytes supports dtypes such as bfloat16 that NumPy cannot
             # represent directly, while preserving the exact tensor payload.
-            digest.update(tensor.view(torch.uint8).numpy().tobytes())
+            digest.update(bytes(tensor.view(torch.uint8).untyped_storage()))
         else:
             digest.update(str(value).encode("utf-8"))
     for key in sorted(provenance):

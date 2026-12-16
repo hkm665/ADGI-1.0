@@ -85,7 +85,7 @@ def _named_tensor_sha256(items: Mapping[str, Any]) -> str:
         digest.update(name.encode("utf-8"))
         digest.update(str(value.dtype).encode("ascii"))
         digest.update(str(tuple(value.shape)).encode("ascii"))
-        digest.update(tensor.view(torch.uint8).numpy().tobytes())
+        digest.update(bytes(tensor.view(torch.uint8).untyped_storage()))
     return digest.hexdigest()
 
 
@@ -121,6 +121,8 @@ def _is_lcsi_state_name(name: str) -> bool:
         _is_native_layer_lcsi_reader_name(name)
         or name.startswith("lcsi.reader.")
         or name.startswith("lcsi.encoder.")
+        or name.startswith("cognitive_state_record_mlp.")
+        or name.startswith("cognitive_state_record_norm.")
     )
 
 
@@ -132,7 +134,11 @@ def native_lcsi_parameter_manifest(model: Any) -> dict[str, list[str]]:
     reader_names = sorted(name for name in named_parameters if _is_lcsi_reader_name(name))
     private_encoder_names = sorted(
         name for name in named_parameters
-        if name.startswith("lcsi.encoder.")
+        if (
+            name.startswith("lcsi.encoder.")
+            or name.startswith("cognitive_state_record_mlp.")
+            or name.startswith("cognitive_state_record_norm.")
+        )
     )
     shared_embedding_names = sorted(
         name for name in named_parameters
@@ -295,29 +301,72 @@ def load_native_checkpoint(
         }
     for key in ("moe_num_experts", "moe_top_k", "moe_aux_loss_coefficient", "moe_max_routed_tokens"):
         saved_config.setdefault(key, defaults[key])
-    if saved_config != expected_config:
+    # max_position_embeddings is a non-parametric RoPE capacity. Old configs
+    # did not store it, so infer their historical capacity from max_seq_len.
+    saved_config.setdefault(
+        "max_position_embeddings",
+        saved_config.get("max_seq_len", defaults["max_position_embeddings"]),
+    )
+    saved_position_capacity = (
+        saved_config["max_position_embeddings"] or saved_config["max_seq_len"]
+    )
+    expected_position_capacity = (
+        expected_config["max_position_embeddings"] or expected_config["max_seq_len"]
+    )
+    saved_architecture = {
+        key: value for key, value in saved_config.items()
+        if key != "max_position_embeddings"
+    }
+    expected_architecture = {
+        key: value for key, value in expected_config.items()
+        if key != "max_position_embeddings"
+    }
+    if (
+        saved_architecture != expected_architecture
+        or expected_position_capacity < saved_position_capacity
+    ):
         raise ValueError("checkpoint model configuration does not match target model")
     expected_state = model.state_dict()
     expected_keys = set(expected_state)
     saved_keys = set(model_state)
     missing_keys = expected_keys - saved_keys
     unexpected_keys = saved_keys - expected_keys
-    # A pre-LCSI checkpoint may load into an explicitly LCSI-enabled model only
-    # when the entire LCSI parameter set is absent; partial payloads are invalid.
+    # A pre-LCSI checkpoint may omit the entire LCSI set. Older LCSI
+    # checkpoints may also predate the newly introduced identity-initialized
+    # root typed-record encoder; allow exactly that complete new-key set to be
+    # absent, but continue rejecting arbitrary partial LCSI payloads.
     lcsi_keys = set(native_lcsi_parameter_manifest(model)["lcsi_state_dict_keys"])
-    legacy_lcsi_checkpoint = bool(lcsi_keys) and missing_keys == lcsi_keys
+    typed_record_encoder_keys = {
+        key for key in lcsi_keys
+        if key.startswith("cognitive_state_record_mlp.")
+        or key.startswith("cognitive_state_record_norm.")
+    }
+    legacy_lcsi_checkpoint = bool(lcsi_keys) and (
+        missing_keys == lcsi_keys
+        or (bool(typed_record_encoder_keys) and missing_keys == typed_record_encoder_keys)
+    )
     if unexpected_keys or (missing_keys and not legacy_lcsi_checkpoint):
         raise ValueError(
             "checkpoint model parameters do not match target model "
             f"(missing={sorted(missing_keys)}, unexpected={sorted(unexpected_keys)})"
         )
     if legacy_lcsi_checkpoint:
-        model_state = {**model_state, **{key: expected_state[key] for key in lcsi_keys}}
+        model_state = {
+            **model_state,
+            **{key: expected_state[key] for key in missing_keys},
+        }
     continual_state = _validated_ewc_checkpoint_state(payload.get("continual_learning_state"))
     replay_state = _validated_replay_buffer_state(payload.get("replay_buffer_state"))
     training_metadata = payload.get("training_state", {})
     if not isinstance(training_metadata, Mapping):
         raise ValueError("checkpoint training_state must be a mapping")
+    # Partial snapshots are valid for inference/evaluation, but must never be
+    # mistaken for resumable training state. Reject before mutating model or
+    # optimizer objects supplied by the caller.
+    if optimizer is not None and training_metadata.get("resume_supported") is False:
+        raise ValueError(
+            "checkpoint is an inference-only partial snapshot and cannot resume training"
+        )
     if not isinstance(require_ewc_state, bool):
         raise TypeError("require_ewc_state must be a boolean")
     if expected_cognitive_state_mode is not None:
@@ -498,10 +547,10 @@ def configure_native_lcsi_trainability(
     train_lora_adapters: bool = False,
     train_moe_parameters: bool = False,
 ) -> dict[str, Any]:
-    """Freeze the Native backbone and expose the canonical in-block LCSI readers.
+    """Freeze the Native backbone and expose LCSI readers plus typed-record encoder.
 
-    The typed record encoder has no private parameters: it uses the shared token
-    and context-type embeddings. Those embeddings stay frozen in adapter-only
+    The learned record-level encoder is private LCSI state. Token and context-type
+    embeddings remain shared with the backbone and stay frozen in adapter-only
     mode unless train_shared_state_embeddings=True is explicitly requested.
     """
     _require_torch()
