@@ -255,12 +255,13 @@ The following implementation slices have been submitted as separate Draft PRs an
 - **Immutable tokenizer artifact path:** `adgi/native_tokenizer_artifact.py` provides versioned SHA-256 integrity and no-overwrite publication; the native pretraining CLI exposes explicit artifact load/first-create flags. This is an explicit path; legacy invocations without artifact flags are not silently migrated.
 - **Interleaved replay API:** `train_native_transformer()` supports deterministic interleaving and a requested example-level `replay_fraction`; actual example and effective-token ratios are recorded separately. Short replay buffers may yield lower realized ratios.
 - **Optimizer policy API:** `CONTINUE_OPTIMIZER` restores optimizer moments; `RESET_OPTIMIZER` restores model weights but starts without prior optimizer moments. The chosen policy and actual action are recorded.
+- **Linear LR warmup:** `lr_warmup_steps` applies a step-based linear warmup; progress and base learning rates are checkpointed. Resume continues the warmup by default; changing the warmup contract requires explicit `restart_lr_warmup=True`.
 
 The following remain incomplete and are not implied by the above slices:
 
 1. A governed immutable artifact registry and full model/tokenizer/version package promotion service.
 2. A CLI-level approved replay-buffer ingestion/export workflow with source approval and privacy controls.
-3. Learning-rate/scheduler warmup continuation and explicit scheduler-state checkpointing.
+3. Full scheduler family selection/calibration and scheduler-specific state checkpointing beyond the current linear warmup counter/base-LR contract.
 4. Governed MRKE cross-round transitions that pin parent checkpoint SHA and prior-ledger digest without rewriting historical round identity.
 5. Automated forgetting sentinels, independent sealed benchmark custody, pre-registered hard floors/weights, NO-TRAIN matched-compute evaluation, candidate promotion and atomic rollback.
 6. Adequately powered learning/retention experiments. CI and synthetic mechanism tests are pipeline evidence only, not proof of generalized capability gain.
