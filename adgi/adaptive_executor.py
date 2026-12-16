@@ -526,9 +526,10 @@ def multi_exit_training_forward(
         per_token_kl = F.kl_div(
             student_log_probs, teacher_probs, reduction="none"
         ).sum(dim=-1)
+        valid_targets = combined_labels[:, 1:] != -100
         if attention_mask is not None:
-            valid = attention_mask[:, 1:].bool()
-            per_token_kl = per_token_kl.masked_select(valid)
+            valid_targets = valid_targets & attention_mask[:, 1:].bool()
+        per_token_kl = per_token_kl.masked_select(valid_targets)
         item["distillation_loss"] = per_token_kl.mean()
     if exit_loss_weights is None:
         weights = tuple(1.0 / len(exits) for _ in exits)
