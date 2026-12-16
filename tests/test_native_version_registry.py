@@ -11,6 +11,8 @@ from adgi.native_version_registry import (
     register_version_package,
     rollback_version,
     verify_version_registry,
+    _append_event,
+    _write_pointer,
 )
 
 
@@ -87,6 +89,33 @@ class NativeVersionRegistryTests(unittest.TestCase):
             self.assertEqual(report["active_package_sha256"], first)
             self.assertEqual(report["event_count"], 8)
 
+    def test_pending_intent_is_reconciled_after_pointer_swap_crash(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            digest, _, _ = self.make_registered(root / "source", root / "registry", "one")
+            registry = root / "registry"
+            intent = {
+                "from_package_sha256": None,
+                "to_package_sha256": digest,
+                "generation": 1,
+                "operation": "PROMOTE",
+                "reason": "simulated crash recovery",
+            }
+            _append_event(registry, "PROMOTION_INTENT", intent)
+            _write_pointer(registry, {
+                "schema": "adgi-training-version-registry-v1",
+                "generation": 1,
+                "package_sha256": digest,
+                "previous_package_sha256": None,
+                "operation": "PROMOTE",
+                "reason": "simulated crash recovery",
+            })
+            report = verify_version_registry(registry)
+            self.assertTrue(report["pending_promotion_commit"])
+            active = get_active_version(registry)
+            self.assertEqual(active["pointer"]["package_sha256"], digest)
+            self.assertFalse(verify_version_registry(registry)["pending_promotion_commit"] is False)
+
     def test_event_journal_tampering_is_detected(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -100,6 +129,15 @@ class NativeVersionRegistryTests(unittest.TestCase):
             lines[0] = lines[0].replace("REGISTERED", "REG1STERED")
             journal.write_text("\n".join(lines) + "\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                verify_version_registry(root / "registry")
+
+    def test_registry_verifies_inactive_registered_package_integrity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, _, first_path = self.make_registered(root / "source-a", root / "registry", "one")
+            _, _, second_path = self.make_registered(root / "source-b", root / "registry", "two")
+            (Path(second_path) / "model.pt").write_bytes(b"tampered inactive package")
+            with self.assertRaisesRegex(ValueError, "integrity mismatch: model_checkpoint"):
                 verify_version_registry(root / "registry")
 
     def test_registry_rejects_malformed_package_digest_before_path_resolution(self):
