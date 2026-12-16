@@ -204,6 +204,19 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertEqual(generated.shape[0], 1)
             self.assertEqual(generated.shape[1], 5)
 
+    def test_lcsi_manifest_includes_root_record_encoder_parameters(self):
+        model = build_model(self.config(enable_lcsi=True))
+        manifest = native_lcsi_parameter_manifest(model)
+        expected = {
+            "cognitive_state_record_norm.weight",
+            "cognitive_state_record_mlp.0.weight",
+            "cognitive_state_record_mlp.0.bias",
+            "cognitive_state_record_mlp.2.weight",
+            "cognitive_state_record_mlp.2.bias",
+        }
+        self.assertTrue(expected.issubset(set(manifest["private_encoder_parameter_names"])))
+        self.assertTrue(expected.issubset(set(manifest["lcsi_state_dict_keys"])))
+
     def test_missing_optimizer_state_rejects_before_model_mutation(self):
         source = build_model(self.config())
         target = build_model(self.config())
