@@ -339,6 +339,7 @@ class FullContextComputer(nn.Module):
             # every range and microbatch, so divide exactly once.
             context_moe_aux_loss = aux_numerator / max(aux_denominator, 1)
         return {
+            "information_flow_mode": "BIDIRECTIONAL_EVIDENCE",
             "moe_aux_loss": context_moe_aux_loss,
             "moe_aux_loss_scope": "valid-token-layer-weighted mean across layer ranges and chunk microbatches",
             "moe_router_stats_by_stage": router_stats_by_stage,
@@ -505,6 +506,7 @@ class FullContextComputer(nn.Module):
         else:
             context_moe_aux_loss = weighted_aux_loss / max(total_valid_tokens, 1)
         return {
+            "information_flow_mode": "BIDIRECTIONAL_EVIDENCE",
             "moe_aux_loss": context_moe_aux_loss,
             "moe_aux_loss_scope": "token-weighted mean of per-chunk-microbatch router balance losses",
             "moe_router_stats_by_microbatch": router_stats_by_microbatch,
