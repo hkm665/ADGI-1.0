@@ -52,6 +52,46 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def _model_visible_memory_item(item: Mapping[str, Any]) -> dict[str, Any]:
+    """Project a canonical memory row onto an explicit provider-safe allowlist.
+
+    Storage/ACL fields and arbitrary metadata stay in the trusted runtime. This
+    projection is disclosure minimization, not an authorization decision: callers
+    must complete ACL, version and evidence checks before invoking it.
+    """
+    if not isinstance(item, Mapping):
+        raise NLPSystemError("retrieved memory item must be a mapping")
+    allowed = (
+        "memory_id", "version", "entity_type", "content", "source_refs",
+        "valid_from", "valid_to", "recorded_at", "decay_class", "importance",
+        "causal_value", "reliability", "reuse_utility", "confidence", "status",
+        "priority", "query_relevance", "semantic_relevance", "freshness",
+    )
+    projected = {key: _json_copy(item[key]) for key in allowed if key in item}
+    relations = item.get("causal_relations", [])
+    if isinstance(relations, list):
+        safe_relations = []
+        relation_fields = (
+            "edge_type", "epistemic_status", "confidence", "evidence_refs",
+            "valid_from", "valid_to",
+        )
+        for relation in relations:
+            if not isinstance(relation, Mapping):
+                continue
+            safe = {key: _json_copy(relation[key])
+                    for key in relation_fields if key in relation}
+            for endpoint in ("source", "target"):
+                value = relation.get(endpoint)
+                if isinstance(value, Mapping):
+                    safe[endpoint] = {
+                        key: _json_copy(value[key])
+                        for key in ("memory_id", "version") if key in value
+                    }
+            safe_relations.append(safe)
+        projected["causal_relations"] = safe_relations
+    return projected
+
+
 def _merge_context_loss_manifests(*manifests: Any) -> dict[str, Any]:
     """Merge independent budget-layer summaries without double-counting."""
     merged: dict[str, Any] = {}
@@ -588,6 +628,12 @@ class NLPSystem:
             raise NLPSystemError("retrieved memory items and handles must be lists")
         if len(memory_items) != len(memory_handles):
             raise NLPSystemError("retrieved memory items/handles are misaligned")
+        # Never pass canonical DB rows, ACL grants, tenant/domain IDs, internal
+        # idempotency keys or arbitrary metadata to the language provider.
+        memory_context["items"] = [
+            _model_visible_memory_item(item) for item in memory_items
+        ]
+        memory_items = memory_context["items"]
 
         def loss_summary(*, compact: bool = False) -> dict[str, Any]:
             summary = {
