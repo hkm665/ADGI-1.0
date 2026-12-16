@@ -68,6 +68,11 @@ class HCCPRuntime:
             if evidence_id in evidence or evidence_id in incoming_ids:
                 raise ValueError(f"evidence ID already exists: {evidence_id}")
             incoming_ids.add(evidence_id)
+            if (role.strip().lower() == "assistant" or item.get("origin") == "model_candidate") and item.get("verified") is not True:
+                raise ValueError(
+                    "assistant/model-generated evidence must be independently verified "
+                    "before entering active session evidence"
+                )
             for old_id in item.get("supersedes", []):
                 if old_id not in evidence and old_id not in incoming_ids and old_id not in {
                     candidate.get("id") for candidate in incoming
