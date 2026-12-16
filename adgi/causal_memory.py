@@ -67,6 +67,14 @@ def model_visible_memory_item(item: Mapping[str, Any]) -> dict[str, Any]:
         "priority", "query_relevance", "semantic_relevance", "freshness",
     )
     projected = {key: item[key] for key in allowed if key in item}
+    # Preserve only a recognized epistemic label as an explicitly unverified
+    # claim. Never expose the metadata mapping itself or treat this claim as
+    # evidence-validator output.
+    metadata = item.get("metadata")
+    claim = metadata.get("epistemic_status") if isinstance(metadata, Mapping) else None
+    if isinstance(claim, str) and claim.strip().upper() in EPISTEMIC:
+        projected["epistemic_status_claim"] = claim.strip().upper()
+        projected["epistemic_status_claim_source"] = "unverified_memory_metadata"
     relations = item.get("causal_relations", [])
     if isinstance(relations, list):
         safe_relations = []
