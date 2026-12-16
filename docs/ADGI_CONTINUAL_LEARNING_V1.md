@@ -281,3 +281,18 @@ For a permitted transition, the child round metadata must pin all of the followi
 The parent checkpoint must have been saved with its `output_ledger_digest`. The transition flag is `allow_multi_round_transition=True`; without it, round mismatch remains rejected. Skipping rounds, mismatched parent identity, missing ledger pins, altered checkpoint bytes, or ledger digest drift all fail closed. Historical parent checkpoint metadata is read-only and is never rewritten to the child round.
 
 This mechanism only authorizes the lineage transition and restores the parent model/optimizer state according to the separately selected optimizer policy. It does not itself create, validate, or sign the extraction ledger; the ledger producer/custodian must supply the digest and immutable reference. It is not proof of knowledge transfer or reduced forgetting.
+
+## Forgetting monitor implementation slice (2026-12-16)
+
+The new `adgi/forgetting_monitor.py` module adds a frozen-protocol adjudicator for task-level old/new capability scores:
+
+- `build_forgetting_protocol()` freezes the benchmark digest, retained/new task roles, positive task weights, retained-task minimum score floors, optional maximum regression limits, penalty lambda, minimum net gain and NO-TRAIN drift tolerance. It returns a canonical protocol SHA-256.
+- `evaluate_forgetting_sentinels()` requires exact task-ID coverage and normalized finite scores in [0,1] for parent, matched NO-TRAIN and trained candidate arms.
+- It rejects a noisy/invalid NO-TRAIN control when its maximum task drift from the parent exceeds the pre-registered tolerance.
+- It computes weighted new-task gain against NO-TRAIN, weighted positive retained-task regression, and `net_gain = new_gain - lambda * old_regression`.
+- Retained-task minimum score floors and maximum regression limits are hard gates; gains on new tasks cannot compensate for violating them.
+- The result is only `ELIGIBLE_FOR_SEPARATE_PROMOTION_REVIEW` or `REJECT_CANDIDATE`; it never promotes a checkpoint.
+
+Tests cover successful adjudication, hard-floor non-compensation, NO-TRAIN drift, protocol tampering, exact task coverage and invalid numeric scores. Native Transformer CI now has a dedicated step for these tests.
+
+**Limits:** this is the metric/protocol adjudication layer, not benchmark execution or independent benchmark custody. It does not generate a sealed dataset, estimate statistical power/confidence intervals, verify source-family independence, run the four training arms, or perform atomic promotion/rollback. A valid protocol hash is an integrity check, not proof that the protocol was independently authored or frozen before training. No learning or retention improvement is claimed from unit tests.
