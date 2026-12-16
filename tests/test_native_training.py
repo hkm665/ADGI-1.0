@@ -574,6 +574,7 @@ class NativeTrainingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "empty"):
             evaluate_native_transformer(model, [])
 
+    # Batch lineage may change; only the frozen tokenizer/architecture identity gates resume.
     def test_resume_allows_new_corpus_digest_but_rejects_tokenizer_drift(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "resume.pt"
