@@ -29,11 +29,13 @@ class TrustedRuntimeEvidence:
 
     sufficiency: float
     answerability: float
+    source_reliability: float = 1.0
     unresolved_conflict: bool = False
     out_of_distribution: bool = False
+    high_stakes_precision: bool = False
 
     def validate(self) -> None:
-        for name in ("sufficiency", "answerability"):
+        for name in ("sufficiency", "answerability", "source_reliability"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise ValueError(f"{name} must be a finite number in [0, 1]")
@@ -43,6 +45,8 @@ class TrustedRuntimeEvidence:
             raise ValueError("unresolved_conflict must be boolean")
         if not isinstance(self.out_of_distribution, bool):
             raise ValueError("out_of_distribution must be boolean")
+        if not isinstance(self.high_stakes_precision, bool):
+            raise ValueError("high_stakes_precision must be boolean")
 
 
 @dataclass(frozen=True)
@@ -55,8 +59,10 @@ class AdaptiveStageAudit:
     evidence_sufficiency: float
     answerability: float
     budget_remaining_fraction: float
+    source_reliability: float
     unresolved_conflict: bool
     out_of_distribution: bool
+    high_stakes_precision: bool
     decision: str
     reason: str
     halting_probability: float | None = None
@@ -150,8 +156,8 @@ def adaptive_forward(
     ):
         raise ValueError("max_executed_layers must be a positive integer when set")
     evidence = trusted_evidence or TrustedRuntimeEvidence(
-        sufficiency=0.0, answerability=0.0, unresolved_conflict=False,
-        out_of_distribution=True,
+        sufficiency=0.0, answerability=0.0, source_reliability=0.0,
+        unresolved_conflict=False, out_of_distribution=True,
     )
     evidence.validate()
 
@@ -207,12 +213,14 @@ def adaptive_forward(
             ),
             evidence_sufficiency=float(evidence.sufficiency),
             answerability=float(evidence.answerability),
+            source_reliability=float(evidence.source_reliability),
             budget_remaining_fraction=(
                 1.0 if layer_end == cfg.n_layers
                 else max(0.0, (budget_cap - layer_end) / cfg.n_layers)
             ),
             unresolved_conflict=evidence.unresolved_conflict,
             out_of_distribution=evidence.out_of_distribution,
+            high_stakes_precision=evidence.high_stakes_precision,
         )
         decision = active_policy.decide(layer_end, signals)
         halt_probability = None
@@ -225,6 +233,10 @@ def adaptive_forward(
                 signals.evidence_sufficiency,
                 signals.answerability,
                 signals.budget_remaining_fraction,
+                signals.source_reliability,
+                float(signals.unresolved_conflict),
+                float(signals.out_of_distribution),
+                float(signals.high_stakes_precision),
             ]], device=input_ids.device, dtype=model.token_embedding.weight.dtype)
             try:
                 parameter = next(halting_controller.parameters())
@@ -268,8 +280,10 @@ def adaptive_forward(
             evidence_sufficiency=signals.evidence_sufficiency,
             answerability=signals.answerability,
             budget_remaining_fraction=signals.budget_remaining_fraction,
+            source_reliability=signals.source_reliability,
             unresolved_conflict=signals.unresolved_conflict,
             out_of_distribution=signals.out_of_distribution,
+            high_stakes_precision=signals.high_stakes_precision,
             decision=decision.action,
             reason=decision.reason,
             halting_probability=halt_probability,
@@ -290,7 +304,9 @@ def adaptive_forward(
             evidence.unresolved_conflict
             or evidence.out_of_distribution
             or evidence.sufficiency < active_policy.min_evidence_sufficiency
+            or evidence.source_reliability < active_policy.min_source_reliability
             or evidence.answerability < active_policy.min_answerability
+            or evidence.high_stakes_precision
         )
         and final_decision.action == "halt_max_depth"
         and total_layer_budget - executed >= refinement_layers
