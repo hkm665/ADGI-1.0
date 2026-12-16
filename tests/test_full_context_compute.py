@@ -22,6 +22,46 @@ class FullContextComputeTests(unittest.TestCase):
         )
         return build_model(config)
 
+    def test_left_padding_and_mask_holes_compact_before_chunking(self):
+        canonical = torch.tensor([[11, 12, 13, 14, 15]])
+        left_padded = torch.tensor([[0, 0, 11, 12, 13, 14, 15]])
+        left_mask = torch.tensor([[0, 0, 1, 1, 1, 1, 1]])
+        holes = torch.tensor([[11, 0, 12, 13, 0, 14, 15]])
+        holes_mask = torch.tensor([[1, 0, 1, 1, 0, 1, 1]])
+
+        for exchange_interval in (0, 1):
+            with self.subTest(exchange_interval=exchange_interval):
+                model = self._model().eval()
+                computer = FullContextComputer(
+                    model, chunk_size=2, chunk_batch_size=2,
+                    exchange_interval=exchange_interval,
+                    gradient_checkpointing=False,
+                ).eval()
+                with torch.no_grad():
+                    reference = computer(canonical)
+                    left_result = computer(left_padded, attention_mask=left_mask)
+                    holes_result = computer(holes, attention_mask=holes_mask)
+
+                for result in (left_result, holes_result):
+                    self.assertTrue(torch.allclose(
+                        reference["cognitive_state_vectors"],
+                        result["cognitive_state_vectors"],
+                        atol=1e-6, rtol=1e-6,
+                    ))
+                    self.assertTrue(torch.allclose(
+                        reference["chunk_states"], result["chunk_states"],
+                        atol=1e-6, rtol=1e-6,
+                    ))
+                    self.assertEqual(result["processed_tokens"].tolist(), [5])
+                self.assertEqual(
+                    left_result["source_position_indices"].tolist(),
+                    [[2, 3, 4, 5, 6]],
+                )
+                self.assertEqual(
+                    holes_result["source_position_indices"].tolist(),
+                    [[0, 2, 3, 5, 6]],
+                )
+
     def test_baseline_chunks_preserve_request_global_rope_positions(self):
         model = self._model().eval()
         observed = []
@@ -385,7 +425,8 @@ class FullContextComputeTests(unittest.TestCase):
         torch.manual_seed(419)
         model = build_model(NativeTransformerConfig(
             vocab_size=64, d_model=32, n_layers=2, n_heads=4, n_kv_heads=2,
-            d_ff=64, max_seq_len=8, enable_lcsi=True, ffn_type="moe",
+            d_ff=64, max_seq_len=8, max_position_embeddings=64,
+            enable_lcsi=True, ffn_type="moe",
             moe_num_experts=4, moe_top_k=2, moe_aux_loss_coefficient=0.1,
             moe_max_routed_tokens=64,
         ))
@@ -434,8 +475,8 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(result["exchange_count"], 2)
         observed = torch.cat(seen_position_ids, dim=0)
         expected = torch.tensor([
-            list(range(8)), list(range(8, 16)), list(range(16, 24)),
-            list(range(8)), list(range(8, 16)), list(range(16, 24)),
+            list(range(8)), list(range(8, 16)), [16] * 8,
+            list(range(8)), list(range(8, 16)), [16] * 8,
         ])
         self.assertTrue(torch.equal(observed, expected))
         self.assertEqual(result["processed_tokens"].tolist(), [17])
@@ -529,7 +570,8 @@ class FullContextComputeTests(unittest.TestCase):
         torch.manual_seed(31)
         model = build_model(NativeTransformerConfig(
             vocab_size=64, d_model=32, n_layers=2, n_heads=4,
-            n_kv_heads=2, d_ff=64, max_seq_len=8, enable_lcsi=True,
+            n_kv_heads=2, d_ff=64, max_seq_len=8,
+            max_position_embeddings=64, enable_lcsi=True,
             ffn_type="moe", moe_num_experts=4, moe_top_k=2,
             moe_aux_loss_coefficient=0.1, moe_max_routed_tokens=64,
         ))
@@ -581,7 +623,7 @@ class FullContextComputeTests(unittest.TestCase):
             )
 
     def test_cost_estimate_exposes_attention_reduction_and_dense_ffn_work(self):
-        config = NativeTransformerConfig.adgi_80l_profile()
+        config = NativeTransformerConfig.adgi_80l_profile(enable_lcsi=True)
         estimate = estimate_full_context_compute(config, token_count=614400, chunk_size=2048, latent_count=32)
         self.assertEqual(estimate["chunk_count"], 300)
         self.assertEqual(estimate["layer_count"], 80)
@@ -747,7 +789,8 @@ class FullContextComputeTests(unittest.TestCase):
         torch.manual_seed(37)
         model = build_model(NativeTransformerConfig(
             vocab_size=260, d_model=32, n_layers=2, n_heads=4,
-            n_kv_heads=2, d_ff=64, max_seq_len=8, enable_lcsi=True,
+            n_kv_heads=2, d_ff=64, max_seq_len=8,
+            max_position_embeddings=64, enable_lcsi=True,
             ffn_type="moe", moe_num_experts=4, moe_top_k=2,
             moe_aux_loss_coefficient=0.1, moe_max_routed_tokens=64,
         ))
@@ -780,7 +823,8 @@ class FullContextComputeTests(unittest.TestCase):
         torch.manual_seed(23)
         model = build_model(NativeTransformerConfig(
             vocab_size=260, d_model=32, n_layers=2, n_heads=4,
-            n_kv_heads=2, d_ff=64, max_seq_len=8, enable_lcsi=True,
+            n_kv_heads=2, d_ff=64, max_seq_len=8,
+            max_position_embeddings=64, enable_lcsi=True,
         ))
         with torch.no_grad():
             for layer in model.layers:

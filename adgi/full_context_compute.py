@@ -55,8 +55,14 @@ class FullContextComputer(nn.Module):
         config = getattr(model, "config", None)
         if config is None or not getattr(config, "enable_lcsi", False):
             raise ValueError("full-context computation requires a model configured with enable_lcsi=True")
-        if exchange_interval > config.n_layers:
-            raise ValueError("exchange_interval cannot exceed model layer count")
+        if exchange_interval > 0:
+            layer_count = getattr(config, "n_layers", None)
+            if isinstance(layer_count, bool) or not isinstance(layer_count, int) or layer_count <= 0:
+                raise ValueError(
+                    "periodic exchange requires a model config with a positive n_layers"
+                )
+            if exchange_interval > layer_count:
+                raise ValueError("exchange_interval cannot exceed model layer count")
         if chunk_size > config.max_seq_len:
             raise ValueError("chunk_size cannot exceed model max_seq_len")
         self.model = model
@@ -423,8 +429,42 @@ class FullContextComputer(nn.Module):
             raise ValueError(
                 "valid input token count exceeds max_position_embeddings"
             )
+
+        # Compact each request independently in original token order before
+        # physical chunking. This makes chunk membership invariant to left
+        # padding and interior mask holes while retaining a reversible mapping
+        # from compacted positions to caller-supplied source columns.
+        compacted_length = int(valid_token_counts.max().item())
+        source_positions = torch.arange(
+            sequence_length, device=input_ids.device, dtype=torch.long,
+        ).expand(batch_size, -1)
+        compact_positions = valid_tokens.to(torch.long).cumsum(dim=1) - 1
+        scatter_positions = compact_positions.clamp_min(0)
+        valid_values = valid_tokens.to(torch.long)
+        compacted_input_ids = input_ids.new_zeros((batch_size, compacted_length))
+        compacted_input_ids.scatter_add_(
+            1, scatter_positions, input_ids * valid_values.to(input_ids.dtype),
+        )
+        # Encode source index + 1 so zero remains the "no valid source" value;
+        # integer scatter-add avoids per-row nonzero()/host synchronization.
+        encoded_source_positions = torch.zeros(
+            (batch_size, compacted_length), dtype=torch.long, device=input_ids.device,
+        )
+        encoded_source_positions.scatter_add_(
+            1, scatter_positions, (source_positions + 1) * valid_values,
+        )
+        source_position_indices = encoded_source_positions - 1
+        input_ids = compacted_input_ids
+        valid_tokens = (
+            torch.arange(compacted_length, device=input_ids.device)[None, :]
+            < valid_token_counts[:, None]
+        )
+        batch_size, sequence_length = input_ids.shape
+
         if self.exchange_interval > 0:
-            return self._forward_periodic_exchange(input_ids, valid_tokens)
+            result = self._forward_periodic_exchange(input_ids, valid_tokens)
+            result["source_position_indices"] = source_position_indices
+            return result
         chunk_starts = list(range(0, sequence_length, self.chunk_size))
         summaries: list[torch.Tensor | None] = [None] * len(chunk_starts)
         chunk_latents_by_index: list[torch.Tensor | None] = [None] * len(chunk_starts)
@@ -568,6 +608,7 @@ class FullContextComputer(nn.Module):
             "processed_chunks": chunk_mask.sum(dim=1),
             "chunk_token_counts": torch.stack(chunk_lengths, dim=1),
             "chunk_batch_size": self.chunk_batch_size,
+            "source_position_indices": source_position_indices,
         }
 
 
