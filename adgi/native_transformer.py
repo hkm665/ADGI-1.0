@@ -460,19 +460,6 @@ if torch is not None:
     if context_input_ids is not None or context_type_ids is not None or context_attention_mask is not None:
      raise ValueError("cognitive context may only be supplied during cache prefill")
    x=self.token_embedding(input_ids)
-   if position_ids is not None:
-    if position_ids.ndim==1:
-     if position_ids.shape[0]!=input_ids.shape[1]: raise ValueError("position_ids sequence length mismatch")
-    elif position_ids.ndim==2:
-     if position_ids.shape!=input_ids.shape: raise ValueError("batched position_ids must match input_ids")
-    else:
-     raise ValueError("position_ids must be [sequence] or [batch, sequence]")
-    if position_ids.device!=input_ids.device:
-     raise ValueError("position_ids must be on the input device")
-    if position_ids.dtype not in (torch.int32,torch.int64) or (position_ids.numel() and position_ids.min()<0):
-     raise ValueError("position_ids must contain non-negative integer positions")
-    if position_ids.numel() and int(position_ids.max().item()) >= (self.config.max_position_embeddings or self.config.max_seq_len):
-     raise ValueError("position_ids exceed max_position_embeddings")
    if cognitive_state_vectors is not None:
     if not self.config.enable_lcsi:
      raise ValueError("cognitive state vectors require enable_lcsi=True")
@@ -519,6 +506,24 @@ if torch is not None:
      ),dim=1)
    elif context_type_ids is not None or context_attention_mask is not None:
     raise ValueError("context_type_ids/context_attention_mask require context_input_ids")
+   # position_ids always describes the actual sequence entering the Transformer.
+   # With a context prefix, callers must provide positions for context || input;
+   # target-only positions are rejected rather than being passed to a longer tensor.
+   if position_ids is not None:
+    if position_ids.ndim==1:
+     if position_ids.shape[0]!=x.shape[1]:
+      raise ValueError("position_ids must cover the combined context/input sequence")
+    elif position_ids.ndim==2:
+     if position_ids.shape!=x.shape[:2]:
+      raise ValueError("batched position_ids must cover the combined context/input sequence")
+    else:
+     raise ValueError("position_ids must be [sequence] or [batch, sequence]")
+    if position_ids.device!=input_ids.device:
+     raise ValueError("position_ids must be on the input device")
+    if position_ids.dtype not in (torch.int32,torch.int64) or (position_ids.numel() and position_ids.min()<0):
+     raise ValueError("position_ids must contain non-negative integer positions")
+    if position_ids.numel() and int(position_ids.max().item()) >= (self.config.max_position_embeddings or self.config.max_seq_len):
+     raise ValueError("position_ids exceed max_position_embeddings")
    total_len=past_len+x.shape[1]
    if total_len>self.config.max_seq_len: raise ValueError("combined cached sequence exceeds max_seq_len")
    if attention_mask is not None and attention_mask.shape!=(input_ids.shape[0],total_len):
