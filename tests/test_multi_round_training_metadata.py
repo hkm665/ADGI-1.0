@@ -223,6 +223,15 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
             )
             self.assertEqual(result["training_state"]["multi_round"]["round_id"], "corpus-a-round-1")
 
+            duplicate_round_id = dict(child_metadata)
+            duplicate_round_id["round_id"] = "corpus-a-round-1"
+            with self.assertRaisesRegex(ValueError, "child round_id must differ"):
+                load_native_checkpoint(
+                    checkpoint, build_model(config),
+                    expected_multi_round_metadata=duplicate_round_id,
+                    allow_multi_round_transition=True,
+                )
+
             wrong_sha = dict(child_metadata)
             wrong_sha["parent_checkpoint_sha256"] = "d" * 64
             with self.assertRaisesRegex(ValueError, "parent checkpoint SHA-256"):
