@@ -58,13 +58,19 @@ def _record_document(item: Mapping[str, Any], relations: list[dict[str, Any]]) -
     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
         raise ValueError("materialized memory must have a positive integer version")
     metadata = item.get("metadata") if isinstance(item.get("metadata"), Mapping) else {}
+    epistemic_claim = item.get("epistemic_status_claim")
+    if epistemic_claim is None:
+        epistemic_claim = metadata.get("epistemic_status")
+    epistemic_claim_source = item.get("epistemic_status_claim_source")
+    if epistemic_claim_source is None and epistemic_claim is not None:
+        epistemic_claim_source = "unverified_memory_metadata"
     return {
         "handle": {"memory_id": memory_id, "version": version},
         "entity_type": item.get("entity_type"),
         "lifecycle_status": item.get("status"),
         "epistemic_status": item.get("epistemic_status"),
-        "epistemic_status_claim": metadata.get("epistemic_status"),
-        "epistemic_status_claim_source": "unverified_memory_metadata" if metadata.get("epistemic_status") is not None else None,
+        "epistemic_status_claim": epistemic_claim,
+        "epistemic_status_claim_source": epistemic_claim_source,
         "confidence": item.get("confidence"),
         "reliability": item.get("reliability"),
         "valid_time": {"from": item.get("valid_from"), "to": item.get("valid_to")},
