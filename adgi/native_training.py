@@ -121,6 +121,7 @@ def _is_lcsi_state_name(name: str) -> bool:
         _is_native_layer_lcsi_reader_name(name)
         or name.startswith("lcsi.reader.")
         or name.startswith("lcsi.encoder.")
+        or name.startswith("cognitive_state_record_")
     )
 
 
@@ -133,6 +134,7 @@ def native_lcsi_parameter_manifest(model: Any) -> dict[str, list[str]]:
     private_encoder_names = sorted(
         name for name in named_parameters
         if name.startswith("lcsi.encoder.")
+        or name.startswith("cognitive_state_record_")
     )
     shared_embedding_names = sorted(
         name for name in named_parameters
@@ -490,7 +492,9 @@ def _prepare_batch(batch: Mapping[str, Any], device: Any) -> dict[str, Any]:
     if "cognitive_state_mask" in prepared and not has_vectors:
         raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
     if "cognitive_state_mode" in prepared and not has_state:
-        raise ValueError("cognitive_state_mode requires cognitive state inputs (typed records or pre-encoded vectors)")
+        raise ValueError(
+            "cognitive_state_mode requires cognitive_state_vectors or typed cognitive state inputs"
+        )
     if "labels" not in prepared:
         prepared["labels"] = prepared["input_ids"]
     return prepared
