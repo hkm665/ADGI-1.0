@@ -27,6 +27,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_native_transformer.py' -v
       - name: Canonical 48-layer profile forward and backward contract
         run: python -m unittest discover -s tests -p 'test_native_48l_profile.py' -v
+      - name: Exact UTF-8 source preservation and test-profile contracts
+        run: python -m unittest discover -s tests -p 'test_native_long_context_ingress.py' -v
       - name: Full-context compute, compaction and PICE gradient tests
         run: python -m unittest discover -s tests -p 'test_full_context_compute.py' -v
       - name: Inter-chunk exchange correctness tests
