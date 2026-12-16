@@ -202,7 +202,7 @@ class MultiRoundTrainingMetadataTests(unittest.TestCase):
             parent_metadata["output_ledger_digest"] = output_ledger_digest
             save_native_checkpoint(
                 checkpoint, parent_model,
-                training_state={"multi_round": _validated_multi_round_metadata(parent_metadata)},
+                training_state={"multi_round": parent_metadata},
             )
             parent_sha = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
             child_metadata = self.round_one()
