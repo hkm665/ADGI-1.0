@@ -58,7 +58,9 @@ class CMRLCSIAdapterTests(unittest.TestCase):
         result = self.build([self.item()])
         record = result["provenance"][0]
         self.assertEqual(record["lifecycle_status"], "VERIFYING")
-        self.assertEqual(record["epistemic_status"], "HYPOTHESIS")
+        self.assertIsNone(record["epistemic_status"])
+        self.assertEqual(record["epistemic_status_claim"], "HYPOTHESIS")
+        self.assertEqual(record["epistemic_status_claim_source"], "unverified_memory_metadata")
         self.assertAlmostEqual(record["confidence"], 0.42)
         self.assertEqual(record["source_refs"], ["conversation:c1", "turn:t1"])
         self.assertEqual(len(record["content_sha256"]), 64)
