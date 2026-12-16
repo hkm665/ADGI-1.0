@@ -170,6 +170,20 @@ class CausalMemoryRuntime(nn.Module):
 
         # Strictly exclude entries at or after the current chunk's start.
         causal = state.timestamps < current_position
+        if not causal.any().item():
+            empty_values = query.new_empty(batch_size, 0, self.d_model)
+            empty_scores = query.new_empty(batch_size, 0)
+            empty_ids = torch.empty(batch_size, 0, device=query.device, dtype=torch.long)
+            empty_parents = torch.empty(
+                batch_size, 0, self.retrieval_slots, device=query.device, dtype=torch.long,
+            )
+            return CausalMemoryRead(
+                values=empty_values,
+                mask=torch.empty(batch_size, 0, device=query.device, dtype=torch.bool),
+                scores=empty_scores,
+                memory_ids=empty_ids,
+                parent_memory_ids=empty_parents,
+            )
         projected_query = self.query_projection(query)
         similarity = torch.einsum("bd,bnd->bn", projected_query, state.keys)
         similarity = similarity / (self.d_model ** 0.5)
