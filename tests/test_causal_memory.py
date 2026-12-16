@@ -648,6 +648,29 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         finally:
             runtime.close()
 
+    def test_hot_cache_admission_uses_value_density_and_observed_reuse(self):
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("hot-admission.sqlite"),
+            cache_capacity=1, cache_byte_capacity=10000,
+        )
+        try:
+            high = runtime.write(self.record(
+                "hot-high", "high value stable record", importance=1.0,
+                causal_value=1.0, reliability=1.0, confidence=1.0))
+            low = runtime.write(self.record(
+                "hot-low", "low value stable record", importance=0.1,
+                causal_value=0.1, reliability=0.1, confidence=0.1))
+            for _ in range(3):
+                runtime.get(high, **self.scope)
+            high_key = (high.memory_id, high.version, "alice", "t1", "d1", "answer", "1")
+            low_key = (low.memory_id, low.version, "alice", "t1", "d1", "answer", "1")
+            runtime.get(low, **self.scope)
+            self.assertIn(high_key, runtime._cache)
+            self.assertNotIn(low_key, runtime._cache)
+            self.assertEqual(runtime.stats(tenant_id="t1", domain_id="d1")["hot_cache_entries"], 1)
+        finally:
+            runtime.close()
+
     def test_graph_cache_is_invalidated_when_new_edge_is_linked(self):
         left = self.runtime.write(self.record("cache-left", "heater active"))
         right = self.runtime.write(self.record("cache-right", "room temperature rising"))
