@@ -73,7 +73,7 @@ class AdaptiveControllerTests(unittest.TestCase):
             torch.nn.init.zeros_(parameter)
         controller.network[-1].bias.data.fill_(10.0)
         policy = AdaptiveComputePolicy(
-            max_layers=48, stage_size=1, minimum_layers=16,
+            max_layers=48, stage_size=8, minimum_layers=16,
             max_task_complexity=1.0, max_prediction_uncertainty=1.0,
             min_prediction_stability=0.0, min_representation_convergence=0.0,
         )
@@ -106,7 +106,7 @@ class AdaptiveControllerTests(unittest.TestCase):
             max_quality_regression=0.01,
         )
         policy = AdaptiveComputePolicy(
-            max_layers=48, stage_size=1, minimum_layers=16,
+            max_layers=48, stage_size=8, minimum_layers=16,
             max_task_complexity=1.0, max_prediction_uncertainty=1.0,
             min_prediction_stability=0.0, min_representation_convergence=0.0,
         )
@@ -123,7 +123,7 @@ class AdaptiveControllerTests(unittest.TestCase):
             allow_early_exit=True,
         )
         self.assertEqual(result["executed_layers"], 48)
-        self.assertIsNotNone(result["audit"][15].halting_probability)
+        self.assertIsNotNone(result["audit"][1].halting_probability)
         self.assertLess(result["audit"][15].halting_probability, 0.9)
 
     def test_controller_above_threshold_allows_policy_approved_exit(self):
@@ -146,7 +146,7 @@ class AdaptiveControllerTests(unittest.TestCase):
             max_quality_regression=0.01,
         )
         policy = AdaptiveComputePolicy(
-            max_layers=48, stage_size=1, minimum_layers=16,
+            max_layers=48, stage_size=8, minimum_layers=16,
             max_task_complexity=1.0, max_prediction_uncertainty=1.0,
             min_prediction_stability=0.0, min_representation_convergence=0.0,
         )
