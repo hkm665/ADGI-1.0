@@ -80,6 +80,37 @@ class CausalMemoryRuntimeTests(unittest.TestCase):
         self.assertNotIn(hidden.memory_id, serialized)
         self.assertNotIn("private-evidence:secret-42", serialized)
 
+    def test_graph_does_not_attach_old_version_edge_to_new_version(self):
+        original = self.runtime.write(self.record("versioned", "legacy heater statement"))
+        related = self.runtime.write(self.record("related", "temperature sensor statement"))
+        self.runtime.link(
+            original, related, "SUPPORTS", tenant_id="t1", domain_id="d1",
+            evidence_refs=("source:edge-1",), epistemic_status="DECLARED",
+        )
+        replacement = self.runtime.write(self.record("versioned", "current heater statement"))
+        result = self.runtime.search("current heater", **self.scope, token_budget=200)
+        current = next(item for item in result.items if item["memory_id"] == replacement.memory_id)
+        self.assertEqual(current["version"], replacement.version)
+        self.assertEqual(current["causal_relations"], [])
+        self.assertNotIn(original.version, [h.version for h in result.handles
+                                            if h.memory_id == replacement.memory_id])
+
+    def test_search_uses_injected_token_counter(self):
+        runtime = CausalMemoryRuntime(
+            self.path.with_name("tokenizer.sqlite"),
+            token_counter=lambda content: 7,
+        )
+        try:
+            runtime.write(self.record("tokenized", "中文与代码 mixed payload"))
+            result = runtime.search("中文与代码", **self.scope, token_budget=6)
+            self.assertEqual(result.items, [])
+            self.assertEqual(result.tokens_used, 0)
+            self.assertEqual(result.omitted_due_to_budget, 1)
+            accepted = runtime.search("中文与代码", **self.scope, token_budget=7)
+            self.assertEqual(accepted.tokens_used, 7)
+        finally:
+            runtime.close()
+
     def test_temporal_validity_excludes_expired_memory(self):
         handle = self.runtime.write(self.record(
             "temporary", "temporary access granted", decay_class="STABLE",
