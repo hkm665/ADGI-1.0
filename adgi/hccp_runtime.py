@@ -115,7 +115,7 @@ class HCCPRuntime:
         session_id: str,
         *,
         token_budget: int,
-        token_counter: Callable[[str], int],
+        token_counter: Callable[[dict[str, Any]], int],
         recent_turn_limit: int = 8,
     ) -> dict[str, Any]:
         """Build a bounded prompt context without lossy rewriting of recent turns.
@@ -123,7 +123,9 @@ class HCCPRuntime:
         Recent turns are always verbatim and protected. Active evidence extracted
         from older turns is deduplicated/correction-resolved. Evidence from a
         recent turn is not repeated because that turn is already present verbatim.
-        If protected recent dialogue exceeds the budget, fail closed.
+        The token counter receives the complete candidate context so the serving
+        adapter can apply its exact chat template and tokenizer. If protected
+        recent dialogue exceeds the budget, fail closed.
         """
         session_id = self._require_id(session_id, "session_id")
         if isinstance(recent_turn_limit, bool) or not isinstance(recent_turn_limit, int) or recent_turn_limit < 0:
@@ -138,13 +140,21 @@ class HCCPRuntime:
         recent = list(turns.values())[-recent_turn_limit:] if recent_turn_limit else []
         recent_ids = {item["turn_id"] for item in recent}
 
-        def count(text: str) -> int:
-            value = token_counter(text)
+        def count_context(
+            recent_turns: list[dict[str, Any]],
+            older_evidence: list[dict[str, Any]],
+        ) -> int:
+            # The serving adapter must apply the actual chat template and tokenizer
+            # to this complete candidate context, not sum isolated text fragments.
+            value = token_counter({
+                "recent_turns": recent_turns,
+                "active_older_evidence": older_evidence,
+            })
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise ValueError("token_counter must return a non-negative integer")
             return value
 
-        recent_cost = sum(count(item["text"]) for item in recent)
+        recent_cost = count_context(recent, [])
         if recent_cost > token_budget:
             raise ValueError(
                 "recent verbatim conversation exceeds token budget; "
@@ -180,28 +190,30 @@ class HCCPRuntime:
             or item.get("protected") is True
         ]
         optional = [item for item in old_active if item not in mandatory]
-        remaining = token_budget - recent_cost
-        mandatory_cost = sum(count(item["text"]) for item in mandatory)
-        if mandatory_cost > remaining:
+        mandatory_total_cost = count_context(recent, mandatory)
+        if mandatory_total_cost > token_budget:
             raise ValueError(
                 "protected older evidence exceeds remaining token budget; "
                 "increase budget or explicitly review the evidence"
             )
         selected = list(mandatory)
-        remaining -= mandatory_cost
+        current_total_cost = mandatory_total_cost
         optional.sort(key=lambda item: (
             -float(item.get("importance", 0.0)),
             str(item.get("id", "")),
         ))
         omitted = []
         for item in optional:
-            item_cost = count(item["text"])
-            if item_cost <= remaining:
+            candidate = selected + [item]
+            candidate_cost = count_context(recent, candidate)
+            if candidate_cost <= token_budget:
                 selected.append(item)
-                remaining -= item_cost
+                current_total_cost = candidate_cost
             else:
                 omitted.append(item["id"])
         selected.sort(key=lambda item: str(item.get("id", "")))
+        final_total_cost = count_context(recent, selected)
+        remaining = token_budget - final_total_cost
 
         return {
             "schema": "adgi-hccp-runtime-context-v1",
@@ -216,8 +228,9 @@ class HCCPRuntime:
                 "active_evidence_count": len(prepared["active_records"]),
                 "older_evidence_injected": len(selected),
                 "older_evidence_budget_omitted": len(omitted),
-                "recent_verbatim_tokens": recent_cost,
-                "older_evidence_tokens": token_budget - recent_cost - remaining,
+                "recent_context_tokens": recent_cost,
+                "assembled_context_tokens": final_total_cost,
+                "older_evidence_marginal_tokens": final_total_cost - recent_cost,
                 "unused_token_budget": remaining,
             },
             "safety_contract": {
