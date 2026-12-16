@@ -1,5 +1,6 @@
 import unittest
 
+from adgi.native_fingerprints import canonical_sha256
 from adgi.forgetting_monitor import (
     build_forgetting_protocol,
     evaluate_forgetting_sentinels,
@@ -76,6 +77,34 @@ class ForgettingMonitorTests(unittest.TestCase):
         changed["penalty_lambda"] = 0.0
         with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
             validate_forgetting_protocol(changed)
+
+    def test_rehashed_unknown_protocol_fields_are_rejected(self):
+        changed = dict(self.protocol)
+        changed["unreviewed_policy"] = True
+        changed.pop("protocol_sha256")
+        changed["protocol_sha256"] = canonical_sha256(changed)
+        with self.assertRaisesRegex(ValueError, "fields do not match"):
+            validate_forgetting_protocol(changed)
+
+    def test_rehashed_malformed_task_spec_is_rejected(self):
+        changed = dict(self.protocol)
+        changed["tasks"] = dict(changed["tasks"])
+        changed["tasks"]["new_domain"] = {"role": "new", "weight": 1.0, "minimum_score": 0.9}
+        changed.pop("protocol_sha256")
+        changed["protocol_sha256"] = canonical_sha256(changed)
+        with self.assertRaisesRegex(ValueError, "invalid forgetting protocol structure"):
+            validate_forgetting_protocol(changed)
+
+    def test_minimum_score_is_restricted_to_retained_tasks(self):
+        with self.assertRaisesRegex(ValueError, "only valid for retained"):
+            build_forgetting_protocol(
+                "b" * 64,
+                {
+                    "retained": {"role": "retained", "weight": 1.0},
+                    "new": {"role": "new", "weight": 1.0, "minimum_score": 0.5},
+                },
+                penalty_lambda=1.0,
+            )
 
     def test_score_task_set_must_match_frozen_protocol(self):
         with self.assertRaisesRegex(ValueError, "exactly match"):
