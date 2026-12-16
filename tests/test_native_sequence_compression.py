@@ -58,6 +58,29 @@ class FixedBlockSequenceCompressorTests(unittest.TestCase):
         ))
         self.assertEqual(first["slot_mask"].tolist(), [[True, True, False], [True, True, True]])
 
+    def test_left_padding_and_interior_mask_holes_are_rejected(self):
+        module = FixedBlockSequenceCompressor(d_model=4, compression_factor=2)
+        values = torch.randn(1, 4, 4)
+        with self.assertRaisesRegex(ValueError, "right-padded contiguous prefixes"):
+            module(values, attention_mask=torch.tensor([[0, 1, 1, 1]]))
+        with self.assertRaisesRegex(ValueError, "right-padded contiguous prefixes"):
+            module(values, attention_mask=torch.tensor([[1, 0, 1, 0]]))
+
+    def test_right_padding_preserves_valid_block_boundaries(self):
+        module = FixedBlockSequenceCompressor(d_model=4, compression_factor=2)
+        values = torch.randn(1, 3, 4)
+        short = module(values, attention_mask=torch.tensor([[1, 1, 1]]))
+        padded_values = torch.cat((values, torch.randn(1, 3, 4) * 100), dim=1)
+        padded = module(
+            padded_values,
+            attention_mask=torch.tensor([[1, 1, 1, 0, 0, 0]]),
+        )
+        self.assertTrue(torch.allclose(
+            short["compressed_embeddings"][0],
+            padded["compressed_embeddings"][0, :short["compressed_embeddings"].shape[1]],
+        ))
+        self.assertEqual(padded["token_to_slot"].tolist(), [[0, 0, 1, -1, -1, -1]])
+
     def test_every_valid_source_position_has_a_gradient_path(self):
         torch.manual_seed(19)
         module = FixedBlockSequenceCompressor(d_model=8, compression_factor=4)
@@ -102,14 +125,21 @@ class FixedBlockSequenceCompressorTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "eps"):
                     FixedBlockSequenceCompressor(d_model=4, compression_factor=2, eps=eps)
 
-    def test_all_padding_is_safe_and_does_not_create_valid_slots(self):
+    def test_empty_rows_are_rejected_for_single_and_multiple_tokens(self):
         module = FixedBlockSequenceCompressor(d_model=4, compression_factor=2)
-        values = torch.randn(1, 3, 4)
-        result = module(values, attention_mask=torch.zeros(1, 3, dtype=torch.long))
-        self.assertEqual(result["slot_mask"].tolist(), [[False, False]])
-        self.assertTrue(torch.equal(
-            result["compressed_embeddings"], torch.zeros_like(result["compressed_embeddings"])
-        ))
+        for sequence in (1, 3):
+            with self.subTest(sequence=sequence):
+                values = torch.randn(1, sequence, 4)
+                mask = torch.zeros(1, sequence, dtype=torch.long)
+                with self.assertRaisesRegex(ValueError, "at least one valid source token"):
+                    module(values, attention_mask=mask)
+
+    def test_mixed_batch_rejects_an_empty_sample_row(self):
+        module = FixedBlockSequenceCompressor(d_model=4, compression_factor=2)
+        values = torch.randn(2, 3, 4)
+        mask = torch.tensor([[1, 1, 0], [0, 0, 0]])
+        with self.assertRaisesRegex(ValueError, "at least one valid source token"):
+            module(values, attention_mask=mask)
 
 
 if __name__ == "__main__":

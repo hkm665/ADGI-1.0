@@ -47,6 +47,11 @@ if torch is not None:
         targets strictly after that block (or be paired with a separately trained
         partial-block causal state). Using it to predict a token inside its own
         block leaks future-token information.
+
+        Layout contract: valid tokens must form a contiguous prefix in each row;
+        padding is right-sided only. Left padding and interior mask holes are
+        rejected because fixed block boundaries are defined in source-token order.
+        Per-sample valid-token compaction is a future extension, not implicit here.
         """
 
         def __init__(self, d_model: int, compression_factor: int = 2, eps: float = 1e-6):
@@ -116,6 +121,21 @@ if torch is not None:
                 if not torch.all((attention_mask == 0) | (attention_mask == 1)).item():
                     raise ValueError("attention_mask must contain only zero/one values")
                 valid = attention_mask.bool()
+
+            # Empty rows are not valid source sequences. Reject them before
+            # block construction so mixed batches cannot silently carry empty samples.
+            if torch.any(~valid.any(dim=1)).item():
+                raise ValueError("each batch row must contain at least one valid source token")
+
+            # Block boundaries are physical sequence positions. Until explicit
+            # per-sample compaction is implemented, accept only right-padded
+            # contiguous prefixes; otherwise identical content can be regrouped
+            # into different blocks by left padding or mask holes.
+            if sequence > 1 and torch.any(valid[:, 1:] & ~valid[:, :-1]).item():
+                raise ValueError(
+                    "attention_mask must be right-padded contiguous prefixes; "
+                    "left padding and interior mask holes are unsupported"
+                )
 
             if source_byte_length is not None:
                 if (
