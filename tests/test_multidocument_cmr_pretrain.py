@@ -45,6 +45,10 @@ def test_multidocument_cmr_pretrain_resets_documents_and_updates_memory(tmp_path
     assert result["optimizer_steps"] > 0
     assert len(result["initial_heldout"]) == 1
     assert result["initial_heldout"][0]["target_coverage_exactly_once"]
+    assert result["initial_heldout"][0]["memory_state_bytes"] == 4 * 32 * 4
+    assert result["initial_heldout"][0]["memory_on_late_quarter_target_tokens"] > 0
+    assert result["initial_heldout"][0]["memory_off"]["late_quarter_target_tokens"] > 0
+    assert result["initial_heldout"][0]["late_quarter_loss_delta_on_minus_off"] is not None
     assert result["initial_heldout"][0]["target_tokens"] == (
         result["initial_heldout"][0]["memory_off"]["target_tokens"]
     )
@@ -64,6 +68,12 @@ def test_multidocument_cmr_pretrain_resets_documents_and_updates_memory(tmp_path
     )
     assert all(
         item["memory_writes_consumed"] > 0
+        for epoch in result["history"]
+        for item in epoch["heldout"]
+    )
+    assert all(
+        item["memory_on_late_quarter_target_tokens"] > 0
+        and item["memory_off"]["late_quarter_target_tokens"] > 0
         for epoch in result["history"]
         for item in epoch["heldout"]
     )
