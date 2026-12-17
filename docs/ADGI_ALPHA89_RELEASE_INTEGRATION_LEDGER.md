@@ -67,3 +67,60 @@ This branch therefore requires a separately documented mainline reconciliation b
 6. 614,400-byte input, 48 layers, activation checkpointing and TBPTT=8 run with peak memory, throughput, loss/gradient and target-coverage telemetry.
 7. Held-out capability evaluation and a release manifest with exact SHA, CI run IDs and artifact digests.
 8. Only after all gates pass may a release be proposed. No release is authorized by branch creation alone.
+
+
+---
+
+## 2026-12-17 integration progress update (supersedes stale inventory above)
+
+Current candidate branch HEAD at this update: `b61244fae6eb61258784e944d54c918e2e91e1ab`.
+The original inventory above is historical; use this section for current status.
+
+### Candidate ancestry and exact-head CI
+
+The candidate now also contains:
+- PR #135 full-suite/architecture-audit repair (merge commit `8cb874a41b430acf6164a3c58c91316e527de1bd`);
+- PR #137 pretraining/runtime engineering contract (merge commit `0ce309eb928fef3412860e65912f483183543045`);
+- PR #140 boundary-safe native training packing (commit `5c46783010623c1178568794fdfaadc5b101e907`);
+- PR #142 deterministic epoch sampler/checkpoint resume (merge commit `e053b884be2e5394550aa396a7a56f0620ccd609`);
+- canonical alpha.89 packaging metadata and clean wheel/sdist installation checks;
+- canonical 48-layer profile, long-context causal training, streaming TBPTT, checkpoint round-trip and UTF-8 boundary fixes already present in the candidate tree.
+
+Exact predecessor candidate SHA `e053b884be2e5394550aa396a7a56f0620ccd609`:
+- Full repository regression: run `49986886041`, full-suite job `154080963507`, **1,973 tests OK**.
+- Native Transformer: run `49986886017`, job `154080962532`, all 39 numbered validation steps SUCCESS, including clean wheel/sdist build/install, canonical 48-layer forward/backward, long-context causal objective, checkpoint lifecycle, retrieval/SFT/pretraining, CMR/NLP integration and cognitive ablations.
+- These results apply to `e053b884...`, not automatically to later commits.
+
+Current candidate HEAD `b61244fa...` updates the README release heading from alpha.87 to alpha.89. Exact-head PR runs are pending:
+- test suite run `49988390956`;
+- Native Transformer run `49988390823`.
+Do not reuse the predecessor's green status as exact-head proof until these runs complete.
+
+### Corrections verified in the candidate source
+
+- `VERSION`, `adgi._version.__version__`, and `adgi.__version__` now resolve to `1.0-alpha.89`.
+- README heading was corrected in commit `b61244fae6eb61258784e944d54c918e2e91e1ab`; the repository description still says alpha.87 and requires a repository-settings update that has not been performed.
+- `_long_context_checkpoint_identity()` now includes a SHA-256 digest of canonicalized tokenizer metadata; save and load both pass the metadata into identity computation. The earlier DOUBAO-0380 metadata identity gap is therefore addressed in this candidate source.
+- The UTF-8 split regression now uses a valid two-byte requested prefix of a three-byte code point, so it reaches strict UTF-8 decoding rather than failing the minimum-byte argument guard.
+- TBPTT horizon=1 now has explicit local compression auxiliary loss for both latent-reducer and causal-retrieval backends. Tests assert finite, nonzero gradients for active model and memory parameters across two optimizer steps. This is a code/test correction; do not generalize it into a 600KiB training pass.
+
+### Additional open runtime integration work
+
+- PR #144 HEAD `d44c23f57b5b58eb8b5b403ed10c145cff6bc184`: Native and full-suite workflows both SUCCESS. Its exact-614,400-byte ingress test uses a deterministic bounded tokenizer and a tiny real 48-layer model to prove the 320 generated tokens traverse all 48 blocks; it does not establish production tokenizer token count or full-scale performance.
+- PR #145 HEAD `61bf9555ece4f539f7728fd2b14c455d09f0facb`: Native and full-suite workflows both SUCCESS. It bounds a checkpoint identity unit test with an explicit small test profile; production benchmark defaults are unchanged.
+- PR #147 HEAD `5b219694525668bc6c9c73739f5bd3e91db1a268`: adds `LongContextRuntime`, exact byte/token evidence spans, bounded windows and optional causal-memory injection. Both exact-head CI runs were PENDING at last inspection. Its real 48-layer causal-memory integration test uses a short 130-byte source; its exact 600KiB test uses a deterministic test double. A real canonical 48-layer 614,400-byte runtime benchmark remains NOT_MEASURED. Review comment `7796801076` requests exact-head CI, a real-model 600KiB benchmark artifact, explicit semantic-quality boundaries, and failure-path state-commit coverage.
+- PR #147 must remain unmerged until its exact-head CI and runtime acceptance evidence are reviewed.
+
+### Remaining integration and release blockers
+
+1. PR #113/#121 immutable model-version manifest and atomic registry/rollback are still separate ancestry and are not yet proven integrated into this candidate. Reconcile their unique capabilities with the candidate's checkpoint and packaging APIs; do not duplicate or blindly merge overlapping training files.
+2. The canonical exactly-614,400-byte, 48-layer, activation-checkpointed, TBPTT=8 training run with actual backward and optimizer steps remains **NOT_MEASURED**. Prior 100KiB synthetic compute-control success with chunk size 512 is not a substitute.
+3. TBPTT horizon=1's regression is now covered by the candidate tests; retain the exact-head CI result and ensure the test exercises both memory backends.
+4. Real 600KiB inference capacity through the canonical 48-layer model remains **NOT_MEASURED**; the test-double byte-ingress test and 130-byte real-model test are not substitutes.
+5. Semantic retrieval/reasoning quality remains **NOT_QUALIFIED**. The runtime benchmark's synthetic ASCII source and randomly initialized CMR weights only measure compute/wiring.
+6. The repository description still advertises alpha.87. No repository-description update capability was available through the current GitHub actions.
+7. The package metadata currently declares the project license as `Proprietary`, while no root LICENSE file was found. Do not silently invent or change a legal license identifier; this requires an explicit project licensing decision.
+8. The candidate's ancestry still requires a documented reconciliation with current `main` before any production merge.
+9. No trained-model package is qualified, no GitHub Release is published, and no deployment has occurred.
+
+No release, mainline merge, production promotion or deployment is authorized by this progress update.
