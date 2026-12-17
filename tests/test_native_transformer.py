@@ -556,4 +556,45 @@ class NativeTransformerTests(unittest.TestCase):
     m.layers[0].cognitive_state_gate.fill_(1.0)
     m(tokens,cognitive_state_vectors=bad)
 
+ def test_activation_checkpointing_matches_dense_logits_and_gradients_including_lcsi_state(self):
+  torch.manual_seed(211)
+  base=build_model(self.config(enable_lcsi=True,dropout=0.0)).train()
+  checked=build_model(self.config(enable_lcsi=True,dropout=0.0,activation_checkpointing=True)).train()
+  checked.load_state_dict(base.state_dict())
+  tokens=torch.tensor([[1,10,11,12,13]])
+  base_state=torch.randn(1,3,32,requires_grad=True)
+  checked_state=base_state.detach().clone().requires_grad_(True)
+  mask=torch.tensor([[1,1,0]])
+  base_loss=base(tokens,cognitive_state_vectors=base_state,cognitive_state_mask=mask,
+                 cognitive_state_mode="cross_attention")["logits"].square().mean()
+  checked_loss=checked(tokens,cognitive_state_vectors=checked_state,cognitive_state_mask=mask,
+                       cognitive_state_mode="cross_attention")["logits"].square().mean()
+  self.assertTrue(torch.allclose(base_loss,checked_loss,atol=1e-6,rtol=1e-6))
+  base_loss.backward(); checked_loss.backward()
+  self.assertTrue(torch.allclose(base_state.grad,checked_state.grad,atol=1e-6,rtol=1e-6))
+  for (name_a,param_a),(name_b,param_b) in zip(base.named_parameters(),checked.named_parameters()):
+   self.assertEqual(name_a,name_b)
+   self.assertIsNotNone(param_a.grad,name_a)
+   self.assertIsNotNone(param_b.grad,name_b)
+   self.assertTrue(torch.allclose(param_a.grad,param_b.grad,atol=2e-6,rtol=2e-5),name_a)
+
+ def test_activation_checkpointing_is_opt_in_and_rejects_moe(self):
+  self.assertFalse(NativeTransformerConfig().activation_checkpointing)
+  with self.assertRaisesRegex(ValueError,"only dense SwiGLU"):
+   self.config(ffn_type="moe",activation_checkpointing=True).validate()
+
+ def test_activation_checkpointing_does_not_change_eval_or_kv_cache_paths(self):
+  torch.manual_seed(223)
+  baseline=build_model(self.config(dropout=0.0)).eval()
+  checked=build_model(self.config(dropout=0.0,activation_checkpointing=True)).eval()
+  checked.load_state_dict(baseline.state_dict())
+  tokens=torch.tensor([[1,10,11,12,13]])
+  with torch.no_grad():
+   expected=baseline(tokens)["logits"]
+   actual=checked(tokens)["logits"]
+   prefill=checked(tokens[:,:3],use_cache=True)
+   step=checked(tokens[:,3:],past_key_values=prefill["past_key_values"],use_cache=True)
+  self.assertTrue(torch.allclose(expected,actual,atol=1e-6,rtol=1e-6))
+  self.assertEqual(tuple(step["logits"].shape),(1,2,260))
+
 if __name__=="__main__": unittest.main()
