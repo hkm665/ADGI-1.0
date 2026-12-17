@@ -33,6 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-seq-len", type=int)
     parser.add_argument("--max-context-tokens", type=int, default=256)
     parser.add_argument("--use-cognitive-context", action="store_true")
+    parser.add_argument("--packing", action="store_true", help="enable opt-in boundary-safe length-aware segment packing; incompatible with cognitive prefix context")
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
@@ -180,6 +181,7 @@ def main(argv=None) -> int:
         tokenizer=tokenizer,
         include_cognitive_context=args.use_cognitive_context,
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
+        packing=args.packing,
     )
     if resume_payload is not None:
         tokenizer_metadata = resume_payload.get("tokenizer_metadata") or {}

@@ -136,7 +136,7 @@ if torch is not None:
    self.v_proj=nn.Linear(c.d_model,self.n_kv_heads*self.head_dim,bias=False)
    self.o_proj=nn.Linear(c.d_model,c.d_model,bias=False)
    self.rope=RotaryEmbedding(self.head_dim,c.max_position_embeddings or c.max_seq_len,c.rope_theta); self.dropout=c.dropout
-  def forward(self,x,*,position_offset=0,position_ids=None,position_ids_validated=False,attention_mask=None,past_key_value=None,use_cache=False):
+  def forward(self,x,*,position_offset=0,position_ids=None,position_ids_validated=False,attention_mask=None,segment_ids=None,past_key_value=None,use_cache=False):
    b,t,d=x.shape
    past_len=0
    if past_key_value is not None:
@@ -177,6 +177,16 @@ if torch is not None:
    if attention_mask is not None:
     if attention_mask.shape!=(b,key_len): raise ValueError("attention_mask must cover cached and current keys")
     allowed=allowed & attention_mask.bool()[:,None,None,:]
+   if segment_ids is not None:
+    if past_len or segment_ids.shape!=(b,t) or segment_ids.device!=x.device:
+     raise ValueError("segment_ids must match current [batch, sequence] and cannot be used with KV cache")
+    if segment_ids.is_floating_point() or segment_ids.is_complex() or segment_ids.dtype==torch.bool:
+     raise ValueError("segment_ids must use an integer dtype")
+    if segment_ids.numel() and segment_ids.min() < -1:
+     raise ValueError("segment_ids values must be -1 (padding) or non-negative")
+    valid_segments=segment_ids.ge(0)
+    same_segment=segment_ids[:,None,:,None].eq(segment_ids[:,None,None,:])
+    allowed=allowed & same_segment & valid_segments[:,None,:,None] & valid_segments[:,None,None,:]
    out=F.scaled_dot_product_attention(q,k,v,attn_mask=allowed,dropout_p=self.dropout if self.training else 0.0)
    result=self.o_proj(out.transpose(1,2).contiguous().view(b,t,d))
    return (result,present) if use_cache else result
@@ -211,10 +221,10 @@ if torch is not None:
     self.cognitive_state_cross_o=nn.Linear(c.d_model,c.d_model,bias=False)
     self.cognitive_state_cross_gate=nn.Parameter(torch.zeros(()))
     self.cognitive_state_heads=c.n_heads
-  def forward(self,x,attention_mask=None,*,past_key_value=None,position_offset=0,position_ids=None,position_ids_validated=False,use_cache=False,
+  def forward(self,x,attention_mask=None,*,segment_ids=None,past_key_value=None,position_offset=0,position_ids=None,position_ids_validated=False,use_cache=False,
               cognitive_state_vectors=None,cognitive_state_mask=None,cognitive_state_mode="pooled"): 
    attention_result=self.attention(
-    self.attn_norm(x),attention_mask=attention_mask,past_key_value=past_key_value,
+    self.attn_norm(x),attention_mask=attention_mask,segment_ids=segment_ids,past_key_value=past_key_value,
     position_offset=position_offset,position_ids=position_ids,
     position_ids_validated=position_ids_validated,use_cache=use_cache,
    )
@@ -458,7 +468,7 @@ if torch is not None:
    context_type_ids=None,context_attention_mask=None,past_key_values=None,use_cache=False,
    return_hidden_states=False,compute_logits=True,cognitive_state_vectors=None,cognitive_state_mask=None,
    cognitive_state_input_ids=None,cognitive_state_type_ids=None,
-   cognitive_state_attention_mask=None,cognitive_state_mode="pooled",position_ids=None,
+   cognitive_state_attention_mask=None,cognitive_state_mode="pooled",position_ids=None,segment_ids=None,
   ):
    if cognitive_state_mode not in ("pooled","cross_attention"):
     raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
@@ -472,6 +482,17 @@ if torch is not None:
    if cognitive_state_vectors is None and cognitive_state_mode != "pooled":
     raise ValueError("non-default cognitive state mode requires state inputs")
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
+   if segment_ids is not None:
+    if segment_ids.shape!=input_ids.shape or segment_ids.device!=input_ids.device:
+     raise ValueError("segment_ids must match input_ids shape and device")
+    if segment_ids.is_floating_point() or segment_ids.is_complex() or segment_ids.dtype==torch.bool:
+     raise ValueError("segment_ids must use an integer dtype")
+    if segment_ids.numel() and segment_ids.min() < -1:
+     raise ValueError("segment_ids values must be -1 (padding) or non-negative")
+    if position_ids is None:
+     raise ValueError("packed segment_ids require explicit reset position_ids")
+    if use_cache or past_key_values is not None or context_input_ids is not None:
+     raise ValueError("segment_ids cannot be combined with KV cache or cognitive context prefix")
    if input_ids.numel() and (input_ids.min()<0 or input_ids.max()>=self.config.vocab_size):
     raise ValueError("token ID outside vocabulary")
    past_len=0
@@ -556,7 +577,7 @@ if torch is not None:
    for index,layer in enumerate(self.layers):
     past=None if past_key_values is None else past_key_values[index]
     layer_result=layer(
-     x,attention_mask=attention_mask,past_key_value=past,
+     x,attention_mask=attention_mask,segment_ids=segment_ids,past_key_value=past,
      position_offset=past_len,position_ids=position_ids,use_cache=use_cache,
      cognitive_state_vectors=cognitive_state_vectors,
      cognitive_state_mask=cognitive_state_mask,

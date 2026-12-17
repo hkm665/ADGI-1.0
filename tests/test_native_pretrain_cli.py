@@ -6,7 +6,7 @@ try:
 except ImportError:
     raise unittest.SkipTest("native pretraining CLI contracts require PyTorch")
 
-from adgi.native_pretrain import _build_model_config, _training_identity
+from adgi.native_pretrain import _build_model_config, _training_identity, build_parser
 from adgi.native_transformer import NativeTransformerConfig
 
 
@@ -29,6 +29,10 @@ def _args(profile, **overrides):
 
 
 class NativePretrainCliTests(unittest.TestCase):
+    def test_native_pretrain_cli_exposes_opt_in_safe_packing(self):
+        args = build_parser().parse_args(["--data", "corpus.jsonl", "--output", "model.pt", "--packing"])
+        self.assertTrue(args.packing)
+
     def test_native_pretrain_defaults_to_noncanonical_smoke_profile(self):
         config = _build_model_config(_args("smoke"), vocab_size=512)
         self.assertEqual(config.n_layers, 4)

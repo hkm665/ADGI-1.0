@@ -268,6 +268,7 @@ def load_native_checkpoint(
     expected_cognitive_state_mode: Optional[str] = None,
     allow_legacy_pooled_mode: bool = False,
     expected_replay_config: Optional[Mapping[str, Any]] = None,
+    expected_sampler_config: Optional[Mapping[str, Any]] = None,
     replay_buffer: Any = None,
     require_replay_state: bool = False,
 ) -> dict[str, Any]:
@@ -360,6 +361,20 @@ def load_native_checkpoint(
     training_metadata = payload.get("training_state", {})
     if not isinstance(training_metadata, Mapping):
         raise ValueError("checkpoint training_state must be a mapping")
+    if expected_sampler_config is not None:
+        if not isinstance(expected_sampler_config, Mapping):
+            raise TypeError("expected_sampler_config must be a mapping")
+        saved_sampler = training_metadata.get("sampler")
+        if not isinstance(saved_sampler, Mapping):
+            raise ValueError("checkpoint is missing deterministic data sampler state")
+        for key, expected_value in expected_sampler_config.items():
+            if saved_sampler.get(key) != expected_value:
+                raise ValueError(f"checkpoint sampler {key} does not match requested data loader")
+        completed_epochs = training_metadata.get("completed_epochs")
+        saved_epoch = saved_sampler.get("epoch")
+        if (isinstance(completed_epochs, bool) or not isinstance(completed_epochs, int)
+                or completed_epochs <= 0 or saved_epoch != completed_epochs - 1):
+            raise ValueError("checkpoint sampler epoch does not match completed training epochs")
     # Partial snapshots are valid for inference/evaluation, but must never be
     # mistaken for resumable training state. Reject before mutating model or
     # optimizer objects supplied by the caller.
@@ -500,7 +515,7 @@ def _prepare_batch(batch: Mapping[str, Any], device: Any) -> dict[str, Any]:
         raise TypeError("each training batch must be a mapping containing input_ids")
     prepared = {}
     allowed = {
-        "input_ids", "attention_mask", "labels",
+        "input_ids", "attention_mask", "labels", "segment_ids", "position_ids",
         "context_input_ids", "context_type_ids", "context_attention_mask",
         "cognitive_state_vectors", "cognitive_state_mask",
         "cognitive_state_input_ids", "cognitive_state_type_ids",
@@ -718,9 +733,21 @@ def train_native_transformer(
             lr=config.learning_rate,
             weight_decay=config.weight_decay,
         )
+    sampler = getattr(train_batches, "sampler", None)
+    sampler_state_dict = getattr(sampler, "state_dict", None)
+    sampler_load_state_dict = getattr(sampler, "load_state_dict", None)
+    sampler_set_epoch = getattr(sampler, "set_epoch", None)
     if resume_from is not None:
+        expected_sampler_config = None
+        if callable(sampler_state_dict):
+            current_sampler_state = sampler_state_dict()
+            expected_sampler_config = {
+                "schema": current_sampler_state.get("schema"),
+                "seed": current_sampler_state.get("seed"),
+            }
         restored = load_native_checkpoint(
             resume_from, model, optimizer=optimizer, map_location=device,
+            expected_sampler_config=expected_sampler_config,
             expected_ewc_state=ewc_state if ewc_strength > 0 else None,
             require_ewc_state=ewc_strength > 0,
             expected_ewc_strength=ewc_strength,
@@ -733,6 +760,13 @@ def train_native_transformer(
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
         prior_state = restored["training_state"]
+        saved_sampler_state = prior_state.get("sampler")
+        if callable(sampler_load_state_dict):
+            if not isinstance(saved_sampler_state, Mapping):
+                raise ValueError("checkpoint is missing deterministic data sampler state; exact resume is not possible")
+            sampler_load_state_dict(dict(saved_sampler_state))
+        elif saved_sampler_state is not None:
+            raise ValueError("checkpoint requires a deterministic sampler but the current loader does not provide one")
         prior_cl = prior_state.get("continual_learning", {})
         expected_method = "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled"
         if not isinstance(prior_cl, Mapping) or prior_cl.get("method", "disabled") != expected_method:
@@ -764,6 +798,8 @@ def train_native_transformer(
     model.train()
     stop = False
     for epoch_index in range(start_epoch, start_epoch + config.epochs):
+        if callable(sampler_set_epoch):
+            sampler_set_epoch(epoch_index)
         optimizer.zero_grad(set_to_none=True)
         pending = 0
         epoch_loss = 0.0
@@ -877,6 +913,7 @@ def train_native_transformer(
                         "strength": float(ewc_strength),
                         "state_schema": ewc_state.get("schema") if ewc_strength > 0 else None,
                     },
+                    "sampler": sampler_state_dict() if callable(sampler_state_dict) else None,
                     "replay": {
                         "samples_per_epoch": replay_count,
                         "seed": replay_seed,
