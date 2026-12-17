@@ -24,7 +24,7 @@ class RequestContextIntakeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "surrogate"):
             ingest_request_context("\ud800")
     def test_accepts_multimegabyte_multibyte_payload_without_loss(self):
-        text = "汉" * (DEFAULT_MAX_REQUEST_BYTES // 3)
+        text = "汉" * (DEFAULT_MAX_REQUEST_BYTES // 3) + "a"
         self.assertEqual(len(text.encode("utf-8")), DEFAULT_MAX_REQUEST_BYTES)
         manifest = ingest_request_context(text, chunk_bytes=8192)
         self.assertEqual(manifest["source_byte_length"], DEFAULT_MAX_REQUEST_BYTES)
