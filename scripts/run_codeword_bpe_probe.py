@@ -229,9 +229,30 @@ def expand_merges(ids: list[int], merges: list[tuple[int, int, int]]) -> list[in
 def run_probe(dataset: Path, *, first_layer_vocab_size: int = 2048,
               total_vocab_size: int = 4096, min_frequency: int = 2,
               max_merges: int | None = None, repeats: int = 1) -> dict:
+    # HALCTokenizer reserves IDs 0-3 for special tokens and 4-259 for the
+    # 256-byte fallback alphabet. Validate the complete namespace before
+    # reading or materializing a potentially large corpus.
+    if (
+        isinstance(first_layer_vocab_size, bool)
+        or not isinstance(first_layer_vocab_size, int)
+        or first_layer_vocab_size < 260
+    ):
+        raise ValueError("first_layer_vocab_size must be an integer >= 260")
+    if (
+        isinstance(total_vocab_size, bool)
+        or not isinstance(total_vocab_size, int)
+        or total_vocab_size < first_layer_vocab_size
+    ):
+        raise ValueError("total_vocab_size must be an integer >= first_layer_vocab_size")
+    if isinstance(min_frequency, bool) or not isinstance(min_frequency, int) or min_frequency < 2:
+        raise ValueError("min_frequency must be an integer >= 2")
+    if max_merges is not None and (
+        isinstance(max_merges, bool) or not isinstance(max_merges, int) or max_merges < 0
+    ):
+        raise ValueError("max_merges must be a non-negative integer when supplied")
+    if isinstance(repeats, bool) or not isinstance(repeats, int) or repeats < 1:
+        raise ValueError("repeats must be a positive integer")
     train_texts, holdout_texts, source_digest, corpus_audit = _load_corpus(dataset)
-    if total_vocab_size < first_layer_vocab_size:
-        raise ValueError("total_vocab_size must be >= first_layer_vocab_size")
     entries = mine_ngram_entries(
         train_texts, min_frequency=min_frequency, max_chars=8,
         max_entries=max(0, first_layer_vocab_size - 260),
