@@ -57,6 +57,12 @@ class CompositionalityProbeGeneratorTests(unittest.TestCase):
             self.assertEqual(budget["reserved_rows_per_arm"], {
                 "selective": 1, "all_whole_phrase": 0,
             })
+            self.assertEqual(budget["reserved_token_ids_per_arm"], {
+                "selective": [265], "all_whole_phrase": [],
+            })
+            self.assertEqual(budget["model_config_contract"]["vocab_size"], 266)
+            self.assertEqual(budget["model_config_contract"]["reserved_token_ids_field"],
+                             "NativeTransformerConfig.reserved_token_ids")
             self.assertTrue(budget["reserved_output_classes_must_be_masked"])
             self.assertNotIn("法务审批", "".join(row["text"] for row in train))
             self.assertTrue(any(row["task_type"] == "unseen_composition" for row in test))
