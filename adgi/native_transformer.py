@@ -600,6 +600,8 @@ if torch is not None:
      raise ValueError("segment_offsets require segment_ids")
     if context_input_ids is not None or past_key_values is not None or use_cache:
      raise ValueError("segment_offsets cannot be combined with cognitive context or KV cache")
+    if position_ids is None:
+     raise ValueError("packed segment offsets require explicit per-segment position_ids")
     if not isinstance(segment_offsets,(list,tuple)) or len(segment_offsets)!=input_ids.shape[0]:
      raise ValueError("segment_offsets must contain one span list per batch row")
     if attention_mask is not None and attention_mask.shape!=input_ids.shape:
