@@ -125,8 +125,23 @@ class LongContextRuntime:
         spans: list[EvidenceSpan] = []
         self.model.eval()
         with torch.inference_mode():
-            for chunk_index, token_start in enumerate(range(0, len(token_ids), self.chunk_tokens)):
+            token_start = 0
+            chunk_index = 0
+            while token_start < len(token_ids):
                 token_end = min(token_start + self.chunk_tokens, len(token_ids))
+                # UTF-8 code points may span multiple byte tokens. Move the
+                # window edge backward to the previous valid code-point boundary.
+                while token_end > token_start:
+                    candidate = raw[byte_offsets[token_start]:byte_offsets[token_end]]
+                    try:
+                        candidate.decode("utf-8", errors="strict")
+                        break
+                    except UnicodeDecodeError:
+                        token_end -= 1
+                if token_end == token_start:
+                    raise RuntimeContextError(
+                        "chunk_tokens is too small to contain the next complete UTF-8 code point"
+                    )
                 window = token_ids[token_start:token_end]
                 input_ids = torch.tensor([window], dtype=torch.long, device=device)
                 result = self.model(
@@ -155,6 +170,8 @@ class LongContextRuntime:
                         hidden.detach().float().cpu().contiguous().numpy().tobytes()
                     ).hexdigest(),
                 ))
+                token_start = token_end
+                chunk_index += 1
 
         if byte_offsets[-1] != len(raw):
             raise RuntimeContextError("token byte offsets do not cover the complete source")
