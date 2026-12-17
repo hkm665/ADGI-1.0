@@ -79,3 +79,10 @@ The alpha.89 candidate uses the 48-layer profile as its canonical base. Do not p
 `adgi/context_budget.py` defines the canonical 256K-token budget and an exact accounting helper. The helper requires the caller to provide the fully serialized prompt (system instructions, history, current input, retrieved memory, tool schemas/results, role markers and separators). It counts that complete string with the supplied production tokenizer and includes the output reserve inside the window. It fails closed on overflow and never truncates. Section-by-section token counts are intentionally not used for enforcement because BPE merges and message framing can change the total.
 
 Integration status: this helper and its unit tests are present on the candidate branch, but the serving/request assembly path has not yet been wired to call it. Until that integration and an end-to-end request test are complete, this is a tested budgeting primitive, not a claim that the deployed runtime enforces 256K.
+
+
+## Runtime integration update (2026-12-17)
+
+`LongContextRuntime.process_request()` now applies the exact serialized-prompt token budget before any model forward, separately validates the raw current-user UTF-8 payload against `max_input_bytes`, verifies that the exact decoded user text is present in the canonical serialization, and then sends the complete serialized prompt through the existing bounded-window path. The resulting evidence spans cover the serialized prompt actually processed by the model. The context budget includes the output reserve. Over-budget requests fail before model execution or source/session state commit.
+
+This is the runtime API integration point. Any higher-level serving/controller path must call `process_request()` with the exact canonical prompt serialization; legacy `process_text()` / `process_bytes()` remain lower-level source-processing APIs and do not enforce whole-request token budgets. CI and integration tests are pending for the current candidate head. This does not yet establish 128K/256K quality or target-hardware performance.
