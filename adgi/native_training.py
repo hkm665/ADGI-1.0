@@ -32,6 +32,7 @@ class NativeTrainingConfig:
     max_steps: Optional[int] = None
     seed: int = 17
     cognitive_state_mode: str = "pooled"
+    activation_checkpointing: bool = False
 
     def validate(self) -> None:
         if self.epochs <= 0:
@@ -48,6 +49,8 @@ class NativeTrainingConfig:
             raise ValueError("max_steps must be positive when supplied")
         if self.cognitive_state_mode not in ("pooled", "cross_attention"):
             raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
+        if not isinstance(self.activation_checkpointing, bool):
+            raise ValueError("activation_checkpointing must be a boolean")
 
 
 def _require_torch() -> None:
@@ -845,6 +848,8 @@ def train_native_transformer(
     """
     _require_torch()
     config.validate()
+    if bool(getattr(model.config, "activation_checkpointing", False)) != config.activation_checkpointing:
+        raise ValueError("model activation_checkpointing must match NativeTrainingConfig")
     validated_multi_round = _validated_multi_round_metadata(multi_round_metadata)
     if not isinstance(allow_multi_round_transition, bool):
         raise TypeError("allow_multi_round_transition must be a boolean")
@@ -931,6 +936,8 @@ def train_native_transformer(
         if isinstance(saved_config, Mapping) and saved_config:
             if saved_config.get("cognitive_state_mode", "pooled") != config.cognitive_state_mode:
                 raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
+            if saved_config.get("activation_checkpointing", False) != config.activation_checkpointing:
+                raise ValueError("checkpoint activation_checkpointing does not match requested training execution policy")
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
