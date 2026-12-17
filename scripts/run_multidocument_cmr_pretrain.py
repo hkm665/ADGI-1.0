@@ -207,13 +207,11 @@ def run(args) -> dict:
                 epoch_stats["documents"] += 1
                 epoch_stats["target_tokens"] += int(result["target_tokens"])
                 epoch_stats["memory_writes_consumed"] += int(result["memory_updates"])
-                epoch_lm_loss_numerator += float(result["lm_loss"].detach().cpu()) * (
-                    targets / total_targets
-                )
+                epoch_lm_loss_numerator += float(result["lm_loss"].detach().cpu()) * targets
                 if writes:
                     epoch_memory_loss_numerator += float(
                         result["memory_aux_loss"].detach().cpu()
-                    ) * (writes / total_writes)
+                    ) * writes
                 if int(result["memory_updates"]) == 0:
                     epoch_stats["base_only_documents"] += 1
                 del result, stream
@@ -242,7 +240,7 @@ def run(args) -> dict:
             epoch_stats["cmr_gradient_l2_by_parameter"] = cmr_gradient_l2_by_parameter
             epoch_stats["cmr_post_clip_gradient_l2_by_parameter"] = cmr_clipped_gradient_l2_by_parameter
         epoch_stats["lm_loss_nats_per_token"] = epoch_lm_loss_numerator / max(
-            epoch_stats["documents"], 1
+            epoch_stats["target_tokens"], 1
         )
         epoch_stats["memory_aux_loss_per_write"] = (
             epoch_memory_loss_numerator / max(epoch_stats["memory_writes_consumed"], 1)
