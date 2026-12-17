@@ -45,6 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
     parser.add_argument("--require-provenance", action="store_true", help="reject documents without explicit license status and license reference")
+    parser.add_argument("--pack-documents", action="store_true", help="pack independent document windows with segment-isolated causal attention")
     parser.add_argument("--device", default="cpu")
     return parser
 
@@ -180,6 +181,7 @@ def main(argv=None) -> int:
         tokenizer=tokenizer,
         include_cognitive_context=args.use_cognitive_context,
         max_context_tokens=args.max_context_tokens if args.use_cognitive_context else 0,
+        pack_documents=args.pack_documents,
     )
     if resume_payload is not None:
         tokenizer_metadata = resume_payload.get("tokenizer_metadata") or {}
