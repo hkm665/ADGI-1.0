@@ -230,6 +230,7 @@ class NativeTextCorpusTests(unittest.TestCase):
                 vocab_size=260, d_model=32, n_layers=1, n_heads=4,
                 n_kv_heads=2, d_ff=64, max_seq_len=128, dropout=0.0,
             ))
+            attention_before = model.layers[0].attention.q_proj.weight.detach().clone()
             result = train_native_transformer(
                 model, train_loader,
                 config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=13),
@@ -238,6 +239,7 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertGreater(result["global_step"], 0)
             self.assertTrue(torch.isfinite(torch.tensor(result["history"][0]["train_loss"])).item())
             self.assertTrue(torch.isfinite(torch.tensor(result["history"][0]["validation"]["loss"])).item())
+            self.assertFalse(torch.equal(attention_before, model.layers[0].attention.q_proj.weight.detach()))
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_data_loaders_feed_native_training_end_to_end(self):
