@@ -276,6 +276,7 @@ def run_native_pretraining_preflight(
             "trainable_parameter_count": trainable_count,
             "micro_batch_size": actual_batch,
             "sequence_length": sequence_length,
+"sequence_length": sequence_length,
             "observed_batch_sequence_length": observed_sequence_length,
             "profile_id": profile_id,
             "precision_policy": "fp32",
