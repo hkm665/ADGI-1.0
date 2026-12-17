@@ -59,6 +59,7 @@ class LongContextRuntime:
         *,
         chunk_tokens: int = 4096,
         max_input_bytes: int = 614400,
+        max_retained_bytes: int = 6144000,
         require_48_layers: bool = True,
         causal_memory: Any | None = None,
     ) -> None:
@@ -66,6 +67,8 @@ class LongContextRuntime:
             raise RuntimeContextError("chunk_tokens must be a positive integer")
         if isinstance(max_input_bytes, bool) or not isinstance(max_input_bytes, int) or max_input_bytes <= 0:
             raise RuntimeContextError("max_input_bytes must be a positive integer")
+        if isinstance(max_retained_bytes, bool) or not isinstance(max_retained_bytes, int) or max_retained_bytes < max_input_bytes:
+            raise RuntimeContextError("max_retained_bytes must be an integer >= max_input_bytes")
         config = getattr(model, "config", None)
         if config is None or not isinstance(getattr(config, "n_layers", None), int):
             raise RuntimeContextError("model must expose config.n_layers")
@@ -85,6 +88,8 @@ class LongContextRuntime:
         self.tokenizer = tokenizer
         self.chunk_tokens = chunk_tokens
         self.max_input_bytes = max_input_bytes
+        self.max_retained_bytes = max_retained_bytes
+        self._retained_bytes = 0
         self.require_48_layers = require_48_layers
         if causal_memory is not None:
             if not bool(getattr(config, "enable_lcsi", False)):
@@ -154,6 +159,10 @@ class LongContextRuntime:
             )
         if source_id in self.sources:
             raise RuntimeContextError(f"source_id already exists: {source_id}")
+        if self._retained_bytes + len(raw) > self.max_retained_bytes:
+            raise RuntimeContextError(
+                f"retained source bytes would exceed configured limit {self.max_retained_bytes}"
+            )
         if session_id is None:
             session_id = source_id
         if not isinstance(session_id, str) or not session_id.strip():
@@ -271,6 +280,11 @@ class LongContextRuntime:
                             position_end=memory_position + len(window),
                             parent_memory_ids=parent_ids,
                         )
+                        active_memory_ids = set(int(value) for value in memory_state.memory_ids[0].tolist())
+                        memory_evidence = {
+                            key: value for key, value in memory_evidence.items()
+                            if key in active_memory_ids
+                        }
                         memory_id = int(memory_state.memory_ids[0, -1].item())
                     span = EvidenceSpan(
                         source_id=source_id,
@@ -309,6 +323,7 @@ class LongContextRuntime:
             spans=tuple(spans),
         )
         self.sources[source_id] = source
+        self._retained_bytes += len(raw)
         if self.causal_memory is not None:
             self._session_memory_states[session_id] = memory_state
             self._session_positions[session_id] = memory_position
