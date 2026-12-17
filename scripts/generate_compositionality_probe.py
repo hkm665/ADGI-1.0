@@ -245,10 +245,10 @@ def generate_probe(spec: dict, output_dir: Path) -> dict:
                     "expected_components": component_surfaces,
                 })
 
-    train_texts = [row["text"] for row in train_rows]
+    non_test_texts = [row["text"] for row in train_rows + validation_rows]
     for surface in heldout_surfaces:
-        if any(surface in text for text in train_texts):
-            raise ValueError(f"held-out composition leaked into training text: {surface!r}")
+        if any(surface in text for text in non_test_texts):
+            raise ValueError(f"held-out composition leaked into a non-test split: {surface!r}")
     if len({row["text"] for row in train_rows}) != len(train_rows):
         raise ValueError("duplicate training text rows detected")
     if len({row["id"] for rows in (train_rows, validation_rows, test_rows) for row in rows}) != sum(map(len, (train_rows, validation_rows, test_rows))):
@@ -288,7 +288,12 @@ def generate_probe(spec: dict, output_dir: Path) -> dict:
         "family_ids": [family["family_id"] for family in families],
         "seen_member_ids": [m["member_id"] for f in families for m in f["seen_members"]],
         "heldout_member_ids": [m["member_id"] for f in families for m in f["heldout_members"]],
-        "heldout_surfaces_absent_from_training": True,
+        "heldout_surfaces_absent_from_non_test_splits": True,
+        "vocabulary_size_matched_between_arms": (
+            arms["selective"]["metrics"]["actual_vocab_size"]
+            == arms["all_whole_phrase"]["metrics"]["actual_vocab_size"]
+        ),
+        "model_training_allowed": False,
         "component_independent_exposure_counts": component_exposures,
         "arms": {
             name: {
