@@ -35,6 +35,95 @@ class NativeTrainingTests(unittest.TestCase):
             {"input_ids": torch.tensor([[1, 10, 11, 12, 13]])},
         ]
 
+    def test_epoch_boundary_resume_restores_rng_and_matches_uninterrupted_training(self):
+        from torch.utils.data import DataLoader, Dataset
+
+        class TinyDataset(Dataset):
+            def __init__(self):
+                self.rows = [
+                    [1, 10 + i, 30 + i, 50 + i, 2]
+                    for i in range(8)
+                ]
+
+            def __len__(self):
+                return len(self.rows)
+
+            def __getitem__(self, index):
+                tokens = torch.tensor(self.rows[index], dtype=torch.long)
+                return {"input_ids": tokens, "labels": tokens.clone()}
+
+        dataset = TinyDataset()
+
+        def loader():
+            generator = torch.Generator()
+            generator.manual_seed(79)
+            return DataLoader(dataset, batch_size=2, shuffle=True, generator=generator)
+
+        model_config = self.config(dropout=0.15)
+        torch.manual_seed(121)
+        uninterrupted = build_model(model_config)
+        initial_state = {
+            name: value.detach().clone()
+            for name, value in uninterrupted.state_dict().items()
+        }
+        split_first = build_model(model_config)
+        split_first.load_state_dict(initial_state)
+
+        optimizer_full = torch.optim.AdamW(uninterrupted.parameters(), lr=1e-3, weight_decay=0.0)
+        optimizer_split = torch.optim.AdamW(split_first.parameters(), lr=1e-3, weight_decay=0.0)
+        full_config = NativeTrainingConfig(
+            epochs=2, learning_rate=1e-3, weight_decay=0.0, seed=501,
+        )
+        one_epoch_config = NativeTrainingConfig(
+            epochs=1, learning_rate=1e-3, weight_decay=0.0, seed=501,
+        )
+
+        full_result = train_native_transformer(
+            uninterrupted, loader(), config=full_config, optimizer=optimizer_full,
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "epoch-boundary.pt"
+            first_result = train_native_transformer(
+                split_first, loader(), config=one_epoch_config,
+                optimizer=optimizer_split, checkpoint_path=checkpoint,
+            )
+            self.assertEqual(first_result["completed_epochs"], 1)
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            self.assertEqual(
+                payload["training_state"]["rng_state"]["schema"],
+                "adgi-training-rng-state-v1",
+            )
+            self.assertIsNotNone(payload["training_state"]["rng_state"]["loader_generator"])
+
+            resumed = build_model(model_config)
+            optimizer_resumed = torch.optim.AdamW(
+                resumed.parameters(), lr=1e-3, weight_decay=0.0,
+            )
+            resumed_result = train_native_transformer(
+                resumed, loader(), config=one_epoch_config,
+                optimizer=optimizer_resumed, resume_from=checkpoint,
+            )
+
+        self.assertEqual(resumed_result["resume_determinism"], "exact_epoch_boundary")
+        self.assertEqual(full_result["global_step"], resumed_result["global_step"])
+        for name, value in uninterrupted.state_dict().items():
+            self.assertTrue(
+                torch.equal(value, resumed.state_dict()[name]),
+                msg=f"resumed model parameter differs: {name}",
+            )
+        full_optimizer_state = optimizer_full.state_dict()
+        resumed_optimizer_state = optimizer_resumed.state_dict()
+        self.assertEqual(full_optimizer_state["param_groups"], resumed_optimizer_state["param_groups"])
+        self.assertEqual(set(full_optimizer_state["state"]), set(resumed_optimizer_state["state"]))
+        for parameter_id, state in full_optimizer_state["state"].items():
+            for key, value in state.items():
+                other = resumed_optimizer_state["state"][parameter_id][key]
+                if isinstance(value, torch.Tensor):
+                    self.assertTrue(torch.equal(value, other), msg=f"optimizer state differs: {key}")
+                else:
+                    self.assertEqual(value, other)
+
     def test_lcsi_manifest_uses_exact_parameter_allowlist_and_covers_all_reader_weights(self):
         model = build_model(self.config(enable_lcsi=True))
         manifest = native_lcsi_parameter_manifest(model)
