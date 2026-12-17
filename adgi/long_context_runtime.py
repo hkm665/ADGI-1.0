@@ -295,7 +295,7 @@ class LongContextRuntime:
                         token_end=token_end,
                         text=chunk_bytes.decode("utf-8", errors="strict"),
                         hidden_state_digest=hashlib.sha256(
-                            hidden.detach().float().cpu().contiguous().numpy().tobytes()
+                            bytes(hidden.detach().float().cpu().contiguous().view(torch.uint8).reshape(-1).tolist())
                         ).hexdigest(),
                         memory_id=memory_id,
                         retrieved_memory_ids=retrieved_ids,
