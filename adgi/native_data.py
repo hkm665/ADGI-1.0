@@ -690,19 +690,22 @@ if torch is not None:
                     max_context_tokens=max_context_tokens)
             else:
                 datasets[name] = TokenBlockDataset(docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
-        generator = torch.Generator()
-        generator.manual_seed(seed)
         loaders = {
-            name: DataLoader(ds, batch_size=batch_size, shuffle=(name == "train"),
-                generator=generator if name == "train" else None,
+            name: DataLoader(
+                ds,
+                batch_size=batch_size,
+                sampler=DeterministicEpochSampler(ds, seed=seed) if name == "train" else None,
+                shuffle=False,
                 collate_fn=collate_cognitive_token_blocks if include_cognitive_context else collate_token_blocks,
-                num_workers=0)
+                num_workers=0,
+            )
             for name, ds in datasets.items()
         }
         manifest = {
             "schema": "adgi-reviewed-knowledge-dataset-v1",
             "policy_version": POLICY_VERSION, "tokenizer": getattr(tokenizer, "tokenizer_id", "byte-utf8-v1"),
             "vocab_size": tokenizer.vocab_size, "seed": seed, "max_seq_len": max_seq_len,
+            "sampler_algorithm": DeterministicEpochSampler.SCHEMA,
             "atom_count": len(accepted),
             "train_atom_ids": sorted(a.atom_id for a in partitions["train"]),
             "validation_atom_ids": sorted(a.atom_id for a in partitions["validation"]),
@@ -719,6 +722,10 @@ if torch is not None:
         return loaders["train"], loaders["validation"], loaders["test"], manifest
 
 else:
+    class DeterministicEpochSampler:
+        def __init__(self, *args, **kwargs):
+            _require_torch()
+
     class TokenBlockDataset:
         def __init__(self, *args, **kwargs):
             _require_torch()
