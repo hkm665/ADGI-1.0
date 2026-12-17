@@ -10,10 +10,9 @@ import json
 from typing import Any
 
 CONTEXT_INTAKE_SCHEMA = "adgi-request-context-manifest-v1"
-MIN_REQUEST_CAPACITY_BYTES = 600 * 1024
-# Backward-compatible name: this is a supported-capacity target, not a per-request minimum.
-MIN_REQUEST_BYTES = MIN_REQUEST_CAPACITY_BYTES
-DEFAULT_MAX_REQUEST_BYTES = 1024 * 1024
+# Raw-byte safety guard only. The authoritative model request limit is token-based
+# and enforced by context_budget.py; this is deliberately not a 600 KiB context cap.
+DEFAULT_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 DEFAULT_CHUNK_BYTES = 8 * 1024
 CHUNKING_POLICY = "paragraph-first-utf8-safe-contiguous-v1"
 
