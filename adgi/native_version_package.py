@@ -299,9 +299,11 @@ def _validate_cross_artifact_links(
             and "token_embedding.weight" in expected_parameters
             and "token_embedding.weight" in model_state
             and isinstance(model_state.get("lm_head.weight"), torch.Tensor)
-            and model_state["lm_head.weight"].is_set_to(
-                model_state["token_embedding.weight"]
-            )
+            # Meta tensors do not implement Tensor.is_set_to(). Compare the
+            # underlying serialized storage identity instead; this remains a
+            # metadata-only check and does not materialize checkpoint weights.
+            and model_state["lm_head.weight"].untyped_storage()._cdata
+            == model_state["token_embedding.weight"].untyped_storage()._cdata
         )
         if not tied_alias:
             raise ValueError("model checkpoint contains state entries outside the base fingerprint parameter schema")
