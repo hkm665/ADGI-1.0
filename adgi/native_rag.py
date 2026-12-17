@@ -12,6 +12,10 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from .native_evidence import EvidenceRecord
+from .native_evidence_prompt import (
+    EVIDENCE_ANSWER_PROMPT_TEMPLATE_ID,
+    EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256,
+)
 
 
 class NativeEvidenceRAGError(ValueError):
@@ -55,6 +59,13 @@ def _validate_evidence_sft_checkpoint(path: str) -> str:
         raise NativeEvidenceRAGError("evidence-SFT checkpoint has an unsupported loss scope")
     if metadata.get("context_channel") != "evidence":
         raise NativeEvidenceRAGError("evidence-SFT checkpoint must declare the evidence context channel")
+    if (
+        metadata.get("prompt_template_id") != EVIDENCE_ANSWER_PROMPT_TEMPLATE_ID
+        or metadata.get("prompt_template_sha256") != EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256
+    ):
+        raise NativeEvidenceRAGError(
+            "evidence-SFT checkpoint prompt template identity does not match the serving prompt"
+        )
 
     for field in ("pretrained_checkpoint_sha256", "dataset_sha256"):
         value = metadata.get(field)
