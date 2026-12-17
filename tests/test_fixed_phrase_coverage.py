@@ -22,6 +22,10 @@ class FixedPhraseCoverageTests(unittest.TestCase):
                 {"surface": "财务审批", "family_id": "approval_role"},
                 {"surface": "审批", "family_id": "approval_action"},
             ],
+            "family_completeness": {
+                "approval_role": True,
+                "approval_action": True,
+            },
         }
 
     def test_frequency_ratio_threshold_controls_family_admission(self):
@@ -52,6 +56,23 @@ class FixedPhraseCoverageTests(unittest.TestCase):
             first["threshold_results"][0]["admitted_phrase_count"],
             second["threshold_results"][0]["admitted_phrase_count"],
         )
+
+    def test_multiword_fixed_phrase_is_supported(self):
+        payload = {
+            "training": [{"text": "入职 审批 流程 入职 审批 流程"}],
+            "holdout": [{"text": "入职 审批 流程"}],
+            "candidates": [{"surface": "入职 审批 流程", "family_id": "onboarding"}],
+            "family_completeness": {"onboarding": True},
+        }
+        row = analyze(payload, thresholds=(1.0,))["threshold_results"][0]
+        self.assertEqual(row["fixed_phrase_hits"], 1)
+        self.assertEqual(row["fallback_bytes"], 0)
+
+    def test_incomplete_family_declaration_fails_closed(self):
+        payload = self.payload()
+        payload["family_completeness"]["approval_role"] = False
+        with self.assertRaises(ValueError):
+            analyze(payload)
 
     def test_invalid_family_and_codeword_width_rejected(self):
         payload = self.payload()
