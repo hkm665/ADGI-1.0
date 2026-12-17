@@ -126,6 +126,15 @@ class LongContextRuntime:
         for piece in pieces:
             byte_offsets.append(byte_offsets[-1] + len(piece))
         spans: list[EvidenceSpan] = []
+        layer_calls = [0 for _ in self.model.layers]
+        hook_handles = [
+            layer.register_forward_hook(
+                lambda _module, _inputs, _output, index=index: layer_calls.__setitem__(
+                    index, layer_calls[index] + 1
+                )
+            )
+            for index, layer in enumerate(self.model.layers)
+        ]
         was_training = bool(self.model.training)
         try:
             self.model.eval()
@@ -157,8 +166,11 @@ class LongContextRuntime:
                     hidden = result.get("hidden_states") if isinstance(result, dict) else None
                     if hidden is None or hidden.ndim != 3 or hidden.shape[1] != len(window):
                         raise RuntimeContextError("model must return [batch, tokens, hidden] hidden_states")
-                    if int(getattr(result, "get", lambda *_: None)("executed_layers", self.model.config.n_layers)) != self.model.config.n_layers:
-                        raise RuntimeContextError("model did not execute every configured Transformer layer")
+                    if any(count != 1 for count in layer_calls):
+                        raise RuntimeContextError(
+                            "each physical Transformer layer must execute exactly once per inference window"
+                        )
+                    layer_calls[:] = [0 for _ in layer_calls]
                     byte_start, byte_end = byte_offsets[token_start], byte_offsets[token_end]
                     chunk_bytes = raw[byte_start:byte_end]
                     if b"".join(pieces[token_start:token_end]) != chunk_bytes:
@@ -179,6 +191,8 @@ class LongContextRuntime:
                     chunk_index += 1
     
         finally:
+            for handle in hook_handles:
+                handle.remove()
             self.model.train(was_training)
         if byte_offsets[-1] != len(raw):
             raise RuntimeContextError("token byte offsets do not cover the complete source")
