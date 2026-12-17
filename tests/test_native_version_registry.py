@@ -100,7 +100,7 @@ class NativeVersionRegistryTests(unittest.TestCase):
             self.assertTrue(recovered["registration_recovered"])
             report = verify_version_registry(registry)
             self.assertEqual(report["integrity"], "VERIFIED")
-            self.assertEqual(report["registered_package_count"], 1)
+            self.assertEqual(report["event_count"], 1)
 
     def test_registration_is_content_addressed_idempotent_and_copy_isolated(self):
         with tempfile.TemporaryDirectory() as directory:
