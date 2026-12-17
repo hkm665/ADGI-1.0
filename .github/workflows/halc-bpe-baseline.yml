@@ -44,11 +44,11 @@ jobs:
             --output artifacts/halc_bpe_baseline.json
       - name: Run codeword-sequence BPE correctness diagnostic (not a quality claim)
         run: |
-          python scripts/run_codeword_bpe_probe.py \\
-            --dataset examples/language_grounding_zh/alpha66_5000_leakfree_dataset.json \\
-            --first-layer-vocab-size 2048 \\
-            --total-vocab-size 2064 \\
-            --max-merges 16 \\
+          python scripts/run_codeword_bpe_probe.py \
+            --dataset examples/language_grounding_zh/alpha66_5000_leakfree_dataset.json \
+            --first-layer-vocab-size 2048 \
+            --total-vocab-size 2064 \
+            --max-merges 16 \
             --output artifacts/codeword_bpe_probe.json
       - name: Upload codeword-sequence BPE diagnostic
         uses: actions/upload-artifact@v4
