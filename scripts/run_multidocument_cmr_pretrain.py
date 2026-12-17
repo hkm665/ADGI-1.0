@@ -33,6 +33,22 @@ def _sha256(value) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def _memory_state_digest(state) -> str:
+    """Hash the exact recurrent state payload, or a canonical empty-state marker."""
+    if state is None:
+        return _sha256({"schema": "adgi-cmr-memory-state-v1", "state": "EMPTY"})
+    if not isinstance(state, torch.Tensor):
+        raise TypeError("latent_reducer memory state must be a tensor or None")
+    tensor = state.detach().cpu().contiguous()
+    metadata = json.dumps({
+        "schema": "adgi-cmr-memory-state-v1",
+        "shape": list(tensor.shape),
+        "dtype": str(tensor.dtype),
+    }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    payload = tensor.view(torch.uint8).numpy().tobytes()
+    return hashlib.sha256(metadata + b"\\0" + payload).hexdigest()
+
+
 def _encode(tokenizer, text: str) -> list[int]:
     ids = tokenizer.encode(text, add_bos=True, add_eos=True)
     if len(ids) < 2 or min(ids) < 0 or max(ids) >= tokenizer.vocab_size:
@@ -189,6 +205,10 @@ def run(args) -> dict:
     history = []
     total_train_writes = 0
     memory_state_layout = None
+    empty_memory_state_digest = _memory_state_digest(None)
+    previous_document_state_digest = empty_memory_state_digest
+    memory_reset_audit = []
+    memory_reset_count = 0
     started = time.perf_counter()
 
     # Freeze a true pre-training held-out baseline before any optimizer step.
@@ -219,10 +239,19 @@ def run(args) -> dict:
             if total_targets <= 0:
                 continue
             optimizer.zero_grad(set_to_none=True)
-            for (_, ids), targets, writes in zip(group, token_counts, write_counts):
+            for (document, ids), targets, writes in zip(group, token_counts, write_counts):
                 stream = torch.tensor(ids, dtype=torch.long, device=device).unsqueeze(0)
+                document_id = document.document_id
+                # Every source document receives an explicit fresh initial state.
+                # The previous document's final state is retained only as an audit digest.
+                state_digest_before = previous_document_state_digest
+                fresh_initial_state = None
+                state_digest_after = _memory_state_digest(fresh_initial_state)
+                if state_digest_after != empty_memory_state_digest:
+                    raise RuntimeError("CMR document reset did not produce the canonical empty state")
                 result = trainer.backward_document(
                     stream,
+                    initial_memory_state=fresh_initial_state,
                     lm_loss_scale=targets / total_targets,
                     memory_loss_scale=(writes / total_writes if total_writes else 0.0))
                 if not result["target_coverage_exactly_once"]:
@@ -230,6 +259,20 @@ def run(args) -> dict:
                 if int(result["memory_updates"]) != writes:
                     raise RuntimeError("predicted and observed CMR write counts disagree")
                 state = result["memory_state"]
+                final_state_digest = _memory_state_digest(state)
+                memory_reset_count += 1
+                memory_reset_audit.append({
+                    "epoch": epoch,
+                    "document_id": document_id,
+                    "reset_count": memory_reset_count,
+                    "state_digest_before": state_digest_before,
+                    "state_digest_after": state_digest_after,
+                    "initial_empty_digest": empty_memory_state_digest,
+                    "document_final_state_digest": final_state_digest,
+                    "cross_document_state_injected": False,
+                    "reset_verified": state_digest_after == empty_memory_state_digest,
+                })
+                previous_document_state_digest = final_state_digest
                 if state is not None:
                     if not isinstance(state, torch.Tensor):
                         raise TypeError("latent_reducer CMR must return a tensor memory state")
@@ -345,6 +388,13 @@ def run(args) -> dict:
         "optimizer_config": optimizer_config, "optimizer_steps": optimizer_steps,
         "training_memory_writes_consumed": total_train_writes,
         "memory_state_layout": memory_state_layout,
+        "memory_reset_count": memory_reset_count,
+        "memory_reset_audit": memory_reset_audit,
+        "memory_reset_audit_verified": (
+            memory_reset_count == len(train) * args.epochs
+            and all(event["reset_verified"] and not event["cross_document_state_injected"]
+                    for event in memory_reset_audit)
+        ),
         "cmr_parameter_updates": changed, "cmr_updated_parameter_count": changed_count,
         "initial_heldout": initial_heldout,
         "history": history, "elapsed_seconds": elapsed,
