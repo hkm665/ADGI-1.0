@@ -500,7 +500,7 @@ def _prepare_batch(batch: Mapping[str, Any], device: Any) -> dict[str, Any]:
         raise TypeError("each training batch must be a mapping containing input_ids")
     prepared = {}
     allowed = {
-        "input_ids", "attention_mask", "labels",
+        "input_ids", "attention_mask", "labels", "position_ids", "segment_ids",
         "context_input_ids", "context_type_ids", "context_attention_mask",
         "cognitive_state_vectors", "cognitive_state_mask",
         "cognitive_state_input_ids", "cognitive_state_type_ids",
