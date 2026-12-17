@@ -134,6 +134,26 @@ def test_cpu_offload_requires_host_memory_budget():
         select_resource_plan(budget(), [item], requested_precision_policy="fp32")
 
 
+def test_missing_host_budget_filters_offload_candidate_but_keeps_device_candidate():
+    offloaded = ResourceCandidate(
+        name="higher-capacity-offload", micro_batch_size=4, active_window_tokens=4096,
+        concurrency=1, precision_policy="fp32", parameter_bytes=1_000,
+        gradient_bytes=0, optimizer_state_bytes=0, activation_bytes=0,
+        parameter_offload_bytes=500,
+    )
+    device_only = ResourceCandidate(
+        name="device-only", micro_batch_size=1, active_window_tokens=512,
+        concurrency=1, precision_policy="fp32", parameter_bytes=1_000,
+        gradient_bytes=0, optimizer_state_bytes=0, activation_bytes=0,
+    )
+    plan = select_resource_plan(
+        budget(), [offloaded, device_only], requested_precision_policy="fp32"
+    )
+    assert plan.candidate == device_only
+    assert plan.estimated_host_bytes == 0
+    assert plan.usable_host_bytes is None
+
+
 def test_cpu_offload_must_fit_host_free_memory_after_reserve():
     item = ResourceCandidate(
         name="cpu-offload", micro_batch_size=1, active_window_tokens=512,
