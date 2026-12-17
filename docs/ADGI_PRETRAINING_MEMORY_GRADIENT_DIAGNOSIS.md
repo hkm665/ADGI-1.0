@@ -55,3 +55,17 @@ Do not claim long-context memory was pretrained until the production pretraining
 ## Review request
 
 Doubao is asked to identify every existing memory-training entrypoint, independently verify this source audit, and return a concrete integration proposal with chunk-size and auxiliary-loss coefficient sweeps. No merge, release or deployment is authorized by this diagnostic.
+## Clarification: LCSI cognitive context is trained; CMR recurrent chunk memory is not
+
+A further audit of the same candidate distinguishes two different paths. The earlier statement that the native pretraining path does not train the chunk-memory path remains correct, but it must not be generalized to all cognitive memory/context components.
+
+When `--use-cognitive-context` is enabled, `native_pretrain.py` calls `build_text_dataloaders(... include_cognitive_context=True ...)`. `CognitiveTokenBlockDataset` encodes each document's declared cognitive-context records and attaches those context tokens/types to the document's text blocks. `collate_cognitive_token_blocks` supplies the context tensors and attention mask. `train_native_transformer()` passes these fields into `model(**prepared)` and backpropagates the resulting loss. The native model's LCSI record encoder/reader parameters are therefore in the ordinary optimizer path when this option is enabled and compatible context records are present.
+
+This is genuine supervised conditioning/learning of the LCSI cognitive-context input path. It is not equivalent to CMR's sequential write-then-later-read mechanism: the same supplied context prefix is attached to text blocks; it does not demonstrate that chunk N writes an internal memory state which chunk N+1 retrieves and uses. It also does not by itself prove the CMR `chunk_compressor`/`memory_reducer` is trained.
+
+Therefore use these precise labels in future reports:
+- LCSI context encoder/reader: native-pretraining integration exists behind `--use-cognitive-context`; verify actual parameter gradients and held-out context-use benefit in an enabled run.
+- CMR recurrent cross-chunk memory writer/reducer/retriever: separate `LongContextCausalTrainer` path exists, but is not wired into the default native-pretraining CLI.
+- Native default without `--use-cognitive-context`: ordinary token-block LM training; no supplied cognitive context and no recurrent CMR memory.
+
+Do not replace or regress the existing LCSI path while integrating CMR. The eventual joint training design should keep externally supplied LCSI context and internally recurrent CMR memory as distinct, separately instrumented channels, with explicit ablations for base-only, LCSI-only, CMR-only and LCSI+CMR.
