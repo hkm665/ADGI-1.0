@@ -69,6 +69,10 @@ def _architecture_payload(config: Any, model: Any | None) -> dict:
     # Activation checkpointing is an execution policy, not an architecture
     # dimension; keep it out of the immutable base-model fingerprint.
     config_data.pop("activation_checkpointing", None)
+    # Preserve the legacy base fingerprint for models with no reserved rows;
+    # non-empty reserved-row policies are architecture-critical and stay bound.
+    if not config_data.get("reserved_token_ids"):
+        config_data.pop("reserved_token_ids", None)
     payload = {
         "schema": ARCHITECTURE_SCHEMA,
         "config": config_data,
