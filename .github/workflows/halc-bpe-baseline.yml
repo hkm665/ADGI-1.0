@@ -28,8 +28,9 @@ jobs:
           python -m unittest discover -s tests -p 'test_halc.py' -v
           python -m unittest discover -s tests -p 'test_tokenizer_corpus_dedup_audit.py' -v
           python -m unittest discover -s tests -p 'test_halc_bpe_baseline.py' -v
+          python -m unittest discover -s tests -p 'test_fixed_phrase_coverage.py' -v
       - name: Compile HALC and benchmark modules
-        run: python -m compileall -q adgi/halc.py scripts/run_halc_bpe_baseline.py scripts/audit_tokenizer_corpus.py tests/test_halc.py tests/test_tokenizer_corpus_dedup_audit.py tests/test_halc_bpe_baseline.py
+        run: python -m compileall -q adgi/halc.py scripts/run_halc_bpe_baseline.py scripts/audit_tokenizer_corpus.py scripts/analyze_fixed_phrase_coverage.py tests/test_halc.py tests/test_tokenizer_corpus_dedup_audit.py tests/test_halc_bpe_baseline.py tests/test_fixed_phrase_coverage.py
       - name: Run diagnostic character / ADGI lexical / BPE 32k and 44k baselines
         run: |
           python scripts/run_halc_bpe_baseline.py \
