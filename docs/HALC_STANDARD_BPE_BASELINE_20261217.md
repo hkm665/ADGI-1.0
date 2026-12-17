@@ -120,7 +120,7 @@ python scripts/audit_tokenizer_corpus.py \
   --deduplicated-jsonl artifacts/tokenizer_corpus_deduplicated.jsonl
 ~~~
 
-Near-duplicate candidate generation is heuristic, not exhaustive. Source-family isolation remains the primary leakage control; ambiguous clusters require review.
+Near-duplicate candidate generation is heuristic, not exhaustive. Source-family isolation remains the primary leakage control; ambiguous clusters require review. The audit caps candidate pairs at 1,000,000 by default and fails closed if exceeded; exact duplicate copies are skipped in candidate generation because their clusters are already known.
 
 The baseline runner now includes:
 - Unicode codepoint vocabulary + fixed UTF-8 byte fallback;
