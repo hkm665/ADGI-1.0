@@ -1233,3 +1233,17 @@ Held-out 端使用 trie + 动态规划，在每个文本跨度上选择总物理
 - 已接入 HALC baseline CI。
 - 目前尚无经过许可审核的真实语料和已审核同族词典，因此没有真实覆盖率、压缩率或 τ=0.6 优势结论。
 - 该工具是离线测量器，不改变生产 Tokenizer、模型、Embedding 或 Checkpoint。
+
+
+## 9. 配对组合泛化探针生成器（实验数据管线，不代表模型能力）
+
+新增 `scripts/generate_compositionality_probe.py`，由人工审核的 family spec 生成两组使用相同原始训练/验证/测试文本的实验数据：
+
+- **selective/compositional：** 仅将显式列入 `selective_member_ids` 的已见固定组合加入短语词典；其他已见组合由组件词条组合表示。
+- **all_whole_phrase：** 将训练中全部已见组合加入短语词典，作为“完整短语整体编码”的对照臂。
+
+生成器输出共享的 `train.jsonl`、`validation.jsonl`、`test.jsonl`，每臂独立冻结词典、Tokenization metrics 和 manifest。组件需在独立上下文中曝光；未见组合必须不出现在 train/validation 的原始文本中；测试同时包含未见组合与金额变量替换。生成器还会用真实 `HALCTokenizer` 检查未见组合是否精确分解为 spec 声明的组件序列，并检查无损往返。
+
+示例 spec：`examples/compositionality/approval_probe_spec.json`。当前最小探针只有一个 family、两个已见组合和一个未见组合；它用于验证数据生成、切分、词典差异和字面编码链路，不是统计显著性实验。
+
+**重要边界：** 当前 selective 与 all-whole 两臂的词表规模不同（示例分别 265 和 266）；manifest 明确记录 `vocabulary_size_matched_between_arms=false`、`model_training_allowed=false`。在通过保留行/参数预算配平、多个 family/随机种子扩展、held-out 语义标签审查以及训练预算匹配前，不得用该数据进行模型效果结论。生成器只验证数据与字面编码；没有训练模型就没有组合泛化能力结果。近重复语义泄漏仍需人工 family/member 设计审核，字符串扫描不能证明语义上完全无泄漏。
