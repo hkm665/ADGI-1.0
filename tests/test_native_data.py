@@ -393,5 +393,107 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertTrue(torch.allclose(first[:, 3:, :], second[:, 3:, :], atol=1e-6, rtol=1e-6))
 
 
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_packed_loader_preserves_segment_boundaries_and_exact_target_coverage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "short-docs.jsonl"
+            rows = [{"id": f"p{i}", "text": f"短文{i}"} for i in range(12)]
+            self.write_jsonl(path, rows)
+            train_loader, validation_loader, manifest = build_text_dataloaders(
+                path, batch_size=3, max_seq_len=16, seed=37,
+                validation_fraction=0.25, packing=True,
+            )
+            self.assertTrue(manifest["packing_enabled"])
+            self.assertEqual(manifest["packing_attention_contract"], "segment_isolated_causal_v1")
+            docs = load_text_documents(path)
+            train_docs, _ = split_text_documents(
+                docs, validation_fraction=0.25, seed=37
+            )
+            expected_targets = sum(len(ByteTokenizer().encode(doc.text, add_bos=True, add_eos=True)) - 1
+                                   for doc in train_docs)
+            observed_targets = 0
+            packed_samples = 0
+            for batch in train_loader:
+                self.assertEqual(set(batch), {
+                    "input_ids", "labels", "attention_mask", "segment_ids", "position_ids"
+                })
+                observed_targets += int((batch["labels"][:, 1:] != -100).sum().item())
+                for row in range(batch["input_ids"].shape[0]):
+                    segments = batch["segment_ids"][row]
+                    positions = batch["position_ids"][row]
+                    labels = batch["labels"][row]
+                    valid = batch["attention_mask"][row].bool()
+                    active_ids = segments[valid]
+                    unique_ids = torch.unique_consecutive(active_ids)
+                    for segment_id in unique_ids.tolist():
+                        indices = torch.nonzero((segments == segment_id) & valid).flatten()
+                        self.assertEqual(int(positions[indices[0]].item()), 0)
+                        self.assertEqual(labels[indices[0]].item(), -100)
+                        self.assertEqual(
+                            positions[indices].tolist(),
+                            list(range(int(indices.numel()))),
+                        )
+                    packed_samples += 1
+            self.assertEqual(observed_targets, expected_targets)
+            self.assertGreater(packed_samples, 0)
+            self.assertGreater(len(validation_loader), 0)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_segment_attention_prevents_cross_document_information_leakage(self):
+        torch.manual_seed(101)
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=2, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0,
+        ))
+        model.eval()
+        packed = torch.tensor([[1, 8, 9, 1, 7, 2]])
+        changed_first_segment = torch.tensor([[1, 31, 32, 1, 7, 2]])
+        segments = torch.tensor([[0, 0, 0, 1, 1, 1]])
+        positions = torch.tensor([[0, 1, 2, 0, 1, 2]])
+        mask = torch.ones_like(packed)
+        standalone_second = torch.tensor([[1, 7, 2]])
+        with torch.no_grad():
+            first = model(
+                packed, attention_mask=mask, segment_ids=segments,
+                position_ids=positions,
+            )["logits"][:, 3:, :]
+            second = model(
+                changed_first_segment, attention_mask=mask, segment_ids=segments,
+                position_ids=positions,
+            )["logits"][:, 3:, :]
+            standalone = model(
+                standalone_second,
+                attention_mask=torch.ones_like(standalone_second),
+                position_ids=torch.tensor([[0, 1, 2]]),
+            )["logits"]
+        self.assertTrue(torch.allclose(first, second, atol=1e-6, rtol=1e-6))
+        self.assertTrue(torch.allclose(first, standalone, atol=1e-6, rtol=1e-6))
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_packed_batches_execute_through_native_optimizer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "train-packed.jsonl"
+            self.write_jsonl(path, [
+                {"id": f"train-{i}", "text": f"ADGI packed sample {i}"}
+                for i in range(12)
+            ])
+            train_loader, validation_loader, _ = build_text_dataloaders(
+                path, batch_size=2, max_seq_len=24, seed=23,
+                validation_fraction=0.25, packing=True,
+            )
+            model = build_model(NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=24, dropout=0.0,
+            ))
+            result = train_native_transformer(
+                model, train_loader,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=23),
+                validation_batches=validation_loader,
+            )
+            self.assertGreater(result["global_step"], 0)
+            self.assertTrue(torch.isfinite(torch.tensor(result["history"][0]["train"]["loss"])).item())
+            self.assertTrue(torch.isfinite(torch.tensor(result["history"][0]["validation"]["loss"])).item())
+
+
 if __name__ == "__main__":
     unittest.main()
