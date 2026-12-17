@@ -92,8 +92,8 @@ class FixedPhraseCoverageTests(unittest.TestCase):
         # The decomposed accent is category Mn, so "cafe" must not match its
         # prefix. The standalone ASCII occurrence remains a valid match.
         payload = {
-            "training": [{"text": "cafe cafe\\u0301"}],
-            "holdout": [{"text": "cafe\\u0301 cafe"}],
+            "training": [{"text": "cafe cafe\u0301"}],
+            "holdout": [{"text": "cafe\u0301 cafe"}],
             "candidates": [{
                 "surface": "cafe",
                 "family_id": "cafe",
