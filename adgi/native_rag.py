@@ -6,6 +6,7 @@ answer is correct: generated text remains an unverified candidate.
 """
 from __future__ import annotations
 
+import hashlib
 import math
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -15,6 +16,91 @@ from .native_evidence import EvidenceRecord
 
 class NativeEvidenceRAGError(ValueError):
     """Invalid retrieval-to-answer integration contract."""
+
+
+class LongContextSourceRetriever:
+    """Source-isolated lexical evidence adapter over an ingested LongContextRuntime source."""
+
+    retrieval_method = "long_context_source_lexical_overlap"
+
+    def __init__(
+        self,
+        runtime: Any,
+        *,
+        source_id: str,
+        source_sha256: str,
+        domain: str,
+        trusted_scope: Mapping[str, str],
+        authorize_source: Callable[[Mapping[str, str], str, str], bool],
+    ) -> None:
+        source = getattr(runtime, "sources", {}).get(source_id)
+        if source is None or getattr(source, "sha256", None) != source_sha256:
+            raise NativeEvidenceRAGError("long-context source identity or digest does not match runtime state")
+        if not callable(getattr(runtime, "retrieve_evidence", None)) or not callable(
+            getattr(runtime, "get_evidence_bytes", None)
+        ):
+            raise TypeError("runtime must expose source-scoped evidence retrieval")
+        if not callable(authorize_source):
+            raise TypeError("authorize_source callback is required")
+        self.runtime = runtime
+        self.source_id = source_id
+        self.source_sha256 = source_sha256
+        self.domain = domain
+        self.trusted_scope = dict(trusted_scope)
+        self.authorize_source = authorize_source
+
+    def __call__(
+        self, *, query: str, domain: str, knowledge_kind: str,
+        entities: list[str], limit: int, trusted_scope,
+        authorization_required: bool,
+    ):
+        if authorization_required is not True:
+            raise PermissionError("long-context source retrieval requires authorization")
+        if dict(trusted_scope) != self.trusted_scope:
+            raise PermissionError("trusted scope does not match the source-bound retrieval scope")
+        if domain != self.domain:
+            raise ValueError("requested domain does not match the source-bound retrieval domain")
+        source = self.runtime.sources.get(self.source_id)
+        if source is None or source.sha256 != self.source_sha256:
+            raise NativeEvidenceRAGError("long-context source changed or was evicted")
+        if self.authorize_source(
+            dict(self.trusted_scope), self.source_id, self.source_sha256
+        ) is not True:
+            raise PermissionError("current authorization denied the long-context source")
+        spans = self.runtime.retrieve_evidence(
+            query, top_k=limit, source_ids=(self.source_id,),
+        )
+        query_terms = self.runtime._terms(query)
+        from .foundation_retrieval import FoundationRetrievalHit
+
+        hits = []
+        for span in spans:
+            raw = self.runtime.get_evidence_bytes(span)
+            content = raw.decode("utf-8", errors="strict")
+            overlap = len(query_terms & self.runtime._terms(content))
+            if overlap <= 0:
+                continue
+            evidence = EvidenceRecord(
+                record_id=(
+                    f"longctx-{self.source_sha256[:16]}-"
+                    f"{span.byte_start}-{span.byte_end}"
+                ),
+                content=content,
+                source_ref=(
+                    f"adgi-context://{self.source_id}/sha256/{self.source_sha256}"
+                    f"#bytes={span.byte_start}-{span.byte_end}"
+                ),
+                domain=self.domain,
+                verification_status="candidate",
+                version=self.source_sha256,
+            )
+            hits.append(FoundationRetrievalHit(
+                evidence=evidence,
+                score=float(overlap),
+                topic="long_context_source",
+                task_type="source_span",
+            ))
+        return hits
 
 
 class NativeEvidenceRAGPipeline:
@@ -91,6 +177,81 @@ class NativeEvidenceRAGPipeline:
             authorize_evidence=authorize_evidence,
         )
 
+    def answer_from_long_source(
+        self,
+        runtime: Any,
+        *,
+        source_id: str,
+        raw_bytes: bytes,
+        question: str,
+        knowledge_kind: str,
+        authorize_source: Callable[[Mapping[str, str], str, str], bool],
+        session_id: str | None = None,
+        entities: list[str] | None = None,
+        limit: int = 5,
+    ) -> dict[str, Any]:
+        """Process a long source through all runtime windows, then answer from exact source spans.
+
+        This is bounded-window source processing plus evidence retrieval, not
+        dense global attention. The source is ACL-checked before any model work.
+        """
+        if not isinstance(raw_bytes, bytes):
+            raise TypeError("raw_bytes must be bytes")
+        if not isinstance(source_id, str) or not source_id.strip():
+            raise ValueError("source_id must be a non-empty string")
+        if not callable(authorize_source):
+            raise TypeError("authorize_source callback is required")
+        runtime_model = getattr(runtime, "model", None)
+        answer_model = getattr(self.answerer, "model", None)
+        if runtime_model is None or runtime_model is not answer_model:
+            raise ValueError("long-context runtime must use the exact same Native model instance as the answerer")
+        source_digest = hashlib.sha256(raw_bytes).hexdigest()
+        if authorize_source(dict(self.trusted_scope), source_id, source_digest) is not True:
+            raise PermissionError("current authorization denied the long-context source before model processing")
+        if source_id in getattr(runtime, "sources", {}):
+            raise NativeEvidenceRAGError("source_id already exists; use a fresh immutable source identity")
+        source = runtime.process_bytes(
+            source_id, raw_bytes, session_id=session_id,
+        )
+        if source.sha256 != source_digest:
+            raise NativeEvidenceRAGError("processed source digest differs from the authorized source digest")
+        retriever = LongContextSourceRetriever(
+            runtime,
+            source_id=source_id,
+            source_sha256=source.sha256,
+            domain=self.domain,
+            trusted_scope=self.trusted_scope,
+            authorize_source=authorize_source,
+        )
+        result = self.answer(
+            question,
+            knowledge_kind=knowledge_kind,
+            entities=entities,
+            limit=limit,
+            retriever=retriever,
+        )
+        result["long_context"] = {
+            "source_id": source.source_id,
+            "source_sha256": source.sha256,
+            "source_byte_length": len(source.raw_bytes),
+            "source_token_count": source.token_count,
+            "processed_chunk_count": len(source.spans),
+            "all_source_bytes_preserved": (
+                b"".join(runtime.get_evidence_bytes(span) for span in source.spans)
+                == source.raw_bytes
+            ),
+            "all_source_tokens_processed": sum(
+                span.token_end - span.token_start for span in source.spans
+            ) == source.token_count,
+            "retrieval_scope": "exact_source_id_only",
+            "attention_semantics": "bounded_windows_not_dense_global_attention",
+        }
+        if not result["long_context"]["all_source_bytes_preserved"] or not result[
+            "long_context"
+        ]["all_source_tokens_processed"]:
+            raise NativeEvidenceRAGError("long-context source coverage verification failed")
+        return result
+
     def answer(
         self,
         question: str,
@@ -98,7 +259,11 @@ class NativeEvidenceRAGPipeline:
         knowledge_kind: str,
         entities: list[str] | None = None,
         limit: int = 5,
+        retriever: Any | None = None,
     ) -> dict[str, Any]:
+        active_retriever = self.retriever if retriever is None else retriever
+        if not callable(active_retriever):
+            raise TypeError("retriever override must be callable")
         if not isinstance(question, str) or not question.strip():
             raise ValueError("question must be a non-empty string")
         if not isinstance(knowledge_kind, str) or not knowledge_kind.strip():
@@ -112,7 +277,7 @@ class NativeEvidenceRAGPipeline:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
             raise ValueError("limit must be an integer from 1 to 20")
 
-        hits = self.retriever(
+        hits = active_retriever(
             query=question.strip(),
             domain=self.domain,
             knowledge_kind=knowledge_kind,
@@ -158,7 +323,7 @@ class NativeEvidenceRAGPipeline:
             "status": "answer_candidate_generated" if records else "no_evidence_answer_candidate",
             "answer_text": generated["answer_text"],
             "retrieval": {
-                "method": getattr(self.retriever, "retrieval_method", type(self.retriever).__name__),
+                "method": getattr(active_retriever, "retrieval_method", type(active_retriever).__name__),
                 "hit_count": len(records),
                 "hits": hit_metadata,
             },
