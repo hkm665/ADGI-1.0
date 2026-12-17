@@ -196,6 +196,46 @@ A useful conceptual flow is:
 
 The shared semantic representation is an intermediate meaning layer, not a replacement for the original language-specific codes. Preserve the source lexical IDs and text so that translation, explanation and audit can recover which expression produced the interpretation.
 
+### 8.2 Total input coverage and semantic unknowns (mandatory safety invariant)
+
+A finite lexicon cannot contain every future name, neologism, typo, dialect form, code-switched expression or domain-specific term. The architecture must therefore guarantee **representational coverage without pretending to have semantic coverage**.
+
+This is a two-contract design:
+
+**A. Lossless representation contract — every input must be representable.**
+
+- Every Unicode input must have a deterministic path through known lexical IDs, subword/character fallback and ultimately UTF-8 byte fallback.
+- The fallback path must cover arbitrary valid Unicode scalar sequences, including unseen scripts, combining marks, emoji, symbols, mixed-language text and malformed/unknown lexical units under a documented normalization policy.
+- Unknown words must be decomposable without being discarded or silently rewritten. Preserve exact source bytes/text and source-span offsets; normalization must be reversible or the original must remain separately stored.
+- The encoder must never fail merely because a word or phrase is absent from the current lexicon. Unknown lexical units receive compositional/fallback encodings and may be retained as opaque spans.
+
+**B. Semantic interpretation contract — unknown meaning must remain explicitly unknown.**
+
+- A lexical ID may have no semantic link, several candidate senses, or only a partial relation. Absence of a mapping is a valid state, not a data corruption condition.
+- Use explicit states such as `KNOWN`, `AMBIGUOUS`, `PARTIAL`, `UNMAPPED` and `INVALID`; define their semantics and permitted downstream behavior.
+- For `UNMAPPED` or unresolved `AMBIGUOUS` input, preserve the source span and lexical sequence, attach an unknown/opaque semantic node if the interface requires one, and prevent downstream components from treating it as a known concept.
+- Do not map an unknown word to its nearest embedding neighbor as if that were a verified equivalence. Similarity may retrieve candidates, but a separate contextual validation step must approve any semantic relation.
+- If a response depends materially on an unresolved meaning, the model must preserve the original expression, qualify uncertainty or ask for clarification. It must not silently omit the unknown concept during generation.
+
+**C. Decoder and round-trip contract.**
+
+- Exact reconstruction of the original input is required from the retained source representation, independent of whether semantic mapping succeeds.
+- Semantic-to-language generation is not generally a reversible operation. When exact wording, names, quotations, identifiers or user-defined terms matter, the decoder must use retained source spans or explicit lexical references rather than regenerate them from a lossy semantic summary.
+- Generated content must account for every input semantic unit that is relevant to the requested task. A semantic omission check must compare the output plan/meaning against source anchors, including unknown and unresolved anchors.
+- If no safe target-language lexical equivalent exists, retain the original term, transliterate only under an explicit policy, or explain that no verified equivalent is available; never invent a translation.
+
+**D. Mandatory coverage and omission tests.**
+
+The evaluation suite must include unseen words, nonce words, new names, misspellings, dialect/slang, rare characters, combining marks, emoji, code-switching, domain terminology, ambiguous polysemes, partial translations and expressions with no target-language equivalent. Measure:
+- 100% deterministic encoding coverage for the supported Unicode input domain;
+- 100% exact source reconstruction in lossless mode;
+- zero silent deletion of unknown source spans;
+- unknown/ambiguity detection precision and recall;
+- semantic-anchor preservation and omission rate in generated outputs;
+- correct abstention/clarification when unresolved meaning changes the answer.
+
+The 100% guarantees apply to deterministic representability and reconstruction under the declared input domain, not to semantic understanding or translation accuracy. Semantic coverage is measured empirically and must never be reported as 100% merely because every input received an ID.
+
 **Core design objective:** make the model learn and use reliable code-to-code relationships (lexical ID ↔ semantic ID ↔ lexical ID), with context deciding which relationship applies. Do not force every word to have one universal code or assume that a bilingual dictionary alone solves semantic understanding.
 
 Required workflow:
