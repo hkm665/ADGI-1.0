@@ -20,6 +20,10 @@ class MatchedVocabularyComparisonTests(unittest.TestCase):
              "actual_vocab_size": 2351, "requested_vocab_size": 2351,
              "token_count": 6000, "exact_round_trip": True},
             {"backend": "Hugging Face tokenizers ByteLevel BPE (Rust)",
+             "actual_vocab_size": 2351, "requested_vocab_size": 30500,
+             "token_count": 5900, "target_vocab_reached": False,
+             "exact_round_trip": True},
+            {"backend": "Hugging Face tokenizers ByteLevel BPE (Rust)",
              "actual_vocab_size": 2048, "requested_vocab_size": 2048,
              "token_count": 6100, "exact_round_trip": True},
         ]
