@@ -172,19 +172,23 @@ class LongContextRuntime:
             raise RuntimeContextError(
                 "serialized_prompt must contain the exact decoded current user input"
             )
+        # Tokenize once. The exact same IDs are used for admission, byte
+        # reconstruction/evidence offsets, and every model window.
         try:
-            budget = calculate_context_budget(
-                self.tokenizer,
-                serialized_prompt=serialized_prompt,
+            token_ids = list(self.tokenizer.encode(
+                serialized_prompt, add_bos=False, add_eos=False
+            ))
+            budget = calculate_context_budget_from_token_count(
+                len(token_ids),
                 window_tokens=context_window_tokens,
                 output_reserve_tokens=output_reserve_tokens,
             )
-        except (ContextBudgetError, TypeError) as exc:
+        except (ContextBudgetError, TypeError, ValueError) as exc:
             raise RuntimeContextError(str(exc)) from exc
-        # Run the complete serialized prompt through the actual model windows.
+        # Run the exact admitted token stream through the actual model windows.
         source = self.process_text(
             source_id, serialized_prompt, session_id=session_id,
-            enforce_input_byte_limit=False,
+            enforce_input_byte_limit=False, _pretokenized_ids=token_ids,
         )
         return source, budget
 
@@ -207,6 +211,7 @@ class LongContextRuntime:
     def process_text(
         self, source_id: str, text: str, *, session_id: str | None = None,
         enforce_input_byte_limit: bool = True,
+        _pretokenized_ids: list[int] | None = None,
     ) -> ContextSource:
         if not isinstance(source_id, str) or not source_id.strip():
             raise RuntimeContextError("source_id must be a non-empty string")
@@ -228,7 +233,10 @@ class LongContextRuntime:
         if not isinstance(session_id, str) or not session_id.strip():
             raise RuntimeContextError("session_id must be a non-empty string")
 
-        token_ids = list(self.tokenizer.encode(text, add_bos=False, add_eos=False))
+        token_ids = (
+            list(_pretokenized_ids) if _pretokenized_ids is not None
+            else list(self.tokenizer.encode(text, add_bos=False, add_eos=False))
+        )
         pieces = self._token_bytes(token_ids)
         reconstructed = b"".join(pieces)
         if reconstructed != raw:
