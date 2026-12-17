@@ -136,6 +136,8 @@ def main() -> None:
     ).hexdigest()
     if evidence != raw:
         raise AssertionError("source evidence reconstruction mismatch")
+    if len(layer_execution_counts) != 48 or any(count != len(source.spans) for count in layer_execution_counts):
+        raise AssertionError("not every physical layer executed exactly once per inference window")
     if sum(span.token_end - span.token_start for span in source.spans) != source.token_count:
         raise AssertionError("token coverage is not exact")
     result = {
