@@ -107,8 +107,13 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                     return value.strip()
 
                 license_status = record.get("license_status", "unknown")
-                if not isinstance(license_status, str) or not license_status.strip():
-                    raise ValueError(f"license_status at {relative}:{line_number} must be a non-empty string")
+                allowed_license_statuses = {
+                    "unknown", "public_domain", "cc0", "cc_by", "cc_by_sa",
+                    "cc_by_nc", "cc_by_nc_sa", "cc_by_nd", "cc_by_nc_nd",
+                    "licensed", "permission_granted", "internal_owned", "other",
+                }
+                if not isinstance(license_status, str) or license_status.strip() not in allowed_license_statuses:
+                    raise ValueError(f"unsupported license_status at {relative}:{line_number}")
                 collected_at = optional_metadata_text("collected_at")
                 if collected_at is not None:
                     try:
@@ -419,7 +424,7 @@ if torch is not None:
             num_workers=0,
         )
         manifest = {
-            "schema": "adgi-text-corpus-manifest-v1",
+            "schema": "adgi-text-corpus-manifest-v2",
             "corpus_fingerprint": corpus_fingerprint(documents),
             "document_count": len(documents),
             "train_document_count": len(train_docs),
