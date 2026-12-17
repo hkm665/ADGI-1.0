@@ -5,7 +5,7 @@ import torch
 
 from adgi.native_tokenizer_artifact import save_tokenizer_artifact
 from adgi.native_transformer import ByteTokenizer
-from scripts.run_cmr_capacity_sweep import run_sweep
+from scripts.run_cmr_capacity_sweep import _training_plan, run_sweep
 
 
 def test_capacity_sweep_runs_one_paired_smoke_case_and_persists_identity(tmp_path):
@@ -21,7 +21,7 @@ def test_capacity_sweep_runs_one_paired_smoke_case_and_persists_identity(tmp_pat
             "acquisition_ref": "generated-test-fixture",
             "split_family_id": f"family-{index}",
         }
-        for index in range(4)
+        for index in range(5)
     ]
     corpus.write_text(
         "\n".join(json.dumps(row) for row in rows) + "\n",
@@ -44,7 +44,9 @@ def test_capacity_sweep_runs_one_paired_smoke_case_and_persists_identity(tmp_pat
         gradient_horizon_chunks=2,
         memory_aux_loss_coefficient=0.05,
         validation_fraction=0.25,
-        documents_per_step=2,
+        training_token_budget=128 * 127,
+        target_tokens_per_step=2 * 127,
+        budget_tolerance=0.01,
         epochs=1,
         learning_rate=1e-3,
         weight_decay=0.0,
@@ -61,7 +63,9 @@ def test_capacity_sweep_runs_one_paired_smoke_case_and_persists_identity(tmp_pat
     assert run["run_id"] == "tokens-128-seed-17"
     assert run["corpus_validation"]["split_family_overlap_count"] == 0
     assert run["memory_state_layout"]["storage_bytes"] == 4 * 32 * 4
-    assert run["optimizer_steps"] > 0
+    assert run["optimizer_steps"] == 2
+    assert run["training_target_tokens"] == 2 * 4 * (128 - 1)
+    assert len(run["tokens_per_optimizer_step"]) == 2
     assert run["training_memory_writes_consumed"] > 0
     assert len(run["checkpoint_sha256"]) == 64
     heldout = run["initial_heldout"]
@@ -71,3 +75,28 @@ def test_capacity_sweep_runs_one_paired_smoke_case_and_persists_identity(tmp_pat
     saved = json.loads((output_dir / "capacity-sweep.json").read_text(encoding="utf-8"))
     assert saved["status"] == "MEASURED"
     assert saved["runs"][0]["checkpoint_sha256"] == run["checkpoint_sha256"]
+
+
+
+def test_capacity_training_plan_matches_total_and_per_step_token_budgets():
+    lengths = [1024, 4096, 16384, 65536]
+    plans = [
+        _training_plan(length, 1_048_576, 65_536, 0.01)
+        for length in lengths
+    ]
+    assert {plan["optimizer_steps_per_epoch"] for plan in plans} == {16}
+    assert all(
+        abs(plan["training_target_tokens_per_epoch"] - 1_048_576) / 1_048_576 <= 0.01
+        for plan in plans
+    )
+    assert all(
+        abs(plan["target_tokens_per_step"] - 65_536) / 65_536 <= 0.01
+        for plan in plans
+    )
+
+
+def test_capacity_training_plan_rejects_unfair_budget():
+    import pytest
+
+    with pytest.raises(ValueError, match="training-token budget"):
+        _training_plan(65_536, 100_000, 65_536, 0.01)
