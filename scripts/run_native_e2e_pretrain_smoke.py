@@ -41,11 +41,11 @@ def _model_state_sha256(model: torch.nn.Module) -> str:
     """Hash every persisted parameter and buffer in a stable state-dict order."""
     digest = hashlib.sha256()
     for name, tensor in sorted(model.state_dict().items()):
-        value = tensor.detach().cpu().contiguous()
+        value = tensor.detach().cpu().contiguous().clone()
         digest.update(name.encode("utf-8"))
         digest.update(str(value.dtype).encode("ascii"))
         digest.update(repr(tuple(value.shape)).encode("ascii"))
-        digest.update(value.view(torch.uint8).numpy().tobytes())
+        digest.update(bytes(value.reshape(-1).view(torch.uint8).untyped_storage()))
     return digest.hexdigest()
 
 
