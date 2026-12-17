@@ -580,7 +580,8 @@ if torch is not None:
    moe_router_stats=[]
    for index,layer in enumerate(self.layers):
     past=None if past_key_values is None else past_key_values[index]
-    if self.config.activation_checkpointing and self.training and not use_cache:
+    if (self.config.activation_checkpointing and self.training and torch.is_grad_enabled()
+         and not use_cache and past_key_values is None):
      # Bind each block at the call site and pass recurrent state explicitly so
      # gradients flow through both hidden states and LCSI state inputs.
      from torch.utils.checkpoint import checkpoint
