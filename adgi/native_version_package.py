@@ -96,6 +96,15 @@ def _snapshot_digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _json_compatible(value: Any) -> Any:
+    """Normalize Python metadata containers to their serialized JSON shape."""
+    if isinstance(value, Mapping):
+        return {key: _json_compatible(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_compatible(item) for item in value]
+    return value
+
+
 def _validate_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(metadata, Mapping):
         raise TypeError("version metadata must be a mapping")
@@ -271,8 +280,13 @@ def _validate_cross_artifact_links(
     # Execution-only policies are deliberately absent from immutable base
     # architecture identity. Normalize only this field before comparison;
     # exact-resume policy remains enforced by training-state metadata.
-    checkpoint_architecture = dict(checkpoint_config)
+    checkpoint_architecture = _json_compatible(dict(checkpoint_config))
     checkpoint_architecture.pop("activation_checkpointing", None)
+    # Match the fingerprint builder's legacy-compatible rule: an empty
+    # reserved-token policy is omitted, while a non-empty policy is identity-
+    # critical and must remain present in both representations.
+    if not checkpoint_architecture.get("reserved_token_ids"):
+        checkpoint_architecture.pop("reserved_token_ids", None)
     if checkpoint_architecture != dict(architecture["config"]):
         raise ValueError("model checkpoint architecture does not match the base fingerprint manifest")
     model_state = checkpoint.get("model_state")

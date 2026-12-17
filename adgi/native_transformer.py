@@ -35,8 +35,17 @@ class NativeTransformerConfig:
  moe_top_k:int=2
  moe_aux_loss_coefficient:float=0.01
  moe_max_routed_tokens:int=16384
+ reserved_token_ids:tuple[int,...]=()
+ def __post_init__(self):
+  # JSON checkpoint configs deserialize tuples as lists; canonicalize them
+  # immediately so the frozen config remains immutable and round-trippable.
+  if isinstance(self.reserved_token_ids,list):
+   object.__setattr__(self,"reserved_token_ids",tuple(self.reserved_token_ids))
  def validate(self):
   if self.vocab_size<4 or self.d_model<=0 or self.n_layers<=0 or self.n_heads<=0: raise ValueError("invalid model dimensions")
+  if not isinstance(self.reserved_token_ids,tuple): raise ValueError("reserved_token_ids must be an immutable tuple")
+  if any(isinstance(token_id,bool) or not isinstance(token_id,int) or token_id<260 or token_id>=self.vocab_size for token_id in self.reserved_token_ids): raise ValueError("reserved_token_ids must be non-byte-fallback vocabulary IDs in [260, vocab_size)")
+  if len(set(self.reserved_token_ids))!=len(self.reserved_token_ids): raise ValueError("reserved_token_ids must be unique")
   if self.d_model%self.n_heads: raise ValueError("d_model must be divisible by n_heads")
   if self.n_kv_heads<=0 or self.n_heads%self.n_kv_heads: raise ValueError("n_heads must be divisible by n_kv_heads")
   if (self.d_model//self.n_heads)%2: raise ValueError("head_dim must be even for RoPE")
@@ -310,6 +319,11 @@ if torch is not None:
  class ADGINativeTransformer(nn.Module):
   def __init__(self,config):
    super().__init__(); config.validate(); self.config=config
+   self.register_buffer(
+    "_reserved_token_id_tensor",
+    torch.tensor(config.reserved_token_ids,dtype=torch.long),
+    persistent=False,
+   )
    self.token_embedding=nn.Embedding(config.vocab_size,config.d_model)
    self.context_type_embedding=nn.Embedding(config.context_types,config.d_model)
    self.layers=nn.ModuleList([TransformerBlock(config) for _ in range(config.n_layers)])
@@ -328,6 +342,16 @@ if torch is not None:
     nn.init.zeros_(self.cognitive_state_record_mlp[2].weight)
     nn.init.zeros_(self.cognitive_state_record_mlp[2].bias)
    if config.tie_embeddings: self.lm_head.weight=self.token_embedding.weight
+  def _reject_reserved_input_ids(self,input_ids,field_name):
+   if self._reserved_token_id_tensor.numel() and input_ids.numel():
+    if input_ids.device!=self._reserved_token_id_tensor.device:
+     raise ValueError(f"{field_name} must be on the model device")
+    if torch.isin(input_ids,self._reserved_token_id_tensor).any().item():
+     raise ValueError(f"{field_name} contains a reserved token ID")
+  def _mask_reserved_logits(self,logits):
+   if not self._reserved_token_id_tensor.numel():
+    return logits
+   return logits.index_fill(-1,self._reserved_token_id_tensor,float("-inf"))
   @staticmethod
   def _init_weights(m):
    if isinstance(m,(nn.Linear,nn.Embedding)): nn.init.normal_(m.weight,mean=0.0,std=0.02)
@@ -351,6 +375,7 @@ if torch is not None:
     raise ValueError("cognitive state type_ids must use an integer dtype")
    if input_ids.numel() and (input_ids.min()<0 or input_ids.max()>=self.config.vocab_size):
     raise ValueError("cognitive state token ID outside vocabulary")
+   self._reject_reserved_input_ids(input_ids,"cognitive state input_ids")
    if type_ids.numel() and (type_ids.min()<0 or type_ids.max()>=self.config.context_types):
     raise ValueError("cognitive state type ID outside configured channels")
    if attention_mask.is_floating_point() and not torch.isfinite(attention_mask).all().item():
@@ -499,6 +524,7 @@ if torch is not None:
      raise ValueError("segment_ids cannot be combined with KV cache or cognitive context prefix")
    if input_ids.numel() and (input_ids.min()<0 or input_ids.max()>=self.config.vocab_size):
     raise ValueError("token ID outside vocabulary")
+   self._reject_reserved_input_ids(input_ids,"input_ids")
    past_len=0
    if past_key_values is not None:
     if len(past_key_values)!=len(self.layers): raise ValueError("past_key_values must contain one entry per layer")
@@ -527,6 +553,7 @@ if torch is not None:
      raise ValueError("context_type_ids must match context_input_ids")
     if context_input_ids.numel() and (context_input_ids.min()<0 or context_input_ids.max()>=self.config.vocab_size):
      raise ValueError("context token ID outside vocabulary")
+    self._reject_reserved_input_ids(context_input_ids,"context_input_ids")
     if context_type_ids.numel() and (context_type_ids.min()<0 or context_type_ids.max()>=self.config.context_types):
      raise ValueError("context type ID outside configured channels")
     if context_attention_mask is not None:
@@ -616,6 +643,7 @@ if torch is not None:
    result={}
    if compute_logits:
     logits=self.lm_head(final_hidden)
+    logits=self._mask_reserved_logits(logits)
     result["logits"]=logits
    elif labels is not None:
     raise ValueError("labels require compute_logits=True")
@@ -630,6 +658,11 @@ if torch is not None:
      raise ValueError("labels must match combined context/input sequence")
     if attention_mask is not None: labels=labels.masked_fill(~attention_mask.bool(),-100)
     shifted_labels=labels[:,1:].contiguous().view(-1)
+    if self._reserved_token_id_tensor.numel() and shifted_labels.numel():
+     if shifted_labels.device!=self._reserved_token_id_tensor.device:
+      raise ValueError("labels must be on the model device")
+     if torch.isin(shifted_labels,self._reserved_token_id_tensor).any().item():
+      raise ValueError("reserved token ID cannot be a training target")
     if shifted_labels.numel()==0 or not torch.any(shifted_labels!=-100):
      raise ValueError("labels must contain at least one next-token target")
     language_model_loss=F.cross_entropy(

@@ -1,0 +1,170 @@
+{
+  "schema": "adgi-compositionality-probe-spec-v1",
+  "families": [
+    {
+      "family_id": "approval_role_action",
+      "family_completeness": true,
+      "components": [
+        {
+          "component_id": "role_manager",
+          "surface": "经理"
+        },
+        {
+          "component_id": "role_director",
+          "surface": "总监"
+        },
+        {
+          "component_id": "role_legal",
+          "surface": "法务"
+        },
+        {
+          "component_id": "action_approval",
+          "surface": "审批"
+        }
+      ],
+      "seen_members": [
+        {
+          "member_id": "manager_approval",
+          "component_ids": [
+            "role_manager",
+            "action_approval"
+          ],
+          "surface": "经理审批",
+          "frequency": 3
+        },
+        {
+          "member_id": "director_approval",
+          "component_ids": [
+            "role_director",
+            "action_approval"
+          ],
+          "surface": "总监审批",
+          "frequency": 2
+        }
+      ],
+      "heldout_members": [
+        {
+          "member_id": "legal_approval",
+          "component_ids": [
+            "role_legal",
+            "action_approval"
+          ],
+          "surface": "法务审批"
+        }
+      ],
+      "selective_member_ids": [
+        "manager_approval"
+      ]
+    },
+    {
+      "family_id": "leave_role_action",
+      "family_completeness": true,
+      "components": [
+        {
+          "component_id": "role_employee",
+          "surface": "员工"
+        },
+        {
+          "component_id": "role_department",
+          "surface": "部门"
+        },
+        {
+          "component_id": "role_union",
+          "surface": "工会"
+        },
+        {
+          "component_id": "action_approval",
+          "surface": "审批"
+        }
+      ],
+      "seen_members": [
+        {
+          "member_id": "employee_approval",
+          "component_ids": [
+            "role_employee",
+            "action_approval"
+          ],
+          "surface": "员工审批",
+          "frequency": 3
+        },
+        {
+          "member_id": "department_approval",
+          "component_ids": [
+            "role_department",
+            "action_approval"
+          ],
+          "surface": "部门审批",
+          "frequency": 2
+        }
+      ],
+      "heldout_members": [
+        {
+          "member_id": "union_approval",
+          "component_ids": [
+            "role_union",
+            "action_approval"
+          ],
+          "surface": "工会审批"
+        }
+      ],
+      "selective_member_ids": [
+        "employee_approval"
+      ]
+    },
+    {
+      "family_id": "payroll_item_review",
+      "family_completeness": true,
+      "components": [
+        {
+          "component_id": "item_salary",
+          "surface": "工资"
+        },
+        {
+          "component_id": "item_bonus",
+          "surface": "奖金"
+        },
+        {
+          "component_id": "item_allowance",
+          "surface": "补贴"
+        },
+        {
+          "component_id": "action_review",
+          "surface": "复核"
+        }
+      ],
+      "seen_members": [
+        {
+          "member_id": "salary_review",
+          "component_ids": [
+            "item_salary",
+            "action_review"
+          ],
+          "surface": "工资复核",
+          "frequency": 3
+        },
+        {
+          "member_id": "bonus_review",
+          "component_ids": [
+            "item_bonus",
+            "action_review"
+          ],
+          "surface": "奖金复核",
+          "frequency": 2
+        }
+      ],
+      "heldout_members": [
+        {
+          "member_id": "allowance_review",
+          "component_ids": [
+            "item_allowance",
+            "action_review"
+          ],
+          "surface": "补贴复核"
+        }
+      ],
+      "selective_member_ids": [
+        "salary_review"
+      ]
+    }
+  ]
+}
