@@ -53,7 +53,14 @@ Interpretation:
 - HALC's serialized dictionary metadata alone is 133,533 bytes, larger than the entire 118,044-byte training text partition. This is not a full physical-storage comparison, but it is already a warning that per-run dictionary overhead can erase storage savings.
 - The current HALC candidate ranking is not competitive with BPE's learned pair-merging on this dataset. Do not treat the current L2-L4 n-gram dictionary as a tokenizer improvement.
 
-Decision for this diagnostic corpus: **REJECT the current HALC L2-L4 literal n-gram tokenizer as a replacement for standard BPE.** Keep its byte fallback and round-trip implementation as an isolated research prototype only. Any further L2-L4 work must first propose a materially different, falsifiable mechanism (for example, typed semantic templates are explicitly outside this tokenizer comparison) and beat same-size standard BPE on held-out data after counting full artifact/model costs.
+Decision for this diagnostic corpus (two independent axes):
+
+1. **Token-efficiency result: REJECT the current HALC L2-L4 literal n-gram tokenizer as a replacement for standard BPE on this dataset.** At the matched 2,048 actual vocabulary size, HALC used 7,927 held-out tokens versus 5,861 for Hugging Face ByteLevel BPE (+35.25%). This is an observed algorithmic/token-count disadvantage on this diagnostic corpus; increasing corpus size does not by itself remove it.
+2. **Artifact-amortization result: NOT YET A GENERAL REJECTION.** The 133,533-byte dictionary metadata is a fixed measured JSON artifact cost for this 2,048-entry run. Its relative burden decreases as more text reuses the same frozen dictionary, but only if the dictionary is actually reused across that larger corpus/model generation. A compact binary registry may have a different size and must be measured, not assumed.
+
+For a transparent conditional break-even calculation, the holdout contains 29,247 source UTF-8 bytes and 7,927 HALC tokens. If, solely for this calculation, each encoded token is stored as a 2-byte codeword, then body size is 15,854 bytes and measured `R_body = 29,247 / 15,854 = 1.84477x`. With `D = 133,533` bytes of current JSON dictionary metadata and ignoring framing/index/checksum costs, `B_min = D * R_body / (R_body - 1) ≈ 291,603 bytes`. This is a conditional estimate, not a measured end-to-end compression result: the 2-byte wire representation is assumed, the ratio comes from a small held-out partition, and the JSON artifact may not equal an optimized deployment registry.
+
+The often-cited 2.85x figure is a theoretical ratio based on an assumed 5.7 source bytes per coding unit divided by a 2-byte codeword; it is **not** the measured ratio of this 2,048-entry HALC run. Do not mix the two. The 35.25% token disadvantage and the dictionary-amortization burden are separate findings. Any future L2-L4 proposal must beat same-actual-vocabulary BPE on held-out data and report complete physical artifacts, not merely codeword-body cost.
 
 This is a narrow, programmatically generated Chinese construction/slot-grounding corpus, not representative general Chinese pretraining data. The negative result is decisive for this implementation on this dataset, not a universal proof that every future multi-granular tokenizer must lose.
 
@@ -138,3 +145,10 @@ Interpretation:
 - No neural model was trained. No held-out language-model quality, BPB/NLL, FLOPs, Attention/KV cost, or semantic capability was measured.
 
 **Decision:** the new runner and diagnostic controls work, but alpha66 cannot answer the real V1.4 question. The decisive experiment remains blocked until a provenance-qualified, deduplicated, family-isolated general-language corpus is acquired. Do not treat these saturation numbers as a real-corpus four-way result or as evidence for selecting a production tokenizer.
+
+
+## 9. Exact actual-vocabulary pairing follow-up (pending CI)
+
+A follow-up runner option `--matched-vocab-sizes 2351` now trains HALC and Hugging Face ByteLevel BPE with the same requested vocabulary size and emits a `matched_vocab_comparisons` table only when their **actual** vocabulary sizes are exactly equal. The default CI run includes this 2,351-entry pair because the prior synthetic diagnostic saturated ByteLevel BPE at 2,351 while the 30.5K-request HALC arm produced 19,785 entries. The requested size alone is never treated as proof of a match. Results will be appended only after the new CI artifact is available.
+
+The proposed B1/B2 boundary-policy experiment needs language-specific interpretation. Applying `unicode_word_boundary` to Chinese text would treat Chinese letters as word characters and suppress many intentional intra-expression substring matches; it is not a valid general Chinese segmentation rule. A fair B1/B2 test must use a curated English phrase subset (or another language-specific segmenter) and keep the held-out corpus, vocabulary size and all other settings matched. The current alpha66 Chinese diagnostic must not be used to claim that English word-boundary policy improves Chinese HALC.
