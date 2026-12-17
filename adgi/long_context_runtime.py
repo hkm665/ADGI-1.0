@@ -11,6 +11,7 @@ is not presented as learned semantic memory; that is a separately gated adapter.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import ctypes
 import hashlib
 import re
 from typing import Any
@@ -298,7 +299,11 @@ class LongContextRuntime:
                         # Avoid Tensor.tolist(): millions of Python integers create
                         # a large transient memory spike on long-context windows.
                         hidden_state_digest=hashlib.sha256(
-                            bytes(hidden.detach().float().cpu().contiguous().view(torch.uint8).reshape(-1))
+                            ctypes.string_at(
+                                hidden.detach().float().cpu().contiguous()
+                                .view(torch.uint8).reshape(-1).data_ptr(),
+                                hidden.numel() * hidden.element_size(),
+                            )
                         ).hexdigest(),
                         memory_id=memory_id,
                         retrieved_memory_ids=retrieved_ids,
