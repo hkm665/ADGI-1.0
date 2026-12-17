@@ -37,7 +37,7 @@ class FixedPhraseCoverageTests(unittest.TestCase):
     def test_holdout_values_fallback_and_exact_coverage_metrics(self):
         report = analyze(self.payload(), thresholds=(1.0,), codeword_bytes=2)
         row = report["threshold_results"][0]
-        self.assertEqual(row["fixed_phrase_hits"], 1)
+        # Generic "审批" remains compositional and matches in unseen "法务审批"\n        # and the variable-bearing rule instance as well as "经理审批".\n        self.assertEqual(row["fixed_phrase_hits"], 3)
         self.assertGreater(row["fallback_bytes"], 0)
         self.assertGreater(row["fixed_phrase_coverage"], 0)
         self.assertLess(row["fixed_phrase_coverage"], 1)
