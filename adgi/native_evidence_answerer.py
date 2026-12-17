@@ -18,6 +18,7 @@ else:
     _TORCH_IMPORT_ERROR = None
 
 from .cognitive_context import CognitiveContextItem, encode_cognitive_context
+from .context_budget import calculate_context_budget_from_token_count
 from .native_evidence import EvidenceRecord, build_evidence_context
 from .native_transformer import ByteTokenizer
 
@@ -113,10 +114,11 @@ class NativeTransformerEvidenceAnswerer:
         )
 
     def select_evidence_for_context(self, *, question: str, evidence: Sequence[Any]) -> dict:
-        """Select whole, authorized evidence records that fit the exact Native context budget.
+        """Select whole, authorized evidence records while preserving output-token reserve.
 
         Records are never truncated. Retrieval order is preserved for admission;
         oversized records are skipped so a later smaller record may still fit.
+        The configured generation reserve is held back before evidence admission.
         """
         if not isinstance(question, str) or not question.strip():
             raise ValueError("question must be non-empty")
@@ -130,8 +132,44 @@ class NativeTransformerEvidenceAnswerer:
                 )
             if any(self.authorization_check(record) is not True for record in records):
                 raise PermissionError("evidence authorization check denied one or more records")
+
         prompt_tokens = len(self.tokenizer.encode(self._prompt_text(question), add_bos=True))
         max_seq_len = self.model.config.max_seq_len
+        budget = calculate_context_budget_from_token_count(
+            prompt_tokens,
+            window_tokens=max_seq_len,
+            output_reserve_tokens=self.max_new_tokens,
+        )
+
+        if not records:
+            # __call__ injects this exact explicit untrusted marker when retrieval
+            # is empty. Account for it here too, so no-evidence answers retain the
+            # same configured output reserve as evidence-backed answers.
+            encoded = encode_cognitive_context(
+                [CognitiveContextItem(
+                    channel="evidence",
+                    text="No evidence was supplied for this question.",
+                    source_ref="benchmark://no-evidence",
+                    trust="untrusted",
+                )],
+                self.tokenizer,
+            )
+            marker_tokens = len(encoded["input_ids"])
+            if marker_tokens > budget.remaining_prompt_tokens:
+                raise ValueError(
+                    "question and no-evidence marker exceed the Native context budget "
+                    "after reserving configured output tokens"
+                )
+            return {
+                "records": [],
+                "selected_record_ids": [],
+                "excluded_record_ids": [],
+                "prompt_token_count": prompt_tokens,
+                "available_evidence_token_budget": budget.remaining_prompt_tokens,
+                "output_reserve_tokens": self.max_new_tokens,
+                "no_evidence_context_token_count": marker_tokens,
+            }
+
         selected = []
         for record in records:
             trial = build_evidence_context(
@@ -140,7 +178,7 @@ class NativeTransformerEvidenceAnswerer:
                 authorized=True,
                 tokenizer=self.tokenizer,
             )
-            if prompt_tokens + trial["token_count"] < max_seq_len:
+            if trial["token_count"] <= budget.remaining_prompt_tokens:
                 selected.append(record)
         selected_ids = {record.record_id for record in selected}
         return {
@@ -150,7 +188,8 @@ class NativeTransformerEvidenceAnswerer:
                 record.record_id for record in records if record.record_id not in selected_ids
             ],
             "prompt_token_count": prompt_tokens,
-            "available_evidence_token_budget": max(0, max_seq_len - prompt_tokens - 1),
+            "available_evidence_token_budget": budget.remaining_prompt_tokens,
+            "output_reserve_tokens": self.max_new_tokens,
         }
 
     def __call__(self, *, question: str, evidence: Sequence[Any]) -> dict:

@@ -30,7 +30,7 @@ retriever = FoundationCorpusRetriever(
 
 pipeline = NativeEvidenceRAGPipeline.from_checkpoint(
     retriever,
-    "artifacts/native-base-checkpoint.pt",
+    "artifacts/native-evidence-sft-checkpoint.pt",
     domain="software",
     trusted_scope=trusted_scope,
     authorize_evidence=authorize_evidence,
@@ -45,6 +45,8 @@ result = system.answer_with_evidence(
     limit=5,
 )
 ```
+
+The serving factory requires a completed checkpoint produced by `scripts/train_native_evidence_sft.py`. It validates the evidence-conditioned objective, answer-only loss scope, evidence context channel, source/data digests, disjoint train/validation example manifest, and completed training state. Ordinary base checkpoints and partial inference snapshots are rejected. `require_evidence_sft=False` is reserved for explicitly unqualified smoke tests and must not be used for production serving.
 
 The same `authorize_evidence` function object is bound to the Native answerer and the pipeline. The pipeline rechecks every returned evidence record before generation; the answerer rechecks again before building model context.
 
