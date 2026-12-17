@@ -319,6 +319,31 @@ A model-generated equivalence label is a hypothesis, not a ground-truth oracle. 
 
 Do not silently replace original Chinese/English text with a canonical semantic form in the training corpus. Keep original text, normalized text and semantic representation as linked but distinct views.
 
+## 8.6 Unified addressable semantic knowledge space
+
+The long-term target is not merely a multilingual codebook or a conventional vector database. It is a versioned, addressable knowledge representation space in which lexical forms, semantic concepts, typed structures and their relationships can be located and traversed through stable references.
+
+Keep four distinct but connected subsystems:
+
+1. **Numeric representation registry:** maps supported source spans and typed symbols to fixed-width logical IDs, with versioned namespaces, lossless fallback and source offsets. IDs identify units; they do not prove that the unit has been understood.
+2. **Canonical semantic graph:** stores versioned concept/sense/entity/frame nodes and typed edges (for example synonymy, hypernymy, part-of, cause, condition, temporal order, argument roles and cross-language realization). Every edge has a defined direction, scope, provenance and validity/version metadata. Relations must not be inferred solely from vector proximity.
+3. **Vector retrieval index:** stores one or more learned vectors for nodes, passages or context-conditioned representations. It supports approximate candidate retrieval and ranking, not authoritative identity or exact relation lookup. Similarity scores must never silently become equivalence edges.
+4. **Address and resolution service:** resolves stable references to the correct node/edge/version under the caller's tenant, permissions, schema and task scope. A reference is a locator, not an authorization token; access control is checked on every read.
+
+A minimal node record should carry: stable scoped ID; node type; ontology/schema version; canonical payload or typed attributes; vector model/version reference (if present); provenance; confidence/review state; valid-time and recorded-time; and source-span/alignment links. A relation record additionally carries source ID, relation type, target ID, directionality, qualifiers/context predicates, provenance and version status. Large vectors may live in a separate vector store, while graph records retain their immutable vector reference and model/version metadata.
+
+**Addressing rule:** never treat a vector-store row number, ANN internal offset or transient array position as a durable knowledge address. Use stable logical IDs and resolve them through a versioned registry. Physical storage location may change during compaction, sharding or migration without changing the logical identity. If a node is superseded, preserve the old version and provide an explicit successor relation rather than silently reusing its address.
+
+**Retrieval rule:** use a hybrid path: (a) exact ID/reference lookup where the input already identifies a node; (b) typed graph traversal for known relation questions; (c) vector/lexical retrieval to propose candidates when the intended node is unknown; (d) contextual reranking and independent validation; (e) return the selected node together with provenance, version, confidence and unresolved alternatives. Candidate retrieval must be recall-tested; graph traversal must enforce relation type and scope; ambiguous matches must remain ambiguous.
+
+**Generation rule:** natural-language generation consumes a validated semantic frame or selected graph neighborhood, not an unqualified bag of nearest vectors. The realization layer chooses language-specific expressions according to locale, domain, register, audience and intent. Preserve source anchors and exact literals (names, numbers, units, quotations and identifiers) where required. If the graph lacks a required relation or the retrieved evidence conflicts, the system must abstain, qualify or ask rather than invent a link.
+
+**Critical distinction:** an addressable knowledge graph/vector index can reduce repeated lookup and representation work, but it does not automatically remove information from the Transformer context, reduce logical sequence length, or increase model knowledge capacity. Retrieved nodes still consume context when materialized into model input unless the model has a separately trained and measured memory/reference interface. Report separately: retrieval bytes and latency; graph/vector storage; number of retrieved nodes/edges; materialized context tokens; model FLOPs; answer quality; provenance correctness; and stale/unauthorized reference rates.
+
+**Minimum falsifiable pilot:** build a small multilingual concept graph with independently reviewed nodes and typed relations, stable IDs, versioned vectors and source-span links. Compare (1) ordinary text-only prompting, (2) vector-only retrieval, (3) graph-only exact traversal, and (4) hybrid graph-plus-vector retrieval. Use held-out paraphrases, polysemy, relation-direction traps, temporal updates, contradictory evidence, OOV expressions and permission-boundary cases. Measure candidate recall@k, exact node resolution, relation precision/recall, multi-hop path correctness, provenance/version correctness, context tokens materialized, latency, storage and downstream task accuracy. Include an ablation with retrieval disabled to prove whether the external knowledge space contributes real task value.
+
+Do not claim a “universal vector space library” is complete merely because embeddings exist. The deliverable is the combined, addressable and auditable system: stable identity + explicit typed relationships + context-sensitive vectors + provenance + versioning + permission-aware resolution + natural-language realization.
+
 ## 9. Small translator / encoder / decoder architecture
 
 The proposal's “small model translates all text into compact code, large model trains on the compact code” requires a strict distinction between deterministic tokenization and learned semantic translation.
