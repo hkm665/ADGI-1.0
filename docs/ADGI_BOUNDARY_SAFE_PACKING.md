@@ -18,11 +18,13 @@ For every packed row the loader emits:
 - `segment_ids`: a non-negative segment identity, or `-1` for padding;
 - `position_ids`: positions reset to zero at each segment boundary.
 
-The Transformer intersects the ordinary causal mask with equality of query/key
-segment IDs. Therefore a token can attend only to earlier/current tokens in its
-own segment. Padding queries have segment ID `-1` and receive no attention keys.
-Position IDs reset per segment, preserving the same RoPE coordinates as an
-independent example.
+The model receives explicit segment spans and groups equal-length segments into
+micro-batches. It runs causal SDPA independently per segment group, rather than
+materializing a dense block-diagonal T×T attention mask. Thus cross-document
+attention pairs are not computed. `segment_ids` remain as an auditable boundary
+map; `segment_offsets` are CPU metadata used to gather each contiguous span.
+Padding queries are excluded from all segment spans. Position IDs reset per
+segment, preserving the same RoPE coordinates as an independent example.
 
 Long documents are split into windows with a one-token overlap. The first token
 of each subsequent window is masked as a target; all other next-token targets
@@ -52,6 +54,8 @@ the next window without duplicate target accounting.
    `encoded_document_tokens - 1` across source documents.
 5. The native training loop accepts and trains on the packed batch contract.
 6. KV-cache use with segment IDs is rejected explicitly.
+7. Segment-local attention matches standalone segment logits while computing
+   only within-segment attention blocks.
 
 A successful unit test establishes boundary isolation and training-path
 compatibility; it does not establish improved held-out language capability.
