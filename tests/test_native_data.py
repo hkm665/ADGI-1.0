@@ -491,7 +491,7 @@ class NativeTextCorpusTests(unittest.TestCase):
                 validation_batches=validation_loader,
             )
             self.assertGreater(result["global_step"], 0)
-            self.assertTrue(torch.isfinite(torch.tensor(result["history"][0]["train"]["loss"])).item())
+            self.assertTrue(torch.isfinite(torch.tensor(result["history"][0]["train_loss"])).item())
             self.assertTrue(torch.isfinite(torch.tensor(result["history"][0]["validation"]["loss"])).item())
 
 
