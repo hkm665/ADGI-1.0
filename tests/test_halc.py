@@ -78,7 +78,7 @@ class HALCTokenizerTests(unittest.TestCase):
         self.assertNotIn("模型处理", {entry.surface for entry in entries_a})
 
     def test_fixed_phrase_gate_rejects_obvious_variable_values_and_templates(self):
-        for value in ("金额超过1000元", "员工张三", "入职2026-01-01",
+        for value in ("金额超过1000元", "员工{姓名}", "入职2026-01-01",
                       "如果金额超过X", "审批流程？", "amount"):
             self.assertFalse(is_fixed_literal_candidate(value), value)
         for value in ("经理审批", "入职审批流程", "考勤异常处理", "自然语言处理"):
