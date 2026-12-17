@@ -108,6 +108,26 @@ class NativeTextCorpusTests(unittest.TestCase):
                     msg=f"resumed parameter differs from uninterrupted run: {name}",
                 )
 
+            wrong_train, wrong_validation, _ = build_text_dataloaders(
+                path, batch_size=2, max_seq_len=12, seed=30,
+                validation_fraction=0.25,
+            )
+            guarded_model = build_model(config)
+            guarded_state = copy.deepcopy(guarded_model.state_dict())
+            guarded_optimizer = torch.optim.AdamW(guarded_model.parameters(), lr=0.25)
+            with self.assertRaisesRegex(ValueError, "sampler seed"):
+                train_native_transformer(
+                    guarded_model, wrong_train,
+                    config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=7),
+                    validation_batches=wrong_validation,
+                    optimizer=guarded_optimizer,
+                    resume_from=checkpoint,
+                )
+            for name, expected in guarded_state.items():
+                self.assertTrue(torch.equal(expected, guarded_model.state_dict()[name]))
+            self.assertEqual(guarded_optimizer.param_groups[0]["lr"], 0.25)
+            self.assertEqual(guarded_optimizer.state, {})
+
     def test_jsonl_ingestion_preserves_leading_trailing_whitespace(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "whitespace.jsonl"
