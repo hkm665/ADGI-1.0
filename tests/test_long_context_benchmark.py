@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from adgi.long_context_benchmark import _load_exact_utf8_source, _pack_token_ids, run_benchmark
+from adgi.long_context_benchmark import DEFAULT_SOURCE_BYTES, DEFAULT_SOURCE_TOKENS, _load_exact_utf8_source, _pack_token_ids, run_benchmark
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig
 
 
@@ -19,9 +19,11 @@ def _small_checkpoint_profile():
     )
 
 
-def test_synthetic_benchmark_source_has_exact_utf8_byte_count():
-    source = _load_exact_utf8_source(None, (128 * 1024))
-    assert len(source) == (128 * 1024)
+def test_default_training_benchmark_is_exactly_128k_tokens_including_framing():
+    source = _load_exact_utf8_source(None, DEFAULT_SOURCE_BYTES)
+    token_ids = ByteTokenizer().encode(source.decode("utf-8"), add_bos=True, add_eos=True)
+    assert len(source) == DEFAULT_SOURCE_BYTES
+    assert len(token_ids) == DEFAULT_SOURCE_TOKENS == 128 * 1024
     assert source.decode("utf-8", errors="strict").encode("utf-8") == source
 
 
