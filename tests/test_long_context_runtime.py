@@ -237,7 +237,7 @@ class LongContextRuntimeTests(unittest.TestCase):
 
     def test_raw_byte_ingress_rejects_invalid_utf8_without_replacement(self):
         with self.assertRaises(RuntimeContextError):
-            self.runtime.process_bytes("invalid-utf8", b"prefix\\xffsuffix")
+            self.runtime.process_bytes("invalid-utf8", b"prefix\xffsuffix")
         self.assertNotIn("invalid-utf8", self.runtime.sources)
 
     def test_total_retained_raw_source_bytes_are_bounded(self):
