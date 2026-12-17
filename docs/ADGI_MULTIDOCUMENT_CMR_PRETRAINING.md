@@ -1,0 +1,65 @@
+# Multi-document CMR pretraining experiment
+
+Status: opt-in implementation; not yet part of the default `adgi.native_pretrain`
+path and not a production-trained model claim.
+
+## Why this exists
+
+The ordinary native pretraining loader trains independent token blocks. It does
+not carry recurrent CMR state from one block to the next. The new runner invokes
+`LongContextCausalTrainer.backward_document()` directly and keeps each source
+document as an independent causal stream.
+
+## Guarantees
+
+- Each document is tokenized independently with BOS/EOS.
+- Every document starts with empty request-local memory; state is never passed
+  from one document to another.
+- A document with one predictor chunk contributes to LM training but is
+  explicitly counted as base-only exposure, not CMR memory training.
+- LM gradients are weighted by each document's fraction of target tokens.
+- Memory consistency gradients are weighted by each document's fraction of
+  consumed memory writes.
+- Gradients accumulate across independent documents; optimizer steps occur only
+  after a document group is complete.
+- Exact-once target coverage and predicted-vs-observed memory write counts are
+  checked during training.
+- The checkpoint uses the existing long-context causal checkpoint v3 contract,
+  including tokenizer, data, trainer and optimizer identity.
+- Held-out documents are evaluated with memory enabled and disabled using the
+  same trained Transformer weights and target positions.
+- The report records per-CMR-parameter gradient and update evidence.
+
+## Example
+
+First create an immutable tokenizer artifact using the repository tokenizer
+artifact tooling. Then run:
+
+```bash
+python -m scripts.run_multidocument_cmr_pretrain \
+  --data /path/to/documents \
+  --tokenizer-artifact /path/to/tokenizer-artifact.json \
+  --profile adgi_48l \
+  --chunk-size 256 \
+  --gradient-horizon-chunks 4 \
+  --documents-per-step 4 \
+  --epochs 1 \
+  --device cuda \
+  --output /path/to/cmr-checkpoint.pt \
+  --report /path/to/cmr-report.json
+```
+
+For fast plumbing tests, use `--profile smoke` and CPU.
+
+## Acceptance boundary
+
+A successful process exit proves only that the opt-in training path executed
+and produced a checkpoint. It does not prove that CMR improves long-context
+understanding. Promotion requires repeated held-out evaluation across multiple
+independent documents and seeds, with memory-on loss consistently below the
+matched memory-off loss, finite nonzero CMR gradients and parameter updates,
+and passing document-isolation and exact-target-coverage tests.
+
+The default native pretraining path is intentionally unchanged until these
+results justify promotion. This runner does not claim that a 600KiB runtime
+input has been validated.
