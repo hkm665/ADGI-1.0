@@ -49,7 +49,9 @@ class CompositionalityProbeGeneratorTests(unittest.TestCase):
             all_whole_phrases = {entry["surface"] for entry in all_whole["entries"] if entry["kind"] == "phrase"}
             self.assertEqual(selective_phrases, {"经理审批"})
             self.assertEqual(all_whole_phrases, {"经理审批", "总监审批"})
-            self.assertTrue(manifest["heldout_surfaces_absent_from_training"])
+            self.assertTrue(manifest["heldout_surfaces_absent_from_non_test_splits"])
+            self.assertFalse(manifest["vocabulary_size_matched_between_arms"])
+            self.assertFalse(manifest["model_training_allowed"])
             self.assertNotIn("法务审批", "".join(row["text"] for row in train))
             self.assertTrue(any(row["task_type"] == "unseen_composition" for row in test))
             self.assertTrue(any(row["task_type"] == "variable_substitution" for row in test))
@@ -75,7 +77,7 @@ class CompositionalityProbeGeneratorTests(unittest.TestCase):
             "frequency": 1,
         })
         with tempfile.TemporaryDirectory() as directory:
-            with self.assertRaisesRegex(ValueError, "leaked into training"):
+            with self.assertRaisesRegex(ValueError, "leaked into a non-test split"):
                 generate_probe(spec, Path(directory))
 
     def test_rejects_member_surface_that_does_not_match_components(self) -> None:
