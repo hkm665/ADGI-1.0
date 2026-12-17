@@ -170,6 +170,34 @@ Initial scope should be narrow and measurable. Do not attempt to build a univers
 
 Chinese and English expressions may map to the same canonical representation when they are genuinely equivalent for the intended task. This is semantic alignment, not character substitution and not ordinary BPE.
 
+### 8.1 Language-specific lexical codes linked through shared semantic codes
+
+The owner's intended model is broader than a Chinese-to-English dictionary: **each language has its own finite, versioned lexical code inventory at a given release, and the system learns explicit relationships between those language-specific codes and shared semantic codes.** ADGI can then reason over relationships among codes rather than treating translation as word-for-word string replacement.
+
+Keep three namespaces distinct:
+
+1. **Language-specific lexical IDs:** Chinese character/word/phrase IDs; English letter-sequence, lemma, inflected-form and phrase IDs; and equivalent inventories for other languages. These IDs identify linguistic forms, not universal meanings.
+2. **Shared semantic/concept IDs:** language-neutral senses, entities, relations, actions or typed frames. A semantic ID identifies a meaning under a defined ontology/schema version, not a spelling.
+3. **Relation records:** versioned links between lexical IDs and semantic IDs, including relation type, context/domain, confidence, provenance and source spans.
+
+The mapping is many-to-many and context-sensitive, not a one-to-one bilingual lookup. One English lexical ID can link to several semantic IDs (for example, *bank* in the financial-institution sense versus the river-edge sense). Several Chinese and English lexical IDs can link to one semantic ID when their meanings match. Near-synonyms, broader/narrower terms, partial translations, idioms and culturally specific expressions must use distinct relation types; they must not be mislabeled as exact equivalence.
+
+The English alphabet is finite, but meaningful English lexical units are not simply the 26 letters. Letter sequences form words; words have inflections and productive compounds; names, technical terms and new expressions continue to appear. A deployed lexicon is therefore a finite, versioned snapshot with an explicit unknown/OOV and compositional fallback path, not a permanently closed list of all possible English words. The same open-vocabulary principle applies to Chinese words, names and new expressions.
+
+A useful conceptual flow is:
+
+    Chinese lexical ID(s) ----\\
+                                > relation graph -> shared semantic ID / typed frame
+    English lexical ID(s) ----/
+
+    shared semantic ID / typed frame
+        -> target-language lexical choices
+        -> natural-language realization
+
+The shared semantic representation is an intermediate meaning layer, not a replacement for the original language-specific codes. Preserve the source lexical IDs and text so that translation, explanation and audit can recover which expression produced the interpretation.
+
+**Core design objective:** make the model learn and use reliable code-to-code relationships (lexical ID ↔ semantic ID ↔ lexical ID), with context deciding which relationship applies. Do not force every word to have one universal code or assume that a bilingual dictionary alone solves semantic understanding.
+
 Required workflow:
 
 1. Preserve original text and source metadata.
