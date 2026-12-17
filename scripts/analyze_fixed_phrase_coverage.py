@@ -83,8 +83,14 @@ def analyze(payload: dict, *, codeword_bytes: int = 2,
             if frequencies[phrase] > 0 and
             frequencies[phrase] / family_max[family] >= threshold
         }
-        # Dynamic programming minimizes physical stream bytes. A phrase costs
-        # one fixed-width codeword; fallback emits original UTF-8 bytes.
+        # Trie-backed dynamic programming minimizes physical stream bytes.
+        # A phrase costs one fixed-width codeword; fallback emits UTF-8 bytes.
+        trie: dict = {}
+        for phrase in admitted:
+            node = trie
+            for char in phrase:
+                node = node.setdefault(char, {})
+            node[None] = phrase
         source_bytes = fallback_bytes = encoded_bytes = logical_tokens = 0
         phrase_hits = covered_bytes = 0
         for text in holdout:
@@ -95,13 +101,17 @@ def analyze(payload: dict, *, codeword_bytes: int = 2,
                 char_cost = len(text[i].encode("utf-8"))
                 best[i] = char_cost + best[i + 1]
                 choice[i] = (i + 1, None)
-                for phrase in admitted:
-                    if text.startswith(phrase, i):
-                        end = i + len(phrase)
-                        cost = codeword_bytes + best[end]
+                node = trie
+                j = i
+                while j < n and text[j] in node:
+                    node = node[text[j]]
+                    j += 1
+                    phrase = node.get(None)
+                    if phrase is not None:
+                        cost = codeword_bytes + best[j]
                         if cost < best[i]:
                             best[i] = cost
-                            choice[i] = (end, phrase)
+                            choice[i] = (j, phrase)
             source_bytes += len(text.encode("utf-8"))
             encoded_bytes += best[0]
             i = 0
