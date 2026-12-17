@@ -23,6 +23,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
 from adgi.native_tokenizer import ByteBPETokenizer
+from adgi.halc import HALCTokenizer, mine_ngram_entries
 
 
 def _load_corpus(path: Path) -> tuple[list[str], list[str], str]:
@@ -102,6 +103,39 @@ def _summarize(texts: list[str], encode: Callable[[str], list[int]], decode: Cal
         "token_length_p50": statistics.median(token_lengths),
         "token_length_p95": sorted(token_lengths)[max(0, int(0.95 * (len(token_lengths) - 1)))],
     }
+
+
+def _train_halc(train_texts: list[str], test_texts: list[str], vocab_size: int,
+                repeats: int) -> dict:
+    start = time.perf_counter()
+    entries = mine_ngram_entries(
+        train_texts,
+        min_frequency=2,
+        max_chars=8,
+        max_entries=max(0, vocab_size - 260),
+    )
+    tokenizer = HALCTokenizer(entries)
+    train_seconds = time.perf_counter() - start
+    result = _summarize(
+        test_texts,
+        lambda text: tokenizer.encode(text, add_bos=False, add_eos=False),
+        tokenizer.decode,
+        repeats,
+    )
+    metadata_bytes = len(json.dumps(
+        tokenizer.to_metadata(), ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8"))
+    result.update({
+        "backend": "HALC non-overlapping n-gram dictionary + byte fallback",
+        "requested_vocab_size": vocab_size,
+        "actual_vocab_size": tokenizer.vocab_size,
+        "target_vocab_reached": tokenizer.vocab_size == vocab_size,
+        "dictionary_entries": len(tokenizer.entries),
+        "dictionary_metadata_bytes": metadata_bytes,
+        "dictionary_sha256": tokenizer.dictionary_sha256,
+        "train_seconds": train_seconds,
+    })
+    return result
 
 
 def _train_adgi_byte_bpe(train_texts: list[str], test_texts: list[str], vocab_size: int,
@@ -287,6 +321,9 @@ def main() -> int:
     for vocab_size in args.vocab_sizes:
         if vocab_size == 2048:
             report["results"].append(_train_adgi_byte_bpe(
+                train_texts, holdout_texts, vocab_size, args.repeats,
+            ))
+            report["results"].append(_train_halc(
                 train_texts, holdout_texts, vocab_size, args.repeats,
             ))
         report["results"].append(_train_tokenizers_bpe(
