@@ -264,7 +264,7 @@ def run_sweep(args) -> dict:
                 gradient_horizon_chunks=args.gradient_horizon_chunks,
                 memory_aux_loss_coefficient=args.memory_aux_loss_coefficient,
                 validation_fraction=args.validation_fraction,
-                documents_per_step=args.documents_per_step,
+                documents_per_step=plan["documents_per_step"],
                 epochs=args.epochs,
                 learning_rate=args.learning_rate,
                 weight_decay=args.weight_decay,
