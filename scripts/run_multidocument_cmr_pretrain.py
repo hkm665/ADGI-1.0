@@ -39,13 +39,13 @@ def _memory_state_digest(state) -> str:
         return _sha256({"schema": "adgi-cmr-memory-state-v1", "state": "EMPTY"})
     if not isinstance(state, torch.Tensor):
         raise TypeError("latent_reducer memory state must be a tensor or None")
-    tensor = state.detach().cpu().contiguous()
+    tensor = state.detach().cpu().contiguous().clone()
     metadata = json.dumps({
         "schema": "adgi-cmr-memory-state-v1",
         "shape": list(tensor.shape),
         "dtype": str(tensor.dtype),
     }, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    payload = tensor.view(torch.uint8).numpy().tobytes()
+    payload = bytes(tensor.reshape(-1).view(torch.uint8).untyped_storage())
     return hashlib.sha256(metadata + b"\\0" + payload).hexdigest()
 
 
@@ -56,11 +56,41 @@ def _encode(tokenizer, text: str) -> list[int]:
     return ids
 
 
+def _late_quarter_loss(logits_by_chunk, ranges, stream, total_targets: int) -> tuple[float, int]:
+    """Measure loss only on the final quarter of next-token targets."""
+    late_start = (total_targets * 3) // 4
+    late_end = total_targets
+    numerator = None
+    count_total = 0
+    for logits, (start, end) in zip(logits_by_chunk, ranges):
+        target_start, target_end = start + 1, end + 1
+        overlap_start = max(late_start + 1, target_start)
+        overlap_end = min(late_end + 1, target_end)
+        if overlap_start >= overlap_end:
+            continue
+        local_start = overlap_start - target_start
+        local_end = overlap_end - target_start
+        labels = stream[:, overlap_start:overlap_end]
+        selected = logits[:, local_start:local_end, :]
+        value = F.cross_entropy(
+            selected.reshape(-1, selected.shape[-1]),
+            labels.reshape(-1),
+            reduction="sum",
+        )
+        numerator = value if numerator is None else numerator + value
+        count_total += labels.numel()
+    if numerator is None or count_total == 0:
+        return 0.0, 0
+    return float(numerator.detach().cpu()) / count_total, count_total
+
+
 def _memory_off_eval(model, ids: list[int], chunk_size: int, device) -> dict:
     """Matched no-memory causal evaluation using the same model/positions."""
     model.eval()
     stream = torch.tensor(ids, dtype=torch.long, device=device).unsqueeze(0)
     losses, targets = [], 0
+    late_numerator = None
+    late_targets = 0
     with torch.inference_mode():
         for start in range(0, stream.shape[1] - 1, chunk_size):
             end = min(start + chunk_size, stream.shape[1] - 1)
@@ -75,21 +105,62 @@ def _memory_off_eval(model, ids: list[int], chunk_size: int, device) -> dict:
                 logits.reshape(-1, logits.shape[-1]), labels.reshape(-1),
                 reduction="sum"))
             targets += count
+            late_start = ((stream.shape[1] - 1) * 3) // 4
+            target_start, target_end = start + 1, end + 1
+            overlap_start = max(late_start + 1, target_start)
+            overlap_end = min(stream.shape[1], target_end)
+            if overlap_start < overlap_end:
+                local_start = overlap_start - target_start
+                local_end = overlap_end - target_start
+                late_labels = stream[:, overlap_start:overlap_end]
+                late_logits = logits[:, local_start:local_end, :]
+                late_value = F.cross_entropy(
+                    late_logits.reshape(-1, late_logits.shape[-1]),
+                    late_labels.reshape(-1), reduction="sum",
+                )
+                late_numerator = late_value if late_numerator is None else late_numerator + late_value
+                late_targets += late_labels.numel()
     nats = float(torch.stack(losses).sum().cpu()) / max(targets, 1)
-    return {"loss_nats_per_token": nats,
-            "perplexity": math.exp(min(nats, 80.0)), "target_tokens": targets}
+    late_nats = (
+        float(late_numerator.cpu()) / late_targets
+        if late_numerator is not None and late_targets else 0.0
+    )
+    return {
+        "loss_nats_per_token": nats,
+        "perplexity": math.exp(min(nats, 80.0)),
+        "target_tokens": targets,
+        "late_quarter_loss_nats_per_token": late_nats,
+        "late_quarter_target_tokens": late_targets,
+    }
 
 
 def _evaluate(trainer, ids: list[int], chunk_size: int, device) -> dict:
     trainer.eval()
     stream = torch.tensor(ids, dtype=torch.long, device=device).unsqueeze(0)
     with torch.inference_mode():
-        result = trainer(stream)
+        result = trainer(stream, return_chunk_logits=True)
     nats = float(result["lm_loss"].detach().cpu())
+    late_nats, late_targets = _late_quarter_loss(
+        result["chunk_logits"], result["chunk_ranges"], stream,
+        int(result["target_tokens"]),
+    )
+    memory_state = result.get("memory_state")
+    memory_state_bytes = (
+        memory_state.numel() * memory_state.element_size()
+        if isinstance(memory_state, torch.Tensor) else 0
+    )
+    memory_off = _memory_off_eval(trainer.model, ids, chunk_size, device)
     return {
         "memory_on_loss_nats_per_token": nats,
         "memory_on_perplexity": math.exp(min(nats, 80.0)),
-        "memory_off": _memory_off_eval(trainer.model, ids, chunk_size, device),
+        "memory_on_late_quarter_loss_nats_per_token": late_nats,
+        "memory_on_late_quarter_target_tokens": late_targets,
+        "memory_off": memory_off,
+        "late_quarter_loss_delta_on_minus_off": (
+            late_nats - memory_off["late_quarter_loss_nats_per_token"]
+            if late_targets and memory_off["late_quarter_target_tokens"] else None
+        ),
+        "memory_state_bytes": memory_state_bytes,
         "target_tokens": int(result["target_tokens"]),
         "chunks": len(result["chunk_ranges"]),
         "memory_writes_consumed": int(result["memory_updates"]),
@@ -235,7 +306,8 @@ def run(args) -> dict:
         epoch_stats = {"documents": 0, "target_tokens": 0, "memory_writes_consumed": 0,
                        "base_only_documents": 0, "optimizer_steps": 0,
                        "lm_loss_nats_per_token": 0.0,
-                       "memory_aux_loss_per_write": 0.0}
+                       "memory_aux_loss_per_write": 0.0,
+                       "optimizer_step_target_tokens": []}
         epoch_lm_loss_numerator = 0.0
         epoch_memory_loss_numerator = 0.0
         epoch_cmr_gradient_sq_by_parameter = {}
@@ -342,6 +414,7 @@ def run(args) -> dict:
                     raise FloatingPointError(f"optimizer produced non-finite CMR parameter {name}")
             optimizer_steps += 1
             epoch_stats["optimizer_steps"] += 1
+            epoch_stats["optimizer_step_target_tokens"].append(total_targets)
         epoch_stats["cmr_gradient_l2_by_parameter"] = {
             name: math.sqrt(value)
             for name, value in epoch_cmr_gradient_sq_by_parameter.items()
