@@ -1,0 +1,71 @@
+# HALC tokenizer baseline: standard 32k BPE
+
+**Status:** implementation and measurement harness added; benchmark result pending execution.  
+**Scope:** compare standard byte-level BPE implementations on the checked-in Chinese holdout corpus before building any HALC L2-L4 vocabulary.
+
+## Review disposition of the seven-point audit
+
+| Finding | Disposition | Correction |
+|---|---|---|
+| Missing same-size standard BPE control | ACCEPT | Add Hugging Face ByteLevel BPE and SentencePiece BPE at requested 32k vocabulary. |
+| L1-L4 may duplicate BPE | ACCEPT | Treat character/word/multiword merges as tokenizer baseline, not a HALC novelty claim. HALC must beat same-size BPE or be dropped. |
+| Corpus size is the real bottleneck | ACCEPT WITH CORRECTION | Current repository manifests do not substantiate a 1.45M-token neural-pretraining corpus. The MTC manifest explicitly says it is a target plan, with 74 authored scenarios, 32 source catalog entries and zero verified evaluation records. The alpha66 file has 3,943 training and 980 holdout text records, but is a narrow construction/slot-grounding corpus, not general Chinese pretraining data. |
+| L6 semantic-equivalence circularity | ACCEPT | Remove L6 from tokenizer experiment. Semantic equivalence requires a separately specified annotation/oracle strategy and is not solved by tokenization. |
+| Compute budget absent | ACCEPT | Do not run four 35M-model × 710M-token training experiments. First run tokenizer-only BPE baseline. No model training is authorized by this protocol. |
+| Negative-result handling / split projects | ACCEPT WITH MODIFICATION | Split tokenizer research from typed semantic/DSL research. L5/L6 are not automatically DSL; they require a separate semantic representation proposal and should not be coupled to tokenizer success. |
+| Semantic-cost DP is vague | ACCEPT | For tokenizer segmentation, use deterministic minimum-token segmentation only after the vocabulary is fixed. Semantic risk is excluded from the tokenizer objective; semantics belongs to a separately evaluated layer. |
+
+## Important correction to the corpus arithmetic
+
+A tokenizer that represents the same text with one-third as many tokens changes a 1.45M-token count to approximately 0.483M tokens, not 4.35M. It does not create three times more source information. More text can fit in a fixed storage budget only if the underlying corpus is available and the byte-level storage representation is actually smaller.
+
+The Chinchilla 20:1 ratio is a compute-optimal scaling observation, not a hard parameter-count ceiling for a small domain corpus. It should not be used to infer that a tokenizer change turns an inadequate corpus into a sufficient pretraining dataset.
+
+## Existing repository evidence
+
+The alpha.89 candidate already contains:
+- adgi/native_tokenizer.py: a byte-level BPE implementation with a 260-token byte base and merge vocabulary;
+- scripts/benchmark_native_tokenizers.py: a synthetic benchmark comparing ADGI byte-BPE with SentencePiece **Unigram**, not standard BPE;
+- docs/ADGI_TOKENIZER_BENCHMARK_BASELINE_20261217.md: a synthetic-only baseline at 512/1024 vocabulary;
+- examples/language_grounding_zh/alpha66_5000_leakfree_dataset.json: 3,943 training and 980 holdout records;
+- knowledge/foundation/ADGI_MTC_3M_DATASET_MANIFEST.json: a 3M-record target plan, not an existing corpus; its current inventory reports 74 authored scenarios, 32 source catalog entries and zero verified evaluation records.
+
+Therefore the previous benchmark does not answer the 32k standard-BPE question. The new runner uses the alpha66 training partition only for tokenizer training and the holdout partition only for measurement.
+
+## Experiment
+
+Run:
+\`\`\`bash
+python -m pip install tokenizers sentencepiece
+python scripts/run_halc_bpe_baseline.py \
+  --dataset examples/language_grounding_zh/alpha66_5000_leakfree_dataset.json \
+  --vocab-size 32000 --repeats 3 \
+  --output artifacts/halc_bpe_32k_baseline.json
+\`\`\`
+
+Controls:
+1. ADGI fixed UTF-8 byte tokenizer (260 IDs, one token per byte).
+2. Hugging Face Rust ByteLevel BPE (requested 32k).
+3. SentencePiece BPE with byte fallback (requested 32k).
+
+Both BPE models train only on the training partition. All three are measured on the same held-out texts. The report includes actual vocabulary size, UTF-8 bytes, Unicode and CJK character counts, tokens, bytes/token, tokens/CJK-character, latency and exact round-trip.
+
+A result with actual_vocab_size below 32000 is explicitly marked as not reaching the target vocabulary; it is not presented as a matched-32k comparison. A narrow 4k/980 construction corpus cannot stand in for the missing general-language pretraining corpus.
+
+## Decision gates
+
+- **Gate A — corpus availability:** obtain a provenance-qualified, deduplicated and split-safe general Chinese/multilingual corpus. Do not label the 3M target manifest as collected data.
+- **Gate B — standard baseline:** measure a full 32k BPE on that corpus, with the tokenizer trained only on train data and evaluated on held-out families.
+- **Gate C — HALC L1-L4:** only implement a separate multi-granular tokenizer if it demonstrates a reproducible gain over same-size standard BPE in held-out tokens/byte and end-task quality, after counting vocabulary/embedding overhead.
+- **Gate D — semantic representation:** move parameterized templates and cross-language semantic sharing to a separate typed semantic/DSL research track. Do not count those as tokenizer wins.
+- **Negative result:** if standard BPE matches or beats the proposed L1-L4 vocabulary, drop custom L2-L4 merge logic. Retain the fixed byte fallback and exact reversible mapping. Continue semantic templates only as a separate project if they show independent task value.
+
+## Non-claims
+
+This experiment does not demonstrate:
+- HALC superiority;
+- 1.45M verified pretraining tokens;
+- a trained ADGI model;
+- reduced model FLOPs;
+- semantic equivalence or cross-lingual reasoning;
+- production tokenizer readiness.
