@@ -4,7 +4,7 @@ Status: research protocol plus additional held-out telemetry. No result is claim
 
 ## Scope separation
 
-The 600 KiB requirement is the conversation-runtime ingress target. This experiment is a separate question: how much useful cross-chunk information a bounded recurrent state carries during causal training/evaluation. It does not turn 600 KiB into a pretraining-document requirement.
+This experiment measures how much useful cross-chunk information a bounded recurrent state carries during causal training/evaluation. It is independent of the external conversation adapter's legacy byte-ingress compatibility ceiling; that ceiling is not a model-context target, capacity-curve axis, training requirement or promotion gate.
 
 The existing multi-document runner remains opt-in and separate from the default native-pretraining CLI. Its current backend is the latent-reducer path. The current report's memory-on/off comparison uses the same trained Transformer weights; memory-off disables recurrent memory only during matched evaluation. This is a useful inference ablation, but it is not the four-arm training ablation and must not be described as one.
 
@@ -39,7 +39,7 @@ Interpretation:
 
 ## Automated paired sweep runner
 
-The orchestration script is `scripts/run_cmr_capacity_sweep.py`. Prepare four independent, provenance-qualified JSONL corpora under `DATA_ROOT/1024/corpus.jsonl`, `DATA_ROOT/4096/corpus.jsonl`, `DATA_ROOT/16384/corpus.jsonl`, and `DATA_ROOT/65536/corpus.jsonl`. Each document must be within the configured token-length band after the frozen tokenizer, contain acquisition/license evidence, and have a document-specific split-family ID. Use at least four documents per length corpus; use more in real runs so the held-out estimate is not dominated by one document.
+The orchestration script is `scripts/run_cmr_capacity_sweep.py`. Prepare four independent, provenance-qualified JSONL corpora under `DATA_ROOT/1024/corpus.jsonl`, `DATA_ROOT/4096/corpus.jsonl`, `DATA_ROOT/16384/corpus.jsonl`, and `DATA_ROOT/65536/corpus.jsonl`. Each document must be within the configured token-length band after the frozen tokenizer, contain acquisition/license evidence, and have a document-specific split-family ID. Use enough documents to satisfy the matched training budget. Under the canonical defaults (1,048,576 training target tokens per epoch; 65,536 target tokens per optimizer update; 1% budget tolerance; 20% held-out split), the four length corpora require 1,024 / 256 / 64 / 16 training documents respectively, plus held-out documents. Each arm therefore receives 16 optimizer updates per epoch. Small smoke corpora must use explicitly reduced budgets and are orchestration tests only.
 
 Example command:
 
@@ -53,11 +53,15 @@ python -m scripts.run_cmr_capacity_sweep \
   --profile adgi_48l \
   --chunk-size 256 \
   --memory-slots 32 \
+  --training-token-budget 1048576 \
+  --target-tokens-per-step 65536 \
+  --budget-tolerance 0.01 \
+  --validation-fraction 0.20 \
   --epochs 1 \
   --device cuda
 ```
 
-The runner validates actual token lengths, train/held-out family and normalized-content separation, writes each checkpoint/report under a unique length/seed directory, hashes checkpoints incrementally, and atomically updates the aggregate report after every completed run. An interrupted sweep remains marked RUNNING with completed run records preserved. Smoke-profile results validate orchestration only and are not canonical 48-layer measurements.
+The runner validates actual token lengths, train/held-out family and normalized-content separation, and derives per-length document batch sizes from the same total training-target-token and per-update-token budgets. It fails closed unless each corpus has exactly the required training-document count, every run uses the same optimizer-step count, and measured target tokens per update and per epoch remain within tolerance. Reports include optimizer_steps, training_target_tokens and tokens_per_optimizer_step. It writes each checkpoint/report under a unique length/seed directory, hashes checkpoints incrementally, and atomically updates the aggregate report after every completed run. An interrupted sweep remains marked RUNNING with completed run records preserved. Smoke-profile results validate orchestration only and are not canonical 48-layer measurements.
 
 ## Four-arm training ablation
 
@@ -78,15 +82,15 @@ The four arms must report the same held-out metrics as the capacity curve, plus 
 - Keep generated fact values and document IDs disjoint across train and held-out families.
 - Fit or select the tokenizer on training data only; freeze and fingerprint it before any arm is run.
 - Memory-off must start from empty state and never call a write/retrieve path. It must use identical token positions, target positions and trained model weights for the inference-only paired comparison.
-- Every document starts with a fresh request-local memory state. The runner explicitly passes initial_memory_state=None to backward_document for each document and records a reset event with the previous document's outgoing-state digest and the canonical empty-state digest. It asserts the post-reset digest equals the empty-state digest and reports cross-document reads as zero because no prior state is passed into the next document.
-- Count actual optimizer updates and target tokens, not merely epochs or documents. Match the optimizer-step/token budget across arms.
+- Every training document starts with a fresh request-local memory state. The runner explicitly passes initial_memory_state=None to backward_document for each document and records a reset event with the previous document's outgoing-state digest and the canonical empty-state digest. Empty-state digest is SHA-256 of the versioned sentinel bytes; tensor digest is SHA-256 over canonical JSON(shape,dtype) followed by contiguous CPU tensor bytes. It asserts the post-reset digest equals the empty-state digest and records that no prior state was passed into the next document.
+- Count actual optimizer updates and target tokens, not merely epochs or documents. Across capacity-length arms, use equal total training target tokens as the primary budget and equal optimizer-step count plus matched tokens/update as secondary constraints. Fail closed if any arm differs beyond tolerance. For the four training ablation arms, additionally report parameter count and tokens-per-trainable-parameter as a diagnostic; do not treat it as a substitute for equal data/update budgets.
 - Report documents with zero memory writes as base-only exposure; exclude them from the memory-loss denominator and show their count.
 - Use at least three seeds. Report per-seed values and paired confidence intervals; do not hide negative seeds in a mean.
 - A smoke test or successful CI run proves code-path correctness only, not a measured capacity curve or quality improvement.
 
 ## Current implementation delta
 
-The opt-in multi-document runner now emits a paired late-quarter held-out loss for memory-on and memory-off, plus the actual recurrent-state tensor byte count. This supplements the all-token loss and makes long-distance degradation visible. The test suite checks target-count parity, state-byte accounting, and the per-document reset audit (explicit empty initial state, before/after digests and zero cross-document reads).
+The opt-in multi-document runner now emits a paired late-quarter held-out loss for memory-on and memory-off, plus the actual recurrent-state tensor byte count. This supplements the all-token loss and makes long-distance degradation visible. The test suite checks target-count parity, state-byte accounting, explicit per-document reset calls and digest audit, plus the capacity runner's equal-total-token/equal-step planning and fail-closed budget validation.
 
 Still not implemented by this protocol commit: automated 1K/4K/16K/64K sweep orchestration, the base/context-prefix/CMR/joint training arms, controlled larger-state arm, and production natural-language evaluation. These remain explicit work items; no capacity or quality conclusion is claimed.
 
@@ -98,4 +102,4 @@ Do not wire CMR into default native pretraining, change the canonical model prof
 - four-arm ablation showing CMR or joint improvement against matched baselines;
 - no document leakage and auditable state resets;
 - measured compute/memory costs on named target hardware;
-- separately, the 614,400-byte runtime ingress test with a trained 48-layer model and production tokenizer.
+- a separate 128K-token and 256K-token end-to-end context acceptance campaign with the production tokenizer and trained 48-layer model. Byte-ingress compatibility, if retained by an adapter, is reported independently and is not a CMR capacity gate.
