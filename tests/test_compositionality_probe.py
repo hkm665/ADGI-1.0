@@ -52,6 +52,12 @@ class CompositionalityProbeGeneratorTests(unittest.TestCase):
             self.assertTrue(manifest["heldout_surfaces_absent_from_non_test_splits"])
             self.assertFalse(manifest["vocabulary_size_matched_between_arms"])
             self.assertFalse(manifest["model_training_allowed"])
+            budget = manifest["model_parameter_budget_plan"]
+            self.assertEqual(budget["embedding_rows_per_arm"], 266)
+            self.assertEqual(budget["reserved_rows_per_arm"], {
+                "selective": 1, "all_whole_phrase": 0,
+            })
+            self.assertTrue(budget["reserved_output_classes_must_be_masked"])
             self.assertNotIn("法务审批", "".join(row["text"] for row in train))
             self.assertTrue(any(row["task_type"] == "unseen_composition" for row in test))
             self.assertTrue(any(row["task_type"] == "variable_substitution" for row in test))
