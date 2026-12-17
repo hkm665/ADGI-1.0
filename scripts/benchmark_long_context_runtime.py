@@ -22,6 +22,7 @@ from adgi.long_context_runtime import LongContextRuntime
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.native_training import load_native_checkpoint
+from adgi.long_context_causal import (LongContextCausalTrainer, LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA, _long_context_checkpoint_identity)
 
 
 def _peak_rss_bytes() -> int:
@@ -52,6 +53,64 @@ def _load_source(input_file: str = "", expected_bytes: int | None = None):
     return _source(byte_count), "synthetic_ascii_control", None
 
 
+def _file_sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _load_trained_causal_memory_checkpoint(
+    path: str,
+    model,
+    tokenizer_metadata: dict,
+    *,
+    chunk_tokens: int,
+    memory_capacity: int,
+    memory_slots: int,
+):
+    """Restore a trained Transformer + causal-retrieval memory checkpoint by exact identity."""
+    payload = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+    if not isinstance(payload, dict) or payload.get("schema") != LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA:
+        raise ValueError("unsupported LONG_CONTEXT_CAUSAL_LM checkpoint schema")
+    identity = payload.get("identity")
+    if not isinstance(identity, dict) or identity.get("memory_backend") != "causal_retrieval":
+        raise ValueError("causal-memory checkpoint must use the trained causal_retrieval backend")
+    if not isinstance(identity.get("tokenizer_fingerprint"), str) or not isinstance(identity.get("data_manifest_sha256"), str):
+        raise ValueError("causal-memory checkpoint is missing tokenizer/data identity")
+    trainer = LongContextCausalTrainer(
+        model,
+        chunk_size=chunk_tokens,
+        memory_slots=memory_capacity,
+        chunk_latent_count=identity.get("chunk_latent_count", 4),
+        activation_checkpointing=identity.get("activation_checkpointing", False),
+        gradient_horizon_chunks=identity.get("gradient_horizon_chunks"),
+        memory_backend="causal_retrieval",
+        causal_retrieval_slots=memory_slots,
+        causal_temporal_decay=identity.get("causal_temporal_decay", 1e-4),
+    )
+    expected_identity = _long_context_checkpoint_identity(
+        trainer,
+        tokenizer_fingerprint=identity["tokenizer_fingerprint"],
+        data_manifest_sha256=identity["data_manifest_sha256"],
+        optimizer_config=identity.get("optimizer_config"),
+        tokenizer_metadata=tokenizer_metadata,
+    )
+    trainer.to(next(model.parameters()).device)
+    if identity != expected_identity:
+        raise ValueError("causal-memory checkpoint identity does not match model/tokenizer/chunk/memory configuration")
+    trainer_state = payload.get("trainer_state")
+    global_step = payload.get("global_step")
+    if not isinstance(trainer_state, dict) or isinstance(global_step, bool) or not isinstance(global_step, int) or global_step < 0:
+        raise ValueError("causal-memory checkpoint is missing valid trainer state/global_step")
+    trainer.load_state_dict(trainer_state, strict=True)
+    trainer.eval()
+    checkpoint_sha256 = _file_sha256(path)
+    del payload
+    return trainer, global_step, checkpoint_sha256
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bytes", type=int, default=None,
@@ -59,6 +118,7 @@ def main() -> None:
     parser.add_argument("--input-file", default="", help="use this exact UTF-8 source file instead of synthetic ASCII control data")
     parser.add_argument("--chunk-tokens", type=int, default=4096)
     parser.add_argument("--checkpoint", default="", help="load a trained canonical 48-layer checkpoint; requires --tokenizer-metadata")
+    parser.add_argument("--causal-memory-checkpoint", default="", help="load a trained LONG_CONTEXT_CAUSAL_LM checkpoint containing both Transformer and causal-retrieval memory state")
     parser.add_argument("--tokenizer-metadata", default="",
                         help="JSON ByteBPETokenizer metadata exported by the trained model; omitted means the untrained byte fallback")
     parser.add_argument("--device", choices=("cpu", "cuda", "auto"), default="auto")
@@ -86,8 +146,12 @@ def main() -> None:
         torch.set_num_threads(args.cpu_threads)
         torch.set_num_interop_threads(1)
 
-    if args.checkpoint and not args.tokenizer_metadata:
-        parser.error("--checkpoint requires --tokenizer-metadata exported from the same checkpoint")
+    if (args.checkpoint or args.causal_memory_checkpoint) and not args.tokenizer_metadata:
+        parser.error("trained checkpoints require --tokenizer-metadata exported from the same tokenizer artifact")
+    if args.checkpoint and args.causal_memory_checkpoint:
+        parser.error("use either --checkpoint or --causal-memory-checkpoint, not both")
+    if args.causal_memory and args.causal_memory_checkpoint:
+        parser.error("--causal-memory and --causal-memory-checkpoint are mutually exclusive")
     if args.tokenizer_metadata:
         metadata_path = Path(args.tokenizer_metadata)
         tokenizer_metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
@@ -99,34 +163,56 @@ def main() -> None:
         tokenizer_source = "untrained_byte_fallback"
 
     torch.manual_seed(20261217)
+    enable_lcsi = bool(args.causal_memory or args.causal_memory_checkpoint)
     config = NativeTransformerConfig.adgi_48l_profile(
         vocab_size=tokenizer.vocab_size,
-        enable_lcsi=bool(args.causal_memory),
+        enable_lcsi=enable_lcsi,
     )
     if args.chunk_tokens > config.max_seq_len:
         parser.error("--chunk-tokens cannot exceed canonical max_seq_len (4096)")
     model = build_model(config).to(device).eval()
     checkpoint_sha256 = None
-    if args.checkpoint:
+    causal_memory_checkpoint_sha256 = None
+    causal_memory_weights = "not_enabled"
+    causal_trainer = None
+    global_step = None
+    memory = None
+    if args.causal_memory_checkpoint:
+        try:
+            causal_trainer, global_step, checkpoint_sha256 = _load_trained_causal_memory_checkpoint(
+                args.causal_memory_checkpoint,
+                model,
+                tokenizer_metadata,
+                chunk_tokens=args.chunk_tokens,
+                memory_capacity=args.memory_capacity,
+                memory_slots=args.memory_slots,
+            )
+        except (TypeError, ValueError, RuntimeError) as exc:
+            parser.error(str(exc))
+        model = causal_trainer.model
+        memory = causal_trainer.causal_memory_runtime
+        if memory is None:
+            parser.error("causal-memory checkpoint did not restore a causal memory runtime")
+        memory.eval()
+        causal_memory_checkpoint_sha256 = checkpoint_sha256
+        model_weights = "loaded_from_long_context_causal_checkpoint"
+        causal_memory_weights = "loaded_from_long_context_causal_checkpoint"
+    elif args.checkpoint:
         restored = load_native_checkpoint(args.checkpoint, model, map_location=device)
         if dict(restored.get("tokenizer_metadata") or {}) != dict(tokenizer_metadata):
             parser.error("checkpoint tokenizer metadata does not match --tokenizer-metadata")
-        checkpoint_digest = hashlib.sha256()
-        with open(args.checkpoint, "rb") as checkpoint_handle:
-            for checkpoint_chunk in iter(lambda: checkpoint_handle.read(1024 * 1024), b""):
-                checkpoint_digest.update(checkpoint_chunk)
-        checkpoint_sha256 = checkpoint_digest.hexdigest()
+        checkpoint_sha256 = _file_sha256(args.checkpoint)
         model_weights = "loaded_from_native_checkpoint"
     else:
         model_weights = "seeded_random_initialization"
-    memory = None
-    if args.causal_memory:
+    if args.causal_memory and memory is None:
         memory = CausalMemoryRuntime(
             d_model=config.d_model,
             n_heads=config.n_heads,
             capacity=args.memory_capacity,
             retrieval_slots=min(args.memory_slots, args.memory_capacity),
         ).to(device).eval()
+        causal_memory_weights = "random_initialization"
 
     runtime = LongContextRuntime(
         model,
@@ -172,6 +258,18 @@ def main() -> None:
         raise AssertionError("not every physical layer executed exactly once per inference window")
     if sum(span.token_end - span.token_start for span in source.spans) != source.token_count:
         raise AssertionError("token coverage is not exact")
+    limitations = [
+        "This benchmark establishes the compute path, not semantic quality.",
+        "Tokenizer metadata presence is recorded; production corpus/license provenance is not certified by this benchmark.",
+        "If --tokenizer-metadata is omitted, the benchmark uses the untrained byte fallback and is not production-tokenizer evidence.",
+        "If neither trained checkpoint option is supplied, model weights are seeded random initialization and are compute-only evidence.",
+        "If --causal-memory is used without --causal-memory-checkpoint, memory weights are random and only wiring/compute is tested.",
+        "One source per fresh process; session restart persistence is not tested.",
+        "Peak RSS is process high-water mark; run each byte size in a separate process for comparable measurements.",
+    ]
+    if source_origin == "synthetic_ascii_control":
+        limitations.insert(0, "Synthetic ASCII source does not establish semantic quality.")
+
     result = {
         "schema_version": "adgi-long-context-runtime-capacity-v1",
         "status": "completed",
@@ -228,19 +326,10 @@ def main() -> None:
             "parameter_count": sum(parameter.numel() for parameter in model.parameters()),
         },
         "causal_memory_enabled": memory is not None,
-        "causal_memory_weights": (
-            "random_initialization; wiring/compute only, not semantically qualified"
-            if memory is not None else "not_enabled"
-        ),
-        "limitations": [
-            "This benchmark establishes the compute path, not semantic quality.",
-            "Tokenizer metadata presence is recorded; production corpus/license provenance is not certified by this benchmark.",
-            "If --tokenizer-metadata is omitted, the benchmark uses the untrained byte fallback and is not production-tokenizer evidence.",
-            "If --checkpoint is omitted, model weights are seeded random initialization and are compute-only evidence.",
-            "Causal-memory mode uses randomly initialized memory weights unless explicitly replaced by a trained artifact.",
-            "One source per fresh process; session restart persistence is not tested.",
-            "Peak RSS is process high-water mark; run each byte size in a separate process for comparable measurements.",
-        ],
+        "causal_memory_weights": causal_memory_weights,
+        "causal_memory_checkpoint_sha256": causal_memory_checkpoint_sha256,
+        "causal_training_global_step": global_step,
+        "limitations": limitations,
     }
     encoded = json.dumps(result, ensure_ascii=False, indent=2) + "\n"
     print(encoded, end="")
