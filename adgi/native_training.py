@@ -263,6 +263,7 @@ def save_native_checkpoint(
     optimizer: Any = None,
     training_state: Optional[Mapping[str, Any]] = None,
     tokenizer_metadata: Optional[Mapping[str, Any]] = None,
+    base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
     continual_learning_state: Optional[Mapping[str, Any]] = None,
     replay_buffer_state: Optional[Mapping[str, Any]] = None,
 ) -> Path:
@@ -270,6 +271,16 @@ def save_native_checkpoint(
     _require_torch()
     state = dict(training_state or {})
     tokenizer = dict(tokenizer_metadata or {})
+    base_manifest = None
+    if base_fingerprint_manifest is not None:
+        if not isinstance(base_fingerprint_manifest, Mapping):
+            raise TypeError("base_fingerprint_manifest must be a mapping")
+        from .native_fingerprints import validate_base_fingerprint_manifest
+        base_manifest = dict(base_fingerprint_manifest)
+        validate_base_fingerprint_manifest(
+            base_manifest, model.config, model=model, tokenizer_metadata=tokenizer,
+        )
+        _safe_metadata(base_manifest, "base_fingerprint_manifest")
     continual_state = _validated_ewc_checkpoint_state(continual_learning_state)
     replay_state = _validated_replay_buffer_state(replay_buffer_state)
     _safe_metadata(state, "training_state")
@@ -281,6 +292,7 @@ def save_native_checkpoint(
         "optimizer_state": optimizer.state_dict() if optimizer is not None else None,
         "training_state": state,
         "tokenizer_metadata": tokenizer,
+        "base_fingerprint_manifest": base_manifest,
         "continual_learning_state": continual_state,
         "replay_buffer_state": replay_state,
     }
@@ -316,6 +328,7 @@ def load_native_checkpoint(
     require_replay_state: bool = False,
     expected_multi_round_metadata: Optional[Mapping[str, Any]] = None,
     allow_multi_round_transition: bool = False,
+    expected_base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -348,6 +361,30 @@ def load_native_checkpoint(
         raise ValueError("checkpoint model_config must be a mapping")
     if not isinstance(model_state, dict):
         raise ValueError("checkpoint model_state must be a mapping")
+    saved_base_manifest = payload.get("base_fingerprint_manifest")
+    if expected_base_fingerprint_manifest is not None and not isinstance(saved_base_manifest, Mapping):
+        raise ValueError("checkpoint is missing the frozen base fingerprint manifest")
+    if saved_base_manifest is not None:
+        if not isinstance(saved_base_manifest, Mapping):
+            raise ValueError("checkpoint base fingerprint manifest must be a mapping")
+        from .native_fingerprints import validate_base_fingerprint_manifest
+        checkpoint_tokenizer_metadata = payload.get("tokenizer_metadata", {})
+        if not isinstance(checkpoint_tokenizer_metadata, Mapping):
+            raise ValueError("checkpoint tokenizer metadata must be a mapping")
+        validate_base_fingerprint_manifest(
+            saved_base_manifest, model.config, model=model,
+            tokenizer_metadata=checkpoint_tokenizer_metadata,
+        )
+    if expected_base_fingerprint_manifest is not None:
+        if not isinstance(expected_base_fingerprint_manifest, Mapping):
+            raise TypeError("expected_base_fingerprint_manifest must be a mapping")
+        from .native_fingerprints import validate_base_fingerprint_manifest
+        validate_base_fingerprint_manifest(
+            expected_base_fingerprint_manifest, model.config, model=model,
+            tokenizer_metadata=payload.get("tokenizer_metadata", {}),
+        )
+        if dict(saved_base_manifest) != dict(expected_base_fingerprint_manifest):
+            raise ValueError("checkpoint frozen base fingerprint does not match the requested identity")
     # Older checkpoints predate the optional LCSI and MoE config fields.
     # Infer architecture only from stable state-dict namespaces; fill numeric
     # MoE defaults only after identifying the dense-vs-MoE FFN family.
@@ -595,6 +632,7 @@ def load_native_checkpoint(
     return {
         "training_state": payload.get("training_state", {}),
         "tokenizer_metadata": payload.get("tokenizer_metadata", {}),
+        "base_fingerprint_manifest": saved_base_manifest,
         "schema": payload["schema"],
         "optimizer_state_restored": optimizer_state_restored,
         "legacy_lcsi_checkpoint": legacy_lcsi_checkpoint,
