@@ -69,6 +69,23 @@ def _training_plan(length_tokens: int, training_token_budget: int,
     }
 
 
+def _validate_measured_training_budgets(
+    measured_budgets: list[int], expected_budget: int, budget_tolerance: float,
+) -> None:
+    """Fail closed unless every arm and the pairwise spread meet budget tolerance."""
+    if not measured_budgets or expected_budget <= 0:
+        raise ValueError("measured budgets and expected budget must be positive")
+    if not 0.0 <= budget_tolerance < 1.0:
+        raise ValueError("budget_tolerance must be in [0, 1)")
+    if any(
+        abs(value - expected_budget) / expected_budget > budget_tolerance
+        for value in measured_budgets
+    ):
+        raise RuntimeError("capacity sweep arm missed the requested training-token budget")
+    if (max(measured_budgets) - min(measured_budgets)) / expected_budget > budget_tolerance:
+        raise RuntimeError("capacity sweep arms differ from one another beyond the matched token-budget tolerance")
+
+
 def _file_sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -339,14 +356,9 @@ def run_sweep(args) -> dict:
         raise RuntimeError("capacity sweep arms did not use an equal optimizer-step budget")
     expected_budget = args.training_token_budget * args.epochs
     measured_budgets = [int(run["training_target_tokens"]) for run in sweep["runs"]]
-    if any(
-        abs(value - expected_budget) / expected_budget
-        > max(args.budget_tolerance, args.length_tolerance)
-        for value in measured_budgets
-    ):
-        raise RuntimeError("capacity sweep arm missed the requested training-token budget")
-    if (max(measured_budgets) - min(measured_budgets)) / expected_budget > args.budget_tolerance:
-        raise RuntimeError("capacity sweep arms differ from one another beyond the matched token-budget tolerance")
+    _validate_measured_training_budgets(
+        measured_budgets, expected_budget, args.budget_tolerance,
+    )
     sweep["status"] = "MEASURED"
     sweep["elapsed_seconds"] = time.perf_counter() - started
     _atomic_write(report_path, sweep)
