@@ -100,13 +100,20 @@ def _tokenizer_fingerprint_from_metadata(metadata: dict) -> str:
     if not isinstance(metadata, dict):
         raise TypeError("tokenizer metadata must be a JSON object")
     tokenizer_id = metadata.get("tokenizer")
-    if tokenizer_id == "byte-utf8-v1":
-        expected = {"vocab_size": 260, "bos_token_id": 1, "eos_token_id": 2}
-        for key, value in expected.items():
-            actual = metadata.get(key)
-            if isinstance(actual, bool) or actual != value:
-                raise ValueError(f"byte tokenizer metadata has an invalid {key}")
-        return hashlib.sha256(b"byte-utf8-v1:vocab=260:bos=1:eos=2").hexdigest()
+    if tokenizer_id == "adgi-utf8-byte-tokenizer-v1":
+        expected = {
+            "tokenizer": "adgi-utf8-byte-tokenizer-v1",
+            "vocab_size": 260,
+            "special_tokens": {"pad": 0, "bos": 1, "eos": 2, "unk": 3},
+            "encoding": "utf-8 bytes mapped to token_id=byte+4",
+        }
+        core = {key: value for key, value in metadata.items()
+                if key not in ("corpus", "adgi_training_identity")}
+        if core != expected:
+            raise ValueError("canonical ADGI UTF-8 byte tokenizer metadata is invalid")
+        encoded = json.dumps(core, ensure_ascii=False, sort_keys=True,
+                             separators=(",", ":"), allow_nan=False).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
     if tokenizer_id == ByteBPETokenizer.tokenizer_id:
         ByteBPETokenizer.from_metadata(metadata)
         core = {key: value for key, value in metadata.items()
@@ -118,7 +125,7 @@ def _tokenizer_fingerprint_from_metadata(metadata: dict) -> str:
 
 def _load_tokenizer_from_metadata(metadata: dict):
     fingerprint = _tokenizer_fingerprint_from_metadata(metadata)
-    if metadata["tokenizer"] == "byte-utf8-v1":
+    if metadata["tokenizer"] == "adgi-utf8-byte-tokenizer-v1":
         return ByteTokenizer(), fingerprint
     return ByteBPETokenizer.from_metadata(metadata), fingerprint
 
