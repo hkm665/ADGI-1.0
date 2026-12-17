@@ -594,6 +594,13 @@ def load_native_checkpoint(
     training_metadata = payload.get("training_state", {})
     if not isinstance(training_metadata, Mapping):
         raise ValueError("checkpoint training_state must be a mapping")
+    # Partial snapshots are valid for inference/evaluation, but must never be
+    # mistaken for resumable training state. Reject before mutating model or
+    # optimizer objects supplied by the caller.
+    if optimizer is not None and training_metadata.get("resume_supported") is False:
+        raise ValueError(
+            "checkpoint is an inference-only partial snapshot and cannot resume training"
+        )
     saved_tokenizer_metadata = payload.get("tokenizer_metadata", {})
     if not isinstance(saved_tokenizer_metadata, Mapping):
         raise ValueError("checkpoint tokenizer_metadata must be a mapping")
@@ -672,13 +679,6 @@ def load_native_checkpoint(
         if (isinstance(completed_epochs, bool) or not isinstance(completed_epochs, int)
                 or completed_epochs <= 0 or saved_epoch != completed_epochs - 1):
             raise ValueError("checkpoint sampler epoch does not match completed training epochs")
-    # Partial snapshots are valid for inference/evaluation, but must never be
-    # mistaken for resumable training state. Reject before mutating model or
-    # optimizer objects supplied by the caller.
-    if optimizer is not None and training_metadata.get("resume_supported") is False:
-        raise ValueError(
-            "checkpoint is an inference-only partial snapshot and cannot resume training"
-        )
     if not isinstance(require_ewc_state, bool):
         raise TypeError("require_ewc_state must be a boolean")
     if expected_cognitive_state_mode is not None:
