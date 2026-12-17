@@ -127,7 +127,10 @@ def _validate_metadata(value: Any, path: str) -> None:
         if not math.isfinite(value):
             raise ValueError(f"{path} contains a non-finite number")
         return
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):
+        # Frozen dataclass configs may expose immutable tuples (for example
+        # reserved_token_ids). They serialize as JSON arrays, so validate
+        # their contents with the same recursive rules as lists.
         for index, item in enumerate(value):
             _validate_metadata(item, f"{path}[{index}]")
         return
