@@ -302,6 +302,14 @@ def _validate_cross_artifact_links(
             # Meta tensors do not implement Tensor.is_set_to(). Compare the
             # underlying serialized storage identity instead; this remains a
             # metadata-only check and does not materialize checkpoint weights.
+            and model_state["lm_head.weight"].shape
+            == model_state["token_embedding.weight"].shape
+            and model_state["lm_head.weight"].dtype
+            == model_state["token_embedding.weight"].dtype
+            and model_state["lm_head.weight"].stride()
+            == model_state["token_embedding.weight"].stride()
+            and model_state["lm_head.weight"].storage_offset()
+            == model_state["token_embedding.weight"].storage_offset()
             and model_state["lm_head.weight"].untyped_storage()._cdata
             == model_state["token_embedding.weight"].untyped_storage()._cdata
         )
