@@ -139,13 +139,43 @@ class NativeEvidenceRAGTests(unittest.TestCase):
         self.assertTrue(result["independent_answer_verification_required"])
         self.assertFalse(result["external_capability_dispatch"])
         self.assertFalse(result["world_state_mutated"])
-        self.assertEqual(self.calls, ["foundation-1", "foundation-1"])
+        self.assertEqual(self.calls, ["foundation-1", "foundation-1", "foundation-1"])
         self.assertIsNotNone(self.model.last_generation_kwargs["context_input_ids"])
         self.assertTrue(self.retriever.last_kwargs["authorization_required"])
         self.assertEqual(
             self.retriever.last_kwargs["trusted_scope"],
             {"tenant_id": "tenant-a", "subject": "user-a"},
         )
+
+
+    def test_rag_selects_whole_evidence_records_within_context_budget(self):
+        large = EvidenceRecord(
+            record_id="oversized",
+            content="X" * 1900,
+            source_ref="https://example.invalid/large",
+            domain="software",
+            verification_status="candidate",
+        )
+        small = EvidenceRecord(
+            record_id="fits",
+            content="Feature X is supported in version 4.2.",
+            source_ref="https://example.invalid/small",
+            domain="software",
+            verification_status="verified",
+        )
+        retriever = StubRetriever([
+            FoundationRetrievalHit(evidence=large, score=1.0, topic="large", task_type="source_span"),
+            FoundationRetrievalHit(evidence=small, score=0.9, topic="small", task_type="source_span"),
+        ])
+        result = self.pipeline(retriever=retriever).answer(
+            "Does feature X work?", knowledge_kind="capability", limit=2,
+        )
+        self.assertEqual(result["retrieval"]["hit_count"], 2)
+        self.assertEqual(result["retrieval"]["context_selected_hit_count"], 1)
+        self.assertEqual(result["retrieval"]["context_excluded_record_ids"], ["oversized"])
+        self.assertFalse(result["retrieval"]["hits"][0]["selected_for_context"])
+        self.assertTrue(result["retrieval"]["hits"][1]["selected_for_context"])
+        self.assertEqual(result["generation"]["evidence_record_ids"], ["fits"])
 
     def test_long_source_is_processed_in_windows_then_answered_from_source_scoped_evidence(self):
         from adgi.long_context_runtime import LongContextRuntime
