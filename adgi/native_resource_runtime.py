@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import math
+import sys
 from collections.abc import Mapping
 from typing import Any
 
@@ -101,6 +102,16 @@ def _pad_batch_to_sequence_length(batch: Mapping[str, Any], max_sequence_length:
     return padded
 
 
+def _rollback_model_to_cpu(model: Any) -> None:
+    """Attempt CPU rollback and identify an unrecoverable device-state failure."""
+    try:
+        model.to("cpu")
+    except Exception as cleanup_error:
+        raise RuntimeError(
+            "model CPU rollback failed; device state is unknown"
+        ) from cleanup_error
+
+
 def _move_model_to_device_with_rollback(model: Any, device: Any) -> None:
     """Move a model atomically from the caller's perspective.
 
@@ -110,13 +121,14 @@ def _move_model_to_device_with_rollback(model: Any, device: Any) -> None:
     """
     try:
         model.to(device)
-    except Exception:
+    except Exception as transfer_error:
         try:
-            model.to("cpu")
+            _rollback_model_to_cpu(model)
         except Exception as cleanup_error:
             raise RuntimeError(
-                "model device transfer failed and CPU rollback also failed"
-            ) from cleanup_error
+                "model device transfer failed and CPU rollback also failed; "
+                "device state is unknown"
+            ) from transfer_error
         raise
 
 
@@ -298,14 +310,46 @@ def run_native_pretraining_preflight(
             "checkpoint_write_started": False,
             "plan_status": plan.plan_status,
         }
-    except Exception:
+    except Exception as preflight_error:
+        rollback_error = None
         if moved_to_device:
-            model.to("cpu")
-        torch.cuda.empty_cache()
+            try:
+                _rollback_model_to_cpu(model)
+            except Exception as exc:
+                rollback_error = exc
+        try:
+            torch.cuda.empty_cache()
+        except Exception as exc:
+            rollback_error = rollback_error or exc
+        if rollback_error is not None:
+            raise RuntimeError(
+                "CUDA preflight failed and cleanup also failed; model/device state "
+                f"may be unsafe: {rollback_error}"
+            ) from preflight_error
         raise
     finally:
-        model.zero_grad(set_to_none=True)
-        model.train(was_training)
-        torch.set_rng_state(cpu_rng)
-        torch.cuda.set_rng_state(cuda_rng, target)
-        _restore_sampler(loader_snapshot)
+        # Cleanup is best-effort but never masks the original preflight error.
+        # On an otherwise successful probe, cleanup failures remain fatal.
+        active_error = sys.exc_info()[1]
+        cleanup_errors = []
+        for cleanup in (
+            lambda: model.zero_grad(set_to_none=True),
+            lambda: model.train(was_training),
+            lambda: torch.set_rng_state(cpu_rng),
+            lambda: torch.cuda.set_rng_state(cuda_rng, target),
+            lambda: _restore_sampler(loader_snapshot),
+        ):
+            try:
+                cleanup()
+            except Exception as exc:
+                cleanup_errors.append(exc)
+        if cleanup_errors:
+            detail = "; ".join(
+                f"{type(exc).__name__}: {exc}" for exc in cleanup_errors
+            )
+            if active_error is not None and hasattr(active_error, "add_note"):
+                active_error.add_note(f"CUDA preflight cleanup failures: {detail}")
+            else:
+                raise RuntimeError(
+                    f"CUDA preflight cleanup failed: {detail}"
+                ) from cleanup_errors[0]
