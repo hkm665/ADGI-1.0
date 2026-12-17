@@ -1092,13 +1092,21 @@ class FullContextComputeTests(unittest.TestCase):
         request_text = "ADGI"
         manifest = ingest_request_context(request_text, chunk_bytes=16)
         tokenizer = ByteTokenizer()
+        encode_calls = []
+        original_encode = tokenizer.encode
+        def counted_encode(*args, **kwargs):
+            encode_calls.append(args[0])
+            return original_encode(*args, **kwargs)
+        tokenizer.encode = counted_encode
         request_ids = tokenizer.encode(request_text, add_bos=False, add_eos=False)
+        calls_before_generation = len(encode_calls)
         prompt = torch.tensor([request_ids, request_ids], dtype=torch.long)
         result = generate_with_manifest_context(
             manifest, tokenizer=tokenizer, computer=computer,
             prompt_input_ids=prompt, max_new_tokens=2,
         )
         self.assertEqual(result["generated_ids"].shape, (2, 4))
+        self.assertEqual(encode_calls[calls_before_generation:], [request_text])
         self.assertEqual(result["source_byte_length"], len(request_text.encode("utf-8")))
         self.assertEqual(result["token_count"], result["source_byte_length"])
         self.assertTrue(result["all_tokens_processed"])
