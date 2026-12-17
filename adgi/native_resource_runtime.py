@@ -51,6 +51,25 @@ def _restore_sampler(snapshot: tuple[Any, Any, Any]) -> None:
         generator.set_state(generator_state)
 
 
+def _move_model_to_device_with_rollback(model: Any, device: Any) -> None:
+    """Move a model atomically from the caller's perspective.
+
+    Module.to() can fail part-way through recursively moving parameters/buffers
+    (for example on CUDA OOM). Always attempt to return the module to CPU before
+    propagating that original failure.
+    """
+    try:
+        model.to(device)
+    except Exception:
+        try:
+            model.to("cpu")
+        except Exception as cleanup_error:
+            raise RuntimeError(
+                "model device transfer failed and CPU rollback also failed"
+            ) from cleanup_error
+        raise
+
+
 def run_native_pretraining_preflight(
     model: Any,
     train_batches: Any,
@@ -157,7 +176,7 @@ def run_native_pretraining_preflight(
     was_training = model.training
     moved_to_device = False
     try:
-        model.to(target)
+        _move_model_to_device_with_rollback(model, target)
         moved_to_device = True
         model.train()
         model.zero_grad(set_to_none=True)
