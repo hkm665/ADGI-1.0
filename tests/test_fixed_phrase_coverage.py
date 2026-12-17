@@ -141,6 +141,8 @@ class FixedPhraseCoverageTests(unittest.TestCase):
             analyze(payload)
         with self.assertRaises(ValueError):
             analyze(self.payload(), codeword_bytes=0)
+        with self.assertRaisesRegex(ValueError, "1 through 8"):
+            analyze(self.payload(), codeword_bytes=9)
 
 
 if __name__ == "__main__":
