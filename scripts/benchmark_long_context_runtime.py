@@ -194,6 +194,8 @@ def _load_trained_causal_memory_checkpoint(
             optimizer_steps.append(float(step_value))
     if not optimizer_steps or max(optimizer_steps) <= 0:
         raise ValueError("causal-memory checkpoint contains no completed optimizer update")
+    if max(optimizer_steps) != global_step or any(step > global_step for step in optimizer_steps):
+        raise ValueError("causal-memory optimizer step counters do not match global_step")
     # Preflight the complete state schema before load_state_dict: PyTorch may copy
     # matching tensors before reporting a later missing/extra/shape-mismatched key.
     # This keeps a rejected checkpoint from leaving the model partially restored.
