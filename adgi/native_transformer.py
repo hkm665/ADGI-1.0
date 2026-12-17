@@ -136,7 +136,7 @@ if torch is not None:
    self.v_proj=nn.Linear(c.d_model,self.n_kv_heads*self.head_dim,bias=False)
    self.o_proj=nn.Linear(c.d_model,c.d_model,bias=False)
    self.rope=RotaryEmbedding(self.head_dim,c.max_position_embeddings or c.max_seq_len,c.rope_theta); self.dropout=c.dropout
-  def forward(self,x,*,position_offset=0,position_ids=None,position_ids_validated=False,attention_mask=None,past_key_value=None,use_cache=False):
+  def forward(self,x,*,position_offset=0,position_ids=None,position_ids_validated=False,attention_mask=None,segment_ids=None,past_key_value=None,use_cache=False):
    b,t,d=x.shape
    past_len=0
    if past_key_value is not None:
@@ -174,6 +174,17 @@ if torch is not None:
    key_positions=torch.arange(key_len,device=x.device)
    query_positions=past_len+torch.arange(t,device=x.device)
    allowed=(key_positions[None,:]<=query_positions[:,None])[None,None,:,:]
+   if segment_ids is not None:
+    if past_key_value is not None or use_cache:
+     raise ValueError("segment_ids are supported only for uncached packed training batches")
+    if segment_ids.shape!=(b,t) or segment_ids.device!=x.device:
+     raise ValueError("segment_ids must match the input batch/sequence and device")
+    if segment_ids.dtype not in (torch.int32,torch.int64):
+     raise ValueError("segment_ids must use an integer dtype")
+    if segment_ids.numel() and segment_ids.min() < -1:
+     raise ValueError("segment_ids may contain only non-negative IDs or -1 for padding")
+    same_segment=(segment_ids[:,:,None]==segment_ids[:,None,:]) & (segment_ids[:,:,None]>=0)
+    allowed=allowed & same_segment[:,None,:,:]
    if attention_mask is not None:
     if attention_mask.shape!=(b,key_len): raise ValueError("attention_mask must cover cached and current keys")
     allowed=allowed & attention_mask.bool()[:,None,None,:]
@@ -211,10 +222,10 @@ if torch is not None:
     self.cognitive_state_cross_o=nn.Linear(c.d_model,c.d_model,bias=False)
     self.cognitive_state_cross_gate=nn.Parameter(torch.zeros(()))
     self.cognitive_state_heads=c.n_heads
-  def forward(self,x,attention_mask=None,*,past_key_value=None,position_offset=0,position_ids=None,position_ids_validated=False,use_cache=False,
+  def forward(self,x,attention_mask=None,*,segment_ids=None,past_key_value=None,position_offset=0,position_ids=None,position_ids_validated=False,use_cache=False,
               cognitive_state_vectors=None,cognitive_state_mask=None,cognitive_state_mode="pooled"): 
    attention_result=self.attention(
-    self.attn_norm(x),attention_mask=attention_mask,past_key_value=past_key_value,
+    self.attn_norm(x),attention_mask=attention_mask,segment_ids=segment_ids,past_key_value=past_key_value,
     position_offset=position_offset,position_ids=position_ids,
     position_ids_validated=position_ids_validated,use_cache=use_cache,
    )
@@ -458,7 +469,7 @@ if torch is not None:
    context_type_ids=None,context_attention_mask=None,past_key_values=None,use_cache=False,
    return_hidden_states=False,compute_logits=True,cognitive_state_vectors=None,cognitive_state_mask=None,
    cognitive_state_input_ids=None,cognitive_state_type_ids=None,
-   cognitive_state_attention_mask=None,cognitive_state_mode="pooled",position_ids=None,
+   cognitive_state_attention_mask=None,cognitive_state_mode="pooled",position_ids=None,segment_ids=None,
   ):
    if cognitive_state_mode not in ("pooled","cross_attention"):
     raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
@@ -546,6 +557,17 @@ if torch is not None:
      raise ValueError("position_ids must contain non-negative integer positions")
     if position_ids.numel() and int(position_ids.max().item()) >= (self.config.max_position_embeddings or self.config.max_seq_len):
      raise ValueError("position_ids exceed max_position_embeddings")
+   if segment_ids is not None:
+    if context_input_ids is not None:
+     raise ValueError("segment_ids cannot be combined with cognitive context prefixes")
+    if past_key_values is not None or use_cache:
+     raise ValueError("segment_ids cannot be combined with KV cache")
+    if segment_ids.shape!=input_ids.shape or segment_ids.device!=input_ids.device:
+     raise ValueError("segment_ids must match input_ids shape and device")
+    if segment_ids.dtype not in (torch.int32,torch.int64):
+     raise ValueError("segment_ids must use an integer dtype")
+    if segment_ids.numel() and segment_ids.min() < -1:
+     raise ValueError("segment_ids may contain only non-negative IDs or -1 for padding")
    total_len=past_len+x.shape[1]
    if total_len>self.config.max_seq_len: raise ValueError("combined cached sequence exceeds max_seq_len")
    if attention_mask is not None and attention_mask.shape!=(input_ids.shape[0],total_len):
@@ -556,7 +578,7 @@ if torch is not None:
    for index,layer in enumerate(self.layers):
     past=None if past_key_values is None else past_key_values[index]
     layer_result=layer(
-     x,attention_mask=attention_mask,past_key_value=past,
+     x,attention_mask=attention_mask,segment_ids=segment_ids,past_key_value=past,
      position_offset=past_len,position_ids=position_ids,use_cache=use_cache,
      cognitive_state_vectors=cognitive_state_vectors,
      cognitive_state_mask=cognitive_state_mask,
