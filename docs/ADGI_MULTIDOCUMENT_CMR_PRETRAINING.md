@@ -35,6 +35,16 @@ document as an independent causal stream.
   per-parameter checkpoint deltas, and the actual recurrent-state tensor shape,
   dtype, element count and storage bytes.
 
+For the current latent reducer, the recurrent state is
+`[batch, memory_slots, d_model]`. With `d_model=256` and float32:
+- 64 slots = 65,536 bytes (64 KiB);
+- 32 slots = 32,768 bytes (32 KiB).
+
+These are tensor payload sizes only; allocator overhead, temporary activations,
+checkpoint tensors and other runtime buffers are separate. Do not equate this
+trainer's state payload with the independent 600 KiB conversation-runtime
+acceptance without measuring the deployed path.
+
 ## Example
 
 Prepare a JSONL corpus whose records include `id`, `text`,
