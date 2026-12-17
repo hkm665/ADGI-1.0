@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 try:
     import torch
+
+from adgi.native_evidence_prompt import EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256
 except ImportError:
     torch = None
 
@@ -337,9 +339,7 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             "loss_scope": "answer-completion-only; evidence-is-context-only",
             "context_channel": "evidence",
             "prompt_template_id": "adgi-evidence-answer-prompt-v1",
-            "prompt_template_sha256": __import__(
-                "adgi.native_evidence_prompt", fromlist=["EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256"]
-            ).EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256,
+            "prompt_template_sha256": EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256,
             "pretrained_checkpoint_sha256": "a" * 64,
             "pretrained_global_step": 4,
             "dataset_sha256": "b" * 64,
