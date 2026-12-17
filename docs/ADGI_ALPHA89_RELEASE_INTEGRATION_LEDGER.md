@@ -11,7 +11,7 @@ Parent branch at creation: `chatgpt/lcsi-canonical-clean-integration-20261215`
 - This is one unified source tree, not a package made from an isolated PR snapshot.
 - Canonical Transformer base: 48 layers. 80-layer configurations remain research-only.
 - Formal total context-window design target: 256K tokens; first stable acceptance milestone: 128K tokens; 512K is the next research scale and 1M is a long-term research ceiling. These are token budgets, not byte quotas.
-- The separate conversation-runtime UTF-8 ingress compatibility cap remains 614,400 bytes per request. It is not the model context window, not a training sample-size requirement and not a cumulative session cap. Byte ingress and token-window capacity require separate tests.
+- The former 614,400-byte / 600 KiB product constraint is retired. Raw current-user UTF-8 intake has a configurable 4 MiB safety guard (default); aggregate retained source evidence defaults to 64 MiB. Neither byte value defines model context capacity.
 - The canonical 48-layer model currently uses a bounded 4,096-token active computation window; do not inflate `max_seq_len` to 256K without a separately validated attention/memory architecture. Every processed token window must execute all 48 physical layers.
 - Version target: 1.0-alpha.89 from one canonical version source, but do not stamp or publish until the integrated exact HEAD passes all release gates.
 - Software wheel and sdist must install in clean environments. A trained-model package is separate and is not qualified without a real checkpoint and held-out evaluation.
@@ -130,7 +130,7 @@ No release, mainline merge, production promotion or deployment is authorized by 
 
 ---
 
-## Scope correction: 600KiB is a runtime input requirement, not a training-sequence requirement
+## SUPERSEDED historical scope correction: 600KiB runtime input requirement (do not use as current spec)
 
 This section explicitly supersedes any earlier wording in this ledger or PR descriptions that treated a single 614,400-byte optimizer-training run as a mandatory release gate.
 
@@ -320,3 +320,42 @@ Corrected implementation:
 Pretraining data construction is governed by actual tokenizer token counts, training objective, bounded sequence length, quality, deduplication and compute budget. Use length bucketing and boundary-safe packing as appropriate; preserve segment boundaries and avoid cross-document target leakage. Do not inflate samples to 600 KiB merely to satisfy the runtime context target.
 
 The 600 KiB runtime track remains independent: source-byte preservation, production tokenization, bounded-window processing through all 48 layers, cross-window memory/evidence mapping, and real hardware resource measurements. A 600 KiB runtime acceptance test does not imply 600 KiB dense attention or a 600 KiB pretraining sequence.
+
+
+---
+
+## 2026-12-17 canonical context specification reconciliation (latest)
+
+This entry supersedes all earlier ledger statements that describe 614,400 bytes / 600 KiB as a current product ingress cap, model-context target, or release gate.
+
+### Authoritative specification
+- Canonical Transformer: 48 physical layers; 80-layer experiments remain research-only.
+- Whole-request model context: 128K tokens is the first stable end-to-end acceptance milestone; 256K tokens is the formal first-generation design target; 512K is subsequent research; 1M is a long-term research ceiling.
+- Raw current-user UTF-8 payload safety guard: configurable, default 4 MiB. This is an allocation-safety control, not a model capability.
+- Aggregate retained raw-source evidence: configurable, default 64 MiB.
+- Active Transformer window: 4,096 tokens. This is the bounded per-window computation size, not the total request budget.
+- RoPE position ceiling: 1M is a configuration ceiling, not evidence of 1M-context support.
+- Pretraining sample lengths are independent of runtime request budgets.
+
+### Request-budget implementation status
+Source audit at candidate HEAD `ada8106c76f8138202767fe766b6787ff5287b0b` confirms:
+- `adgi/context_budget.py` counts the complete canonical serialized prompt once using the supplied tokenizer and includes output reserve.
+- `LongContextRuntime.process_request()` invokes the gate before model execution, separately checks raw user payload bytes, verifies exact user text inclusion in the serialized prompt, and processes the complete serialized prompt through bounded windows.
+- `process_text()` and `process_bytes()` are lower-level source APIs and do not enforce whole-request token budgeting. A serving/controller must call `process_request()`.
+- Unit/runtime tests cover exact serialized prompt accounting, fail-closed overflow and production BPE merges across serialization boundaries.
+- This is API-level integration evidence, not proof that a deployed external controller uses the API, nor proof of long-context semantic quality.
+
+### Correct test order
+1. Exact serialized-prompt budget and raw-byte guard contract tests (separate limits; no silent truncation; no state commit on rejection).
+2. Bounded-window coverage tests using the production tokenizer: exact token coverage, no gaps/duplicates, correct position IDs and source evidence mapping.
+3. Per-window forward hooks proving all 48 physical Transformer blocks execute for every window.
+4. FullContextComputer tests separately: all-token coverage, local/global latent contribution, gradient flow, LCSI gate-off parity and gate-on logit influence.
+5. 128K end-to-end test with a trained, identity-matched 48-layer checkpoint, provenance-qualified tokenizer, held-out long-range QA and named hardware resource measurements.
+6. 256K repeat only after the 128K gate passes; 512K/1M remain research-only.
+7. Pretraining/CMR four-arm and capacity experiments remain separate research gates; they do not substitute for runtime context acceptance.
+
+### Exact-head CI snapshot
+Candidate HEAD at this update: `ada8106c76f8138202767fe766b6787ff5287b0b`.
+- ADGI test suite run `50039253352`: PENDING.
+- ADGI Native Transformer run `50039253359`: IN_PROGRESS.
+No CI success, 128K/256K capability, trained-model qualification, release or deployment is claimed by this entry.
