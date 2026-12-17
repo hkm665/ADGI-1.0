@@ -803,7 +803,7 @@ class FullContextComputeTests(unittest.TestCase):
         estimate = estimate_full_context_compute(config, token_count=CANONICAL_CONTEXT_WINDOW_TOKENS, chunk_size=2048, latent_count=32)
         self.assertEqual(estimate["chunk_count"], CANONICAL_CONTEXT_WINDOW_TOKENS // 2048)
         self.assertEqual(estimate["layer_count"], 80)
-        self.assertAlmostEqual(estimate["local_to_dense_attention_ratio"], 1 / 300)
+        self.assertAlmostEqual(estimate["local_to_dense_attention_ratio"], 1 / 128)
         self.assertEqual(estimate["estimated_swiglu_ffn_macs"], 80 * CANONICAL_CONTEXT_WINDOW_TOKENS * 3 * 256 * 704)
         self.assertIn("does not remove", estimate["important_boundary"])
         self.assertEqual(
@@ -812,12 +812,12 @@ class FullContextComputeTests(unittest.TestCase):
         )
         self.assertEqual(
             estimate["estimated_attention_score_value_macs"],
-            2 * 80 * 300 * 2048 * 2048 * 256,
+            2 * 80 * CANONICAL_CONTEXT_WINDOW_TOKENS * 2048 * 256,
         )
         self.assertGreater(estimate["estimated_local_chunk_fusion_macs"], 0)
         self.assertGreater(estimate["estimated_global_latent_fusion_macs"], 0)
         with_target = estimate_full_context_compute(
-            config, token_count=614400, chunk_size=2048,
+            config, token_count=CANONICAL_CONTEXT_WINDOW_TOKENS, chunk_size=2048,
             latent_count=32, target_tokens=10,
         )
         self.assertGreater(with_target["estimated_reasoning_lcsi_macs"], 0)
