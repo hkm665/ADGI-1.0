@@ -26,6 +26,8 @@ class EvidenceSpan:
     token_end: int
     text: str
     hidden_state_digest: str
+    memory_id: int | None = None
+    retrieved_memory_ids: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -58,6 +60,7 @@ class LongContextRuntime:
         chunk_tokens: int = 4096,
         max_input_bytes: int = 614400,
         require_48_layers: bool = True,
+        causal_memory: Any | None = None,
     ) -> None:
         if isinstance(chunk_tokens, bool) or not isinstance(chunk_tokens, int) or chunk_tokens <= 0:
             raise RuntimeContextError("chunk_tokens must be a positive integer")
@@ -83,7 +86,22 @@ class LongContextRuntime:
         self.chunk_tokens = chunk_tokens
         self.max_input_bytes = max_input_bytes
         self.require_48_layers = require_48_layers
+        if causal_memory is not None:
+            if not bool(getattr(config, "enable_lcsi", False)):
+                raise RuntimeContextError(
+                    "causal memory injection requires model.config.enable_lcsi=True"
+                )
+            if getattr(causal_memory, "d_model", None) != getattr(config, "d_model", None):
+                raise RuntimeContextError("causal memory d_model must match the Transformer")
+            if not callable(getattr(causal_memory, "empty_state", None)) or not callable(
+                getattr(causal_memory, "retrieve", None)
+            ) or not callable(getattr(causal_memory, "write", None)):
+                raise RuntimeContextError("causal_memory must implement empty_state, retrieve and write")
+        self.causal_memory = causal_memory
         self.sources: dict[str, ContextSource] = {}
+        self._session_memory_states: dict[str, Any] = {}
+        self._session_positions: dict[str, int] = {}
+        self._session_memory_evidence: dict[str, dict[int, EvidenceSpan]] = {}
 
     def _token_bytes(self, token_ids: list[int]) -> list[bytes]:
         pieces = getattr(self.tokenizer, "_pieces", None)
@@ -97,7 +115,9 @@ class LongContextRuntime:
             return [bytes((token_id - 4,)) for token_id in token_ids]
         raise RuntimeContextError("tokenizer must expose reversible byte pieces for exact source offsets")
 
-    def process_text(self, source_id: str, text: str) -> ContextSource:
+    def process_text(
+        self, source_id: str, text: str, *, session_id: str | None = None
+    ) -> ContextSource:
         if not isinstance(source_id, str) or not source_id.strip():
             raise RuntimeContextError("source_id must be a non-empty string")
         if not isinstance(text, str):
@@ -109,6 +129,10 @@ class LongContextRuntime:
             )
         if source_id in self.sources:
             raise RuntimeContextError(f"source_id already exists: {source_id}")
+        if session_id is None:
+            session_id = source_id
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise RuntimeContextError("session_id must be a non-empty string")
 
         token_ids = list(self.tokenizer.encode(text, add_bos=False, add_eos=False))
         pieces = self._token_bytes(token_ids)
@@ -126,6 +150,17 @@ class LongContextRuntime:
         for piece in pieces:
             byte_offsets.append(byte_offsets[-1] + len(piece))
         spans: list[EvidenceSpan] = []
+        memory_state = None
+        memory_position = self._session_positions.get(session_id, 0)
+        memory_evidence = dict(self._session_memory_evidence.get(session_id, {}))
+        if self.causal_memory is not None:
+            memory_state = self._session_memory_states.get(session_id)
+            if memory_state is None:
+                memory_state = self.causal_memory.empty_state(
+                    1,
+                    device=device,
+                    dtype=self.model.token_embedding.weight.dtype,
+                )
         layer_calls = [0 for _ in self.model.layers]
         hook_handles = [
             layer.register_forward_hook(
@@ -136,8 +171,11 @@ class LongContextRuntime:
             for index, layer in enumerate(self.model.layers)
         ]
         was_training = bool(self.model.training)
+        was_memory_training = bool(self.causal_memory.training) if self.causal_memory is not None else False
         try:
             self.model.eval()
+            if self.causal_memory is not None:
+                self.causal_memory.eval()
             with torch.inference_mode():
                 token_start = 0
                 chunk_index = 0
@@ -158,11 +196,25 @@ class LongContextRuntime:
                         )
                     window = token_ids[token_start:token_end]
                     input_ids = torch.tensor([window], dtype=torch.long, device=device)
-                    result = self.model(
-                        input_ids,
-                        compute_logits=False,
-                        return_hidden_states=True,
-                    )
+                    model_kwargs = {
+                        "compute_logits": False,
+                        "return_hidden_states": True,
+                    }
+                    memory_read = None
+                    if self.causal_memory is not None:
+                        query_vector = self.model.token_embedding(input_ids).mean(dim=1)
+                        memory_read = self.causal_memory.retrieve(
+                            query_vector,
+                            memory_state,
+                            current_position=memory_position,
+                        )
+                        if memory_read.values.shape[1] > 0 and bool(memory_read.mask.any().item()):
+                            model_kwargs.update({
+                                "cognitive_state_vectors": memory_read.values,
+                                "cognitive_state_mask": memory_read.mask,
+                                "cognitive_state_mode": "cross_attention",
+                            })
+                    result = self.model(input_ids, **model_kwargs)
                     hidden = result.get("hidden_states") if isinstance(result, dict) else None
                     if hidden is None or hidden.ndim != 3 or hidden.shape[1] != len(window):
                         raise RuntimeContextError("model must return [batch, tokens, hidden] hidden_states")
@@ -175,7 +227,23 @@ class LongContextRuntime:
                     chunk_bytes = raw[byte_start:byte_end]
                     if b"".join(pieces[token_start:token_end]) != chunk_bytes:
                         raise RuntimeContextError("chunk byte coverage mismatch")
-                    spans.append(EvidenceSpan(
+                    memory_id = None
+                    retrieved_ids: tuple[int, ...] = ()
+                    if self.causal_memory is not None:
+                        parent_ids = None
+                        if memory_read is not None and memory_read.memory_ids.numel():
+                            valid_ids = memory_read.memory_ids[0][memory_read.mask[0]]
+                            retrieved_ids = tuple(int(value) for value in valid_ids.tolist())
+                            parent_ids = valid_ids.unsqueeze(0)
+                        memory_state = self.causal_memory.write(
+                            hidden,
+                            memory_state,
+                            position_start=memory_position,
+                            position_end=memory_position + len(window),
+                            parent_memory_ids=parent_ids,
+                        )
+                        memory_id = int(memory_state.memory_ids[0, -1].item())
+                    span = EvidenceSpan(
                         source_id=source_id,
                         chunk_index=chunk_index,
                         byte_start=byte_start,
@@ -186,7 +254,13 @@ class LongContextRuntime:
                         hidden_state_digest=hashlib.sha256(
                             hidden.detach().float().cpu().contiguous().numpy().tobytes()
                         ).hexdigest(),
-                    ))
+                        memory_id=memory_id,
+                        retrieved_memory_ids=retrieved_ids,
+                    )
+                    spans.append(span)
+                    if memory_id is not None:
+                        memory_evidence[memory_id] = span
+                    memory_position += len(window)
                     token_start = token_end
                     chunk_index += 1
     
@@ -194,6 +268,8 @@ class LongContextRuntime:
             for handle in hook_handles:
                 handle.remove()
             self.model.train(was_training)
+            if self.causal_memory is not None:
+                self.causal_memory.train(was_memory_training)
         if byte_offsets[-1] != len(raw):
             raise RuntimeContextError("token byte offsets do not cover the complete source")
         source = ContextSource(
@@ -204,7 +280,61 @@ class LongContextRuntime:
             spans=tuple(spans),
         )
         self.sources[source_id] = source
+        if self.causal_memory is not None:
+            self._session_memory_states[session_id] = memory_state
+            self._session_positions[session_id] = memory_position
+            self._session_memory_evidence[session_id] = memory_evidence
         return source
+
+    def retrieve_causal_evidence(
+        self, query: str, *, session_id: str, top_k: int | None = None
+    ) -> list[EvidenceSpan]:
+        """Retrieve prior source spans using the supplied learned causal-memory module."""
+        if self.causal_memory is None:
+            raise RuntimeContextError("no learned causal-memory module was configured")
+        if not isinstance(query, str) or not query.strip():
+            raise RuntimeContextError("query must be non-empty text")
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise RuntimeContextError("session_id must be a non-empty string")
+        state = self._session_memory_states.get(session_id)
+        if state is None:
+            return []
+        token_ids = list(self.tokenizer.encode(query, add_bos=False, add_eos=False))
+        if not token_ids:
+            return []
+        if len(token_ids) > self.chunk_tokens:
+            token_ids = token_ids[:self.chunk_tokens]
+        try:
+            import torch
+        except ImportError as exc:
+            raise RuntimeContextError("PyTorch is required for causal evidence retrieval") from exc
+        device = self.model.token_embedding.weight.device
+        input_ids = torch.tensor([token_ids], dtype=torch.long, device=device)
+        query_vector = self.model.token_embedding(input_ids).mean(dim=1)
+        was_training = bool(self.causal_memory.training)
+        try:
+            self.causal_memory.eval()
+            with torch.inference_mode():
+                read = self.causal_memory.retrieve(
+                    query_vector,
+                    state,
+                    current_position=self._session_positions[session_id],
+                )
+        finally:
+            self.causal_memory.train(was_training)
+        evidence_map = self._session_memory_evidence.get(session_id, {})
+        ranked = []
+        for index, memory_id in enumerate(read.memory_ids[0].tolist()):
+            if not bool(read.mask[0, index].item()):
+                continue
+            span = evidence_map.get(int(memory_id))
+            if span is not None:
+                ranked.append((float(read.scores[0, index].item()), span))
+        ranked.sort(key=lambda item: -item[0])
+        limit = len(ranked) if top_k is None else top_k
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+            raise RuntimeContextError("top_k must be a non-negative integer or None")
+        return [span for _, span in ranked[:limit]]
 
     @staticmethod
     def _terms(text: str) -> set[str]:
