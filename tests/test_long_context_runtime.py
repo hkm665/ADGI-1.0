@@ -112,6 +112,10 @@ class LongContextRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(second.spans[0].memory_id)
         self.assertIn(first.spans[0].memory_id, second.spans[0].retrieved_memory_ids)
         self.assertGreater(model.memory_conditioned_calls, 0)
+        self.assertEqual(
+            runtime.retrieve_causal_evidence("shipment ZX-41", session_id="session-B"),
+            [],
+        )
         retrieved = runtime.retrieve_causal_evidence("shipment ZX-41", session_id="session-A")
         self.assertTrue(retrieved)
         self.assertIn("turn-1", {span.source_id for span in retrieved})
