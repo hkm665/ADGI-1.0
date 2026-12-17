@@ -57,10 +57,36 @@ class CompositionalityProbeGeneratorTests(unittest.TestCase):
             self.assertEqual(budget["reserved_rows_per_arm"], {
                 "selective": 1, "all_whole_phrase": 0,
             })
-            self.assertEqual(budget["reserved_token_ids_per_arm"], {
-                "selective": [265], "all_whole_phrase": [],
+            self.assertEqual(budget["reserved_rows_per_arm"], {
+                "selective": 1, "all_whole_phrase": 0,
             })
             self.assertEqual(budget["model_config_contract"]["vocab_size"], 266)
+            selective_map = json.loads(
+                (output / "arms/selective/model_id_map.json").read_text(encoding="utf-8")
+            )
+            all_whole_map = json.loads(
+                (output / "arms/all_whole_phrase/model_id_map.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(
+                selective_map["model_token_id_by_surface"],
+                all_whole_map["model_token_id_by_surface"],
+            )
+            self.assertEqual(
+                selective_map["reserved_token_ids"],
+                [selective_map["model_token_id_by_surface"]["总监审批"]],
+            )
+            for surface in ("经理", "总监", "法务", "审批"):
+                self.assertEqual(
+                    selective_map["model_token_id_by_surface"][surface],
+                    all_whole_map["model_token_id_by_surface"][surface],
+                )
+            for local_id, model_id in selective_map["local_token_id_to_model_token_id"].items():
+                self.assertEqual(selective_map["model_token_id_to_local_token_id"][str(model_id)],
+                                 int(local_id))
+            self.assertEqual(
+                budget["reserved_token_ids_per_arm"]["selective"],
+                selective_map["reserved_token_ids"],
+            )
             self.assertEqual(budget["model_config_contract"]["reserved_token_ids_field"],
                              "NativeTransformerConfig.reserved_token_ids")
             self.assertTrue(budget["reserved_output_classes_must_be_masked"])
@@ -110,17 +136,29 @@ class CompositionalityProbeGeneratorTests(unittest.TestCase):
             self.assertEqual(len(manifest["family_ids"]), 2)
             self.assertEqual(len(manifest["heldout_member_ids"]), 2)
             self.assertEqual(manifest["component_surface_independent_exposure_counts"]["审批"], 4)
+            selective_map = json.loads(
+                (output / "arms/selective/model_id_map.json").read_text(encoding="utf-8")
+            )
+            all_whole_map = json.loads(
+                (output / "arms/all_whole_phrase/model_id_map.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(
+                selective_map["model_token_id_by_surface"],
+                all_whole_map["model_token_id_by_surface"],
+            )
             self.assertEqual(
                 manifest["model_parameter_budget_plan"]["reserved_token_ids_per_arm"]["selective"],
-                list(range(
-                    manifest["arms"]["selective"]["actual_vocab_size"],
-                    manifest["model_parameter_budget_plan"]["embedding_rows_per_arm"],
-                )),
+                selective_map["reserved_token_ids"],
             )
             self.assertEqual(
                 manifest["model_parameter_budget_plan"]["reserved_token_ids_per_arm"]["all_whole_phrase"],
                 [],
             )
+            for surface in ("审批", "工资", "奖金", "补贴", "复核"):
+                self.assertEqual(
+                    selective_map["model_token_id_by_surface"][surface],
+                    all_whole_map["model_token_id_by_surface"][surface],
+                )
 
     def test_requires_explicit_complete_family(self) -> None:
         spec = sample_spec()
