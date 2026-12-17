@@ -1089,10 +1089,13 @@ class FullContextComputeTests(unittest.TestCase):
         model.layers[0].eval()
         computer = FullContextComputer(model, chunk_size=8, latent_count=4)
         module_modes_before = [module.training for module in computer.modules()]
-        manifest = ingest_request_context("完整请求中的事实：项目代号 ADGI。", chunk_bytes=16)
-        prompt = torch.tensor([[1, ord("Q") + 4], [1, ord("R") + 4]], dtype=torch.long)
+        request_text = "完整请求中的事实：项目代号 ADGI。"
+        manifest = ingest_request_context(request_text, chunk_bytes=16)
+        tokenizer = ByteTokenizer()
+        request_ids = tokenizer.encode(request_text, add_bos=False, add_eos=False)
+        prompt = torch.tensor([request_ids, request_ids], dtype=torch.long)
         result = generate_with_manifest_context(
-            manifest, tokenizer=ByteTokenizer(), computer=computer,
+            manifest, tokenizer=tokenizer, computer=computer,
             prompt_input_ids=prompt, max_new_tokens=2,
         )
         self.assertEqual(result["generated_ids"].shape, (2, 4))
@@ -1109,6 +1112,37 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(
             [module.training for module in computer.modules()], module_modes_before,
         )
+
+    def test_generation_rejects_prompt_not_covered_by_manifest_budget(self):
+        model = self._model()
+        computer = FullContextComputer(model, chunk_size=8, latent_count=2)
+        request_text = "canonical request"
+        manifest = ingest_request_context(request_text, chunk_bytes=8)
+        tokenizer = ByteTokenizer()
+        wrong_prompt = torch.tensor([[1, 2, 3]], dtype=torch.long)
+        modes_before = [module.training for module in computer.modules()]
+        with self.assertRaisesRegex(ValueError, "must equal the canonical manifest"):
+            generate_with_manifest_context(
+                manifest, tokenizer=tokenizer, computer=computer,
+                prompt_input_ids=wrong_prompt, max_new_tokens=2,
+            )
+        self.assertEqual([module.training for module in computer.modules()], modes_before)
+
+    def test_generation_rejects_output_reserve_overflow_before_mode_change(self):
+        model = self._model()
+        computer = FullContextComputer(model, chunk_size=8, latent_count=2)
+        request_text = "short"
+        manifest = ingest_request_context(request_text, chunk_bytes=8)
+        tokenizer = ByteTokenizer()
+        request_ids = tokenizer.encode(request_text, add_bos=False, add_eos=False)
+        prompt = torch.tensor([request_ids], dtype=torch.long)
+        modes_before = [module.training for module in computer.modules()]
+        with self.assertRaisesRegex(ValueError, "exceeds context window"):
+            generate_with_manifest_context(
+                manifest, tokenizer=tokenizer, computer=computer,
+                prompt_input_ids=prompt, max_new_tokens=64, context_window_tokens=64,
+            )
+        self.assertEqual([module.training for module in computer.modules()], modes_before)
 
     def test_chunk_latent_count_must_be_positive(self):
         with self.assertRaisesRegex(ValueError, "chunk_latent_count"):
