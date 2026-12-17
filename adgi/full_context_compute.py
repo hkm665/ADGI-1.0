@@ -15,6 +15,10 @@ from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 
 from adgi.context_intake import verify_context_manifest
+from adgi.context_budget import (
+    CANONICAL_CONTEXT_WINDOW_TOKENS,
+    calculate_context_budget_from_token_count,
+)
 from adgi.inter_chunk_exchange import RequestLocalLatentReducer
 
 
@@ -898,8 +902,14 @@ def compute_manifest_context(
     tokenizer: Any,
     computer: FullContextComputer,
     device: torch.device | str | None = None,
+    context_window_tokens: int = CANONICAL_CONTEXT_WINDOW_TOKENS,
+    output_reserve_tokens: int = 8192,
 ) -> dict[str, Any]:
-    """Verify, tokenize and compute every token from a lossless request manifest.
+    """Verify, budget, tokenize and compute every token from a lossless request manifest.
+
+    The manifest must contain the exact canonical serialized request (system,
+    history, user, retrieval, tool framing/content). The token budget is checked
+    from the one tokenizer result before any Transformer chunk executes.
 
     Tokenization is performed over the reconstructed complete request, not
     independently per chunk, so subword merges cannot change at chunk edges.
@@ -925,6 +935,11 @@ def compute_manifest_context(
         raise ValueError("tokenizer must produce a non-empty one-dimensional token sequence")
     if token_ids.min().item() < 0 or token_ids.max().item() >= model_vocab_size:
         raise ValueError("tokenizer produced token IDs outside the model vocabulary")
+    budget = calculate_context_budget_from_token_count(
+        int(token_ids.numel()),
+        window_tokens=context_window_tokens,
+        output_reserve_tokens=output_reserve_tokens,
+    )
     if device is None:
         device = model.token_embedding.weight.device
     token_ids = token_ids.unsqueeze(0).to(device)
@@ -945,6 +960,10 @@ def compute_manifest_context(
         "source_byte_length": len(raw),
         "source_sha256": manifest["source_sha256"],
         "token_count": int(token_ids.shape[1]),
+        "context_window_tokens": budget.window_tokens,
+        "output_reserve_tokens": budget.output_reserve_tokens,
+        "total_reserved_tokens": budget.total_reserved_tokens,
+        "remaining_prompt_tokens": budget.remaining_prompt_tokens,
         "all_tokens_processed": True,
     })
     return result
@@ -958,6 +977,8 @@ def forward_with_manifest_context(
     input_ids: torch.Tensor,
     labels: torch.Tensor | None = None,
     attention_mask: torch.Tensor | None = None,
+    context_window_tokens: int = CANONICAL_CONTEXT_WINDOW_TOKENS,
+    output_reserve_tokens: int = 8192,
 ) -> dict[str, Any]:
     """Training/evaluation forward that conditions target tokens on the full request.
 
@@ -974,6 +995,8 @@ def forward_with_manifest_context(
         raise ValueError("attention_mask must be on the input device")
     context = compute_manifest_context(
         manifest, tokenizer=tokenizer, computer=computer, device=input_ids.device,
+        context_window_tokens=context_window_tokens,
+        output_reserve_tokens=output_reserve_tokens,
     )
     context_vectors = context["cognitive_state_vectors"]
     context_mask = context["cognitive_state_mask"]
@@ -1020,6 +1043,7 @@ def generate_with_manifest_context(
     prompt_input_ids: torch.Tensor,
     max_new_tokens: int,
     eos_token_id: int | None = None,
+    context_window_tokens: int = CANONICAL_CONTEXT_WINDOW_TOKENS,
 ) -> dict[str, Any]:
     """Run normal Native Transformer generation conditioned on the full request.
 
@@ -1044,6 +1068,8 @@ def generate_with_manifest_context(
             context = compute_manifest_context(
                 manifest, tokenizer=tokenizer, computer=computer,
                 device=prompt_input_ids.device,
+                context_window_tokens=context_window_tokens,
+                output_reserve_tokens=max_new_tokens,
             )
             context_vectors = context["cognitive_state_vectors"]
             context_mask = context["cognitive_state_mask"]
