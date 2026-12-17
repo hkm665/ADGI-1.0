@@ -5,6 +5,7 @@ import torch
 
 from adgi.long_context_runtime import LongContextRuntime, RuntimeContextError
 from adgi.native_tokenizer import ByteBPETokenizer
+from adgi.causal_memory_runtime import CausalMemoryRuntime
 
 
 class _PassLayer(torch.nn.Module):
@@ -13,16 +14,22 @@ class _PassLayer(torch.nn.Module):
 
 
 class _RuntimeModel(torch.nn.Module):
-    def __init__(self, *, n_layers=48, max_seq_len=64, skip_layer=None):
+    def __init__(self, *, n_layers=48, max_seq_len=64, skip_layer=None, enable_lcsi=False):
         super().__init__()
-        self.config = type("Config", (), {"n_layers": n_layers, "max_seq_len": max_seq_len})()
+        self.config = type("Config", (), {
+            "n_layers": n_layers, "max_seq_len": max_seq_len,
+            "d_model": 4, "enable_lcsi": enable_lcsi,
+        })()
         self.layers = torch.nn.ModuleList([_PassLayer() for _ in range(n_layers)])
         self.skip_layer = skip_layer
         self.anchor = torch.nn.Parameter(torch.zeros(1))
         self.calls = []
+        self.memory_conditioned_calls = 0
 
-    def forward(self, input_ids, *, compute_logits, return_hidden_states):
+    def forward(self, input_ids, *, compute_logits, return_hidden_states, **kwargs):
         self.calls.append(tuple(input_ids.shape))
+        if kwargs.get("cognitive_state_vectors") is not None:
+            self.memory_conditioned_calls += 1
         hidden = torch.nn.functional.one_hot(input_ids % 4, num_classes=4).float()
         for index, layer in enumerate(self.layers):
             if index != self.skip_layer:
@@ -88,6 +95,33 @@ class LongContextRuntimeTests(unittest.TestCase):
         with self.assertRaises(RuntimeContextError):
             runtime.process_text("skip-proof", text)
         self.assertEqual(len(skipped.layers[0]._forward_hooks), 0)
+
+    def test_learned_causal_memory_conditions_later_turn_and_returns_source_evidence(self):
+        model = _RuntimeModel(enable_lcsi=True)
+        memory = CausalMemoryRuntime(d_model=4, n_heads=2, capacity=8, retrieval_slots=2)
+        runtime = LongContextRuntime(
+            model, self.tokenizer, chunk_tokens=64, causal_memory=memory
+        )
+        first = runtime.process_text(
+            "turn-1", "The shipment reference is ZX-41.", session_id="session-A"
+        )
+        second = runtime.process_text(
+            "turn-2", "The delivery window changed to Friday.", session_id="session-A"
+        )
+        self.assertIsNotNone(first.spans[0].memory_id)
+        self.assertIsNotNone(second.spans[0].memory_id)
+        self.assertIn(first.spans[0].memory_id, second.spans[0].retrieved_memory_ids)
+        self.assertGreater(model.memory_conditioned_calls, 0)
+        retrieved = runtime.retrieve_causal_evidence("shipment ZX-41", session_id="session-A")
+        self.assertTrue(retrieved)
+        self.assertIn("turn-1", {span.source_id for span in retrieved})
+        for span in retrieved:
+            self.assertEqual(runtime.get_evidence_bytes(span).decode("utf-8"), span.text)
+
+    def test_causal_memory_requires_lcsi_enabled_model(self):
+        memory = CausalMemoryRuntime(d_model=4, n_heads=2)
+        with self.assertRaises(RuntimeContextError):
+            LongContextRuntime(self.model, self.tokenizer, chunk_tokens=64, causal_memory=memory)
 
     def test_duplicate_source_ids_fail_closed(self):
         self.runtime.process_text("stable-id", "source")
