@@ -45,6 +45,7 @@ def test_capacity_sweep_runs_one_paired_smoke_case_and_persists_identity(tmp_pat
         memory_aux_loss_coefficient=0.05,
         validation_fraction=0.25,
         documents_per_step=2,
+        target_tokens_per_optimizer_step=3 * (len(ByteTokenizer().encode(rows[0]["text"], add_bos=True, add_eos=True)) - 1),
         epochs=1,
         learning_rate=1e-3,
         weight_decay=0.0,
@@ -61,8 +62,11 @@ def test_capacity_sweep_runs_one_paired_smoke_case_and_persists_identity(tmp_pat
     assert run["run_id"] == "tokens-128-seed-17"
     assert run["corpus_validation"]["split_family_overlap_count"] == 0
     assert run["memory_state_layout"]["storage_bytes"] == 4 * 32 * 4
-    assert run["optimizer_steps"] > 0
+    assert run["optimizer_steps"] == 1
+    assert run["train_target_tokens"] == run["tokens_per_step_min"] == run["tokens_per_step_max"]
     assert run["training_memory_writes_consumed"] > 0
+    assert run["document_reset_audit"]["reset_count"] == 3
+    assert run["document_reset_audit"]["cross_document_memory_reads"] == 0
     assert len(run["checkpoint_sha256"]) == 64
     heldout = run["initial_heldout"]
     assert heldout and heldout[0]["target_coverage_exactly_once"]
