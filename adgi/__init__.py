@@ -101,3 +101,20 @@ __all__.extend([
     "abort_pending_promotion", "register_version_package", "promote_version",
     "rollback_version", "get_active_version", "verify_version_registry",
 ])
+
+
+# Bounded long-context runtime and explicit multi-round knowledge extraction.
+from .long_context_runtime import (
+    LongContextRuntime, ContextSource, EvidenceSpan, RuntimeContextError,
+)
+from .multi_round_extraction import (
+    ExtractionRound, ExtractionLedgerEntry, RoundMetrics, RoundPolicy,
+    recommend_next_round, round_cache_key, build_round_conditioning_context,
+    ledger_digest,
+)
+__all__.extend([
+    "LongContextRuntime", "ContextSource", "EvidenceSpan", "RuntimeContextError",
+    "ExtractionRound", "ExtractionLedgerEntry", "RoundMetrics", "RoundPolicy",
+    "recommend_next_round", "round_cache_key", "build_round_conditioning_context",
+    "ledger_digest",
+])
