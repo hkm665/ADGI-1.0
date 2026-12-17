@@ -153,3 +153,48 @@ Current status remains:
 - 614,400-byte single-sequence optimizer training: **NOT_REQUIRED**.
 
 The closed PR #136 records the earlier benchmark conflation and is intentionally not merged. Use PR #147 and its runtime benchmark path for the correct acceptance target.
+
+
+---
+
+## 2026-12-17 exact-head CI refresh and PR #149 review
+
+### Candidate HEAD `e6e8444ef1a3b967c646829b90612b966f598c50`
+
+Both exact-head workflows have now completed successfully on this candidate:
+- Full repository test suite: run `49988605201`, conclusion **SUCCESS**; focused and full-suite jobs both SUCCESS.
+- Native Transformer: run `49988605229`, conclusion **SUCCESS**; Native job SUCCESS.
+
+This closes the exact-head CI gap for `e6e8444...` only. It does not validate later PR #149 changes until PR #149 is integrated and the resulting candidate HEAD is tested again.
+
+### PR #149: runtime digest/public-surface repair
+
+PR #149 current head at this update: `dae194d1739e3edfedb27b72696dfd714a17e4e8`.
+Branch: `chatgpt/fix-runtime-digest-and-public-surface-20261217`.
+
+The earlier PR #149 CI attempt on merge head `539ab7f286de22d96260a5a76d70b69c5811c7d7` exposed one test-fixture defect:
+- `tests/test_long_context_runtime.py::test_raw_byte_ingress_rejects_invalid_utf8_without_replacement` used the literal backslash text `\\xff` rather than a raw byte 0xFF, so the input was valid UTF-8 and the expected exception was not raised.
+- The fixture was corrected in commit `4bf112865a158c8bd989757e8236b8d16c8e716b` to contain an actual 0xFF byte.
+- This is a test correction, not a change to the strict UTF-8 runtime contract.
+
+Additional current PR #149 changes:
+- PyTorch hidden-state digest hashing no longer depends on NumPy or materializes a Python integer list; the current branch uses a contiguous uint8 view and a bounded raw-byte digest path.
+- Added explicit two-session causal-memory isolation coverage, including independent timelines and no cross-session evidence resolution.
+- Existing failure-injection test verifies a failed later window does not commit source or session memory state and permits a retry.
+
+Latest exact-head CI for PR #149:
+- Full suite run `50008132031`: IN_PROGRESS at last check.
+- Native Transformer run `50008132070`: PENDING at last check.
+- Earlier failed/cancelled runs belong to older merge heads; do not treat them as the final head's result.
+
+PR #149 remains separate and unmerged. Do not integrate it into the alpha.89 candidate until its exact-head full-suite and Native workflows both pass. After integration, rerun both workflows on the new candidate merge head.
+
+### Current 600KiB and memory status
+
+- 600KiB test-double ingress/partition contract: implemented in PR #147; this proves byte accounting only.
+- Real 48-layer model on a small bounded input with causal memory: present in PR #149; exact-head Native validation pending.
+- Real 614,400-byte runtime with production tokenizer metadata, exact token coverage, per-layer counts, full evidence reconstruction and measured peak memory/throughput: **NOT_MEASURED**.
+- Learned retrieval quality and held-out evidence QA: **NOT_QUALIFIED**.
+- Session memory is in-process/request-local; durable persistence across process restarts is not claimed.
+
+No release, mainline merge, trained-model qualification or deployment is authorized by this update.
