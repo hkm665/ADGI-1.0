@@ -6,6 +6,7 @@ import torch
 from adgi.long_context_runtime import LongContextRuntime, RuntimeContextError
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.causal_memory_runtime import CausalMemoryRuntime
+from adgi.native_transformer import ADGINativeTransformer, NativeTransformerConfig
 
 
 class _PassLayer(torch.nn.Module):
@@ -121,6 +122,36 @@ class LongContextRuntimeTests(unittest.TestCase):
         self.assertIn("turn-1", {span.source_id for span in retrieved})
         for span in retrieved:
             self.assertEqual(runtime.get_evidence_bytes(span).decode("utf-8"), span.text)
+
+    def test_real_48_layer_transformer_uses_causal_memory_on_later_windows(self):
+        config = NativeTransformerConfig(
+            vocab_size=260,
+            d_model=16,
+            n_layers=48,
+            n_heads=4,
+            n_kv_heads=2,
+            d_ff=32,
+            max_seq_len=64,
+            enable_lcsi=True,
+        )
+        model = ADGINativeTransformer(config)
+        memory = CausalMemoryRuntime(d_model=16, n_heads=4, capacity=8, retrieval_slots=2)
+        runtime = LongContextRuntime(
+            model, self.tokenizer, chunk_tokens=64, causal_memory=memory
+        )
+        source = runtime.process_text(
+            "actual-48-layer",
+            "A" * 130,
+            session_id="actual-session",
+        )
+        self.assertEqual(len(source.spans), 3)
+        self.assertTrue(all(span.memory_id is not None for span in source.spans))
+        self.assertTrue(all(span.retrieved_memory_ids for span in source.spans[1:]))
+        self.assertEqual(
+            b"".join(runtime.get_evidence_bytes(span) for span in source.spans),
+            source.raw_bytes,
+        )
+        self.assertEqual(len(model.layers), 48)
 
     def test_causal_memory_requires_lcsi_enabled_model(self):
         memory = CausalMemoryRuntime(d_model=4, n_heads=2)
