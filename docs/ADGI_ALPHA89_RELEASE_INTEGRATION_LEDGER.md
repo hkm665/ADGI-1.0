@@ -385,3 +385,24 @@ This closes the API-level budget-check gap in the FullContext manifest adapter. 
 - PR full test suite run `50040900960`: PENDING.
 - PR Native Transformer run `50040900996`: PENDING.
 All results are scoped to this exact candidate HEAD. No test success, model-context capability, release or deployment is claimed.
+
+
+---
+
+## 2026-12-17 exact-token reuse and generation prompt identity hardening
+
+Source audit after the prior budget-gate integration found two additional contract gaps:
+1. `LongContextRuntime.process_request()` tokenized the canonical serialized prompt for admission, then `process_text()` tokenized the same prompt again for execution.
+2. `generate_with_manifest_context()` checked the manifest token count but did not prove that the separate `prompt_input_ids` passed to `model.generate()` represented that same admitted serialization.
+
+Implemented on candidate:
+- `LongContextRuntime.process_request()` now tokenizes the canonical serialized prompt once, validates budget from that exact token count, and passes the same token IDs into evidence reconstruction and every model window. Byte-exact reconstruction remains fail-closed.
+- `generate_with_manifest_context()` now validates positive `max_new_tokens`, tokenizes the canonical manifest once, requires every generation prompt row to equal that exact token stream, and checks prompt plus output reserve before changing model train/eval modes or executing Transformer layers.
+- The same token tensor is passed into `compute_manifest_context()`; the manifest is verified and the token stream is reused without a second tokenizer call.
+- Added regression tests for one-call tokenization, mismatched generation prompt rejection, and output-reserve overflow before module-mode changes.
+- Updated the FullContext contract to state the exact prompt identity requirement.
+
+This intentionally rejects callers that previously supplied a separate/partial prompt alongside a manifest while counting only the manifest. Such callers must assemble one canonical serialization and derive both manifest and generation IDs from it. This is a fail-closed compatibility tightening, not a silent fallback.
+
+Candidate source/test HEAD: `3aa2fb00d6b1f3f6f6e4856ed9d8c572be945487`.
+Exact-head push full-suite run `50042278822`: PENDING at ledger update time. No Native/package success or 128K/256K capability claim is made.
