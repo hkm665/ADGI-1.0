@@ -14,15 +14,17 @@ This does not mean every token remains simultaneously present in every attention
 ## 2. Request-to-generation path
 
 1. Verify the lossless request manifest.
-2. Reconstruct the complete original UTF-8 source.
-3. Tokenize the complete source in one tokenizer call, preserving tokenizer behavior across intake chunk boundaries.
-4. Validate tokenizer/model vocabulary compatibility.
-5. Split the token sequence into contiguous bounded windows without dropping valid tokens.
+2. Reconstruct the complete canonical serialized request (system, history, user, retrieved memory and tool framing/content).
+3. Tokenize the complete serialization in one tokenizer call, preserving tokenizer behavior across intake chunk boundaries.
+4. Validate tokenizer/model vocabulary compatibility and enforce the whole-request token budget from that same token sequence, including output reserve; reject overflow before any Transformer window executes.
+5. Split the admitted token sequence into contiguous bounded windows without dropping valid tokens.
 6. Encode every window through the same complete Native Transformer stack.
 7. Use a learned local latent bank (four latent slots per chunk by default) to cross-attend over every token hidden state in that chunk. This is Perceiver-style learned compression, not one-vector mean pooling.
 8. Add chunk-order position signals and concatenate all local chunk latents in source order.
 9. Fuse all valid local chunk latents into the global context latent bank.
 10. Supply the global latent vectors and mask to the existing LCSI cross-attention path during ordinary autoregressive generation.
+
+The manifest supplied to `compute_manifest_context()` must therefore represent the exact canonical serialized request, not merely the raw current-user message. The 4 MiB raw-payload safety guard remains a separate ingress concern; the 128K/256K limits are token budgets.
 
 Relevant adapters:
 - `compute_manifest_context()`: verified manifest through full-context computation.
@@ -99,7 +101,8 @@ Passing item 3 is an integration test, not proof of item 4.
 
 ### Coverage and integrity
 - Optional byte-ingress stress fixtures retain their source digest; canonical context acceptance is measured by exact whole-request token budgets at 128K and 256K.
-- The complete source is tokenized once.
+- The complete canonical serialization is tokenized once; the budget is computed from that exact token count without a second tokenizer pass.
+- Output reserve is included and over-budget requests fail before the first Transformer chunk.
 - Every valid token is assigned to exactly one chunk.
 - Processed-token count equals tokenized input length.
 - No chunk is dropped based on a query.
