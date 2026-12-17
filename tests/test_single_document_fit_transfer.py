@@ -60,6 +60,7 @@ class SingleDocumentFitTransferInputTests(unittest.TestCase):
                 "--chunk-size", "32",
                 "--memory-slots", "4",
                 "--chunk-latents", "2",
+                "--memory-aux-loss-coefficient", "0.1",
                 "--gradient-horizon-chunks", "2",
                 "--epochs", "1",
                 "--device", "cpu",
@@ -67,6 +68,7 @@ class SingleDocumentFitTransferInputTests(unittest.TestCase):
             ])
             report = run_experiment(args)
             self.assertEqual(report["status"], "MEASURED")
+            self.assertEqual(report["memory_aux_loss_coefficient"], 0.1)
             self.assertNotEqual(
                 report["train_document"]["sha256"],
                 report["heldout_document"]["sha256"],
