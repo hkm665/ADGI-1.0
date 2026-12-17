@@ -10,7 +10,9 @@ Parent branch at creation: `chatgpt/lcsi-canonical-clean-integration-20261215`
 
 - This is one unified source tree, not a package made from an isolated PR snapshot.
 - Canonical Transformer base: 48 layers. 80-layer configurations remain research-only.
-- Raw context capacity target: 614,400 UTF-8 bytes. Every valid token must participate in all 48 Transformer layers; no shortened-input or skipped-layer acceptance.
+- Formal total context-window design target: 256K tokens; first stable acceptance milestone: 128K tokens; 512K is the next research scale and 1M is a long-term research ceiling. These are token budgets, not byte quotas.
+- The separate conversation-runtime UTF-8 ingress compatibility cap remains 614,400 bytes per request. It is not the model context window, not a training sample-size requirement and not a cumulative session cap. Byte ingress and token-window capacity require separate tests.
+- The canonical 48-layer model currently uses a bounded 4,096-token active computation window; do not inflate `max_seq_len` to 256K without a separately validated attention/memory architecture. Every processed token window must execute all 48 physical layers.
 - Version target: 1.0-alpha.89 from one canonical version source, but do not stamp or publish until the integrated exact HEAD passes all release gates.
 - Software wheel and sdist must install in clean environments. A trained-model package is separate and is not qualified without a real checkpoint and held-out evaluation.
 - Checkpoint round-trip must use fresh objects/process semantics and verify identity mismatch rejection before state mutation.
