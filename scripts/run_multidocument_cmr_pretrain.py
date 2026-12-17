@@ -188,6 +188,7 @@ def run(args) -> dict:
     optimizer_steps = 0
     history = []
     total_train_writes = 0
+    memory_state_layout = None
     started = time.perf_counter()
 
     # Freeze a true pre-training held-out baseline before any optimizer step.
@@ -228,6 +229,21 @@ def run(args) -> dict:
                     raise RuntimeError("document target coverage is not exactly once")
                 if int(result["memory_updates"]) != writes:
                     raise RuntimeError("predicted and observed CMR write counts disagree")
+                state = result["memory_state"]
+                if state is not None:
+                    if not isinstance(state, torch.Tensor):
+                        raise TypeError("latent_reducer CMR must return a tensor memory state")
+                    observed_layout = {
+                        "shape": list(state.shape),
+                        "dtype": str(state.dtype),
+                        "numel": state.numel(),
+                        "element_size_bytes": state.element_size(),
+                        "storage_bytes": state.numel() * state.element_size(),
+                    }
+                    if memory_state_layout is None:
+                        memory_state_layout = observed_layout
+                    elif memory_state_layout != observed_layout:
+                        raise RuntimeError("CMR memory-state layout changed across documents")
                 epoch_stats["documents"] += 1
                 epoch_stats["target_tokens"] += int(result["target_tokens"])
                 epoch_stats["memory_writes_consumed"] += int(result["memory_updates"])
@@ -328,6 +344,7 @@ def run(args) -> dict:
         "memory_aux_loss_coefficient": args.memory_aux_loss_coefficient,
         "optimizer_config": optimizer_config, "optimizer_steps": optimizer_steps,
         "training_memory_writes_consumed": total_train_writes,
+        "memory_state_layout": memory_state_layout,
         "cmr_parameter_updates": changed, "cmr_updated_parameter_count": changed_count,
         "initial_heldout": initial_heldout,
         "history": history, "elapsed_seconds": elapsed,
