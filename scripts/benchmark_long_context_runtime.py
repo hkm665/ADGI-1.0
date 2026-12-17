@@ -172,6 +172,28 @@ def _load_trained_causal_memory_checkpoint(
     global_step = payload.get("global_step")
     if not isinstance(trainer_state, dict) or isinstance(global_step, bool) or not isinstance(global_step, int) or global_step <= 0:
         raise ValueError("trained causal-memory checkpoint requires a positive global_step and trainer state")
+    optimizer_state = payload.get("optimizer_state")
+    if (
+        not isinstance(optimizer_state, dict)
+        or not isinstance(optimizer_state.get("state"), dict)
+        or not optimizer_state["state"]
+        or not isinstance(optimizer_state.get("param_groups"), list)
+        or not optimizer_state["param_groups"]
+    ):
+        raise ValueError("causal-memory checkpoint is missing optimizer update state")
+    optimizer_steps = []
+    for parameter_state in optimizer_state["state"].values():
+        if not isinstance(parameter_state, dict) or "step" not in parameter_state:
+            continue
+        step_value = parameter_state["step"]
+        if isinstance(step_value, torch.Tensor):
+            if step_value.numel() != 1:
+                continue
+            step_value = step_value.item()
+        if isinstance(step_value, (int, float)) and not isinstance(step_value, bool):
+            optimizer_steps.append(float(step_value))
+    if not optimizer_steps or max(optimizer_steps) <= 0:
+        raise ValueError("causal-memory checkpoint contains no completed optimizer update")
     # Preflight the complete state schema before load_state_dict: PyTorch may copy
     # matching tensors before reporting a later missing/extra/shape-mismatched key.
     # This keeps a rejected checkpoint from leaving the model partially restored.
