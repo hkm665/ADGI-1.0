@@ -125,6 +125,17 @@ class NativeVersionPackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "tokenizer does not match"):
                 build_version_package(root, metadata=metadata, artifacts=paths)
 
+    def test_checkpoint_rejects_state_entries_outside_base_parameter_schema(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "extra-state"
+            metadata, paths = self.make_package(root)
+            checkpoint_path = root / paths["model_checkpoint"]
+            checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+            checkpoint["model_state"]["rogue.weight"] = torch.zeros(1)
+            torch.save(checkpoint, checkpoint_path)
+            with self.assertRaisesRegex(ValueError, "outside the base fingerprint parameter schema"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
     def test_base_fingerprint_payload_digests_are_recomputed_and_bound_to_tokenizer_artifact(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "forged-architecture"
