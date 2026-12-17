@@ -22,7 +22,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-REQUIRED = ("id", "text", "source_url", "license", "source_family", "split")
+REQUIRED = ("id", "text", "source_url", "license", "license_status", "permitted_uses", "source_family", "split")
 SPLITS = {"train", "validation", "test"}
 
 
@@ -101,6 +101,12 @@ def load_rows(path: Path) -> list[dict[str, Any]]:
             raise ValueError(f"line {line_no}: missing/non-string required fields: {missing}")
         if row["split"] not in SPLITS:
             raise ValueError(f"line {line_no}: split must be one of {sorted(SPLITS)}")
+        if not str(row["source_url"]).startswith(("https://", "http://")):
+            raise ValueError(f"line {line_no}: source_url must be an HTTP(S) URL")
+        if row["license_status"] != "approved":
+            raise ValueError(f"line {line_no}: license_status must be approved before tokenizer use")
+        if not isinstance(row["permitted_uses"], list) or "tokenizer_training" not in row["permitted_uses"]:
+            raise ValueError(f"line {line_no}: permitted_uses must explicitly include tokenizer_training")
         row = dict(row)
         row["text"] = _canonical(row["text"])
         if not row["text"]:
@@ -131,7 +137,7 @@ def audit(rows: list[dict[str, Any]], shingle_width: int = 5,
     hashes = [_simhash(items) for items in shingles]
     buckets: dict[tuple[int, int], list[int]] = defaultdict(list)
     candidate_pairs: set[tuple[int, int]] = set()
-    # Four 16-bit bands: a near duplicate must collide in at least one band.
+    # Four 16-bit bands generate candidate pairs only; this is not exhaustive LSH recall.
     for i, value in enumerate(hashes):
         for band in range(4):
             key = (band, (value >> (band * 16)) & 0xFFFF)
