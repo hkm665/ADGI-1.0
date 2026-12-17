@@ -319,7 +319,6 @@ if torch is not None:
  class ADGINativeTransformer(nn.Module):
   def __init__(self,config):
    super().__init__(); config.validate(); self.config=config
-   self._reserved_token_ids=frozenset(config.reserved_token_ids)
    self.register_buffer(
     "_reserved_token_id_tensor",
     torch.tensor(config.reserved_token_ids,dtype=torch.long),
