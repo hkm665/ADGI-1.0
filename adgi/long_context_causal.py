@@ -115,6 +115,7 @@ class LongContextCausalTrainer(nn.Module):
         input_ids: torch.Tensor,
         *,
         attention_mask: torch.Tensor | None = None,
+        target_mask: torch.Tensor | None = None,
         return_chunk_logits: bool = False,
         position_offset: int = 0,
         initial_memory_state: torch.Tensor | CausalMemoryState | None = None,
@@ -129,6 +130,17 @@ class LongContextCausalTrainer(nn.Module):
                 raise ValueError("attention_mask must match input_ids and device")
             if not torch.all(attention_mask == 1).item():
                 raise ValueError("v1 requires unpadded contiguous token streams; padding is not silently scored")
+        if target_mask is not None:
+            if target_mask.shape != input_ids.shape or target_mask.device != input_ids.device:
+                raise ValueError("target_mask must match input_ids and device")
+            if input_ids.shape[0] != 1:
+                raise ValueError("target_mask v1 requires batch size one")
+            if target_mask.dtype != torch.bool:
+                if not torch.all((target_mask == 0) | (target_mask == 1)).item():
+                    raise ValueError("target_mask must contain only boolean/0/1 values")
+                target_mask = target_mask.to(dtype=torch.bool)
+            if not torch.any(target_mask[:, 1:]).item():
+                raise ValueError("target_mask must select at least one next-token target")
         if isinstance(position_offset, bool) or not isinstance(position_offset, int) or position_offset < 0:
             raise ValueError("position_offset must be a non-negative integer")
         if not isinstance(materialize_final_memory, bool):
@@ -168,6 +180,11 @@ class LongContextCausalTrainer(nn.Module):
         chunk_logits: list[torch.Tensor] = []
         target_coverage = torch.zeros(
             total_tokens - 1, dtype=torch.int16, device=input_ids.device,
+        )
+        expected_target_mask = (
+            target_mask[:, 1:][0]
+            if target_mask is not None
+            else torch.ones(total_tokens - 1, dtype=torch.bool, device=input_ids.device)
         )
         memory_updates = 0
         memory_aux_numerator = None
@@ -268,22 +285,33 @@ class LongContextCausalTrainer(nn.Module):
             count = end - start
             if count > 0:
                 targets = input_ids[:, start + 1:end + 1]
-                token_loss = F.cross_entropy(
+                selected = (
+                    target_mask[:, start + 1:end + 1]
+                    if target_mask is not None
+                    else torch.ones_like(targets, dtype=torch.bool)
+                )
+                token_losses = F.cross_entropy(
                     logits[:, :count, :].contiguous().view(-1, logits.shape[-1]),
                     targets.contiguous().view(-1),
-                    reduction="sum",
+                    reduction="none",
                 )
-                loss_numerator = token_loss if loss_numerator is None else loss_numerator + token_loss
-                target_count += count * input_ids.shape[0]
-            chunk_target_counts.append(count * input_ids.shape[0])
+                selected_flat = selected.contiguous().view(-1)
+                selected_count = int(selected_flat.sum().item())
+                if selected_count:
+                    token_loss = token_losses[selected_flat].sum()
+                    loss_numerator = token_loss if loss_numerator is None else loss_numerator + token_loss
+                    target_count += selected_count
+                    target_coverage[start:end] += selected[0].to(dtype=torch.int16)
+                chunk_target_counts.append(selected_count)
+            else:
+                chunk_target_counts.append(0)
             chunk_ranges.append((global_start, global_end))
             chunk_target_ranges.append((global_start + 1, global_end + 1))
-            target_coverage[start:end] += 1
             if return_chunk_logits:
                 chunk_logits.append(logits[:, :count, :])
 
             if self.model.config.ffn_type == "moe":
-                weighted = aux * max(count, 1)
+                weighted = aux * max(chunk_target_counts[-1], 1)
                 moe_aux_numerator = weighted if moe_aux_numerator is None else moe_aux_numerator + weighted
                 moe_aux_chunks += max(count, 1)
 
@@ -383,7 +411,7 @@ class LongContextCausalTrainer(nn.Module):
             "target_tokens": target_count,
             "target_coverage": target_coverage,
             "target_coverage_count": int(target_coverage.sum().item()),
-            "target_coverage_exactly_once": bool(torch.all(target_coverage == 1).item()),
+            "target_coverage_exactly_once": bool(torch.equal(target_coverage.to(torch.bool), expected_target_mask)),
             "chunk_ranges": chunk_ranges,
             "chunk_target_ranges": chunk_target_ranges,
             "chunk_hidden_checksums": torch.stack(chunk_hidden_checksums),
@@ -419,6 +447,7 @@ class LongContextCausalTrainer(nn.Module):
         input_ids: torch.Tensor,
         *,
         attention_mask: torch.Tensor | None = None,
+        target_mask: torch.Tensor | None = None,
     ) -> dict[str, Any]:
         """Backpropagate one document with a bounded live graph under TBPTT.
 
@@ -429,7 +458,9 @@ class LongContextCausalTrainer(nn.Module):
         per document. FULL_BPTT intentionally retains the single-window path.
         """
         if self.gradient_horizon_chunks is None:
-            result = self.forward(input_ids, attention_mask=attention_mask)
+            result = self.forward(
+                input_ids, attention_mask=attention_mask, target_mask=target_mask,
+            )
             result["loss"].backward()
             result["backward_performed"] = True
             result["backward_strategy"] = "FULL_BPTT"
@@ -439,7 +470,24 @@ class LongContextCausalTrainer(nn.Module):
         if input_ids.ndim != 2 or input_ids.shape[0] <= 0 or input_ids.shape[1] < 2:
             raise ValueError("input_ids must be [batch, sequence] with at least two tokens")
         total_predictors = input_ids.shape[1] - 1
-        total_targets = total_predictors * input_ids.shape[0]
+        if target_mask is not None:
+            if target_mask.shape != input_ids.shape or target_mask.device != input_ids.device:
+                raise ValueError("target_mask must match input_ids and device")
+            if input_ids.shape[0] != 1:
+                raise ValueError("target_mask v1 requires batch size one")
+            if target_mask.dtype != torch.bool:
+                if not torch.all((target_mask == 0) | (target_mask == 1)).item():
+                    raise ValueError("target_mask must contain only boolean/0/1 values")
+                target_mask = target_mask.to(dtype=torch.bool)
+            expected_target_mask = target_mask[:, 1:][0]
+            total_targets = int(expected_target_mask.sum().item())
+        else:
+            expected_target_mask = torch.ones(
+                total_predictors, dtype=torch.bool, device=input_ids.device,
+            )
+            total_targets = total_predictors * input_ids.shape[0]
+        if total_targets <= 0:
+            raise ValueError("document must contain at least one selected next-token target")
         window_predictors = self.gradient_horizon_chunks * self.chunk_size
         coverage = torch.zeros(
             total_predictors, dtype=torch.int16, device=input_ids.device,
@@ -468,9 +516,14 @@ class LongContextCausalTrainer(nn.Module):
                 attention_mask[:, window_start:window_end + 1]
                 if attention_mask is not None else None
             )
+            window_target_mask = (
+                target_mask[:, window_start:window_end + 1]
+                if target_mask is not None else None
+            )
             result = self.forward(
                 window_ids,
                 attention_mask=window_mask,
+                target_mask=window_target_mask,
                 position_offset=window_start,
                 initial_memory_state=memory_state,
                 materialize_final_memory=window_end < total_predictors,
@@ -506,8 +559,7 @@ class LongContextCausalTrainer(nn.Module):
                 + weighted_moe_aux_loss * moe_coefficient
                 + weighted_memory_aux_loss * self.MEMORY_AUX_LOSS_COEFFICIENT
             )
-            for target_start, target_end in result["chunk_target_ranges"]:
-                coverage[target_start - 1:target_end - 1] += 1
+            coverage[window_start:window_end] += result["target_coverage"]
             chunk_ranges.extend(result["chunk_ranges"])
             chunk_target_ranges.extend(result["chunk_target_ranges"])
             chunk_target_counts.extend(result["chunk_target_counts"])
@@ -541,7 +593,7 @@ class LongContextCausalTrainer(nn.Module):
             "target_tokens": total_targets,
             "target_coverage": coverage,
             "target_coverage_count": int(coverage.sum().item()),
-            "target_coverage_exactly_once": bool(torch.all(coverage == 1).item()),
+            "target_coverage_exactly_once": bool(torch.equal(coverage.to(torch.bool), expected_target_mask)),
             "chunk_ranges": chunk_ranges,
             "chunk_target_ranges": chunk_target_ranges,
             "chunk_target_counts": chunk_target_counts,
