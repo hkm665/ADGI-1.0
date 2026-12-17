@@ -56,18 +56,20 @@ def _require_torch() -> None:
         raise RuntimeError("PyTorch is required for ADGI native training") from _TORCH_IMPORT_ERROR
 
 
-def _capture_training_rng_state(train_batches: Any) -> dict[str, Any]:
+def _capture_training_rng_state(train_batches: Any, *, device: Any) -> dict[str, Any]:
     """Capture epoch-boundary RNG state using checkpoint-safe primitive metadata."""
     generator = getattr(train_batches, "generator", None)
     if generator is not None and not isinstance(generator, torch.Generator):
         raise TypeError("train_batches.generator must be a torch.Generator when present")
+    device_type = torch.device(device).type
     return {
         "schema": "adgi-training-rng-state-v1",
+        "device_type": device_type,
         "python_random": random.getstate(),
         "torch_cpu": torch.get_rng_state().tolist(),
         "torch_cuda": (
             [state.tolist() for state in torch.cuda.get_rng_state_all()]
-            if torch.cuda.is_available() else []
+            if device_type == "cuda" and torch.cuda.is_available() else []
         ),
         "loader_generator": generator.get_state().tolist() if generator is not None else None,
     }
@@ -78,6 +80,7 @@ def _restore_training_rng_state(
     train_batches: Any,
     *,
     seed: int,
+    device: Any,
 ) -> str:
     """Restore RNG streams at an epoch boundary; report legacy/partial restoration."""
     if not isinstance(state, Mapping) or state.get("schema") != "adgi-training-rng-state-v1":
@@ -85,15 +88,19 @@ def _restore_training_rng_state(
         torch.manual_seed(seed)
         return "legacy_rng_state_missing"
 
-    required = ("python_random", "torch_cpu", "torch_cuda", "loader_generator")
+    required = ("device_type", "python_random", "torch_cpu", "torch_cuda", "loader_generator")
     if any(key not in state for key in required):
         raise ValueError("checkpoint RNG state is incomplete")
     random.setstate(state["python_random"])
     torch.set_rng_state(torch.tensor(state["torch_cpu"], dtype=torch.uint8))
 
     determinism = "exact_epoch_boundary"
+    saved_device_type = state["device_type"]
+    current_device_type = torch.device(device).type
     saved_cuda = state["torch_cuda"]
-    if saved_cuda:
+    if saved_device_type != current_device_type:
+        determinism = "partial_training_device_changed"
+    elif saved_device_type == "cuda":
         if not torch.cuda.is_available():
             determinism = "partial_cuda_rng_unavailable"
         elif len(saved_cuda) != torch.cuda.device_count():
@@ -102,8 +109,6 @@ def _restore_training_rng_state(
             torch.cuda.set_rng_state_all([
                 torch.tensor(value, dtype=torch.uint8) for value in saved_cuda
             ])
-    elif torch.cuda.is_available():
-        determinism = "partial_cuda_rng_missing"
 
     saved_loader = state["loader_generator"]
     current_generator = getattr(train_batches, "generator", None)
@@ -819,7 +824,7 @@ def train_native_transformer(
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
         resume_determinism = _restore_training_rng_state(
-            prior_state.get("rng_state"), train_batches, seed=config.seed
+            prior_state.get("rng_state"), train_batches, seed=config.seed, device=device
         )
     else:
         random.seed(config.seed)
@@ -955,7 +960,7 @@ def train_native_transformer(
                         "seed": replay_seed,
                         "epoch_cursor": epoch_index + 1,
                     },
-                    "rng_state": _capture_training_rng_state(train_batches),
+                    "rng_state": _capture_training_rng_state(train_batches, device=device),
                 },
                 tokenizer_metadata=tokenizer_metadata,
                 continual_learning_state=ewc_state if ewc_strength > 0 else None,
