@@ -100,3 +100,34 @@ At matched 2,048 vocabulary:
 All round trips were exact. The requested 32k vocabulary was not reached: actual vocabularies were 2,351 (ByteLevel BPE) and 16,974 (SentencePiece BPE). This demonstrates that the checked-in 4k/980 construction corpus is too small/narrow for a 32k baseline, not that 32k BPE is intrinsically unsuitable.
 
 The measured source is not general-language pretraining data. The 1.45M-token claim remains unverified against the repository's current corpus manifests.
+
+
+## V1.4 implementation update: dedup audit and four-way tokenizer runner
+
+The research branch now adds a provenance-aware corpus audit:
+
+- scripts/audit_tokenizer_corpus.py
+- tests/test_tokenizer_corpus_dedup_audit.py
+
+Input is UTF-8 JSONL with required id, text, source_url, license, source_family, and split (train, validation, or test) fields. The audit performs deterministic NFC/line-ending normalization, exact SHA-256 deduplication, SimHash/LSH near-duplicate candidate generation followed by character-shingle Jaccard confirmation, and source-family / cross-split leakage checks. It refuses to write a deduplicated output if leakage is detected.
+
+Example:
+
+~~~bash
+python scripts/audit_tokenizer_corpus.py \
+  --input data/provenance_qualified_corpus.jsonl \
+  --report artifacts/tokenizer_corpus_dedup_audit.json \
+  --deduplicated-jsonl artifacts/tokenizer_corpus_deduplicated.jsonl
+~~~
+
+Near-duplicate candidate generation is heuristic, not exhaustive. Source-family isolation remains the primary leakage control; ambiguous clusters require review.
+
+The baseline runner now includes:
+- Unicode codepoint vocabulary + fixed UTF-8 byte fallback;
+- ADGI-owned literal word/phrase dictionary + byte fallback (requested 30.5K; actual size must be reported);
+- Hugging Face ByteLevel BPE at requested 30.5K, 32K and 44K sizes;
+- existing 2,048 matched-size diagnostic controls.
+
+CI runs focused tests and a tokenizer saturation diagnostic on alpha66. This diagnostic dataset is synthetic and narrow; it is not the qualifying corpus needed for the real four-way comparison. A 32K/44K target not reached by actual vocabulary size is reported as saturation, never as a successful full-size baseline.
+
+The V1.4 roadmap addendum is in docs/ADGI_LANGUAGE_COMPRESSION_AND_SEMANTIC_ROADMAP_V1_0.md. No production tokenizer, model, checkpoint, or training path is modified.
