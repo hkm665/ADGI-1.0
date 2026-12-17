@@ -31,7 +31,7 @@ class NativeVersionPackageTests(unittest.TestCase):
             penalty_lambda=1.0,
         )
         config = NativeTransformerConfig(
-            vocab_size=260, d_model=16, n_layers=48, n_heads=2,
+            vocab_size=260, d_model=16, n_layers=2, n_heads=2,
             n_kv_heads=1, d_ff=32, max_seq_len=32,
         )
         model = ADGINativeTransformer(config)
@@ -98,7 +98,7 @@ class NativeVersionPackageTests(unittest.TestCase):
             root = Path(directory) / "architecture-mismatch"
             metadata, paths = self.make_package(root)
             wrong_config = NativeTransformerConfig(
-                vocab_size=260, d_model=32, n_layers=48, n_heads=2,
+                vocab_size=260, d_model=32, n_layers=2, n_heads=2,
                 n_kv_heads=1, d_ff=64, max_seq_len=32,
             )
             wrong_model = ADGINativeTransformer(wrong_config)
@@ -114,7 +114,7 @@ class NativeVersionPackageTests(unittest.TestCase):
             root = Path(directory) / "tokenizer-mismatch"
             metadata, paths = self.make_package(root)
             model = ADGINativeTransformer(NativeTransformerConfig(
-                vocab_size=260, d_model=16, n_layers=48, n_heads=2,
+                vocab_size=260, d_model=16, n_layers=2, n_heads=2,
                 n_kv_heads=1, d_ff=32, max_seq_len=32,
             ))
             save_native_checkpoint(
