@@ -270,7 +270,7 @@ Added a controlled learnability experiment before any architectural scale change
 - `docs/ADGI_SINGLE_DOCUMENT_FIT_TRANSFER_EXPERIMENT.md`
 - `tests/test_single_document_fit_transfer.py`
 
-The experiment requires two distinct, same-size 614,400-byte UTF-8 documents and a frozen tokenizer artifact. It uses the canonical 48-layer profile, 4,096-token chunks, ordered continuous stream processing, request-local memory carried across chunks, and windowed TBPTT. Only the training document receives gradients; the held-out document is evaluated before training and after each epoch. Reports include actual token counts, tokenizer/document SHA-256, nats/token, perplexity, bits/source-byte, exact target coverage, chunk/memory counts, parameter count and wall time.
+The original experiment revision incorrectly required two distinct, same-size 614,400-byte UTF-8 documents. That was a scope error: 600 KiB applies only to the large-context conversation runtime, not to pretraining sample size. The harness and protocol have now been corrected to accept ordinary variable-length corpus samples; optional --expected-bytes is only an explicit fixture-integrity assertion. It uses the canonical 48-layer profile, 4,096-token chunks, ordered continuous stream processing, request-local memory carried across chunks, and windowed TBPTT. Only the training document receives gradients; the held-out document is evaluated before training and after each epoch. Reports include actual token counts, tokenizer/document SHA-256, nats/token, perplexity, bits/source-byte, exact target coverage, chunk/memory counts, parameter count and wall time.
 
 Interpretation is deliberately stricter than a single loss threshold:
 - Training loss reduction measures fit/memorization on one document.
@@ -291,7 +291,7 @@ Candidate HEAD after this work: `84815f5dcaa0bf01c580c2430e3754b3cb0299da`
 - Full-suite PR workflow `50020323809`: PENDING.
 - Push full suite `50020311683`: PENDING.
 
-The real two-document experiment has not yet been run: the actual two 614,400-byte source documents and frozen tokenizer artifact are not present in the accessible repository inputs. No architecture conclusion is claimed.
+The real fit/transfer experiment has not yet been run: representative training and held-out source documents plus the frozen production tokenizer artifact are not present in the accessible repository inputs. There is no 614,400-byte per-document requirement. No architecture conclusion is claimed.
 
 
 The native pretraining data-path audit also distinguishes packing from continuous memory learning:
@@ -300,4 +300,21 @@ The native pretraining data-path audit also distinguishes packing from continuou
 - This is not equivalent to a persistent memory state carried across successive chunks. The new diagnostic uses LongContextCausalTrainer explicitly to test ordered cross-chunk memory continuity.
 
 
-The final harness revision records device name, platform, Python/PyTorch versions, CPU thread count and source revision. It reports base-model and trainer-total parameter counts separately. Default memory capacity is 64 slots; with canonical d_model=256 the latent state is expected to contain 16,384 scalar values, and the actual runtime shape/count is emitted rather than assumed. Smoke runs may override expected bytes; canonical 48-layer runs remain pinned to 614,400 bytes.
+The final harness revision records device name, platform, Python/PyTorch versions, CPU thread count and source revision. It reports base-model and trainer-total parameter counts separately. Default memory capacity is 64 slots; with canonical d_model=256 the latent state is expected to contain 16,384 scalar values, and the actual runtime shape/count is emitted rather than assumed. Smoke runs and canonical 48-layer diagnostic runs accept variable source lengths; optional exact-byte assertions are opt-in. The separate conversation-runtime acceptance remains pinned to 614,400 source bytes.
+
+
+---
+
+## 2026-12-17 correction: pretraining sample size vs conversation runtime context
+
+The owner clarified that 600 KiB is exclusively the maximum input/context target for ADGI's conversation runtime with external LLMs. It is not a pretraining sample-size requirement. The previous fit/transfer experiment's fixed 614,400-byte train and held-out document requirement was introduced by the experiment implementation and was incorrect.
+
+Corrected implementation:
+- scripts/run_single_document_fit_transfer.py accepts non-empty variable-length UTF-8 source documents by default; --expected-bytes is optional and only enforces an explicitly requested fixture size.
+- Canonical 48-layer experiments are no longer pinned to 614,400 bytes.
+- tests/test_single_document_fit_transfer.py now tests variable-size documents, optional exact-size validation and invalid UTF-8, while retaining the end-to-end smoke path.
+- docs/ADGI_SINGLE_DOCUMENT_FIT_TRANSFER_EXPERIMENT.md now specifies corpus-appropriate samples and actual tokenizer token counts, with 4,096-token default chunks. It explicitly separates this diagnostic from 600 KiB runtime acceptance.
+
+Pretraining data construction is governed by actual tokenizer token counts, training objective, bounded sequence length, quality, deduplication and compute budget. Use length bucketing and boundary-safe packing as appropriate; preserve segment boundaries and avoid cross-document target leakage. Do not inflate samples to 600 KiB merely to satisfy the runtime context target.
+
+The 600 KiB runtime track remains independent: source-byte preservation, production tokenization, bounded-window processing through all 48 layers, cross-window memory/evidence mapping, and real hardware resource measurements. A 600 KiB runtime acceptance test does not imply 600 KiB dense attention or a 600 KiB pretraining sequence.
