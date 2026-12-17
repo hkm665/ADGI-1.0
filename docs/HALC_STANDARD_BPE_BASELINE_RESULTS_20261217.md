@@ -152,3 +152,24 @@ Interpretation:
 A follow-up runner option `--matched-vocab-sizes 2351` now trains HALC and Hugging Face ByteLevel BPE with the same requested vocabulary size and emits a `matched_vocab_comparisons` table only when their **actual** vocabulary sizes are exactly equal. The default CI run includes this 2,351-entry pair because the prior synthetic diagnostic saturated ByteLevel BPE at 2,351 while the 30.5K-request HALC arm produced 19,785 entries. The requested size alone is never treated as proof of a match. Results will be appended only after the new CI artifact is available.
 
 The proposed B1/B2 boundary-policy experiment needs language-specific interpretation. Applying `unicode_word_boundary` to Chinese text would treat Chinese letters as word characters and suppress many intentional intra-expression substring matches; it is not a valid general Chinese segmentation rule. A fair B1/B2 test must use a curated English phrase subset (or another language-specific segmenter) and keep the held-out corpus, vocabulary size and all other settings matched. The current alpha66 Chinese diagnostic must not be used to claim that English word-boundary policy improves Chinese HALC.
+
+## 10. Exact actual-vocabulary comparison: HALC 2,351 vs HF ByteLevel BPE 2,351
+
+**Code revision:** `1fe416f4cefa55a9041fba27ec440e77722e589c`  
+**Workflow:** [#50109403026](https://github.com/hkm665/ADGI-1.0/actions/runs/50109403026) — SUCCESS  
+**Artifact:** [JSON benchmark artifact](https://github.com/hkm665/ADGI-1.0/actions/runs/50109403026/artifacts/17141678808)
+
+This run adds a requested-size-matched HALC/HF ByteLevel BPE pair. Both backends produced exactly 2,351 actual IDs; the report only creates a matched comparison when actual vocabulary sizes are equal.
+
+| Backend | Requested vocab | Actual vocab | Holdout tokens | Dictionary metadata |
+|---|---:|---:|---:|---:|
+| HALC n-gram dictionary + byte fallback | 2,351 | 2,351 | 8,073 | 335,535 bytes |
+| HF ByteLevel BPE | 2,351 | 2,351 | 5,795 | tokenizer model bytes not yet included |
+
+**Observed result:** HALC used **39.31% more held-out tokens** than HF ByteLevel BPE at exactly the same actual vocabulary size. This is the cleanest same-size comparison currently available on alpha66. It strengthens the negative result for the current HALC n-gram miner/DP tokenizer on this diagnostic corpus. It does not establish a universal result for all phrase-aware or semantic representations.
+
+The 30,500-request HALC arm in this latest run produced 18,125 actual entries, 7,105 held-out tokens and 2,869,019 bytes of JSON dictionary metadata. Its actual vocabulary is not matched to the 2,351-entry HF BPE arm, so it is not an algorithmic same-size comparison. The older 19,785-entry / 1,465,039-byte result in §8 is a historical earlier revision and is superseded for current-head diagnostics by this run.
+
+For a conditional physical-cost illustration of the 2,351-entry HALC arm: the holdout is 29,247 source UTF-8 bytes and 8,073 tokens. Assuming 2-byte stored token IDs gives 16,146 body bytes and `R_body = 29,247 / 16,146 = 1.81141x`. With the measured 335,535-byte JSON dictionary artifact and omitting frame/index/checksum costs, `B_min ≈ 749,057 bytes`. This remains a conditional estimate, not a production compression claim. A fair full physical-storage comparison also requires measuring the serialized HF tokenizer artifact, framing and index overhead, and the actual dataset serialization format.
+
+The earlier B1/B2 boundary-policy hypothesis is **not tested by this run**. The production HALCTokenizer still performs literal substring matching; `unicode_word_boundary` currently exists in the offline coverage analyzer only. In addition, applying that boundary policy indiscriminately to Chinese would be invalid because Chinese characters are Unicode letters and ordinary Chinese lexical spans often have no spaces. A valid B1/B2 experiment requires explicit per-entry policy support and a curated English (or otherwise language-appropriate) corpus. Do not claim that this follow-up measured or fixed the 35–39% disadvantage.
