@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Measure fixed-phrase coverage and family-frequency admission curves.
+
+Input JSON:
+{
+  "training": [{"text": "..."}],
+  "holdout": [{"text": "..."}],
+  "candidates": [{"surface": "...", "family_id": "approval"}]
+}
+Family IDs are curated annotations; this tool does not infer semantic families.
+Only training text determines candidate frequency and family maxima.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter, defaultdict
+import json
+from pathlib import Path
+import sys
+from typing import Iterable
+
+
+def _occurrences(text: str, needle: str) -> int:
+    count = 0
+    start = 0
+    while True:
+        index = text.find(needle, start)
+        if index < 0:
+            return count
+        count += 1
+        start = index + len(needle)
+
+
+def _load_rows(value: object, name: str) -> list[str]:
+    if not isinstance(value, list) or not value:
+        raise ValueError(f"{name} must be a non-empty array")
+    result = []
+    for i, row in enumerate(value):
+        if not isinstance(row, dict) or not isinstance(row.get("text"), str) or not row["text"]:
+            raise ValueError(f"{name}[{i}].text must be a non-empty string")
+        result.append(row["text"])
+    return result
+
+
+def analyze(payload: dict, *, codeword_bytes: int = 2,
+            thresholds: Iterable[float] = (0.0, 0.4, 0.6, 0.8, 1.0)) -> dict:
+    if isinstance(codeword_bytes, bool) or not isinstance(codeword_bytes, int) or codeword_bytes < 1:
+        raise ValueError("codeword_bytes must be a positive integer")
+    train = _load_rows(payload.get("training"), "training")
+    holdout = _load_rows(payload.get("holdout"), "holdout")
+    raw_candidates = payload.get("candidates")
+    if not isinstance(raw_candidates, list):
+        raise ValueError("candidates must be an array")
+    candidates: dict[str, str] = {}
+    for i, item in enumerate(raw_candidates):
+        if not isinstance(item, dict):
+            raise ValueError(f"candidates[{i}] must be an object")
+        surface, family = item.get("surface"), item.get("family_id")
+        if not isinstance(surface, str) or len(surface) < 2 or not isinstance(family, str) or not family:
+            raise ValueError(f"candidates[{i}] requires surface (>=2 chars) and curated family_id")
+        if any(ch.isspace() or ord(ch) < 0x20 for ch in surface):
+            raise ValueError(f"candidate {surface!r} contains whitespace/control characters")
+        if surface in candidates:
+            raise ValueError(f"duplicate candidate surface: {surface!r}")
+        candidates[surface] = family
+
+    frequencies = {
+        phrase: sum(_occurrences(text, phrase) for text in train)
+        for phrase in candidates
+    }
+    family_max: dict[str, int] = defaultdict(int)
+    for phrase, family in candidates.items():
+        family_max[family] = max(family_max[family], frequencies[phrase])
+
+    parsed_thresholds = sorted(set(float(t) for t in thresholds))
+    if any(not 0.0 <= t <= 1.0 for t in parsed_thresholds):
+        raise ValueError("frequency-ratio thresholds must be in [0, 1]")
+
+    results = []
+    for threshold in parsed_thresholds:
+        admitted = {
+            phrase for phrase, family in candidates.items()
+            if frequencies[phrase] > 0 and
+            frequencies[phrase] / family_max[family] >= threshold
+        }
+        # Dynamic programming minimizes physical stream bytes. A phrase costs
+        # one fixed-width codeword; fallback emits original UTF-8 bytes.
+        source_bytes = fallback_bytes = encoded_bytes = logical_tokens = 0
+        phrase_hits = covered_bytes = 0
+        for text in holdout:
+            n = len(text)
+            best = [0] * (n + 1)
+            choice: list[tuple[int, str | None] | None] = [None] * (n + 1)
+            for i in range(n - 1, -1, -1):
+                char_cost = len(text[i].encode("utf-8"))
+                best[i] = char_cost + best[i + 1]
+                choice[i] = (i + 1, None)
+                for phrase in admitted:
+                    if text.startswith(phrase, i):
+                        end = i + len(phrase)
+                        cost = codeword_bytes + best[end]
+                        if cost < best[i]:
+                            best[i] = cost
+                            choice[i] = (end, phrase)
+            source_bytes += len(text.encode("utf-8"))
+            encoded_bytes += best[0]
+            i = 0
+            while i < n:
+                selected = choice[i]
+                assert selected is not None
+                end, phrase = selected
+                if phrase is None:
+                    fallback_bytes += len(text[i].encode("utf-8"))
+                    logical_tokens += len(text[i].encode("utf-8"))
+                else:
+                    phrase_hits += 1
+                    covered_bytes += len(phrase.encode("utf-8"))
+                    logical_tokens += 1
+                i = end
+        results.append({
+            "family_frequency_ratio_threshold": threshold,
+            "admitted_phrase_count": len(admitted),
+            "holdout_source_bytes": source_bytes,
+            "fixed_phrase_hits": phrase_hits,
+            "fixed_phrase_covered_source_bytes": covered_bytes,
+            "fixed_phrase_coverage": covered_bytes / source_bytes if source_bytes else 0.0,
+            "fallback_bytes": fallback_bytes,
+            "fallback_byte_rate": fallback_bytes / source_bytes if source_bytes else 0.0,
+            "logical_token_count": logical_tokens,
+            "tokens_per_source_byte": logical_tokens / source_bytes if source_bytes else 0.0,
+            "encoded_stream_bytes_excluding_dictionary": encoded_bytes,
+            "compression_ratio_excluding_dictionary": source_bytes / encoded_bytes if encoded_bytes else None,
+            "codeword_bytes": codeword_bytes,
+        })
+    return {
+        "schema": "adgi-fixed-phrase-coverage-v1",
+        "training_records": len(train),
+        "holdout_records": len(holdout),
+        "candidate_count": len(candidates),
+        "family_count": len(set(candidates.values())),
+        "family_assignments": "curated_input_not_inferred",
+        "frequency_source": "training_partition_only",
+        "threshold_results": results,
+        "limitations": [
+            "Family IDs must be curated; lexical strings cannot reliably infer semantic/structural families.",
+            "Coverage is measured on holdout; no holdout text contributes to frequency or admission.",
+            "Encoded bytes exclude dictionary/registry metadata, framing, indexes and model parameter costs.",
+            "This is a fixed-phrase-vs-byte-fallback probe, not a BPE comparison or model-quality result.",
+        ],
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--codeword-bytes", type=int, default=2)
+    parser.add_argument("--thresholds", default="0,0.4,0.6,0.8,1")
+    args = parser.parse_args()
+    try:
+        payload = json.loads(args.input.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("input root must be an object")
+        thresholds = [float(part) for part in args.thresholds.split(",") if part.strip()]
+        report = analyze(payload, codeword_bytes=args.codeword_bytes, thresholds=thresholds)
+        rendered = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        if args.output:
+            args.output.write_text(rendered, encoding="utf-8")
+        else:
+            sys.stdout.write(rendered)
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
