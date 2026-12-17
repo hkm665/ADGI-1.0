@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.generate_compositionality_probe import generate_probe
+
+
+def sample_spec() -> dict:
+    return {
+        "schema": "adgi-compositionality-probe-spec-v1",
+        "families": [{
+            "family_id": "approval",
+            "family_completeness": True,
+            "components": [
+                {"component_id": "role_manager", "surface": "经理"},
+                {"component_id": "role_director", "surface": "总监"},
+                {"component_id": "role_legal", "surface": "法务"},
+                {"component_id": "action_approval", "surface": "审批"},
+            ],
+            "seen_members": [
+                {"member_id": "manager_approval", "component_ids": ["role_manager", "action_approval"],
+                 "surface": "经理审批", "frequency": 3},
+                {"member_id": "director_approval", "component_ids": ["role_director", "action_approval"],
+                 "surface": "总监审批", "frequency": 2},
+            ],
+            "heldout_members": [
+                {"member_id": "legal_approval", "component_ids": ["role_legal", "action_approval"],
+                 "surface": "法务审批"},
+            ],
+            "selective_member_ids": ["manager_approval"],
+        }],
+    }
+
+
+class CompositionalityProbeGeneratorTests(unittest.TestCase):
+    def test_builds_paired_arms_with_shared_raw_splits_and_different_phrase_lexicons(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            manifest = generate_probe(sample_spec(), output)
+            selective = json.loads((output / "arms/selective/lexicon.json").read_text(encoding="utf-8"))
+            all_whole = json.loads((output / "arms/all_whole_phrase/lexicon.json").read_text(encoding="utf-8"))
+            train = [json.loads(line) for line in (output / "train.jsonl").read_text(encoding="utf-8").splitlines()]
+            test = [json.loads(line) for line in (output / "test.jsonl").read_text(encoding="utf-8").splitlines()]
+
+            selective_phrases = {entry["surface"] for entry in selective["entries"] if entry["kind"] == "phrase"}
+            all_whole_phrases = {entry["surface"] for entry in all_whole["entries"] if entry["kind"] == "phrase"}
+            self.assertEqual(selective_phrases, {"经理审批"})
+            self.assertEqual(all_whole_phrases, {"经理审批", "总监审批"})
+            self.assertTrue(manifest["heldout_surfaces_absent_from_training"])
+            self.assertNotIn("法务审批", "".join(row["text"] for row in train))
+            self.assertTrue(any(row["task_type"] == "unseen_composition" for row in test))
+            self.assertTrue(any(row["task_type"] == "variable_substitution" for row in test))
+            self.assertEqual(manifest["splits"]["train"]["records"], len(train))
+            self.assertEqual(manifest["arms"]["selective"]["actual_vocab_size"],
+                             manifest["arms"]["all_whole_phrase"]["actual_vocab_size"] - 1)
+
+    def test_requires_explicit_complete_family(self) -> None:
+        spec = sample_spec()
+        spec["families"][0]["family_completeness"] = False
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "family_completeness"):
+                generate_probe(spec, Path(directory))
+
+    def test_rejects_heldout_surface_leakage_inside_seen_member(self) -> None:
+        spec = sample_spec()
+        family = spec["families"][0]
+        family["components"].append({"component_id": "suffix_flow", "surface": "流程"})
+        family["seen_members"].append({
+            "member_id": "legal_approval_flow",
+            "component_ids": ["role_legal", "action_approval", "suffix_flow"],
+            "surface": "法务审批流程",
+            "frequency": 1,
+        })
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "leaked into training"):
+                generate_probe(spec, Path(directory))
+
+    def test_rejects_member_surface_that_does_not_match_components(self) -> None:
+        spec = sample_spec()
+        spec["families"][0]["heldout_members"][0]["surface"] = "法务复核"
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "exact concatenation"):
+                generate_probe(spec, Path(directory))
+
+
+if __name__ == "__main__":
+    unittest.main()
