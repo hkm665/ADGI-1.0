@@ -35,6 +35,16 @@ def test_multidocument_cmr_pretrain_resets_documents_and_updates_memory(tmp_path
     assert result["training_memory_writes_consumed"] > 0
     assert result["cmr_updated_parameter_count"] > 0
     assert result["optimizer_steps"] > 0
+    assert len(result["initial_heldout"]) == 1
+    assert result["initial_heldout"][0]["target_coverage_exactly_once"]
+    assert result["initial_heldout"][0]["target_tokens"] == (
+        result["initial_heldout"][0]["memory_off"]["target_tokens"]
+    )
+    train_stats = result["history"][0]["train"]
+    assert train_stats["lm_loss_nats_per_token"] > 0
+    assert train_stats["memory_aux_loss_per_write"] >= 0
+    assert train_stats["cmr_gradient_l2_by_parameter"]
+    assert all(value > 0 for value in train_stats["cmr_gradient_l2_by_parameter"].values())
     assert checkpoint.is_file() and report_path.is_file()
     saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
     assert saved["schema"] == "adgi-long-context-causal-checkpoint-v3"
