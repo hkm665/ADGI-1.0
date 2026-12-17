@@ -286,9 +286,15 @@ The previous Native workflow on SHA `1eccfe3531a2ce30d54804aadd5e0aeb94bf2206` e
 
 ### Exact-head workflows
 
-Candidate HEAD after this work: `4fd884b7fb2dae91d12c662160d24a4580ac95e7`
+Candidate HEAD after this work: `84815f5dcaa0bf01c580c2430e3754b3cb0299da`
 - Native workflow `50020323695`: PENDING.
 - Full-suite PR workflow `50020323809`: PENDING.
 - Push full suite `50020311683`: PENDING.
 
 The real two-document experiment has not yet been run: the actual two 614,400-byte source documents and frozen tokenizer artifact are not present in the accessible repository inputs. No architecture conclusion is claimed.
+
+
+The native pretraining data-path audit also distinguishes packing from continuous memory learning:
+- TokenBlockDataset uses overlapping blocks within each document; a shorter document remains a shorter effective sample.
+- Optional PackedTokenBlockDataset packs independent segments for padding efficiency but uses segment IDs, reset position IDs and ignored first labels to prevent cross-segment causal leakage.
+- This is not equivalent to a persistent memory state carried across successive chunks. The new diagnostic uses LongContextCausalTrainer explicitly to test ordered cross-chunk memory continuity.
