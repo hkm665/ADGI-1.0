@@ -690,7 +690,50 @@ class FullContextComputeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cannot exceed"):
             FullContextComputer(model, exchange_interval=3)
 
-    def test_manifest_to_model_path_processes_all_600_kib_bytes(self):
+
+    def test_manifest_context_budget_rejects_before_any_transformer_chunk(self):
+        class CountingModel(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.config = SimpleNamespace(
+                    enable_lcsi=True, max_seq_len=8,
+                    max_position_embeddings=128, d_model=8, n_heads=2,
+                    n_kv_heads=2, vocab_size=260, n_layers=1,
+                    d_ff=16, ffn_type="swiglu", moe_top_k=2,
+                    moe_num_experts=4,
+                )
+                self.token_embedding = nn.Embedding(260, 8)
+                self.calls = 0
+
+            def forward(self, input_ids, *, attention_mask=None, position_ids=None,
+                        return_hidden_states=False, compute_logits=True):
+                self.calls += 1
+                return {"hidden_states": self.token_embedding(input_ids)}
+
+        model = CountingModel()
+        computer = FullContextComputer(model, chunk_size=8, latent_count=2)
+        manifest = ingest_request_context("budget overflow " * 8, chunk_bytes=16)
+        with self.assertRaisesRegex(ValueError, "exceeds context window"):
+            compute_manifest_context(
+                manifest, tokenizer=ByteTokenizer(), computer=computer,
+                context_window_tokens=32, output_reserve_tokens=8,
+            )
+        self.assertEqual(model.calls, 0)
+
+    def test_manifest_context_reports_exact_token_and_output_budget(self):
+        model = self._model()
+        computer = FullContextComputer(model, chunk_size=8, latent_count=2)
+        manifest = ingest_request_context("small request", chunk_bytes=8)
+        result = compute_manifest_context(
+            manifest, tokenizer=ByteTokenizer(), computer=computer,
+            context_window_tokens=128, output_reserve_tokens=16,
+        )
+        self.assertEqual(result["context_window_tokens"], 128)
+        self.assertEqual(result["output_reserve_tokens"], 16)
+        self.assertEqual(result["total_reserved_tokens"], result["token_count"] + 16)
+        self.assertEqual(result["remaining_prompt_tokens"], 128 - result["total_reserved_tokens"])
+
+    def test_manifest_to_model_path_processes_all_128k_token_milestone_tokens(self):
         class CountingModel(nn.Module):
             def __init__(self):
                 super().__init__()
