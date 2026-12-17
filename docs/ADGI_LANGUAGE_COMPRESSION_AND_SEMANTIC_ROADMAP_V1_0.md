@@ -1321,3 +1321,24 @@ A-body、A-total、B、C 不可互换。A-body 的理论值不得写成实际存
 - 词项跨度分布（P50/P95/P99/max），而不是单一“字均维度”伪指标。
 
 **当前状态：** `BPE_c` 已列入研究轨道；研究脚本仅用于诊断流水线。尚无合格 100 MB 语料，尚无可支持优劣结论的 BPE_c 实测结果；生产 Tokenizer、模型、Checkpoint 均未改变。
+
+
+## 13. 多同族组合泛化数据管线扩展（V0.2）
+
+新增 `examples/compositionality/multi_family_probe_spec.json`，覆盖三个独立候选家族：
+- 角色 + 审批动作；
+- 请假/员工角色 + 审批动作；
+- 薪酬项目 + 复核动作。
+
+生成器现支持跨 family 复用相同固定组件：同一字面组件（例如“审批”）在词典中只分配一个词汇条目，但各 family 的独立曝光记录分别保留；manifest 同时报告按 family/component ID 统计和按 surface 汇总的独立曝光数，防止共享组件被重复计数或被错误拆成多个Embedding词项。
+
+最新多家族 CI artifact（run #50118924439，artifact #17146601754）：
+- 3 families；6 seen combinations；3 held-out unseen combinations；
+- train 39 records；validation 6；test 9；
+- held-out surface 全部不出现在 train/validation；
+- shared component “审批”合并为一个词条，独立上下文曝光总数 4；
+- selective arm vocab 274；all-whole-phrase arm vocab 277；
+- 两臂仍未配平，统一模型预算规划为 277 行，selective 预留 3 行，all-whole 预留 0 行；预留输出类别必须屏蔽且不得作为训练目标；
+- 组合语义泛化未评估，`model_training_allowed=false`。
+
+该扩展验证了多family数据生成、共享组件去重、分区检查、词典构建和预算规划。它仍是人工编写的合成流水线数据，不是自然语言真实语料，也没有训练模型；不能用这些统计宣称组合泛化能力。
