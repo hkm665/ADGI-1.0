@@ -178,7 +178,7 @@ class HALCTokenizer:
 
 
 _VARIABLE_MARKERS = re.compile(
-    r"[0-9０-９]|[{}<>$%]|(?:\\b(?:if|then|else|when|where|amount|date|name|id)\\b)",
+    r"[0-9０-９]|[{}<>$%]|(?:\b(?:if|then|else|when|where|amount|date|name|id)\b)",
     re.IGNORECASE,
 )
 _SENTENCE_OR_SLOT_PUNCTUATION = set("。！？!?；;：:，,、()（）[]【】")
