@@ -23,15 +23,19 @@ jobs:
           cache: pip
       - name: Install tokenizer benchmark dependencies
         run: python -m pip install --upgrade pip "tokenizers>=0.20,<1.0" "sentencepiece>=0.2,<0.3"
-      - name: Run HALC focused tests
-        run: python -m unittest discover -s tests -p 'test_halc.py' -v
+      - name: Run tokenizer research focused tests
+        run: |
+          python -m unittest discover -s tests -p 'test_halc.py' -v
+          python -m unittest discover -s tests -p 'test_tokenizer_corpus_dedup_audit.py' -v
+          python -m unittest discover -s tests -p 'test_halc_bpe_baseline.py' -v
       - name: Compile HALC and benchmark modules
-        run: python -m compileall -q adgi/halc.py scripts/run_halc_bpe_baseline.py tests/test_halc.py
-      - name: Run held-out 32k BPE and matched HALC baseline
+        run: python -m compileall -q adgi/halc.py scripts/run_halc_bpe_baseline.py scripts/audit_tokenizer_corpus.py tests/test_halc.py tests/test_tokenizer_corpus_dedup_audit.py tests/test_halc_bpe_baseline.py
+      - name: Run diagnostic character / ADGI lexical / BPE 32k and 44k baselines
         run: |
           python scripts/run_halc_bpe_baseline.py \
             --dataset examples/language_grounding_zh/alpha66_5000_leakfree_dataset.json \
-            --vocab-sizes 2048 32000 \
+            --vocab-sizes 2048 30500 32000 44000 \
+            --self-vocab-size 30500 \
             --repeats 3 \
             --output artifacts/halc_bpe_baseline.json
       - name: Upload benchmark report
