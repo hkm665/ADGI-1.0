@@ -195,13 +195,20 @@ def mine_ngram_entries(
     for document in documents:
         if not isinstance(document, str):
             raise TypeError("documents must contain strings")
+        # For each fixed candidate surface, count a deterministic maximum-size
+        # non-overlapping occurrence set. Raw overlapping substring counts
+        # inflate savings (e.g. "aaaaaa" contains five overlapping "aa" spans,
+        # but only three dictionary tokens can be emitted).
+        last_end_by_surface: dict[str, int] = {}
         for start in range(len(document)):
             upper = min(len(document), start + max_chars)
             for end in range(start + 2, upper + 1):
                 candidate = document[start:end]
                 if any(ch.isspace() or ord(ch) < 0x20 for ch in candidate):
                     continue
-                counts[candidate] += 1
+                if start >= last_end_by_surface.get(candidate, -1):
+                    counts[candidate] += 1
+                    last_end_by_surface[candidate] = end
     ranked = []
     for surface, frequency in counts.items():
         if frequency < min_frequency:
