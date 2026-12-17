@@ -124,6 +124,18 @@ def load_rows(path: Path) -> list[dict[str, Any]]:
 
 def audit(rows: list[dict[str, Any]], shingle_width: int = 5,
           jaccard_threshold: float = 0.90, max_hamming: int = 8) -> dict[str, Any]:
+    normalized_rows: list[dict[str, Any]] = []
+    for index, source_row in enumerate(rows, 1):
+        row = dict(source_row)
+        if not isinstance(row.get("text"), str) or not row["text"]:
+            raise ValueError(f"row {index}: text must be a non-empty string")
+        row["text"] = _canonical(row["text"])
+        row["_sha256"] = _sha(row["text"])
+        row["_line"] = row.get("_line", index)
+        normalized_rows.append(row)
+    rows = normalized_rows
+    if not rows:
+        raise ValueError("corpus is empty")
     uf = _UnionFind(len(rows))
     exact: dict[str, int] = {}
     for i, row in enumerate(rows):
