@@ -6,7 +6,10 @@ provide integrity, not signatures, independent custody, or authorization.
 """
 from __future__ import annotations
 
-import fcntl
+try:
+    import fcntl
+except ImportError:  # Keep the core ADGI package importable on non-POSIX platforms.
+    fcntl = None
 import json
 import os
 import shutil
@@ -54,6 +57,8 @@ def _exclusive_lock(root: Path) -> Iterator[None]:
     if root.is_symlink() or not root.is_dir():
         raise ValueError("registry_root must be a real directory, not a symlink")
     lock_path = root / ".registry.lock"
+    if fcntl is None:
+        raise RuntimeError("atomic version registry locking requires POSIX fcntl support")
     flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(lock_path, flags, 0o600)
     try:
