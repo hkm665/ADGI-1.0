@@ -5,16 +5,20 @@ from adgi.native_resource_planner import (
     ResourceCandidate,
     select_resource_plan,
     usable_vram_budget,
+    usable_host_memory_budget,
 )
 
 
-def budget(free=4_000, reserve=500, margin=0.10, transient=100):
+def budget(free=4_000, reserve=500, margin=0.10, transient=100, host_free=8_000, host_reserve=500):
     return ResourceBudget(
         total_vram_bytes=free + 1_000,
         free_vram_bytes=free,
         absolute_reserve_bytes=reserve,
         fragmentation_margin=margin,
         transient_workspace_reserve_bytes=transient,
+        free_host_ram_bytes=host_free,
+        host_memory_reserve_bytes=host_reserve,
+        host_fragmentation_margin=0.10,
     )
 
 
@@ -77,7 +81,12 @@ def test_offload_categories_are_separately_accounted():
         activation_bytes=500, parameter_offload_bytes=200,
         gradient_offload_bytes=100, optimizer_state_offload_bytes=400,
     )
+    plan = select_resource_plan(
+        budget(), [item], requested_precision_policy="fp32"
+    )
     assert item.device_resident_bytes == 2_300
+    assert item.host_resident_bytes == 700
+    assert plan.estimated_host_bytes == 700
 
 
 def test_invalid_allocator_accounting_is_rejected():
@@ -120,4 +129,38 @@ def test_planner_rejects_optimizer_offload_above_optimizer_state():
             concurrency=1, precision_policy="fp32",
             parameter_bytes=0, gradient_bytes=0, optimizer_state_bytes=100,
             activation_bytes=0, optimizer_state_offload_bytes=101,
+        )
+
+
+
+def test_planner_rejects_offload_when_host_ram_budget_is_insufficient():
+    item = ResourceCandidate(
+        name="cpu-offload", micro_batch_size=1, active_window_tokens=512,
+        concurrency=1, precision_policy="fp32",
+        parameter_bytes=1_000, gradient_bytes=1_000, optimizer_state_bytes=1_000,
+        activation_bytes=500, optimizer_state_offload_bytes=900,
+    )
+    with pytest.raises(MemoryError, match="usable host RAM"):
+        select_resource_plan(
+            budget(host_free=1_000, host_reserve=500),
+            [item],
+            requested_precision_policy="fp32",
+        )
+
+
+def test_host_budget_subtracts_reserve_and_fragmentation():
+    value = ResourceBudget(
+        total_vram_bytes=8_000, free_vram_bytes=4_000, absolute_reserve_bytes=500,
+        free_host_ram_bytes=8_000, host_memory_reserve_bytes=1_000,
+        host_fragmentation_margin=0.125,
+    )
+    assert usable_host_memory_budget(value) == 6_000
+
+
+@pytest.mark.parametrize("bad", [True, -1, 1.5])
+def test_resource_budget_rejects_invalid_host_byte_values(bad):
+    with pytest.raises(ValueError):
+        ResourceBudget(
+            total_vram_bytes=8_000, free_vram_bytes=4_000, absolute_reserve_bytes=500,
+            free_host_ram_bytes=bad,
         )
