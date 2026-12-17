@@ -1,4 +1,4 @@
-# ADGI 1.0-alpha.87 — A structure is only claimed when it is the only one alive
+# ADGI 1.0-alpha.89 — A structure is only claimed when it is the only one alive
 
 ## 架构能力边界：A + P1
 
