@@ -26,8 +26,43 @@ class NativeResourceRuntimeTests(unittest.TestCase):
         self.assertEqual(padded["input_ids"].tolist(), [[1, 2, 3, 0, 0, 0]])
         self.assertEqual(padded["labels"].tolist(), [[1, 2, 3, -100, -100, -100]])
         self.assertEqual(padded["attention_mask"].tolist(), [[1, 1, 1, 0, 0, 0]])
-        self.assertEqual(padded["segment_ids"].tolist(), [[4, 4, 4, 0, 0, 0]])
+        self.assertEqual(padded["segment_ids"].tolist(), [[4, 4, 4, -1, -1, -1]])
         self.assertEqual(padded["position_ids"].tolist(), [[0, 1, 2, 0, 0, 0]])
+
+    def test_preflight_padding_reserves_cognitive_prefix_inside_model_limit(self):
+        batch = {
+            "input_ids": torch.tensor([[5, 6, 7]]),
+            "context_input_ids": torch.tensor([[8, 9, 0, 0]]),
+            "context_type_ids": torch.tensor([[1, 1, 0, 0]]),
+            "context_attention_mask": torch.tensor([[1, 1, 0, 0]]),
+        }
+        padded = _pad_batch_to_sequence_length(batch, 8)
+        self.assertEqual(tuple(padded["input_ids"].shape), (1, 4))
+        self.assertEqual(tuple(padded["context_input_ids"].shape), (1, 4))
+        self.assertEqual(
+            padded["attention_mask"].tolist(),
+            [[1, 1, 1, 0]],
+        )
+        self.assertEqual(
+            padded["labels"].tolist(),
+            [[5, 6, 7, -100]],
+        )
+        self.assertEqual(
+            padded["context_attention_mask"].tolist(),
+            [[1, 1, 0, 0]],
+        )
+        self.assertEqual(
+            padded["input_ids"].shape[1] + padded["context_input_ids"].shape[1],
+            8,
+        )
+
+    def test_preflight_rejects_cognitive_prefix_that_exceeds_model_limit(self):
+        batch = {
+            "input_ids": torch.tensor([[5, 6, 7]]),
+            "context_input_ids": torch.ones((1, 6), dtype=torch.long),
+        }
+        with self.assertRaisesRegex(ValueError, "cognitive prefix leaves no room"):
+            _pad_batch_to_sequence_length(batch, 6)
 
     def test_preflight_padding_masks_implicit_labels_too(self):
         input_ids = torch.tensor([[5, 6, 7]])
