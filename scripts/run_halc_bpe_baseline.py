@@ -310,31 +310,36 @@ def _train_sentencepiece_bpe(train_texts: list[str], test_texts: list[str], voca
 
 
 def _matched_vocab_comparisons(results: list[dict]) -> list[dict]:
-    """Return only exact actual-vocabulary HALC/HF-BPE pairs."""
-    halc_rows = [row for row in results if row["backend"].startswith("HALC ")]
-    hf_rows = [row for row in results
-               if row["backend"] == "Hugging Face tokenizers ByteLevel BPE (Rust)"]
+    """Return one exact actual-vocabulary HALC/HF-BPE pair per vocabulary size."""
+    def grouped(prefix: str) -> dict[int, list[dict]]:
+        groups: dict[int, list[dict]] = {}
+        for row in results:
+            if row["backend"].startswith(prefix):
+                groups.setdefault(row["actual_vocab_size"], []).append(row)
+        return groups
+
+    halc_by_actual = grouped("HALC ")
     hf_by_actual: dict[int, list[dict]] = {}
-    for hf in hf_rows:
-        hf_by_actual.setdefault(hf["actual_vocab_size"], []).append(hf)
-    comparisons = []
-    for halc in halc_rows:
-        candidates = hf_by_actual.get(halc["actual_vocab_size"], [])
-        if not candidates:
-            continue
-        # Prefer a BPE run whose requested size equals its actual size. This
-        # avoids emitting duplicate "matched" rows when several oversized
-        # requests all saturate at the same smaller vocabulary.
-        hf = min(candidates, key=lambda row: (
+    for row in results:
+        if row["backend"] == "Hugging Face tokenizers ByteLevel BPE (Rust)":
+            hf_by_actual.setdefault(row["actual_vocab_size"], []).append(row)
+
+    def preferred(rows: list[dict]) -> dict:
+        return min(rows, key=lambda row: (
             row["requested_vocab_size"] != row["actual_vocab_size"],
             abs(row["requested_vocab_size"] - row["actual_vocab_size"]),
             row["requested_vocab_size"],
         ))
+
+    comparisons = []
+    for actual_size in sorted(set(halc_by_actual) & set(hf_by_actual)):
+        halc = preferred(halc_by_actual[actual_size])
+        hf = preferred(hf_by_actual[actual_size])
         comparisons.append({
-            "actual_vocab_size": halc["actual_vocab_size"],
+            "actual_vocab_size": actual_size,
             "halc_requested_vocab_size": halc["requested_vocab_size"],
             "hf_bpe_requested_vocab_size": hf["requested_vocab_size"],
-            "hf_bpe_target_reached": hf["target_vocab_reached"],
+            "hf_bpe_target_reached": hf.get("target_vocab_reached"),
             "halc_holdout_tokens": halc["token_count"],
             "hf_bpe_holdout_tokens": hf["token_count"],
             "halc_token_delta_percent_vs_hf_bpe": (
