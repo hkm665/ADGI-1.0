@@ -27,6 +27,9 @@ class DictionaryEntry:
     kind: str = "ngram"
     frequency: int = 0
     language: str = "und"
+    admission_status: str = "approved"
+    entry_class: str = "fixed_lexical"
+    variable_policy: str = "none"
 
     def __post_init__(self) -> None:
         if not isinstance(self.surface, str) or not self.surface:
@@ -39,9 +42,19 @@ class DictionaryEntry:
             raise ValueError("frequency must be a non-negative integer")
         if not isinstance(self.language, str) or not self.language:
             raise ValueError("language must be a non-empty string")
+        if self.admission_status not in {"candidate", "approved", "rejected"}:
+            raise ValueError("admission_status must be candidate, approved or rejected")
+        if self.entry_class != "fixed_lexical":
+            raise ValueError("HALC dictionary entries must be fixed_lexical")
+        if self.variable_policy != "none":
+            raise ValueError("fixed lexical entries cannot declare runtime variables")
 
     def to_dict(self) -> dict:
-        return {"surface": self.surface, "kind": self.kind, "frequency": self.frequency, "language": self.language}
+        return {
+            "surface": self.surface, "kind": self.kind, "frequency": self.frequency,
+            "language": self.language, "admission_status": self.admission_status,
+            "entry_class": self.entry_class, "variable_policy": self.variable_policy,
+        }
 
 
 class HALCTokenizer:
@@ -54,7 +67,7 @@ class HALCTokenizer:
     PAD, BOS, EOS, UNK = 0, 1, 2, 3
     tokenizer_id = ARTIFACT_SCHEMA
 
-    def __init__(self, entries: Sequence[DictionaryEntry] = ()):
+    def __init__(self, entries: Sequence[DictionaryEntry] = (), *, allow_unreviewed: bool = False):
         normalized = []
         seen = set()
         for entry in entries:
@@ -65,6 +78,10 @@ class HALCTokenizer:
                     raise TypeError("entries must contain DictionaryEntry values or mappings")
             if entry.surface in seen:
                 raise ValueError(f"duplicate dictionary surface: {entry.surface!r}")
+            if entry.admission_status == "rejected":
+                raise ValueError(f"rejected dictionary entry cannot be loaded: {entry.surface!r}")
+            if entry.admission_status != "approved" and not allow_unreviewed:
+                raise ValueError(f"unreviewed dictionary entry cannot be loaded: {entry.surface!r}")
             seen.add(entry.surface)
             normalized.append(entry)
         normalized.sort(key=lambda e: (e.surface.encode("utf-8"), e.kind, e.language))
@@ -248,7 +265,10 @@ def mine_ngram_entries(
             ranked.append((gross_savings, frequency, len(surface), surface.encode("utf-8"), surface))
     ranked.sort(key=lambda item: (-item[0], -item[1], -item[2], item[3]))
     return [
-        DictionaryEntry(surface=surface, kind="ngram", frequency=frequency)
+        DictionaryEntry(
+            surface=surface, kind="ngram", frequency=frequency,
+            admission_status="candidate",
+        )
         for _, frequency, _, _, surface in ranked[:max_entries]
     ]
 
