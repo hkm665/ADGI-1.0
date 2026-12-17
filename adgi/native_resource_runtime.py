@@ -65,12 +65,25 @@ def _pad_batch_to_sequence_length(batch: Mapping[str, Any], max_sequence_length:
     if not isinstance(input_ids, torch.Tensor) or input_ids.ndim != 2:
         raise ValueError("preflight batch input_ids must have [batch, sequence] shape")
     current = int(input_ids.shape[1])
-    if current > max_sequence_length:
-        raise ValueError("preflight batch exceeds model max_sequence_length")
-    if current == max_sequence_length:
+    context_ids = batch.get("context_input_ids")
+    context_width = 0
+    if context_ids is not None:
+        if (
+            not isinstance(context_ids, torch.Tensor)
+            or context_ids.ndim != 2
+            or context_ids.shape[0] != input_ids.shape[0]
+        ):
+            raise ValueError("preflight context_input_ids must match the input batch")
+        context_width = int(context_ids.shape[1])
+    text_limit = max_sequence_length - context_width
+    if text_limit <= 0:
+        raise ValueError("preflight cognitive prefix leaves no room for text tokens")
+    if current > text_limit:
+        raise ValueError("preflight batch plus cognitive prefix exceeds model max_sequence_length")
+    if current == text_limit:
         return dict(batch)
     padded = dict(batch)
-    pad = max_sequence_length - current
+    pad = text_limit - current
     padded["input_ids"] = torch.nn.functional.pad(input_ids, (0, pad), value=0)
     labels = batch.get("labels")
     if labels is None:
@@ -83,7 +96,8 @@ def _pad_batch_to_sequence_length(batch: Mapping[str, Any], max_sequence_length:
     for key in ("segment_ids", "position_ids"):
         value = batch.get(key)
         if value is not None:
-            padded[key] = torch.nn.functional.pad(value, (0, pad), value=0)
+            fill_value = -1 if key == "segment_ids" else 0
+            padded[key] = torch.nn.functional.pad(value, (0, pad), value=fill_value)
     return padded
 
 
