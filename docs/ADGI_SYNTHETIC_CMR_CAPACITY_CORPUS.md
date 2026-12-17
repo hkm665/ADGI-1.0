@@ -29,12 +29,21 @@ requires carrying the fact across the filler, which is exactly the cross-chunk p
 Length bands are exact: with the byte tokenizer one UTF-8 byte is one token, so each document is
 generated to `length - 2` bytes and encodes to exactly `length` tokens including BOS and EOS.
 
-| Band | Documents | Train / held-out | Measured tokens |
-|---|---|---|---|
-| 1024 | 16 | 12 / 4 | 1024 ± 0 |
-| 4096 | 16 | 12 / 4 | 4096 ± 0 |
-| 16384 | 16 | 12 / 4 | 16384 ± 0 |
-| 65536 | 16 | 12 / 4 | 65536 ± 0 |
+With the default matched budget (1,048,576 training target tokens per arm, 65,536
+target tokens per optimizer step, 20% held-out split), the generator derives the document
+count required by the same whole-document planning rule used by
+`run_cmr_capacity_sweep.py`:
+
+| Band | Total documents | Train / held-out | Optimizer steps | Training target tokens |
+|---|---:|---:|---:|---:|
+| 1024 | 1280 | 1024 / 256 | 16 | 1,047,552 |
+| 4096 | 320 | 256 / 64 | 16 | 1,048,320 |
+| 16384 | 80 | 64 / 16 | 16 | 1,048,512 |
+| 65536 | 20 | 16 / 4 | 16 | 1,048,560 |
+
+Use `--documents-per-length 16` only for small corpus-validation/smoke fixtures; those
+fixed-size fixtures do not satisfy the default capacity sweep's matched training budget.
+
 
 Generation is deterministic. Two runs with the same seed and planning arguments produce byte-identical files, so any third
 party can regenerate and diff rather than trusting a shipped artifact. The planner uses the same
