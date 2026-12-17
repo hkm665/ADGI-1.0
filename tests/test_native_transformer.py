@@ -202,6 +202,29 @@ class NativeTransformerTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,"position_ids"):
    m.forward_layer_range(embedded,layer_start=0,layer_end=1,position_ids=torch.arange(3))
 
+ def test_packed_segment_attention_matches_independent_documents_without_leakage(self):
+  torch.manual_seed(2301)
+  m=build_model(self.config(max_seq_len=16)).eval()
+  packed=torch.tensor([[1,10,11,1,20,21,22]])
+  segments=torch.tensor([[0,0,0,1,1,1,1]])
+  positions=torch.tensor([[0,1,2,0,1,2,3]])
+  changed=packed.clone(); changed[0,4]=99
+  with torch.no_grad():
+   packed_logits=m(packed,segment_ids=segments,position_ids=positions)["logits"]
+   changed_logits=m(changed,segment_ids=segments,position_ids=positions)["logits"]
+   first=m(packed[:,:3])["logits"]
+   second=m(packed[:,3:])["logits"]
+  self.assertTrue(torch.allclose(packed_logits[:,:3],first,atol=1e-6,rtol=1e-6))
+  self.assertTrue(torch.allclose(packed_logits[:,3:],second,atol=1e-6,rtol=1e-6))
+  self.assertTrue(torch.equal(packed_logits[:,:3],changed_logits[:,:3]))
+  self.assertFalse(torch.allclose(packed_logits[:,3:],changed_logits[:,3:]))
+
+ def test_segment_attention_rejects_kv_cache(self):
+  m=build_model(self.config()).eval()
+  tokens=torch.tensor([[1,10,11]])
+  with self.assertRaisesRegex(ValueError,"segment_ids cannot be combined with KV cache"):
+   m(tokens,segment_ids=torch.tensor([[0,0,0]]),use_cache=True)
+
  def test_forward_and_parameter_count(self):
   m=build_model(self.config()); x=torch.tensor([[1,10,11,12],[1,20,21,22]])
   self.assertEqual(tuple(m(x)["logits"].shape),(2,4,260)); self.assertGreater(count_parameters(m),0)
