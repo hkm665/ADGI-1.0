@@ -20,7 +20,7 @@ from adgi.native_version_package import (
 
 
 class NativeVersionPackageTests(unittest.TestCase):
-    def make_package(self, root: Path, *, include_parent=False, tie_embeddings=False):
+    def make_package(self, root: Path, *, include_parent=False, tie_embeddings=False, activation_checkpointing=False):
         root.mkdir(parents=True, exist_ok=True)
         tokenizer = ByteTokenizer()
         tokenizer_result = save_tokenizer_artifact(tokenizer, root / "tokenizer.json")
@@ -36,6 +36,7 @@ class NativeVersionPackageTests(unittest.TestCase):
             vocab_size=260, d_model=16, n_layers=2, n_heads=2,
             n_kv_heads=1, d_ff=32, max_seq_len=32,
             tie_embeddings=tie_embeddings,
+            activation_checkpointing=activation_checkpointing,
         )
         model = ADGINativeTransformer(config)
         tokenizer_metadata = tokenizer_to_artifact_metadata(tokenizer)
@@ -95,6 +96,34 @@ class NativeVersionPackageTests(unittest.TestCase):
         if include_parent:
             metadata["parent_checkpoint_sha256"] = hashlib.sha256(files["parent_checkpoint"]).hexdigest()
         return metadata, paths
+
+
+    def test_activation_checkpointing_is_not_part_of_packaged_base_architecture_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            default_root = root / "default-policy"
+            enabled_root = root / "checkpointing-enabled"
+            default_metadata, default_paths = self.make_package(default_root)
+            enabled_metadata, enabled_paths = self.make_package(
+                enabled_root, activation_checkpointing=True,
+            )
+            self.assertEqual(
+                default_metadata["base_fingerprint"],
+                enabled_metadata["base_fingerprint"],
+            )
+            self.assertEqual(
+                default_metadata["tokenizer_fingerprint"],
+                enabled_metadata["tokenizer_fingerprint"],
+            )
+            for package_root, metadata, paths in (
+                (default_root, default_metadata, default_paths),
+                (enabled_root, enabled_metadata, enabled_paths),
+            ):
+                architecture = json.loads(
+                    (package_root / paths["base_fingerprint_manifest"]).read_text()
+                )["architecture"]["config"]
+                self.assertNotIn("activation_checkpointing", architecture)
+                build_version_package(package_root, metadata=metadata, artifacts=paths)
 
     def test_checkpoint_architecture_and_tokenizer_must_match_base_identity(self):
         with tempfile.TemporaryDirectory() as directory:

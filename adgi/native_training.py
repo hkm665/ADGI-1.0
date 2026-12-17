@@ -425,11 +425,11 @@ def load_native_checkpoint(
     )
     saved_architecture = {
         key: value for key, value in saved_config.items()
-        if key != "max_position_embeddings"
+        if key not in ("max_position_embeddings", "activation_checkpointing")
     }
     expected_architecture = {
         key: value for key, value in expected_config.items()
-        if key != "max_position_embeddings"
+        if key not in ("max_position_embeddings", "activation_checkpointing")
     }
     if (
         saved_architecture != expected_architecture
