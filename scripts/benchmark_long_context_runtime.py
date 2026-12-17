@@ -2,7 +2,7 @@
 
 This is a runtime compute/memory benchmark, not a language-quality benchmark.
 Run each requested byte size in a fresh process so peak RSS is attributable to
-that case, for example 100 KiB, 300 KiB, then 600 KiB.
+that case, for example 100 KiB, 1 MiB, then the configured 4 MiB raw-input safety limit.
 """
 from __future__ import annotations
 
@@ -41,13 +41,15 @@ def _source(byte_count: int) -> bytes:
     return (pattern * ((byte_count + len(pattern) - 1) // len(pattern)))[:byte_count]
 
 
-def _load_source(input_file: str = "", expected_bytes: int | None = None):
-    if expected_bytes is not None and not 1 <= expected_bytes <= 614400:
-        raise ValueError("--bytes must be between 1 and 614400")
+def _load_source(input_file: str = "", expected_bytes: int | None = None, max_bytes: int = 4 * 1024 * 1024):
+    if max_bytes <= 0:
+        raise ValueError("max_bytes must be positive")
+    if expected_bytes is not None and not 1 <= expected_bytes <= max_bytes:
+        raise ValueError(f"--bytes must be between 1 and {max_bytes}")
     if input_file:
         raw = Path(input_file).read_bytes()
-        if not 1 <= len(raw) <= 614400:
-            raise ValueError("--input-file must contain between 1 and 614400 bytes")
+        if not 1 <= len(raw) <= max_bytes:
+            raise ValueError(f"--input-file must contain between 1 and {max_bytes} bytes")
         if expected_bytes is not None and len(raw) != expected_bytes:
             raise ValueError("--bytes does not match the actual --input-file byte count")
         try:
@@ -206,7 +208,11 @@ def _load_trained_causal_memory_checkpoint(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bytes", type=int, default=None,
-                        help="expected UTF-8 source byte count; maximum 614400")
+                        help="expected UTF-8 source byte count; bounded by --max-input-bytes")
+    parser.add_argument("--max-input-bytes", type=int, default=4 * 1024 * 1024,
+                        help="configurable raw UTF-8 safety guard; default 4 MiB")
+    parser.add_argument("--max-retained-bytes", type=int, default=64 * 1024 * 1024,
+                        help="aggregate retained source evidence cap; default 64 MiB")
     parser.add_argument("--input-file", default="", help="use this exact UTF-8 source file instead of synthetic ASCII control data")
     parser.add_argument("--chunk-tokens", type=int, default=4096)
     parser.add_argument("--checkpoint", default="", help="load a trained canonical 48-layer checkpoint; requires --tokenizer-metadata")
@@ -223,11 +229,13 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        raw, source_origin, source_file_name = _load_source(args.input_file, args.bytes)
+        raw, source_origin, source_file_name = _load_source(args.input_file, args.bytes, args.max_input_bytes)
     except ValueError as exc:
         parser.error(str(exc))
-    if args.chunk_tokens <= 0 or args.cpu_threads <= 0:
-        parser.error("--chunk-tokens and --cpu-threads must be positive")
+    if args.chunk_tokens <= 0 or args.cpu_threads <= 0 or args.max_input_bytes <= 0:
+        parser.error("--chunk-tokens, --cpu-threads and --max-input-bytes must be positive")
+    if args.max_retained_bytes < args.max_input_bytes:
+        parser.error("--max-retained-bytes must be >= --max-input-bytes")
     if args.device == "cuda" and not torch.cuda.is_available():
         parser.error("CUDA requested but unavailable")
     device = torch.device(
@@ -313,8 +321,8 @@ def main() -> None:
         model,
         tokenizer,
         chunk_tokens=args.chunk_tokens,
-        max_input_bytes=614400,
-        max_retained_bytes=614400,
+        max_input_bytes=args.max_input_bytes,
+        max_retained_bytes=args.max_retained_bytes,
         require_48_layers=True,
         causal_memory=memory,
     )
