@@ -105,6 +105,52 @@ def _summarize(texts: list[str], encode: Callable[[str], list[int]], decode: Cal
     }
 
 
+
+
+def _train_character_fallback(train_texts: list[str], test_texts: list[str], repeats: int) -> dict:
+    """Unicode-codepoint baseline; unseen codepoints use the fixed UTF-8 byte IDs."""
+    vocabulary = sorted({char for text in train_texts for char in text})
+    char_to_id = {char: 256 + index for index, char in enumerate(vocabulary)}
+    id_to_char = {value: key for key, value in char_to_id.items()}
+
+    def encode(text: str) -> list[int]:
+        output: list[int] = []
+        for char in text:
+            if char in char_to_id:
+                output.append(char_to_id[char])
+            else:
+                output.extend(char.encode("utf-8"))
+        return output
+
+    def decode(ids: list[int]) -> str:
+        output: list[str] = []
+        pending = bytearray()
+        for token_id in ids:
+            if 0 <= token_id < 256:
+                pending.append(token_id)
+                continue
+            if pending:
+                output.append(bytes(pending).decode("utf-8", errors="strict"))
+                pending.clear()
+            if token_id not in id_to_char:
+                raise ValueError(f"unknown character token id: {token_id}")
+            output.append(id_to_char[token_id])
+        if pending:
+            output.append(bytes(pending).decode("utf-8", errors="strict"))
+        return "".join(output)
+
+    result = _summarize(test_texts, encode, decode, repeats)
+    result.update({
+        "backend": "Unicode codepoint vocabulary + fixed UTF-8 byte fallback",
+        "requested_vocab_size": None,
+        "actual_vocab_size": 256 + len(vocabulary),
+        "target_vocab_reached": None,
+        "character_types": len(vocabulary),
+        "train_seconds": 0.0,
+    })
+    return result
+
+
 def _train_halc(train_texts: list[str], test_texts: list[str], vocab_size: int,
                 repeats: int) -> dict:
     start = time.perf_counter()
@@ -252,12 +298,14 @@ def main() -> int:
         type=Path,
         default=Path("examples/language_grounding_zh/alpha66_5000_leakfree_dataset.json"),
     )
-    parser.add_argument("--vocab-sizes", type=int, nargs="+", default=[2048, 32000])
+    parser.add_argument("--vocab-sizes", type=int, nargs="+", default=[2048, 32000, 44000])
+    parser.add_argument("--self-vocab-size", type=int, default=30500,
+                        help="requested ADGI word/phrase dictionary size (train partition only)")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--output", type=Path, default=Path("artifacts/halc_bpe_baseline.json"))
     args = parser.parse_args()
-    if any(size < 300 for size in args.vocab_sizes) or args.repeats < 1:
-        parser.error("all --vocab-sizes must be >= 300 and --repeats must be >= 1")
+    if any(size < 300 for size in args.vocab_sizes) or args.self_vocab_size < 260 or args.repeats < 1:
+        parser.error("vocabulary sizes must be >= 260 and --repeats must be >= 1")
 
     train_texts, holdout_texts, source_sha256 = _load_corpus(args.dataset)
     train_summary = {
@@ -289,6 +337,7 @@ def main() -> int:
         },
         "configuration": {
             "requested_vocab_sizes": args.vocab_sizes,
+            "self_vocab_size": args.self_vocab_size,
             "min_frequency": 2,
             "round_trip_required": True,
             "normalization": "none / identity",
@@ -300,11 +349,15 @@ def main() -> int:
         "interpretation_limits": [
             "The source dataset is a Chinese construction/slot-grounding corpus, not broad natural-language pretraining data.",
             "A tokenizer-only token reduction does not prove lower training FLOPs or improved semantic learning.",
-            "If actual vocabulary size is below the requested 32k, the corpus does not support a full 32k vocabulary comparison.",
+            "If actual vocabulary size is below requested 32k or 44k, the corpus does not support that full-size comparison.",
+            "The ADGI self-vocabulary arm is a literal n-gram dictionary with byte fallback; it is not evidence of semantic or model-quality gains.",
             "No HALC semantic-template or semantic-sharing implementation is measured by this experiment.",
         ],
     }
 
+    report["results"].append(_train_character_fallback(
+        train_texts, holdout_texts, args.repeats,
+    ))
     report["results"].append({
         "backend": "ADGI fixed UTF-8 byte tokenizer",
         "requested_vocab_size": 260,
@@ -318,12 +371,12 @@ def main() -> int:
         ),
         "train_seconds": 0.0,
     })
+    report["results"].append(_train_halc(
+        train_texts, holdout_texts, args.self_vocab_size, args.repeats,
+    ))
     for vocab_size in args.vocab_sizes:
         if vocab_size == 2048:
             report["results"].append(_train_adgi_byte_bpe(
-                train_texts, holdout_texts, vocab_size, args.repeats,
-            ))
-            report["results"].append(_train_halc(
                 train_texts, holdout_texts, vocab_size, args.repeats,
             ))
         report["results"].append(_train_tokenizers_bpe(
