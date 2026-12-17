@@ -359,7 +359,7 @@ class NativeTransformerTests(unittest.TestCase):
    b=m(x,labels=labels,attention_mask=mask)["loss"]
   self.assertTrue(torch.allclose(a,b,atol=1e-7,rtol=1e-7))
  def test_reserved_vocab_rows_are_rejected_as_inputs_and_masked_from_outputs(self):
-  model=build_model(self.config(vocab_size=270,reserved_token_ids=(269,))).eval()
+  model=build_model(self.config(vocab_size=270,reserved_token_ids=(269,),enable_lcsi=True)).eval()
   tokens=torch.tensor([[1,10,11,12]])
   with torch.no_grad():
    logits=model(tokens)["logits"]
