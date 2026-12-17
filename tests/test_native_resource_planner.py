@@ -225,3 +225,12 @@ def test_planner_rejects_invalid_host_fragmentation_margin(bad_margin):
             absolute_reserve_bytes=500, host_total_bytes=8_000,
             host_free_bytes=4_000, host_fragmentation_margin=bad_margin,
         )
+
+
+@pytest.mark.parametrize("field", ["fragmentation_margin", "host_fragmentation_margin"])
+def test_planner_rejects_boolean_fragmentation_margin(field):
+    with pytest.raises(ValueError, match=field):
+        ResourceBudget(
+            total_vram_bytes=8_000, free_vram_bytes=4_000,
+            absolute_reserve_bytes=500, **{field: True},
+        )
