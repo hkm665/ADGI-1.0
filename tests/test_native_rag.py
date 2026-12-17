@@ -7,10 +7,10 @@ from unittest.mock import patch
 
 try:
     import torch
-
-from adgi.native_evidence_prompt import EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256
 except ImportError:
     torch = None
+
+from adgi.native_evidence_prompt import EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256
 
 from adgi.foundation_retrieval import FoundationRetrievalHit
 from adgi.native_evidence import EvidenceRecord, build_evidence_context
