@@ -298,3 +298,6 @@ The native pretraining data-path audit also distinguishes packing from continuou
 - TokenBlockDataset uses overlapping blocks within each document; a shorter document remains a shorter effective sample.
 - Optional PackedTokenBlockDataset packs independent segments for padding efficiency but uses segment IDs, reset position IDs and ignored first labels to prevent cross-segment causal leakage.
 - This is not equivalent to a persistent memory state carried across successive chunks. The new diagnostic uses LongContextCausalTrainer explicitly to test ordered cross-chunk memory continuity.
+
+
+The final harness revision records device name, platform, Python/PyTorch versions, CPU thread count and source revision. It reports base-model and trainer-total parameter counts separately. Default memory capacity is 64 slots; with canonical d_model=256 the latent state is expected to contain 16,384 scalar values, and the actual runtime shape/count is emitted rather than assumed. Smoke runs may override expected bytes; canonical 48-layer runs remain pinned to 614,400 bytes.
