@@ -380,6 +380,12 @@ def register_version_package(
     digest = verified["package_sha256"]
     with _exclusive_lock(root):
         _reconcile_pending_intent(root)
+        events = _read_events(root)
+        registered_digests = {
+            event["payload"]["package_sha256"]
+            for event in events
+            if event["event_type"] == "REGISTERED"
+        }
         packages = root / PACKAGES_DIR
         packages_was_missing = not packages.exists()
         packages.mkdir(parents=True, exist_ok=True)
@@ -389,8 +395,16 @@ def register_version_package(
             raise ValueError("registry packages directory must be a real directory")
         destination = _package_path(root, digest)
         if destination.exists():
-            existing = verify_version_package(destination, expected_package_sha256=digest)
-            return {"package_sha256": digest, "package_path": str(destination), "already_registered": True}
+            verify_version_package(destination, expected_package_sha256=digest)
+            recovered_registration = digest not in registered_digests
+            if recovered_registration:
+                _append_event(root, "REGISTERED", {"package_sha256": digest})
+            return {
+                "package_sha256": digest,
+                "package_path": str(destination),
+                "already_registered": True,
+                "registration_recovered": recovered_registration,
+            }
         temporary = Path(tempfile.mkdtemp(prefix=digest + ".", dir=str(packages)))
         shutil.rmtree(temporary)
         try:
@@ -401,7 +415,8 @@ def register_version_package(
             _fsync_tree(temporary)
             os.replace(temporary, destination)
             _fsync_directory(packages)
-            _append_event(root, "REGISTERED", {"package_sha256": digest})
+            if digest not in registered_digests:
+                _append_event(root, "REGISTERED", {"package_sha256": digest})
         finally:
             if temporary.exists():
                 shutil.rmtree(temporary)
