@@ -35,6 +35,20 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertEqual(len(docs), 4)
             self.assertEqual(corpus_fingerprint(docs), corpus_fingerprint(list(reversed(docs))))
 
+
+    def test_jsonl_ingestion_preserves_leading_trailing_whitespace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "whitespace.jsonl"
+            original = "  第一行\\n第二行  "
+            self.write_jsonl(path, [{"id": "exact", "text": original}])
+            docs = load_text_documents(path)
+            self.assertEqual(docs[0].text, original)
+
+    def test_corpus_fingerprint_includes_source_provenance(self):
+        first = [TextDocument("doc", "same text", "source-a")]
+        second = [TextDocument("doc", "same text", "source-b")]
+        self.assertNotEqual(corpus_fingerprint(first), corpus_fingerprint(second))
+
     def test_document_split_is_deterministic_and_disjoint(self):
         docs = [TextDocument(f"d{i}", f"text {i}", "fixture") for i in range(10)]
         train_a, validation_a = split_text_documents(docs, seed=31)
