@@ -66,6 +66,9 @@ def _architecture_payload(config: Any, model: Any | None) -> dict:
         config_data = dict(config)
     else:
         raise TypeError("config must be a mapping or expose to_dict()")
+    # Activation checkpointing is an execution policy, not an architecture
+    # dimension; keep it out of the immutable base-model fingerprint.
+    config_data.pop("activation_checkpointing", None)
     payload = {
         "schema": ARCHITECTURE_SCHEMA,
         "config": config_data,
