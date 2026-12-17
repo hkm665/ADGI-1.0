@@ -238,3 +238,54 @@ This confirms the new merge/expand pipeline is lossless and executes in CI. The 
 
 
 Prototype boundary clarification: the current BPE_c probe merges HALC dense first-layer Token IDs as atomic symbol surrogates. It does not yet consume the production fixed-length-codeword wire stream or the finalized codeword-to-dense-ID adapter. Therefore its successful round-trip validates the two-stage symbol merge/expansion path only; it is not a physical fixed-codeword serialization benchmark.
+
+
+## 11. BPE_c on first-layer HALC IDs — alpha66 diagnostic only
+
+**Workflow:** [#50133561506](https://github.com/hkm665/ADGI-1.0/actions/runs/50133561506) — SUCCESS  
+**Artifact:** [codeword-sequence BPE diagnostic](https://github.com/hkm665/ADGI-1.0/actions/runs/50133561506/artifacts/17153517983)  
+**Code revision:** `c3a889e833feae55d05633cdfaaf092d50c40929` (differential-oracle follow-up; the measured tokenizer implementation is inherited from PR #180 HEAD `0e2a8b56d1dd073e53ced2234c29f7a4b95b9164`)
+
+The diagnostic trains a second-stage BPE over the first-layer HALC dense integer Token IDs. It does **not** operate on the production fixed-length codeword wire stream, UTF-8 bytes, or the textual spelling of codewords.
+
+| Metric | Measured value |
+|---|---:|
+| Training source bytes | 118,044 |
+| Holdout source bytes | 29,247 |
+| First-layer HALC actual vocabulary | 2,048 |
+| First-layer HALC holdout Tokens | 8,151 |
+| BPE_c merge count | 16 |
+| BPE_c actual total vocabulary | 2,064 |
+| BPE_c holdout Tokens | 7,815 |
+| Raw-text ByteLevel BPE requested vocabulary | 32,000 |
+| Raw-text ByteLevel BPE actual vocabulary | 2,351 |
+| Raw-text ByteLevel BPE holdout Tokens | 5,795 |
+| BPE_c training time | 0.02005 seconds |
+| Exact expansion / round trip | true |
+
+Interpretation:
+- BPE_c reduces the first-layer HALC holdout Token count by 336 Tokens (about **4.12%**).
+- BPE_c still uses 2,020 more Tokens than raw-text ByteLevel BPE (about **34.86%** more).
+- The raw-text ByteLevel BPE arm did not reach its requested 32,000 entries; its actual vocabulary was only 2,351. This is not a matched-vocabulary comparison.
+- The second-stage merge table, first-layer dictionary, framing, indexes and checksums are not included in the Token count comparison as physical bytes. No end-to-end wire-storage ratio is established.
+- The 118,044-byte training partition is synthetic alpha66 diagnostic data, far below the required 100-MB provenance-qualified corpus gate. The measured 0.02005-second time is not a scale benchmark.
+
+**Decision:** retain BPE_c as a research prototype because it is lossless and its optimized implementation now has a randomized differential correctness test. Do not select it as a production tokenizer or claim a compression advantage. Its current measured Token efficiency remains behind raw-text BPE on this diagnostic corpus.
+
+## 12. Compositionality probe artifacts — data-construction validation only
+
+Two synthetic probe artifacts were uploaded by the same successful HALC workflow:
+
+- [Single-family approval-role-action probe](https://github.com/hkm665/ADGI-1.0/actions/runs/50133561506/artifacts/17153987308)
+- [Three-family probe](https://github.com/hkm665/ADGI-1.0/actions/runs/50133561506/artifacts/17153582973)
+
+The three-family artifact contains 39 training, 6 validation and 9 test records across approval-role-action, leave-role-action and payroll-item-review families. It reserves three held-out member combinations: legal approval, union approval and allowance review. Each held-out composition is encoded as its two component surfaces, with exact round trip and no whole-phrase token in the test arm.
+
+The artifact explicitly records:
+- synthetic data only; no human annotation;
+- semantic generalization not evaluated;
+- model training not allowed by this probe;
+- vocabulary sizes are not matched between selective and all-whole-phrase arms;
+- component/surface exposure is recorded separately from held-out member combinations.
+
+The all-whole-phrase arm records more phrase hits on train/validation than the selective arm, but both have zero held-out phrase hits. This demonstrates only literal phrase admission and reversible component encoding. It does not show that a trained model has learned to infer an unseen composition. A model-level experiment requires a pre-registered matched-parameter/token-budget design, multiple seeds, held-out family evaluation and an independently scored semantic output.
