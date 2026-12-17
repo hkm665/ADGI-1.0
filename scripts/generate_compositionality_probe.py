@@ -337,6 +337,17 @@ def generate_probe(spec: dict, output_dir: Path) -> dict:
                 name: common_model_rows - payload["metrics"]["actual_vocab_size"]
                 for name, payload in arms.items()
             },
+            "reserved_token_ids_per_arm": {
+                name: list(range(payload["metrics"]["actual_vocab_size"], common_model_rows))
+                for name, payload in arms.items()
+            },
+            "model_config_contract": {
+                "vocab_size": common_model_rows,
+                "reserved_token_ids_field": "NativeTransformerConfig.reserved_token_ids",
+                "input_reserved_ids_rejected": True,
+                "reserved_output_logits_masked": True,
+                "reserved_training_targets_rejected": True
+            },
             "reserved_output_classes_must_be_masked": True,
             "reserved_rows_must_never_appear_as_training_targets": True,
         },
