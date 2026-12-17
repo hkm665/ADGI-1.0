@@ -52,11 +52,49 @@ def _canonical_bytes(value: Any) -> bytes:
     ).encode("utf-8")
 
 
+def _fsync_directory(path: Path) -> None:
+    """Persist directory-entry changes on the containing filesystem."""
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _fsync_tree(root: Path) -> None:
+    """Durably flush every regular file and directory before publishing a package."""
+    directories: list[Path] = []
+    for current, child_directories, filenames in os.walk(root, topdown=True, followlinks=False):
+        directory = Path(current)
+        directories.append(directory)
+        for name in child_directories:
+            child = directory / name
+            if child.is_symlink():
+                raise ValueError("immutable package tree cannot contain symlink directories")
+        for name in filenames:
+            file_path = directory / name
+            if file_path.is_symlink() or not file_path.is_file():
+                raise ValueError("immutable package tree can contain only regular files")
+            fd = os.open(
+                file_path,
+                os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
+            )
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+    for directory in reversed(directories):
+        _fsync_directory(directory)
+
+
 @contextmanager
 def _exclusive_lock(root: Path) -> Iterator[None]:
     if fcntl is None:
         raise RuntimeError("atomic version registry locking requires POSIX fcntl support")
+    root_was_missing = not root.exists()
     root.mkdir(parents=True, exist_ok=True)
+    if root_was_missing:
+        _fsync_directory(root.parent)
     if root.is_symlink() or not root.is_dir():
         raise ValueError("registry_root must be a real directory, not a symlink")
     lock_path = root / ".registry.lock"
@@ -120,11 +158,7 @@ def _write_pointer(root: Path, pointer: dict[str, Any]) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, destination)
-        directory_fd = os.open(root, os.O_RDONLY)
-        try:
-            os.fsync(directory_fd)
-        finally:
-            os.close(directory_fd)
+        _fsync_directory(root)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
@@ -234,6 +268,7 @@ def _append_event(root: Path, event_type: str, payload: dict[str, Any]) -> dict[
     }
     event = {**unsigned, "event_sha256": canonical_sha256(unsigned)}
     path = root / EVENTS_NAME
+    journal_was_missing = not path.exists()
     fd = os.open(
         path,
         os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0),
@@ -250,6 +285,8 @@ def _append_event(root: Path, event_type: str, payload: dict[str, Any]) -> dict[
         os.fsync(fd)
     finally:
         os.close(fd)
+    if journal_was_missing:
+        _fsync_directory(root)
     return event
 
 
@@ -338,7 +375,10 @@ def register_version_package(
     with _exclusive_lock(root):
         _reconcile_pending_intent(root)
         packages = root / PACKAGES_DIR
+        packages_was_missing = not packages.exists()
         packages.mkdir(parents=True, exist_ok=True)
+        if packages_was_missing:
+            _fsync_directory(root)
         if packages.is_symlink() or not packages.is_dir():
             raise ValueError("registry packages directory must be a real directory")
         destination = _package_path(root, digest)
@@ -352,7 +392,9 @@ def register_version_package(
             copied = verify_version_package(temporary, expected_package_sha256=digest)
             if copied["package_sha256"] != digest:
                 raise ValueError("copied package identity changed during registration")
+            _fsync_tree(temporary)
             os.replace(temporary, destination)
+            _fsync_directory(packages)
             _append_event(root, "REGISTERED", {"package_sha256": digest})
         finally:
             if temporary.exists():
