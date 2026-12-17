@@ -76,7 +76,6 @@ class NativeVersionRegistryTests(unittest.TestCase):
     def test_new_event_journal_creation_fsyncs_registry_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            root.mkdir()
             with patch.object(registry_module, "_fsync_directory") as sync_directory:
                 _append_event(root, "REGISTERED", {"package_sha256": "a" * 64})
             sync_directory.assert_called_once_with(root)
