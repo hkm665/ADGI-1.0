@@ -127,57 +127,59 @@ class LongContextRuntime:
             byte_offsets.append(byte_offsets[-1] + len(piece))
         spans: list[EvidenceSpan] = []
         was_training = bool(self.model.training)
-        self.model.eval()
-        with torch.inference_mode():
-            token_start = 0
-            chunk_index = 0
-            while token_start < len(token_ids):
-                token_end = min(token_start + self.chunk_tokens, len(token_ids))
-                # UTF-8 code points may span multiple byte tokens. Move the
-                # window edge backward to the previous valid code-point boundary.
-                while token_end > token_start:
-                    candidate = raw[byte_offsets[token_start]:byte_offsets[token_end]]
-                    try:
-                        candidate.decode("utf-8", errors="strict")
-                        break
-                    except UnicodeDecodeError:
-                        token_end -= 1
-                if token_end == token_start:
-                    raise RuntimeContextError(
-                        "chunk_tokens is too small to contain the next complete UTF-8 code point"
+        try:
+            self.model.eval()
+            with torch.inference_mode():
+                token_start = 0
+                chunk_index = 0
+                while token_start < len(token_ids):
+                    token_end = min(token_start + self.chunk_tokens, len(token_ids))
+                    # UTF-8 code points may span multiple byte tokens. Move the
+                    # window edge backward to the previous valid code-point boundary.
+                    while token_end > token_start:
+                        candidate = raw[byte_offsets[token_start]:byte_offsets[token_end]]
+                        try:
+                            candidate.decode("utf-8", errors="strict")
+                            break
+                        except UnicodeDecodeError:
+                            token_end -= 1
+                    if token_end == token_start:
+                        raise RuntimeContextError(
+                            "chunk_tokens is too small to contain the next complete UTF-8 code point"
+                        )
+                    window = token_ids[token_start:token_end]
+                    input_ids = torch.tensor([window], dtype=torch.long, device=device)
+                    result = self.model(
+                        input_ids,
+                        compute_logits=False,
+                        return_hidden_states=True,
                     )
-                window = token_ids[token_start:token_end]
-                input_ids = torch.tensor([window], dtype=torch.long, device=device)
-                result = self.model(
-                    input_ids,
-                    compute_logits=False,
-                    return_hidden_states=True,
-                )
-                hidden = result.get("hidden_states") if isinstance(result, dict) else None
-                if hidden is None or hidden.ndim != 3 or hidden.shape[1] != len(window):
-                    raise RuntimeContextError("model must return [batch, tokens, hidden] hidden_states")
-                if int(getattr(result, "get", lambda *_: None)("executed_layers", self.model.config.n_layers)) != self.model.config.n_layers:
-                    raise RuntimeContextError("model did not execute every configured Transformer layer")
-                byte_start, byte_end = byte_offsets[token_start], byte_offsets[token_end]
-                chunk_bytes = raw[byte_start:byte_end]
-                if b"".join(pieces[token_start:token_end]) != chunk_bytes:
-                    raise RuntimeContextError("chunk byte coverage mismatch")
-                spans.append(EvidenceSpan(
-                    source_id=source_id,
-                    chunk_index=chunk_index,
-                    byte_start=byte_start,
-                    byte_end=byte_end,
-                    token_start=token_start,
-                    token_end=token_end,
-                    text=chunk_bytes.decode("utf-8", errors="strict"),
-                    hidden_state_digest=hashlib.sha256(
-                        hidden.detach().float().cpu().contiguous().numpy().tobytes()
-                    ).hexdigest(),
-                ))
-                token_start = token_end
-                chunk_index += 1
-
-        self.model.train(was_training)
+                    hidden = result.get("hidden_states") if isinstance(result, dict) else None
+                    if hidden is None or hidden.ndim != 3 or hidden.shape[1] != len(window):
+                        raise RuntimeContextError("model must return [batch, tokens, hidden] hidden_states")
+                    if int(getattr(result, "get", lambda *_: None)("executed_layers", self.model.config.n_layers)) != self.model.config.n_layers:
+                        raise RuntimeContextError("model did not execute every configured Transformer layer")
+                    byte_start, byte_end = byte_offsets[token_start], byte_offsets[token_end]
+                    chunk_bytes = raw[byte_start:byte_end]
+                    if b"".join(pieces[token_start:token_end]) != chunk_bytes:
+                        raise RuntimeContextError("chunk byte coverage mismatch")
+                    spans.append(EvidenceSpan(
+                        source_id=source_id,
+                        chunk_index=chunk_index,
+                        byte_start=byte_start,
+                        byte_end=byte_end,
+                        token_start=token_start,
+                        token_end=token_end,
+                        text=chunk_bytes.decode("utf-8", errors="strict"),
+                        hidden_state_digest=hashlib.sha256(
+                            hidden.detach().float().cpu().contiguous().numpy().tobytes()
+                        ).hexdigest(),
+                    ))
+                    token_start = token_end
+                    chunk_index += 1
+    
+        finally:
+            self.model.train(was_training)
         if byte_offsets[-1] != len(raw):
             raise RuntimeContextError("token byte offsets do not cover the complete source")
         source = ContextSource(
