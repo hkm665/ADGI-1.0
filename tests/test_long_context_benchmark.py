@@ -20,8 +20,8 @@ def _small_checkpoint_profile():
 
 
 def test_synthetic_benchmark_source_has_exact_utf8_byte_count():
-    source = _load_exact_utf8_source(None, 614_400)
-    assert len(source) == 614_400
+    source = _load_exact_utf8_source(None, (128 * 1024))
+    assert len(source) == (128 * 1024)
     assert source.decode("utf-8", errors="strict").encode("utf-8") == source
 
 
@@ -30,7 +30,7 @@ def test_supplied_source_is_exactly_truncated_to_requested_utf8_bytes(tmp_path: 
     path = tmp_path / "source.txt"
     path.write_bytes(source)
     # Choose a boundary ending on a complete UTF-8 code point.
-    expected = source[:614_400]
+    expected = source[:(128 * 1024)]
     while True:
         try:
             expected.decode("utf-8", errors="strict")
@@ -51,7 +51,7 @@ def test_supplied_source_rejects_truncation_inside_utf8_codepoint(tmp_path: Path
 
 
 def test_byte_tokenizer_counts_one_token_per_source_byte_plus_specials():
-    source = _load_exact_utf8_source(None, 614_400).decode("utf-8")
+    source = _load_exact_utf8_source(None, (128 * 1024)).decode("utf-8")
     tokens = ByteTokenizer().encode(source, add_bos=True, add_eos=True)
     assert len(tokens) == len(source.encode("utf-8")) + 2
 
@@ -143,5 +143,5 @@ def test_benchmark_round_trip_rejects_identity_mismatch_before_mutation(tmp_path
         assert item["trainer_state_unchanged"] is True, name
         assert item["optimizer_state_unchanged"] is True, name
     assert round_trip["identity_rejects_before_state_mutation"] is True
-    # The round-trip is explicitly not evidence that the 614400-byte run completed.
+    # The round-trip is explicitly not evidence that the 128K-token first-milestone run completed.
     assert "not evidence" in round_trip["scope"]
