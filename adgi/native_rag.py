@@ -298,6 +298,12 @@ class NativeEvidenceRAGPipeline:
             raise ValueError("source_id must be a non-empty string")
         if not callable(authorize_source):
             raise TypeError("authorize_source callback is required")
+        if session_id is not None and session_id != source_id:
+            raise NativeEvidenceRAGError(
+                "long-source RAG requires a source-isolated session_id equal to source_id"
+            )
+        # A document's CMR state must not inherit another document's memory.
+        session_id = source_id
         runtime_model = getattr(runtime, "model", None)
         answer_model = getattr(self.answerer, "model", None)
         if runtime_model is None or runtime_model is not answer_model:

@@ -123,6 +123,8 @@ class LongContextRuntime:
                 raise RuntimeContextError("causal_memory must implement empty_state, retrieve and write")
         self.causal_memory = causal_memory
         self.sources: dict[str, ContextSource] = {}
+        self._source_sessions: dict[str, str] = {}
+        self._session_sources: dict[str, set[str]] = {}
         self._session_memory_states: dict[str, Any] = {}
         self._session_positions: dict[str, int] = {}
         self._session_memory_evidence: dict[str, dict[int, EvidenceSpan]] = {}
@@ -398,11 +400,62 @@ class LongContextRuntime:
         )
         self.sources[source_id] = source
         self._retained_bytes += len(raw)
+        self._source_sessions[source_id] = session_id
+        self._session_sources.setdefault(session_id, set()).add(source_id)
         if self.causal_memory is not None:
             self._session_memory_states[session_id] = memory_state
             self._session_positions[session_id] = memory_position
             self._session_memory_evidence[session_id] = memory_evidence
         return source
+
+    def release_source(self, source_id: str) -> bool:
+        """Release one retained source and its private causal-memory session.
+
+        A source in a shared causal-memory session cannot be removed alone:
+        its memory slots may be parents of other sources. Use release_session()
+        to remove the complete shared session atomically from runtime indexes.
+        """
+        if not isinstance(source_id, str) or not source_id.strip():
+            raise RuntimeContextError("source_id must be a non-empty string")
+        source = self.sources.get(source_id)
+        if source is None:
+            return False
+        session_id = self._source_sessions.get(source_id)
+        session_sources = self._session_sources.get(session_id, set())
+        if self.causal_memory is not None and len(session_sources) > 1:
+            raise RuntimeContextError(
+                "cannot release one source from a shared causal-memory session; release the complete session"
+            )
+
+        self.sources.pop(source_id)
+        self._retained_bytes -= len(source.raw_bytes)
+        self._source_sessions.pop(source_id, None)
+        if session_id is not None:
+            session_sources.discard(source_id)
+            if not session_sources:
+                self._session_sources.pop(session_id, None)
+                self._session_memory_states.pop(session_id, None)
+                self._session_positions.pop(session_id, None)
+                self._session_memory_evidence.pop(session_id, None)
+        return True
+
+    def release_session(self, session_id: str) -> int:
+        """Release every source and causal-memory state owned by one session."""
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise RuntimeContextError("session_id must be a non-empty string")
+        source_ids = tuple(self._session_sources.get(session_id, set()))
+        removed = 0
+        for source_id in source_ids:
+            source = self.sources.pop(source_id, None)
+            if source is not None:
+                self._retained_bytes -= len(source.raw_bytes)
+                removed += 1
+            self._source_sessions.pop(source_id, None)
+        self._session_sources.pop(session_id, None)
+        self._session_memory_states.pop(session_id, None)
+        self._session_positions.pop(session_id, None)
+        self._session_memory_evidence.pop(session_id, None)
+        return removed
 
     def retrieve_causal_evidence(
         self, query: str, *, session_id: str, top_k: int | None = None

@@ -85,10 +85,12 @@ result = system.answer_from_long_source(
     question="What does the document say about feature X?",
     knowledge_kind="document_evidence",
     authorize_source=authorize_source,
-    session_id=server_resolved_session_id,
+    session_id=server_generated_immutable_source_id,
     limit=5,
 )
 ```
+
+The long-source RAG adapter binds the runtime session to the same immutable `source_id`; passing a shared conversation/session ID is rejected to prevent causal-memory state from crossing document boundaries. Call `runtime.release_source(source_id)` when the document is no longer needed. If multiple documents intentionally share a CMR session through the lower-level runtime API, release them together with `release_session(session_id)`; releasing one source from a shared CMR session fails closed.
 
 The source ACL is checked against the exact SHA-256 before any model window runs, then checked again during source retrieval. Evidence retrieval is restricted to that exact source ID; unrelated sources in the same runtime are not searched. The source is processed through bounded windows and exact byte/token coverage is checked before returning.
 
