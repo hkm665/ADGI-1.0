@@ -36,8 +36,9 @@ def _source(byte_count: int) -> bytes:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bytes", type=int, default=102400,
-                        help="exact UTF-8 source byte count; maximum 614400")
+    parser.add_argument("--bytes", type=int, default=None,
+                        help="expected UTF-8 source byte count; maximum 614400")
+    parser.add_argument("--input-file", default="", help="use this exact UTF-8 source file instead of synthetic ASCII control data")
     parser.add_argument("--chunk-tokens", type=int, default=4096)
     parser.add_argument("--checkpoint", default="", help="load a trained canonical 48-layer checkpoint; requires --tokenizer-metadata")
     parser.add_argument("--tokenizer-metadata", default="",
@@ -51,8 +52,19 @@ def main() -> None:
     parser.add_argument("--output", default="")
     args = parser.parse_args()
 
-    if not 1 <= args.bytes <= 614400:
+    if args.bytes is not None and not 1 <= args.bytes <= 614400:
         parser.error("--bytes must be between 1 and 614400")
+    if args.input_file:
+        raw = Path(args.input_file).read_bytes()
+        if not 1 <= len(raw) <= 614400:
+            parser.error("--input-file must contain between 1 and 614400 bytes")
+        if args.bytes is not None and len(raw) != args.bytes:
+            parser.error("--bytes does not match the actual --input-file byte count")
+        source_origin = "supplied_utf8_file"
+    else:
+        requested_bytes = args.bytes if args.bytes is not None else 102400
+        raw = _source(requested_bytes)
+        source_origin = "synthetic_ascii_control"
     if args.chunk_tokens <= 0 or args.cpu_threads <= 0:
         parser.error("--chunk-tokens and --cpu-threads must be positive")
     if args.device == "cuda" and not torch.cuda.is_available():
@@ -107,9 +119,6 @@ def main() -> None:
             retrieval_slots=min(args.memory_slots, args.memory_capacity),
         ).to(device).eval()
 
-    raw = _source(args.bytes)
-    if len(raw) != args.bytes:
-        raise AssertionError("synthetic source byte count mismatch")
     runtime = LongContextRuntime(
         model,
         tokenizer,
@@ -161,6 +170,8 @@ def main() -> None:
         "model_weights": model_weights,
         "checkpoint_sha256": checkpoint_sha256,
         "source_bytes": len(raw),
+        "source_origin": source_origin,
+        "source_file_name": Path(args.input_file).name if args.input_file else None,
         "source_sha256": source.sha256,
         "token_count": source.token_count,
         "token_ids_sha256": token_ids_sha256,
@@ -170,7 +181,7 @@ def main() -> None:
             "metadata_provided": bool(args.tokenizer_metadata),
             "vocab_size": tokenizer.vocab_size,
             "metadata_sha256": tokenizer_metadata_sha256,
-            "metadata_file": args.tokenizer_metadata or None,
+            "metadata_file": Path(args.tokenizer_metadata).name if args.tokenizer_metadata else None,
             "qualified_production_tokenizer": False,
         },
         "window_count": len(source.spans),
@@ -213,12 +224,12 @@ def main() -> None:
             if memory is not None else "not_enabled"
         ),
         "limitations": [
-            "Synthetic ASCII source; does not establish language comprehension.",
-            "A trained checkpoint may be loaded for compute-path evidence, but synthetic ASCII input does not establish semantic quality.",
+            "This benchmark establishes the compute path, not semantic quality.",
             "Tokenizer metadata presence is recorded; production corpus/license provenance is not certified by this benchmark.",
-            "Without --tokenizer-metadata, the benchmark uses the untrained byte fallback and is not production-tokenizer evidence.",
-            "One source per fresh process; session restart persistence is not tested.",
+            "If --tokenizer-metadata is omitted, the benchmark uses the untrained byte fallback and is not production-tokenizer evidence.",
+            "If --checkpoint is omitted, model weights are seeded random initialization and are compute-only evidence.",
             "Causal-memory mode uses randomly initialized memory weights unless explicitly replaced by a trained artifact.",
+            "One source per fresh process; session restart persistence is not tested.",
             "Peak RSS is process high-water mark; run each byte size in a separate process for comparable measurements.",
         ],
     }
