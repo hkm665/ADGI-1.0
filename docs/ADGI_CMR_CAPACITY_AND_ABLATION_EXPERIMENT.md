@@ -4,7 +4,7 @@ Status: research protocol plus additional held-out telemetry. No result is claim
 
 ## Scope separation
 
-The 600 KiB requirement is the conversation-runtime ingress target. This experiment is a separate question: how much useful cross-chunk information a bounded recurrent state carries during causal training/evaluation. It does not turn 600 KiB into a pretraining-document requirement.
+The retired 614,400-byte threshold is not a product ingress limit or a model-context target. Raw UTF-8 ingress uses a configurable 4 MiB safety guard; whole-request model context is token-budgeted (128K first stable milestone / 256K formal design target). This experiment is a separate question: how much useful cross-chunk information a bounded recurrent state carries during causal training/evaluation. It does not turn either byte guard or context-window target into a pretraining-document requirement.
 
 The existing multi-document runner remains opt-in and separate from the default native-pretraining CLI. Its current backend is the latent-reducer path. The current report's memory-on/off comparison uses the same trained Transformer weights; memory-off disables recurrent memory only during matched evaluation. This is a useful inference ablation, but it is not the four-arm training ablation and must not be described as one.
 
@@ -57,7 +57,7 @@ python -m scripts.run_cmr_capacity_sweep \
   --device cuda
 ```
 
-The runner validates actual token lengths, train/held-out family and normalized-content separation, writes each checkpoint/report under a unique length/seed directory, hashes checkpoints incrementally, and atomically updates the aggregate report after every completed run. An interrupted sweep remains marked RUNNING with completed run records preserved. Smoke-profile results validate orchestration only and are not canonical 48-layer measurements.
+The runner validates actual token lengths, train/held-out family and normalized-content separation, requires equal total training target-token budgets across all length arms, and packs documents into exact 65,536-target-token optimizer steps by default. Thus each length arm has equal optimizer-step count, equal total target tokens, and equal tokens per step; any non-divisible or unequal corpus budget fails closed. It writes each checkpoint/report under a unique length/seed directory, hashes checkpoints incrementally, and atomically updates the aggregate report after every completed run. An interrupted sweep remains marked RUNNING with completed run records preserved. Smoke-profile results validate orchestration only and are not canonical 48-layer measurements.
 
 ## Four-arm training ablation
 
@@ -70,7 +70,7 @@ Run on a separate research branch, not as a prerequisite for candidate software 
 
 All arms share model initialization, tokenizer artifact, document-family split, effective training tokens, chunk size, optimizer, update count, random seeds and evaluation positions. Where an arm has no memory parameters, report that explicitly rather than inventing zero gradients. Keep the existing default pretraining path unchanged until this ablation shows a repeatable benefit.
 
-The four arms must report the same held-out metrics as the capacity curve, plus objective decomposition, per-module gradient and parameter-relative update norms, checkpoint identity, and per-document reset audit events (reset count, pre-reset and post-reset state digests, and confirmation that no read crossed a document boundary).
+The four arms must report the same held-out metrics as the capacity curve, plus objective decomposition, per-module gradient and parameter-relative update norms, checkpoint identity, and per-document reset audit events (reset count, pre-reset and post-reset state digests, and confirmation that no read crossed a document boundary). For training fairness, compare exact total target tokens, exact tokens per optimizer step and optimizer-step count; epochs or document count alone are not a budget.
 
 ## Leakage and fairness controls
 
@@ -86,9 +86,9 @@ The four arms must report the same held-out metrics as the capacity curve, plus 
 
 ## Current implementation delta
 
-The opt-in multi-document runner now emits a paired late-quarter held-out loss for memory-on and memory-off, plus the actual recurrent-state tensor byte count. This supplements the all-token loss and makes long-distance degradation visible. The test suite checks target-count parity and state-byte accounting.
+The opt-in multi-document runner emits paired late-quarter held-out loss for memory-on and memory-off, actual recurrent-state tensor byte count, explicit per-document reset events with pre/post digests, and optimizer target-token accounting. It supports strict fixed-token optimizer steps; the capacity sweep requires equal total train target tokens and exact per-step token budgets across length arms. `lm_loss` returned by `backward_document` is already a token-weighted mean over TBPTT windows; multiplying it by that document's target count correctly recovers the numerator for corpus-level nats/token aggregation. This is not a double-weighting defect.
 
-Still not implemented by this protocol commit: automated 1K/4K/16K/64K sweep orchestration, the base/context-prefix/CMR/joint training arms, controlled larger-state arm, and production natural-language evaluation. These remain explicit work items; no capacity or quality conclusion is claimed.
+Still not implemented by this protocol: the base/context-prefix/CMR/joint training arms, controlled larger-state arm, and production natural-language evaluation. The capacity runner's token-budgeted sweep is now implemented but still requires actual provenance-qualified corpora and completed measured runs; no capacity or quality conclusion is claimed.
 
 ## Promotion rule
 
@@ -98,4 +98,4 @@ Do not wire CMR into default native pretraining, change the canonical model prof
 - four-arm ablation showing CMR or joint improvement against matched baselines;
 - no document leakage and auditable state resets;
 - measured compute/memory costs on named target hardware;
-- separately, the 614,400-byte runtime ingress test with a trained 48-layer model and production tokenizer.
+- separately, token-budgeted 128K first-stable / 256K formal whole-request runtime tests with a trained 48-layer model and production tokenizer; raw-byte ingress safety is tested independently against the configured 4 MiB guard.
