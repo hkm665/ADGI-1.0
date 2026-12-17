@@ -9,6 +9,7 @@ from collections import Counter
 from dataclasses import dataclass
 import hashlib
 import json
+import re
 from typing import Iterable, Mapping, Sequence
 
 BASE_VOCAB_SIZE = 260
@@ -176,11 +177,40 @@ class HALCTokenizer:
         return tokenizer
 
 
+_VARIABLE_MARKERS = re.compile(
+    r"[0-9０-９]|[{}<>$%]|(?:\\b(?:if|then|else|when|where|amount|date|name|id)\\b)",
+    re.IGNORECASE,
+)
+_SENTENCE_OR_SLOT_PUNCTUATION = set("。！？!?；;：:，,、()（）[]【】")
+ 
+def is_fixed_literal_candidate(surface: str) -> bool:
+    """Conservative lexical screen, not an entity recognizer or semantic proof.
+
+    Reject obvious values, placeholders, control syntax and sentence-like
+    punctuation. Proper names and context-dependent entities still require
+    explicit human/domain lexicon approval before production admission.
+    """
+    if not isinstance(surface, str) or not surface:
+        return False
+    if any(ch.isspace() or ord(ch) < 0x20 for ch in surface):
+        return False
+    if any(ch in _SENTENCE_OR_SLOT_PUNCTUATION for ch in surface):
+        return False
+    if _VARIABLE_MARKERS.search(surface):
+        return False
+    return True
+
+
 def mine_ngram_entries(
     documents: Iterable[str], *, min_frequency: int = 3, max_chars: int = 8,
     max_entries: int = 4096,
 ) -> list[DictionaryEntry]:
-    """Mine repeated literal n-grams; this discovers compression candidates, not meanings.
+    """Mine repeated fixed-looking literal n-grams as diagnostic candidates.
+
+    Obvious numbers, placeholders, control syntax and sentence punctuation are
+    excluded. This conservative screen cannot identify arbitrary proper names
+    or prove that a phrase is semantically invariant: candidates still require
+    an approved domain lexicon/review before production vocabulary admission.
 
     Counts never cross document boundaries. Whitespace-containing candidates
     are excluded in v0.1 to avoid surprising boundary merges.
@@ -204,7 +234,7 @@ def mine_ngram_entries(
             upper = min(len(document), start + max_chars)
             for end in range(start + 2, upper + 1):
                 candidate = document[start:end]
-                if any(ch.isspace() or ord(ch) < 0x20 for ch in candidate):
+                if not is_fixed_literal_candidate(candidate):
                     continue
                 if start >= last_end_by_surface.get(candidate, -1):
                     counts[candidate] += 1
