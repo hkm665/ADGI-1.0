@@ -419,6 +419,32 @@ class NLPSystem:
             raise NLPSystemError("evidence-grounded answer pipeline failed closed") from exc
 
 
+    def answer_from_long_source(
+        self, runtime: Any, *, source_id: str, raw_bytes: bytes,
+        question: str, knowledge_kind: str,
+        authorize_source: Callable[[Mapping[str, str], str, str], bool],
+        session_id: str | None = None,
+        entities: list[str] | None = None, limit: int = 5,
+    ) -> dict[str, Any]:
+        """Process an authorized long source through bounded Native windows, then answer from exact spans."""
+        if self.evidence_pipeline is None:
+            raise NLPSystemError("Native evidence pipeline is not configured by the trusted host")
+        try:
+            return self.evidence_pipeline.answer_from_long_source(
+                runtime,
+                source_id=source_id,
+                raw_bytes=raw_bytes,
+                question=question,
+                knowledge_kind=knowledge_kind,
+                authorize_source=authorize_source,
+                session_id=session_id,
+                entities=entities,
+                limit=limit,
+            )
+        except Exception as exc:
+            raise NLPSystemError("long-source evidence answer pipeline failed closed") from exc
+
+
     def get_conversation(self, conversation_id: str) -> ConversationState:
         return self.store.load(conversation_id)
 
