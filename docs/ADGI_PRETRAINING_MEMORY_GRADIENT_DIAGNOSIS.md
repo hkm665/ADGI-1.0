@@ -69,3 +69,12 @@ Therefore use these precise labels in future reports:
 - Native default without `--use-cognitive-context`: ordinary token-block LM training; no supplied cognitive context and no recurrent CMR memory.
 
 Do not replace or regress the existing LCSI path while integrating CMR. The eventual joint training design should keep externally supplied LCSI context and internally recurrent CMR memory as distinct, separately instrumented channels, with explicit ablations for base-only, LCSI-only, CMR-only and LCSI+CMR.
+## CMR objective calibration groundwork committed
+
+The trainer now exposes `memory_aux_loss_coefficient` as an explicit finite non-negative constructor parameter (default remains 0.05), rather than a hard-coded-only constant. The coefficient is included in checkpoint identity, and the checkpoint schema is advanced to v3 so artifacts trained under different objective weights cannot be silently interchanged.
+
+`backward_document()` now accepts independent `lm_loss_scale` and `memory_loss_scale` factors. This allows a future multi-document accumulation group to normalize next-token loss by total target tokens and memory consistency loss by total consumed memory writes, rather than accidentally weighting every document equally or comparing raw gradient magnitudes.
+
+Regression tests cover the separate scaling contract and reject restoring a checkpoint under a different memory auxiliary coefficient before any trainer/optimizer state mutation. These are calibration primitives, not evidence that the default native-pretraining CLI is already integrated with CMR.
+
+Next implementation step: an opt-in multi-document CMR training entrypoint should tokenize documents with the frozen artifact, reset memory at every document boundary, batch gradient accumulation across independent document streams, and report memory writes consumed by later chunks, per-module gradients, relative parameter updates, gradient cosine, and matched held-out memory-on/off loss. Keep LCSI as a separate optional conditioning channel.
