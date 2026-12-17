@@ -161,17 +161,25 @@ def select_resource_plan(
         raise ValueError("candidate precision differs from requested policy; no implicit downgrade")
     usable = usable_vram_budget(budget)
     uses_host = any(item.host_resident_bytes > 0 for item in choices)
-    if uses_host and budget.host_free_bytes is None:
-        raise ValueError("host memory budget is required when a candidate uses CPU offload")
-    host_margin = (
-        0 if budget.host_free_bytes is None
-        else int(budget.host_free_bytes * budget.host_fragmentation_margin + 0.999999999)
-    )
-    usable_host = None if budget.host_free_bytes is None else max(
-        0, budget.host_free_bytes - budget.host_absolute_reserve_bytes - host_margin
-    )
+    if budget.host_free_bytes is None:
+        # A missing host-memory snapshot invalidates only candidates that rely
+        # on CPU residency. Preserve feasible device-resident alternatives
+        # rather than failing the entire candidate set because one option
+        # happens to require offload.
+        host_choices = tuple(item for item in choices if item.host_resident_bytes == 0)
+        if uses_host and not host_choices:
+            raise ValueError("host memory budget is required when all candidates use CPU offload")
+        usable_host = None
+    else:
+        host_margin = int(
+            budget.host_free_bytes * budget.host_fragmentation_margin + 0.999999999
+        )
+        usable_host = max(
+            0, budget.host_free_bytes - budget.host_absolute_reserve_bytes - host_margin
+        )
+        host_choices = choices
     feasible = [
-        item for item in choices
+        item for item in host_choices
         if item.device_resident_bytes >= 0 and item.device_resident_bytes <= usable
         and (usable_host is None or item.host_resident_bytes <= usable_host)
     ]
