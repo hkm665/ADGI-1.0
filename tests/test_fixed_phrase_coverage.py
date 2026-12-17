@@ -41,7 +41,12 @@ class FixedPhraseCoverageTests(unittest.TestCase):
     def test_holdout_values_fallback_and_exact_coverage_metrics(self):
         report = analyze(self.payload(), thresholds=(1.0,), codeword_bytes=2)
         row = report["threshold_results"][0]
-        # Generic "审批" remains compositional and matches in unseen "法务审批"\n        # and the variable-bearing rule instance as well as "经理审批".\n        self.assertEqual(row["fixed_phrase_hits"], 3)
+        # Generic "审批" matches inside unseen "法务审批" and the rule sentence.
+        self.assertEqual(row["fixed_phrase_hits"], 3)
+        self.assertEqual(
+            row["fixed_phrase_covered_source_bytes"] + row["fallback_bytes"],
+            row["holdout_source_bytes"],
+        )
         self.assertGreater(row["fallback_bytes"], 0)
         self.assertGreater(row["fixed_phrase_coverage"], 0)
         self.assertLess(row["fixed_phrase_coverage"], 1)
@@ -73,6 +78,23 @@ class FixedPhraseCoverageTests(unittest.TestCase):
         payload["family_completeness"]["approval_role"] = False
         with self.assertRaises(ValueError):
             analyze(payload)
+
+    def test_fixed_width_capacity_and_reserved_slots_are_enforced(self):
+        payload = {
+            "training": [{"text": "甲乙 丙丁"}],
+            "holdout": [{"text": "甲乙 丙丁"}],
+            "candidates": [
+                {"surface": "甲乙", "family_id": "f"},
+                {"surface": "丙丁", "family_id": "f"},
+            ],
+            "family_completeness": {"f": True},
+            "reserved_codewords": 65535,
+        }
+        with self.assertRaisesRegex(ValueError, "only 1 codewords"):
+            analyze(payload, codeword_bytes=2, thresholds=(0.0,))
+        payload["reserved_codewords"] = 65534
+        row = analyze(payload, codeword_bytes=2, thresholds=(0.0,))["threshold_results"][0]
+        self.assertEqual(row["usable_codeword_capacity"], 2)
 
     def test_invalid_family_and_codeword_width_rejected(self):
         payload = self.payload()
