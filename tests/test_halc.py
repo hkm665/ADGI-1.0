@@ -84,6 +84,18 @@ class HALCTokenizerTests(unittest.TestCase):
         for value in ("经理审批", "入职审批流程", "考勤异常处理", "自然语言处理"):
             self.assertTrue(is_fixed_literal_candidate(value), value)
 
+    def test_candidate_entries_require_explicit_diagnostic_override(self):
+        candidates = mine_ngram_entries(
+            ["经理审批", "经理审批", "经理审批"],
+            min_frequency=3, max_chars=8, max_entries=20,
+        )
+        self.assertTrue(candidates)
+        self.assertTrue(all(entry.admission_status == "candidate" for entry in candidates))
+        with self.assertRaisesRegex(ValueError, "unreviewed"):
+            HALCTokenizer(candidates)
+        diagnostic = HALCTokenizer(candidates, allow_unreviewed=True)
+        self.assertEqual(diagnostic.decode(diagnostic.encode("经理审批")), "经理审批")
+
     def test_ngram_miner_never_admits_obvious_numeric_or_template_candidates(self):
         docs = ["经理审批金额1000元", "经理审批金额1000元", "经理审批金额1000元"]
         entries = mine_ngram_entries(docs, min_frequency=3, max_chars=8, max_entries=100)
