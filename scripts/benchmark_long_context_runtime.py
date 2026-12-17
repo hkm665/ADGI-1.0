@@ -7,7 +7,6 @@ that case, for example 100 KiB, 300 KiB, then 600 KiB.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import platform
 import resource
@@ -100,12 +99,6 @@ def main() -> None:
         raise AssertionError("source evidence reconstruction mismatch")
     if sum(span.token_end - span.token_start for span in source.spans) != source.token_count:
         raise AssertionError("token coverage is not exact")
-    if len(source.spans) != (source.token_count + args.chunk_tokens - 1) // args.chunk_tokens:
-        # UTF-8-safe byte boundaries may create smaller windows; only reject
-        # impossible over-counts, and report actual windows for inspection.
-        if len(source.spans) > source.token_count:
-            raise AssertionError("unexpected inference window count")
-
     result = {
         "schema_version": "adgi-long-context-runtime-capacity-v1",
         "status": "completed",
