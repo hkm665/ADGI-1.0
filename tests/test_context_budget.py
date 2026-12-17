@@ -67,7 +67,7 @@ class ContextBudgetTests(unittest.TestCase):
     def test_invalid_budget_values_are_rejected(self):
         for kwargs in (
             {"window_tokens": True}, {"window_tokens": 0},
-            {"output_reserve_tokens": -1}, {"output_reserve_tokens": 100},
+            {"output_reserve_tokens": -1}, {"window_tokens": 100, "output_reserve_tokens": 100},
         ):
             with self.subTest(kwargs=kwargs), self.assertRaises(ContextBudgetError):
                 calculate_context_budget(self.tokenizer, serialized_prompt="", **kwargs)
