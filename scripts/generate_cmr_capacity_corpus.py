@@ -106,30 +106,73 @@ def build_document(doc_index: int, length: int, seed: int) -> dict:
     }
 
 
+def _training_document_count(length_tokens, training_token_budget, target_tokens_per_step, budget_tolerance):
+    """Match the sweep runner's optimizer-step and token-budget plan."""
+    if length_tokens < 2 or training_token_budget <= 0 or target_tokens_per_step <= 0:
+        raise ValueError("length and training budgets must be positive")
+    if not 0.0 <= budget_tolerance < 1.0:
+        raise ValueError("budget_tolerance must be in [0, 1)")
+    targets_per_document = length_tokens - 1
+    documents_per_step = max(1, round(target_tokens_per_step / targets_per_document))
+    actual_tokens_per_step = documents_per_step * targets_per_document
+    ideal_documents = training_token_budget / targets_per_document
+    optimizer_steps = max(1, round(ideal_documents / documents_per_step))
+    training_documents = optimizer_steps * documents_per_step
+    actual_training_tokens = training_documents * targets_per_document
+    if abs(actual_training_tokens - training_token_budget) / training_token_budget > budget_tolerance:
+        raise ValueError(f"{length_tokens}-token arm cannot meet training-token budget within {budget_tolerance:.1%}: planned {actual_training_tokens}, requested {training_token_budget}")
+    if abs(actual_tokens_per_step - target_tokens_per_step) / target_tokens_per_step > budget_tolerance:
+        raise ValueError(f"{length_tokens}-token arm cannot meet per-step budget within {budget_tolerance:.1%}: planned {actual_tokens_per_step}, requested {target_tokens_per_step}")
+    return training_documents
+
+
+def _total_document_count_for_split(training_documents, validation_fraction):
+    """Find the smallest corpus size yielding exactly the requested train count."""
+    if training_documents <= 0 or not 0.0 < validation_fraction < 1.0:
+        raise ValueError("training document count and validation fraction must be valid")
+    upper = max(training_documents + 2, int(training_documents / (1.0 - validation_fraction)) + 32)
+    for total in range(training_documents + 1, upper + 1):
+        validation = max(1, min(total - 1, round(total * validation_fraction)))
+        if total - validation == training_documents:
+            return total
+    raise ValueError(f"cannot construct an exact train/validation split for {training_documents} training documents")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-root", required=True)
     parser.add_argument("--lengths", default="1024,4096,16384,65536")
-    parser.add_argument("--documents-per-length", type=int, default=16)
+    parser.add_argument("--documents-per-length", type=int, default=None)
+    parser.add_argument("--training-token-budget", type=int, default=1_048_576)
+    parser.add_argument("--target-tokens-per-step", type=int, default=65_536)
+    parser.add_argument("--budget-tolerance", type=float, default=0.01)
+    parser.add_argument("--validation-fraction", type=float, default=0.20)
     parser.add_argument("--seed", type=int, default=20261217)
     args = parser.parse_args(argv)
 
-    if args.documents_per_length < 4:
+    if args.documents_per_length is not None and args.documents_per_length < 4:
         raise SystemExit("each length corpus needs at least four documents for a split")
+    if not 0.0 < args.validation_fraction < 1.0:
+        raise SystemExit("validation-fraction must be in (0, 1)")
     lengths = [int(item) for item in args.lengths.split(",") if item.strip()]
     root = Path(args.output_root)
     written: list[dict] = []
     for length in lengths:
+        if args.documents_per_length is None:
+            train_count = _training_document_count(length, args.training_token_budget, args.target_tokens_per_step, args.budget_tolerance)
+            documents_per_length = _total_document_count_for_split(train_count, args.validation_fraction)
+        else:
+            documents_per_length = args.documents_per_length
         directory = root / str(length)
         directory.mkdir(parents=True, exist_ok=True)
         target = directory / "corpus.jsonl"
         with target.open("w", encoding="utf-8", newline="\n") as handle:
-            for index in range(args.documents_per_length):
+            for index in range(documents_per_length):
                 record = build_document(index, length, args.seed)
                 handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True))
                 handle.write("\n")
-        written.append({"length": length, "path": str(target), "documents": args.documents_per_length})
-        print(f"wrote {args.documents_per_length} documents to {target}")
+        written.append({"length": length, "path": str(target), "documents": documents_per_length})
+        print(f"wrote {documents_per_length} documents to {target}")
     print(json.dumps({"seed": args.seed, "corpora": written}, indent=2))
     return 0
 
