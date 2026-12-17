@@ -10,6 +10,7 @@ except ImportError:
 
 from adgi.native_data import (
     TextDocument,
+    PackedTokenBlockDataset,
     build_text_dataloaders,
     build_knowledge_candidate_dataloaders,
     collate_token_blocks,
@@ -178,6 +179,62 @@ class NativeTextCorpusTests(unittest.TestCase):
         self.assertEqual(tuple(batch["input_ids"].shape), (2, 4))
         self.assertEqual(batch["attention_mask"].tolist(), [[1, 1, 1, 1], [1, 1, 1, 0]])
         self.assertEqual(batch["labels"][1, 3].item(), -100)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_boundary_safe_packing_preserves_segments_and_exact_target_coverage(self):
+        tokenizer = ByteTokenizer()
+        documents = [
+            TextDocument("pack-a", "alpha", "fixture"),
+            TextDocument("pack-b", "beta", "fixture"),
+            TextDocument("pack-c", "gamma", "fixture"),
+        ]
+        dataset = PackedTokenBlockDataset(documents, tokenizer=tokenizer, max_seq_len=32)
+        self.assertEqual(len(dataset), 1)
+        batch = dataset[0]
+        self.assertEqual(batch["input_ids"].shape, (32,))
+        self.assertEqual(batch["segment_ids"].shape, (32,))
+        self.assertEqual(batch["position_ids"].shape, (32,))
+        active = batch["segment_ids"] >= 0
+        self.assertEqual(batch["segment_ids"][active].unique().numel(), 3)
+        expected_targets = sum(len(tokenizer.encode(doc.text, add_bos=True, add_eos=True)) - 1 for doc in documents)
+        actual_targets = int((batch["labels"][1:] != -100).sum().item())
+        self.assertEqual(actual_targets, expected_targets)
+        starts = torch.nonzero(
+            active & torch.cat((torch.tensor([True]), batch["segment_ids"][1:] != batch["segment_ids"][:-1]))
+        ).flatten().tolist()
+        self.assertEqual(len(starts), 3)
+        for start in starts:
+            self.assertEqual(batch["position_ids"][start].item(), 0)
+            self.assertEqual(batch["labels"][start].item(), -100)
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_packed_dataloader_runs_native_training_and_records_efficiency(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "packed.jsonl"
+            rows = [
+                {"id": f"doc-{i}", "text": f"independent short document {i}."}
+                for i in range(10)
+            ]
+            self.write_jsonl(path, rows)
+            train_loader, validation_loader, manifest = build_text_dataloaders(
+                path, batch_size=2, max_seq_len=128, seed=13, pack_documents=True
+            )
+            self.assertTrue(manifest["packing_enabled"])
+            self.assertGreater(manifest["packing_efficiency"], 0.0)
+            self.assertLessEqual(manifest["packing_efficiency"], 1.0)
+            batch = next(iter(train_loader))
+            self.assertIn("segment_ids", batch)
+            self.assertIn("position_ids", batch)
+            model = build_model(NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=128, dropout=0.0,
+            ))
+            result = train_native_transformer(
+                model, train_loader,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=13),
+                validation_batches=validation_loader,
+            )
+            self.assertGreater(result["global_step"], 0)
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_data_loaders_feed_native_training_end_to_end(self):
