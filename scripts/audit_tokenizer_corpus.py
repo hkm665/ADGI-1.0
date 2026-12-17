@@ -154,6 +154,7 @@ def audit(rows: list[dict[str, Any]], shingle_width: int = 5,
     candidate_pairs: set[tuple[int, int]] = set()
     # Four 16-bit bands generate candidate pairs only; this is not exhaustive LSH recall.
     for i, value in enumerate(hashes):
+        row = rows[i]
         for band in range(4):
             key = (band, (value >> (band * 16)) & 0xFFFF)
             for other in buckets[key]:
