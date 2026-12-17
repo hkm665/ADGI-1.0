@@ -344,6 +344,50 @@ A minimal node record should carry: stable scoped ID; node type; ontology/schema
 
 Do not claim a “universal vector space library” is complete merely because embeddings exist. The deliverable is the combined, addressable and auditable system: stable identity + explicit typed relationships + context-sensitive vectors + provenance + versioning + permission-aware resolution + natural-language realization.
 
+## 8.7 Multi-granular fixed-code-first recognition and compositional fallback
+
+The owner's intended encoding policy is **registered larger units first, smaller registered units second, character/byte fallback last**. Do not force every word or phrase to be reconstructed from its smallest characters when a stable, exact registered code already exists.
+
+The inventory may contain fixed-width logical codewords for multiple lexical granularities, including (per language/profile): graphemes or characters, morphemes where useful, words, inflected forms, productive compounds, multiword expressions, idioms, collocations and other reviewed recurring expressions. English must explicitly support compounds and multiword expressions; Chinese must support words, idioms and multi-character expressions. Additional languages and symbol profiles follow the same extensible rule. All codewords remain the same fixed logical width; granularity changes the span represented, not the physical codeword width.
+
+### Recognition and fallback policy
+
+1. Preserve the exact source text and offsets before normalization or segmentation.
+2. Find registered candidates that match the source span exactly under the declared normalization/profile rules. Do not use fuzzy similarity as an exact dictionary match.
+3. Prefer a valid larger registered unit over decomposing that same span into smaller units **when the larger match is contextually and structurally valid**. A phrase match must not cross forbidden boundaries such as document boundaries, markup/code boundaries or incompatible whitespace/punctuation rules.
+4. If multiple registered candidates overlap or share a surface form, resolve them using explicit segmentation constraints and context/sense evidence. Do not blindly choose the longest string when it changes meaning or violates a known boundary. Where ambiguity remains, preserve a candidate lattice or explicit ambiguity rather than silently committing to one interpretation.
+5. Where no valid larger unit applies, compose the span from smaller registered units (for example compound → morphemes/words; word → subwords/graphemes). Continue deterministically until the entire source is represented.
+6. Use fixed-width character/grapheme or byte-fallback codewords only for residual spans that have no registered compositional representation. Unknown input must never be dropped.
+7. Emit a trace from every output codeword to its source span, inventory/version and selected granularity. Exact decoding must reconstruct the original source representation.
+
+### Important constraints
+
+- A phrase code identifies a registered surface expression (and optionally a scoped lexical sense); it does not mean that every occurrence has the same semantic interpretation. Context-sensitive semantic resolution remains a separate layer.
+- Word boundaries, morphology, whitespace, punctuation and language-specific segmentation rules must be explicit. Fixed-width codewords remove codeword framing ambiguity; they do not themselves discover phrase boundaries.
+- The inventory is open and versioned. New words, names, compounds and phrases can be added without invalidating old IDs. Unknown or newly coined compounds must remain composable through smaller units and byte fallback.
+- Avoid uncontrolled phrase-vocabulary growth. Candidate admission must use held-out frequency, non-overlapping occurrence counts, contextual stability, coverage gain, dictionary/index bytes, embedding cost, encode/decode throughput and downstream task utility. A phrase should not receive a dedicated code solely because it appeared frequently in a leaky or narrow corpus.
+- Keep lexical phrase codes distinct from L5 parameterized templates and L6 semantic/concept IDs. A literal phrase code represents a surface span; a typed template represents a reusable structure with variable slots; a semantic ID represents a meaning. They are not interchangeable.
+
+### Encoder implementation model
+
+Use a versioned multi-granular lexicon/index (a trie or equivalent span index is a candidate implementation) to enumerate exact registered matches, then apply deterministic constrained segmentation. The objective must account for both representation cost and correctness, not simply maximize matched character length. A practical encoder may use dynamic programming or a bounded candidate lattice over valid spans; the implementation must be benchmarked on worst-case overlapping entries and long repeated inputs.
+
+For each source span, the encoder should return:
+- selected fixed-width codeword sequence;
+- source byte/code-point/grapheme offsets under a documented coordinate convention;
+- atom granularity and namespace;
+- inventory and segmentation-rule versions;
+- alternative candidates or ambiguity status where relevant;
+- exact fallback provenance for residual bytes.
+
+### Required tests and acceptance gates
+
+Test exact registered word/compound/phrase matches; phrase versus component overlap; same surface with multiple senses; nested phrases; whitespace and punctuation variants; inflection and productive compounds; code/markup boundaries; cross-language homographs; unknown names and newly coined compounds; Unicode combining sequences; emoji; mixed scripts; long adversarial overlap chains; and inventory version migration.
+
+Acceptance requires 100% source-span coverage and exact reconstruction in lossless mode, zero silent deletion, deterministic output for a fixed inventory/rule version, no cross-boundary phrase matches, and explicit ambiguity handling. Report average and worst-case codewords per source unit, phrase hit rate, fallback rate, lexicon/index size, embedding cost, throughput, latency and held-out downstream quality. Compare against standard BPE and a smaller-unit-only encoder on the same corpus and compute budget.
+
+**Core rule:** use the largest valid registered fixed code when it is safe and appropriate; otherwise compose from smaller registered fixed codes; use character/byte fallback only for what remains unregistered. This is multi-granular fixed-code-first encoding, not an instruction to maximize phrase length at the expense of meaning.
+
 ## 9. Small translator / encoder / decoder architecture
 
 The proposal's “small model translates all text into compact code, large model trains on the compact code” requires a strict distinction between deterministic tokenization and learned semantic translation.
