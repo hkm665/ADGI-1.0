@@ -33,6 +33,23 @@ class NativeBaseFingerprintTests(unittest.TestCase):
         self.assertNotIn("corpus", first)
         validate_base_fingerprint_manifest(first, config, tokenizer)
 
+    def test_activation_checkpointing_is_not_part_of_base_architecture_identity(self):
+        tokenizer = ByteTokenizer()
+        baseline = self.small_config()
+        checkpointed = self.small_config(activation_checkpointing=True)
+        baseline_model = build_model(baseline)
+        checkpointed_model = build_model(checkpointed)
+        baseline_manifest = build_base_fingerprint_manifest(
+            baseline, tokenizer, baseline_model,
+        )
+        checkpointed_manifest = build_base_fingerprint_manifest(
+            checkpointed, tokenizer, checkpointed_model,
+        )
+        self.assertEqual(
+            baseline_manifest["base_fingerprint"],
+            checkpointed_manifest["base_fingerprint"],
+        )
+
     def test_architecture_change_rejects_frozen_manifest(self):
         config = self.small_config()
         tokenizer = ByteTokenizer()
