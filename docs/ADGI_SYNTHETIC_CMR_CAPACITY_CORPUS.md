@@ -36,11 +36,15 @@ generated to `length - 2` bytes and encodes to exactly `length` tokens including
 | 16384 | 16 | 12 / 4 | 16384 ± 0 |
 | 65536 | 16 | 12 / 4 | 65536 ± 0 |
 
-Generation is deterministic. Two runs with the same seed produce byte-identical files, so any third
-party can regenerate and diff rather than trusting a shipped artifact.
+Generation is deterministic. Two runs with the same seed and planning arguments produce byte-identical files, so any third
+party can regenerate and diff rather than trusting a shipped artifact. The planner uses the same
+rounding and whole-document constraints as the capacity sweep; if the requested token budgets
+cannot be met within tolerance, generation fails rather than silently emitting an incompatible corpus.
 
 ```bash
-python -m scripts.generate_cmr_capacity_corpus --output-root /path/to/capacity-corpora
+python -m scripts.generate_cmr_capacity_corpus --output-root /path/to/capacity-corpora \\
+  --training-token-budget 1048576 --target-tokens-per-step 65536 \\
+  --validation-fraction 0.20
 
 python -m scripts.run_cmr_capacity_sweep \
   --data-root /path/to/capacity-corpora \
@@ -54,9 +58,10 @@ python -m scripts.run_cmr_capacity_sweep \
   --epochs 1
 ```
 
-Passing `_validate_corpus` was confirmed for all four bands at the sweep defaults
-(`length_tolerance=0.05`, `validation_fraction=0.25`, `seed=17`): 16 documents, 12/4 split,
-`split_family_overlap_count = 0`, token counts exactly on target.
+The generator's default plan matches the sweep defaults for training-token budget, per-step
+token budget and validation fraction. The sweep still revalidates every generated file with
+the frozen tokenizer and its selected seed before training. Each split family is unique, so
+the train/held-out family overlap must remain zero.
 
 ## Provenance and rights
 
