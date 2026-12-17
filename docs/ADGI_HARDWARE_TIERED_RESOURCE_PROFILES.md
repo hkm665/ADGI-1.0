@@ -148,3 +148,80 @@ Not allowed without exact-device evidence:
 - “A given VRAM tier guarantees a fixed batch size or throughput.”
 
 The acceptance objective is broad hardware compatibility with graceful scaling: the smallest supported device can complete a documented useful workload, while larger devices gain performance and concurrency without being constrained by the minimum-device profile.
+
+
+## 7. Pure resource planner and policy layers
+
+The implementation should use a pure planning function over an immutable resource/workload description. It must not initialize CUDA, allocate tensors, load a model, inspect environment globals, or mutate training state. Hardware discovery and runtime measurement belong in a separate adapter that produces the planner input.
+
+Conceptual inputs:
+- device backend and device count;
+- total and currently free accelerator memory;
+- host RAM total and currently available memory;
+- model parameter count and storage dtype;
+- active token/window length, hidden size, attention implementation and checkpointing eligibility;
+- optimizer kind and measured/estimated state bytes per trainable parameter;
+- workload type (inference, full-parameter pretraining, adapter tuning);
+- user constraints (precision policy, maximum host offload, latency/throughput preference).
+
+Conceptual output:
+- a stable plan ID and planner version;
+- micro-batch and gradient accumulation;
+- activation-checkpoint policy;
+- optimizer and state placement;
+- parameter/compute/gradient dtype policy;
+- active window and concurrency limits;
+- estimated parameter, gradient, optimizer, activation, cache, workspace and reserve bytes;
+- explicit feasibility status and reasons.
+
+The pure planner is tested with synthetic budgets across 4/8/12/16/24/32/48/80 GiB and boundary values. Tests assert deterministic output, no hidden device calls, monotonic *available resource opportunity* (a larger budget must not be forced into a more restrictive plan absent an explicit user constraint), reserve enforcement, infeasible-plan rejection, and no silent precision downgrade. The planner must not assert that a synthetic plan proves the hardware can execute it; runtime measurements calibrate its estimates.
+
+## 8. Separate semantic training identity from execution plan identity
+
+Do **not** put the complete hardware TrainPlan into the immutable model architecture fingerprint. Also do not blindly require every execution-plan field to match for cross-device resume.
+
+Persist distinct identities:
+
+1. **Model architecture identity:** layer count, dimensions, attention/FFN topology, vocabulary and tensor schema. Hardware tier and activation checkpointing are not architecture dimensions.
+2. **Semantic training identity:** dataset/split digests, tokenizer, objective/loss definition, target-token accounting, schedule semantics, seed and other fields that determine what is being learned.
+3. **Numerical/optimizer identity:** parameter and compute precision, gradient scaling, optimizer algorithm and state format, quantization scheme/version, parameter-group topology and scheduler state.
+4. **Execution plan identity:** device, micro-batch, accumulation, activation checkpointing, offload, worker count, kernel/backend and measured memory policy.
+
+Cross-device resume is allowed only when the loader can prove compatibility:
+- same model architecture and semantic training identity;
+- optimizer state is loadable without lossy or ambiguous conversion;
+- precision and optimizer-state policy are compatible, or an explicit audited conversion is performed;
+- scheduler and global target-token/optimizer-step counters remain coherent;
+- effective batch/token semantics are preserved or an explicitly supported schedule transition is recorded;
+- checkpoint writes are atomic and the original checkpoint remains recoverable.
+
+Changing GPU from 4 GiB to 16 GiB may change micro-batch, accumulation, checkpointing and offload. That is an execution-plan transition, not automatically a new model architecture. However, changing effective batch or optimizer update frequency can change optimization semantics; do not silently pretend it is bitwise-identical continuation. Record a resume-transition manifest and require a named compatibility policy. If optimizer-state dtype or algorithm changes (for example FP32 AdamW to 8-bit Adam), reject ordinary exact resume unless a tested state conversion path exists; otherwise start a clearly labelled new fine-tuning/continuation experiment from model weights only.
+
+## 9. Why fixed VRAM-to-parameter tables are not acceptance criteria
+
+A rough AdamW subtotal of 16 bytes per FP32 parameter (weights, gradients and two FP32 moments) is only a lower-bound component under a specific implementation. It excludes activations, temporary workspaces, allocator fragmentation, CUDA context, data staging, tied/duplicate storage details, master weights where applicable, and host/offload overhead. BF16/FP16 storage does not imply all optimizer states use the same dtype. The memory model must be derived from the actual implementation and measured state tensors.
+
+Therefore DOUBAO-0423's parameter-count and token-budget ranges are hypotheses for experiment planning only. In particular:
+- do not hard-code “16 GiB means disable 8-bit Adam”;
+- do not hard-code “32 GiB means optimizer-state optimization is irrelevant”;
+- do not infer 1B/4B full-parameter training feasibility from physical VRAM alone;
+- do not assume larger VRAM automatically produces multi-chunk memory training if the corpus and chunking distribution do not create consumed memory writes.
+
+Optimizer choices are evaluated per workload and model scale using paired runs with matched data, target-token budget, update semantics, seed and held-out evaluation. A lower-memory optimizer is accepted only if its measured benefit outweighs quality/stability cost for that profile.
+
+## 10. Corpus/chunk co-design is a separate acceptance axis
+
+Hardware capacity cannot manufacture long documents or cross-chunk supervision. The data pipeline must report the tokenized document-length distribution, chunks/document, fraction of streams with at least one memory write consumed by a later chunk, number of reads/writes, and target tokens with access to prior memory. Chunk size is selected in actual tokenizer tokens, not raw bytes.
+
+Capacity experiments must keep the corpus split and total target-token budget matched across hardware plans. If a hardware tier increases throughput, do not let it silently consume more training tokens in one ablation arm. Report both wall-clock throughput and fixed-token-budget quality comparisons.
+
+## 11. Implementation sequence
+
+1. Build hardware discovery and telemetry adapter; keep it separate from the pure planner.
+2. Implement a deterministic pure planner with synthetic-budget unit tests and conservative reserve accounting.
+3. Integrate inference planning first, with fail-closed admission and no input/layer skipping.
+4. Integrate native training plan selection while retaining FP32 AdamW as the correctness baseline.
+5. Add explicit cross-device resume-transition validation; keep precision/optimizer conversion out of scope until independently tested.
+6. Run named-device acceptance on 4/8/12/16/24/32+ GiB devices. Record unavailable tiers as NOT RUN rather than extrapolating.
+7. Only after baseline measurements, evaluate optimizer quantization, BF16/FP16 and offload as independent opt-in arms.
+
