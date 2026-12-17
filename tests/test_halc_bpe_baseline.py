@@ -28,6 +28,8 @@ class MatchedVocabularyComparisonTests(unittest.TestCase):
         self.assertEqual(pairs[0]["actual_vocab_size"], 2351)
         self.assertAlmostEqual(pairs[0]["halc_token_delta_percent_vs_hf_bpe"], 1000 / 60)
         self.assertTrue(pairs[0]["both_exact_round_trip"])
+        self.assertEqual(pairs[0]["hf_bpe_requested_vocab_size"], 2351)
+        self.assertTrue(pairs[0]["hf_bpe_target_reached"])
 
 
 class CharacterFallbackBaselineTests(unittest.TestCase):
