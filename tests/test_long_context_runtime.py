@@ -133,7 +133,7 @@ class LongContextRuntimeTests(unittest.TestCase):
             model, self.tokenizer, chunk_tokens=4096, max_input_bytes=614400
         )
         text = "x" * 614400
-        source = runtime.process_text("exact-600kib", text)
+        source = runtime.process_bytes("exact-600kib", text.encode("utf-8"))
         self.assertEqual(len(source.raw_bytes), 614400)
         self.assertEqual(source.token_count, 614400)
         self.assertEqual(len(source.spans), 150)
@@ -146,6 +146,11 @@ class LongContextRuntimeTests(unittest.TestCase):
             b"".join(runtime.get_evidence_bytes(span) for span in source.spans),
             source.raw_bytes,
         )
+
+    def test_raw_byte_ingress_rejects_invalid_utf8_without_replacement(self):
+        with self.assertRaises(RuntimeContextError):
+            self.runtime.process_bytes("invalid-utf8", b"prefix\\xffsuffix")
+        self.assertNotIn("invalid-utf8", self.runtime.sources)
 
     def test_duplicate_source_ids_fail_closed(self):
         self.runtime.process_text("stable-id", "source")
