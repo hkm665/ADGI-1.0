@@ -51,6 +51,41 @@ def _restore_sampler(snapshot: tuple[Any, Any, Any]) -> None:
         generator.set_state(generator_state)
 
 
+def _pad_batch_to_sequence_length(batch: Mapping[str, Any], max_sequence_length: int) -> dict[str, Any]:
+    """Pad a collated causal-LM batch to the model's configured sequence limit.
+
+    DataLoader batches can have different padded widths. Profiling only the
+    first batch can therefore underestimate later activation peaks. Padding
+    preserves the real tokens while masking added positions from attention and
+    loss, so the preflight exercises the maximum supported sequence shape.
+    """
+    if isinstance(max_sequence_length, bool) or not isinstance(max_sequence_length, int) or max_sequence_length <= 0:
+        raise ValueError("max_sequence_length must be a positive integer")
+    input_ids = batch.get("input_ids")
+    if not isinstance(input_ids, torch.Tensor) or input_ids.ndim != 2:
+        raise ValueError("preflight batch input_ids must have [batch, sequence] shape")
+    current = int(input_ids.shape[1])
+    if current > max_sequence_length:
+        raise ValueError("preflight batch exceeds model max_sequence_length")
+    if current == max_sequence_length:
+        return dict(batch)
+    padded = dict(batch)
+    pad = max_sequence_length - current
+    padded["input_ids"] = torch.nn.functional.pad(input_ids, (0, pad), value=0)
+    labels = batch.get("labels")
+    if labels is not None:
+        padded["labels"] = torch.nn.functional.pad(labels, (0, pad), value=-100)
+    mask = batch.get("attention_mask")
+    if mask is None:
+        mask = torch.ones_like(input_ids, dtype=torch.long)
+    padded["attention_mask"] = torch.nn.functional.pad(mask, (0, pad), value=0)
+    for key in ("segment_ids", "position_ids"):
+        value = batch.get(key)
+        if value is not None:
+            padded[key] = torch.nn.functional.pad(value, (0, pad), value=0)
+    return padded
+
+
 def _move_model_to_device_with_rollback(model: Any, device: Any) -> None:
     """Move a model atomically from the caller's perspective.
 
@@ -79,6 +114,7 @@ def run_native_pretraining_preflight(
     micro_batch_size: int,
     absolute_vram_reserve_bytes: int | None = None,
     fragmentation_margin: float = 0.10,
+    max_sequence_length: int | None = None,
 ) -> dict[str, Any]:
     """Discover CUDA resources, plan the run, then measure one bounded train batch.
 
@@ -96,6 +132,10 @@ def run_native_pretraining_preflight(
         raise TypeError("CUDA preflight requires a re-iterable training loader")
     if isinstance(micro_batch_size, bool) or not isinstance(micro_batch_size, int) or micro_batch_size <= 0:
         raise ValueError("micro_batch_size must be a positive integer")
+    if max_sequence_length is None:
+        max_sequence_length = getattr(getattr(model, "config", None), "max_seq_len", None)
+    if isinstance(max_sequence_length, bool) or not isinstance(max_sequence_length, int) or max_sequence_length <= 0:
+        raise ValueError("max_sequence_length must be supplied or available on model.config")
     if not 0.0 <= fragmentation_margin < 1.0:
         raise ValueError("fragmentation_margin must be in [0, 1)")
 
@@ -152,9 +192,13 @@ def run_native_pretraining_preflight(
     input_ids = batch.get("input_ids") if isinstance(batch, Mapping) else None
     if not isinstance(input_ids, torch.Tensor) or input_ids.ndim != 2:
         raise ValueError("preflight batch input_ids must have [batch, sequence] shape")
-    actual_batch, sequence_length = map(int, input_ids.shape)
-    if actual_batch <= 0 or sequence_length <= 0:
+    actual_batch, observed_sequence_length = map(int, input_ids.shape)
+    if actual_batch <= 0 or observed_sequence_length <= 0:
         raise ValueError("preflight batch dimensions must be positive")
+    if actual_batch > micro_batch_size:
+        raise ValueError("preflight batch exceeds the requested micro_batch_size")
+    batch = _pad_batch_to_sequence_length(batch, max_sequence_length)
+    sequence_length = max_sequence_length
 
     candidate = ResourceCandidate(
         name=f"{profile_id}-fp32-adamw",
@@ -231,7 +275,7 @@ def run_native_pretraining_preflight(
             "parameter_count": parameter_count,
             "trainable_parameter_count": trainable_count,
             "micro_batch_size": actual_batch,
-            "sequence_length": sequence_length,
+            "sequence_length": sequence_length,\n            "observed_batch_sequence_length": observed_sequence_length,
             "profile_id": profile_id,
             "precision_policy": "fp32",
             "optimizer": "torch.optim.AdamW",
