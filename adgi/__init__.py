@@ -74,5 +74,6 @@ from .memory_training import MemoryTrainingSplitError, split_approved_memory_rec
 from .long_context_runtime import (LongContextRuntime, ContextSource, EvidenceSpan, RuntimeContextError)
 from .native_version_package import build_version_package, verify_version_package
 from .native_version_registry import (register_version_package, promote_version, rollback_version, get_active_version, verify_version_registry)
-__all__.extend(["LongContextRuntime", "ContextSource", "EvidenceSpan", "RuntimeContextError", "build_version_package", "verify_version_package", "register_version_package", "promote_version", "rollback_version", "get_active_version", "verify_version_registry"])
+from .multi_round_extraction import (ExtractionRound, ExtractionLedgerEntry, RoundMetrics, RoundPolicy, recommend_next_round, round_cache_key)
+__all__.extend(["LongContextRuntime", "ContextSource", "EvidenceSpan", "RuntimeContextError", "build_version_package", "verify_version_package", "register_version_package", "promote_version", "rollback_version", "get_active_version", "verify_version_registry", "ExtractionRound", "ExtractionLedgerEntry", "RoundMetrics", "RoundPolicy", "recommend_next_round", "round_cache_key"])
 __all__.extend(["MemoryTrainingSplitError", "split_approved_memory_records"])
