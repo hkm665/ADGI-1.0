@@ -58,13 +58,15 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             authorization_check=self.authorize,
         )
 
-    class FakeModel(torch.nn.Module):
+    class FakeModel:
         def __init__(self, tokenizer):
-            super().__init__()
             self.anchor = torch.nn.Parameter(torch.zeros(1))
             self.config = SimpleNamespace(max_seq_len=2048)
             self.tokenizer = tokenizer
             self.last_generation_kwargs = None
+
+        def parameters(self):
+            return iter((self.anchor,))
 
         def generate(self, input_ids, **kwargs):
             self.last_generation_kwargs = kwargs
