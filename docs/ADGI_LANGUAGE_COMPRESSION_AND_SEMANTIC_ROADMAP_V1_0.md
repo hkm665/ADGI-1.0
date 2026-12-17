@@ -1359,16 +1359,18 @@ For every configured reserved ID, `ADGINativeTransformer` now enforces:
 4. The rule applies with tied and untied embeddings. With tied embeddings, tests explicitly verify that the reserved row receives zero gradient while active rows receive non-zero gradient.
 5. The default empty tuple preserves prior model behavior. To retain legacy base-fingerprint compatibility, an empty reserved-row policy is omitted from the architecture fingerprint payload; a non-empty policy is included and any changed reserved-ID set invalidates the frozen architecture fingerprint.
 
-### Exact paired-arm mapping
+### Stable paired-arm ID mapping (corrected V2 contract)
 
-For the three-family synthetic probe, common vocabulary size is 277:
-- Selective actual vocabulary = 274; `reserved_token_ids=(274, 275, 276)`.
-- All-whole actual vocabulary = 277; `reserved_token_ids=()`.
+The initial count-only budget plan appended reserved IDs at the end of the shorter arm. That was insufficient: HALCTokenizer sorts each arm's lexicon independently, so adding a phrase can shift the local IDs of later shared components. Equal row counts alone do not guarantee that the same component occupies the same model row in both arms.
 
-For the minimal one-family fixture, common vocabulary size is 266:
-- Selective actual vocabulary = 265; `reserved_token_ids=(265,)`.
-- All-whole actual vocabulary = 266; `reserved_token_ids=()`.
+Generator V2 now builds one union ID space from the complete all-whole-phrase lexicon:
+- The union vocabulary has 277 rows for the three-family synthetic probe and 266 rows for the minimal one-family fixture.
+- Both arms use the same `model_token_id_by_surface`; every shared component therefore has the same model ID in both arms.
+- Each arm gets a `model_id_map.json` with `local_token_id_to_model_token_id` and the inverse `model_token_id_to_local_token_id` mapping.
+- In the selective arm, phrase entries omitted from its lexicon keep their union positions as reserved IDs. These IDs can be interleaved with active phrase IDs; they must not be assumed to form a contiguous tail.
+- All-whole-phrase has no reserved IDs because it contains the full union lexicon.
+- The manifest records exact reserved IDs, the shared surface-to-model-ID map, and SHA-256 digests of each arm's mapping.
 
-The generator's manifest records the exact IDs and names `NativeTransformerConfig.reserved_token_ids` as the model-side contract. These rows remain inactive in the selective arm: not inputs, not targets, and not output classes. Both arms therefore have identical embedding and output-head row counts without falsely treating reserved capacity as learned vocabulary.
+**Training adapter requirement:** every local HALCTokenizer ID must be remapped to the stable model ID before embedding lookup and before being used as a training target. Generated model IDs must be mapped back to local tokenizer IDs before passing them to that arm's HALCTokenizer decoder. Reserved IDs have no local-tokenizer inverse and must remain impossible to generate. The mapping digest must be included in the tokenizer/base fingerprint used by a future paired training runner.
 
-This is model-path enforcement and unit-test coverage, not a trained compositionality result. It does not yet create a full training runner, checkpoint tokenizer-fingerprint binding, or held-out semantic score. The paired probe remains `model_training_allowed=false` until the family set, corpus and evaluation protocol pass their independent gates.
+This fixes the paired row-alignment contract but does not yet create a full training runner or a held-out semantic score. The paired probe remains `model_training_allowed=false` until the family set, corpus and evaluation protocol pass their independent gates.
