@@ -29,6 +29,14 @@ class SingleDocumentFitTransferInputTests(unittest.TestCase):
             with self.assertRaises(UnicodeDecodeError):
                 _read_document(str(path))
 
+    def test_smoke_fixture_can_override_expected_size(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "smoke.txt"
+            path.write_bytes(b"small valid fixture")
+            raw, digest = _read_document(str(path), expected_bytes=len(b"small valid fixture"))
+        self.assertEqual(raw, b"small valid fixture")
+        self.assertEqual(len(digest), 64)
+
     def test_byte_tokenizer_round_trip_ids_include_boundaries(self):
         tokenizer = ByteTokenizer()
         ids = _tokenize(tokenizer, "订单".encode("utf-8"))
