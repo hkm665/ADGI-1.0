@@ -1,713 +1,824 @@
-# ADGI Language Compression and Semantic Representation Roadmap
+# ADGI 语言压缩与语义表示技术路线（V1.0）
 
-**Version:** 1.0  
-**Date:** 2026-12-17  
-**Status:** Research roadmap; no production tokenizer or model change authorized  
-**Owner line:** ADGI-1.0 alpha.89 research branch  
-**Related evaluation:** PR #180, HALC versus standard BPE
+- **版本：** V1.0
+- **日期：** 2026-12-17
+- **状态：** 研究路线文档；未经明确批准，不得修改生产 Tokenizer、训练数据主路径或模型 Checkpoint
+- **所属项目：** ADGI-1.0 alpha.89 研究分支
+- **相关评估：** PR #180（HALC 与标准 BPE 对照）
+- **文档性质：** 架构与实验规范，不代表相关能力已经实现或训练验证通过
 
 ---
 
-## 1. Executive decision
+## 1. 执行摘要与当前决策
 
-ADGI will investigate a multi-layer language representation system that can encode Chinese characters, words, recurring multi-word expressions, fixed phrases and parameterized sentence patterns, while allowing different natural languages to converge on a shared semantic representation when their meanings are genuinely equivalent.
+ADGI 将研究一种多层语言表示体系：既能为中文字符、词语、组合词、多词表达、成语和固定表达分配稳定编码，也能在不同自然语言确实表达相同含义时，将其关联到共享语义表示。
 
-The original idea is retained. The implementation is divided into distinct technical layers because they solve different problems:
+原始构想予以保留，但必须把不同问题拆分为独立层次，因为它们解决的不是同一件事：
 
-1. **Lexical/token layer:** map text spans to model token IDs. This is the domain of Unicode/byte fallback, character vocabularies, subword tokenizers and phrase dictionaries.
-2. **Physical coding layer:** serialize token IDs compactly for storage or transport. Radix notation, bit packing and entropy coding belong here; they do not automatically reduce the number of Transformer tokens.
-3. **Parameterized expression layer:** represent reusable sentence structures with typed variable slots.
-4. **Semantic alignment layer:** map paraphrases or different languages to a common meaning representation, with uncertainty and provenance.
-5. **Model integration layer:** train and serve the model using stable, versioned representations, with reversible input/output adapters.
+1. **词汇/模型 Token 层：** 将文本片段映射为模型 Token ID，涉及 Unicode/字节兜底、字符词表、子词分词和短语词典。
+2. **物理编码层：** 将 Token ID 以更紧凑的形式存储或传输。进制表示、位打包和熵编码属于这一层；它们不会自动减少 Transformer 的逻辑 Token 数。
+3. **参数化表达层：** 用带类型变量槽位的结构表示可复用句式。
+4. **语义对齐层：** 将不同语言的同义表达映射到共同语义表示，同时保留不确定性、语境和来源。
+5. **模型集成层：** 让模型通过稳定、版本化的表示进行训练和推理，并提供可逆的输入/输出适配。
 
-**Current decision:** standard BPE is the tokenizer baseline. The current HALC literal n-gram dictionary implementation is rejected as a tokenizer replacement on the measured diagnostic corpus. Do not continue optimizing that same L2-L4 algorithm. This does not reject the broader research idea of parameterized expressions or semantic sharing.
+**当前决策：** 标准 BPE 是 Tokenizer 主基线。当前 HALC 字面 n-gram 词典实现，在已测诊断语料上不适合作为 BPE 替代方案；暂停继续优化同一套 L2-L4 候选挖掘/动态规划算法。这不等于否定参数化表达或语义共享的整体研究方向。
 
-No production tokenizer, vocabulary, checkpoint, Native training path or release candidate is changed by this roadmap.
+本路线文档不授权修改生产 Tokenizer、词表、Checkpoint、Native 训练主路径或发布候选版本。
 
-## 2. Original hypothesis and target workflow
+## 2. 原始假设与目标工作流
 
-The proposal is to assign compact codes to increasingly large language units:
+核心构想是为不同粒度的语言单位分配稳定编码：
 
-- individual Chinese characters;
-- words;
-- two-, three- or four-word combinations;
-- common phrases, idioms, proverbs and fixed expressions;
-- parameterized sentence patterns;
-- semantic structures shared by equivalent Chinese, English and other-language expressions.
+- 中文单字/字符；
+- 词语；
+- 两词、三词、四词等组合；
+- 常见短语、成语、谚语和固定表达；
+- 带参数槽位的句式模板；
+- 中文、英文及其他语言中，确实表达相同含义的语义结构。
 
-A small translator or normalization model may convert source text into a compact representation. The main model can then learn from that representation, and at inference time the input can be mapped into the same representation before reasoning; the result is decoded into ordinary natural language.
+可以由一个轻量前端把源文本转换成紧凑表示，再由主模型基于该表示学习；推理时将输入映射到同一表示空间，模型完成推理后再解码为普通自然语言。
 
-The target conceptual flow is:
+目标流程：
 
-    Human language
-        -> lossless text normalization / tokenizer
-        -> optional semantic interpretation
-        -> compact lexical or typed representation
-        -> ADGI model reasoning / retrieval / planning
-        -> typed result or semantic result
-        -> natural-language realization
+\`\`\`text
+自然语言
+  -> 无损文本规范化 / Tokenizer
+  -> 可选的语义解释
+  -> 紧凑词汇表示或带类型的语义表示
+  -> ADGI 模型推理 / 检索 / 规划
+  -> 带类型的结果或语义结果
+  -> 自然语言生成
+\`\`\`
 
-The arrows are not all the same operation. Tokenization is deterministic and reversible; semantic interpretation may be uncertain and must not silently overwrite the original text.
+这些步骤并非同一种操作。Tokenizer 应当确定且可逆；语义解释可能存在不确定性，不能静默覆盖或丢弃原文。
 
-## 3. Five quantities that must never be conflated
+## 3. 五种绝不能混为一谈的量
 
-### 3.1 Character count
+### 3.1 字符数量
 
-Number of Unicode code points or grapheme clusters in a text. These are not always the same: a visible character may consist of multiple code points.
+文本中的 Unicode 码点数量或字素簇数量。二者不总是相同：一个视觉字符可能由多个码点组成。
 
-### 3.2 Logical model-token count
+### 3.2 模型逻辑 Token 数
 
-Number of token IDs passed to the Transformer. This is the quantity that affects sequence length, attention workload and positional/context budget.
+实际输入 Transformer 的 Token ID 数量。它影响序列长度、注意力计算量和上下文窗口占用。
 
-### 3.3 Token-ID vocabulary size
+### 3.3 Token ID 词表规模
 
-Number of distinct IDs the model can represent. Increasing the vocabulary changes embedding and often output-head parameter counts. A larger vocabulary can reduce sequence length but increase model parameters and data requirements.
+模型可表示的不同 ID 数量。扩大词表会改变 Embedding 参数量，通常也会改变输出头参数量。更大的词表可能减少序列长度，但会增加参数、训练数据需求和低频项稀疏风险。
 
-### 3.4 Physical serialized size
+### 3.4 物理序列化大小
 
-Bytes needed to store or transmit token IDs plus tokenizer model, dictionary, indexes, metadata and framing. This can be reduced by integer packing or entropy coding without changing the model-token sequence.
+存储或传输 Token ID 所需的字节数，还必须计入码表、词典、索引、元数据和帧边界开销。通过整数打包或熵编码可以缩小物理文件，但不改变模型实际接收的 Token 序列。
 
-### 3.5 Semantic information
+### 3.5 语义信息
 
-The meaning, constraints, uncertainty and provenance conveyed by the original text. Shorter strings or fewer IDs do not prove that more meaning has been retained.
+原文表达的含义、约束、不确定性和来源。字符串更短或 ID 更少，并不能证明保留了更多含义。
 
-All experiments must report these quantities separately. “Three times fewer tokens” must not be presented as “three times more knowledge.” “A smaller file” must not be presented as “a shorter Transformer context.”
+所有实验必须分别报告上述指标。不能把“Token 减少三倍”说成“知识增加三倍”，也不能把“文件变小”说成“Transformer 上下文变短”。
 
-## 4. Radix and code assignment: what base-12, base-16 and base-100 can and cannot do
+## 4. 进制与编码：12 进制、16 进制、100 进制能做什么、不能做什么
 
-A character/word/phrase can be assigned a stable integer ID. The integer can be printed in decimal, hexadecimal, base-12 or another notation. Changing the notation changes the written digits, not the underlying ID and not the number of model tokens if the ID remains one vocabulary entry.
+字符、词语或短语都可以分配稳定整数 ID。整数可以用十进制、十六进制、12 进制或其他形式显示。改变显示进制，只改变整数的书写形式，不改变整数本身；只要模型仍将该 ID 作为同一个词表项，显示位数变化也不会改变模型 Token 数。
 
-For a vocabulary of size V, a fixed-width binary representation needs at least ceil(log2(V)) bits per ID before framing and metadata. For example, 32,768 IDs require 15 bits per ID in an ideal fixed-width representation. Writing the same ID in hexadecimal uses up to four hex digits for a 16-bit range; those four visible digits are not four Transformer tokens unless the model is actually trained to consume them as four text tokens.
+词表规模为 \(V\) 时，理想固定宽度二进制表示至少需要：
 
-Base-100 is not intrinsically more compact than base-16. It may use fewer written symbols per integer, but each symbol needs a representation in the storage or model alphabet. If the “100 symbols” are each one model token, the embedding vocabulary still has to contain them; if they are serialized bytes, their byte cost must be measured.
+\[
+w=\lceil \log_2(V)\rceil
+\]
 
-Potential physical coding techniques include fixed-width bit packing, variable-length integer coding, Huffman coding and arithmetic/ANS-style entropy coding. These are storage/transport optimizations. They do not reduce the number of logical model tokens unless the model's actual tokenizer and learned vocabulary are changed.
+例如，32,768 个 ID 至少需要 15 bit/ID（未计帧、类型、版本和校验元数据）。把同一个 ID 写成十六进制，可能需要四个十六进制数字；这四个可见字符并不意味着模型会收到四个 Token，除非模型真的按文本字符序列接收它们。
 
-**Decision:** do not select a radix based on visual digit count. First select the logical vocabulary and model interface; then benchmark physical serialization independently.
+100 进制并不天然比 16 进制更紧凑。它可能用更少的可见符号表示整数，但每个符号仍需在存储或模型字母表中编码。如果 100 个符号都作为独立模型 Token，就需要相应的 Embedding 词表；如果它们只是序列化字节，则必须计算真实字节成本。
 
-## 5. Representation layers and their status
+可研究的物理编码包括固定宽度位打包、变长整数编码、Huffman 编码以及 arithmetic/ANS 类熵编码。这些属于存储/传输优化。除非模型实际 Tokenizer 和学习词表发生变化，否则它们不会减少模型逻辑 Token 数。
 
-| Layer | Unit | Intended operation | Current status / decision |
+**决策：** 不根据显示出来的数字位数选择进制。先确定逻辑词表和模型接口，再单独测量物理序列化方案。
+
+## 5. 表示层次与当前状态
+
+| 层级 | 单位 | 目标 | 当前状态/决策 |
 |---|---|---|---|
-| L0 | UTF-8 bytes / Unicode | Universal exact fallback | Keep as correctness foundation |
-| L1 | Single characters | Stable character IDs | Standard tokenizer capability; not a novelty claim |
-| L2 | Words / subwords | Reuse frequent lexical units | Standard BPE already covers this class; use BPE baseline |
-| L3 | Multi-word combinations | Reuse recurring n-grams | Current HALC literal dictionary lost to BPE; pause this implementation |
-| L4 | Idioms / fixed phrases | Reuse frequent fixed expressions | Candidate only if it beats BPE after full costs and preserves context |
-| L5 | Parameterized sentence patterns | Reuse structures with typed slots | Separate semantic-expression research; continue independently |
-| L6 | Cross-language semantic alignment | Map equivalent meanings to shared representation | Separate research; requires an independent evaluation oracle |
+| L0 | UTF-8 字节 / Unicode | 通用精确兜底 | 保留为正确性基础 |
+| L1 | 单字符/字素 | 稳定字符 ID | 属于常见 Tokenizer 能力，不单独宣称创新 |
+| L2 | 词语/子词 | 复用高频词汇单位 | 标准 BPE 已覆盖此类，使用 BPE 作基线 |
+| L3 | 多词组合 | 复用重复出现的 n-gram | 当前 HALC 字面词典输给 BPE，暂停该实现 |
+| L4 | 成语/固定短语 | 复用常见固定表达 | 只有在完整成本和语境正确性均优于 BPE 时才考虑 |
+| L5 | 参数化句式 | 用带类型槽位复用结构 | 独立的语义表达研究，继续推进 |
+| L6 | 跨语言语义对齐 | 将等价含义映射到共享表示 | 独立研究，需要独立评估依据 |
 
-L0-L4 are lexical/tokenization concerns only when the mapping is lossless and based on literal text spans. L5 and L6 are semantic representations and must not be counted as ordinary tokenizer wins.
+L0-L4 只有在映射无损且基于字面文本跨度时，才属于词汇/Token 化问题。L5 和 L6 是语义表示，不得计入普通 Tokenizer 的压缩成绩。
 
-## 6. Lexical tokenizer strategy
+## 6. 词汇 Tokenizer 策略
 
-### 6.1 Standard baseline
+### 6.1 标准基线
 
-Use a mature, reproducible standard BPE implementation as the primary comparison. Keep the existing ADGI byte-level tokenizer as a compatibility baseline. Compare at both:
+采用成熟、可复现的标准 BPE 实现作为主要比较对象，并保留现有 ADGI ByteBPE 作为兼容基线。至少进行两类比较：
 
-- matched actual vocabulary size, to isolate algorithmic differences;
-- a practical larger vocabulary target, such as 32K, when the corpus can actually support it.
+- **实际词表规模匹配：** 尽可能隔离算法差异；
+- **实际可达到的较大词表规模：** 例如 32K，但前提是语料确实足以训练出该规模。
 
-The requested vocabulary size is not the actual vocabulary size. Both must be reported. If a small corpus only yields 2,351 or 16,974 entries for a 32K request, it has not produced a 32K tokenizer.
+请求的词表大小不等于训练后实际词表大小。如果小语料在请求 32K 后只得到 2,351 或 16,974 个条目，就不能声称完成了真正的 32K Tokenizer 对照。
 
-### 6.2 Character IDs
+### 6.2 字符 ID
 
-A character vocabulary can be useful for controlled experiments, fallback, morphology-sensitive tasks or languages where character composition matters. It must handle:
-- Unicode normalization policy;
-- combining marks and grapheme clusters;
-- rare and unseen characters;
-- simplified/traditional variants;
-- punctuation, emoji, symbols and mixed scripts;
-- exact source offsets and round-trip.
+字符词表可用于受控实验、兜底、形态敏感任务，或字符组合有特殊意义的语言。必须处理：
 
-A fixed one-ID-per-character system can make Chinese text shorter than byte-level encoding, but standard BPE already merges frequent characters and subwords. The character baseline must therefore be compared with BPE, not only with UTF-8 bytes.
+- Unicode 规范化策略；
+- 组合附加符号与字素簇；
+- 生僻字和未见字符；
+- 简体/繁体变体；
+- 标点、emoji、符号和混合文字系统；
+- 精确原文偏移与往返恢复。
 
-### 6.3 Word, n-gram and phrase IDs
+固定的一字一 ID 可能比 UTF-8 字节编码更短，但标准 BPE 已经会合并高频字符和子词。因此字符基线必须与 BPE 比较，不能只与 UTF-8 字节比较。
 
-Words, 2-4 word sequences, idioms and fixed expressions may be candidates for dedicated IDs. A candidate is not accepted merely because it occurs frequently. The system must measure:
-- held-out token savings against matched-vocabulary BPE;
-- candidate frequency without overlapping-occurrence inflation;
-- dictionary and index bytes;
-- embedding/output-head parameter cost;
-- encode/decode speed;
-- domain and language distribution;
-- compositional generalization;
-- context-dependent ambiguity.
+### 6.3 词语、n-gram 与短语 ID
 
-A phrase ID represents a literal surface sequence, not a universal meaning. The same phrase may have different senses in different contexts. A dictionary must not collapse distinct meanings merely because their strings match.
+词语、2-4 词组合、成语和固定表达可以作为专用 ID 的候选。候选不能只凭出现频率入选，必须测量：
 
-**Current negative result:** on the alpha66 diagnostic corpus at actual vocabulary 2,048, HALC used 7,927 held-out tokens, versus 5,861 for Hugging Face ByteLevel BPE and 5,943 for SentencePiece BPE. HALC used 35.25% more tokens than Hugging Face ByteLevel BPE and 33.38% more than SentencePiece BPE. Its dictionary metadata was 133,533 bytes, exceeding the 118,044-byte training partition. All round trips passed, but compression performance did not.
+- 相同实际词表规模下，held-out Token 数相对 BPE 的变化；
+- 不重复计算重叠命中的真实出现频率；
+- 词典和索引字节数；
+- Embedding/输出头参数成本；
+- 编码/解码速度；
+- 领域和语言分布；
+- 组合泛化能力；
+- 语境歧义。
 
-This result rejects the current HALC literal n-gram candidate miner/DP implementation as a BPE replacement on that diagnostic corpus. It does not prove that every possible phrase-aware tokenizer must lose on all corpora. A future proposal must describe a materially different mechanism and a falsifiable advantage before implementation resumes.
+短语 ID 表示一个字面表达，不代表它在每个语境下都具有同一个含义。同一短语可能有不同词义，不能仅因字符串相同就把不同语义合并。
 
-## 7. Parameterized expression layer (L5)
+**当前负面实验结果：** 在 alpha66 诊断语料、实际词表规模 2,048 的对照中，HALC 使用 7,927 个 held-out Tokens；Hugging Face ByteLevel BPE 为 5,861；SentencePiece BPE 为 5,943。HALC 比 Hugging Face ByteLevel BPE 多 35.25% Tokens，比 SentencePiece BPE 多 33.38%。HALC 词典元数据为 133,533 bytes，超过整个训练文本分区的 118,044 bytes。所有往返恢复测试均通过，但压缩表现不佳。
 
-L5 is not a fixed phrase dictionary. It captures reusable sentence structure with typed variable slots.
+该结果否决的是：当前 HALC 字面 n-gram 候选挖掘/DP 实现，在该诊断语料上作为 BPE 替代品的资格。它不证明所有可能的短语感知 Tokenizer 在所有语料上都会失败。未来若要重新提出方案，必须说明机制有实质差异，并给出可证伪的优势假设。
 
-Example source expressions:
+## 7. L5 参数化表达层
 
-- “如果订单金额超过1000元，就需要经理审批。”
+L5 不是固定短语词典，而是用带类型变量槽位表达可复用句式结构。
+
+示例：
+
+- “如果订单金额超过 1000 元，就需要经理审批。”
 - “如果员工连续迟到三次，就通知主管。”
 
-Possible shared skeleton:
+可抽象为：
 
-    IF <CONDITION> THEN <ACTION>
+\`\`\`text
+IF <CONDITION> THEN <ACTION>
+\`\`\`
 
-The slots must be typed, explicit and independently validated. A representation must preserve at least:
-- predicate and exact comparison boundary (greater-than is not greater-than-or-equal);
-- subject, object and action;
-- negation and modality (must, may, must not, already happened, hypothetical);
-- time interval, timezone and temporal ordering;
-- number, unit, precision and range;
-- condition scope, exceptions and applicability;
-- source, provenance and confidence.
+槽位必须显式定义类型并独立验证。表示至少要保留：
 
-The template must not turn a variable sentence into one memorized ID. The same structure can be reused only when slot types and semantics match. Unknown or ambiguous slots must remain unresolved or trigger clarification; they must not be guessed.
+- 谓词与精确比较边界（大于不等于大于等于）；
+- 主体、对象和动作；
+- 否定与情态（必须、可以、禁止、已发生、假设）；
+- 时间区间、时区和时间先后；
+- 数值、单位、精度和范围；
+- 条件作用域、例外和适用范围；
+- 来源、出处和置信度。
 
-Initial scope should be narrow and measurable. Do not attempt to build a universal semantic ontology as a hidden prerequisite.
+不能把一个带变量的句子压成一个死记硬背的 ID。只有槽位类型和语义一致时，才能复用同一结构。未知或有歧义的槽位必须保持未解析或触发澄清，不能靠猜测补齐。
 
-## 8. Cross-language semantic alignment (L6)
+初始范围应当窄而可测。不能把构建一个万能语义本体作为隐含前置条件。
 
-Chinese and English expressions may map to the same canonical representation when they are genuinely equivalent for the intended task. This is semantic alignment, not character substitution and not ordinary BPE.
+## 8. 跨语言语义对齐（L6）
 
-### 8.1 Language-specific lexical codes linked through shared semantic codes
+中文和英文表达在任务语境中确实等价时，可以映射到同一规范化表示。这属于语义对齐，不是字符替换，也不是普通 BPE。
 
-The owner's intended model is broader than a Chinese-to-English dictionary: **each language has its own finite, versioned lexical code inventory at a given release, and the system learns explicit relationships between those language-specific codes and shared semantic codes.** ADGI can then reason over relationships among codes rather than treating translation as word-for-word string replacement.
+### 8.1 各语言独立词汇码与共享语义码
 
-Keep three namespaces distinct:
+目标不是简单的中英词典。每种语言都可以拥有独立、有限且版本化的词汇编码表；系统学习语言特定编码与共享语义编码之间的显式关系。ADGI 因而可以在编码之间的关系上进行推理，而不是直接进行逐词字符串替换。
 
-1. **Language-specific lexical IDs:** Chinese character/word/phrase IDs; English letter-sequence, lemma, inflected-form and phrase IDs; and equivalent inventories for other languages. These IDs identify linguistic forms, not universal meanings.
-2. **Shared semantic/concept IDs:** language-neutral senses, entities, relations, actions or typed frames. A semantic ID identifies a meaning under a defined ontology/schema version, not a spelling.
-3. **Relation records:** versioned links between lexical IDs and semantic IDs, including relation type, context/domain, confidence, provenance and source spans.
+必须区分三个命名空间：
 
-The mapping is many-to-many and context-sensitive, not a one-to-one bilingual lookup. One English lexical ID can link to several semantic IDs (for example, *bank* in the financial-institution sense versus the river-edge sense). Several Chinese and English lexical IDs can link to one semantic ID when their meanings match. Near-synonyms, broader/narrower terms, partial translations, idioms and culturally specific expressions must use distinct relation types; they must not be mislabeled as exact equivalence.
+1. **语言特定词汇 ID：** 中文字、词、短语 ID；英文字母序列、词元、屈折形式和短语 ID；以及其他语言对应的词汇库存。它们标识语言形式，不代表通用含义。
+2. **共享语义/概念 ID：** 与语言无关的词义、实体、关系、动作或带类型的语义框架。语义 ID 标识某个本体/Schema 版本下的含义，不标识拼写。
+3. **关系记录：** 语言词汇 ID 与语义 ID 之间的版本化关联，包含关系类型、语境/领域、置信度、来源和原文跨度。
 
-The English alphabet is finite, but meaningful English lexical units are not simply the 26 letters. Letter sequences form words; words have inflections and productive compounds; names, technical terms and new expressions continue to appear. A deployed lexicon is therefore a finite, versioned snapshot with an explicit unknown/OOV and compositional fallback path, not a permanently closed list of all possible English words. The same open-vocabulary principle applies to Chinese words, names and new expressions.
+映射必须是多对多且依赖语境，不能是一对一双语查表。例如英文 bank 可以对应金融机构或河岸等不同语义；多个中文和英文词汇 ID 可以在含义确实一致时关联到同一个语义 ID。近义词、上下位词、部分翻译、习语和文化特定表达必须使用不同关系类型，不能错误标记为完全等价。
 
-A useful conceptual flow is:
+英文虽然只有有限字母表，但有意义的英文词汇单位并不等于 26 个字母。字母序列会形成单词，单词有屈折变化和生产性组合词，人名、专业术语和新表达不断出现。因此部署中的词典只是某个版本的有限快照，必须提供未知词/OOV 和组合回退路径，不能假定词汇表永远封闭。中文同样需要支持新词、人名和新表达。
 
-    Chinese lexical ID(s) ----\\
-                                > relation graph -> shared semantic ID / typed frame
-    English lexical ID(s) ----/
+概念流程：
 
-    shared semantic ID / typed frame
-        -> target-language lexical choices
-        -> natural-language realization
+\`\`\`text
+中文词汇 ID(s) ----\
+                    > 关系图 -> 共享语义 ID / 带类型语义框架
+英文词汇 ID(s) ----/
 
-The shared semantic representation is an intermediate meaning layer, not a replacement for the original language-specific codes. Preserve the source lexical IDs and text so that translation, explanation and audit can recover which expression produced the interpretation.
+共享语义 ID / 带类型语义框架
+    -> 目标语言词汇候选
+    -> 自然语言表达
+\`\`\`
 
-### 8.2 Total input coverage and semantic unknowns (mandatory safety invariant)
+共享语义表示是中间含义层，不取代原始语言词汇码。必须保留源词汇 ID 和原文，使翻译、解释和审计能够追溯产生该解释的原始表达。
 
-A finite lexicon cannot contain every future name, neologism, typo, dialect form, code-switched expression or domain-specific term. The architecture must therefore guarantee **representational coverage without pretending to have semantic coverage**.
+### 8.2 全输入可表示性契约与语义未知处理（强制安全不变量）
 
-This is a two-contract design:
+有限词典不可能包含所有未来人名、新词、错别字、方言、代码混用表达和领域术语。因此架构必须保证**表示层面可覆盖，但不得假装语义层面全部理解**。
 
-**A. Lossless representation contract — every input must be representable.**
+这是两个独立契约：
 
-- Every Unicode input must have a deterministic path through known lexical IDs, subword/character fallback and ultimately UTF-8 byte fallback.
-- The fallback path must cover arbitrary valid Unicode scalar sequences, including unseen scripts, combining marks, emoji, symbols, mixed-language text and malformed/unknown lexical units under a documented normalization policy.
-- Unknown words must be decomposable without being discarded or silently rewritten. Preserve exact source bytes/text and source-span offsets; normalization must be reversible or the original must remain separately stored.
-- The encoder must never fail merely because a word or phrase is absent from the current lexicon. Unknown lexical units receive compositional/fallback encodings and may be retained as opaque spans.
+**A. 无损表示契约——每个输入都必须有表示路径。**
 
-**B. Semantic interpretation contract — unknown meaning must remain explicitly unknown.**
+- 声明支持范围内的每个 Unicode 输入，都必须能通过已知词汇 ID、子词/字符回退，最终通过 UTF-8 字节回退获得确定编码。
+- 回退路径必须覆盖任意有效 Unicode 标量序列，包括未见文字系统、组合附加符号、emoji、符号、混合语言文本，以及在明确规范化策略下处理的异常/未知词汇单元。
+- 未知词不得因词典缺失而被丢弃或静默改写。保留精确原始字节/文本及原文跨度偏移；规范化必须可逆，或另行保留原文。
+- 编码器不得仅因某个词/短语不在当前词典中就失败。未知词汇单元应能组合回退编码，也可以作为不透明跨度保留。
 
-- A lexical ID may have no semantic link, several candidate senses, or only a partial relation. Absence of a mapping is a valid state, not a data corruption condition.
-- Use explicit states such as `KNOWN`, `AMBIGUOUS`, `PARTIAL`, `UNMAPPED` and `INVALID`; define their semantics and permitted downstream behavior.
-- For `UNMAPPED` or unresolved `AMBIGUOUS` input, preserve the source span and lexical sequence, attach an unknown/opaque semantic node if the interface requires one, and prevent downstream components from treating it as a known concept.
-- Do not map an unknown word to its nearest embedding neighbor as if that were a verified equivalence. Similarity may retrieve candidates, but a separate contextual validation step must approve any semantic relation.
-- If a response depends materially on an unresolved meaning, the model must preserve the original expression, qualify uncertainty or ask for clarification. It must not silently omit the unknown concept during generation.
+**B. 语义解释契约——未知含义必须明确标记为未知。**
 
-**C. Decoder and round-trip contract.**
+- 一个词汇 ID 可能没有语义关联、存在多个候选词义，或只有部分关系。没有映射是合法状态，不代表数据损坏。
+- 使用明确状态，例如 \`KNOWN\`、\`AMBIGUOUS\`、\`PARTIAL\`、\`UNMAPPED\`、\`INVALID\`，并定义各状态含义及下游允许行为。
+- 对 \`UNMAPPED\` 或尚未解决的 \`AMBIGUOUS\` 输入，保留原文跨度和词汇序列；如接口需要，可附加未知/不透明语义节点，但下游不得把它当作已知概念。
+- 不得把未知词映射到最近的向量邻居并当作已验证等价。相似度只能召回候选，语境验证步骤必须独立批准语义关系。
+- 如果回答实质依赖未解析含义，模型必须保留原表达、限定不确定性或请求澄清，不得在生成时静默省略未知概念。
 
-- Exact reconstruction of the original input is required from the retained source representation, independent of whether semantic mapping succeeds.
-- Semantic-to-language generation is not generally a reversible operation. When exact wording, names, quotations, identifiers or user-defined terms matter, the decoder must use retained source spans or explicit lexical references rather than regenerate them from a lossy semantic summary.
-- Generated content must account for every input semantic unit that is relevant to the requested task. A semantic omission check must compare the output plan/meaning against source anchors, including unknown and unresolved anchors.
-- If no safe target-language lexical equivalent exists, retain the original term, transliterate only under an explicit policy, or explain that no verified equivalent is available; never invent a translation.
+**C. 解码和往返契约。**
 
-**D. Mandatory coverage and omission tests.**
+- 无论语义映射是否成功，都必须能从保留的源表示精确重建原始输入。
+- 语义到自然语言生成通常不是可逆操作。若名称、引用、标识符、用户定义词或原始措辞必须精确保留，解码器必须使用保留的原文跨度或显式词汇引用，而不能从有损语义摘要中重新猜写。
+- 生成内容必须检查任务相关的输入语义单元是否被覆盖。语义遗漏检查应将输出计划/含义与源语义锚点比较，包括未知和未解决锚点。
+- 若不存在安全的目标语言词汇等价表达，应保留原词、按明确策略音译，或说明没有经过验证的等价表达；不得虚构翻译。
 
-The evaluation suite must include unseen words, nonce words, new names, misspellings, dialect/slang, rare characters, combining marks, emoji, code-switching, domain terminology, ambiguous polysemes, partial translations and expressions with no target-language equivalent. Measure:
-- 100% deterministic encoding coverage for the supported Unicode input domain;
-- 100% exact source reconstruction in lossless mode;
-- zero silent deletion of unknown source spans;
-- unknown/ambiguity detection precision and recall;
-- semantic-anchor preservation and omission rate in generated outputs;
-- correct abstention/clarification when unresolved meaning changes the answer.
+**D. 强制覆盖与遗漏测试。**
 
-The 100% guarantees apply to deterministic representability and reconstruction under the declared input domain, not to semantic understanding or translation accuracy. Semantic coverage is measured empirically and must never be reported as 100% merely because every input received an ID.
+测试集必须包括未见词、临时造词、新人名、拼写错误、方言/俚语、生僻字符、组合附加符号、emoji、代码混用、领域术语、多义词、部分翻译以及没有目标语言对应词的表达。测量：
 
-### 8.5 Unified multilingual and symbol repertoire; compression claims must be measured
+- 声明支持的 Unicode 输入域内，确定编码覆盖率达到 100%；
+- 无损模式下原文精确重建率达到 100%；
+- 未知原文跨度静默删除次数为 0；
+- 未知/歧义检测的精确率和召回率；
+- 生成输出的语义锚点保留率和遗漏率；
+- 未解析含义会改变答案时，正确拒答/澄清的能力。
 
-The research target is a unified numeric representation layer for natural-language text and its associated symbols, not a Chinese-English lookup table. The declared input domain should cover Unicode text across scripts, punctuation, digits, combining marks, emoji, mathematical/scientific symbols, technical notation and mixed-script content. Code, markup and domain-specific symbol systems may be supported through explicitly versioned profiles. Preserve original bytes/text and offsets; do not assume every visible grapheme is one Unicode scalar or one byte.
+这里的 100% 只适用于声明输入域内的确定表示和原文恢复，不代表 100% 语义理解或翻译准确率。不能因为每个输入都拿到了一个 ID，就报告语义覆盖率为 100%。
 
-Every in-domain input must have a deterministic encoding path:
-1. registered fixed-width code for a known atomic unit;
-2. deterministic composition/segmentation into registered units;
-3. fixed-width fallback units for unregistered Unicode scalars or UTF-8 bytes, with exact source preservation;
-4. an explicit opaque/invalid-input representation when the input is outside the declared text domain, without silent deletion.
+### 8.3 定长逻辑编码与无歧义码元边界
 
-The inventory must be extensible and versioned. New scripts, symbols, terms and user-defined units can be registered without changing the identity of existing codes. Registration must not imply semantic understanding. Lexical/symbol identity, semantic interpretation and contextual expression relations remain separate layers as defined in §§8.1–8.4.
+设计偏好是采用定长码元，避免相邻编码单元因长短不同而产生边界解析歧义。对于拟议的 ADGI 原生数值语言编码层，**定长逻辑码字作为默认设计约束**。模型输入中不得序列化人类可读前缀、分隔符、十进制数字或文本标签。
 
-**Do not claim that a universal code table automatically doubles knowledge capacity.** Measure at least four distinct quantities:
-- physical representation size (bits/bytes, including code tables, indexes and metadata);
-- logical model sequence length (actual input positions/tokens);
-- model parameter and activation/attention cost (including embeddings and output heads);
-- retained information and task performance (meaning, facts, relations, exact details and generalization).
+要求：
 
-Fixed-width packing can simplify deterministic slicing and reduce serialization overhead, but by itself it does not reduce Transformer sequence length or create new information. A larger lexical unit may reduce sequence positions only if the model consumes it as one learned model token/embedding; it may also enlarge the vocabulary, embedding/output parameters and data sparsity. Compare against a strong standard BPE baseline on the same corpus, same tokenizer/model budget, same training tokens and held-out tasks.
+- 同一编码流中的每个码字具有完全相同的声明位宽。边界由位置和宽度确定，不依赖前缀解析、分隔符猜测或学习得到的启发式规则。
+- 必须先定义被编码的原子单位，再分配 ID。一个码字可以表示字符、字节回退单元、词汇项、多词表达、结构标记或语义符号。定长只解决码字边界，不会自动判断自然语言词语/短语边界。分词/切分是独立阶段，必须确定、版本化，或通过显式结构标记表达。
+- 多种原子类别共用一个流时，必须使用固定 bit 字段或版本化命名空间/类型表，防止词汇 ID 被误读成字节、结构标记或语义 ID。类型方案不得引入变长前缀。
+- 词汇 ID、语义 ID、结构/控制 ID 在逻辑上必须分离，即使它们使用相同定长物理容器。
+- 未知输入必须使用相同的定长回退格式；字节回退时，每个字节值都表示为固定宽度码元。保留原始字节和偏移以便精确恢复。
+- 真实位宽必须在测量词表容量、预留空间、未来增长、Embedding 成本及硬件/存储权衡后确定。不能提前把 8/16/24/32 bit 中任何一个定为最终值。定长逻辑 ID 不意味着为每个可能的数值都分配一个稠密 Embedding 行；适当时应使用版本化 ID 到稠密索引的映射或其他稀疏安全接口。
+- 模型必须直接接收整数 ID/Embedding，不能接收 \`ZH-001582\`、\`0x...\` 或打印出来的二进制字符串。分别报告逻辑序列长度、物理 bit 数和 Embedding/模型计算成本；位打包本身不减少 Transformer Token 数。
 
-Define “knowledge density” operationally, for example as independently verified task-relevant facts/relations or held-out task performance per fixed model-parameter, training-compute and context-window budget. Also report exact-recall and semantic-fidelity regressions. A claimed 2× capacity improvement requires a controlled experiment showing approximately twice the useful retained/learned knowledge under matched budgets, without unacceptable degradation in recall, reasoning, multilingual coverage or generation. Token/byte reduction alone is not evidence of knowledge doubling.
+#### 位宽选择的容量判据与成本公式
 
-Required evaluation: broad script and symbol coverage; Unicode normalization and combining sequences; grapheme clusters; emoji sequences; code-switching; new and user-defined symbols; unknown-unit round-trip; code-table growth/version migration; random-access slicing; and matched-budget language-model training/evaluation against BPE.
+若某一版本采用单一全局 ID 空间，需容纳的互斥 ID 总数为：
 
-### 8.4 Fixed-width logical codes and unambiguous boundaries (owner's design preference)
+\[
+N_{\text{total}} =
+N_{\text{字符}}+
+N_{\text{词语}}+
+N_{\text{短语}}+
+N_{\text{符号}}+
+N_{\text{结构/控制}}+
+N_{\text{预留}}
+\]
 
-The owner prefers fixed-width codes to avoid variable-length codeword parsing and confusion between adjacent short/long code units. Adopt **fixed-width logical codewords as the default design constraint for the proposed native numeric language-code layer**. Do not serialize human-readable prefixes, separators, decimal digits or textual labels into the model input.
+固定宽度至少满足：
 
-Requirements:
+\[
+2^w \geq N_{\text{total}}, \qquad
+w_{\min}=\lceil\log_2(N_{\text{total}})\rceil
+\]
 
-- Every codeword in a given encoded stream has exactly the same declared bit width. Boundaries are determined by position and width, not by prefix parsing, delimiter guessing or learned heuristics.
-- Define the encoded atom/token before assigning an ID: a codeword may represent a character, byte fallback unit, lexical item, multiword expression, structural marker or semantic symbol. Fixed width solves codeword boundary parsing; it does **not** by itself decide where natural-language words or phrases begin. Segmentation is a separate, explicit stage and must be deterministic/versioned or represented with explicit structural markers.
-- If multiple atom classes share one stream, reserve fixed bit fields or a versioned namespace/type table so a lexical ID cannot be misread as a byte, structural marker or semantic ID. The type scheme must not introduce variable-length prefixes.
-- Keep lexical IDs, semantic IDs and structural/control IDs logically distinct even if they share a fixed-width physical container.
-- Unknown input must use the same fixed-width fallback unit format; for byte fallback, each byte value is represented as a fixed-width code unit. Preserve original bytes and offsets for exact reconstruction.
-- Choose the actual width only after measuring required inventory capacity, reserved ranges, future growth, embedding-table cost and hardware/storage trade-offs. Do not prematurely declare 8/16/24/32 bits as final. A fixed-width logical ID does not imply allocating a dense embedding row for every possible numeric value: use a versioned ID-to-dense-index mapping or another sparse-safe model interface where appropriate.
-- Model input must receive integer IDs/embeddings directly, not textual spellings such as `ZH-001582`, `0x...` or a printed bit string. Report logical sequence length, physical bit count and embedding/model compute separately; bit packing alone does not reduce Transformer token count.
+如果使用独立命名空间或类型字段，应按实际布局计算可用 ID 数；不能既把类型位重复计入容量，又把所有命名空间容量简单相加。还必须留出版本迁移、未来扩展和特殊控制码空间。
 
-Required tests: exact fixed-width framing across long streams; no boundary drift after insertions/deletions; mixed atom classes and reserved-ID collisions; all-zero/all-one and maximum-ID values; version migration; unknown-byte fallback; exact round-trip; and proof that model preprocessing never converts IDs into verbose textual strings.
+固定宽度码字的理想物理成本为：
 
-**Important trade-off:** fixed-width codes spend the same number of bits on frequent and rare units, so they may be less storage-efficient than entropy-coded variable-length streams. That is an explicit trade-off for deterministic framing and simpler parsing. Evaluate it against the actual objective; do not silently replace the owner's fixed-width preference with variable-length prefix coding.
+\[
+S_{\text{fixed}} = M \times \frac{w}{8}\ \text{bytes}
+\]
 
-### 8.3 Time-, context- and register-dependent lexical alignment (no permanent bilingual binding)
+其中 \(M\) 是码字数量；若 \(w\) 不是 8 的倍数，实际还要计入跨字节打包、对齐和帧开销。
 
-**Never encode a translation choice as an immutable one-to-one identity.** A lexical ID identifies a language-specific form (or a defined lexical sense); it does not prescribe one permanent target-language word. A semantic ID identifies a concept/sense under a versioned ontology; it does not prescribe one universal surface expression in every language, region, era or communicative situation.
+若比较原文与编码后的物理压缩率，应使用相同样本和完整开销：
 
-Represent cross-language alignment as independently versioned relation records, not as hardwired equality between lexical IDs. Each relation record should support:
+\[
+R_{\text{physical}} =
+\frac{\text{原文实际字节数}}
+{\text{码字流字节数}+\text{词典/索引/帧/元数据字节数}}
+\]
 
-- source lexical ID and, when resolved, source sense/concept ID;
-- target lexical ID or a set of candidate target expressions;
-- relation type (exact equivalent, context-limited equivalent, partial equivalent, broader/narrower, paraphrase, idiomatic equivalent, transliteration, etc.);
-- domain/topic, locale/region, dialect, register/formality, audience and communicative intent where relevant;
-- context predicates and disambiguating evidence;
-- confidence/calibration, provenance, annotator or model origin, and review status;
-- valid-time interval (when the relation is considered applicable in the language/community) and recorded-time/version (when the system learned or stored it);
-- usage evidence, frequency/recency signals and explicit supersedes/retracts links.
+不能简单用“平均单元原文字节数除以码字字节数”代表整体压缩率，除非已证明所有单元分布、回退比例和附加开销都已计入。
 
-A source expression may have zero, one or many target candidates. Candidate ranking is contextual and probabilistic or policy-driven; it is not a permanent binding. If no candidate meets the required confidence or suitability threshold, preserve the source term, paraphrase with qualification, or ask for clarification rather than forcing a translation.
+**关于 16 bit 与 24 bit 的示例：** 16 bit 理论上有 65,536 个不同码值；24 bit 理论上有 16,777,216 个码值。但若预估 3,500 个字符 ID 和 60,000 个词语 ID，合计已经占用 63,500 个 ID，16 bit 只剩 2,036 个码值，还要容纳短语、符号、结构码、预留和版本扩展。因此不能据此直接认定 16 bit 足够。若使用命名空间分区，也必须重新计算各分区容量和保留空间。
 
-**Do not overwrite historical mappings.** New evidence creates a new relation version or a new scoped relation. Older records remain auditable and may be marked deprecated, superseded or invalid for a specified context/time interval. The system must be able to answer both “what is the best expression now?” and “what mapping was valid/used at that earlier time?” Avoid retroactively changing the meaning of a prior training example by silently updating its dictionary entry.
+16 bit 码字占 2 bytes，24 bit 码字占 3 bytes；但压缩率取决于实际原文跨度、码字命中粒度、回退比例及元数据。不能在未测量词语/短语平均跨度和样本分布前，宣称 16 bit 必然获得 2.9 倍压缩，或 24 bit 必然只能获得 2 倍。对一个 UTF-8 生僻字，如果它需要 3-4 个字节回退单元，而每个回退单元又用 16 bit 码字表示，则会产生 3-4 个码字、共 6-8 bytes 的码流成本，尚未计入元数据。这是必须测量的回退代价。
 
-Distinguish two kinds of change:
-1. **Language change:** meanings, idioms, conventions and preferred terms evolve over calendar time and across communities.
-2. **Situation change:** even at the same time, a different domain, locale, register, audience or intent can select a different translation.
+**必须进行的位宽试验：** 至少对候选 16 bit、24 bit 及容量分析得出的其他可行位宽，分别计算 ID 容量、预留比例、码流字节、回退开销、词典/索引大小、Embedding 参数、编码速度、随机访问和版本迁移成本。只有实测后才能选定 V1 位宽。
 
-Training data must preserve the context needed to learn these distinctions. Evaluation must include temporal holdouts and context-shift pairs where the same source word requires different target expressions, plus cases where a once-common translation becomes dated or inappropriate. Measure contextual candidate selection, suitability, calibration, stale-mapping rate and inappropriate forced-translation rate—not just bilingual dictionary lookup accuracy.
+必测项目：长流定长帧解析；插入/删除后无边界漂移；混合原子类别与保留 ID 冲突；全零/全一/最大 ID；版本迁移；未知字节回退；精确往返；模型预处理不产生冗长文本 ID。
 
-**Core design objective:** make the model learn and use reliable code-to-code relationships (lexical ID ↔ semantic ID ↔ lexical ID), with context deciding which relationship applies. Do not force every word to have one universal code or assume that a bilingual dictionary alone solves semantic understanding.
+**重要权衡：** 定长码字对高频和低频单位都使用相同位宽，物理存储效率可能低于熵编码变长流。这是为确定边界和简化解析付出的明确代价，必须实测，不得暗中用变长前缀编码取代定长设计偏好。
 
-Required workflow:
+### 8.4 多粒度固定码优先识别与组合回退
 
-1. Preserve original text and source metadata.
-2. Produce a candidate semantic interpretation.
-3. Extract typed semantic anchors: entities, relations, action, polarity, modality, time, quantity, conditions, exceptions and scope.
-4. Validate types and domain rules.
-5. Use independently adjudicated examples or deterministic evidence where available.
-6. Mark ambiguity, partial equivalence and uncertainty; do not force a merge.
-7. Keep a trace from every canonical representation back to its source expressions and schema version.
+本节定义的是**逻辑码元/模型输入序列的多粒度识别策略**：较大的已注册词汇单位可以作为一个逻辑码元直接输入模型；其收益必须通过实际逻辑序列长度、Embedding 成本和下游任务评估。它与 §6.3 中当前 HALC 字面 n-gram Tokenizer 在诊断语料上输给 BPE 的负面结果并不矛盾：§6.3 否决的是特定候选挖掘/DP Tokenizer 实现，§8.4 规定的是固定码优先的目标识别规则。二者必须使用相同基线和完整成本重新验证，不能把策略描述当作已经取得压缩收益。
 
-A model-generated equivalence label is a hypothesis, not a ground-truth oracle. Human annotation cost, adjudication rules and model-assisted labeling error must be measured. A small pilot should establish whether the alignment is reliable before scaling the corpus.
+设计要求是：**优先识别已注册的大粒度固定编码，其次组合较小的已注册编码，最后才使用字符/字节回退。** 不应在一个完整单词或短语已有稳定、精确注册码时，仍强制从最小字符开始逐一重建。
 
-Do not silently replace original Chinese/English text with a canonical semantic form in the training corpus. Keep original text, normalized text and semantic representation as linked but distinct views.
+词汇库存可以包含多种粒度的定长逻辑码字，按语言/配置支持：字素或字符、必要时的词素、词语、屈折形式、生产性组合词、多词表达、习语、搭配和其他经过审核的常见表达。英文必须显式支持组合词和多词表达；中文必须支持词语、成语和多字表达。其他语言和符号配置遵循相同的可扩展规则。所有码字的逻辑位宽相同；粒度改变的是一个码字代表的原文跨度，而不是码字物理宽度。
 
-## 8.6 Unified addressable semantic knowledge space
+#### 识别与回退规则
 
-The long-term target is not merely a multilingual codebook or a conventional vector database. It is a versioned, addressable knowledge representation space in which lexical forms, semantic concepts, typed structures and their relationships can be located and traversed through stable references.
+1. 在任何规范化或切分之前，保留精确原文和偏移。
+2. 按声明的规范化/配置规则，查找与原文跨度精确匹配的已注册候选。不能把模糊相似度当作精确词典匹配。
+3. 若较大的已注册单位在语境和结构上均有效，则优先用它表示该跨度，而不是拆成更小单位。短语匹配不得跨越禁止边界，例如文档边界、标记语言/代码边界，或不兼容的空白/标点规则。
+4. 若多个注册候选重叠、表面形式相同或词义不同，必须通过显式切分约束和语境/词义证据处理。不能盲目选择字符串最长项，导致语义改变或越过边界。若仍有歧义，应保留候选格或显式歧义状态，不能静默选定。
+5. 没有适用的大粒度单位时，才用更小的注册单位组合表示，例如组合词拆成词素/词语、词语拆成子词/字素。必须确定性地覆盖整个原文。
+6. 只有剩余跨度没有任何已注册组合表示时，才使用固定宽度字符/字素或字节回退码字。未知输入绝不能被丢弃。
+7. 每个输出码字都要追踪其原文跨度、词表版本和所选粒度。无损解码必须精确重建原始表示。
 
-Keep four distinct but connected subsystems:
+#### 重要约束
 
-1. **Numeric representation registry:** maps supported source spans and typed symbols to fixed-width logical IDs, with versioned namespaces, lossless fallback and source offsets. IDs identify units; they do not prove that the unit has been understood.
-2. **Canonical semantic graph:** stores versioned concept/sense/entity/frame nodes and typed edges (for example synonymy, hypernymy, part-of, cause, condition, temporal order, argument roles and cross-language realization). Every edge has a defined direction, scope, provenance and validity/version metadata. Relations must not be inferred solely from vector proximity.
-3. **Vector retrieval index:** stores one or more learned vectors for nodes, passages or context-conditioned representations. It supports approximate candidate retrieval and ranking, not authoritative identity or exact relation lookup. Similarity scores must never silently become equivalence edges.
-4. **Address and resolution service:** resolves stable references to the correct node/edge/version under the caller's tenant, permissions, schema and task scope. A reference is a locator, not an authorization token; access control is checked on every read.
+- 短语码表示一个已注册的表面表达（也可以附带范围受限的词义），不代表它每次出现时语义都相同。语境语义解析仍属于独立层。
+- 词边界、形态、空白、标点和语言特定切分规则必须明确。定长码字消除的是码字帧边界歧义，不会自动发现短语边界。
+- 词表开放且版本化。新增词、人名、组合词和短语不得使旧 ID 失效。未知或新造组合词必须能够通过较小单位及字节回退组合。
+- 防止短语词表无控制增长。候选准入应考虑 held-out 频率、非重叠出现次数、语境稳定性、覆盖收益、词典/索引字节、Embedding 成本、编解码吞吐和下游任务效用。不能仅因某短语在泄漏数据或狭窄语料中频繁出现就分配专用码。
+- 词汇短语码必须与 L5 参数化模板和 L6 语义/概念 ID 分离。字面短语码表示原文跨度；带类型模板表示带变量槽位的可复用结构；语义 ID 表示含义，三者不能互换。
 
-A minimal node record should carry: stable scoped ID; node type; ontology/schema version; canonical payload or typed attributes; vector model/version reference (if present); provenance; confidence/review state; valid-time and recorded-time; and source-span/alignment links. A relation record additionally carries source ID, relation type, target ID, directionality, qualifiers/context predicates, provenance and version status. Large vectors may live in a separate vector store, while graph records retain their immutable vector reference and model/version metadata.
+#### 编码器实现模型
 
-**Addressing rule:** never treat a vector-store row number, ANN internal offset or transient array position as a durable knowledge address. Use stable logical IDs and resolve them through a versioned registry. Physical storage location may change during compaction, sharding or migration without changing the logical identity. If a node is superseded, preserve the old version and provide an explicit successor relation rather than silently reusing its address.
+使用版本化多粒度词典/索引（可采用 Trie 或等价跨度索引）枚举精确注册匹配，再应用确定性的约束切分。优化目标必须兼顾表示成本和正确性，不能只最大化匹配字符长度。可以使用动态规划或有界候选格；必须对最坏重叠条目和长重复输入进行基准测试。
 
-**Retrieval rule:** use a hybrid path: (a) exact ID/reference lookup where the input already identifies a node; (b) typed graph traversal for known relation questions; (c) vector/lexical retrieval to propose candidates when the intended node is unknown; (d) contextual reranking and independent validation; (e) return the selected node together with provenance, version, confidence and unresolved alternatives. Candidate retrieval must be recall-tested; graph traversal must enforce relation type and scope; ambiguous matches must remain ambiguous.
+每个原文跨度的编码结果应返回：
 
-**Generation rule:** natural-language generation consumes a validated semantic frame or selected graph neighborhood, not an unqualified bag of nearest vectors. The realization layer chooses language-specific expressions according to locale, domain, register, audience and intent. Preserve source anchors and exact literals (names, numbers, units, quotations and identifiers) where required. If the graph lacks a required relation or the retrieved evidence conflicts, the system must abstain, qualify or ask rather than invent a link.
+- 选定的定长码字序列；
+- 按明确坐标约定记录的源字节/码点/字素偏移；
+- 原子粒度与命名空间；
+- 词表版本和切分规则版本；
+- 相关替代候选或歧义状态；
+- 剩余字节的精确回退来源。
 
-**Critical distinction:** an addressable knowledge graph/vector index can reduce repeated lookup and representation work, but it does not automatically remove information from the Transformer context, reduce logical sequence length, or increase model knowledge capacity. Retrieved nodes still consume context when materialized into model input unless the model has a separately trained and measured memory/reference interface. Report separately: retrieval bytes and latency; graph/vector storage; number of retrieved nodes/edges; materialized context tokens; model FLOPs; answer quality; provenance correctness; and stale/unauthorized reference rates.
+#### 必测与验收门槛
 
-**Minimum falsifiable pilot:** build a small multilingual concept graph with independently reviewed nodes and typed relations, stable IDs, versioned vectors and source-span links. Compare (1) ordinary text-only prompting, (2) vector-only retrieval, (3) graph-only exact traversal, and (4) hybrid graph-plus-vector retrieval. Use held-out paraphrases, polysemy, relation-direction traps, temporal updates, contradictory evidence, OOV expressions and permission-boundary cases. Measure candidate recall@k, exact node resolution, relation precision/recall, multi-hop path correctness, provenance/version correctness, context tokens materialized, latency, storage and downstream task accuracy. Include an ablation with retrieval disabled to prove whether the external knowledge space contributes real task value.
+测试精确词语/组合词/短语匹配；短语与组件重叠；同一表面形式多词义；嵌套短语；空白和标点变体；屈折变化和生产性组合词；代码/标记边界；跨语言同形词；未知人名和新造组合词；Unicode 组合序列；emoji；混合文字系统；长链恶意重叠；词表版本迁移。
 
-Do not claim a “universal vector space library” is complete merely because embeddings exist. The deliverable is the combined, addressable and auditable system: stable identity + explicit typed relationships + context-sensitive vectors + provenance + versioning + permission-aware resolution + natural-language realization.
+验收要求：无损模式下 100% 原文跨度覆盖和精确重建；静默删除为 0；固定词表/规则版本下输出确定；不得跨越禁止边界匹配；必须显式处理歧义。报告每个原文单位的平均/最坏码字数、短语命中率、回退率、词典/索引大小、Embedding 成本、吞吐、延迟和 held-out 下游质量。与标准 BPE 和仅小粒度编码器在同一语料、同等计算预算下比较。
 
-## 8.7 Multi-granular fixed-code-first recognition and compositional fallback
+**核心规则：** 安全且适用时，优先使用最大的有效注册固定码；否则组合较小的注册固定码；最后才对未注册部分使用字符/字节回退。这是多粒度固定码优先编码，不是为了最大化短语长度而牺牲含义。
 
-The owner's intended encoding policy is **registered larger units first, smaller registered units second, character/byte fallback last**. Do not force every word or phrase to be reconstructed from its smallest characters when a stable, exact registered code already exists.
+### 8.5 时间、语境和语域相关的词汇对齐
 
-The inventory may contain fixed-width logical codewords for multiple lexical granularities, including (per language/profile): graphemes or characters, morphemes where useful, words, inflected forms, productive compounds, multiword expressions, idioms, collocations and other reviewed recurring expressions. English must explicitly support compounds and multiword expressions; Chinese must support words, idioms and multi-character expressions. Additional languages and symbol profiles follow the same extensible rule. All codewords remain the same fixed logical width; granularity changes the span represented, not the physical codeword width.
+**绝不能把翻译选择编码成不可变的一对一身份关系。** 词汇 ID 标识一种语言形式（或明确的词汇词义），不规定唯一的目标语言词。语义 ID 标识版本化本体中的概念/词义，也不规定它在所有语言、地区、年代或沟通场景中只有一种表面表达。
 
-### Recognition and fallback policy
+跨语言对齐应表示为独立版本化的关系记录，而不是词汇 ID 之间的硬编码相等。每条关系记录应支持：
 
-1. Preserve the exact source text and offsets before normalization or segmentation.
-2. Find registered candidates that match the source span exactly under the declared normalization/profile rules. Do not use fuzzy similarity as an exact dictionary match.
-3. Prefer a valid larger registered unit over decomposing that same span into smaller units **when the larger match is contextually and structurally valid**. A phrase match must not cross forbidden boundaries such as document boundaries, markup/code boundaries or incompatible whitespace/punctuation rules.
-4. If multiple registered candidates overlap or share a surface form, resolve them using explicit segmentation constraints and context/sense evidence. Do not blindly choose the longest string when it changes meaning or violates a known boundary. Where ambiguity remains, preserve a candidate lattice or explicit ambiguity rather than silently committing to one interpretation.
-5. Where no valid larger unit applies, compose the span from smaller registered units (for example compound → morphemes/words; word → subwords/graphemes). Continue deterministically until the entire source is represented.
-6. Use fixed-width character/grapheme or byte-fallback codewords only for residual spans that have no registered compositional representation. Unknown input must never be dropped.
-7. Emit a trace from every output codeword to its source span, inventory/version and selected granularity. Exact decoding must reconstruct the original source representation.
+- 源词汇 ID，以及在已解析时的源词义/概念 ID；
+- 目标词汇 ID 或多个候选表达；
+- 关系类型（完全等价、语境限定等价、部分等价、上位/下位、释义、习语等价、音译等）；
+- 领域/主题、地区/Locale、方言、语域/正式程度、受众和沟通意图；
+- 语境谓词与消歧证据；
+- 置信度/校准、来源、标注者或模型来源、审核状态；
+- 有效时间区间（该关系在语言社群中适用的时间）和记录时间/版本（系统学习或存储该关系的时间）；
+- 使用证据、频率/近期性信号，以及显式的 supersedes/retracts 关系。
 
-### Important constraints
+一个源表达可以有零个、一个或多个目标候选。候选排序依赖语境，具有概率性或策略约束；不能视为永久绑定。如果没有候选达到所需置信度或适用性阈值，应保留源词、带限定地释义或请求澄清，而不是强行翻译。
 
-- A phrase code identifies a registered surface expression (and optionally a scoped lexical sense); it does not mean that every occurrence has the same semantic interpretation. Context-sensitive semantic resolution remains a separate layer.
-- Word boundaries, morphology, whitespace, punctuation and language-specific segmentation rules must be explicit. Fixed-width codewords remove codeword framing ambiguity; they do not themselves discover phrase boundaries.
-- The inventory is open and versioned. New words, names, compounds and phrases can be added without invalidating old IDs. Unknown or newly coined compounds must remain composable through smaller units and byte fallback.
-- Avoid uncontrolled phrase-vocabulary growth. Candidate admission must use held-out frequency, non-overlapping occurrence counts, contextual stability, coverage gain, dictionary/index bytes, embedding cost, encode/decode throughput and downstream task utility. A phrase should not receive a dedicated code solely because it appeared frequently in a leaky or narrow corpus.
-- Keep lexical phrase codes distinct from L5 parameterized templates and L6 semantic/concept IDs. A literal phrase code represents a surface span; a typed template represents a reusable structure with variable slots; a semantic ID represents a meaning. They are not interchangeable.
+**不得覆盖历史映射。** 新证据应产生新关系版本或新的适用范围。旧记录仍可审计，并可标记为弃用、被替代或在特定语境/时间内无效。系统应能够回答“现在最合适的表达是什么”以及“过去某个时间有效/实际使用的映射是什么”。不能通过静默更新词典条目，追溯性改变历史训练样本的含义。
 
-### Encoder implementation model
+必须区分两种变化：
 
-Use a versioned multi-granular lexicon/index (a trie or equivalent span index is a candidate implementation) to enumerate exact registered matches, then apply deterministic constrained segmentation. The objective must account for both representation cost and correctness, not simply maximize matched character length. A practical encoder may use dynamic programming or a bounded candidate lattice over valid spans; the implementation must be benchmarked on worst-case overlapping entries and long repeated inputs.
+1. **语言变化：** 词义、习语、惯例和首选术语会随日历时间及社群变化。
+2. **情境变化：** 即使在同一时间，不同领域、地区、语域、受众或意图也会选择不同译法。
 
-For each source span, the encoder should return:
-- selected fixed-width codeword sequence;
-- source byte/code-point/grapheme offsets under a documented coordinate convention;
-- atom granularity and namespace;
-- inventory and segmentation-rule versions;
-- alternative candidates or ambiguity status where relevant;
-- exact fallback provenance for residual bytes.
+训练数据必须保留学习这些区别所需的上下文。评估应包括时间留出集和语境切换样本：同一源词在不同场景下需要不同目标表达，以及曾经常见但已过时或不合适的译法。测量语境候选选择、适用性、校准、陈旧映射率和不当强制翻译率，而不仅是双语词典查询准确率。
 
-### Required tests and acceptance gates
+**核心目标：** 让模型学习并使用可靠的编码关系（词汇 ID ↔ 语义 ID ↔ 词汇 ID），由语境决定适用关系。不能强迫每个词只有一个通用编码，也不能假设双语词典足以解决语义理解。
 
-Test exact registered word/compound/phrase matches; phrase versus component overlap; same surface with multiple senses; nested phrases; whitespace and punctuation variants; inflection and productive compounds; code/markup boundaries; cross-language homographs; unknown names and newly coined compounds; Unicode combining sequences; emoji; mixed scripts; long adversarial overlap chains; and inventory version migration.
+必要工作流：
 
-Acceptance requires 100% source-span coverage and exact reconstruction in lossless mode, zero silent deletion, deterministic output for a fixed inventory/rule version, no cross-boundary phrase matches, and explicit ambiguity handling. Report average and worst-case codewords per source unit, phrase hit rate, fallback rate, lexicon/index size, embedding cost, throughput, latency and held-out downstream quality. Compare against standard BPE and a smaller-unit-only encoder on the same corpus and compute budget.
+1. 保留原文和源元数据。
+2. 生成候选语义解释。
+3. 提取带类型的语义锚点：实体、关系、动作、极性、情态、时间、数量、条件、例外和作用域。
+4. 验证类型和领域规则。
+5. 在可用时使用独立裁定样本或确定性证据。
+6. 标记歧义、部分等价和不确定性，不强制合并。
+7. 每个规范化表示都保留到源表达和 Schema 版本的追踪关系。
 
-**Core rule:** use the largest valid registered fixed code when it is safe and appropriate; otherwise compose from smaller registered fixed codes; use character/byte fallback only for what remains unregistered. This is multi-granular fixed-code-first encoding, not an instruction to maximize phrase length at the expense of meaning.
+模型生成的等价标签只是待验证假设，不是事实真值。必须测量人工标注成本、裁定规则和模型辅助标注错误。扩大语料前，先用小规模试点验证对齐可靠性。
 
-## 8.8 Effective knowledge capacity and parameter-efficiency hypothesis
+不得在训练语料中静默地用规范化语义形式替换原始中英文文本。原文、规范化文本和语义表示应作为相互关联但独立的视图保存。
 
-The strategic hypothesis is that multi-granular fixed-code-first representation, shared semantic identities, explicit typed relations and addressable retrieval may let a smaller ADGI model achieve task quality that conventionally trained larger models require more parameters and compute to reach. This is a hypothesis to test, not a consequence guaranteed by shorter encodings.
+### 8.6 统一多语言与符号编码库存；压缩主张必须实测
 
-Keep the following quantities separate:
-- **Physical compression:** serialized bytes/bits per source document.
-- **Sequence compression:** logical model input positions/tokens per source document.
-- **Representation efficiency:** useful, recoverable semantic facts/relations represented per unit of vocabulary, embedding parameters, storage and compute.
-- **Learning efficiency:** held-out task quality per training token, FLOP, wall-clock and energy.
-- **Parameter efficiency:** held-out task quality at a fixed total parameter budget, including embeddings, output head, adapters and any trainable memory interface.
-- **Effective knowledge capacity:** independently measured coverage and correct use of facts, concepts, typed relations, compositional rules and reasoning patterns under a fixed evaluation protocol.
+研究目标是为自然语言文本及其相关符号建立统一数值表示层，而不是仅建立中英对照表。声明的输入域应覆盖 Unicode 多文字系统、标点、数字、组合符号、emoji、数学/科学符号、技术记号和混合文字内容。代码、标记语言和领域符号体系可以通过明确版本化的配置文件支持。保留原始字节/文本及偏移；不能假定每个可见字素都是一个 Unicode 标量或一个字节。
 
-Reducing surface-token count alone does not demonstrate increased effective knowledge capacity. A large phrase inventory can move cost into embedding/output parameters; external graph/vector storage can move cost outside the model; retrieving more knowledge can increase context tokens and latency. All such costs must be included and reported rather than hidden.
+每个域内输入必须有确定编码路径：
 
-### Required scaling experiment
+1. 已知原子单位使用已注册固定宽度码；
+2. 未注册项按规则确定性组合为已注册单位；
+3. 未注册 Unicode 标量或 UTF-8 字节使用固定宽度回退单位，并精确保留源文本；
+4. 对超出声明文本域的输入，使用显式不透明/无效输入表示，不得静默删除。
 
-Compare at least:
-1. conventional text + standard BPE baseline;
-2. multi-granular fixed-code-first lexical representation without semantic graph;
-3. semantic graph/vector retrieval without the new lexical encoding;
-4. combined multi-granular encoding + semantic graph/vector retrieval + trained model interface.
+编码库存必须可扩展且版本化。新文字系统、符号、术语和用户定义单位可以注册，但不得改变已有编码身份。注册不代表语义理解。词汇/符号身份、语义解释和语境表达关系仍须按 §8.1-§8.5 分层。
 
-Use at least two model parameter scales and matched training/evaluation budgets. Count all trainable parameters (including embedding/output tables and adapters); report external storage and retrieval separately. Match training data provenance, deduplication, train/validation/holdout splits, optimizer/search budget, context budget, hardware and compute as closely as possible. Evaluate on both seen-domain and held-out-domain tasks, multilingual paraphrases, compositional generalization, long-context retrieval, relation reasoning, exact literals and adversarial ambiguity.
+**不得宣称统一编码表会自动让知识容量翻倍。** 至少分别测量四类指标：
 
-Report quality curves against parameter count, training FLOPs, unique source information, logical sequence tokens, physical bytes, external-memory bytes, retrieval latency and inference cost. Include ablations and confidence intervals across multiple seeds where feasible.
+- 物理表示大小（bit/byte，计入码表、索引和元数据）；
+- 模型逻辑序列长度（实际输入位置/Token）；
+- 模型参数和激活/注意力成本（包括 Embedding 和输出头）；
+- 保留信息与任务表现（含义、事实、关系、精确细节和泛化）。
 
-A claim that a smaller model exceeds a much larger model is permitted only for a named evaluation scope and only when:
-- the smaller system's aggregate held-out quality is statistically and practically higher under the matched protocol;
-- gains are not explained by extra hidden trainable parameters, extra training compute, test leakage, external retrieval unavailable to the baseline or a larger context budget;
-- factual accuracy, calibration, robustness, multilingual coverage and exactness are not materially regressed;
-- the full cost of encoder, decoder, embedding tables, graph/vector store, retrieval and serving is disclosed.
+定长打包可以简化确定性切片并减少序列化开销，但本身不会减少 Transformer 序列长度，也不会创造新信息。只有当模型把更大的词汇单位作为一个学习到的模型 Token/Embedding 接收时，它才可能减少序列位置；同时也可能扩大词表、Embedding/输出参数并加剧数据稀疏。必须在同一语料、相同 Tokenizer/模型预算、相同训练 Token 和 held-out 任务下与强标准 BPE 基线比较。
 
-Do not convert compression ratios into parameter-equivalence ratios (for example, do not claim that a 10x shorter sequence makes a model equivalent to a 10x larger parameter model). The valid target is a measured quality/cost Pareto improvement: more held-out capability for the same total cost, or the same capability for less total cost.
+“知识密度”必须操作化定义，例如固定模型参数、训练计算和上下文预算下，独立验证的任务相关事实/关系数量或 held-out 任务表现。还要报告精确回忆和语义保真度退化。若要声称容量提高 2 倍，必须在预算匹配实验中证明可用且保留的知识/能力约提高一倍，同时召回、推理、多语言覆盖和生成质量没有不可接受的下降。仅有 Token/字节减少不构成知识翻倍的证据。
 
-## 9. Small translator / encoder / decoder architecture
+必要评估：多文字系统和符号覆盖；Unicode 规范化与组合序列；字素簇；emoji 序列；代码混用；新建和用户定义符号；未知单位往返；码表增长/版本迁移；随机访问切片；与 BPE 的预算匹配语言模型训练/评估。
 
-The proposal's “small model translates all text into compact code, large model trains on the compact code” requires a strict distinction between deterministic tokenization and learned semantic translation.
+### 8.7 统一可寻址语义知识空间
 
-### 9.1 Deterministic front-end
+长期目标不仅是多语言编码表或普通向量数据库，而是一个版本化、可寻址的知识表示空间：词汇形式、语义概念、带类型结构及其关系都能通过稳定引用定位和遍历。
 
-Use a deterministic tokenizer for literal character/subword/phrase IDs. It must be versioned, reversible and independent of a learned semantic model. There is no need to train a small neural model merely to map a known dictionary entry to its ID.
+必须区分四个相互连接但职责不同的子系统：
 
-### 9.2 Optional semantic encoder
+1. **数值表示注册表：** 将支持的源跨度和类型化符号映射为定长逻辑 ID，包含版本化命名空间、无损回退和源偏移。ID 标识单位，不证明单位已被理解。
+2. **规范语义图：** 存储版本化概念/词义/实体/语义框架节点和带类型边，例如同义、上下位、组成、因果、条件、时间顺序、论元角色和跨语言表达。每条边都有明确方向、适用范围、来源和有效/版本元数据。关系不能仅凭向量距离推断。
+3. **向量检索索引：** 存储节点、段落或上下文表示的一个或多个学习向量，用于近似候选召回和排序，而不是权威身份或精确关系查询。相似度分数不能静默转成等价关系边。
+4. **地址与解析服务：** 在调用方租户、权限、Schema 和任务范围内，将稳定引用解析到正确节点/边/版本。引用是定位符，不是授权凭证；每次读取都要检查访问权限。
 
-A small model may propose L5/L6 semantic structures. It must output typed values and confidence/uncertainty, retain source spans and abstain when uncertain. It is not allowed to delete or overwrite the original text.
+最小节点记录应包含：稳定作用域 ID、节点类型、本体/Schema 版本、规范载荷或带类型属性、向量模型/版本引用（若有）、来源、置信度/审核状态、有效时间和记录时间，以及源跨度/对齐链接。关系记录还应包含源 ID、关系类型、目标 ID、方向、限定条件/语境谓词、来源和版本状态。大向量可以存放在独立向量库中，但图记录必须保留不可变向量引用及模型/版本元数据。
 
-### 9.3 Main-model training
+**寻址规则：** 不能把向量库行号、ANN 内部偏移或临时数组位置当作持久知识地址。必须使用稳定逻辑 ID，并通过版本化注册表解析。压缩、分片或迁移可以改变物理存储位置，但不能改变逻辑身份。节点被替代时，应保留旧版本并提供显式后继关系，不能静默复用其地址。
 
-Training the main model on a new ID vocabulary changes the model's input/output distribution and embedding dimensions. A tokenizer swap is not a harmless preprocessing change. It requires:
-- a frozen tokenizer artifact and digest;
-- an explicit vocabulary-to-embedding mapping;
-- checkpoint/tokenizer compatibility checks;
-- a training plan for new or remapped embeddings and output head;
-- paired original-text and compact-representation data;
-- held-out evaluation against the standard-tokenizer model;
-- a rollback path.
+**检索规则：** 使用混合路径：
 
-A model trained only on compact codes may become dependent on that code language and may not understand ordinary human language without a reliable front-end. Conversely, if the model must still understand ordinary text directly, its tokenizer and natural-language training path remain necessary.
+a. 输入已明确指定节点时，按 ID/引用精确查找；  
+b. 已知关系问题使用带类型的图遍历；  
+c. 目标节点未知时，用向量/词汇检索提出候选；  
+d. 进行语境重排和独立验证；  
+e. 返回选中节点及来源、版本、置信度和未解决候选。
 
-### 9.4 Inference and answer path
+必须测试候选召回率；图遍历必须强制检查关系类型和作用域；歧义匹配必须保留歧义。
 
-At runtime, preserve the original user message. The front-end may provide:
-- original tokenized text;
-- an optional semantic candidate;
-- schema/version and source-span links;
-- confidence and unresolved fields.
+**生成规则：** 自然语言生成应消费经过验证的语义框架或选定图邻域，而不是未经筛选的一袋最近向量。表达层根据地区、领域、语域、受众和意图选择语言形式。需要时保留源锚点和精确字面值（姓名、数字、单位、引用、标识符）。如果图中缺少必要关系或检索证据冲突，系统必须拒答、限定或澄清，不得虚构关系。
 
-The main model reasons over an explicitly specified input contract. Output is validated, then realized into natural language. The response must be traceable to the original request and must not depend on an unverified semantic rewrite.
+**关键区别：** 可寻址知识图谱/向量索引可以减少重复查找和表示工作，但不会自动从 Transformer 上下文中移除信息，不会自动减少逻辑序列长度，也不会自动增加模型知识容量。除非模型具有经过独立训练和测量的记忆/引用接口，否则检索节点在物化为模型输入时仍会占用上下文。必须分别报告：检索字节和延迟；图/向量存储；检索节点/边数量；物化上下文 Token 数；模型 FLOPs；答案质量；来源正确性；陈旧引用率和未授权引用率。
 
-## 10. Training data design
+**最小可证伪试点：** 构建一个小型多语言概念图，包含独立审核的节点和带类型关系、稳定 ID、版本化向量及源跨度链接。比较：（1）普通文本输入；（2）仅向量检索；（3）仅图精确遍历；（4）图+向量混合检索。使用留出释义、多义词、关系方向陷阱、时间更新、矛盾证据、OOV 表达和权限边界样本。测量 candidate recall@k、节点精确解析率、关系精确率/召回率、多跳路径正确率、来源/版本正确性、物化上下文 Token、延迟、存储和下游任务准确率。增加关闭检索的消融实验，以证明外部知识空间确实贡献了任务价值。
 
-Every example should retain multiple linked views rather than storing only a compressed string:
+不能仅因存在 Embedding 就宣称“通用向量知识库”已经完成。交付物必须是一个组合的、可寻址且可审计的系统：稳定身份 + 显式类型关系 + 上下文相关向量 + 来源 + 版本管理 + 权限感知解析 + 自然语言表达。
 
-- stable sample ID;
-- source language and source text;
-- normalized text, if applicable;
-- tokenizer ID sequence and tokenizer digest;
-- optional L5 typed template;
-- optional L6 canonical semantic structure;
-- source spans and alignment links;
-- semantic anchors and validation results;
-- provenance, license/authorization, collection time and deduplication family;
-- split assignment and quality status.
+### 8.8 有效知识容量与参数效率假说
 
-Do not count alternate encodings of the same sentence as independent knowledge. Do not inflate corpus size by counting Chinese, English, normalized and compact versions as separate unique semantic facts.
+战略假说是：多粒度固定码优先表示、共享语义身份、显式类型关系和可寻址检索，可能让较小的 ADGI 模型达到传统训练方式下需要更大参数模型才能达到的任务质量。这是待验证假说，不是编码变短后自动成立的结论。
 
-Required data categories include:
-- ordinary statements and paraphrases;
-- Chinese/English and additional-language equivalents;
-- negation, modality and temporal scope;
-- quantities, units, thresholds and ranges;
-- conditions, exceptions and counterfactuals;
-- coreference and multi-sentence references;
-- idioms, proverbs and fixed expressions in context;
-- ambiguous and out-of-domain examples;
-- code, JSON, tables and mixed-script content where the model is expected to handle them.
+必须区分以下指标：
 
-The alpha66 dataset is a programmatically generated Chinese construction/slot-grounding diagnostic set (3,943 training and 980 holdout records). It is not representative general-language pretraining data. The repository's earlier 1,448,879 figure was bytes, not measured tokenizer tokens. No provenance-qualified general-pretraining corpus is established by that count. The MTC 3M manifest is a target plan, not a collected 3M corpus.
+- **物理压缩：** 每份源文档序列化后的字节/位数。
+- **序列压缩：** 每份源文档实际占用的模型逻辑输入位置/Token 数。
+- **表示效率：** 每单位词表、Embedding 参数、存储和计算所能表示且可恢复的有效语义事实/关系。
+- **学习效率：** 每单位训练 Token、FLOP、时间和能耗所获得的 held-out 任务质量。
+- **参数效率：** 固定总可训练参数预算下的 held-out 任务质量；必须计入 Embedding、输出头、Adapter 和可训练记忆接口。
+- **有效知识容量：** 在固定评估协议下，对事实、概念、带类型关系、组合规则和推理模式的覆盖及正确使用能力。
 
-## 11. Experimental design
+仅减少表面 Token 数不能证明有效知识容量增加。大型短语词表可能把成本转移到 Embedding/输出参数；外部图/向量存储可能把成本移到模型外；检索更多知识也可能增加上下文 Token 和延迟。所有成本都必须计入并披露，不能隐藏。
 
-Experiments are staged so that a failure in one layer does not invalidate another.
+#### 必需的分阶段规模实验
 
-### Experiment A — tokenizer-only baseline
+对照系统：
 
-Compare:
-- fixed UTF-8 byte fallback;
-- existing ADGI ByteBPE;
-- standard Hugging Face ByteLevel BPE;
-- standard SentencePiece BPE;
-- any future materially different phrase-aware tokenizer.
+1. 常规文本 + 标准 BPE；
+2. 不使用语义图的多粒度固定码优先词汇表示；
+3. 不使用新词汇编码的语义图/向量检索；
+4. 多粒度编码 + 语义图/向量检索 + 经过训练的模型接口。
 
-Use identical train/validation/holdout document-family splits. Fit tokenizers on train only. Report actual vocabulary size, per-language/domain token counts, bytes/token, tokens per character, exact round-trip, source offsets, dictionary/model-file size, training time and encode/decode throughput.
+**算力预算约束：** 不得把“两种参数规模 × 四组对照”直接当作一次性必须完成的八组完整训练。采用门控顺序：
 
-### Experiment B — physical storage coding
+- **第一阶段：单一参数规模的四组小规模试点。** 先选定一个当前硬件和语料能够承受的参数规模，完成 A/B/C/D 四组最小对照，先验证数据链路、表示正确性和是否存在明确效果信号。
+- **第二阶段：有条件扩大。** 只有第一阶段通过预先登记的质量和成本门槛，且实际 GPU/CPU 时数、显存、训练 FLOPs、数据 Token 数和预算得到确认后，才增加第二个参数规模。第二阶段可先做关键组复验，不要求无差别重复所有训练臂。
+- **预算未确认时的边界：** 只做语料准备、Tokenizer/编码器正确性、检索评估、参数量核算、低成本 smoke test 和小批量可行性试验；不得启动超预算的大规模训练，也不得宣称完成规模对照。
 
-Take the exact same token-ID sequences and compare:
-- fixed-width bit packing;
-- variable-length integer coding;
-- selected entropy coding;
-- textual decimal/hex/base-12/base-100 serialization only as diagnostic controls.
+每个阶段都必须核算所有可训练参数（包括 Embedding、输出头和 Adapter）；外部存储及检索成本单独报告。尽可能匹配训练数据来源、去重、训练/验证/留出拆分、优化器/搜索预算、上下文预算、硬件和计算量。评估覆盖已见领域与未见领域、多语言释义、组合泛化、长上下文检索、关系推理、精确字面值和对抗歧义。
 
-Report serialized bytes including headers, vocabulary/dictionary, index and framing overhead. The model-token sequence must remain identical. This experiment cannot claim reduced Transformer context or attention cost.
+报告质量曲线及其对应的参数量、训练 FLOPs、独立源信息量、逻辑序列 Token、物理字节、外部记忆字节、检索延迟和推理成本。条件允许时做消融实验，并在多个随机种子下报告置信区间。
 
-### Experiment C — L5 template representation
+只有在明确标注的评估范围内，且满足以下条件时，才允许声称“小模型超过大模型”：
 
-Compare ordinary text input against typed parameterized template input on the same semantic tasks. Measure exact slot/value accuracy, scope, negation, modality, time, quantity, exception preservation, abstention and downstream task correctness.
+- 较小系统在匹配协议下的整体 held-out 质量具有统计和实际意义上的优势；
+- 增益不是来自额外隐藏可训练参数、额外训练计算、测试集泄漏、基线不可用的外部检索或更大的上下文预算；
+- 事实准确性、置信度校准、鲁棒性、多语言覆盖和精确性没有实质退化；
+- 完整披露编码器、解码器、Embedding 表、图/向量库、检索和服务成本。
 
-### Experiment D — L6 cross-language alignment
+不得把压缩比换算成参数等效倍数。例如，不能声称序列短 10 倍就等价于参数量大 10 倍。有效目标是实测质量/成本 Pareto 改善：同等总成本下获得更多 held-out 能力，或以更低总成本达到同等能力。
 
-Use independently adjudicated Chinese/English paraphrase pairs and held-out expression families. Measure semantic-equivalence precision/recall, exact anchor accuracy, ambiguity handling, abstention, cross-language task transfer and annotation/adjudication cost.
+## 9. 轻量前端编码器 / 主模型 / 解码器架构
 
-### Experiment E — integrated learning ablation
+“轻量模型把所有文本转换为紧凑码，主模型只在紧凑码上训练”这一构想，必须严格区分确定性 Tokenizer 和学习型语义转换。
 
-Only after A-D have credible results and a compute/data plan exists, compare:
-- standard tokenizer + ordinary text;
-- standard tokenizer + auxiliary L5/L6 supervision;
-- any justified compact representation + explicit paired natural-language bridge.
+### 9.1 确定性前端
 
-Keep model architecture, parameter count, training data provenance, compute budget and evaluation set controlled. Report training FLOPs, wall-clock, tokens, optimizer steps, memory, convergence and held-out task performance. No claim of reduced training cost is allowed from token count alone.
+字面字符/子词/短语 ID 应由确定性 Tokenizer 处理。它必须版本化、可逆，并独立于学习型语义模型。对于词典中已知条目，没有必要训练一个小神经网络仅仅把它映射到 ID。
 
-## 12. Metrics and acceptance criteria
+### 9.2 可选语义编码器
 
-### Tokenizer metrics
-- actual vocabulary size;
-- held-out logical token count;
-- tokens per Unicode character and per CJK character;
-- bytes per token;
-- unknown/fallback rate;
-- exact round-trip and source-span coverage;
-- tokenizer artifact size;
-- embedding/output-head parameter overhead;
-- training and encode/decode throughput.
+轻量模型可以提出 L5/L6 语义结构，但必须输出带类型的值及置信度/不确定性，保留原文跨度，并在不确定时弃答。不得删除或覆盖原始文本。
 
-### Physical coding metrics
-- serialized bytes per original text;
-- dictionary/index/header overhead;
-- encode/decode throughput;
-- exact reconstruction;
-- no change to logical model-token count.
+### 9.3 主模型训练
 
-### Semantic metrics
-- exact entity/relation/predicate accuracy;
-- polarity, negation, modality and scope accuracy;
-- time, quantity, unit and threshold accuracy;
-- semantic-equivalence precision/recall;
-- ambiguity detection and abstention;
-- provenance traceability;
-- downstream task/execution correctness.
+在新 ID 词表上训练主模型会改变模型输入/输出分布和 Embedding 维度。Tokenizer 替换不是无害的预处理修改。必须具备：
 
-### Model metrics
-- held-out task quality;
-- cross-lingual transfer;
-- compositional generalization;
-- robustness to rare words and unseen phrases;
-- training compute and wall-clock to a fixed quality target;
-- inference latency and memory.
+- 冻结的 Tokenizer 工件及摘要；
+- 明确的词表到 Embedding 映射；
+- Checkpoint/Tokenizer 兼容性检查；
+- 新 Embedding 和输出头的训练或重映射计划；
+- 成对的原文与紧凑表示数据；
+- 相对标准 Tokenizer 模型的 held-out 评估；
+- 回滚路径。
 
-**Acceptance rule:** a new tokenizer must beat standard BPE on held-out data and remain favorable after total artifact and model-parameter costs. A semantic layer must independently improve task performance or data efficiency without unacceptable semantic errors. A physical codec is accepted only for a demonstrated storage/transport benefit and must not be described as a model-context optimization.
+如果模型只在紧凑码上训练，可能会依赖该编码语言；没有可靠前端时，它可能无法直接理解普通自然语言。反过来，如果模型仍需直接理解普通文本，原自然语言 Tokenizer 和训练路径仍然必要。
 
-## 13. Corpus, compute and scaling constraints
+### 9.4 推理与回答路径
 
-The previously circulated 1.45M number is not a verified token count. It was derived from a repository byte count. Before any scaling-law or model-size calculation, generate a checksum-addressed corpus manifest with:
-- source and license/authorization evidence;
-- exact documents and byte counts;
-- tokenizer name/version/digest and exact token count;
-- deduplication and near-duplicate policy;
-- train/validation/holdout split-family assignments;
-- language/domain distribution;
-- quality and provenance status.
+运行时保留原始用户消息。前端可以提供：
 
-Do not plan hundreds of millions of training tokens or a 35M-parameter multi-arm study until the actual corpus and compute budget are measured. Chinchilla-style token/parameter ratios are heuristics for compute-optimal scaling, not a hard universal minimum and not something token compression can satisfy by relabeling the same text.
+- 原始文本 Token 序列；
+- 可选语义候选；
+- Schema/版本和源跨度链接；
+- 置信度及未解析字段。
 
-## 14. Checkpoint, compatibility and security rules
+主模型按明确输入契约推理。输出经过验证后，再转换为自然语言。响应必须能追溯到原始请求，不能依赖未经验证的语义改写。
 
-- Every tokenizer/semantic schema has an immutable version and digest.
-- Checkpoints record tokenizer digest, vocabulary size, special-token map and embedding/output-head dimensions.
-- A checkpoint cannot load under a different token-ID mapping unless an explicit, tested migration is performed.
-- Runtime semantic candidate IDs are scoped to tenant, request, schema version and authorization context; they are references, not authority.
-- Preserve original text and source spans for audit, recovery and re-decoding.
-- Do not allow semantic normalization to silently remove negation, thresholds, time, scope or uncertainty.
-- Unknown or malformed IDs, schema mismatches and digest mismatches fail closed.
-- Do not execute generated code or plans merely because a compact representation parses.
+## 10. 训练数据设计
 
-## 15. Phased roadmap and deliverables
+每条样本应保留多个相互关联的视图，而不是只保存压缩字符串：
 
-### Phase 0 — consolidate decisions (current)
+- 稳定样本 ID；
+- 源语言和源文本；
+- 适用时的规范化文本；
+- Tokenizer ID 序列及 Tokenizer 摘要；
+- 可选 L5 带类型模板；
+- 可选 L6 规范语义结构；
+- 原文跨度和对齐链接；
+- 语义锚点及验证结果；
+- 来源、许可证/授权、采集时间和去重家族；
+- 数据拆分归属和质量状态。
 
-Deliverables:
-- this unified roadmap;
-- HALC/BPE measured result and negative decision;
-- separate L5/L6 semantic research boundary;
-- no production integration.
+不能把同一句话的不同编码形式计为独立知识。不能把中文、英文、规范化文本和紧凑表示重复计算为多份独立语义事实。
 
-Exit: owners agree on layer boundaries and no duplicate tokenizer experiment remains active.
+必要数据类别：
 
-### Phase 1 — establish the real corpus
+- 普通陈述及释义；
+- 中文/英文及其他语言等价表达；
+- 否定、情态和时间作用域；
+- 数量、单位、阈值和范围；
+- 条件、例外和反事实；
+- 共指和多句引用；
+- 带语境的习语、谚语和固定表达；
+- 歧义及领域外样本；
+- 预期模型需处理的代码、JSON、表格和混合文字内容。
 
-Deliverables:
-- immutable source manifest and license/provenance records;
-- exact tokenizer token counts (not byte estimates);
-- deduplication report and split-family policy;
-- representative Chinese, multilingual, code and document-domain evaluation slices.
+alpha66 数据集是程序生成的中文构造/槽位落地诊断集（3,943 条训练、980 条留出记录），不是具有代表性的通用自然语言预训练语料。此前仓库中 1,448,879 的数字是字节数，不是经过 Tokenizer 测量的 Token 数。该数字不能作为已收集 145 万通用预训练 Token 的证据。MTC 3M manifest 是目标计划，不是已经收集的 300 万语料。
 
-Exit: corpus is sufficient for the intended tokenizer comparison and the exact data is reproducible.
+## 11. 实验设计
 
-### Phase 2 — establish the standard tokenizer baseline
+实验分阶段进行，避免某一层失败就误伤其他层。
 
-Deliverables:
-- reproducible standard BPE artifacts at matched and practical vocabulary sizes;
-- exact held-out token/byte/latency/round-trip report;
-- vocabulary and embedding/output-head cost calculation.
+### 实验 A——仅 Tokenizer 基线
 
-Exit: stable baseline and clear measured gaps. No custom tokenizer work without a specific gap it addresses.
+比较：
 
-### Phase 3 — physical code experiment
+- 固定 UTF-8 字节回退；
+- 现有 ADGI ByteBPE；
+- 标准 Hugging Face ByteLevel BPE；
+- 标准 SentencePiece BPE；
+- 未来任何机制实质不同的短语感知 Tokenizer。
 
-Deliverables:
-- radix/bit-packing/variable-length/entropy-code comparison on identical token IDs;
-- complete artifact and framing accounting.
+使用相同的训练/验证/留出文档家族拆分。Tokenizer 只能在训练集上拟合。报告实际词表规模、各语言/领域 Token 数、每字符字节数、每字符 Token 数、精确往返、源偏移、词典/模型文件大小、训练时间和编解码吞吐。
 
-Exit: choose a storage codec only if it materially reduces physical bytes. Do not change model-tokenization based on this phase.
+### 实验 B——物理存储编码
 
-### Phase 4 — L5 typed expression pilot
+对完全相同的 Token ID 序列比较：
 
-Deliverables:
-- narrow typed template grammar;
-- slot schema and semantic invariants;
-- paired examples and independent validation set;
-- accuracy, ambiguity and abstention report.
+- 固定宽度位打包；
+- 变长整数编码；
+- 选定熵编码；
+- 十进制/十六进制/12 进制/100 进制文本序列化，仅作为诊断对照。
 
-Exit: demonstrated semantic fidelity and task utility.
+报告包含头部、词表/词典、索引和帧开销在内的序列化字节。模型 Token 序列必须保持完全相同。该实验不能宣称降低 Transformer 上下文或注意力成本。
 
-### Phase 5 — L6 cross-language pilot
+### 实验 C——L5 模板表示
 
-Deliverables:
-- adjudicated bilingual equivalence set;
-- canonical semantic schema and provenance trace;
-- held-out equivalence and downstream transfer evaluation;
-- annotation cost and uncertainty report.
+在相同语义任务上比较普通文本输入与带类型参数化模板输入。测量槽位/值精确率、作用域、否定、情态、时间、数量、例外保留、弃答和下游任务正确性。
 
-Exit: reliable semantic alignment without forcing uncertain equivalence.
+### 实验 D——L6 跨语言对齐
 
-### Phase 6 — model integration experiment
+使用独立裁定的中英释义对和留出表达家族。测量语义等价精确率/召回率、精确锚点准确率、歧义处理、弃答、跨语言任务迁移和标注/裁定成本。
 
-Deliverables:
-- paired original/compact data pipeline;
-- immutable tokenizer/schema artifacts;
-- controlled model-training ablation;
-- checkpoint compatibility and rollback tests;
-- measured compute/quality comparison.
+### 实验 E——集成学习消融
 
-Exit: a demonstrated end-to-end gain over standard-tokenizer baseline. Only then may a separate production proposal be considered.
+只有 A-D 有可信结果且数据/算力计划明确后，才比较：
 
-## 16. Explicit stop / continue rules
+- 标准 Tokenizer + 普通文本；
+- 标准 Tokenizer + 辅助 L5/L6 监督；
+- 有充分依据的紧凑表示 + 显式原文桥接训练。
 
-| Finding | Action |
+控制模型架构、参数量、训练数据来源、计算预算和评估集。报告训练 FLOPs、墙钟时间、Tokens、优化步数、内存、收敛和 held-out 任务表现。不能仅凭 Token 数量声称降低训练成本。
+
+## 12. 指标与验收标准
+
+### Tokenizer 指标
+
+- 实际词表规模；
+- held-out 逻辑 Token 数；
+- 每 Unicode 字符和每 CJK 字符 Token 数；
+- 每 Token 字节数；
+- 未知/回退率；
+- 精确往返和源跨度覆盖率；
+- Tokenizer 工件大小；
+- Embedding/输出头参数开销；
+- 训练和编解码吞吐。
+
+### 物理编码指标
+
+- 每份原文的序列化字节数；
+- 词典/索引/头部开销；
+- 编解码吞吐；
+- 精确重建；
+- 逻辑模型 Token 数不发生变化。
+
+### 语义指标
+
+- 实体/关系/谓词精确准确率；
+- 极性、否定、情态和作用域准确率；
+- 时间、数量、单位和阈值准确率；
+- 语义等价精确率/召回率；
+- 歧义检测和弃答；
+- 来源追踪能力；
+- 下游任务/执行正确性。
+
+### 模型指标
+
+- held-out 任务质量；
+- 跨语言迁移；
+- 组合泛化；
+- 对生僻词和未见短语的鲁棒性；
+- 达到固定质量目标所需训练计算和时间；
+- 推理延迟和内存。
+
+**验收规则：** 新 Tokenizer 必须在留出数据上优于标准 BPE，并且计入完整工件和模型参数成本后仍然有利。语义层必须独立提升任务表现或数据效率，且不能产生不可接受的语义错误。物理 Codec 只有在证明存储/传输收益后才可接受，不能描述为模型上下文优化。
+
+## 13. 语料、算力和规模约束
+
+此前流传的 1.45M 数字不是经过验证的 Token 数。它源自仓库字节数统计。在任何 Scaling Law 或模型规模计算前，必须生成带校验摘要的语料清单，至少包括：
+
+- 来源及许可证/授权证据；
+- 精确文档清单和字节数；
+- Tokenizer 名称/版本/摘要及精确 Token 数；
+- 去重与近重复策略；
+- 训练/验证/留出拆分家族归属；
+- 语言/领域分布；
+- 质量和来源状态。
+
+在真实语料和算力预算尚未测量前，不得规划数亿训练 Token 或 3,500 万参数的多臂大型研究。Chinchilla 类 Token/参数比例是计算最优规模的启发式，不是普遍硬性最低要求，更不能通过重新标记同一段文本来满足。
+
+## 14. Checkpoint、兼容性与安全规则
+
+- 每个 Tokenizer/语义 Schema 都有不可变版本和摘要。
+- Checkpoint 必须记录 Tokenizer 摘要、词表规模、特殊 Token 映射及 Embedding/输出头维度。
+- 如果 Token ID 映射不同，除非执行了显式且经过测试的迁移，否则 Checkpoint 不得加载。
+- 运行时语义候选 ID 必须限定在租户、请求、Schema 版本和授权上下文内；它们是引用，不是权限凭证。
+- 保留原始文本和源跨度，供审计、恢复和重新解码。
+- 语义规范化不得静默删除否定、阈值、时间、作用域或不确定性。
+- 未知/异常 ID、Schema 不匹配和摘要不匹配必须 fail closed。
+- 不得仅因为生成代码或计划通过紧凑表示解析，就自动执行它们。
+
+## 15. 分阶段路线与交付物
+
+### 阶段 0——决策收敛（当前）
+
+交付物：
+
+- 本统一技术路线；
+- HALC/BPE 测量结果及负面决策；
+- L5/L6 语义研究边界；
+- 不进行生产集成。
+
+退出条件：相关负责人确认分层边界，不再并行开展重复 Tokenizer 实验。
+
+### 阶段 1——建立真实语料基线
+
+交付物：
+
+- 不可变源清单和许可证/来源记录；
+- 精确 Tokenizer Token 计数（不是字节估算）；
+- 去重报告和拆分家族策略；
+- 有代表性的中文、多语言、代码和文档领域评估切片。
+
+退出条件：语料足以支持目标 Tokenizer 对照，数据可复现。
+
+### 阶段 2——建立标准 Tokenizer 基线
+
+交付物：
+
+- 匹配规模和实际可用规模的标准 BPE 工件；
+- 精确 held-out Token/字节/延迟/往返报告；
+- 词表和 Embedding/输出头成本核算。
+
+退出条件：基线稳定、测量差距明确。没有具体差距需要解决时，不启动自定义 Tokenizer 工作。
+
+### 阶段 3——物理编码实验
+
+交付物：
+
+- 相同 Token ID 上的进制/位打包/变长/熵编码比较；
+- 完整工件和帧开销核算。
+
+退出条件：只有物理字节确实显著下降时才选择存储 Codec。本阶段不据此改变模型 Token 化方案。
+
+### 阶段 4——L5 带类型表达试点
+
+交付物：
+
+- 范围窄的带类型模板语法；
+- 槽位 Schema 和语义不变量；
+- 成对样本和独立验证集；
+- 准确率、歧义和弃答报告。
+
+退出条件：证明语义保真度和任务效用。
+
+### 阶段 5——L6 跨语言试点
+
+交付物：
+
+- 经裁定的双语等价数据集；
+- 规范语义 Schema 和来源追踪；
+- 留出等价性和下游迁移评估；
+- 标注成本和不确定性报告。
+
+退出条件：证明语义对齐可靠，不强制合并不确定含义。
+
+### 阶段 6——模型集成实验
+
+交付物：
+
+- 成对原文/紧凑表示数据管线；
+- 不可变 Tokenizer/Schema 工件；
+- 受控模型训练消融；
+- Checkpoint 兼容和回滚测试；
+- 计算成本/质量比较。
+
+**预算门控：** 阶段 6 先做单参数规模、四组最小试点；只有试点通过且实际算力预算得到确认，才扩展到第二参数规模或更多训练臂。预算未确认时只做低成本正确性、数据、检索和可行性测试。
+
+退出条件：端到端增益已相对标准 Tokenizer 基线得到证明。只有此后才能另行提出生产方案。
+
+## 16. 明确的停止/继续规则
+
+| 发现 | 行动 |
 |---|---|
-| Character/word/phrase dictionary loses to same-size BPE | Stop custom L1-L4 merge/tokenizer work |
-| Radix changes only printed digits | Treat as serialization only; no model-token claim |
-| Physical codec saves bytes but adds unacceptable latency/metadata | Reject or restrict to archival/transport use |
-| L5 preserves typed semantics and improves task/data efficiency | Continue L5 independently |
-| L6 equivalence cannot be independently validated | Do not merge meanings; retain source text and uncertainty |
-| Compact-only training harms ordinary-language understanding | Keep natural-language bridge and paired training |
-| New tokenizer reduces token count but increases total model cost or harms quality | Reject tokenizer change |
-| Corpus provenance/token count is unknown | Block scaling claims and large training experiments |
+| 字符/词语/短语词典在同规模比较中输给 BPE | 停止当前自定义 L1-L4 合并/Tokenizer 工作 |
+| 进制只改变打印出来的数字 | 仅视为序列化，不得声称模型 Token 节省 |
+| 物理 Codec 节省字节但增加不可接受延迟/元数据 | 拒绝，或仅限归档/传输用途 |
+| L5 保留类型语义并提升任务/数据效率 | 独立继续 L5 |
+| L6 等价关系无法独立验证 | 不合并含义；保留原文和不确定性 |
+| 紧凑码训练损害普通自然语言理解 | 保留自然语言桥接和成对训练 |
+| 新 Tokenizer 减少 Token，但增加总模型成本或损害质量 | 拒绝 Tokenizer 变更 |
+| 语料来源/Token 数未知 | 阻止规模主张和大型训练实验 |
+| 第一阶段四组试点无稳定收益或超出预算 | 不扩展第二参数规模，回到机制/成本分析 |
 
-## 17. Current implementation and evidence index
+## 17. 当前实现与证据索引
 
-- HALC prototype and matched BPE evaluation: PR #180, research-only.
-- Measured tokenizer report: docs/HALC_STANDARD_BPE_BASELINE_RESULTS_20261217.md.
-- HALC prototype history: PR #179; superseded by the integrated evaluation in PR #180.
-- Semantic representation research boundary: docs/ADGI_SEMANTIC_REPRESENTATION_LAYER_RESEARCH_V0_1.md.
-- Current measured HALC result: workflow #50077897331; HALC focused tests and compile check passed, and the benchmark artifact was uploaded.
-- The alpha66 diagnostic corpus is not a general-language pretraining corpus.
-- No production tokenizer replacement, model retraining, checkpoint migration, merge, release or deployment is included.
+- HALC 原型和匹配 BPE 评估：PR #180，研究用途。
+- HALC 标准 BPE 测量报告：\`docs/HALC_STANDARD_BPE_BASELINE_RESULTS_20261217.md\`。
+- HALC 原型历史：PR #179；后续集成评估以 PR #180 为准。
+- 语义表示研究边界：\`docs/ADGI_SEMANTIC_REPRESENTATION_LAYER_RESEARCH_V0_1.md\`。
+- 当前测量结果：workflow #50077897331；HALC 定向测试和编译检查通过，基准测试工件已上传。
+- alpha66 诊断语料不是通用语言预训练语料。
+- 本路线不包含生产 Tokenizer 替换、模型重训、Checkpoint 迁移、合并、发布或部署。
 
 ---
 
-## Appendix A. Example of the complete distinction
+## 附录 A：完整流程示例
 
-Source Chinese:
+源中文：
 
-“如果订单金额超过1000元，就需要经理审批。”
+“如果订单金额超过 1000 元，就需要经理审批。”
 
-1. **Original text:** retained exactly.
-2. **Lossless tokenizer:** maps characters/subwords to stable IDs; decoding reproduces the source.
-3. **Physical serialization:** packs those same IDs into fewer storage bytes, if beneficial.
-4. **L5 template:** IF amount > 1000 CNY THEN require manager approval.
-5. **L6 alignment:** an English sentence with exactly the same predicate, threshold, currency, modality and approval condition may map to the same canonical semantic representation.
-6. **Model output:** validated result is rendered back into Chinese or another requested language.
+1. **原始文本：** 精确保留。
+2. **无损 Tokenizer：** 将字符/子词映射为稳定 ID；解码可以重建原文。
+3. **物理序列化：** 若有收益，将相同 ID 打包为更少存储字节。
+4. **L5 模板：** IF amount > 1000 CNY THEN require manager approval。
+5. **L6 对齐：** 只有在谓词、阈值、币种、情态和审批条件都相同的英文句子，才可映射到同一规范语义表示。
+6. **模型输出：** 验证后的结果再转换为中文或用户要求的其他语言。
 
-The L5/L6 form is not a reversible spelling of the source. It is a structured interpretation. It must therefore retain a link to the original and be validated separately.
+L5/L6 不是原文拼写的可逆形式，而是结构化解释。因此必须保留原文链接，并独立验证其正确性。
 
-## Appendix B. Non-negotiable invariants
+## 附录 B：不可妥协的不变量
 
-- No loss of negation, modality, threshold, unit, time boundary, scope or exception.
-- No semantic merge based only on similar wording.
-- No test/holdout leakage into tokenizer or dictionary construction.
-- No confusion between bytes, characters, logical tokens, vocabulary size and semantic units.
-- No claim that radix notation creates token savings.
-- No model/checkpoint tokenizer change without explicit version binding and migration tests.
-- No large training plan without verified corpus and measured compute budget.
+- 不得丢失否定、情态、阈值、单位、时间边界、作用域或例外。
+- 不得仅因措辞相似就合并语义。
+- 不得让测试/留出数据泄漏到 Tokenizer 或词典构建中。
+- 不得混淆字节、字符、逻辑 Token、词表规模和语义单位。
+- 不得声称进制表示本身创造 Token 节省。
+- 未经明确版本绑定和迁移测试，不得更改模型/Checkpoint 的 Tokenizer。
+- 没有验证语料和实际计算预算，不得制定大型训练计划。
+- 不得把表示覆盖率 100% 说成语义理解率 100%。
+- 不得把物理压缩比直接换算成参数等效倍数。
+- 不得把外部知识库的存储和检索成本从系统总成本中隐去。
