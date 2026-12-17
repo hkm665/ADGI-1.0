@@ -62,6 +62,35 @@ class NativeEvidenceRAGPipeline:
         self.trusted_scope = dict(trusted_scope)
         self.authorize_evidence = authorize_evidence
 
+    @classmethod
+    def from_checkpoint(
+        cls,
+        retriever: Any,
+        checkpoint_path: str,
+        *,
+        domain: str,
+        trusted_scope: Mapping[str, str],
+        authorize_evidence: Callable[[EvidenceRecord], bool],
+        device: str = "cpu",
+        max_new_tokens: int = 192,
+    ) -> "NativeEvidenceRAGPipeline":
+        """Load a verified Native base checkpoint and bind its answerer to the same ACL callback."""
+        from .native_evidence_answerer import NativeTransformerEvidenceAnswerer
+
+        answerer = NativeTransformerEvidenceAnswerer.from_checkpoint(
+            checkpoint_path,
+            device=device,
+            max_new_tokens=max_new_tokens,
+            authorization_check=authorize_evidence,
+        )
+        return cls(
+            retriever,
+            answerer,
+            domain=domain,
+            trusted_scope=trusted_scope,
+            authorize_evidence=authorize_evidence,
+        )
+
     def answer(
         self,
         question: str,
