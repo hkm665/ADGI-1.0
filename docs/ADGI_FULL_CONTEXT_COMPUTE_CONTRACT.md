@@ -7,7 +7,7 @@
 
 The complete admitted model request must not be reduced to stored text, an index, a summary or query-selected fragments before entering model computation. The canonical roadmap is 128K tokens for the first stable end-to-end milestone and 256K tokens for the formal first-generation design target. Every valid token produced by tokenizing the complete request must be processed by the shared Transformer encoder and have a differentiable path to the context representation consumed by the reasoning model.
 
-A 600 KiB UTF-8 input may remain as an optional byte-ingress compatibility/stress fixture, but it is not the model context specification or a mandatory standalone research target. The total request context is measured in tokens using the exact canonical serialization and tokenizer.
+A fixed byte-size fixture may be retained for raw-ingress stress testing, but it is not the model context specification or a mandatory standalone research target. The total request context is measured in tokens using the exact canonical serialization and tokenizer.
 
 This does not mean every token remains simultaneously present in every attention operation. The baseline uses bounded local windows to control attention cost, then communicates globally through learned context latents.
 
@@ -140,7 +140,7 @@ For the default 80-layer profile (`d_model=256`, `d_ff=704`, 8 query heads, 4 KV
 - attention score/value products: 22.0 trillion MACs;
 - Q/K/V/O projections: 4.12 trillion MACs;
 - dense SwiGLU: 11.33 trillion MACs;
-- combined: 37.45 trillion MACs (about 175.56 TFLOPs if one MAC is counted as two floating-point operations).
+- combined: 37.45 trillion MACs (about 74.9 TFLOPs if one MAC is counted as two floating-point operations).
 
 These are mathematical operation-count estimates, not measured FLOPs/s or latency. They exclude embeddings, norms, residual/activation elementwise operations, LM head, optimizer, communication, kernel overhead and memory traffic. The attention count reflects the current explicit attention-mask implementation's mathematical score/value products; actual backend kernels and hardware may execute differently. Never treat this partial core estimate as a complete end-to-end operation count.
 
@@ -153,7 +153,7 @@ must not discard its MoE auxiliary objective. `FullContextComputer` returns
 router balance losses. Training callers should add this context-side term to
 the target-token language-model loss (whose own forward pass may also return a
 MoE auxiliary term). This is not a globally recomputed router-balance loss over
-all 600 KiB at once; the declared microbatch scope is explicit. Tests verify
+the entire 256K-token request in one batch; the declared microbatch scope is explicit. Tests verify
 non-zero context-side auxiliary loss and gradient flow to every layer's router.
 
 
@@ -182,7 +182,7 @@ The cost API distinguishes `batch_size` (number of full request contexts actuall
 encoded) from `target_batch_size` (number of prompts/target rows consuming the
 shared latent memory). A single request encoded once and broadcast to two
 prompts therefore counts one context-encoder pass and two target-side LCSI
-passes; it must not double-count the expensive 600 KiB context encoding.
+passes; it must not double-count the expensive 256K-token context encoding.
 
 
 ## 10. Multi-latent chunk compression
