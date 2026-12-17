@@ -12,10 +12,107 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from .native_evidence import EvidenceRecord
+from .native_evidence_prompt import (
+    EVIDENCE_ANSWER_PROMPT_TEMPLATE_ID,
+    EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256,
+)
 
 
 class NativeEvidenceRAGError(ValueError):
     """Invalid retrieval-to-answer integration contract."""
+
+
+_QUALIFIED_PIPELINE_TOKEN = object()
+
+
+def _validate_evidence_sft_checkpoint(path: str) -> str:
+    """Require a completed evidence-conditioned SFT checkpoint before qualified RAG serving."""
+    try:
+        import torch
+    except ImportError as exc:
+        raise RuntimeError("PyTorch is required to validate an evidence-SFT checkpoint") from exc
+
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while True:
+            chunk = handle.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    checkpoint_digest = digest.hexdigest()
+
+    try:
+        payload = torch.load(path, map_location="meta", weights_only=True)
+    except Exception as exc:
+        raise NativeEvidenceRAGError(
+            "evidence-SFT checkpoint is not a valid restricted Native checkpoint"
+        ) from exc
+    if not isinstance(payload, Mapping) or payload.get("schema") != "adgi-native-transformer-checkpoint-v1":
+        raise NativeEvidenceRAGError("evidence-SFT checkpoint has an unsupported Native checkpoint schema")
+
+    metadata = payload.get("tokenizer_metadata")
+    state = payload.get("training_state")
+    if not isinstance(metadata, Mapping):
+        raise NativeEvidenceRAGError("evidence-SFT checkpoint is missing tokenizer training metadata")
+    if not isinstance(state, Mapping):
+        raise NativeEvidenceRAGError("evidence-SFT checkpoint is missing training_state")
+    if metadata.get("objective") != "native-evidence-conditioned-answer-sft-v1":
+        raise NativeEvidenceRAGError("checkpoint objective is not native evidence-conditioned answer SFT")
+    if metadata.get("loss_scope") != "answer-completion-only; evidence-is-context-only":
+        raise NativeEvidenceRAGError("evidence-SFT checkpoint has an unsupported loss scope")
+    if metadata.get("context_channel") != "evidence":
+        raise NativeEvidenceRAGError("evidence-SFT checkpoint must declare the evidence context channel")
+    if (
+        metadata.get("prompt_template_id") != EVIDENCE_ANSWER_PROMPT_TEMPLATE_ID
+        or metadata.get("prompt_template_sha256") != EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256
+    ):
+        raise NativeEvidenceRAGError(
+            "evidence-SFT checkpoint prompt template identity does not match the serving prompt"
+        )
+
+    for field in ("pretrained_checkpoint_sha256", "dataset_sha256"):
+        value = metadata.get(field)
+        if (
+            not isinstance(value, str) or len(value) != 64
+            or any(char not in "0123456789abcdef" for char in value)
+        ):
+            raise NativeEvidenceRAGError(
+                f"evidence-SFT metadata {field} must be a lowercase SHA-256 digest"
+            )
+
+    for field in ("pretrained_global_step", "example_count"):
+        value = metadata.get(field)
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise NativeEvidenceRAGError(f"evidence-SFT metadata {field} must be a positive integer")
+
+    train_ids = metadata.get("train_example_ids")
+    validation_ids = metadata.get("validation_example_ids")
+    if (
+        not isinstance(train_ids, list) or not train_ids
+        or not isinstance(validation_ids, list) or not validation_ids
+        or any(not isinstance(item, str) or not item for item in train_ids + validation_ids)
+        or len(set(train_ids + validation_ids)) != len(train_ids) + len(validation_ids)
+        or len(train_ids) + len(validation_ids) != metadata["example_count"]
+    ):
+        raise NativeEvidenceRAGError(
+            "evidence-SFT train/validation example manifest is incomplete or overlapping"
+        )
+
+    completed_epochs = state.get("completed_epochs")
+    global_step = state.get("global_step")
+    if isinstance(completed_epochs, bool) or not isinstance(completed_epochs, int) or completed_epochs <= 0:
+        raise NativeEvidenceRAGError("evidence-SFT checkpoint must contain at least one completed epoch")
+    if isinstance(global_step, bool) or not isinstance(global_step, int) or global_step <= 0:
+        raise NativeEvidenceRAGError("evidence-SFT checkpoint must contain at least one optimizer step")
+    if (
+        state.get("partial_epoch") is True
+        or state.get("checkpoint_kind") == "partial_inference_snapshot"
+        or state.get("resume_supported") is False
+    ):
+        raise NativeEvidenceRAGError(
+            "partial inference snapshots cannot qualify as evidence-SFT serving checkpoints"
+        )
+    return checkpoint_digest
 
 
 class LongContextSourceRetriever:
@@ -109,6 +206,9 @@ class NativeEvidenceRAGPipeline:
     The same host authorization callback must be bound to both this pipeline
     and the answerer. The pipeline checks before dispatch; the answerer checks
     again immediately before materializing evidence into model context.
+
+    Qualified serving is created through from_checkpoint(). Direct construction
+    requires an explicit allow_unqualified_answerer=True smoke-test opt-in.
     """
 
     def __init__(
@@ -119,7 +219,14 @@ class NativeEvidenceRAGPipeline:
         domain: str,
         trusted_scope: Mapping[str, str],
         authorize_evidence: Callable[[EvidenceRecord], bool],
+        allow_unqualified_answerer: bool = False,
+        _qualification_token: Any = None,
+        _qualified_checkpoint_digest: str | None = None,
     ) -> None:
+        if not isinstance(allow_unqualified_answerer, bool):
+            raise TypeError("allow_unqualified_answerer must be a boolean")
+        if _qualification_token is not None and _qualification_token is not _QUALIFIED_PIPELINE_TOKEN:
+            raise NativeEvidenceRAGError("invalid private evidence-SFT qualification token")
         if not callable(retriever):
             raise TypeError("retriever must be callable")
         if not callable(answerer):
@@ -142,6 +249,24 @@ class NativeEvidenceRAGPipeline:
             raise ValueError(
                 "the identical authorization callback must be bound to the Native evidence answerer"
             )
+        if _qualification_token is _QUALIFIED_PIPELINE_TOKEN:
+            if (
+                not isinstance(_qualified_checkpoint_digest, str)
+                or len(_qualified_checkpoint_digest) != 64
+                or any(char not in "0123456789abcdef" for char in _qualified_checkpoint_digest)
+                or getattr(answerer, "checkpoint_sha256", None) != _qualified_checkpoint_digest
+            ):
+                raise NativeEvidenceRAGError(
+                    "qualified pipeline requires the exact checkpoint digest validated by the serving factory"
+                )
+            self.answerer_qualification_status = "qualified_evidence_sft_checkpoint"
+        elif allow_unqualified_answerer:
+            self.answerer_qualification_status = "unqualified_smoke_only"
+        else:
+            raise NativeEvidenceRAGError(
+                "direct pipeline construction is unqualified; use from_checkpoint() "
+                "or explicitly set allow_unqualified_answerer=True for smoke tests"
+            )
         self.retriever = retriever
         self.answerer = answerer
         self.domain = domain
@@ -159,22 +284,41 @@ class NativeEvidenceRAGPipeline:
         authorize_evidence: Callable[[EvidenceRecord], bool],
         device: str = "cpu",
         max_new_tokens: int = 192,
+        require_evidence_sft: bool = True,
     ) -> "NativeEvidenceRAGPipeline":
-        """Load a verified Native base checkpoint and bind its answerer to the same ACL callback."""
+        """Load a completed evidence-SFT checkpoint and bind its answerer to the host ACL.
+
+        Set require_evidence_sft=False only for explicitly unqualified smoke tests.
+        """
         from .native_evidence_answerer import NativeTransformerEvidenceAnswerer
 
+        if not isinstance(require_evidence_sft, bool):
+            raise TypeError("require_evidence_sft must be a boolean")
+        expected_digest = (
+            _validate_evidence_sft_checkpoint(checkpoint_path)
+            if require_evidence_sft else None
+        )
         answerer = NativeTransformerEvidenceAnswerer.from_checkpoint(
             checkpoint_path,
             device=device,
             max_new_tokens=max_new_tokens,
             authorization_check=authorize_evidence,
         )
+        if expected_digest is not None and getattr(answerer, "checkpoint_sha256", None) != expected_digest:
+            raise NativeEvidenceRAGError(
+                "checkpoint changed between evidence-SFT qualification and answerer loading"
+            )
         return cls(
             retriever,
             answerer,
             domain=domain,
             trusted_scope=trusted_scope,
             authorize_evidence=authorize_evidence,
+            allow_unqualified_answerer=not require_evidence_sft,
+            _qualification_token=(
+                _QUALIFIED_PIPELINE_TOKEN if require_evidence_sft else None
+            ),
+            _qualified_checkpoint_digest=expected_digest,
         )
 
     def answer_from_long_source(
@@ -201,6 +345,12 @@ class NativeEvidenceRAGPipeline:
             raise ValueError("source_id must be a non-empty string")
         if not callable(authorize_source):
             raise TypeError("authorize_source callback is required")
+        if session_id is not None and session_id != source_id:
+            raise NativeEvidenceRAGError(
+                "long-source RAG requires a source-isolated session_id equal to source_id"
+            )
+        # A document's CMR state must not inherit another document's memory.
+        session_id = source_id
         runtime_model = getattr(runtime, "model", None)
         answer_model = getattr(self.answerer, "model", None)
         if runtime_model is None or runtime_model is not answer_model:
@@ -334,7 +484,11 @@ class NativeEvidenceRAGPipeline:
         if not isinstance(generated, Mapping) or not isinstance(generated.get("answer_text"), str):
             raise NativeEvidenceRAGError("Native evidence answerer returned an invalid response")
         return {
-            "status": "answer_candidate_generated" if selected_records else "no_evidence_answer_candidate",
+            "status": (
+                "answer_candidate_generated" if selected_records
+                else "no_evidence_answer_candidate" if not records
+                else "no_evidence_fit_answer_candidate"
+            ),
             "answer_text": generated["answer_text"],
             "retrieval": {
                 "method": getattr(active_retriever, "retrieval_method", type(active_retriever).__name__),
@@ -345,8 +499,17 @@ class NativeEvidenceRAGPipeline:
                     list(context_selection.get("excluded_record_ids", ()))
                     if context_selection is not None else []
                 ),
+                "context_output_reserve_tokens": (
+                    context_selection.get("output_reserve_tokens")
+                    if context_selection is not None else None
+                ),
+                "context_available_evidence_token_budget": (
+                    context_selection.get("available_evidence_token_budget")
+                    if context_selection is not None else None
+                ),
             },
             "generation": dict(generated),
+            "answerer_qualification_status": self.answerer_qualification_status,
             "epistemic_status": "unverified_model_generated_candidate",
             "independent_answer_verification_required": True,
             "external_capability_dispatch": False,

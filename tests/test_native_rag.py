@@ -1,4 +1,7 @@
+import hashlib
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -7,10 +10,12 @@ try:
 except ImportError:
     torch = None
 
+from adgi.native_evidence_prompt import EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256
+
 from adgi.foundation_retrieval import FoundationRetrievalHit
-from adgi.native_evidence import EvidenceRecord
+from adgi.native_evidence import EvidenceRecord, build_evidence_context
 from adgi.native_evidence_answerer import NativeTransformerEvidenceAnswerer
-from adgi.native_rag import NativeEvidenceRAGPipeline
+from adgi.native_rag import NativeEvidenceRAGError, NativeEvidenceRAGPipeline
 from adgi.nlp_system import NLPSystem, NLPSystemError
 
 if torch is not None:
@@ -125,7 +130,27 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             domain="software",
             trusted_scope={"tenant_id": "tenant-a", "subject": "user-a"},
             authorize_evidence=authorize or self.authorize,
+            allow_unqualified_answerer=True,
         )
+
+    def test_direct_pipeline_constructor_requires_explicit_unqualified_opt_in(self):
+        with self.assertRaisesRegex(NativeEvidenceRAGError, "direct pipeline construction is unqualified"):
+            NativeEvidenceRAGPipeline(
+                self.retriever,
+                self.answerer,
+                domain="software",
+                trusted_scope={"tenant_id": "tenant-a", "subject": "user-a"},
+                authorize_evidence=self.authorize,
+            )
+        pipeline = NativeEvidenceRAGPipeline(
+            self.retriever,
+            self.answerer,
+            domain="software",
+            trusted_scope={"tenant_id": "tenant-a", "subject": "user-a"},
+            authorize_evidence=self.authorize,
+            allow_unqualified_answerer=True,
+        )
+        self.assertEqual(pipeline.answerer_qualification_status, "unqualified_smoke_only")
 
     def test_retrieval_is_authorized_then_consumed_by_native_answerer(self):
         result = self.pipeline().answer(
@@ -133,6 +158,7 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             entities=["feature X"], limit=3,
         )
         self.assertEqual(result["status"], "answer_candidate_generated")
+        self.assertEqual(result["answerer_qualification_status"], "unqualified_smoke_only")
         self.assertIn("supports feature X", result["answer_text"])
         self.assertEqual(result["retrieval"]["hit_count"], 1)
         self.assertEqual(result["retrieval"]["hits"][0]["record_id"], "foundation-1")
@@ -194,6 +220,7 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             domain="software",
             trusted_scope={"tenant_id": "tenant-a", "subject": "user-a"},
             authorize_evidence=self.authorize,
+            allow_unqualified_answerer=True,
         )
         runtime = LongContextRuntime(model, self.tokenizer, chunk_tokens=64)
         raw = ("Feature X is supported in version 4.2. " * 12).encode("utf-8")
@@ -242,6 +269,7 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             self.retriever, answerer, domain="software",
             trusted_scope={"tenant_id": "tenant-a"},
             authorize_evidence=self.authorize,
+            allow_unqualified_answerer=True,
         )
         runtime = LongContextRuntime(model, self.tokenizer, chunk_tokens=64)
         with self.assertRaisesRegex(PermissionError, "denied"):
@@ -272,6 +300,7 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             self.retriever, answerer, domain="software",
             trusted_scope={"tenant_id": "tenant-a"},
             authorize_evidence=deny,
+            allow_unqualified_answerer=True,
         )
         with self.assertRaises(PermissionError):
             pipeline.answer("Does feature X work?", knowledge_kind="capability")
@@ -305,6 +334,33 @@ class NativeEvidenceRAGTests(unittest.TestCase):
                 "Does feature X work?", knowledge_kind="capability",
             )
 
+    def test_long_source_rejects_cross_source_session_before_model_processing(self):
+        from adgi.long_context_runtime import LongContextRuntime
+
+        model = LongContextFakeModel(self.tokenizer)
+        answerer = NativeTransformerEvidenceAnswerer(
+            model, tokenizer=self.tokenizer, authorization_check=self.authorize,
+        )
+        pipeline = NativeEvidenceRAGPipeline(
+            self.retriever, answerer, domain="software",
+            trusted_scope={"tenant_id": "tenant-a"},
+            authorize_evidence=self.authorize,
+            allow_unqualified_answerer=True,
+        )
+        runtime = LongContextRuntime(model, self.tokenizer, chunk_tokens=64)
+        with self.assertRaisesRegex(ValueError, "source-isolated session_id"):
+            pipeline.answer_from_long_source(
+                runtime,
+                source_id="immutable-doc-1",
+                raw_bytes=b"Source evidence for feature X.",
+                question="What does this source say?",
+                knowledge_kind="document_evidence",
+                authorize_source=lambda scope, source_id, digest: True,
+                session_id="shared-conversation-session",
+            )
+        self.assertEqual(model.forward_calls, 0)
+        self.assertEqual(runtime.sources, {})
+
     def test_checkpoint_factory_loads_native_answerer_with_host_acl(self):
         with patch(
             "adgi.native_evidence_answerer.NativeTransformerEvidenceAnswerer.from_checkpoint",
@@ -318,14 +374,170 @@ class NativeEvidenceRAGTests(unittest.TestCase):
                 authorize_evidence=self.authorize,
                 device="cpu",
                 max_new_tokens=96,
+                require_evidence_sft=False,
             )
         self.assertIs(pipeline.answerer, self.answerer)
+        self.assertEqual(pipeline.answerer_qualification_status, "unqualified_smoke_only")
         load.assert_called_once_with(
             "native-base.pt",
             device="cpu",
             max_new_tokens=96,
             authorization_check=self.authorize,
         )
+
+    def _write_evidence_sft_checkpoint(self, path, *, partial=False):
+        metadata = {
+            "objective": "native-evidence-conditioned-answer-sft-v1",
+            "loss_scope": "answer-completion-only; evidence-is-context-only",
+            "context_channel": "evidence",
+            "prompt_template_id": "adgi-evidence-answer-prompt-v1",
+            "prompt_template_sha256": EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256,
+            "pretrained_checkpoint_sha256": "a" * 64,
+            "pretrained_global_step": 4,
+            "dataset_sha256": "b" * 64,
+            "example_count": 2,
+            "train_example_ids": ["train-1"],
+            "validation_example_ids": ["validation-1"],
+        }
+        state = {
+            "completed_epochs": 1,
+            "global_step": 3,
+            "partial_epoch": partial,
+            "checkpoint_kind": "partial_inference_snapshot" if partial else "trained_checkpoint",
+            "resume_supported": not partial,
+        }
+        torch.save({
+            "schema": "adgi-native-transformer-checkpoint-v1",
+            "model_config": {},
+            "model_state": {},
+            "training_state": state,
+            "tokenizer_metadata": metadata,
+        }, path)
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+    def test_checkpoint_factory_rejects_unqualified_base_checkpoint_by_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "base.pt"
+            torch.save({
+                "schema": "adgi-native-transformer-checkpoint-v1",
+                "training_state": {"completed_epochs": 2, "global_step": 8},
+                "tokenizer_metadata": {"kind": "byte-utf8-v1"},
+            }, path)
+            with patch(
+                "adgi.native_evidence_answerer.NativeTransformerEvidenceAnswerer.from_checkpoint",
+                return_value=self.answerer,
+            ) as load:
+                with self.assertRaisesRegex(ValueError, "objective is not"):
+                    NativeEvidenceRAGPipeline.from_checkpoint(
+                        self.retriever, str(path), domain="software",
+                        trusted_scope={"tenant_id": "tenant-a"},
+                        authorize_evidence=self.authorize,
+                    )
+            load.assert_not_called()
+
+    def test_checkpoint_factory_accepts_completed_evidence_sft_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "evidence-sft.pt"
+            digest = self._write_evidence_sft_checkpoint(path)
+            self.answerer.checkpoint_sha256 = digest
+            with patch(
+                "adgi.native_evidence_answerer.NativeTransformerEvidenceAnswerer.from_checkpoint",
+                return_value=self.answerer,
+            ) as load:
+                pipeline = NativeEvidenceRAGPipeline.from_checkpoint(
+                    self.retriever, str(path), domain="software",
+                    trusted_scope={"tenant_id": "tenant-a"},
+                    authorize_evidence=self.authorize,
+                )
+            self.assertIs(pipeline.answerer, self.answerer)
+            self.assertEqual(
+                pipeline.answerer_qualification_status,
+                "qualified_evidence_sft_checkpoint",
+            )
+            load.assert_called_once()
+
+    def test_checkpoint_factory_rejects_prompt_template_mismatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wrong-prompt.pt"
+            self._write_evidence_sft_checkpoint(path)
+            payload = torch.load(path, weights_only=True)
+            payload["tokenizer_metadata"]["prompt_template_sha256"] = "0" * 64
+            torch.save(payload, path)
+            with patch(
+                "adgi.native_evidence_answerer.NativeTransformerEvidenceAnswerer.from_checkpoint",
+                return_value=self.answerer,
+            ) as load:
+                with self.assertRaisesRegex(ValueError, "prompt template identity"):
+                    NativeEvidenceRAGPipeline.from_checkpoint(
+                        self.retriever, str(path), domain="software",
+                        trusted_scope={"tenant_id": "tenant-a"},
+                        authorize_evidence=self.authorize,
+                    )
+            load.assert_not_called()
+
+    def test_checkpoint_factory_rejects_partial_evidence_sft_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "partial-evidence-sft.pt"
+            self._write_evidence_sft_checkpoint(path, partial=True)
+            with patch(
+                "adgi.native_evidence_answerer.NativeTransformerEvidenceAnswerer.from_checkpoint",
+                return_value=self.answerer,
+            ) as load:
+                with self.assertRaisesRegex(ValueError, "partial inference snapshots"):
+                    NativeEvidenceRAGPipeline.from_checkpoint(
+                        self.retriever, str(path), domain="software",
+                        trusted_scope={"tenant_id": "tenant-a"},
+                        authorize_evidence=self.authorize,
+                    )
+            load.assert_not_called()
+
+    def test_checkpoint_factory_rejects_checkpoint_changed_after_qualification(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "evidence-sft.pt"
+            self._write_evidence_sft_checkpoint(path)
+            self.answerer.checkpoint_sha256 = "f" * 64
+            with patch(
+                "adgi.native_evidence_answerer.NativeTransformerEvidenceAnswerer.from_checkpoint",
+                return_value=self.answerer,
+            ):
+                with self.assertRaisesRegex(ValueError, "changed between"):
+                    NativeEvidenceRAGPipeline.from_checkpoint(
+                        self.retriever, str(path), domain="software",
+                        trusted_scope={"tenant_id": "tenant-a"},
+                        authorize_evidence=self.authorize,
+                    )
+
+    def test_context_selection_reserves_configured_generation_tokens(self):
+        question = "Does feature X work?"
+        prompt_tokens = len(self.tokenizer.encode(
+            self.answerer._prompt_text(question), add_bos=True,
+        ))
+        available = self.model.config.max_seq_len - prompt_tokens - self.answerer.max_new_tokens
+        candidate = None
+        for size in range(1, self.model.config.max_seq_len):
+            record = EvidenceRecord(
+                record_id="near-budget",
+                content="X" * size,
+                source_ref="https://example.invalid/near-budget",
+                domain="software",
+                verification_status="candidate",
+            )
+            context = build_evidence_context(
+                [record], as_of=self.answerer.as_of,
+                authorized=True, tokenizer=self.tokenizer,
+            )
+            if available < context["token_count"] <= (
+                self.model.config.max_seq_len - prompt_tokens - 1
+            ):
+                candidate = record
+                break
+        self.assertIsNotNone(candidate, "test must construct an evidence record that only fits if output is starved")
+        selected = self.answerer.select_evidence_for_context(
+            question=question, evidence=[candidate],
+        )
+        self.assertEqual(selected["records"], [])
+        self.assertEqual(selected["output_reserve_tokens"], self.answerer.max_new_tokens)
+        self.assertEqual(selected["available_evidence_token_budget"], available)
 
     def test_same_authorization_callback_is_required(self):
         def different_callback(record):
