@@ -71,7 +71,7 @@ def main() -> None:
         metadata_path = Path(args.tokenizer_metadata)
         tokenizer_metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
-        tokenizer_source = "trained_model_export"
+        tokenizer_source = "external_metadata_file"
     else:
         tokenizer = ByteBPETokenizer()
         tokenizer_metadata = tokenizer.to_metadata()
@@ -158,14 +158,16 @@ def main() -> None:
         "schema_version": "adgi-long-context-runtime-capacity-v1",
         "status": "completed",
         "scope": "real 48-layer model forward/inference capacity; no language-quality claim",
-        "model_weights": model_weights,\n        "checkpoint_sha256": checkpoint_sha256,
+        "model_weights": model_weights,
+        "checkpoint_sha256": checkpoint_sha256,
         "source_bytes": len(raw),
         "source_sha256": source.sha256,
         "token_count": source.token_count,
         "token_ids_sha256": token_ids_sha256,
         "tokenizer": {
             "class": type(tokenizer).__name__,
-            "source": tokenizer_source,\n            "metadata_provided": bool(args.tokenizer_metadata),
+            "source": tokenizer_source,
+            "metadata_provided": bool(args.tokenizer_metadata),
             "vocab_size": tokenizer.vocab_size,
             "metadata_sha256": tokenizer_metadata_sha256,
             "metadata_file": args.tokenizer_metadata or None,
