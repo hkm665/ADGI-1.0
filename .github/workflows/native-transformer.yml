@@ -88,6 +88,12 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_native_training.py' -v
       - name: Native continual learning Fisher EWC and replay lifecycle
         run: python -m unittest discover -s tests -p 'test_native_continual_learning.py' -v
+      - name: Frozen forgetting sentinels and NO-TRAIN adjudication
+        run: python -m unittest discover -s tests -p 'test_forgetting_monitor.py' -v
+      - name: Immutable training version package integrity
+        run: python -m unittest discover -s tests -p 'test_native_version_package.py' -v
+      - name: Atomic version registry promotion and rollback
+        run: python -m unittest discover -s tests -p 'test_native_version_registry.py' -v
       - name: Native sparse MoE routing and expert gradient contracts
         run: python -m unittest discover -s tests -p 'test_native_moe.py' -v
       - name: Architecture reverse-inference tests
