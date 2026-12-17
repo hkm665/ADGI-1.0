@@ -52,7 +52,7 @@ def build_parser():
     p.add_argument("--expected-bytes", type=int, default=EXPECTED_BYTES,
                    help="document size; canonical 48-layer runs require exactly 614400")
     p.add_argument("--chunk-size", type=int, default=4096)
-    p.add_argument("--memory-slots", type=int, default=16)
+    p.add_argument("--memory-slots", type=int, default=64)
     p.add_argument("--chunk-latents", type=int, default=4)
     p.add_argument("--gradient-horizon-chunks", type=int, default=4)
     p.add_argument("--epochs", type=int, default=10)
@@ -121,7 +121,8 @@ def run_experiment(args) -> dict:
     report = {
         "schema": "adgi-single-document-fit-transfer-v1", "status": "MEASURED",
         "profile": args.profile, "model_config": config.to_dict(),
-        "parameter_count": sum(p.numel() for p in trainer.parameters()),
+        "base_model_parameter_count": sum(p.numel() for p in model.parameters()),
+        "trainer_total_parameter_count": sum(p.numel() for p in trainer.parameters()),
         "tokenizer_artifact_sha256": tokenizer_info["tokenizer_sha256"],
         "tokenizer_id": tokenizer_info["tokenizer_metadata"]["tokenizer"],
         "train_document": {"bytes": len(train_raw), "sha256": train_sha, "tokens_including_bos_eos": len(train_ids)},
@@ -147,7 +148,8 @@ def main():
     args = build_parser().parse_args()
     r = run_experiment(args)
     print(json.dumps({
-        "status": r["status"], "parameter_count": r["parameter_count"],
+        "status": r["status"], "base_model_parameter_count": r["base_model_parameter_count"],
+        "trainer_total_parameter_count": r["trainer_total_parameter_count"],
         "train_tokens": r["train_document"]["tokens_including_bos_eos"],
         "heldout_tokens": r["heldout_document"]["tokens_including_bos_eos"],
         "initial_train_loss": r["initial_train"]["loss_nats_per_token"],
