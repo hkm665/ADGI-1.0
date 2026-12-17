@@ -3,7 +3,20 @@ from pathlib import Path
 import pytest
 
 from adgi.long_context_benchmark import _load_exact_utf8_source, _pack_token_ids, run_benchmark
-from adgi.native_transformer import ByteTokenizer
+from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig
+
+
+def _small_checkpoint_profile():
+    return NativeTransformerConfig.adgi_test_profile(
+        vocab_size=ByteTokenizer.vocab_size,
+        d_model=32,
+        n_heads=4,
+        n_kv_heads=2,
+        d_ff=64,
+        max_seq_len=128,
+        enable_lcsi=True,
+        dropout=0.0,
+    )
 
 
 def test_synthetic_benchmark_source_has_exact_utf8_byte_count():
@@ -97,7 +110,7 @@ def test_state_digest_is_order_independent_but_content_sensitive():
 
 def test_benchmark_checkpoint_round_trip_reports_restored_state(tmp_path: Path):
     checkpoint = tmp_path / "round_trip.pt"
-    report = run_benchmark(byte_count=1024, chunk_size=1024, checkpoint_path=str(checkpoint))
+    report = run_benchmark(byte_count=64, chunk_size=64, checkpoint_path=str(checkpoint), model_config=_small_checkpoint_profile())
 
     assert checkpoint.exists()
     assert report["checkpoint_round_trip_status"] == "passed"

@@ -35,6 +35,92 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertEqual(len(docs), 4)
             self.assertEqual(corpus_fingerprint(docs), corpus_fingerprint(list(reversed(docs))))
 
+
+    def test_jsonl_ingestion_preserves_leading_trailing_whitespace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "whitespace.jsonl"
+            original = "  第一行\\n第二行  "
+            self.write_jsonl(path, [{"id": "exact", "text": original}])
+            docs = load_text_documents(path)
+            self.assertEqual(docs[0].text, original)
+
+    def test_corpus_fingerprint_includes_source_provenance(self):
+        first = [TextDocument("doc", "same text", "source-a")]
+        second = [TextDocument("doc", "same text", "source-b")]
+        self.assertNotEqual(corpus_fingerprint(first), corpus_fingerprint(second))
+
+    def test_pretraining_can_fail_closed_without_license_evidence(self):
+        from adgi.native_pretrain import main as pretrain_main
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "unlicensed.jsonl"
+            self.write_jsonl(path, [
+                {"id": "doc-a", "text": "first source"},
+                {"id": "doc-b", "text": "second source"},
+            ])
+            with self.assertRaisesRegex(PermissionError, "missing license evidence"):
+                pretrain_main([
+                    "--data", str(path), "--output", str(Path(directory) / "out.pt"),
+                    "--require-provenance",
+                ])
+
+    def test_jsonl_ingestion_preserves_provenance_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "provenance.jsonl"
+            row = {
+                "id": "licensed-doc",
+                "text": "Licensed source text.",
+                "acquisition_ref": "https://example.test/dataset/1",
+                "license_status": "cc_by",
+                "license_ref": "https://creativecommons.org/licenses/by/4.0/",
+                "collected_at": "2026-12-17T10:00:00Z",
+                "language": "en",
+                "domain": "software",
+                "quality_score": 0.93,
+                "split_family_id": "source-family-1",
+            }
+            self.write_jsonl(path, [row])
+            doc = load_text_documents(path)[0]
+            self.assertEqual(doc.license_status, "cc_by")
+            self.assertEqual(doc.license_ref, row["license_ref"])
+            self.assertEqual(doc.acquisition_ref, row["acquisition_ref"])
+            self.assertEqual(doc.collected_at, row["collected_at"])
+            self.assertEqual(doc.language, "en")
+            self.assertEqual(doc.domain, "software")
+            self.assertEqual(doc.quality_score, 0.93)
+            self.assertEqual(doc.split_family_id, "source-family-1")
+
+    def test_jsonl_rejects_invalid_quality_score_and_timestamp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bad-metadata.jsonl"
+            self.write_jsonl(path, [{"id": "bad-score", "text": "text", "quality_score": 1.5}])
+            with self.assertRaisesRegex(ValueError, "quality_score"):
+                load_text_documents(path)
+            self.write_jsonl(path, [{"id": "bad-time", "text": "text", "collected_at": "yesterday"}])
+            with self.assertRaisesRegex(ValueError, "ISO-8601"):
+                load_text_documents(path)
+            self.write_jsonl(path, [{"id": "bad-license", "text": "text", "license_status": "not-a-license-class"}])
+            with self.assertRaisesRegex(ValueError, "license_status"):
+                load_text_documents(path)
+
+    def test_source_family_groups_never_cross_train_validation(self):
+        docs = [
+            TextDocument("a1", "related source one", "src-a", split_family_id="family-a"),
+            TextDocument("a2", "related source two", "src-a", split_family_id="family-a"),
+            TextDocument("b1", "independent source b", "src-b", split_family_id="family-b"),
+            TextDocument("c1", "independent source c", "src-c", split_family_id="family-c"),
+        ]
+        train, validation = split_text_documents(docs, seed=29, validation_fraction=0.25)
+        train_ids = {doc.document_id for doc in train}
+        validation_ids = {doc.document_id for doc in validation}
+        self.assertFalse(train_ids & validation_ids)
+        self.assertTrue(({"a1", "a2"} <= train_ids) or ({"a1", "a2"} <= validation_ids))
+
+    def test_corpus_fingerprint_includes_license_and_family_metadata(self):
+        first = [TextDocument("doc", "same text", "source", license_status="cc_by", license_ref="license-a", split_family_id="family-a")]
+        second = [TextDocument("doc", "same text", "source", license_status="cc_by", license_ref="license-b", split_family_id="family-a")]
+        self.assertNotEqual(corpus_fingerprint(first), corpus_fingerprint(second))
+
     def test_document_split_is_deterministic_and_disjoint(self):
         docs = [TextDocument(f"d{i}", f"text {i}", "fixture") for i in range(10)]
         train_a, validation_a = split_text_documents(docs, seed=31)
@@ -107,6 +193,9 @@ class NativeTextCorpusTests(unittest.TestCase):
             )
             self.assertEqual(manifest["document_count"], 8)
             self.assertGreater(manifest["train_block_count"], 0)
+            self.assertFalse(manifest["provenance_complete"])
+            self.assertEqual(len(manifest["missing_license_evidence_document_ids"]), 8)
+            self.assertEqual(len(manifest["document_provenance"]), 8)
             model = build_model(NativeTransformerConfig(
                 vocab_size=260, d_model=32, n_layers=1, n_heads=4,
                 n_kv_heads=2, d_ff=64, max_seq_len=16, dropout=0.0,

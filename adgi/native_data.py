@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+from datetime import datetime
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
@@ -27,6 +29,14 @@ class TextDocument:
     text: str
     source: str
     context: tuple[CognitiveContextItem, ...] = ()
+    acquisition_ref: str | None = None
+    license_status: str = "unknown"
+    license_ref: str | None = None
+    collected_at: str | None = None
+    language: str | None = None
+    domain: str | None = None
+    quality_score: float | None = None
+    split_family_id: str | None = None
 
 
 def _require_torch() -> None:
@@ -64,8 +74,8 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                     raise ValueError(f"invalid JSONL at {relative}:{line_number}") from exc
                 if not isinstance(record, dict) or not isinstance(record.get("text"), str):
                     raise ValueError(f"JSONL record at {relative}:{line_number} requires string field 'text'")
-                text_value = record["text"].strip()
-                if not text_value:
+                text_value = record["text"]
+                if not text_value.strip():
                     raise ValueError(f"empty document at {relative}:{line_number}")
                 document_id = record.get("id", f"{relative}:{line_number}")
                 if not isinstance(document_id, str) or not document_id.strip():
@@ -88,7 +98,48 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                     except (TypeError, ValueError) as exc:
                         raise ValueError(f"invalid context item {item_index} at {relative}:{line_number}") from exc
                     context_items.append(context_item)
-                documents.append(TextDocument(document_id.strip(), text_value, relative, tuple(context_items)))
+                def optional_metadata_text(field: str) -> str | None:
+                    value = record.get(field)
+                    if value is None:
+                        return None
+                    if not isinstance(value, str) or not value.strip():
+                        raise ValueError(f"{field} at {relative}:{line_number} must be a non-empty string")
+                    return value.strip()
+
+                license_status = record.get("license_status", "unknown")
+                allowed_license_statuses = {
+                    "unknown", "public_domain", "cc0", "cc_by", "cc_by_sa",
+                    "cc_by_nc", "cc_by_nc_sa", "cc_by_nd", "cc_by_nc_nd",
+                    "licensed", "permission_granted", "internal_owned", "other",
+                }
+                if not isinstance(license_status, str) or license_status.strip() not in allowed_license_statuses:
+                    raise ValueError(f"unsupported license_status at {relative}:{line_number}")
+                collected_at = optional_metadata_text("collected_at")
+                if collected_at is not None:
+                    try:
+                        datetime.fromisoformat(collected_at.replace("Z", "+00:00"))
+                    except ValueError as exc:
+                        raise ValueError(f"collected_at at {relative}:{line_number} must be ISO-8601") from exc
+                quality_score = record.get("quality_score")
+                if quality_score is not None:
+                    if (isinstance(quality_score, bool)
+                            or not isinstance(quality_score, (int, float))
+                            or not math.isfinite(float(quality_score))
+                            or not 0.0 <= float(quality_score) <= 1.0):
+                        raise ValueError(f"quality_score at {relative}:{line_number} must be finite in [0, 1]")
+                    quality_score = float(quality_score)
+                documents.append(TextDocument(
+                    document_id=document_id.strip(), text=text_value, source=relative,
+                    context=tuple(context_items),
+                    acquisition_ref=optional_metadata_text("acquisition_ref"),
+                    license_status=license_status.strip(),
+                    license_ref=optional_metadata_text("license_ref"),
+                    collected_at=collected_at,
+                    language=optional_metadata_text("language"),
+                    domain=optional_metadata_text("domain"),
+                    quality_score=quality_score,
+                    split_family_id=optional_metadata_text("split_family_id"),
+                ))
         else:
             # Plain-text documents remain contiguous byte streams: preserve leading/trailing
             # whitespace and CRLF/LF exactly; reject only whitespace-only files.
@@ -109,7 +160,7 @@ def split_text_documents(
     validation_fraction: float = 0.1,
     seed: int = 17,
 ) -> tuple[list[TextDocument], list[TextDocument]]:
-    """Deterministic content-group split; exact normalized duplicates stay together."""
+    """Deterministic split; exact duplicates and declared source families stay together."""
     if len(documents) < 2:
         raise ValueError("at least two documents are required for a train/validation split")
     if not 0.0 < validation_fraction < 1.0:
@@ -117,27 +168,49 @@ def split_text_documents(
     if len({doc.document_id for doc in documents}) != len(documents):
         raise ValueError("document IDs must be unique before splitting")
 
-    def content_group(document: TextDocument) -> str:
-        # Exact duplicates and whitespace/case-only variants stay in one partition.
+    parent = list(range(len(documents)))
+
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    def union(left: int, right: int) -> None:
+        left_root, right_root = find(left), find(right)
+        if left_root != right_root:
+            parent[right_root] = left_root
+
+    owners: dict[str, int] = {}
+    for index, document in enumerate(documents):
         normalized = " ".join(document.text.split()).casefold()
-        return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+        keys = ["content:" + hashlib.sha256(normalized.encode("utf-8")).hexdigest()]
+        if document.split_family_id:
+            keys.append("family:" + document.split_family_id)
+        for key in keys:
+            if key in owners:
+                union(index, owners[key])
+            else:
+                owners[key] = index
 
-    groups: dict[str, list[TextDocument]] = {}
-    for document in documents:
-        groups.setdefault(content_group(document), []).append(document)
-    if len(groups) < 2:
-        raise ValueError("at least two unique content groups are required for a train/validation split")
+    grouped: dict[int, list[TextDocument]] = {}
+    for index, document in enumerate(documents):
+        grouped.setdefault(find(index), []).append(document)
+    if len(grouped) < 2:
+        raise ValueError("at least two unique content groups or source-family groups are required for a train/validation split")
 
+    group_keys = {
+        root: hashlib.sha256("\0".join(sorted(doc.document_id for doc in group)).encode("utf-8")).hexdigest()
+        for root, group in grouped.items()
+    }
     ranked_group_ids = sorted(
-        groups,
+        group_keys.values(),
         key=lambda group_id: hashlib.sha256(f"{seed}\0{group_id}".encode("utf-8")).digest(),
     )
-    validation_group_count = max(
-        1, min(len(groups) - 1, round(len(groups) * validation_fraction))
-    )
-    validation_group_ids = set(ranked_group_ids[:validation_group_count])
-    train = [doc for doc in documents if content_group(doc) not in validation_group_ids]
-    validation = [doc for doc in documents if content_group(doc) in validation_group_ids]
+    validation_group_ids = set(ranked_group_ids[:max(1, min(len(grouped) - 1, round(len(grouped) * validation_fraction)))])
+    validation_roots = {root for root, key in group_keys.items() if key in validation_group_ids}
+    train = [doc for index, doc in enumerate(documents) if find(index) not in validation_roots]
+    validation = [doc for index, doc in enumerate(documents) if find(index) in validation_roots]
     return train, validation
 
 
@@ -146,7 +219,20 @@ def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
     for doc in sorted(documents, key=lambda item: item.document_id):
         digest.update(doc.document_id.encode("utf-8"))
         digest.update(b"\0")
+        digest.update(doc.source.encode("utf-8"))
+        digest.update(b"\0")
         digest.update(doc.text.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(json.dumps({
+            "acquisition_ref": doc.acquisition_ref,
+            "license_status": doc.license_status,
+            "license_ref": doc.license_ref,
+            "collected_at": doc.collected_at,
+            "language": doc.language,
+            "domain": doc.domain,
+            "quality_score": doc.quality_score,
+            "split_family_id": doc.split_family_id,
+        }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))
         digest.update(b"\0")
         for item in doc.context:
             digest.update(json.dumps({"channel": item.channel, "text": item.text, "source_ref": item.source_ref, "trust": item.trust}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))
@@ -338,7 +424,7 @@ if torch is not None:
             num_workers=0,
         )
         manifest = {
-            "schema": "adgi-text-corpus-manifest-v1",
+            "schema": "adgi-text-corpus-manifest-v2",
             "corpus_fingerprint": corpus_fingerprint(documents),
             "document_count": len(documents),
             "train_document_count": len(train_docs),
@@ -355,6 +441,27 @@ if torch is not None:
             "context_document_count": sum(bool(doc.context) for doc in documents),
             "context_item_count": sum(len(doc.context) for doc in documents),
             "context_channels": sorted({item.channel for doc in documents for item in doc.context}),
+            "provenance_complete": all(doc.license_status != "unknown" and bool(doc.license_ref) for doc in documents),
+            "missing_license_evidence_document_ids": sorted(
+                doc.document_id for doc in documents
+                if doc.license_status == "unknown" or not doc.license_ref
+            ),
+            "document_provenance": [
+                {
+                    "document_id": doc.document_id,
+                    "source": doc.source,
+                    "acquisition_ref": doc.acquisition_ref,
+                    "content_sha256": hashlib.sha256(doc.text.encode("utf-8")).hexdigest(),
+                    "license_status": doc.license_status,
+                    "license_ref": doc.license_ref,
+                    "collected_at": doc.collected_at,
+                    "language": doc.language,
+                    "domain": doc.domain,
+                    "quality_score": doc.quality_score,
+                    "split_family_id": doc.split_family_id,
+                }
+                for doc in sorted(documents, key=lambda item: item.document_id)
+            ],
         }
         return train_loader, validation_loader, manifest
 
