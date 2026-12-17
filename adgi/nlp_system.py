@@ -366,7 +366,8 @@ class NLPSystem:
                  store: ConversationStore | None = None,
                  config: NLPConfig | None = None,
                  memory_runtime: CausalMemoryRuntime | None = None,
-                 memory_scope_resolver: Callable[[str], Mapping[str, Any]] | None = None) -> None:
+                 memory_scope_resolver: Callable[[str], Mapping[str, Any]] | None = None,
+                  evidence_pipeline: Any | None = None) -> None:
         if memory_runtime is not None and memory_scope_resolver is None:
             raise NLPSystemError("memory_scope_resolver is required when memory_runtime is enabled")
         # The resolver is a trusted host-side boundary. It must bind subject from
@@ -377,12 +378,14 @@ class NLPSystem:
         self.config = config or NLPConfig()
         self.memory_runtime = memory_runtime
         self.memory_scope_resolver = memory_scope_resolver
+        self.evidence_pipeline = evidence_pipeline
 
     @classmethod
     def from_environment(cls, *, store: ConversationStore | None = None,
                          config: NLPConfig | None = None,
                          memory_runtime: CausalMemoryRuntime | None = None,
-                         memory_scope_resolver: Callable[[str], Mapping[str, Any]] | None = None) -> "NLPSystem":
+                         memory_scope_resolver: Callable[[str], Mapping[str, Any]] | None = None,
+                          evidence_pipeline: Any | None = None) -> "NLPSystem":
         provider = get_configured_language_provider()
         if provider is None:
             # Prefer an explicitly configured local native checkpoint. The
@@ -394,7 +397,28 @@ class NLPSystem:
             provider = OpenAICompatibleLanguageProvider.from_environment()
         return cls(provider=provider, store=store, config=config,
                    memory_runtime=memory_runtime,
-                   memory_scope_resolver=memory_scope_resolver)
+                   memory_scope_resolver=memory_scope_resolver,
+                    evidence_pipeline=evidence_pipeline)
+    def answer_with_evidence(
+        self, question: str, *, knowledge_kind: str,
+        entities: list[str] | None = None, limit: int = 5,
+    ) -> dict[str, Any]:
+        """Use an explicitly host-configured retrieval/Native-answer pipeline.
+
+        The host must construct the pipeline with trusted tenant scope and ACL
+        callbacks. This method never derives permissions from user/model text.
+        """
+        if self.evidence_pipeline is None:
+            raise NLPSystemError("Native evidence pipeline is not configured by the trusted host")
+        try:
+            return self.evidence_pipeline.answer(
+                question, knowledge_kind=knowledge_kind,
+                entities=entities, limit=limit,
+            )
+        except Exception as exc:
+            raise NLPSystemError("evidence-grounded answer pipeline failed closed") from exc
+
+
 
     def get_conversation(self, conversation_id: str) -> ConversationState:
         return self.store.load(conversation_id)
