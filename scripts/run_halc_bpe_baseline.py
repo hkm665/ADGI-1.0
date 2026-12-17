@@ -321,12 +321,16 @@ def main() -> int:
                         help="requested ADGI word/phrase dictionary size (train partition only)")
     parser.add_argument("--evaluation-split", choices=["validation", "test"], default="test",
                         help="held-out split to measure when --dataset is provenance-qualified JSONL")
+    parser.add_argument("--provenance-approved", action="store_true",
+                        help="confirm external source/license review for a JSONL corpus")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--output", type=Path, default=Path("artifacts/halc_bpe_baseline.json"))
     args = parser.parse_args()
     if any(size < 300 for size in args.vocab_sizes) or args.self_vocab_size < 260 or args.repeats < 1:
         parser.error("vocabulary sizes must be >= 260 and --repeats must be >= 1")
 
+    if args.dataset.suffix.lower() == ".jsonl" and not args.provenance_approved:
+        parser.error("JSONL corpus requires --provenance-approved after external source/license review")
     train_texts, holdout_texts, source_sha256, corpus_audit = _load_corpus(
         args.dataset, evaluation_split=args.evaluation_split,
     )
@@ -351,7 +355,8 @@ def main() -> int:
             "dataset_path": str(args.dataset),
             "dataset_sha256": source_sha256,
             "dataset_provenance": "programmatically_generated_not_human_annotated",
-            "real_corpus_eligibility": corpus_audit is not None,
+            "real_corpus_eligibility": corpus_audit is not None and args.provenance_approved,
+            "provenance_approved_by_operator": args.provenance_approved,
             "corpus_dedup_audit": corpus_audit,
             "required_real_corpus_manifest": "adgi-text-corpus-manifest-v2",
             "training_partition": train_summary,
