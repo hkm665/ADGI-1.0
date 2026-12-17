@@ -1,3 +1,4 @@
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -50,7 +51,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
                 source_trainer,
                 optimizer,
                 global_step=3,
-                tokenizer_fingerprint="tokenizer-fingerprint-v1",
+                tokenizer_fingerprint=hashlib.sha256(b"byte-utf8-v1:vocab=260:bos=1:eos=2").hexdigest(),
                 data_manifest_sha256="a" * 64,
                 optimizer_config={"lr": 1e-4},
                 tokenizer_metadata=tokenizer_metadata,
@@ -81,7 +82,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
             checkpoint = Path(directory) / "long-context-causal.pt"
             save_long_context_causal_checkpoint(
                 checkpoint, source_trainer, optimizer, global_step=1,
-                tokenizer_fingerprint="tokenizer-fingerprint-v1",
+                tokenizer_fingerprint=hashlib.sha256(b"byte-utf8-v1:vocab=260:bos=1:eos=2").hexdigest(),
                 data_manifest_sha256="c" * 64,
                 optimizer_config={"lr": 1e-4},
                 tokenizer_metadata=tokenizer_metadata,
@@ -112,18 +113,18 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
                 source_trainer,
                 optimizer,
                 global_step=1,
-                tokenizer_fingerprint="tokenizer-fingerprint-v1",
+                tokenizer_fingerprint=hashlib.sha256(b"byte-utf8-v1:vocab=260:bos=1:eos=2").hexdigest(),
                 data_manifest_sha256="b" * 64,
                 optimizer_config={"lr": 1e-4},
                 tokenizer_metadata=tokenizer_metadata,
             )
             target_model = _model()
             before = {name: value.detach().clone() for name, value in target_model.state_dict().items()}
-            with self.assertRaisesRegex(ValueError, "identity does not match"):
+            with self.assertRaisesRegex(ValueError, "invalid bos_token_id"):
                 _load_trained_causal_memory_checkpoint(
                     str(checkpoint),
                     target_model,
-                    {"tokenizer": "different", "vocab_size": 260, "bos_token_id": 1, "eos_token_id": 2},
+                    {"tokenizer": "byte-utf8-v1", "vocab_size": 260, "bos_token_id": 9, "eos_token_id": 2},
                     chunk_tokens=8,
                     memory_capacity=4,
                     memory_slots=2,
