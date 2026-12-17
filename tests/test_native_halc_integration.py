@@ -1,0 +1,89 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+try:
+    import torch  # noqa: F401
+except ImportError:
+    raise unittest.SkipTest("Native HALC integration requires PyTorch")
+
+from adgi.halc import DictionaryEntry, HALCTokenizer
+from adgi.native_data import build_text_dataloaders
+from adgi.native_pretrain import _load_halc_dictionary, build_parser
+from adgi.native_tokenizer_artifact import load_tokenizer_artifact, save_tokenizer_artifact
+
+
+class NativeHALCIntegrationTests(unittest.TestCase):
+    def _tokenizer(self):
+        return HALCTokenizer([
+            DictionaryEntry("经理审批", frequency=12, language="zh"),
+            DictionaryEntry("employee", kind="word", frequency=8, language="en"),
+        ])
+
+    def test_halctokenizer_flows_through_native_dataloader(self):
+        tokenizer = self._tokenizer()
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = Path(directory) / "corpus.jsonl"
+            rows = [
+                {"id": "train-a", "text": "经理审批 employee 新字符🙂"},
+                {"id": "train-b", "text": "employee 经理审批 新组合"},
+                {"id": "valid-a", "text": "未见字符𠮷"},
+                {"id": "valid-b", "text": "未见搭配🙂"},
+            ]
+            corpus.write_text(
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+                encoding="utf-8",
+            )
+            train, validation, manifest = build_text_dataloaders(
+                corpus, batch_size=2, max_seq_len=128, validation_fraction=0.5,
+                seed=3, tokenizer=tokenizer,
+            )
+            batch = next(iter(train))
+            self.assertLess(int(batch["input_ids"].max()), tokenizer.vocab_size)
+            self.assertEqual(manifest["tokenizer"], HALCTokenizer.tokenizer_id)
+            self.assertEqual(manifest["vocab_size"], tokenizer.vocab_size)
+            self.assertGreaterEqual(len(validation.dataset), 1)
+
+    def test_halctokenizer_artifact_round_trip(self):
+        tokenizer = self._tokenizer()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "halc-tokenizer.json"
+            saved = save_tokenizer_artifact(tokenizer, path)
+            restored, metadata = load_tokenizer_artifact(
+                path, expected_sha256=saved["tokenizer_sha256"],
+            )
+            self.assertEqual(restored.to_metadata(), tokenizer.to_metadata())
+            sample = "经理审批 + unseen🙂"
+            self.assertEqual(restored.decode(restored.encode(sample)), sample)
+            self.assertEqual(metadata["tokenizer_sha256"], saved["tokenizer_sha256"])
+
+    def test_halc_dictionary_loader_rejects_unreviewed_candidates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dictionary.json"
+            path.write_text(json.dumps([
+                {"surface": "经理审批", "frequency": 4, "admission_status": "candidate"}
+            ], ensure_ascii=False), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unreviewed"):
+                _load_halc_dictionary(str(path))
+
+    def test_halc_dictionary_loader_accepts_only_approved_entries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dictionary.json"
+            path.write_text(json.dumps([
+                {"surface": "经理审批", "frequency": 4, "admission_status": "approved"}
+            ], ensure_ascii=False), encoding="utf-8")
+            tokenizer = _load_halc_dictionary(str(path))
+            self.assertEqual(tokenizer.decode(tokenizer.encode("经理审批+新词")), "经理审批+新词")
+
+    def test_cli_exposes_explicit_halc_backend(self):
+        args = build_parser().parse_args([
+            "--data", "corpus.jsonl", "--output", "model.pt",
+            "--tokenizer-backend", "halc", "--halc-dictionary", "dictionary.json",
+        ])
+        self.assertEqual(args.tokenizer_backend, "halc")
+        self.assertEqual(args.halc_dictionary, "dictionary.json")
+
+
+if __name__ == "__main__":
+    unittest.main()
