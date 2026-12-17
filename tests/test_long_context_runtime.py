@@ -14,18 +14,6 @@ class _PassLayer(torch.nn.Module):
         return hidden
 
 
-class _FailOnSecondWindowModel(_RuntimeModel):
-    def forward(self, input_ids, *, compute_logits, return_hidden_states, **kwargs):
-        if len(self.calls) == 1:
-            raise RuntimeError("injected second-window failure")
-        return super().forward(
-            input_ids,
-            compute_logits=compute_logits,
-            return_hidden_states=return_hidden_states,
-            **kwargs,
-        )
-
-
 class _RuntimeModel(torch.nn.Module):
     def __init__(self, *, n_layers=48, max_seq_len=64, skip_layer=None, enable_lcsi=False):
         super().__init__()
@@ -49,6 +37,18 @@ class _RuntimeModel(torch.nn.Module):
             if index != self.skip_layer:
                 hidden = layer(hidden)
         return {"hidden_states": hidden}
+
+
+class _FailOnSecondWindowModel(_RuntimeModel):
+    def forward(self, input_ids, *, compute_logits, return_hidden_states, **kwargs):
+        if len(self.calls) == 1:
+            raise RuntimeError("injected second-window failure")
+        return super().forward(
+            input_ids,
+            compute_logits=compute_logits,
+            return_hidden_states=return_hidden_states,
+            **kwargs,
+        )
 
 
 class LongContextRuntimeTests(unittest.TestCase):
