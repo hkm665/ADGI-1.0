@@ -194,6 +194,28 @@ def _validate_cross_artifact_links(
         raise ValueError("evaluation report file digest does not match version metadata")
 
     base_manifest = _decode_json_object(snapshots["base_fingerprint_manifest"], "base fingerprint manifest")
+    from .native_fingerprints import FINGERPRINT_SCHEMA, canonical_sha256
+    if base_manifest.get("schema") != FINGERPRINT_SCHEMA:
+        raise ValueError("base fingerprint manifest schema is unsupported")
+    architecture = base_manifest.get("architecture")
+    tokenizer_identity = base_manifest.get("tokenizer")
+    if not isinstance(architecture, Mapping):
+        raise ValueError("base fingerprint manifest architecture must be an object")
+    if not isinstance(tokenizer_identity, Mapping):
+        raise ValueError("base fingerprint manifest tokenizer must be an object")
+    actual_architecture_digest = canonical_sha256(architecture)
+    if actual_architecture_digest != base_manifest.get("architecture_fingerprint"):
+        raise ValueError("architecture digest does not match base fingerprint manifest")
+    actual_tokenizer_digest = canonical_sha256(tokenizer_identity)
+    if actual_tokenizer_digest != base_manifest.get("tokenizer_fingerprint"):
+        raise ValueError("tokenizer digest does not match base fingerprint manifest")
+    expected_base_fingerprint = canonical_sha256({
+        "schema": FINGERPRINT_SCHEMA,
+        "architecture_fingerprint": actual_architecture_digest,
+        "tokenizer_fingerprint": actual_tokenizer_digest,
+    })
+    if expected_base_fingerprint != base_manifest.get("base_fingerprint"):
+        raise ValueError("base fingerprint digest does not match its architecture/tokenizer identities")
     if (
         base_manifest.get("base_fingerprint") != metadata["base_fingerprint"]
         or base_manifest.get("tokenizer_fingerprint") != metadata["tokenizer_fingerprint"]
@@ -211,6 +233,8 @@ def _validate_cross_artifact_links(
     )
     if tokenizer_info["tokenizer_sha256"] != metadata["tokenizer_artifact_sha256"]:
         raise ValueError("tokenizer artifact identity digest does not match version metadata")
+    if dict(tokenizer_identity) != dict(tokenizer_info["tokenizer_metadata"]):
+        raise ValueError("base fingerprint tokenizer does not match the packaged tokenizer artifact")
 
     # A correctly hashed checkpoint can still be unrelated to the advertised
     # base model. Validate the actual restricted checkpoint payload against the
