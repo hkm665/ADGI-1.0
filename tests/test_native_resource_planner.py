@@ -162,7 +162,7 @@ def test_plan_reports_host_memory_for_offloaded_candidate():
     )
     plan = select_resource_plan(host_budget, [item], requested_precision_policy="fp32")
     assert plan.estimated_host_bytes == 500
-    assert plan.usable_host_bytes == 1_800
+    assert plan.usable_host_bytes == 1_600
 
 
 def test_negative_host_staging_bytes_are_rejected():
@@ -172,4 +172,56 @@ def test_negative_host_staging_bytes_are_rejected():
             concurrency=1, precision_policy="fp32", parameter_bytes=0,
             gradient_bytes=0, optimizer_state_bytes=0, activation_bytes=0,
             host_staging_bytes=-1,
+        )
+
+
+
+def test_host_fragmentation_margin_is_subtracted():
+    value = ResourceBudget(
+        total_vram_bytes=8_000, free_vram_bytes=4_000, absolute_reserve_bytes=500,
+        host_total_bytes=8_000, host_free_bytes=8_000,
+        host_absolute_reserve_bytes=1_000, host_fragmentation_margin=0.125,
+    )
+    item = ResourceCandidate(
+        name="cpu-offload", micro_batch_size=1, active_window_tokens=512,
+        concurrency=1, precision_policy="fp32", parameter_bytes=1_000,
+        gradient_bytes=0, optimizer_state_bytes=0, activation_bytes=0,
+        parameter_offload_bytes=500,
+    )
+    plan = select_resource_plan(value, [item], requested_precision_policy="fp32")
+    assert plan.usable_host_bytes == 6_000
+
+
+def test_planner_rejects_bool_and_non_integer_memory_values():
+    with pytest.raises(ValueError, match="memory byte fields"):
+        ResourceBudget(
+            total_vram_bytes=8_000, free_vram_bytes=4_000,
+            absolute_reserve_bytes=True,
+        )
+
+
+def test_planner_selects_by_effective_token_capacity():
+    microbatch_first = ResourceCandidate(
+        name="microbatch-first", micro_batch_size=4, active_window_tokens=512,
+        concurrency=1, precision_policy="fp32", parameter_bytes=1_000,
+        gradient_bytes=0, optimizer_state_bytes=0, activation_bytes=0,
+    )
+    wider_window = ResourceCandidate(
+        name="wider-window", micro_batch_size=2, active_window_tokens=4096,
+        concurrency=1, precision_policy="fp32", parameter_bytes=1_000,
+        gradient_bytes=0, optimizer_state_bytes=0, activation_bytes=0,
+    )
+    plan = select_resource_plan(
+        budget(), [microbatch_first, wider_window], requested_precision_policy="fp32"
+    )
+    assert plan.candidate == wider_window
+
+
+@pytest.mark.parametrize("bad_margin", [float("nan"), float("inf"), -0.1, 1.0])
+def test_planner_rejects_invalid_host_fragmentation_margin(bad_margin):
+    with pytest.raises(ValueError, match="host_fragmentation_margin"):
+        ResourceBudget(
+            total_vram_bytes=8_000, free_vram_bytes=4_000,
+            absolute_reserve_bytes=500, host_total_bytes=8_000,
+            host_free_bytes=4_000, host_fragmentation_margin=bad_margin,
         )
