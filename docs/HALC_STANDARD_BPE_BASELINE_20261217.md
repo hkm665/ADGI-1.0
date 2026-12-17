@@ -151,7 +151,7 @@ The signoff flag records that a human has externally reviewed source and license
 
 ## Fixed phrase admission boundary (V1.4 follow-up)
 
-HALC n-gram mining is a candidate generator, not a production admission authority. The implementation now rejects obvious variable-bearing candidates (numeric/date-like values, common placeholder/control markers and sentence/slot punctuation). This is only a conservative lexical screen: it cannot reliably identify arbitrary Chinese proper names or determine semantic invariance from strings alone. Every production phrase entry therefore still requires reviewed domain-lexicon approval.
+HALC n-gram mining is a candidate generator, not a production admission authority. The implementation now rejects obvious variable-bearing candidates (numeric/date-like values, common Chinese/English conditional and comparison markers, placeholders and sentence/slot punctuation). Mined DictionaryEntry values are marked admission_status=candidate. The default HALCTokenizer rejects candidate/rejected entries; only the isolated diagnostic runner uses allow_unreviewed=True. Explicitly approved entries carry entry_class=fixed_lexical and variable_policy=none. The artifact schema is now v2. This is only a conservative lexical screen: it cannot reliably identify arbitrary Chinese proper names or determine semantic invariance from strings alone. Every production phrase entry therefore still requires reviewed domain-lexicon approval.
 
 The three-way boundary is:
 - L1 fixed lexical expression: may receive a dedicated phrase token after approval.
