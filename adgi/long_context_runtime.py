@@ -292,7 +292,7 @@ class LongContextRuntime:
                         .view(torch.uint8).reshape(-1)
                     )
                     hidden_state_digest = hashlib.sha256(
-                        str(hidden.dtype).encode("ascii") + b"\\0"
+                        str(hidden.dtype).encode("ascii") + b"\0"
                         + ctypes.string_at(hidden_bytes.data_ptr(), hidden_bytes.numel())
                     ).hexdigest()
                     span = EvidenceSpan(
