@@ -359,3 +359,29 @@ Candidate HEAD at this update: `ada8106c76f8138202767fe766b6787ff5287b0b`.
 - ADGI test suite run `50039253352`: PENDING.
 - ADGI Native Transformer run `50039253359`: IN_PROGRESS.
 No CI success, 128K/256K capability, trained-model qualification, release or deployment is claimed by this entry.
+
+
+---
+
+## 2026-12-17 FullContextComputer budget-gate integration (latest source audit)
+
+Candidate HEAD at this update: `ea3a16b098cb13f267b55fa543cfa31ef40f57ba`.
+
+### Code changes
+- Added a shared `calculate_context_budget_from_token_count()` validator so already-tokenized input can be budget-checked without a second tokenizer pass.
+- `compute_manifest_context()` now enforces the configured whole-request token budget after its single full-source tokenizer call and before the first Transformer chunk forward. It reports prompt-token count, output reserve, total reserved tokens and remaining prompt budget.
+- `forward_with_manifest_context()` propagates the context-window/output-reserve contract.
+- `generate_with_manifest_context()` uses `max_new_tokens` as the output reserve.
+- The manifest is required to contain the exact canonical serialized request, including system/history/user/retrieval/tool framing and content. The 4 MiB raw payload safety guard remains separate.
+- Added tests for fail-closed overflow before any Transformer forward and exact budget telemetry; renamed the old 600KiB-named FullContext test to identify its actual 128K-token byte-tokenizer fixture.
+- Added `test_context_budget.py` to Native CI; the FullContext test file already runs in that workflow.
+
+### Required interpretation
+This closes the API-level budget-check gap in the FullContext manifest adapter. It does not prove that an external serving/controller always supplies the canonical full serialization, and it does not prove 128K/256K semantic quality, production tokenizer provenance, or target-hardware performance. A real request integration must still demonstrate that the exact same canonical serialization is used for admission and model computation.
+
+### Exact-head CI snapshot
+- Push full test suite run `50040887145`: PENDING.
+- Push package build/clean-install run `50040887056`: PENDING.
+- PR full test suite run `50040900960`: PENDING.
+- PR Native Transformer run `50040900996`: PENDING.
+All results are scoped to this exact candidate HEAD. No test success, model-context capability, release or deployment is claimed.
