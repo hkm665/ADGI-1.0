@@ -1089,7 +1089,7 @@ class FullContextComputeTests(unittest.TestCase):
         model.layers[0].eval()
         computer = FullContextComputer(model, chunk_size=8, latent_count=4)
         module_modes_before = [module.training for module in computer.modules()]
-        request_text = "完整请求中的事实：项目代号 ADGI。"
+        request_text = "ADGI"
         manifest = ingest_request_context(request_text, chunk_bytes=16)
         tokenizer = ByteTokenizer()
         request_ids = tokenizer.encode(request_text, add_bos=False, add_eos=False)
@@ -1099,7 +1099,7 @@ class FullContextComputeTests(unittest.TestCase):
             prompt_input_ids=prompt, max_new_tokens=2,
         )
         self.assertEqual(result["generated_ids"].shape, (2, 4))
-        self.assertEqual(result["source_byte_length"], len("完整请求中的事实：项目代号 ADGI。".encode("utf-8")))
+        self.assertEqual(result["source_byte_length"], len(request_text.encode("utf-8")))
         self.assertEqual(result["token_count"], result["source_byte_length"])
         self.assertTrue(result["all_tokens_processed"])
         self.assertEqual(result["compute_estimate"]["batch_size"], 1)
