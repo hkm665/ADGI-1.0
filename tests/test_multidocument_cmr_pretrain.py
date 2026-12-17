@@ -43,8 +43,23 @@ def test_multidocument_cmr_pretrain_resets_documents_and_updates_memory(tmp_path
     assert result["memory_state_layout"]["storage_bytes"] == 4 * 32 * 4
     assert result["cmr_updated_parameter_count"] > 0
     assert result["optimizer_steps"] > 0
+    reset_audit = result["training_document_memory_reset_audit"]
+    assert reset_audit["reset_count"] == sum(
+        epoch["train"]["documents"] for epoch in result["history"]
+    )
+    assert reset_audit["all_post_reset_digests_match_empty"]
+    assert reset_audit["cross_document_state_supplied_count"] == 0
+    assert all(event["explicit_none_initial_state"] for event in reset_audit["events"])
+    assert all(len(event["state_digest_before_reset"]) == 64 for event in reset_audit["events"])
+    assert all(len(event["state_digest_after_reset"]) == 64 for event in reset_audit["events"])
+    assert all(event["state_digest_after_reset"] == reset_audit["initial_empty_state_digest"]
+               for event in reset_audit["events"])
     assert len(result["initial_heldout"]) == 1
     assert result["initial_heldout"][0]["target_coverage_exactly_once"]
+    assert result["initial_heldout"][0]["memory_state_bytes"] == 4 * 32 * 4
+    assert result["initial_heldout"][0]["memory_on_late_quarter_target_tokens"] > 0
+    assert result["initial_heldout"][0]["memory_off"]["late_quarter_target_tokens"] > 0
+    assert result["initial_heldout"][0]["late_quarter_loss_delta_on_minus_off"] is not None
     assert result["initial_heldout"][0]["target_tokens"] == (
         result["initial_heldout"][0]["memory_off"]["target_tokens"]
     )
@@ -64,6 +79,12 @@ def test_multidocument_cmr_pretrain_resets_documents_and_updates_memory(tmp_path
     )
     assert all(
         item["memory_writes_consumed"] > 0
+        for epoch in result["history"]
+        for item in epoch["heldout"]
+    )
+    assert all(
+        item["memory_on_late_quarter_target_tokens"] > 0
+        and item["memory_off"]["late_quarter_target_tokens"] > 0
         for epoch in result["history"]
         for item in epoch["heldout"]
     )
