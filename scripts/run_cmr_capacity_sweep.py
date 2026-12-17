@@ -160,7 +160,7 @@ def build_parser():
     parser.add_argument("--chunk-latents", type=int, default=4)
     parser.add_argument("--gradient-horizon-chunks", type=int, default=4)
     parser.add_argument("--memory-aux-loss-coefficient", type=float, default=0.05)
-    parser.add_argument("--validation-fraction", type=float, default=0.25)
+    parser.add_argument("--validation-fraction", type=float, default=0.20)
     parser.add_argument("--training-token-budget", type=int, default=1_048_576)
     parser.add_argument("--target-tokens-per-step", type=int, default=65_536)
     parser.add_argument("--budget-tolerance", type=float, default=0.01)
@@ -338,12 +338,15 @@ def run_sweep(args) -> dict:
     if len(expected_steps) != 1:
         raise RuntimeError("capacity sweep arms did not use an equal optimizer-step budget")
     expected_budget = args.training_token_budget * args.epochs
+    measured_budgets = [int(run["training_target_tokens"]) for run in sweep["runs"]]
     if any(
-        abs(int(run["training_target_tokens"]) - expected_budget) / expected_budget
+        abs(value - expected_budget) / expected_budget
         > max(args.budget_tolerance, args.length_tolerance)
-        for run in sweep["runs"]
+        for value in measured_budgets
     ):
-        raise RuntimeError("capacity sweep arms did not use a matched training-token budget")
+        raise RuntimeError("capacity sweep arm missed the requested training-token budget")
+    if (max(measured_budgets) - min(measured_budgets)) / expected_budget > args.budget_tolerance:
+        raise RuntimeError("capacity sweep arms differ from one another beyond the matched token-budget tolerance")
     sweep["status"] = "MEASURED"
     sweep["elapsed_seconds"] = time.perf_counter() - started
     _atomic_write(report_path, sweep)
