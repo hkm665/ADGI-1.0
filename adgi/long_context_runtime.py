@@ -93,6 +93,15 @@ class LongContextRuntime:
                 )
             if getattr(causal_memory, "d_model", None) != getattr(config, "d_model", None):
                 raise RuntimeContextError("causal memory d_model must match the Transformer")
+            if not callable(getattr(model, "token_embedding", None)):
+                raise RuntimeContextError("causal memory integration requires model.token_embedding")
+            try:
+                model_parameter = next(model.parameters())
+                memory_parameter = next(causal_memory.parameters())
+            except (AttributeError, StopIteration, TypeError) as exc:
+                raise RuntimeContextError("model and causal memory must expose parameters") from exc
+            if model_parameter.device != memory_parameter.device or model_parameter.dtype != memory_parameter.dtype:
+                raise RuntimeContextError("model and causal memory parameters must share device and dtype")
             if not callable(getattr(causal_memory, "empty_state", None)) or not callable(
                 getattr(causal_memory, "retrieve", None)
             ) or not callable(getattr(causal_memory, "write", None)):
@@ -216,8 +225,12 @@ class LongContextRuntime:
                             })
                     result = self.model(input_ids, **model_kwargs)
                     hidden = result.get("hidden_states") if isinstance(result, dict) else None
-                    if hidden is None or hidden.ndim != 3 or hidden.shape[1] != len(window):
-                        raise RuntimeContextError("model must return [batch, tokens, hidden] hidden_states")
+                    if (
+                        hidden is None or hidden.ndim != 3 or hidden.shape[0] != 1
+                        or hidden.shape[1] != len(window)
+                        or hidden.shape[2] != self.model.config.d_model
+                    ):
+                        raise RuntimeContextError("model must return [1, tokens, d_model] hidden_states")
                     if any(count != 1 for count in layer_calls):
                         raise RuntimeContextError(
                             "each physical Transformer layer must execute exactly once per inference window"
@@ -296,6 +309,8 @@ class LongContextRuntime:
             raise RuntimeContextError("query must be non-empty text")
         if not isinstance(session_id, str) or not session_id.strip():
             raise RuntimeContextError("session_id must be a non-empty string")
+        if top_k is not None and (isinstance(top_k, bool) or not isinstance(top_k, int) or top_k < 0):
+            raise RuntimeContextError("top_k must be a non-negative integer or None")
         state = self._session_memory_states.get(session_id)
         if state is None:
             return []
