@@ -1,0 +1,57 @@
+# ADGI pretraining memory-gradient diagnosis
+
+Date: 2026-12-17
+Status: source-audited finding; integration design required; no architecture change authorized.
+
+## Executive finding
+
+The supplied measurements show no evidence of vanishing gradients across the 48-layer Transformer: first-five-layer mean gradient norm 1.78 and last-five-layer mean 0.49 (ratio 3.6). Similar gradient norms in later layers do not establish functional redundancy; layer representations, gradient directions, update magnitudes and ablations are required before changing depth.
+
+The memory-path measurements expose a more immediate training-coverage problem. A one-chunk stream has no later consumer for its memory write, so cross-chunk language-model loss cannot train that write. A two-chunk stream creates a consumer but the reported compressor/reducer gradient (~2e-4) is very small relative to the base-layer gradient (~0.5). Nonzero gradient alone is not evidence of useful memory learning.
+
+## Source audit: default native pretraining does not train the chunk-memory path
+
+The candidate's normal CLI path in adgi/native_pretrain.py calls build_text_dataloaders() and then train_native_transformer().
+
+The default adgi/native_data.py TokenBlockDataset tokenizes each document and emits independent max_seq_len blocks with one-token overlap. The overlap preserves next-token targets at the block boundary, but the loader does not carry a recurrent memory state from one block to the next.
+
+train_native_transformer() optimizes the native Transformer on those batches. This path does not instantiate LongContextCausalTrainer and does not include its chunk_compressor, memory_reducer, or causal-retrieval writer/retriever parameters. Therefore reducing max_seq_len in this loader alone would create more independent blocks; it would not activate cross-block memory training.
+
+The separate adgi/long_context_causal.py LongContextCausalTrainer implements ordered causal chunk processing and request-local memory. It also has a local memory-compression auxiliary objective with coefficient 0.05 for memory writes, including the horizon=1 case. That objective only helps when this trainer is actually used. It is not currently wired into the default native_pretrain.py training path.
+
+Thus the most important gap is not merely that the chunk is too large for short samples. It is that the default pretraining entrypoint trains independent token blocks and bypasses the recurrent chunk-memory trainer altogether.
+
+## Interpretation boundaries
+
+- The reported zero memory gradient for one chunk is expected under the current cross-chunk read contract when no memory write is materialized for a successor. It means such a sample does not train cross-chunk memory.
+- The reported two-chunk gradient is a useful warning, not a universal threshold. Comparing raw gradient norms across modules is insufficient because parameter scales, loss scaling and optimizer dynamics differ.
+- Similar gradient norms after layer 25 do not prove that those layers perform the same computation or that 48 layers are excessive.
+- The 600 KiB requirement belongs to conversation runtime only. It is not a pretraining sample-size requirement.
+- Raw byte length must not be used as a proxy for token count. Chunking decisions use the frozen tokenizer's actual token IDs.
+
+## Correct engineering response
+
+1. Keep the 48-layer profile fixed during this investigation. Do not reduce to 12 layers or expand to 80 based on the supplied gradient norms.
+2. Integrate a native pretraining mode that processes each document's token stream in order, carries request-local memory across sequential chunks, resets memory at document boundaries, and preserves exactly-once next-token target coverage.
+3. Keep independent documents isolated. Batching may group independent streams, but it must not allow memory or next-token targets to cross document boundaries.
+4. Support mixed document lengths. Short samples can train the base language model, but must be counted separately from memory-path training. Ensure a measurable share of training streams has at least one memory write followed by a later memory read.
+5. Use actual frozen-tokenizer token lengths. Run a controlled chunk-size sweep (for example 256, 512, 1024, 2048 and 4096 tokens where feasible) rather than imposing a byte quota.
+6. Compare memory loss coefficients using controlled sweeps. Do not multiply the auxiliary loss by 2,400 solely to match raw gradient norms.
+
+## Required experiments and telemetry
+
+- Per-document token count, chunks/document, chunk-size distribution and fraction of streams with at least one consumed memory write.
+- Number of memory writes, subsequent reads, retrieved slots and percentage of target tokens whose forward pass had access to prior memory.
+- Per-module gradient norm, parameter-relative update norm (learning-rate-scaled update divided by parameter norm), gradient cosine/projection between LM and auxiliary objectives, and optimizer-step confirmation.
+- LM loss and memory auxiliary loss reported separately, including coefficient and normalization.
+- Matched ablation: base-only versus memory-enabled, with identical data split, token exposure, order, seed, optimizer and compute budget.
+- Held-out multi-chunk transfer: next-token loss with memory enabled versus disabled, memory retention/retrieval recall, evidence fidelity and cross-document leakage tests.
+- Verify memory resets between documents and that held-out examples never receive gradients.
+
+## Acceptance rule
+
+Do not claim long-context memory was pretrained until the production pretraining entrypoint demonstrably updates the memory writer/reducer/retriever on multi-chunk streams, subsequent chunks consume those writes, and held-out memory-enabled evaluation improves over a matched memory-disabled baseline without leakage. Keep the 600 KiB conversation-runtime test as a separate acceptance track.
+
+## Review request
+
+Doubao is asked to identify every existing memory-training entrypoint, independently verify this source audit, and return a concrete integration proposal with chunk-size and auxiliary-loss coefficient sweeps. No merge, release or deployment is authorized by this diagnostic.
