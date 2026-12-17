@@ -721,7 +721,10 @@ class FullContextComputeTests(unittest.TestCase):
         self.assertEqual(model.calls, 0)
 
     def test_manifest_context_reports_exact_token_and_output_budget(self):
-        model = self._model()
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=2, n_heads=4, n_kv_heads=2,
+            d_ff=64, max_seq_len=8, max_position_embeddings=128, enable_lcsi=True,
+        ))
         computer = FullContextComputer(model, chunk_size=8, latent_count=2)
         manifest = ingest_request_context("small request", chunk_bytes=8)
         result = compute_manifest_context(
