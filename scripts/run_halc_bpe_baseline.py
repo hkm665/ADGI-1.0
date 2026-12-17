@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure a standard 32k byte-level BPE baseline on ADGI's held-out Chinese corpus.
+"""Measure standard BPE baselines on ADGI's held-out Chinese corpus.
 
 Tokenizers are trained on the training partition only. The holdout partition is
 used only for measurement. This is a tokenizer baseline, not a model-quality
@@ -16,6 +16,8 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Callable
+
+from adgi.native_tokenizer import ByteBPETokenizer
 
 
 def _load_corpus(path: Path) -> tuple[list[str], list[str], str]:
@@ -97,12 +99,33 @@ def _summarize(texts: list[str], encode: Callable[[str], list[int]], decode: Cal
     }
 
 
+def _train_adgi_byte_bpe(train_texts: list[str], test_texts: list[str], vocab_size: int,
+                         repeats: int) -> dict:
+    start = time.perf_counter()
+    tokenizer = ByteBPETokenizer.train(train_texts, vocab_size=vocab_size, min_frequency=2)
+    train_seconds = time.perf_counter() - start
+    result = _summarize(
+        test_texts,
+        lambda text: tokenizer.encode(text, add_bos=False, add_eos=False),
+        tokenizer.decode,
+        repeats,
+    )
+    result.update({
+        "backend": "ADGI native ByteBPETokenizer",
+        "requested_vocab_size": vocab_size,
+        "actual_vocab_size": tokenizer.vocab_size,
+        "target_vocab_reached": tokenizer.vocab_size == vocab_size,
+        "train_seconds": train_seconds,
+    })
+    return result
+
+
 def _train_tokenizers_bpe(train_texts: list[str], test_texts: list[str], vocab_size: int,
                           repeats: int) -> dict:
     try:
         from tokenizers import Tokenizer, decoders, models, pre_tokenizers, trainers
     except ImportError as exc:
-        raise RuntimeError("install tokenizers to run the standard Rust ByteLevel BPE baseline") from exc
+        raise RuntimeError("install tokenizers<1.0 to run the standard Rust ByteLevel BPE baseline") from exc
 
     tokenizer = Tokenizer(models.BPE(unk_token="[UNK]"))
     tokenizer.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
@@ -190,12 +213,12 @@ def main() -> int:
         type=Path,
         default=Path("examples/language_grounding_zh/alpha66_5000_leakfree_dataset.json"),
     )
-    parser.add_argument("--vocab-size", type=int, default=32000)
+    parser.add_argument("--vocab-sizes", type=int, nargs="+", default=[2048, 32000])
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--output", type=Path, default=Path("artifacts/halc_bpe_32k_baseline.json"))
+    parser.add_argument("--output", type=Path, default=Path("artifacts/halc_bpe_baseline.json"))
     args = parser.parse_args()
-    if args.vocab_size < 300 or args.repeats < 1:
-        parser.error("--vocab-size must be >= 300 and --repeats must be >= 1")
+    if any(size < 300 for size in args.vocab_sizes) or args.repeats < 1:
+        parser.error("all --vocab-sizes must be >= 300 and --repeats must be >= 1")
 
     train_texts, holdout_texts, source_sha256 = _load_corpus(args.dataset)
     train_summary = {
@@ -223,7 +246,7 @@ def main() -> int:
             "holdout_used_for_tokenizer_training": False,
         },
         "configuration": {
-            "requested_vocab_size": args.vocab_size,
+            "requested_vocab_sizes": args.vocab_sizes,
             "min_frequency": 2,
             "round_trip_required": True,
             "normalization": "none / identity",
@@ -253,12 +276,17 @@ def main() -> int:
         ),
         "train_seconds": 0.0,
     })
-    report["results"].append(_train_tokenizers_bpe(
-        train_texts, holdout_texts, args.vocab_size, args.repeats,
-    ))
-    report["results"].append(_train_sentencepiece_bpe(
-        train_texts, holdout_texts, args.vocab_size, args.repeats,
-    ))
+    for vocab_size in args.vocab_sizes:
+        if vocab_size == 2048:
+            report["results"].append(_train_adgi_byte_bpe(
+                train_texts, holdout_texts, vocab_size, args.repeats,
+            ))
+        report["results"].append(_train_tokenizers_bpe(
+            train_texts, holdout_texts, vocab_size, args.repeats,
+        ))
+        report["results"].append(_train_sentencepiece_bpe(
+            train_texts, holdout_texts, vocab_size, args.repeats,
+        ))
 
     report["all_round_trips_exact"] = all(row["exact_round_trip"] for row in report["results"])
     report["all_targets_reached"] = all(row["target_vocab_reached"] for row in report["results"])
