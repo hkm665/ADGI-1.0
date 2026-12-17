@@ -57,7 +57,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
                 tokenizer_metadata=tokenizer_metadata,
             )
             target_model = _model()
-            restored, global_step, digest = _load_trained_causal_memory_checkpoint(
+            restored, global_step, digest, restored_identity = _load_trained_causal_memory_checkpoint(
                 str(checkpoint),
                 target_model,
                 tokenizer_metadata,
@@ -67,6 +67,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
             )
         self.assertEqual(global_step, 3)
         self.assertEqual(len(digest), 64)
+        self.assertEqual(restored_identity["tokenizer_fingerprint"], hashlib.sha256(b"byte-utf8-v1:vocab=260:bos=1:eos=2").hexdigest())
         self.assertIsNotNone(restored.causal_memory_runtime)
         source_state = source_trainer.state_dict()
         restored_state = restored.state_dict()
