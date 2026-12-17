@@ -689,6 +689,74 @@ class FullContextComputeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cannot exceed"):
             FullContextComputer(model, exchange_interval=3)
 
+    def test_600_kib_ingress_runs_every_token_through_all_48_real_transformer_layers(self):
+        class BoundedTestTokenizer:
+            vocab_size = 260
+
+            def __init__(self, expected_text):
+                self.expected_text = expected_text
+                self.calls = 0
+
+            def encode(self, text, *, add_bos=False, add_eos=False):
+                self.calls += 1
+                self.asserted_text = text
+                if text != self.expected_text:
+                    raise AssertionError("tokenizer did not receive the exact reconstructed source")
+                # A deterministic bounded token stream keeps this CI integration test
+                # practical; it validates the real 48-layer model path, not production
+                # tokenizer compression or language quality.
+                return [(index % 259) + 1 for index in range(320)]
+
+        source_text = "A" * MIN_REQUEST_CAPACITY_BYTES
+        manifest = ingest_request_context(source_text, chunk_bytes=8192)
+        config = NativeTransformerConfig(
+            vocab_size=260, d_model=16, n_layers=48, n_heads=4,
+            n_kv_heads=2, d_ff=32, max_seq_len=64,
+            max_position_embeddings=1_000_000, enable_lcsi=True,
+            dropout=0.0,
+        )
+        model = build_model(config).eval()
+        tokenizer = BoundedTestTokenizer(source_text)
+        per_layer_tokens = [0 for _ in model.layers]
+        per_layer_calls = [0 for _ in model.layers]
+
+        def record_layer(index):
+            def hook(module, args):
+                hidden = args[0]
+                per_layer_tokens[index] += int(hidden.shape[0] * hidden.shape[1])
+                per_layer_calls[index] += 1
+            return hook
+
+        handles = [
+            layer.register_forward_pre_hook(record_layer(index))
+            for index, layer in enumerate(model.layers)
+        ]
+        try:
+            computer = FullContextComputer(
+                model, chunk_size=64, chunk_batch_size=1,
+                chunk_latent_count=2, latent_count=4,
+                gradient_checkpointing=False,
+            ).eval()
+            with torch.no_grad():
+                result = compute_manifest_context(
+                    manifest, tokenizer=tokenizer, computer=computer, device="cpu"
+                )
+        finally:
+            for handle in handles:
+                handle.remove()
+
+        self.assertEqual(tokenizer.calls, 1)
+        self.assertEqual(tokenizer.asserted_text, source_text)
+        self.assertEqual(result["source_byte_length"], 600 * 1024)
+        self.assertEqual(result["source_sha256"], manifest["source_sha256"])
+        self.assertEqual(result["token_count"], 320)
+        self.assertTrue(result["all_tokens_processed"])
+        self.assertEqual(result["processed_tokens"].tolist(), [320])
+        self.assertEqual(result["processed_chunks"].tolist(), [5])
+        self.assertEqual(len(per_layer_tokens), 48)
+        self.assertEqual(per_layer_tokens, [320] * 48)
+        self.assertEqual(per_layer_calls, [5] * 48)
+
     def test_manifest_to_model_path_processes_all_600_kib_bytes(self):
         class CountingModel(nn.Module):
             def __init__(self):
