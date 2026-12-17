@@ -121,6 +121,26 @@ def run(args) -> dict:
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     docs = load_text_documents(args.data)
+    allowed_training_licenses = {
+        "public_domain", "cc0", "cc_by", "cc_by_sa", "cc_by_nc",
+        "cc_by_nc_sa", "cc_by_nd", "cc_by_nc_nd", "licensed",
+        "permission_granted", "internal_owned",
+    }
+    for document in docs:
+        if document.license_status not in allowed_training_licenses:
+            raise ValueError(
+                f"document {document.document_id!r} has no approved training license status"
+            )
+        if not document.acquisition_ref or not document.license_ref:
+            raise ValueError(
+                f"document {document.document_id!r} is missing acquisition/license evidence references"
+            )
+    source_hashes = [
+        hashlib.sha256(document.text.encode("utf-8")).hexdigest()
+        for document in docs
+    ]
+    if len(set(source_hashes)) != len(source_hashes):
+        raise ValueError("exact duplicate source documents must be removed before CMR training")
     train_docs, heldout_docs = split_text_documents(
         docs, validation_fraction=args.validation_fraction, seed=args.seed)
     tokenizer, tokenizer_info = load_tokenizer_artifact(args.tokenizer_artifact)
@@ -155,8 +175,11 @@ def run(args) -> dict:
         raise RuntimeError("no CMR writer/reducer/reader parameters were discovered")
 
     encoded_manifest = [
-        {"document_id": d.document_id, "sha256": hashlib.sha256(d.text.encode("utf-8")).hexdigest(),
-         "tokens": len(ids), "split": split}
+        {"document_id": d.document_id, "source": d.source,
+         "sha256": hashlib.sha256(d.text.encode("utf-8")).hexdigest(),
+         "tokens": len(ids), "split": split,
+         "license_status": d.license_status, "license_ref": d.license_ref,
+         "acquisition_ref": d.acquisition_ref, "source_corpus_id": d.source_corpus_id}
         for split, rows in (("train", train), ("heldout", heldout))
         for d, ids in rows
     ]
