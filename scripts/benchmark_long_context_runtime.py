@@ -9,6 +9,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import stat
 import struct
 import platform
 import resource
@@ -20,7 +22,7 @@ import torch
 from adgi.causal_memory_runtime import CausalMemoryRuntime
 from adgi.long_context_runtime import LongContextRuntime
 from adgi.native_tokenizer import ByteBPETokenizer
-from adgi.native_transformer import NativeTransformerConfig, build_model
+from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from adgi.native_training import load_native_checkpoint
 from adgi.long_context_causal import (
     LongContextCausalTrainer,
@@ -55,6 +57,17 @@ def _load_source(input_file: str = "", expected_bytes: int | None = None):
         return raw, "supplied_utf8_file", Path(input_file).name
     byte_count = expected_bytes if expected_bytes is not None else 102400
     return _source(byte_count), "synthetic_ascii_control", None
+
+
+def _file_identity(path: str):
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("checkpoint path must be a regular non-symlink file")
+        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    finally:
+        os.close(fd)
 
 
 def _file_sha256_with_identity(path: str):
@@ -226,7 +239,10 @@ def main() -> None:
     if args.tokenizer_metadata:
         metadata_path = Path(args.tokenizer_metadata)
         tokenizer_metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-        tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
+        try:
+            tokenizer, _tokenizer_fingerprint = _load_tokenizer_from_metadata(tokenizer_metadata)
+        except (TypeError, ValueError, KeyError) as exc:
+            parser.error(str(exc))
         tokenizer_source = "external_metadata_file"
     else:
         tokenizer = ByteBPETokenizer()
@@ -250,7 +266,7 @@ def main() -> None:
     memory = None
     if args.causal_memory_checkpoint:
         try:
-            causal_trainer, global_step, checkpoint_sha256 = _load_trained_causal_memory_checkpoint(
+            causal_trainer, global_step, checkpoint_sha256, causal_training_identity = _load_trained_causal_memory_checkpoint(
                 args.causal_memory_checkpoint,
                 model,
                 tokenizer_metadata,
