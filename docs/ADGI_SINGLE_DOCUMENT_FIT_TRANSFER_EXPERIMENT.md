@@ -34,8 +34,9 @@ Do not collapse these into one pass/fail number.
 - Carry request-local memory from each chunk to the next. Reset memory between
   documents; never leak training state into held-out evaluation.
 - Use LongContextCausalTrainer.backward_document with windowed TBPTT. Default
-  gradient horizon is one chunk: recurrent values carry forward, gradient history
-  is bounded, and one optimizer update occurs after each complete document pass.
+  gradient horizon is four chunks: recurrent values carry forward across the full
+  document, gradient history is bounded to adjacent four-chunk windows, and one
+  optimizer update occurs after each complete document pass.
 - Report parameter count, memory state shape/number of floats, memory writes, chunk
   count, backward windows, hardware/device, CPU thread count and elapsed time.
 
