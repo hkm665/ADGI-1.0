@@ -33,6 +33,7 @@ class FakeNativeModel:
         return self
 
     def generate(self, input_ids, *, max_new_tokens, eos_token_id):
+        self.last_input_length = int(input_ids.shape[1])
         output = self.tokenizer.encode(
             json.dumps(self.response, ensure_ascii=False, separators=(",", ":")),
             add_bos=False,
@@ -269,6 +270,10 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertEqual(result.intent_draft["arguments"]["employee_id"], "E-100")
         self.assertTrue(result.raw_response["output_validated"])
         self.assertGreater(result.raw_response["prompt_token_count"], 0)
+        self.assertEqual(
+            result.raw_response["prompt_token_count"],
+            provider.model.last_input_length,
+        )
         self.assertEqual(
             result.raw_response["active_context_window_tokens"],
             provider.model.config.max_seq_len,
