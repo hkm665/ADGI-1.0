@@ -30,7 +30,7 @@ def _model():
     ))
 
 
-def _trainer(model):
+def _trainer(model, *, memory_aux_loss_coefficient=0.05):
     return LongContextCausalTrainer(
         model,
         chunk_size=8,
@@ -39,6 +39,7 @@ def _trainer(model):
         memory_backend="causal_retrieval",
         causal_retrieval_slots=2,
         gradient_horizon_chunks=2,
+        memory_aux_loss_coefficient=memory_aux_loss_coefficient,
     )
 
 
@@ -73,7 +74,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
     def test_restores_model_and_causal_memory_with_exact_identity(self):
         tokenizer_metadata = self._tokenizer_metadata()
         source_model = _model()
-        source_trainer = _trainer(source_model)
+        source_trainer = _trainer(source_model, memory_aux_loss_coefficient=0.17)
         optimizer = torch.optim.AdamW(source_trainer.parameters(), lr=1e-4)
         self._train_one_step(source_trainer, optimizer)
         with tempfile.TemporaryDirectory() as directory:
@@ -100,6 +101,8 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
         self.assertEqual(global_step, 1)
         self.assertEqual(len(digest), 64)
         self.assertEqual(identity["tokenizer_fingerprint"], _tokenizer_fingerprint_from_metadata(tokenizer_metadata))
+        self.assertEqual(identity["memory_aux_loss_coefficient"], 0.17)
+        self.assertEqual(restored.memory_aux_loss_coefficient, 0.17)
         self.assertIsNotNone(restored.causal_memory_runtime)
         source_state = source_trainer.state_dict()
         restored_state = restored.state_dict()
