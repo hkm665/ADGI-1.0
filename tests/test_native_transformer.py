@@ -365,18 +365,18 @@ class NativeTransformerTests(unittest.TestCase):
   with torch.no_grad():
    logits=model(tokens)["logits"]
   self.assertTrue(torch.isneginf(logits[...,269]).all().item())
-  with self.assertRaisesRegex(ValueError,"input_ids contains reserved token ID 269"):
+  with self.assertRaisesRegex(ValueError,"input_ids contains a reserved token ID"):
    model(torch.tensor([[1,269,11]]))
-  with self.assertRaisesRegex(ValueError,"context_input_ids contains reserved token ID 269"):
+  with self.assertRaisesRegex(ValueError,"context_input_ids contains a reserved token ID"):
    model(tokens,context_input_ids=torch.tensor([[269]]),context_type_ids=torch.tensor([[0]]))
-  with self.assertRaisesRegex(ValueError,"cognitive state input_ids contains reserved token ID 269"):
+  with self.assertRaisesRegex(ValueError,"cognitive state input_ids contains a reserved token ID"):
    model.encode_cognitive_state_records(
     torch.tensor([[[1,269]]]),torch.tensor([[[0,0]]]),torch.ones((1,1,2),dtype=torch.long)
    )
 
  def test_reserved_vocab_rows_cannot_be_training_targets(self):
   model=build_model(self.config(vocab_size=270,reserved_token_ids=(269,))).train()
-  with self.assertRaisesRegex(ValueError,"reserved token ID 269 cannot be a training target"):
+  with self.assertRaisesRegex(ValueError,"reserved token ID cannot be a training target"):
    model(torch.tensor([[1,10,11]]),labels=torch.tensor([[1,269,11]]))
 
  def test_tied_reserved_embedding_row_receives_no_gradient(self):
