@@ -7,8 +7,9 @@ from pathlib import Path
 
 from adgi.forgetting_monitor import build_forgetting_protocol
 from adgi.native_fingerprints import build_base_fingerprint_manifest, canonical_sha256, canonical_sha256
-from adgi.native_tokenizer_artifact import save_tokenizer_artifact
-from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig
+from adgi.native_tokenizer_artifact import save_tokenizer_artifact, tokenizer_to_artifact_metadata
+from adgi.native_training import save_native_checkpoint
+from adgi.native_transformer import ADGINativeTransformer, ByteTokenizer, NativeTransformerConfig
 from adgi.native_version_package import (
     MANIFEST_NAME,
     build_version_package,
@@ -33,10 +34,12 @@ class NativeVersionPackageTests(unittest.TestCase):
             vocab_size=260, d_model=16, n_layers=48, n_heads=2,
             n_kv_heads=1, d_ff=32, max_seq_len=32,
         )
-        base_manifest = build_base_fingerprint_manifest(config, tokenizer)
+        model = ADGINativeTransformer(config)
+        tokenizer_metadata = tokenizer_to_artifact_metadata(tokenizer)
+        save_native_checkpoint(root / "model.pt", model, tokenizer_metadata=tokenizer_metadata)
+        base_manifest = build_base_fingerprint_manifest(config, tokenizer, model)
         data_fingerprint = "c" * 64
         files = {
-            "model_checkpoint": b"model-checkpoint-bytes",
             "base_fingerprint_manifest": json.dumps(base_manifest, sort_keys=True).encode(),
             "source_manifest": json.dumps({
                 "source": "approved",
@@ -89,6 +92,38 @@ class NativeVersionPackageTests(unittest.TestCase):
         if include_parent:
             metadata["parent_checkpoint_sha256"] = hashlib.sha256(files["parent_checkpoint"]).hexdigest()
         return metadata, paths
+
+    def test_checkpoint_architecture_and_tokenizer_must_match_base_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "architecture-mismatch"
+            metadata, paths = self.make_package(root)
+            wrong_config = NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=48, n_heads=2,
+                n_kv_heads=1, d_ff=64, max_seq_len=32,
+            )
+            wrong_model = ADGINativeTransformer(wrong_config)
+            save_native_checkpoint(
+                root / paths["model_checkpoint"],
+                wrong_model,
+                tokenizer_metadata=tokenizer_to_artifact_metadata(ByteTokenizer()),
+            )
+            with self.assertRaisesRegex(ValueError, "architecture does not match"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "tokenizer-mismatch"
+            metadata, paths = self.make_package(root)
+            model = ADGINativeTransformer(NativeTransformerConfig(
+                vocab_size=260, d_model=16, n_layers=48, n_heads=2,
+                n_kv_heads=1, d_ff=32, max_seq_len=32,
+            ))
+            save_native_checkpoint(
+                root / paths["model_checkpoint"],
+                model,
+                tokenizer_metadata={"tokenizer": "forged-tokenizer", "vocab_size": 260},
+            )
+            with self.assertRaisesRegex(ValueError, "tokenizer does not match"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
 
     def test_build_verify_and_detect_artifact_tampering(self):
         with tempfile.TemporaryDirectory() as directory:
