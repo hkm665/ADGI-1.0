@@ -212,9 +212,10 @@ def build_parser():
 def run(args) -> dict:
     if args.epochs <= 0 or args.chunk_size <= 1 or args.documents_per_step <= 0:
         raise ValueError("epochs/documents-per-step must be positive and chunk-size > 1")
-    if args.target_tokens_per_optimizer_step is not None and args.target_tokens_per_optimizer_step <= 0:
+    target_step_budget = getattr(args, "target_tokens_per_optimizer_step", None)
+    if target_step_budget is not None and target_step_budget <= 0:
         raise ValueError("target_tokens_per_optimizer_step must be positive")
-    if args.target_tokens_per_optimizer_step is not None and args.epochs != 1:
+    if target_step_budget is not None and args.epochs != 1:
         raise ValueError("token-budget mode currently requires exactly one corpus pass (epochs=1)")
     if args.memory_slots <= 0 or args.gradient_horizon_chunks <= 0:
         raise ValueError("memory slots and gradient horizon must be positive")
@@ -315,7 +316,7 @@ def run(args) -> dict:
         epoch_cmr_gradient_sq_by_parameter = {}
         epoch_cmr_post_clip_gradient_sq_by_parameter = {}
         ordered_rows = [train[i] for i in order]
-        if args.target_tokens_per_optimizer_step is not None:
+        if target_step_budget is not None:
             groups = _group_documents_by_target_budget(ordered_rows, args.target_tokens_per_optimizer_step)
         else:
             groups = [ordered_rows[offset:offset + args.documents_per_step] for offset in range(0, len(ordered_rows), args.documents_per_step)]
