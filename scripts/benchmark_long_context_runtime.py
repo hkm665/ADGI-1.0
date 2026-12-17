@@ -9,6 +9,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import stat
 import struct
 import platform
 import resource
@@ -20,7 +22,7 @@ import torch
 from adgi.causal_memory_runtime import CausalMemoryRuntime
 from adgi.long_context_runtime import LongContextRuntime
 from adgi.native_tokenizer import ByteBPETokenizer
-from adgi.native_transformer import NativeTransformerConfig, build_model
+from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from adgi.native_training import load_native_checkpoint
 from adgi.long_context_causal import (LongContextCausalTrainer, LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA, _long_context_checkpoint_identity)
 
@@ -53,12 +55,68 @@ def _load_source(input_file: str = "", expected_bytes: int | None = None):
     return _source(byte_count), "synthetic_ascii_control", None
 
 
-def _file_sha256(path: str) -> str:
+def _file_identity(path: str):
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("checkpoint path must be a regular non-symlink file")
+        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    finally:
+        os.close(fd)
+
+
+def _file_sha256_with_identity(path: str):
     digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        before = os.fstat(fd)
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError("checkpoint path must be a regular non-symlink file")
+        identity = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+        while True:
+            chunk = os.read(fd, 1024 * 1024)
+            if not chunk:
+                break
             digest.update(chunk)
-    return digest.hexdigest()
+        after = os.fstat(fd)
+        after_identity = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+        if identity != after_identity:
+            raise ValueError("checkpoint changed while hashing")
+        return digest.hexdigest(), identity
+    finally:
+        os.close(fd)
+
+
+def _file_sha256(path: str) -> str:
+    return _file_sha256_with_identity(path)[0]
+
+
+def _tokenizer_fingerprint_from_metadata(metadata: dict) -> str:
+    if not isinstance(metadata, dict):
+        raise TypeError("tokenizer metadata must be a JSON object")
+    tokenizer_id = metadata.get("tokenizer")
+    if tokenizer_id == "byte-utf8-v1":
+        expected = {"vocab_size": 260, "bos_token_id": 1, "eos_token_id": 2}
+        for key, value in expected.items():
+            actual = metadata.get(key)
+            if isinstance(actual, bool) or actual != value:
+                raise ValueError(f"byte tokenizer metadata has an invalid {key}")
+        return hashlib.sha256(b"byte-utf8-v1:vocab=260:bos=1:eos=2").hexdigest()
+    if tokenizer_id == ByteBPETokenizer.tokenizer_id:
+        ByteBPETokenizer.from_metadata(metadata)
+        core = {key: value for key, value in metadata.items()
+                if key not in ("corpus", "adgi_training_identity")}
+        encoded = json.dumps(core, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
+    raise ValueError(f"unsupported runtime tokenizer metadata: {tokenizer_id!r}")
+
+
+def _load_tokenizer_from_metadata(metadata: dict):
+    fingerprint = _tokenizer_fingerprint_from_metadata(metadata)
+    if metadata["tokenizer"] == "byte-utf8-v1":
+        return ByteTokenizer(), fingerprint
+    return ByteBPETokenizer.from_metadata(metadata), fingerprint
 
 
 def _load_trained_causal_memory_checkpoint(
@@ -71,7 +129,10 @@ def _load_trained_causal_memory_checkpoint(
     memory_slots: int,
 ):
     """Restore a trained Transformer + causal-retrieval memory checkpoint by exact identity."""
+    before_identity = _file_identity(path)
     payload = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+    if before_identity != _file_identity(path):
+        raise ValueError("causal-memory checkpoint changed while it was being loaded")
     if not isinstance(payload, dict) or payload.get("schema") != LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA:
         raise ValueError("unsupported LONG_CONTEXT_CAUSAL_LM checkpoint schema")
     identity = payload.get("identity")
@@ -79,6 +140,9 @@ def _load_trained_causal_memory_checkpoint(
         raise ValueError("causal-memory checkpoint must use the trained causal_retrieval backend")
     if not isinstance(identity.get("tokenizer_fingerprint"), str) or not isinstance(identity.get("data_manifest_sha256"), str):
         raise ValueError("causal-memory checkpoint is missing tokenizer/data identity")
+    supplied_tokenizer_fingerprint = _tokenizer_fingerprint_from_metadata(tokenizer_metadata)
+    if identity.get("tokenizer_fingerprint") != supplied_tokenizer_fingerprint:
+        raise ValueError("causal-memory checkpoint tokenizer fingerprint does not match supplied tokenizer metadata")
     trainer = LongContextCausalTrainer(
         model,
         chunk_size=chunk_tokens,
@@ -92,18 +156,17 @@ def _load_trained_causal_memory_checkpoint(
     )
     expected_identity = _long_context_checkpoint_identity(
         trainer,
-        tokenizer_fingerprint=identity["tokenizer_fingerprint"],
+        tokenizer_fingerprint=supplied_tokenizer_fingerprint,
         data_manifest_sha256=identity["data_manifest_sha256"],
         optimizer_config=identity.get("optimizer_config"),
         tokenizer_metadata=tokenizer_metadata,
     )
-    trainer.to(next(model.parameters()).device)
     if identity != expected_identity:
         raise ValueError("causal-memory checkpoint identity does not match model/tokenizer/chunk/memory configuration")
     trainer_state = payload.get("trainer_state")
     global_step = payload.get("global_step")
-    if not isinstance(trainer_state, dict) or isinstance(global_step, bool) or not isinstance(global_step, int) or global_step < 0:
-        raise ValueError("causal-memory checkpoint is missing valid trainer state/global_step")
+    if not isinstance(trainer_state, dict) or isinstance(global_step, bool) or not isinstance(global_step, int) or global_step <= 0:
+        raise ValueError("trained causal-memory checkpoint requires a positive global_step and trainer state")
     # Preflight the complete state schema before load_state_dict: PyTorch may copy
     # matching tensors before reporting a later missing/extra/shape-mismatched key.
     # This keeps a rejected checkpoint from leaving the model partially restored.
@@ -118,11 +181,14 @@ def _load_trained_causal_memory_checkpoint(
             or supplied_tensor.dtype != expected_tensor.dtype
         ):
             raise ValueError(f"causal-memory checkpoint tensor schema mismatch: {name}")
+    trainer.to(next(model.parameters()).device)
     trainer.load_state_dict(trainer_state, strict=True)
     trainer.eval()
-    checkpoint_sha256 = _file_sha256(path)
+    checkpoint_sha256, hashed_identity = _file_sha256_with_identity(path)
+    if before_identity != hashed_identity:
+        raise ValueError("causal-memory checkpoint identity changed between restore and hashing")
     del payload
-    return trainer, global_step, checkpoint_sha256
+    return trainer, global_step, checkpoint_sha256, expected_identity
 
 
 def main() -> None:
@@ -168,12 +234,16 @@ def main() -> None:
         parser.error("--causal-memory and --causal-memory-checkpoint are mutually exclusive")
     if args.tokenizer_metadata:
         metadata_path = Path(args.tokenizer_metadata)
-        tokenizer_metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-        tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
+        try:
+            tokenizer_metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+            tokenizer, tokenizer_fingerprint = _load_tokenizer_from_metadata(tokenizer_metadata)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            parser.error(f"invalid tokenizer metadata: {exc}")
         tokenizer_source = "external_metadata_file"
     else:
         tokenizer = ByteBPETokenizer()
         tokenizer_metadata = tokenizer.to_metadata()
+        tokenizer_fingerprint = None
         tokenizer_source = "untrained_byte_fallback"
 
     torch.manual_seed(20261217)
@@ -189,11 +259,12 @@ def main() -> None:
     causal_memory_checkpoint_sha256 = None
     causal_memory_weights = "not_enabled"
     causal_trainer = None
+    causal_training_identity = None
     global_step = None
     memory = None
     if args.causal_memory_checkpoint:
         try:
-            causal_trainer, global_step, checkpoint_sha256 = _load_trained_causal_memory_checkpoint(
+            causal_trainer, global_step, checkpoint_sha256, causal_training_identity = _load_trained_causal_memory_checkpoint(
                 args.causal_memory_checkpoint,
                 model,
                 tokenizer_metadata,
@@ -343,6 +414,15 @@ def main() -> None:
         "causal_memory_weights": causal_memory_weights,
         "causal_memory_checkpoint_sha256": causal_memory_checkpoint_sha256,
         "causal_training_global_step": global_step,
+        "causal_training_identity": causal_training_identity,
+        "causal_memory_config": ({
+            "capacity": causal_trainer.memory_slots,
+            "retrieval_slots": causal_trainer.causal_retrieval_slots,
+            "temporal_decay": causal_trainer.causal_temporal_decay,
+            "chunk_size": causal_trainer.chunk_size,
+            "gradient_horizon_chunks": causal_trainer.gradient_horizon_chunks,
+            "objective_id": causal_trainer.objective_id,
+        } if causal_trainer is not None else None),
         "limitations": limitations,
     }
     encoded = json.dumps(result, ensure_ascii=False, indent=2) + "\n"
