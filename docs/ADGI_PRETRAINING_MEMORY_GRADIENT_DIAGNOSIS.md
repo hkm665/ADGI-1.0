@@ -79,3 +79,40 @@ Regression tests cover the separate scaling contract and reject restoring a chec
 
 Next implementation step: an opt-in multi-document CMR training entrypoint should tokenize documents with the frozen artifact, reset memory at every document boundary, batch gradient accumulation across independent document streams, and report memory writes consumed by later chunks, per-module gradients, relative parameter updates, gradient cosine, and matched held-out memory-on/off loss. Keep LCSI as a separate optional conditioning channel.
 The single-document fit/transfer experiment now exposes `--memory-aux-loss-coefficient` (default 0.05), validates it as finite and non-negative before file I/O, passes it into the trainer, and records the chosen coefficient in the report. Its end-to-end smoke fixture exercises a non-default coefficient; a negative-value regression ensures invalid sweeps fail closed. This enables controlled coefficient experiments without editing source constants.
+## Multi-document CMR integration design (next implementation target)
+
+### Data and stream contract
+
+- Split at document/source-family level before tokenization and training. Use the same frozen tokenizer artifact for train and held-out data.
+- Tokenize each document independently with BOS/EOS. Preserve its ordered token stream; do not concatenate unrelated documents into one CMR stream.
+- For each document, create a fresh `LongContextCausalTrainer.backward_document()` call with no incoming memory state. This guarantees document-local memory reset.
+- Short documents remain valid next-token LM examples. They contribute no CMR memory objective if they contain fewer than two predictor chunks; report them as base-LM-only examples rather than counting them as memory-path training.
+- For each document with `T` tokens and chunk size `C`, predictor targets are `T-1`, chunks are `ceil((T-1)/C)`, and writes consumed by a later chunk are `max(chunks-1, 0)`. Report exact counts using tokenized lengths, never byte-size heuristics.
+
+### Correct multi-document gradient accumulation
+
+Group independent documents into an optimizer accumulation group. Compute group totals before backward:
+- `group_targets = sum(T_i - 1)`
+- `group_memory_writes = sum(max(ceil((T_i - 1)/C) - 1, 0))`
+
+For each document i, call `backward_document()` with:
+- `lm_loss_scale = (T_i - 1) / group_targets`
+- `memory_loss_scale = writes_i / group_memory_writes` when the group has memory writes, otherwise zero.
+
+The new independent scales make the group objective equivalent to token-weighted LM loss plus write-weighted memory consistency loss. `backward_document()` already applies target coverage and TBPTT normalization within each document. The optimizer steps only after all documents in the group have backpropagated; recurrent memory is never shared between them.
+
+### Required report and experiment arms
+
+- Run base-only, LCSI-only, CMR-only and LCSI+CMR as distinct ablation arms. LCSI context prefixes and CMR recurrent memory must have separate parameter/gradient/read telemetry.
+- For CMR, compare memory-enabled and memory-disabled held-out loss using the same trained base Transformer weights and same token positions/targets.
+- Record train/held-out token-length distributions, chunks/document, consumed writes, subsequent reads, targets predicted with prior memory, memory auxiliary loss, LM loss, per-module gradient norm, gradient cosine between LM and memory objectives, parameter-relative update, optimizer steps and hardware throughput.
+- Ensure held-out documents never receive backward; ensure no memory crosses document boundaries; verify exactly-once target coverage including chunk boundaries.
+- Bind tokenizer fingerprint, tokenizer metadata, corpus/split fingerprint, chunk size, backend, memory dimensions, TBPTT horizon, memory auxiliary coefficient and optimizer configuration into the checkpoint identity. Use the v3 `LONG_CONTEXT_CAUSAL_LM` checkpoint contract.
+
+### Efficiency sequencing
+
+First implementation should prioritize correctness with independent per-document streams and grouped gradient accumulation. Measure tokens/sec, peak memory and step time before optimizing. Then introduce length-bucketed multi-stream batching only with explicit per-row recurrent state, active-row masks, and proof that padding or another document cannot affect any stream. Do not use naive packed segments as a substitute for recurrent memory.
+
+### Acceptance
+
+CMR is considered integrated into pretraining only when the production-selected entrypoint actually invokes the recurrent trainer, multi-chunk writes are consumed by later chunks, CMR parameters receive finite nonzero gradients and measurable optimizer updates, the held-out memory-enabled arm improves over its matched no-memory arm, and document isolation/target-coverage tests pass. A merely nonzero gradient or a lower training loss is not sufficient.
