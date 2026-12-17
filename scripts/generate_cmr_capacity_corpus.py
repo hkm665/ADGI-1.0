@@ -106,11 +106,78 @@ def build_document(doc_index: int, length: int, seed: int) -> dict:
     }
 
 
+def plan_corpus_documents(
+    length_tokens: int,
+    training_token_budget: int,
+    target_tokens_per_step: int,
+    validation_fraction: float,
+    budget_tolerance: float = 0.01,
+) -> dict:
+    """Match the capacity sweep's exact whole-document optimizer/token budget."""
+    if length_tokens < 2 or training_token_budget <= 0 or target_tokens_per_step <= 0:
+        raise ValueError("length and training budgets must be positive")
+    if not 0.0 < validation_fraction < 1.0:
+        raise ValueError("validation_fraction must be in (0, 1)")
+    if not 0.0 <= budget_tolerance < 1.0:
+        raise ValueError("budget_tolerance must be in [0, 1)")
+    targets_per_document = length_tokens - 1
+    documents_per_step = max(1, round(target_tokens_per_step / targets_per_document))
+    actual_tokens_per_step = documents_per_step * targets_per_document
+    ideal_documents = training_token_budget / targets_per_document
+    optimizer_steps = max(1, round(ideal_documents / documents_per_step))
+    training_documents = optimizer_steps * documents_per_step
+    actual_training_tokens = training_documents * targets_per_document
+    if abs(actual_training_tokens - training_token_budget) / training_token_budget > budget_tolerance:
+        raise ValueError(
+            f"{length_tokens}-token arm cannot meet training-token budget within "
+            f"{budget_tolerance:.1%}: planned {actual_training_tokens}, "
+            f"requested {training_token_budget}"
+        )
+    if abs(actual_tokens_per_step - target_tokens_per_step) / target_tokens_per_step > budget_tolerance:
+        raise ValueError(
+            f"{length_tokens}-token arm cannot meet per-step token budget within "
+            f"{budget_tolerance:.1%}: planned {actual_tokens_per_step}, "
+            f"requested {target_tokens_per_step}"
+        )
+
+    # split_text_documents holds each independent family together and selects
+    # round(total_documents * validation_fraction) groups for held-out.
+    estimated_total = max(training_documents + 1, round(training_documents / (1.0 - validation_fraction)))
+    search_start = max(training_documents + 1, estimated_total - 4)
+    search_end = estimated_total + 5
+    total_documents = next(
+        (count for count in range(search_start, search_end)
+         if count - round(count * validation_fraction) == training_documents),
+        None,
+    )
+    if total_documents is None:
+        raise ValueError(
+            "cannot construct an exact train/held-out document count for this validation fraction"
+        )
+    return {
+        "documents_per_step": documents_per_step,
+        "optimizer_steps_per_epoch": optimizer_steps,
+        "training_documents": training_documents,
+        "heldout_documents": total_documents - training_documents,
+        "total_documents": total_documents,
+        "target_tokens_per_step": actual_tokens_per_step,
+        "training_target_tokens_per_epoch": actual_training_tokens,
+        "requested_training_target_tokens": training_token_budget,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-root", required=True)
     parser.add_argument("--lengths", default="1024,4096,16384,65536")
-    parser.add_argument("--documents-per-length", type=int, default=16)
+    parser.add_argument(
+        "--documents-per-length", type=int,
+        help="fixed document count per length (overrides the matched-budget auto planner)",
+    )
+    parser.add_argument("--training-token-budget", type=int, default=1_048_576)
+    parser.add_argument("--target-tokens-per-step", type=int, default=65_536)
+    parser.add_argument("--validation-fraction", type=float, default=0.20)
+    parser.add_argument("--budget-tolerance", type=float, default=0.01)
     parser.add_argument("--seed", type=int, default=20261217)
     args = parser.parse_args(argv)
 
