@@ -33,6 +33,8 @@ class MatchedVocabularyComparisonTests(unittest.TestCase):
         pairs = _matched_vocab_comparisons(rows)
         self.assertEqual(len(pairs), 1)
         self.assertEqual(pairs[0]["actual_vocab_size"], 2351)
+        self.assertEqual(pairs[0]["halc_requested_vocab_size"], 2351)
+        self.assertEqual(pairs[0]["halc_holdout_tokens"], 7000)
         self.assertAlmostEqual(pairs[0]["halc_token_delta_percent_vs_hf_bpe"], 1000 / 60)
         self.assertTrue(pairs[0]["both_exact_round_trip"])
         self.assertEqual(pairs[0]["hf_bpe_requested_vocab_size"], 2351)
