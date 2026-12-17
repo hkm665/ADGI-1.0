@@ -287,6 +287,10 @@ class LongContextRuntime:
                             if key in active_memory_ids
                         }
                         memory_id = int(memory_state.memory_ids[0, -1].item())
+                    hidden_bytes = (
+                        hidden.detach().float().cpu().contiguous()
+                        .view(torch.uint8).reshape(-1)
+                    )
                     span = EvidenceSpan(
                         source_id=source_id,
                         chunk_index=chunk_index,
@@ -296,11 +300,7 @@ class LongContextRuntime:
                         token_end=token_end,
                         text=chunk_bytes.decode("utf-8", errors="strict"),
                         hidden_state_digest=hashlib.sha256(
-                            ctypes.string_at(
-                                hidden.detach().float().cpu().contiguous()
-                                .view(torch.uint8).reshape(-1).data_ptr(),
-                                hidden.numel() * hidden.element_size(),
-                            )
+                            ctypes.string_at(hidden_bytes.data_ptr(), hidden_bytes.numel())
                         ).hexdigest(),
                         memory_id=memory_id,
                         retrieved_memory_ids=retrieved_ids,
