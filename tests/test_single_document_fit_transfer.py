@@ -5,7 +5,7 @@ from pathlib import Path
 from adgi.native_transformer import ByteTokenizer
 from adgi.native_tokenizer_artifact import save_tokenizer_artifact
 from scripts.run_single_document_fit_transfer import (
-    _read_document, _tokenize, EXPECTED_BYTES, build_parser, run_experiment,
+    _read_document, _tokenize, build_parser, run_experiment,
 )
 
 
@@ -25,7 +25,7 @@ class SingleDocumentFitTransferInputTests(unittest.TestCase):
             path.write_bytes(b"short valid sample")
             with self.assertRaisesRegex(ValueError, "exactly 99"):
                 _read_document(str(path), expected_bytes=99)
-            path.write_bytes(b"x" * 17 + b"\\xff")
+            path.write_bytes(b"x" * 17 + bytes([0xFF]))
             with self.assertRaises(UnicodeDecodeError):
                 _read_document(str(path))
 
