@@ -274,6 +274,78 @@ if torch is not None:
             return torch.tensor(self.blocks[index], dtype=torch.long)
 
 
+    class PackedTokenBlockDataset(Dataset):
+        """Pack independent document windows with explicit segment/position boundaries.
+
+        Each segment is a causal training unit. The first token of every segment
+        is ignored as a target, so no prediction crosses a document/window
+        boundary. Segment-isolated attention prevents hidden-state leakage.
+        """
+
+        def __init__(self, documents, *, tokenizer: ByteTokenizer, max_seq_len: int):
+            if max_seq_len < 2:
+                raise ValueError("max_seq_len must be at least two")
+            segments = []
+            for document in documents:
+                token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
+                start = 0
+                while start < len(token_ids) - 1:
+                    segment = token_ids[start:start + max_seq_len]
+                    if len(segment) >= 2:
+                        segments.append(segment)
+                    start += max_seq_len - 1
+            if not segments:
+                raise ValueError("documents produced no next-token training segments")
+
+            rows = []
+            current = []
+            used = 0
+            for segment in segments:
+                if used and used + len(segment) > max_seq_len:
+                    rows.append(current)
+                    current = []
+                    used = 0
+                current.append(segment)
+                used += len(segment)
+            if current:
+                rows.append(current)
+
+            self.rows = []
+            self.document_segment_count = len(segments)
+            self.packed_token_count = sum(len(segment) for segment in segments)
+            self.padding_token_count = len(rows) * max_seq_len - self.packed_token_count
+            self.max_seq_len = max_seq_len
+            for row_segments in rows:
+                input_ids = [ByteTokenizer.PAD] * max_seq_len
+                labels = [-100] * max_seq_len
+                attention_mask = [0] * max_seq_len
+                segment_ids = [-1] * max_seq_len
+                position_ids = [0] * max_seq_len
+                cursor = 0
+                for segment_id, segment in enumerate(row_segments):
+                    length = len(segment)
+                    input_ids[cursor:cursor + length] = segment
+                    labels[cursor:cursor + length] = segment
+                    labels[cursor] = -100
+                    attention_mask[cursor:cursor + length] = [1] * length
+                    segment_ids[cursor:cursor + length] = [segment_id] * length
+                    position_ids[cursor:cursor + length] = list(range(length))
+                    cursor += length
+                self.rows.append({
+                    "input_ids": torch.tensor(input_ids, dtype=torch.long),
+                    "labels": torch.tensor(labels, dtype=torch.long),
+                    "attention_mask": torch.tensor(attention_mask, dtype=torch.long),
+                    "segment_ids": torch.tensor(segment_ids, dtype=torch.long),
+                    "position_ids": torch.tensor(position_ids, dtype=torch.long),
+                })
+
+        def __len__(self):
+            return len(self.rows)
+
+        def __getitem__(self, index):
+            return {key: value.clone() for key, value in self.rows[index].items()}
+
+
     def collate_token_blocks(blocks, *, pad_token_id: int = ByteTokenizer.PAD):
         """Right-pad variable blocks; padded positions are excluded from loss and attention."""
         if not blocks:
@@ -380,6 +452,7 @@ if torch is not None:
         tokenizer: ByteTokenizer | None = None,
         include_cognitive_context: bool = False,
         max_context_tokens: int = 0,
+        pack_documents: bool = False,
     ):
         """Create reproducible train/validation loaders and a non-content manifest."""
         _require_torch()
@@ -390,7 +463,13 @@ if torch is not None:
             documents, validation_fraction=validation_fraction, seed=seed
         )
         tokenizer = tokenizer or ByteTokenizer()
-        if include_cognitive_context:
+        if pack_documents and include_cognitive_context:
+            raise ValueError("boundary-safe document packing currently cannot be combined with cognitive context prefixes")
+        if pack_documents:
+            train_dataset = PackedTokenBlockDataset(train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
+            validation_dataset = PackedTokenBlockDataset(validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
+            collator = None
+        elif include_cognitive_context:
             train_dataset = CognitiveTokenBlockDataset(
                 train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
                 max_context_tokens=max_context_tokens,
@@ -434,6 +513,13 @@ if torch is not None:
             "tokenizer": getattr(tokenizer, "tokenizer_id", "byte-utf8-v1"),
             "vocab_size": tokenizer.vocab_size,
             "max_seq_len": max_seq_len,
+            "packing_enabled": bool(pack_documents),
+            "packed_token_count": (train_dataset.packed_token_count + validation_dataset.packed_token_count) if pack_documents else 0,
+            "padding_token_count": (train_dataset.padding_token_count + validation_dataset.padding_token_count) if pack_documents else 0,
+            "packing_efficiency": (
+                (train_dataset.packed_token_count + validation_dataset.packed_token_count)
+                / max(1, (len(train_dataset) + len(validation_dataset)) * max_seq_len)
+            ) if pack_documents else None,
             "seed": seed,
             "validation_fraction": validation_fraction,
             "cognitive_context_enabled": include_cognitive_context,
