@@ -798,6 +798,7 @@ alpha66 数据集是程序生成的中文构造/槽位落地诊断集（3,943 �
 - 频次切分阈值必须由训练集的 coverage_by_occurrence 曲线和 held-out 质量选择，不得把“前 15,000”或“后 33,500”写成固定规则。哈希实验必须报告桶占用、碰撞率、每桶词项数分布、碰撞词频加权比例及其对语义/任务质量的影响。 对 33,500 个低频词均匀映射到 4,096 个桶，期望每桶约 8.18 个词；理想均匀散列模型下，约 99.97% 的词项会落入非单例桶（这是数学期望，不是实测结果）。因此该配置必须视为高碰撞率共享表示实验，不能描述为“少量词发生碰撞”。
 - 不得把“有效参数”当作名义参数的主观折扣值。低频行是否欠训练，应报告每行训练出现次数、梯度/更新次数、梯度范数或更新幅度分布，并结合 held-out 词汇/任务表现判断；若采用全词表 softmax，输出侧的负类梯度行为也须与输入 Embedding 的稀疏更新分开统计。
 - 若低频词共享桶，必须明确输出头如何区分这些词：若输入/输出权重绑定，碰撞词可能得到相同输出向量/Logit，不能声称仍保留独立生成能力；若输出头独立，须把其参数和计算成本计入。 输出策略至少明确区分：①仍输出独立低频词 ID（需独立/层级输出评分）；②低频词改为字符/子词序列输出（词项不再是独立生成类别）；③层级/自适应输出头。三者必须使用相同原文评估集比较生成正确性、序列长度和计算成本。
+- **外部编码编号与模型 Token ID 的边界：** 当前 Native Transformer 的 `input_ids` 直接索引 `nn.Embedding`，输出 logits 的列也直接对应连续的模型 Token ID；当前 `ByteBPETokenizer` 产生的是该连续 ID 空间中的 Token ID。可扩展定长编码编号体系尚未接入此路径。未来接入时必须显式定义并版本化两段映射：`fixed_length_codeword → logical_token_id → dense_embedding_row`；若不共享输入行，后两者可为恒等映射，但必须在 manifest 中明确。输出侧还必须定义 `logit_class → logical_token_id → codeword/decoder` 的逆向映射。不得把外部 codeword 数值直接当作 PyTorch Embedding 行号，也不得假设外部 codeword 与模型 Token ID 天然相同。Checkpoint 必须绑定所有映射表摘要、词表快照摘要和输出类别顺序；加载时校验不一致即拒绝。
 - **与当前 ADGI 实现对齐：** `NativeTransformerConfig` 当前默认 `vocab_size=260`、`d_model=256`、`tie_embeddings=True`；`NativeTransformer` 使用 `token_embedding=nn.Embedding(vocab_size, d_model)`，并在权重绑定时令 `lm_head.weight` 与 `token_embedding.weight` 指向同一参数。扩展到约 48,500 个模型词项时，基准矩阵才是 48,500 × 256 = 12.416M 参数；这不是 47.83M。实验报告必须区分当前 260 行基线、扩展后的完整独立行方案和共享/组合方案。
 - **逻辑词项 ID 与 Embedding 行必须解耦：** 若 48,500 个词项中多个低频词共享 4,096 个桶，不能再直接把词项 ID 作为 `nn.Embedding` 行索引。必须显式实现并校验 `token_id → embedding_row` 映射；碰撞只允许发生在输入表示侧，不能因此把不同词项的逻辑 ID 合并。
 - **权重绑定下的输出约束：** 若两个 token 映射到同一输入 Embedding 行，且输出头直接绑定该矩阵，则它们对任意相同 hidden state 得到相同 logit，模型无法独立区分这两个 token 的下一词概率。要保留独立输出，必须采用可区分的输出参数/层级输出头，或让低频目标改用字符/子词组合输出；这些选择的参数、计算和序列长度成本必须完整计入。单纯哈希输入 Embedding 不能同时免费保留 48,500 类独立输出。
@@ -809,7 +810,7 @@ alpha66 数据集是程序生成的中文构造/槽位落地诊断集（3,943 �
 - 交付机器可复算的 JSON/CSV、清单摘要、快照 manifest、配置、脚本和复现实验命令。
 
 **Phase 3-B：代际构建与模型接口**
-仅在 Phase 3-A 通过后实施：冻结快照生成、训练数据绑定、codeword→dense embedding row 映射、checkpoint manifest 校验、OOV fallback 接线和跨机器复现。
+仅在 Phase 3-A 通过后实施：冻结快照生成、训练数据绑定、`fixed_length_codeword → logical_token_id → dense_embedding_row` 映射、输出类别逆向映射、checkpoint manifest 校验、OOV fallback 接线和跨机器复现。
 
 **宽度决策门槛**
 - 以真实去重词表计数满足容量公式，并保留明确记录的特殊/回退 ID 与安全余量。
