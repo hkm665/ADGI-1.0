@@ -43,6 +43,17 @@ def test_multidocument_cmr_pretrain_resets_documents_and_updates_memory(tmp_path
     assert result["memory_state_layout"]["storage_bytes"] == 4 * 32 * 4
     assert result["cmr_updated_parameter_count"] > 0
     assert result["optimizer_steps"] > 0
+    assert result["memory_reset_audit_verified"]
+    train_document_count = sum(item["split"] == "train" for item in result["documents"])
+    reset_events = result["memory_reset_audit"]
+    assert result["memory_reset_count"] == train_document_count * args.epochs
+    assert len(reset_events) == result["memory_reset_count"]
+    assert reset_events[0]["state_digest_before"] == reset_events[0]["initial_empty_digest"]
+    for previous, current in zip(reset_events, reset_events[1:]):
+        assert current["state_digest_before"] == previous["document_final_state_digest"]
+    assert all(event["state_digest_after"] == event["initial_empty_digest"] for event in reset_events)
+    assert all(event["reset_verified"] for event in reset_events)
+    assert all(not event["cross_document_state_injected"] for event in reset_events)
     assert len(result["initial_heldout"]) == 1
     assert result["initial_heldout"][0]["target_coverage_exactly_once"]
     assert result["initial_heldout"][0]["target_tokens"] == (
