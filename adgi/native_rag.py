@@ -316,16 +316,35 @@ class NativeEvidenceRAGPipeline:
                 "verification_status": evidence.verification_status,
             })
 
-        generated = self.answerer(question=question.strip(), evidence=records)
+        context_selection = None
+        selected_records = records
+        selector = getattr(self.answerer, "select_evidence_for_context", None)
+        if callable(selector):
+            context_selection = selector(question=question.strip(), evidence=records)
+            if not isinstance(context_selection, Mapping) or not isinstance(
+                context_selection.get("records"), list
+            ):
+                raise NativeEvidenceRAGError("Native evidence context selector returned an invalid response")
+            selected_records = context_selection["records"]
+            selected_ids = set(context_selection.get("selected_record_ids", ()))
+            for metadata in hit_metadata:
+                metadata["selected_for_context"] = metadata["record_id"] in selected_ids
+
+        generated = self.answerer(question=question.strip(), evidence=selected_records)
         if not isinstance(generated, Mapping) or not isinstance(generated.get("answer_text"), str):
             raise NativeEvidenceRAGError("Native evidence answerer returned an invalid response")
         return {
-            "status": "answer_candidate_generated" if records else "no_evidence_answer_candidate",
+            "status": "answer_candidate_generated" if selected_records else "no_evidence_answer_candidate",
             "answer_text": generated["answer_text"],
             "retrieval": {
                 "method": getattr(active_retriever, "retrieval_method", type(active_retriever).__name__),
                 "hit_count": len(records),
+                "context_selected_hit_count": len(selected_records),
                 "hits": hit_metadata,
+                "context_excluded_record_ids": (
+                    list(context_selection.get("excluded_record_ids", ()))
+                    if context_selection is not None else []
+                ),
             },
             "generation": dict(generated),
             "epistemic_status": "unverified_model_generated_candidate",
