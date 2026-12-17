@@ -406,3 +406,26 @@ This intentionally rejects callers that previously supplied a separate/partial p
 
 Candidate source/test HEAD: `3aa2fb00d6b1f3f6f6e4856ed9d8c572be945487`.
 Exact-head push full-suite run `50042278822`: PENDING at ledger update time. No Native/package success or 128K/256K capability claim is made.
+
+
+---
+
+## 2026-12-17 4 GiB training precision decision and exact-head verification
+
+Added `docs/ADGI_4GB_TRAINING_MEMORY_ACCOUNTING.md` defining separate accounting for parameters, gradients, optimizer states, activations, workspaces, allocator/runtime overhead and host offload. It records lower-bound arithmetic and a matched FP32-vs-8bit experiment gate.
+
+Decision:
+- FP32 AdamW remains the reference for the 48-layer profile and all four CMR ablation arms.
+- No mandatory bitsandbytes/DeepSpeed dependency and no default optimizer change.
+- 8-bit Adam is an opt-in experiment only after a real target-GPU baseline; simplified 35.48M estimate is about 213 MB saving (not 142 MB), before quantization metadata and runtime overhead.
+- ZeRO-Offload memory figures must identify the stage and whether gradients as well as optimizer state are offloaded.
+- Low CMR gradient magnitude alone does not prove 8-bit moments erase updates; compare with telemetry rather than banning by assumption.
+- Before enabling AMP/low precision/8-bit optimizer/offload, add a normalized precision configuration to checkpoint identity and version the checkpoint schema. The current CMR v3 identity has no precision/offload fields.
+- The canonical four-arm experiment must use one fixed precision/optimizer configuration across arms; precision comparisons are separate experiments.
+
+Exact candidate HEAD at this update: `8130b476c11e719040748881e866da1dcc6e9b67`.
+- Package build and clean install run `50042324696`: SUCCESS.
+- Full test suite run `50042323828`: PENDING.
+- PR full suite run `50042330154`: PENDING.
+- Native Transformer run `50042330135`: PENDING.
+No 4 GiB CUDA fit, 8-bit optimizer result, long-context quality result or release is claimed.
