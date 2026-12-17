@@ -323,6 +323,7 @@ if torch is not None:
                 segment_ids = [-1] * max_seq_len
                 position_ids = [0] * max_seq_len
                 cursor = 0
+                segment_offsets = []
                 for segment_id, segment in enumerate(row_segments):
                     length = len(segment)
                     input_ids[cursor:cursor + length] = segment
@@ -331,6 +332,7 @@ if torch is not None:
                     attention_mask[cursor:cursor + length] = [1] * length
                     segment_ids[cursor:cursor + length] = [segment_id] * length
                     position_ids[cursor:cursor + length] = list(range(length))
+                    segment_offsets.append((cursor, cursor + length))
                     cursor += length
                 self.rows.append({
                     "input_ids": torch.tensor(input_ids, dtype=torch.long),
@@ -338,13 +340,24 @@ if torch is not None:
                     "attention_mask": torch.tensor(attention_mask, dtype=torch.long),
                     "segment_ids": torch.tensor(segment_ids, dtype=torch.long),
                     "position_ids": torch.tensor(position_ids, dtype=torch.long),
+                    "segment_offsets": segment_offsets,
                 })
 
         def __len__(self):
             return len(self.rows)
 
         def __getitem__(self, index):
-            return {key: value.clone() for key, value in self.rows[index].items()}
+            return {key: (list(value) if key == "segment_offsets" else value.clone()) for key, value in self.rows[index].items()}
+
+
+    def collate_packed_token_blocks(samples):
+        """Stack packed tensors while retaining CPU span metadata for attention grouping."""
+        if not samples:
+            raise ValueError("cannot collate an empty packed batch")
+        tensor_keys = ("input_ids", "labels", "attention_mask", "segment_ids", "position_ids")
+        batch = {key: torch.stack([sample[key] for sample in samples]) for key in tensor_keys}
+        batch["segment_offsets"] = [sample["segment_offsets"] for sample in samples]
+        return batch
 
 
     def collate_token_blocks(blocks, *, pad_token_id: int = ByteTokenizer.PAD):
@@ -469,7 +482,7 @@ if torch is not None:
         if pack_documents:
             train_dataset = PackedTokenBlockDataset(train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
             validation_dataset = PackedTokenBlockDataset(validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
-            collator = None
+            collator = collate_packed_token_blocks
         elif include_cognitive_context:
             train_dataset = CognitiveTokenBlockDataset(
                 train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
