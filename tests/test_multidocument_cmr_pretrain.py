@@ -39,6 +39,8 @@ def test_multidocument_cmr_pretrain_resets_documents_and_updates_memory(tmp_path
 
     assert result["status"] == "MEASURED"
     assert result["training_memory_writes_consumed"] > 0
+    assert result["memory_state_layout"]["shape"] == [1, 4, 32]
+    assert result["memory_state_layout"]["storage_bytes"] == 4 * 32 * 4
     assert result["cmr_updated_parameter_count"] > 0
     assert result["optimizer_steps"] > 0
     assert len(result["initial_heldout"]) == 1
