@@ -4,6 +4,7 @@ import unittest
 import torch
 
 from adgi.long_context_runtime import LongContextRuntime, RuntimeContextError
+from adgi.context_intake import DEFAULT_MAX_REQUEST_BYTES, DEFAULT_MAX_RETAINED_SOURCE_BYTES
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.causal_memory_runtime import CausalMemoryRuntime
 from adgi.native_transformer import ADGINativeTransformer, NativeTransformerConfig
@@ -84,6 +85,12 @@ class LongContextRuntimeTests(unittest.TestCase):
         self.assertEqual(model.calls, [])
         self.assertNotIn("budget-over", runtime.sources)
         self.assertEqual(runtime._retained_bytes, 0)
+
+    def test_default_byte_limits_are_separate_configurable_safety_guards(self):
+        self.assertEqual(self.runtime.max_input_bytes, DEFAULT_MAX_REQUEST_BYTES)
+        self.assertEqual(self.runtime.max_retained_bytes, DEFAULT_MAX_RETAINED_SOURCE_BYTES)
+        self.assertGreater(self.runtime.max_input_bytes, 614400)
+        self.assertEqual(DEFAULT_MAX_REQUEST_BYTES, 4 * 1024 * 1024)
 
     def test_exact_utf8_roundtrip_and_chunk_coverage(self):
         text = ("第一段 café 数据\n" * 7) + "终"
