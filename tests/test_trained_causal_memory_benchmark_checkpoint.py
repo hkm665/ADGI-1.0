@@ -83,7 +83,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
             save_long_context_causal_checkpoint(
                 checkpoint,
                 source_trainer,
-                optimizer,
+                optimizer=optimizer,
                 global_step=1,
                 tokenizer_fingerprint=_tokenizer_fingerprint_from_metadata(tokenizer_metadata),
                 data_manifest_sha256="a" * 64,
@@ -117,7 +117,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = Path(directory) / "long-context-causal.pt"
             save_long_context_causal_checkpoint(
-                checkpoint, source_trainer, optimizer, global_step=1,
+                checkpoint, source_trainer, optimizer=optimizer, global_step=1,
                 tokenizer_fingerprint=_tokenizer_fingerprint_from_metadata(tokenizer_metadata),
                 data_manifest_sha256="c" * 64,
                 optimizer_config={"lr": 1e-4},
