@@ -7,11 +7,11 @@ from adgi.long_context_causal import LongContextCausalTrainer
 from adgi.native_tokenizer_artifact import load_tokenizer_artifact
 from adgi.native_transformer import NativeTransformerConfig, build_model
 
-EXPECTED_BYTES = 614_400
-
-def _read_document(path: str, expected_bytes: int = EXPECTED_BYTES) -> tuple[bytes, str]:
+def _read_document(path: str, expected_bytes: int | None = None) -> tuple[bytes, str]:
     raw = Path(path).read_bytes()
-    if len(raw) != expected_bytes:
+    if not raw:
+        raise ValueError(f"{path} must not be empty")
+    if expected_bytes is not None and len(raw) != expected_bytes:
         raise ValueError(f"{path} must contain exactly {expected_bytes} UTF-8 bytes; got {len(raw)}")
     raw.decode("utf-8", errors="strict")
     return raw, hashlib.sha256(raw).hexdigest()
@@ -91,7 +91,7 @@ def run_experiment(args) -> dict:
         config = NativeTransformerConfig.adgi_test_profile(
             vocab_size=tokenizer.vocab_size, d_model=32, n_layers=2, n_heads=4,
             n_kv_heads=2, d_ff=64, max_seq_len=args.chunk_size,
-            max_position_embeddings=max(args.expected_bytes * 2 + 16, args.chunk_size),
+            max_position_embeddings=max(args.chunk_size, len(train_ids), len(heldout_ids)),
             enable_lcsi=True)
     model = build_model(config).to(device)
     trainer = LongContextCausalTrainer(
@@ -137,7 +137,7 @@ def run_experiment(args) -> dict:
         "tokenizer_id": tokenizer_info["tokenizer_metadata"]["tokenizer"],
         "train_document": {"bytes": len(train_raw), "sha256": train_sha, "tokens_including_bos_eos": len(train_ids)},
         "heldout_document": {"bytes": len(heldout_raw), "sha256": heldout_sha, "tokens_including_bos_eos": len(heldout_ids)},
-        "expected_document_bytes": args.expected_bytes,
+        "expected_document_bytes": args.expected_bytes,\n        "document_size_policy": "variable; exact byte count enforced only when --expected-bytes is explicitly supplied",
         "chunk_size_tokens": args.chunk_size, "memory_backend": trainer.memory_backend,
         "memory_slots": args.memory_slots, "gradient_horizon_chunks": args.gradient_horizon_chunks,
         "epochs": args.epochs, "initial_train": initial_train, "initial_heldout": initial_heldout,
