@@ -419,7 +419,6 @@ class NLPSystem:
             raise NLPSystemError("evidence-grounded answer pipeline failed closed") from exc
 
 
-
     def get_conversation(self, conversation_id: str) -> ConversationState:
         return self.store.load(conversation_id)
 
