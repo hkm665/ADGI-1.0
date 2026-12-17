@@ -1,0 +1,279 @@
+"""Opt-in document-isolated CMR pretraining with held-out memory ablation.
+
+This is deliberately separate from native_pretrain.py until the CMR path has
+passed its independent acceptance gates. Every source document is tokenized
+and backpropagated independently; only parameter gradients accumulate across
+documents. Recurrent state is never shared across document boundaries.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import random
+import time
+from pathlib import Path
+
+import torch
+import torch.nn.functional as F
+
+from adgi.long_context_causal import (
+    LongContextCausalTrainer,
+    save_long_context_causal_checkpoint,
+)
+from adgi.native_data import load_text_documents, split_text_documents
+from adgi.native_tokenizer_artifact import load_tokenizer_artifact
+from adgi.native_transformer import NativeTransformerConfig, build_model
+
+
+def _sha256(value) -> str:
+    raw = json.dumps(value, ensure_ascii=False, sort_keys=True,
+                     separators=(",", ":"), allow_nan=False).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _encode(tokenizer, text: str) -> list[int]:
+    ids = tokenizer.encode(text, add_bos=True, add_eos=True)
+    if len(ids) < 2 or min(ids) < 0 or max(ids) >= tokenizer.vocab_size:
+        raise ValueError("tokenizer emitted invalid token IDs")
+    return ids
+
+
+def _memory_off_eval(model, ids: list[int], chunk_size: int, device) -> dict:
+    """Matched no-memory causal evaluation using the same model/positions."""
+    model.eval()
+    stream = torch.tensor(ids, dtype=torch.long, device=device).unsqueeze(0)
+    losses, targets = [], 0
+    with torch.inference_mode():
+        for start in range(0, stream.shape[1] - 1, chunk_size):
+            end = min(start + chunk_size, stream.shape[1] - 1)
+            part = stream[:, start:end + 1]
+            positions = torch.arange(start, end, device=device, dtype=torch.long)
+            out = model(part[:, :-1], position_ids=positions,
+                        return_hidden_states=False, compute_logits=True)
+            logits = out["logits"]
+            labels = part[:, 1:]
+            count = labels.shape[1]
+            losses.append(F.cross_entropy(
+                logits.reshape(-1, logits.shape[-1]), labels.reshape(-1),
+                reduction="sum"))
+            targets += count
+    nats = float(torch.stack(losses).sum().cpu()) / max(targets, 1)
+    return {"loss_nats_per_token": nats,
+            "perplexity": math.exp(min(nats, 80.0)), "target_tokens": targets}
+
+
+def _evaluate(trainer, ids: list[int], chunk_size: int, device) -> dict:
+    trainer.eval()
+    stream = torch.tensor(ids, dtype=torch.long, device=device).unsqueeze(0)
+    with torch.inference_mode():
+        result = trainer(stream)
+    nats = float(result["lm_loss"].detach().cpu())
+    return {
+        "memory_on_loss_nats_per_token": nats,
+        "memory_on_perplexity": math.exp(min(nats, 80.0)),
+        "memory_off": _memory_off_eval(trainer.model, ids, chunk_size, device),
+        "target_tokens": int(result["target_tokens"]),
+        "chunks": len(result["chunk_ranges"]),
+        "memory_writes_consumed": int(result["memory_updates"]),
+        "target_coverage_exactly_once": bool(result["target_coverage_exactly_once"]),
+    }
+
+
+def _memory_parameter_names(trainer):
+    markers = ("chunk_queries", "chunk_compressor", "chunk_norm",
+               "memory_reducer", "causal_memory_runtime",
+               "cognitive_state", "cognitive_cross")
+    return [name for name, _ in trainer.named_parameters()
+            if any(marker in name for marker in markers)]
+
+
+def build_parser():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--data", required=True, help="document corpus (.txt/.md directory or JSONL)")
+    p.add_argument("--tokenizer-artifact", required=True)
+    p.add_argument("--output", required=True, help="checkpoint output path")
+    p.add_argument("--report", required=True, help="JSON run report path")
+    p.add_argument("--profile", choices=("smoke", "adgi_48l"), default="adgi_48l")
+    p.add_argument("--chunk-size", type=int, default=256)
+    p.add_argument("--memory-slots", type=int, default=64)
+    p.add_argument("--chunk-latents", type=int, default=4)
+    p.add_argument("--gradient-horizon-chunks", type=int, default=4)
+    p.add_argument("--memory-aux-loss-coefficient", type=float, default=0.05)
+    p.add_argument("--validation-fraction", type=float, default=0.1)
+    p.add_argument("--documents-per-step", type=int, default=4)
+    p.add_argument("--epochs", type=int, default=1)
+    p.add_argument("--learning-rate", type=float, default=1e-4)
+    p.add_argument("--weight-decay", type=float, default=0.01)
+    p.add_argument("--seed", type=int, default=17)
+    p.add_argument("--device", default="cpu")
+    return p
+
+
+def run(args) -> dict:
+    if args.epochs <= 0 or args.chunk_size <= 1 or args.documents_per_step <= 0:
+        raise ValueError("epochs/documents-per-step must be positive and chunk-size > 1")
+    if args.memory_slots <= 0 or args.gradient_horizon_chunks <= 0:
+        raise ValueError("memory slots and gradient horizon must be positive")
+    if not math.isfinite(args.memory_aux_loss_coefficient) or args.memory_aux_loss_coefficient < 0:
+        raise ValueError("memory auxiliary coefficient must be finite and non-negative")
+    random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    docs = load_text_documents(args.data)
+    train_docs, heldout_docs = split_text_documents(
+        docs, validation_fraction=args.validation_fraction, seed=args.seed)
+    tokenizer, tokenizer_info = load_tokenizer_artifact(args.tokenizer_artifact)
+    train = [(d, _encode(tokenizer, d.text)) for d in train_docs]
+    heldout = [(d, _encode(tokenizer, d.text)) for d in heldout_docs]
+    if not train or not heldout:
+        raise ValueError("CMR training requires non-empty train and held-out document partitions")
+
+    max_positions = max(args.chunk_size, max(len(ids) for _, ids in train + heldout))
+    if args.profile == "adgi_48l":
+        config = NativeTransformerConfig.adgi_48l_profile(
+            vocab_size=tokenizer.vocab_size, max_seq_len=args.chunk_size,
+            max_position_embeddings=max(1_000_000, max_positions), enable_lcsi=True)
+    else:
+        config = NativeTransformerConfig.adgi_test_profile(
+            vocab_size=tokenizer.vocab_size, d_model=32, n_layers=2,
+            n_heads=4, n_kv_heads=2, d_ff=64, max_seq_len=args.chunk_size,
+            max_position_embeddings=max_positions, enable_lcsi=True)
+    device = torch.device(args.device)
+    model = build_model(config).to(device)
+    trainer = LongContextCausalTrainer(
+        model, chunk_size=args.chunk_size, memory_slots=args.memory_slots,
+        chunk_latent_count=args.chunk_latents, memory_backend="latent_reducer",
+        gradient_horizon_chunks=args.gradient_horizon_chunks,
+        memory_aux_loss_coefficient=args.memory_aux_loss_coefficient).to(device)
+    optimizer_config = {"name": "AdamW", "learning_rate": args.learning_rate,
+                        "weight_decay": args.weight_decay}
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=args.learning_rate,
+                                  weight_decay=args.weight_decay)
+    memory_names = _memory_parameter_names(trainer)
+    if not memory_names:
+        raise RuntimeError("no CMR writer/reducer/reader parameters were discovered")
+
+    encoded_manifest = [
+        {"document_id": d.document_id, "sha256": hashlib.sha256(d.text.encode("utf-8")).hexdigest(),
+         "tokens": len(ids), "split": split}
+        for split, rows in (("train", train), ("heldout", heldout))
+        for d, ids in rows
+    ]
+    manifest_sha = _sha256(encoded_manifest)
+    before = {name: p.detach().clone() for name, p in trainer.named_parameters()
+              if name in memory_names}
+    optimizer_steps = 0
+    history = []
+    total_train_writes = 0
+    started = time.perf_counter()
+
+    for epoch in range(1, args.epochs + 1):
+        trainer.train()
+        order = list(range(len(train)))
+        random.Random(args.seed + epoch).shuffle(order)
+        epoch_stats = {"documents": 0, "target_tokens": 0, "memory_writes_consumed": 0,
+                       "base_only_documents": 0, "optimizer_steps": 0}
+        for offset in range(0, len(order), args.documents_per_step):
+            group = [train[i] for i in order[offset:offset + args.documents_per_step]]
+            token_counts = [len(ids) - 1 for _, ids in group]
+            write_counts = [max(((n + args.chunk_size - 1) // args.chunk_size) - 1, 0)
+                            for n in token_counts]
+            total_targets = sum(token_counts)
+            total_writes = sum(write_counts)
+            if total_targets <= 0:
+                continue
+            optimizer.zero_grad(set_to_none=True)
+            for (_, ids), targets, writes in zip(group, token_counts, write_counts):
+                stream = torch.tensor(ids, dtype=torch.long, device=device).unsqueeze(0)
+                result = trainer.backward_document(
+                    stream,
+                    lm_loss_scale=targets / total_targets,
+                    memory_loss_scale=(writes / total_writes if total_writes else 0.0))
+                if not result["target_coverage_exactly_once"]:
+                    raise RuntimeError("document target coverage is not exactly once")
+                if int(result["memory_updates"]) != writes:
+                    raise RuntimeError("predicted and observed CMR write counts disagree")
+                epoch_stats["documents"] += 1
+                epoch_stats["target_tokens"] += int(result["target_tokens"])
+                epoch_stats["memory_writes_consumed"] += int(result["memory_updates"])
+                if int(result["memory_updates"]) == 0:
+                    epoch_stats["base_only_documents"] += 1
+                del result, stream
+            grad_norm_sq = 0.0
+            update_norm_sq = 0.0
+            for name, parameter in trainer.named_parameters():
+                if name not in memory_names:
+                    continue
+                if parameter.grad is not None:
+                    grad_norm_sq += float(parameter.grad.detach().float().pow(2).sum().cpu())
+            torch.nn.utils.clip_grad_norm_(trainer.parameters(), 1.0)
+            for name, parameter in trainer.named_parameters():
+                if name in memory_names:
+                    update_norm_sq += float(parameter.grad.detach().float().pow(2).sum().cpu()) if parameter.grad is not None else 0.0
+            optimizer.step()
+            optimizer_steps += 1
+            epoch_stats["optimizer_steps"] += 1
+            epoch_stats["cmr_gradient_l2"] = math.sqrt(grad_norm_sq)
+            epoch_stats["cmr_clipped_gradient_l2"] = math.sqrt(update_norm_sq)
+        total_train_writes += epoch_stats["memory_writes_consumed"]
+        heldout_eval = [
+            {"document_id": d.document_id, **_evaluate(trainer, ids, args.chunk_size, device)}
+            for d, ids in heldout
+        ]
+        history.append({"epoch": epoch, "train": epoch_stats, "heldout": heldout_eval})
+
+    changed = {}
+    for name, parameter in trainer.named_parameters():
+        if name in memory_names:
+            delta = float((parameter.detach() - before[name]).float().norm().cpu())
+            changed[name] = {"parameter_delta_l2": delta, "updated": delta > 0.0}
+    changed_count = sum(v["updated"] for v in changed.values())
+    if total_train_writes <= 0:
+        raise RuntimeError("CMR run produced zero consumed memory writes; refusing to label it CMR training")
+    if changed_count <= 0:
+        raise RuntimeError("CMR run produced no measurable writer/reducer/reader parameter updates")
+
+    tokenizer_meta = tokenizer_info["tokenizer_metadata"]
+    save_long_context_causal_checkpoint(
+        args.output, trainer, optimizer=optimizer,
+        tokenizer_fingerprint=tokenizer_info["tokenizer_sha256"],
+        data_manifest_sha256=manifest_sha, global_step=optimizer_steps,
+        tokenizer_metadata=tokenizer_meta, optimizer_config=optimizer_config)
+    elapsed = time.perf_counter() - started
+    report = {
+        "schema": "adgi-multidocument-cmr-pretrain-v1", "status": "MEASURED",
+        "classification": "OPT_IN_CMR_EXPERIMENT_NOT_DEFAULT_PRETRAIN",
+        "profile": args.profile, "model_config": config.to_dict(),
+        "tokenizer_sha256": tokenizer_info["tokenizer_sha256"],
+        "data_manifest_sha256": manifest_sha, "documents": encoded_manifest,
+        "chunk_size_tokens": args.chunk_size, "memory_slots": args.memory_slots,
+        "gradient_horizon_chunks": args.gradient_horizon_chunks,
+        "memory_aux_loss_coefficient": args.memory_aux_loss_coefficient,
+        "optimizer_config": optimizer_config, "optimizer_steps": optimizer_steps,
+        "training_memory_writes_consumed": total_train_writes,
+        "cmr_parameter_updates": changed, "cmr_updated_parameter_count": changed_count,
+        "history": history, "elapsed_seconds": elapsed,
+        "checkpoint": str(args.output),
+        "acceptance_note": "A measured run is not proof of benefit: require held-out memory-on loss below matched memory-off loss across multiple documents and seeds.",
+    }
+    Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.report).write_text(json.dumps(report, ensure_ascii=False, indent=2,
+                                            sort_keys=True, allow_nan=False) + "\n",
+                                 encoding="utf-8")
+    return report
+
+
+def main():
+    args = build_parser().parse_args()
+    report = run(args)
+    print(json.dumps({"status": report["status"], "optimizer_steps": report["optimizer_steps"],
+                      "training_memory_writes_consumed": report["training_memory_writes_consumed"],
+                      "cmr_updated_parameter_count": report["cmr_updated_parameter_count"],
+                      "checkpoint": report["checkpoint"], "report": args.report},
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
