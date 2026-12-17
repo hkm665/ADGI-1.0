@@ -29,8 +29,9 @@ jobs:
           python -m unittest discover -s tests -p 'test_tokenizer_corpus_dedup_audit.py' -v
           python -m unittest discover -s tests -p 'test_halc_bpe_baseline.py' -v
           python -m unittest discover -s tests -p 'test_fixed_phrase_coverage.py' -v
+          python -m unittest discover -s tests -p 'test_compositionality_probe.py' -v
       - name: Compile HALC and benchmark modules
-        run: python -m compileall -q adgi/halc.py scripts/run_halc_bpe_baseline.py scripts/audit_tokenizer_corpus.py scripts/analyze_fixed_phrase_coverage.py tests/test_halc.py tests/test_tokenizer_corpus_dedup_audit.py tests/test_halc_bpe_baseline.py tests/test_fixed_phrase_coverage.py
+        run: python -m compileall -q adgi/halc.py scripts/run_halc_bpe_baseline.py scripts/audit_tokenizer_corpus.py scripts/analyze_fixed_phrase_coverage.py scripts/generate_compositionality_probe.py tests/test_halc.py tests/test_tokenizer_corpus_dedup_audit.py tests/test_halc_bpe_baseline.py tests/test_fixed_phrase_coverage.py tests/test_compositionality_probe.py
       - name: Run diagnostic character / ADGI lexical / BPE 32k and 44k baselines
         run: |
           python scripts/run_halc_bpe_baseline.py \
@@ -40,6 +41,11 @@ jobs:
             --matched-vocab-sizes 2048 2351 \
             --repeats 3 \
             --output artifacts/halc_bpe_baseline.json
+      - name: Generate synthetic paired compositionality probe (pipeline validation only)
+        run: |
+          python scripts/generate_compositionality_probe.py \
+            --spec examples/compositionality/approval_probe_spec.json \
+            --output-dir artifacts/compositionality_probe
       - name: Upload benchmark report
         uses: actions/upload-artifact@v4
         with:
