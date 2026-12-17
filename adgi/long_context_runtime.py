@@ -459,16 +459,33 @@ class LongContextRuntime:
     def _terms(text: str) -> set[str]:
         return {term.casefold() for term in re.findall(r"\w+", text, flags=re.UNICODE) if term}
 
-    def retrieve_evidence(self, query: str, *, top_k: int = 5) -> list[EvidenceSpan]:
+    def retrieve_evidence(
+        self, query: str, *, top_k: int = 5,
+        source_ids: tuple[str, ...] | list[str] | None = None,
+    ) -> list[EvidenceSpan]:
         if not isinstance(query, str) or not query.strip():
             raise RuntimeContextError("query must be non-empty text")
         if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k <= 0:
             raise RuntimeContextError("top_k must be a positive integer")
+        if source_ids is None:
+            sources = tuple(self.sources.values())
+        else:
+            if not isinstance(source_ids, (list, tuple)) or any(
+                not isinstance(source_id, str) or not source_id.strip()
+                for source_id in source_ids
+            ):
+                raise RuntimeContextError("source_ids must be a list or tuple of non-empty strings")
+            if len(set(source_ids)) != len(source_ids):
+                raise RuntimeContextError("source_ids must not contain duplicates")
+            missing = sorted(set(source_ids) - set(self.sources))
+            if missing:
+                raise RuntimeContextError("one or more requested evidence sources are unavailable")
+            sources = tuple(self.sources[source_id] for source_id in source_ids)
         terms = self._terms(query)
         if not terms:
             return []
         ranked = []
-        for source in self.sources.values():
+        for source in sources:
             for span in source.spans:
                 span_terms = self._terms(span.text)
                 overlap = len(terms & span_terms)
