@@ -37,6 +37,7 @@ jobs:
             --dataset examples/language_grounding_zh/alpha66_5000_leakfree_dataset.json \
             --vocab-sizes 2048 30500 32000 44000 \
             --self-vocab-size 30500 \
+            --matched-vocab-sizes 2351 \
             --repeats 3 \
             --output artifacts/halc_bpe_baseline.json
       - name: Upload benchmark report
