@@ -139,6 +139,16 @@ class NativeVersionPackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "outside the base fingerprint parameter schema"):
                 build_version_package(root, metadata=metadata, artifacts=paths)
 
+    def test_tied_embedding_checkpoint_accepts_shared_storage_alias(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "valid-tied-alias"
+            metadata, paths = self.make_package(root, tie_embeddings=True)
+            built = build_version_package(root, metadata=metadata, artifacts=paths)
+            verified = verify_version_package(
+                root, expected_package_sha256=built["package_sha256"],
+            )
+            self.assertEqual(verified["schema"], "adgi-training-version-package-v1")
+
     def test_tied_embedding_checkpoint_requires_lm_head_alias(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "missing-tied-alias"
