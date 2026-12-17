@@ -492,10 +492,12 @@ def load_native_checkpoint(
             raise ValueError("child parent_round_id does not match checkpoint round_id")
         if expected_multi_round.get("parent_checkpoint_sha256") != checkpoint_file_sha256:
             raise ValueError("parent checkpoint SHA-256 does not match the supplied checkpoint")
-        expected_ledger = expected_multi_round.get("prior_ledger_digest")
-        parent_output_ledger = normalized_saved_multi_round.get("output_ledger_digest")
-        if not expected_ledger or not parent_output_ledger or expected_ledger != parent_output_ledger:
-            raise ValueError("child prior_ledger_digest does not match parent output ledger digest")
+        # The prior ledger is a post-checkpoint extraction artifact, not a
+        # field that can be known when the parent checkpoint is first saved.
+        # Its actual digest is verified against the pinned source-context
+        # ledger by native_pretrain._validate_round_context before training.
+        if not expected_multi_round.get("prior_ledger_digest") or not expected_multi_round.get("prior_extractions_ref"):
+            raise ValueError("child round requires a pinned prior extraction ledger")
     if expected_sampler_config is not None:
         if not isinstance(expected_sampler_config, Mapping):
             raise TypeError("expected_sampler_config must be a mapping")
