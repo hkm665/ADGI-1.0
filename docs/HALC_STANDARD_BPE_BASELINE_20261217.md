@@ -52,6 +52,23 @@ Both BPE models train only on the training partition. All three are measured on 
 
 A result with actual_vocab_size below 32000 is explicitly marked as not reaching the target vocabulary; it is not presented as a matched-32k comparison. A narrow 4k/980 construction corpus cannot stand in for the missing general-language pretraining corpus.
 
+## HALC implementation result at matched 2,048 vocabulary
+
+The HALC literal n-gram prototype was run on the same alpha66 train/holdout split and same requested/actual vocabulary size as the BPE baselines.
+
+| Backend | Actual vocab | Holdout tokens | Tokens/CJK char | Train/mining seconds | Median encode seconds |
+|---|---:|---:|---:|---:|---:|
+| HALC literal n-gram dictionary | 2,048 | 7,927 | 0.82137 | 0.2410 | 0.00922 |
+| ADGI native ByteBPE | 2,048 | 6,076 | 0.62957 | 14.5261 | 0.02734 |
+| Hugging Face ByteLevel BPE | 2,048 | 5,861 | 0.60729 | 0.1495 | 0.00646 |
+| SentencePiece BPE | 2,048 | 5,943 | 0.61579 | 0.02934 | 0.00217 |
+
+All round trips passed. HALC used 30.46% more tokens than ADGI native ByteBPE, 35.25% more than Hugging Face ByteLevel BPE, and 33.38% more than SentencePiece BPE. Its 133,533-byte dictionary metadata is larger than the complete 118,044-byte training text partition.
+
+**Decision:** reject the current HALC L2-L4 literal n-gram tokenizer as a replacement for standard BPE on this diagnostic corpus. The result does not prove all possible multi-granular encodings are inferior, but it does show that the current candidate-mining/DP approach has no demonstrated advantage. Do not spend further engineering effort optimizing its n-gram vocabulary unless a materially different algorithm and a measurable reason are proposed. Parameterized templates and semantic alignment remain a separate research track.
+
+Workflow for the integrated HALC test and benchmark: [run #50077897331](https://github.com/hkm665/ADGI-1.0/actions/runs/50077897331). The HALC focused tests and compile check passed; the benchmark completed and uploaded artifact "halc-bpe-baseline". This run used code head bc8797c9355df9011223fe4035190a62d9993381; later changes to this report are documentation-only.
+
 ## Decision gates
 
 - **Gate A — corpus availability:** obtain a provenance-qualified, deduplicated and split-safe general Chinese/multilingual corpus. Do not label the 3M target manifest as collected data.
