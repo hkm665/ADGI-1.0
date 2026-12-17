@@ -563,6 +563,30 @@ class NativeTrainingTests(unittest.TestCase):
                 payload["training_state"]["training_config"]["activation_checkpointing"]
             )
 
+    def test_resume_rejects_activation_checkpoint_policy_mismatch_explicitly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "activation-policy-resume.pt"
+            source = build_model(self.config(activation_checkpointing=True))
+            train_native_transformer(
+                source, self.batches(),
+                config=NativeTrainingConfig(
+                    epochs=1, activation_checkpointing=True, seed=17,
+                ),
+                checkpoint_path=path,
+            )
+            target = build_model(self.config(activation_checkpointing=False))
+            with self.assertRaisesRegex(
+                ValueError,
+                "checkpoint activation_checkpointing does not match requested training policy",
+            ):
+                train_native_transformer(
+                    target, self.batches(),
+                    config=NativeTrainingConfig(
+                        epochs=1, activation_checkpointing=False, seed=17,
+                    ),
+                    resume_from=path,
+                )
+
     def test_training_updates_weights_and_writes_checkpoint(self):
         torch.manual_seed(4)
         model = build_model(self.config())
