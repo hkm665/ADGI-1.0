@@ -410,9 +410,10 @@ def main() -> int:
         report["results"].append(_train_tokenizers_bpe(
             train_texts, holdout_texts, vocab_size, args.repeats,
         ))
-        report["results"].append(_train_sentencepiece_bpe(
-            train_texts, holdout_texts, vocab_size, args.repeats,
-        ))
+        if vocab_size == 2048:
+            report["results"].append(_train_sentencepiece_bpe(
+                train_texts, holdout_texts, vocab_size, args.repeats,
+            ))
 
     report["all_round_trips_exact"] = all(row["exact_round_trip"] for row in report["results"])
     target_rows = [row for row in report["results"] if row["target_vocab_reached"] is not None]
