@@ -63,9 +63,11 @@ class LongContextCausalTrainer(nn.Module):
         if gradient_horizon_chunks is not None and (
             isinstance(gradient_horizon_chunks, bool)
             or not isinstance(gradient_horizon_chunks, int)
-            or gradient_horizon_chunks <= 0
+            or gradient_horizon_chunks < 2
         ):
-            raise ValueError("gradient_horizon_chunks must be a positive integer or None")
+            raise ValueError(
+                "gradient_horizon_chunks must be at least 2 for trainable cross-chunk memory, or None for FULL_BPTT"
+            )
         self.model = model
         self.chunk_size = chunk_size
         self.chunk_latent_count = chunk_latent_count
