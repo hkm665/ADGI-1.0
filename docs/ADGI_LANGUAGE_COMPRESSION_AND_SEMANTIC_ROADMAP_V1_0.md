@@ -1357,7 +1357,7 @@ For every configured reserved ID, `ADGINativeTransformer` now enforces:
 2. Reserved output logits are set to negative infinity, so generation cannot select those classes and the normal cross-entropy path gives them zero output-class gradient.
 3. A reserved ID appearing as a non-ignored next-token training target raises an error rather than being silently trained.
 4. The rule applies with tied and untied embeddings. With tied embeddings, tests explicitly verify that the reserved row receives zero gradient while active rows receive non-zero gradient.
-5. The default empty tuple preserves the prior model behavior and checkpoint config compatibility.
+5. The default empty tuple preserves prior model behavior. To retain legacy base-fingerprint compatibility, an empty reserved-row policy is omitted from the architecture fingerprint payload; a non-empty policy is included and any changed reserved-ID set invalidates the frozen architecture fingerprint.
 
 ### Exact paired-arm mapping
 
