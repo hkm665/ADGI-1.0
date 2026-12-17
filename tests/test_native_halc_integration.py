@@ -10,7 +10,9 @@ except ImportError:
 
 from adgi.halc import DictionaryEntry, HALCTokenizer
 from adgi.native_data import build_text_dataloaders
-from adgi.native_pretrain import (\n    _load_halc_dictionary, _validate_halc_dictionary_corpus, build_parser,\n)
+from adgi.native_pretrain import (
+    _load_halc_dictionary, _validate_halc_dictionary_corpus, build_parser,
+)
 from adgi.native_tokenizer_artifact import load_tokenizer_artifact, save_tokenizer_artifact
 
 
