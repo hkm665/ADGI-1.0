@@ -37,6 +37,18 @@ def _batch(tokenizer: ByteTokenizer, text: str) -> dict[str, torch.Tensor]:
     }
 
 
+def _model_state_sha256(model: torch.nn.Module) -> str:
+    """Hash every persisted parameter and buffer in a stable state-dict order."""
+    digest = hashlib.sha256()
+    for name, tensor in sorted(model.state_dict().items()):
+        value = tensor.detach().cpu().contiguous()
+        digest.update(name.encode("utf-8"))
+        digest.update(str(value.dtype).encode("ascii"))
+        digest.update(repr(tuple(value.shape)).encode("ascii"))
+        digest.update(value.view(torch.uint8).numpy().tobytes())
+    return digest.hexdigest()
+
+
 def run(*, steps: int, seed: int, output: Path) -> dict:
     if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
         raise ValueError("steps must be a positive integer")
@@ -117,6 +129,7 @@ def run(*, steps: int, seed: int, output: Path) -> dict:
             "controlled repeated-sample training did not reduce its training loss"
         )
 
+    trained_model_state_sha256 = _model_state_sha256(model)
     reloaded = build_model(config)
     reloaded_optimizer = torch.optim.AdamW(
         reloaded.parameters(), lr=1e-3, weight_decay=0.0,
@@ -132,11 +145,9 @@ def run(*, steps: int, seed: int, output: Path) -> dict:
         raise RuntimeError("reloaded checkpoint lost the optimizer-step counter")
     if not restored.get("optimizer_state_restored") or not reloaded_optimizer.state:
         raise RuntimeError("reloaded checkpoint did not restore AdamW optimizer state")
-    if not torch.equal(
-        next(model.parameters()).detach().cpu(),
-        next(reloaded.parameters()).detach().cpu(),
-    ):
-        raise RuntimeError("reloaded model parameters differ from the trained model")
+    reloaded_model_state_sha256 = _model_state_sha256(reloaded)
+    if reloaded_model_state_sha256 != trained_model_state_sha256:
+        raise RuntimeError("reloaded model state differs from the complete trained state_dict")
     prompt = torch.tensor([tokenizer.encode("ADGI", add_bos=True)], dtype=torch.long)
     reloaded.eval()
     with torch.inference_mode():
@@ -160,6 +171,9 @@ def run(*, steps: int, seed: int, output: Path) -> dict:
         "final_heldout_loss": final_validation_loss,
         "checkpoint_bytes": output.stat().st_size,
         "checkpoint_sha256": digest,
+        "trained_model_state_sha256": trained_model_state_sha256,
+        "reloaded_model_state_sha256": reloaded_model_state_sha256,
+        "model_state_round_trip": "passed",
         "checkpoint_reload": "passed",
         "optimizer_state_reload": "passed",
         "inference": "passed",
