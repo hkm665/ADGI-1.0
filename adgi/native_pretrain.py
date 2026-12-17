@@ -311,6 +311,7 @@ def main(argv=None) -> int:
         device=args.device,
         profile_id=args.profile,
         micro_batch_size=args.batch_size,
+        max_sequence_length=model_config.max_seq_len,
     )
     result = train_native_transformer(
         model,
