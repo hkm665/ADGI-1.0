@@ -322,10 +322,15 @@ def generate_probe(spec: dict, output_dir: Path) -> dict:
     reserved_ids_by_arm = {}
     for arm, payload in arms.items():
         local_entries = payload["lexicon"]["entries"]
+        # Special and byte-fallback IDs remain identity-mapped; dictionary
+        # IDs are remapped into the stable union vocabulary.
         local_to_model = {
+            str(token_id): token_id for token_id in range(BASE_VOCAB_SIZE)
+        }
+        local_to_model.update({
             str(BASE_VOCAB_SIZE + index): model_token_id_by_surface[entry["surface"]]
             for index, entry in enumerate(local_entries)
-        }
+        })
         local_surfaces = {entry["surface"] for entry in local_entries}
         reserved_ids = sorted(
             model_token_id_by_surface[surface]
