@@ -9,7 +9,7 @@ concurrency:
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, chatgpt/trained-cmr-runtime-benchmark-v2-20261217]
 jobs:
   native-transformer-cpu:
     runs-on: ubuntu-latest
