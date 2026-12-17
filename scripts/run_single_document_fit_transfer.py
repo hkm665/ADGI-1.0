@@ -1,6 +1,6 @@
 """Single-document fit and held-out transfer diagnostic for ADGI long-context training."""
 from __future__ import annotations
-import argparse, hashlib, json, math, time
+import argparse, hashlib, json, math, os, platform, time
 from pathlib import Path
 import torch
 from adgi.long_context_causal import LongContextCausalTrainer
@@ -61,6 +61,7 @@ def build_parser():
     p.add_argument("--grad-clip", type=float, default=1.0)
     p.add_argument("--seed", type=int, default=17)
     p.add_argument("--device", default="cpu")
+    p.add_argument("--revision", default=os.environ.get("GITHUB_SHA", "unknown"))
     p.add_argument("--cpu-threads", type=int, default=0)
     return p
 
@@ -121,6 +122,15 @@ def run_experiment(args) -> dict:
     report = {
         "schema": "adgi-single-document-fit-transfer-v1", "status": "MEASURED",
         "profile": args.profile, "model_config": config.to_dict(),
+        "environment": {
+            "device": str(device),
+            "device_name": torch.cuda.get_device_name(device) if device.type == "cuda" else (platform.processor() or platform.machine()),
+            "platform": platform.platform(),
+            "python_version": platform.python_version(),
+            "torch_version": torch.__version__,
+            "cpu_threads": torch.get_num_threads(),
+            "revision": args.revision,
+        },
         "base_model_parameter_count": sum(p.numel() for p in model.parameters()),
         "trainer_total_parameter_count": sum(p.numel() for p in trainer.parameters()),
         "tokenizer_artifact_sha256": tokenizer_info["tokenizer_sha256"],
