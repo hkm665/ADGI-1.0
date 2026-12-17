@@ -84,6 +84,20 @@ def _validate_evidence_sft_checkpoint(path: str) -> str:
             "evidence-SFT train/validation example manifest is incomplete or overlapping"
         )
 
+    train_groups = metadata.get("train_group_ids")
+    validation_groups = metadata.get("validation_group_ids")
+    if (
+        not isinstance(train_groups, list) or not train_groups
+        or not isinstance(validation_groups, list) or not validation_groups
+        or any(not isinstance(item, str) or not item for item in train_groups + validation_groups)
+        or len(set(train_groups)) != len(train_groups)
+        or len(set(validation_groups)) != len(validation_groups)
+        or set(train_groups) & set(validation_groups)
+    ):
+        raise NativeEvidenceRAGError(
+            "evidence-SFT train/validation scenario-family manifest is missing, duplicated or overlapping"
+        )
+
     completed_epochs = state.get("completed_epochs")
     global_step = state.get("global_step")
     if isinstance(completed_epochs, bool) or not isinstance(completed_epochs, int) or completed_epochs <= 0:
