@@ -360,6 +360,7 @@ def run_benchmark(
     learning_rate: float = 1e-4,
     checkpoint_path: str | None = None,
     gradient_horizon_chunks: int | None = 8,
+    model_config: NativeTransformerConfig | None = None,
 ) -> dict:
     source = _load_exact_utf8_source(source_path, byte_count)
     source_kind = "provided_utf8_file" if source_path else "synthetic_compute_control"
@@ -371,11 +372,16 @@ def run_benchmark(
     data_digest = hashlib.sha256(source).hexdigest()
     tokenizer_fingerprint = hashlib.sha256(b"byte-utf8-v1:vocab=260:bos=1:eos=2").hexdigest()
 
-    config = NativeTransformerConfig.adgi_48l_profile(
+    # Production/CLI runs use the canonical 48-layer profile. Tests may inject
+    # the explicit small profile to verify checkpoint semantics without paying
+    # for repeated 48-layer CPU construction in every unit-test process.
+    config = model_config or NativeTransformerConfig.adgi_48l_profile(
         vocab_size=tokenizer.vocab_size,
         enable_lcsi=True,
         dropout=0.0,
     )
+    if config.vocab_size != tokenizer.vocab_size:
+        raise ValueError("model_config vocab_size must match the byte tokenizer")
     model = build_model(config).to(device)
     trainer = LongContextCausalTrainer(
         model,
