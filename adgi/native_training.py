@@ -379,10 +379,15 @@ def load_native_checkpoint(
         if not isinstance(expected_base_fingerprint_manifest, Mapping):
             raise TypeError("expected_base_fingerprint_manifest must be a mapping")
         from .native_fingerprints import validate_base_fingerprint_manifest
-        validate_base_fingerprint_manifest(
-            expected_base_fingerprint_manifest, model.config, model=model,
-            tokenizer_metadata=payload.get("tokenizer_metadata", {}),
-        )
+        try:
+            validate_base_fingerprint_manifest(
+                expected_base_fingerprint_manifest, model.config, model=model,
+                tokenizer_metadata=payload.get("tokenizer_metadata", {}),
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "checkpoint frozen base fingerprint does not match the requested identity"
+            ) from exc
         if dict(saved_base_manifest) != dict(expected_base_fingerprint_manifest):
             raise ValueError("checkpoint frozen base fingerprint does not match the requested identity")
     # Older checkpoints predate the optional LCSI and MoE config fields.
