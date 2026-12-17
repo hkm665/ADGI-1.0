@@ -156,6 +156,10 @@ def _measure_arm(rows_by_split: dict[str, list[dict]], entries: list[DictionaryE
             "tokens_per_source_byte": total_tokens / source_bytes if source_bytes else 0.0,
         }
     test_rows = rows_by_split["test"]
+    token_to_entry = {
+        BASE_VOCAB_SIZE + i: entry
+        for i, entry in enumerate(tokenizer.entries)
+    }
     heldout_decomposition = []
     for row in test_rows:
         if row["task_type"] != "unseen_composition":
@@ -163,9 +167,22 @@ def _measure_arm(rows_by_split: dict[str, list[dict]], entries: list[DictionaryE
         member_surface = row["member_surface"]
         component_surfaces = row["component_surfaces"]
         ids = tokenizer.encode(member_surface, add_bos=False, add_eos=False)
+        encoded_component_sequence = [
+            token_to_entry[token_id].surface
+            for token_id in ids
+            if token_id in token_to_entry and token_to_entry[token_id].kind == "word"
+        ]
+        component_sequence_matches = encoded_component_sequence == component_surfaces
+        if not component_sequence_matches:
+            raise ValueError(
+                f"held-out member {row['member_id']} did not encode as its declared components: "
+                f"{encoded_component_sequence!r} != {component_surfaces!r}"
+            )
         heldout_decomposition.append({
             "member_id": row["member_id"],
             "component_surfaces": component_surfaces,
+            "encoded_component_sequence": encoded_component_sequence,
+            "component_sequence_matches": component_sequence_matches,
             "encoded_token_count": len(ids),
             "whole_phrase_token_present": any(token_id in phrase_ids for token_id in ids),
             "exact_round_trip": tokenizer.decode(ids) == member_surface,
