@@ -13,7 +13,9 @@ capabilities and must be integrated and tested independently.
 
 ## Invariants
 
-1. Input limit is measured in UTF-8 bytes, not characters or tokens.
+1. Raw byte ingress accepts only valid UTF-8 and enforces the limit before decoding;
+   text ingress is encoded strictly. The limit is measured in UTF-8 bytes, not
+   characters or tokens.
 2. Tokenizer pieces must reconstruct the original byte sequence exactly.
 3. Every token belongs to exactly one inference window; no truncation, omission,
    duplication, or cross-window byte gaps are permitted.
@@ -55,7 +57,12 @@ claiming useful learned retrieval.
   next turn, parent IDs are valid, and returned memory IDs resolve to exact raw
   evidence spans. Test session isolation and causal timestamp exclusion.
 - Model integration: run with the actual 48-layer ADGI model and assert all 48
-  blocks execute for every window.
+  blocks execute for every window. The runtime's forward hooks verify this per
+  window rather than trusting a model-reported layer count.
+- CI includes an exact 614,400-byte ingress/coverage test using a deterministic
+  48-layer test double; this verifies byte/window accounting, not production
+  memory or latency. The real 48-layer integration test separately exercises
+  LCSI causal-memory conditioning on later windows.
 - Capacity: run 100 KiB, 300 KiB, and exactly 614,400 bytes while recording
   peak RSS/VRAM, throughput, latency, window count, and source/evidence hashes.
 - Reasoning: add learned causal-memory/query integration and evaluate retrieval
