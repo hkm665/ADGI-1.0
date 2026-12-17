@@ -160,6 +160,19 @@ class NativeVersionPackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing the lm_head.weight state alias"):
                 build_version_package(root, metadata=metadata, artifacts=paths)
 
+    def test_tied_embedding_alias_rejects_wrong_view_even_when_storage_is_shared(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "wrong-tied-view"
+            metadata, paths = self.make_package(root, tie_embeddings=True)
+            checkpoint_path = root / paths["model_checkpoint"]
+            checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+            checkpoint["model_state"]["lm_head.weight"] = (
+                checkpoint["model_state"]["lm_head.weight"].view(-1)
+            )
+            torch.save(checkpoint, checkpoint_path)
+            with self.assertRaisesRegex(ValueError, "outside the base fingerprint parameter schema"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
     def test_tied_embedding_alias_must_share_storage_not_only_equal_values(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "copied-tied-alias"
