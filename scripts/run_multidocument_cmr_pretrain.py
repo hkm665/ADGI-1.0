@@ -291,6 +291,7 @@ def run(args) -> dict:
         random.Random(args.seed + epoch).shuffle(order)
         epoch_stats = {"documents": 0, "target_tokens": 0, "memory_writes_consumed": 0,
                        "base_only_documents": 0, "optimizer_steps": 0,
+                       "optimizer_step_target_tokens": [],
                        "lm_loss_nats_per_token": 0.0,
                        "memory_aux_loss_per_write": 0.0}
         epoch_lm_loss_numerator = 0.0
@@ -393,6 +394,7 @@ def run(args) -> dict:
                     raise FloatingPointError(f"optimizer produced non-finite CMR parameter {name}")
             optimizer_steps += 1
             epoch_stats["optimizer_steps"] += 1
+            epoch_stats["optimizer_step_target_tokens"].append(total_targets)
         epoch_stats["cmr_gradient_l2_by_parameter"] = {
             name: math.sqrt(value)
             for name, value in epoch_cmr_gradient_sq_by_parameter.items()
@@ -450,7 +452,8 @@ def run(args) -> dict:
         "optimizer_config": optimizer_config, "optimizer_steps": optimizer_steps,
         "training_memory_writes_consumed": total_train_writes,
         "memory_state_layout": memory_state_layout,
-        "document_memory_reset_audit": {
+        "training_document_memory_reset_audit": {
+            "digest_scheme": "sha256; empty sentinel=adgi-cmr-empty-request-memory-v1; tensor=canonical JSON(shape,dtype)||contiguous CPU tensor bytes",
             "reset_count": len(reset_audit_events),
             "initial_empty_state_digest": empty_memory_digest,
             "all_post_reset_digests_match_empty": all(
