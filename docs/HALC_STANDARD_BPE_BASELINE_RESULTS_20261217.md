@@ -116,11 +116,11 @@ Only after tokenizer-level results justify it should a small, compute-budgeted m
 
 ## 8. V1.4 four-arm diagnostic extension (not a real-corpus result)
 
-**Implementation revision:** 979b3bfdb446d5394931d41fab30d5a021549155  
-**Workflow:** [#50100578249](https://github.com/hkm665/ADGI-1.0/actions/runs/50100578249)  
-**Artifact:** [JSON benchmark artifact](https://github.com/hkm665/ADGI-1.0/actions/runs/50100578249/artifacts/17137729906)
+**Latest verified implementation revision:** a2ed67dcbc6121340a038cebeefd95a29c1cc9db  
+**Workflow:** [#50100731587](https://github.com/hkm665/ADGI-1.0/actions/runs/50100731587)  
+**Artifact:** [JSON benchmark artifact](https://github.com/hkm665/ADGI-1.0/actions/runs/50100731587/artifacts/17137618279)
 
-This run added the Unicode character + byte fallback arm, the ADGI literal word/phrase dictionary arm, and requested ByteLevel BPE sizes 30.5K, 32K and 44K. It still used the same 3,943-record training / 980-record holdout alpha66 synthetic diagnostic corpus. All exact round trips passed.
+This run added the Unicode character + byte fallback arm, the ADGI literal word/phrase dictionary arm, and requested ByteLevel BPE sizes 30.5K, 32K and 44K. It still used the same 3,943-record training / 980-record holdout alpha66 synthetic diagnostic corpus. All exact round trips passed. The final run keeps SentencePiece only as the matched 2,048-token cross-check rather than repeating it at every larger requested size.
 
 | Arm | Requested vocabulary | Actual vocabulary | Holdout tokens | Tokens/CJK char | Dictionary metadata |
 |---|---:|---:|---:|---:|---:|
