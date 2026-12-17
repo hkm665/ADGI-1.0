@@ -83,7 +83,7 @@ The trainer now exposes `memory_aux_loss_coefficient` as an explicit finite non-
 
 Regression tests cover the separate scaling contract and reject restoring a checkpoint under a different memory auxiliary coefficient before any trainer/optimizer state mutation. These are calibration primitives, not evidence that the default native-pretraining CLI is already integrated with CMR.
 
-Next implementation step: an opt-in multi-document CMR training entrypoint should tokenize documents with the frozen artifact, reset memory at every document boundary, batch gradient accumulation across independent document streams, and report memory writes consumed by later chunks, per-module gradients, relative parameter updates, gradient cosine, and matched held-out memory-on/off loss. Keep LCSI as a separate optional conditioning channel.
+Next implementation step: an opt-in multi-document CMR training entrypoint should tokenize documents with the frozen artifact, reset memory at every document boundary, batch gradient accumulation across independent document streams, and report memory writes consumed by later chunks, per-module gradients, relative parameter updates, gradient cosine, and matched held-out memory-on/off loss. Keep context-prefix conditioning and any dedicated LCSI record-state path as separate optional channels.
 The single-document fit/transfer experiment now exposes `--memory-aux-loss-coefficient` (default 0.05), validates it as finite and non-negative before file I/O, passes it into the trainer, and records the chosen coefficient in the report. Its end-to-end smoke fixture exercises a non-default coefficient; a negative-value regression ensures invalid sweeps fail closed. This enables controlled coefficient experiments without editing source constants.
 ## Multi-document CMR integration design (next implementation target)
 
@@ -109,7 +109,7 @@ The new independent scales make the group objective equivalent to token-weighted
 
 ### Required report and experiment arms
 
-- Run base-only, LCSI-only, CMR-only and LCSI+CMR as distinct ablation arms. LCSI context prefixes and CMR recurrent memory must have separate parameter/gradient/read telemetry.
+- Run base-only, context-prefix-only, CMR-only and context-prefix+CMR as distinct ablation arms. Context-prefix conditioning and CMR recurrent memory must have separate parameter/gradient/read telemetry. Add a dedicated LCSI record-state encoder/reader arm only when the data pipeline explicitly supplies `cognitive_state_input_ids` or vectors.
 - For CMR, compare memory-enabled and memory-disabled held-out loss using the same trained base Transformer weights and same token positions/targets.
 - Record train/held-out token-length distributions, chunks/document, consumed writes, subsequent reads, targets predicted with prior memory, memory auxiliary loss, LM loss, per-module gradient norm, gradient cosine between LM and memory objectives, parameter-relative update, optimizer steps and hardware throughput.
 - Ensure held-out documents never receive backward; ensure no memory crosses document boundaries; verify exactly-once target coverage including chunk boundaries.
