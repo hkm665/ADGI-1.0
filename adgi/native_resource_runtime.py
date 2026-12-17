@@ -120,11 +120,14 @@ def run_native_pretraining_preflight(
         host_free_bytes=host_available,
     )
     loader_snapshot = _sampler_snapshot(train_batches)
+    cpu_rng_before_loader = torch.get_rng_state()
     try:
         batch = next(iter(train_batches), None)
     finally:
-        # The probe must not consume the deterministic training order.
+        # The probe must not consume the deterministic training order or
+        # advance the global CPU RNG through DataLoader iterator construction.
         _restore_sampler(loader_snapshot)
+        torch.set_rng_state(cpu_rng_before_loader)
     if batch is None:
         raise ValueError("preflight training loader is empty")
     input_ids = batch.get("input_ids") if isinstance(batch, Mapping) else None
