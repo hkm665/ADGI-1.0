@@ -31,8 +31,9 @@ document as an independent causal stream.
 - The report captures a held-out baseline before the first optimizer step and
   post-epoch memory-on/memory-off evaluations.
 - Training telemetry includes token-weighted LM loss, write-weighted memory
-  consistency loss, per-CMR-parameter pre/post-clip gradient norms, and final
-  per-parameter checkpoint deltas.
+  consistency loss, per-CMR-parameter pre/post-clip gradient norms, final
+  per-parameter checkpoint deltas, and the actual recurrent-state tensor shape,
+  dtype, element count and storage bytes.
 
 ## Example
 
