@@ -46,10 +46,8 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
     @staticmethod
     def _tokenizer_metadata():
         return {
-            "tokenizer": "byte-utf8-v1",
+            "kind": "byte-utf8-v1",
             "vocab_size": 260,
-            "bos_token_id": 1,
-            "eos_token_id": 2,
         }
 
     @staticmethod
