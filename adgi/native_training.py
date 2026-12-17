@@ -268,6 +268,7 @@ def load_native_checkpoint(
     expected_cognitive_state_mode: Optional[str] = None,
     allow_legacy_pooled_mode: bool = False,
     expected_replay_config: Optional[Mapping[str, Any]] = None,
+    expected_sampler_config: Optional[Mapping[str, Any]] = None,
     replay_buffer: Any = None,
     require_replay_state: bool = False,
 ) -> dict[str, Any]:
@@ -360,6 +361,20 @@ def load_native_checkpoint(
     training_metadata = payload.get("training_state", {})
     if not isinstance(training_metadata, Mapping):
         raise ValueError("checkpoint training_state must be a mapping")
+    if expected_sampler_config is not None:
+        if not isinstance(expected_sampler_config, Mapping):
+            raise TypeError("expected_sampler_config must be a mapping")
+        saved_sampler = training_metadata.get("sampler")
+        if not isinstance(saved_sampler, Mapping):
+            raise ValueError("checkpoint is missing deterministic data sampler state")
+        for key, expected_value in expected_sampler_config.items():
+            if saved_sampler.get(key) != expected_value:
+                raise ValueError(f"checkpoint sampler {key} does not match requested data loader")
+        completed_epochs = training_metadata.get("completed_epochs")
+        saved_epoch = saved_sampler.get("epoch")
+        if (isinstance(completed_epochs, bool) or not isinstance(completed_epochs, int)
+                or completed_epochs <= 0 or saved_epoch != completed_epochs - 1):
+            raise ValueError("checkpoint sampler epoch does not match completed training epochs")
     # Partial snapshots are valid for inference/evaluation, but must never be
     # mistaken for resumable training state. Reject before mutating model or
     # optimizer objects supplied by the caller.
@@ -723,8 +738,16 @@ def train_native_transformer(
     sampler_load_state_dict = getattr(sampler, "load_state_dict", None)
     sampler_set_epoch = getattr(sampler, "set_epoch", None)
     if resume_from is not None:
+        expected_sampler_config = None
+        if callable(sampler_state_dict):
+            current_sampler_state = sampler_state_dict()
+            expected_sampler_config = {
+                "schema": current_sampler_state.get("schema"),
+                "seed": current_sampler_state.get("seed"),
+            }
         restored = load_native_checkpoint(
             resume_from, model, optimizer=optimizer, map_location=device,
+            expected_sampler_config=expected_sampler_config,
             expected_ewc_state=ewc_state if ewc_strength > 0 else None,
             require_ewc_state=ewc_strength > 0,
             expected_ewc_strength=ewc_strength,
