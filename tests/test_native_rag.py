@@ -12,6 +12,7 @@ except ImportError:
 
 from adgi.foundation_retrieval import FoundationRetrievalHit
 from adgi.native_evidence import EvidenceRecord, build_evidence_context
+from adgi.native_evidence_prompt import build_native_evidence_answer_prompt
 from adgi.native_evidence_answerer import NativeTransformerEvidenceAnswerer
 from adgi.native_rag import NativeEvidenceRAGPipeline
 from adgi.nlp_system import NLPSystem, NLPSystemError
@@ -427,6 +428,13 @@ class NativeEvidenceRAGTests(unittest.TestCase):
                         trusted_scope={"tenant_id": "tenant-a"},
                         authorize_evidence=self.authorize,
                     )
+
+    def test_serving_prompt_uses_the_canonical_sft_prompt_builder(self):
+        question = "  How does feature X work?  "
+        self.assertEqual(
+            NativeTransformerEvidenceAnswerer._prompt_text(question),
+            build_native_evidence_answer_prompt(question),
+        )
 
     def test_context_selection_reserves_configured_generation_tokens(self):
         question = "Does feature X work?"

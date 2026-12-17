@@ -12,6 +12,7 @@ from adgi.native_evidence_sft_data import (
     split_evidence_sft_examples,
 )
 from adgi.native_training import NativeTrainingConfig, train_native_transformer
+from adgi.native_evidence_prompt import build_native_evidence_answer_prompt
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 
 
@@ -134,6 +135,7 @@ class NativeEvidenceSFTDataTests(unittest.TestCase):
         prompt_text = ByteTokenizer().decode(sample["input_ids"][:first_target].tolist())
         self.assertIn("\nQuestion:", prompt_text)
         self.assertNotIn(r"\nQuestion:", prompt_text)
+        self.assertEqual(prompt_text, build_native_evidence_answer_prompt("问题甲"))
         self.assertEqual(int(sample["labels"][-1]), ByteTokenizer.EOS)
         context_text = ByteTokenizer().decode(sample["context_input_ids"].tolist())
         self.assertIn("甲事实", context_text)
