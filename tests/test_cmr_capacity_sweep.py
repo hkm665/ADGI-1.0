@@ -5,7 +5,9 @@ import torch
 
 from adgi.native_tokenizer_artifact import save_tokenizer_artifact
 from adgi.native_transformer import ByteTokenizer
-from scripts.run_cmr_capacity_sweep import _training_plan, run_sweep
+from scripts.run_cmr_capacity_sweep import (
+    _training_plan, _validate_measured_training_budgets, run_sweep,
+)
 
 
 def test_capacity_sweep_runs_one_paired_smoke_case_and_persists_identity(tmp_path):
@@ -100,3 +102,21 @@ def test_capacity_training_plan_rejects_unfair_budget():
 
     with pytest.raises(ValueError, match="training-token budget"):
         _training_plan(65_536, 100_000, 65_536, 0.01)
+
+
+
+def test_capacity_budget_validation_uses_budget_tolerance_not_length_tolerance():
+    import pytest
+
+    # A 3% mismatch must fail under the 1% training-budget contract even if
+    # document-length acceptance is configured more loosely at 5%.
+    with pytest.raises(RuntimeError, match="requested training-token budget"):
+        _validate_measured_training_budgets([1_030_000, 1_000_000], 1_000_000, 0.01)
+
+
+def test_capacity_budget_validation_checks_pairwise_spread():
+    import pytest
+
+    # Both arms are within 1% of the nominal budget, but their spread exceeds 1%.
+    with pytest.raises(RuntimeError, match="differ from one another"):
+        _validate_measured_training_budgets([1_009_000, 991_000], 1_000_000, 0.01)
