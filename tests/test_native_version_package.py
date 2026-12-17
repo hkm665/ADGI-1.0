@@ -90,6 +90,38 @@ class NativeVersionPackageTests(unittest.TestCase):
             metadata["parent_checkpoint_sha256"] = hashlib.sha256(files["parent_checkpoint"]).hexdigest()
         return metadata, paths
 
+    def test_checkpoint_architecture_and_tokenizer_must_match_base_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "architecture-mismatch"
+            metadata, paths = self.make_package(root)
+            wrong_config = NativeTransformerConfig(
+                vocab_size=260, d_model=32, n_layers=48, n_heads=2,
+                n_kv_heads=1, d_ff=64, max_seq_len=32,
+            )
+            wrong_model = ADGINativeTransformer(wrong_config)
+            save_native_checkpoint(
+                root / paths["model_checkpoint"],
+                wrong_model,
+                tokenizer_metadata=tokenizer_to_artifact_metadata(ByteTokenizer()),
+            )
+            with self.assertRaisesRegex(ValueError, "architecture does not match"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "tokenizer-mismatch"
+            metadata, paths = self.make_package(root)
+            model = ADGINativeTransformer(NativeTransformerConfig(
+                vocab_size=260, d_model=16, n_layers=48, n_heads=2,
+                n_kv_heads=1, d_ff=32, max_seq_len=32,
+            ))
+            save_native_checkpoint(
+                root / paths["model_checkpoint"],
+                model,
+                tokenizer_metadata={"tokenizer": "forged-tokenizer", "vocab_size": 260},
+            )
+            with self.assertRaisesRegex(ValueError, "tokenizer does not match"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
     def test_build_verify_and_detect_artifact_tampering(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "package"
