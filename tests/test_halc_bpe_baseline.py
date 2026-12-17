@@ -5,7 +5,29 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.run_halc_bpe_baseline import _load_corpus, _train_character_fallback
+from scripts.run_halc_bpe_baseline import (
+    _load_corpus, _matched_vocab_comparisons, _train_character_fallback,
+)
+
+
+class MatchedVocabularyComparisonTests(unittest.TestCase):
+    def test_only_exact_actual_vocabulary_sizes_are_compared(self) -> None:
+        rows = [
+            {"backend": "HALC n-gram dictionary + byte fallback",
+             "actual_vocab_size": 2351, "requested_vocab_size": 2351,
+             "token_count": 7000, "exact_round_trip": True},
+            {"backend": "Hugging Face tokenizers ByteLevel BPE (Rust)",
+             "actual_vocab_size": 2351, "requested_vocab_size": 2351,
+             "token_count": 6000, "exact_round_trip": True},
+            {"backend": "Hugging Face tokenizers ByteLevel BPE (Rust)",
+             "actual_vocab_size": 2048, "requested_vocab_size": 2048,
+             "token_count": 6100, "exact_round_trip": True},
+        ]
+        pairs = _matched_vocab_comparisons(rows)
+        self.assertEqual(len(pairs), 1)
+        self.assertEqual(pairs[0]["actual_vocab_size"], 2351)
+        self.assertAlmostEqual(pairs[0]["halc_token_delta_percent_vs_hf_bpe"], 1000 / 60)
+        self.assertTrue(pairs[0]["both_exact_round_trip"])
 
 
 class CharacterFallbackBaselineTests(unittest.TestCase):
