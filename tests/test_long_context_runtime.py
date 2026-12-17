@@ -79,7 +79,7 @@ class LongContextRuntimeTests(unittest.TestCase):
         runtime = LongContextRuntime(model, self.tokenizer, chunk_tokens=64)
         with self.assertRaisesRegex(RuntimeContextError, "exceeds context window"):
             runtime.process_request(
-                "budget-over", b"payload", serialized_prompt="x" * 100,
+                "budget-over", b"payload", serialized_prompt="payload" + "x" * 94,
                 context_window_tokens=100, output_reserve_tokens=10,
             )
         self.assertEqual(model.calls, [])
