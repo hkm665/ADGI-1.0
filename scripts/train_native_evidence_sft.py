@@ -26,6 +26,10 @@ from adgi.native_evidence_sft_data import (
 )
 from adgi.native_language_provider import NativeTransformerLanguageProvider
 from adgi.native_training import NativeTrainingConfig, save_native_checkpoint, train_native_transformer
+from adgi.native_evidence_prompt import (
+    EVIDENCE_ANSWER_PROMPT_TEMPLATE_ID,
+    EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256,
+)
 
 
 def parse_args():
@@ -112,6 +116,8 @@ def main():
     metadata = {
         **tokenizer_metadata,
         "objective": "native-evidence-conditioned-answer-sft-v1",
+        "prompt_template_id": EVIDENCE_ANSWER_PROMPT_TEMPLATE_ID,
+        "prompt_template_sha256": EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256,
         "pretrained_checkpoint_sha256": pretrained_sha256,
         "pretrained_global_step": base_global_step,
         "dataset_sha256": dataset_sha256,
