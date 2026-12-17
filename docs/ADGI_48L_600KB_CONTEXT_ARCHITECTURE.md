@@ -1,6 +1,6 @@
 # ADGI canonical 48-layer base model and long-context architecture
 
-**Status:** canonical 48-layer architecture; formal context-window target 256K tokens, first stable acceptance milestone 128K tokens. The existing 614,400-byte UTF-8 ingress contract is a separate compatibility/runtime request limit, not the model's context-window specification. Neither long-context milestone is considered achieved until measured with a real checkpoint and named target hardware.
+**Status:** canonical 48-layer architecture; formal context-window target 256K tokens, first stable acceptance milestone 128K tokens. Raw UTF-8 ingress is protected by a configurable 4 MiB safety guard; it is not the model's context-window specification. Neither long-context milestone is considered achieved until measured with a real checkpoint and named target hardware.
 
 ## Architecture decision
 
@@ -23,11 +23,11 @@ The context window is the total token budget for one model request: system instr
 
 The current 48-layer profile's `max_seq_len=4096` is the bounded active computation window used by chunked execution, not the total request context. `max_position_embeddings=1_000_000` is a positional-encoding ceiling, not evidence that the full 1M context is supported. Keep these concepts separate. Do not set `max_seq_len=256K` as a shortcut: that would change active attention memory and compute characteristics and bypass the bounded-window design.
 
-## Separate 600 KiB UTF-8 ingress compatibility contract
+## Separate raw UTF-8 ingress safety guard
 
-The existing **614,400-byte** limit is retained as a per-request UTF-8 byte-ingress compatibility contract for the external-LLM conversation/runtime path. It is not the model's token context-window size, not a 600K-token setting, not a pretraining sample-size requirement, and not a cumulative multi-turn session cap. Requests below the cap are valid; requests above it must fail explicitly rather than be silently truncated.
+The previous **614,400-byte** limit is retired as a product/context constraint. Raw request intake now has a configurable **4 MiB safety guard** to prevent unbounded allocations; this is only a byte-level resource guard and may be raised when deployment hardware and service policy permit. The authoritative request limit is the exact serialized-prompt token budget: 128K tokens for first stable acceptance and 256K tokens as the formal design target. It covers system instructions, history, current input, retrieved memory and tool content together. No byte count is a substitute for that token check.
 
-A 614,400-byte payload can tokenize to a tokenizer-dependent number of tokens. Therefore byte ingress acceptance and token-window acceptance are separate tests. A request can satisfy the byte limit yet exceed the configured total token budget once system/history/tool content is included.
+UTF-8 byte length and token count are tokenizer- and content-dependent. Therefore raw-byte safety and token-window acceptance are separate tests. A request can fit the 4 MiB raw-input guard yet exceed the configured total token budget once system/history/tool content is included.
 
 The bounded runtime contract is:
 
@@ -42,9 +42,9 @@ The active per-pass sequence window is bounded by `max_seq_len`; the canonical p
 
 ## Runtime acceptance gate
 
-The 600 KiB byte-ingress compatibility acceptance must use a fresh process and record:
+Raw-ingress safety acceptance must use a fresh process and record the actual byte count; model context acceptance must separately use a real tokenizer and record the actual serialized-prompt token count:
 
-- exactly 614,400 UTF-8 source bytes and source SHA-256;
+- exact UTF-8 source byte count and source SHA-256 (include cases above the retired 614,400-byte threshold);
 - tokenizer class, vocabulary size, canonical metadata digest, tokenizer artifact provenance and actual token count;
 - model checkpoint SHA-256 and model shape/parameter count;
 - window count, exact byte/token coverage and reconstructed evidence digest;
@@ -52,11 +52,11 @@ The 600 KiB byte-ingress compatibility acceptance must use a fresh process and r
 - CMR configuration and checkpoint identity if learned causal memory is enabled; random CMR weights may prove wiring only, not retrieval quality;
 - elapsed time, bytes/sec, tokens/sec, peak RSS/VRAM, hardware, Python and PyTorch versions.
 
-Use `scripts/benchmark_long_context_runtime.py --bytes 614400 --input-file <source.txt> --checkpoint <trained-48l-checkpoint> --tokenizer-metadata <matching-tokenizer-metadata>` for a trained base-model checkpoint. To test trained causal-retrieval memory together with the model, use `--causal-memory-checkpoint <LONG_CONTEXT_CAUSAL_LM-checkpoint>` instead of `--checkpoint`; this checkpoint contains both Transformer and causal-memory runtime state. Set `--chunk-tokens`, `--memory-capacity` and `--memory-slots` to the exact values recorded in its training identity. The benchmark rejects model/tokenizer/checkpoint identity mismatches. Omit `--input-file` only for synthetic compute-control data. Without a trained checkpoint it uses seeded random weights and is compute-path evidence only. Without a provenance-qualified tokenizer artifact, tokenizer metadata presence alone is not proof of production tokenizer status.
+Use `scripts/benchmark_long_context_runtime.py --bytes 131072 --input-file <source.txt> --checkpoint <trained-48l-checkpoint> --tokenizer-metadata <matching-tokenizer-metadata>` as the byte-tokenizer 128K first-milestone baseline, and record the actual tokenizer token count for a trained base-model checkpoint. To test trained causal-retrieval memory together with the model, use `--causal-memory-checkpoint <LONG_CONTEXT_CAUSAL_LM-checkpoint>` instead of `--checkpoint`; this checkpoint contains both Transformer and causal-memory runtime state. Set `--chunk-tokens`, `--memory-capacity` and `--memory-slots` to the exact values recorded in its training identity. The benchmark rejects model/tokenizer/checkpoint identity mismatches. Omit `--input-file` only for synthetic compute-control data. Without a trained checkpoint it uses seeded random weights and is compute-path evidence only. Without a provenance-qualified tokenizer artifact, tokenizer metadata presence alone is not proof of production tokenizer status.
 
 ## Separate training and quality gates
 
-Pretraining is a separate workload. It should use efficient length-bucketed, boundary-safe packed samples, with training sequence lengths selected for the target hardware and objective. Do not confuse the 600 KiB runtime request limit with a requirement to backpropagate through one 600 KiB training sample.
+Pretraining is a separate workload. It should use efficient length-bucketed, boundary-safe packed samples, with training sequence lengths selected for the target hardware and objective. Do not confuse the 128K/256K runtime token-window targets with a requirement to backpropagate through one 128K/256K training sample.
 
 Training acceptance separately covers:
 - finite loss and finite/nonzero gradients in all active model and memory modules;
@@ -65,13 +65,13 @@ Training acceptance separately covers:
 - leakage-safe train/validation/holdout splits;
 - held-out Chinese multi-turn understanding, long-range dependency, correction, reference resolution and exact-detail retrieval.
 
-Passing a short 48-layer gradient test or a synthetic runtime capacity benchmark does not establish semantic quality. Passing a small runtime smoke does not establish the 600 KiB resource gate.
+Passing a short 48-layer gradient test or a synthetic runtime capacity benchmark does not establish semantic quality. Passing a small runtime smoke does not establish 128K/256K context quality or target-hardware feasibility.
 
 ## Resource and release rule
 
 Chunking bounds active attention memory but does not remove the cost of processing every token through all 48 layers. If the named target hardware cannot complete the requested runtime, fail explicitly and report the resource boundary; never silently skip chunks or layers.
 
-The alpha.89 candidate uses the 48-layer profile as its canonical base. Do not promote the 80-layer experiment to the default. Do not declare the 128K milestone or 256K design target achieved until token-counted end-to-end tests, position correctness, long-range quality evaluation and named-hardware resource measurements pass. Separately, do not declare the 614,400-byte ingress compatibility contract complete until its exact byte gate passes.
+The alpha.89 candidate uses the 48-layer profile as its canonical base. Do not promote the 80-layer experiment to the default. Do not declare the 128K milestone or 256K design target achieved until token-counted end-to-end tests, position correctness, long-range quality evaluation and named-hardware resource measurements pass. The 4 MiB raw-byte guard is a configurable service-safety policy, not a model capability milestone.
 
 
 ## Exact whole-request token budget implementation
