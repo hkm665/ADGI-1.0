@@ -38,7 +38,7 @@ The bounded runtime contract is:
 5. Where configured, read/write causal memory between windows and preserve parent IDs, timestamps and source-evidence references.
 6. Keep exact source spans available for evidence recovery; latent compression is not lossless.
 
-The active per-pass sequence window is bounded by `max_seq_len`; the canonical profile starts at 4,096 positions with a one-million-position RoPE capacity. Window positions reset locally. Cross-window CMR/evidence links do **not** make this equivalent to dense global attention over the entire 600 KiB payload.
+The active per-pass sequence window is bounded by `max_seq_len`; the canonical profile starts at 4,096 positions with a one-million-position RoPE capacity. Window positions reset locally. Cross-window CMR/evidence links do **not** make this equivalent to dense global attention over the complete admitted token context.
 
 ## Runtime acceptance gate
 
