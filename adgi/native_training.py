@@ -500,7 +500,7 @@ def _prepare_batch(batch: Mapping[str, Any], device: Any) -> dict[str, Any]:
         raise TypeError("each training batch must be a mapping containing input_ids")
     prepared = {}
     allowed = {
-        "input_ids", "attention_mask", "labels", "position_ids", "segment_ids",
+        "input_ids", "attention_mask", "labels", "position_ids", "segment_ids", "segment_offsets",
         "context_input_ids", "context_type_ids", "context_attention_mask",
         "cognitive_state_vectors", "cognitive_state_mask",
         "cognitive_state_input_ids", "cognitive_state_type_ids",
@@ -510,6 +510,11 @@ def _prepare_batch(batch: Mapping[str, Any], device: Any) -> dict[str, Any]:
     if unknown:
         raise ValueError(f"unsupported batch fields: {sorted(unknown)}")
     for key, value in batch.items():
+        if key == "segment_offsets":
+            if not isinstance(value, (list, tuple)):
+                raise TypeError("segment_offsets must be a batch-sized list/tuple")
+            prepared[key] = value
+            continue
         if key == "cognitive_state_mode":
             if not isinstance(value, str) or value not in ("pooled", "cross_attention"):
                 raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
