@@ -225,6 +225,8 @@ def run(args) -> dict:
                 if name not in memory_names or parameter.grad is None:
                     continue
                 norm_sq = float(parameter.grad.detach().float().pow(2).sum().cpu())
+                if not math.isfinite(norm_sq):
+                    raise FloatingPointError(f"non-finite CMR gradient for {name}")
                 grad_norm_sq += norm_sq
                 cmr_gradient_l2_by_parameter[name] = math.sqrt(norm_sq)
                 epoch_cmr_gradient_sq_by_parameter[name] = (
@@ -235,12 +237,17 @@ def run(args) -> dict:
                 if name not in memory_names or parameter.grad is None:
                     continue
                 norm_sq = float(parameter.grad.detach().float().pow(2).sum().cpu())
+                if not math.isfinite(norm_sq):
+                    raise FloatingPointError(f"non-finite clipped CMR gradient for {name}")
                 clipped_grad_norm_sq += norm_sq
                 cmr_clipped_gradient_l2_by_parameter[name] = math.sqrt(norm_sq)
                 epoch_cmr_post_clip_gradient_sq_by_parameter[name] = (
                     epoch_cmr_post_clip_gradient_sq_by_parameter.get(name, 0.0) + norm_sq
                 )
             optimizer.step()
+            for name, parameter in trainer.named_parameters():
+                if name in memory_names and not torch.isfinite(parameter.detach()).all().item():
+                    raise FloatingPointError(f"optimizer produced non-finite CMR parameter {name}")
             optimizer_steps += 1
             epoch_stats["optimizer_steps"] += 1
         epoch_stats["cmr_gradient_l2_by_parameter"] = {
@@ -272,6 +279,8 @@ def run(args) -> dict:
     for name, parameter in trainer.named_parameters():
         if name in memory_names:
             delta = float((parameter.detach() - before[name]).float().norm().cpu())
+            if not math.isfinite(delta):
+                raise FloatingPointError(f"non-finite final CMR parameter delta for {name}")
             changed[name] = {"parameter_delta_l2": delta, "updated": delta > 0.0}
     changed_count = sum(v["updated"] for v in changed.values())
     if total_train_writes <= 0:
