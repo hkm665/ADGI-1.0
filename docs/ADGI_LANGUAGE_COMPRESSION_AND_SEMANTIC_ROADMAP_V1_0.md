@@ -1168,9 +1168,9 @@ Held-out 端使用 trie + 动态规划，在每个文本跨度上选择总物理
 
 覆盖率工具为每个候选项支持显式 `match_policy`：
 - `substring`：精确 Unicode 码点子串匹配。适用于经过审核、允许嵌入更长中文组合的词项，例如“审批”匹配“法务审批”。
-- `unicode_word_boundary`：要求短语左右边界不是 Unicode 字母/数字或下划线。适用于英文等有空格/词边界习惯的场景，防止 “manager approval” 错误命中 “xmanager approvalworkflow”。
+- `unicode_word_boundary`：要求短语左右边界不是 Unicode 字母、组合标记、数字或连接标点（按 Unicode General Category L/M/N/Pc 判断）。适用于英文等有空格/词边界习惯的场景，防止 “manager approval” 错误命中 “xmanager approvalworkflow”。
 
-默认值为 `substring`，仅为兼容现有中文实验；进入真实语料前必须按语言和词项明确审核策略。Unicode alphanumeric boundary 不是完整的语言学分词器，也不能用于中文自然词边界判定。频次统计与 held-out 匹配必须使用同一策略，避免准入统计与实际覆盖口径不一致。
+默认值为 `substring`，仅为兼容现有中文实验；进入真实语料前必须按语言和词项明确审核策略。该规则是保守的 Unicode General Category 边界近似，不是完整 UAX #29 词边界实现，也不是语言学分词器；它将组合附加符号（如分解形式 café 中的重音标记）视为词项延续字符，且不能用于中文自然词边界判定。频次统计与 held-out 匹配必须使用同一策略，避免准入统计与实际覆盖口径不一致。
 
 #### 定长码字容量与覆盖率守恒（新增硬门槛）
 
