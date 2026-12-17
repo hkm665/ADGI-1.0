@@ -244,10 +244,10 @@ class LongContextRuntimeTests(unittest.TestCase):
         # Real 48-layer compute is separately exercised by the native-model test and benchmark CLI.
         model = _RuntimeModel(max_seq_len=4096)
         runtime = LongContextRuntime(
-            model, self.tokenizer, chunk_tokens=4096, max_input_bytes=614400
+            model, self.tokenizer, chunk_tokens=4096, max_input_bytes=4 * 1024 * 1024
         )
         text = "x" * (1024 * 1024)
-        source = runtime.process_bytes("exact-600kib", text.encode("utf-8"))
+        source = runtime.process_bytes("one-mib-input", text.encode("utf-8"))
         self.assertEqual(len(source.raw_bytes), 1024 * 1024)
         self.assertEqual(source.token_count, 1024 * 1024)
         self.assertEqual(len(source.spans), 256)
