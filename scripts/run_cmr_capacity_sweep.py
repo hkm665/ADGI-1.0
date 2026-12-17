@@ -97,6 +97,11 @@ def _validate_corpus(path: Path, tokenizer, target_tokens: int, tolerance: float
     docs = load_text_documents(path)
     if len(docs) < 4:
         raise ValueError(f"{path}: each length corpus needs at least four independent documents")
+    if any(not doc.split_family_id for doc in docs):
+        raise ValueError(f"{path}: every document must declare a split_family_id")
+    normalized_all = [" ".join(doc.text.split()).casefold() for doc in docs]
+    if len(set(normalized_all)) != len(normalized_all):
+        raise ValueError(f"{path}: duplicate normalized document content is not allowed")
     token_counts = []
     for doc in docs:
         ids = tokenizer.encode(doc.text, add_bos=True, add_eos=True)
