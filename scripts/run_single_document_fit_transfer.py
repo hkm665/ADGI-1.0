@@ -54,7 +54,7 @@ def build_parser():
     p.add_argument("--chunk-size", type=int, default=4096)
     p.add_argument("--memory-slots", type=int, default=16)
     p.add_argument("--chunk-latents", type=int, default=4)
-    p.add_argument("--gradient-horizon-chunks", type=int, default=1)
+    p.add_argument("--gradient-horizon-chunks", type=int, default=4)
     p.add_argument("--epochs", type=int, default=10)
     p.add_argument("--learning-rate", type=float, default=1e-4)
     p.add_argument("--weight-decay", type=float, default=0.01)
