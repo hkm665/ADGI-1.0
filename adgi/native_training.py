@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import io
 import math
 import os
 import tempfile
@@ -322,9 +321,24 @@ def load_native_checkpoint(
     _require_torch()
     if not isinstance(allow_multi_round_transition, bool):
         raise TypeError("allow_multi_round_transition must be a boolean")
-    checkpoint_bytes = Path(path).read_bytes()
-    checkpoint_file_sha256 = hashlib.sha256(checkpoint_bytes).hexdigest()
-    payload = torch.load(io.BytesIO(checkpoint_bytes), map_location=map_location, weights_only=True)
+    with open(path, "rb") as checkpoint_handle:
+        before = os.fstat(checkpoint_handle.fileno())
+        checkpoint_digest = hashlib.sha256()
+        while True:
+            chunk = checkpoint_handle.read(1024 * 1024)
+            if not chunk:
+                break
+            checkpoint_digest.update(chunk)
+        after_digest = os.fstat(checkpoint_handle.fileno())
+        stable_fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+        if any(getattr(before, field) != getattr(after_digest, field) for field in stable_fields):
+            raise ValueError("checkpoint changed while computing its parent identity digest")
+        checkpoint_file_sha256 = checkpoint_digest.hexdigest()
+        checkpoint_handle.seek(0)
+        payload = torch.load(checkpoint_handle, map_location=map_location, weights_only=True)
+        after_load = os.fstat(checkpoint_handle.fileno())
+        if any(getattr(before, field) != getattr(after_load, field) for field in stable_fields):
+            raise ValueError("checkpoint changed while loading its parent identity")
     if not isinstance(payload, dict) or payload.get("schema") != CHECKPOINT_SCHEMA:
         raise ValueError("unsupported or invalid ADGI checkpoint schema")
     expected_config = model.config.to_dict()
