@@ -1,0 +1,475 @@
+# ADGI Language Compression and Semantic Representation Roadmap
+
+**Version:** 1.0  
+**Date:** 2026-12-17  
+**Status:** Research roadmap; no production tokenizer or model change authorized  
+**Owner line:** ADGI-1.0 alpha.89 research branch  
+**Related evaluation:** PR #180, HALC versus standard BPE
+
+---
+
+## 1. Executive decision
+
+ADGI will investigate a multi-layer language representation system that can encode Chinese characters, words, recurring multi-word expressions, fixed phrases and parameterized sentence patterns, while allowing different natural languages to converge on a shared semantic representation when their meanings are genuinely equivalent.
+
+The original idea is retained. The implementation is divided into distinct technical layers because they solve different problems:
+
+1. **Lexical/token layer:** map text spans to model token IDs. This is the domain of Unicode/byte fallback, character vocabularies, subword tokenizers and phrase dictionaries.
+2. **Physical coding layer:** serialize token IDs compactly for storage or transport. Radix notation, bit packing and entropy coding belong here; they do not automatically reduce the number of Transformer tokens.
+3. **Parameterized expression layer:** represent reusable sentence structures with typed variable slots.
+4. **Semantic alignment layer:** map paraphrases or different languages to a common meaning representation, with uncertainty and provenance.
+5. **Model integration layer:** train and serve the model using stable, versioned representations, with reversible input/output adapters.
+
+**Current decision:** standard BPE is the tokenizer baseline. The current HALC literal n-gram dictionary implementation is rejected as a tokenizer replacement on the measured diagnostic corpus. Do not continue optimizing that same L2-L4 algorithm. This does not reject the broader research idea of parameterized expressions or semantic sharing.
+
+No production tokenizer, vocabulary, checkpoint, Native training path or release candidate is changed by this roadmap.
+
+## 2. Original hypothesis and target workflow
+
+The proposal is to assign compact codes to increasingly large language units:
+
+- individual Chinese characters;
+- words;
+- two-, three- or four-word combinations;
+- common phrases, idioms, proverbs and fixed expressions;
+- parameterized sentence patterns;
+- semantic structures shared by equivalent Chinese, English and other-language expressions.
+
+A small translator or normalization model may convert source text into a compact representation. The main model can then learn from that representation, and at inference time the input can be mapped into the same representation before reasoning; the result is decoded into ordinary natural language.
+
+The target conceptual flow is:
+
+    Human language
+        -> lossless text normalization / tokenizer
+        -> optional semantic interpretation
+        -> compact lexical or typed representation
+        -> ADGI model reasoning / retrieval / planning
+        -> typed result or semantic result
+        -> natural-language realization
+
+The arrows are not all the same operation. Tokenization is deterministic and reversible; semantic interpretation may be uncertain and must not silently overwrite the original text.
+
+## 3. Five quantities that must never be conflated
+
+### 3.1 Character count
+
+Number of Unicode code points or grapheme clusters in a text. These are not always the same: a visible character may consist of multiple code points.
+
+### 3.2 Logical model-token count
+
+Number of token IDs passed to the Transformer. This is the quantity that affects sequence length, attention workload and positional/context budget.
+
+### 3.3 Token-ID vocabulary size
+
+Number of distinct IDs the model can represent. Increasing the vocabulary changes embedding and often output-head parameter counts. A larger vocabulary can reduce sequence length but increase model parameters and data requirements.
+
+### 3.4 Physical serialized size
+
+Bytes needed to store or transmit token IDs plus tokenizer model, dictionary, indexes, metadata and framing. This can be reduced by integer packing or entropy coding without changing the model-token sequence.
+
+### 3.5 Semantic information
+
+The meaning, constraints, uncertainty and provenance conveyed by the original text. Shorter strings or fewer IDs do not prove that more meaning has been retained.
+
+All experiments must report these quantities separately. “Three times fewer tokens” must not be presented as “three times more knowledge.” “A smaller file” must not be presented as “a shorter Transformer context.”
+
+## 4. Radix and code assignment: what base-12, base-16 and base-100 can and cannot do
+
+A character/word/phrase can be assigned a stable integer ID. The integer can be printed in decimal, hexadecimal, base-12 or another notation. Changing the notation changes the written digits, not the underlying ID and not the number of model tokens if the ID remains one vocabulary entry.
+
+For a vocabulary of size V, a fixed-width binary representation needs at least ceil(log2(V)) bits per ID before framing and metadata. For example, 32,768 IDs require 15 bits per ID in an ideal fixed-width representation. Writing the same ID in hexadecimal uses up to four hex digits for a 16-bit range; those four visible digits are not four Transformer tokens unless the model is actually trained to consume them as four text tokens.
+
+Base-100 is not intrinsically more compact than base-16. It may use fewer written symbols per integer, but each symbol needs a representation in the storage or model alphabet. If the “100 symbols” are each one model token, the embedding vocabulary still has to contain them; if they are serialized bytes, their byte cost must be measured.
+
+Potential physical coding techniques include fixed-width bit packing, variable-length integer coding, Huffman coding and arithmetic/ANS-style entropy coding. These are storage/transport optimizations. They do not reduce the number of logical model tokens unless the model's actual tokenizer and learned vocabulary are changed.
+
+**Decision:** do not select a radix based on visual digit count. First select the logical vocabulary and model interface; then benchmark physical serialization independently.
+
+## 5. Representation layers and their status
+
+| Layer | Unit | Intended operation | Current status / decision |
+|---|---|---|---|
+| L0 | UTF-8 bytes / Unicode | Universal exact fallback | Keep as correctness foundation |
+| L1 | Single characters | Stable character IDs | Standard tokenizer capability; not a novelty claim |
+| L2 | Words / subwords | Reuse frequent lexical units | Standard BPE already covers this class; use BPE baseline |
+| L3 | Multi-word combinations | Reuse recurring n-grams | Current HALC literal dictionary lost to BPE; pause this implementation |
+| L4 | Idioms / fixed phrases | Reuse frequent fixed expressions | Candidate only if it beats BPE after full costs and preserves context |
+| L5 | Parameterized sentence patterns | Reuse structures with typed slots | Separate semantic-expression research; continue independently |
+| L6 | Cross-language semantic alignment | Map equivalent meanings to shared representation | Separate research; requires an independent evaluation oracle |
+
+L0-L4 are lexical/tokenization concerns only when the mapping is lossless and based on literal text spans. L5 and L6 are semantic representations and must not be counted as ordinary tokenizer wins.
+
+## 6. Lexical tokenizer strategy
+
+### 6.1 Standard baseline
+
+Use a mature, reproducible standard BPE implementation as the primary comparison. Keep the existing ADGI byte-level tokenizer as a compatibility baseline. Compare at both:
+
+- matched actual vocabulary size, to isolate algorithmic differences;
+- a practical larger vocabulary target, such as 32K, when the corpus can actually support it.
+
+The requested vocabulary size is not the actual vocabulary size. Both must be reported. If a small corpus only yields 2,351 or 16,974 entries for a 32K request, it has not produced a 32K tokenizer.
+
+### 6.2 Character IDs
+
+A character vocabulary can be useful for controlled experiments, fallback, morphology-sensitive tasks or languages where character composition matters. It must handle:
+- Unicode normalization policy;
+- combining marks and grapheme clusters;
+- rare and unseen characters;
+- simplified/traditional variants;
+- punctuation, emoji, symbols and mixed scripts;
+- exact source offsets and round-trip.
+
+A fixed one-ID-per-character system can make Chinese text shorter than byte-level encoding, but standard BPE already merges frequent characters and subwords. The character baseline must therefore be compared with BPE, not only with UTF-8 bytes.
+
+### 6.3 Word, n-gram and phrase IDs
+
+Words, 2-4 word sequences, idioms and fixed expressions may be candidates for dedicated IDs. A candidate is not accepted merely because it occurs frequently. The system must measure:
+- held-out token savings against matched-vocabulary BPE;
+- candidate frequency without overlapping-occurrence inflation;
+- dictionary and index bytes;
+- embedding/output-head parameter cost;
+- encode/decode speed;
+- domain and language distribution;
+- compositional generalization;
+- context-dependent ambiguity.
+
+A phrase ID represents a literal surface sequence, not a universal meaning. The same phrase may have different senses in different contexts. A dictionary must not collapse distinct meanings merely because their strings match.
+
+**Current negative result:** on the alpha66 diagnostic corpus at actual vocabulary 2,048, HALC used 7,927 held-out tokens, versus 5,861 for Hugging Face ByteLevel BPE and 5,943 for SentencePiece BPE. HALC used 35.25% more tokens than Hugging Face ByteLevel BPE and 33.38% more than SentencePiece BPE. Its dictionary metadata was 133,533 bytes, exceeding the 118,044-byte training partition. All round trips passed, but compression performance did not.
+
+This result rejects the current HALC literal n-gram candidate miner/DP implementation as a BPE replacement on that diagnostic corpus. It does not prove that every possible phrase-aware tokenizer must lose on all corpora. A future proposal must describe a materially different mechanism and a falsifiable advantage before implementation resumes.
+
+## 7. Parameterized expression layer (L5)
+
+L5 is not a fixed phrase dictionary. It captures reusable sentence structure with typed variable slots.
+
+Example source expressions:
+
+- “如果订单金额超过1000元，就需要经理审批。”
+- “如果员工连续迟到三次，就通知主管。”
+
+Possible shared skeleton:
+
+    IF <CONDITION> THEN <ACTION>
+
+The slots must be typed, explicit and independently validated. A representation must preserve at least:
+- predicate and exact comparison boundary (greater-than is not greater-than-or-equal);
+- subject, object and action;
+- negation and modality (must, may, must not, already happened, hypothetical);
+- time interval, timezone and temporal ordering;
+- number, unit, precision and range;
+- condition scope, exceptions and applicability;
+- source, provenance and confidence.
+
+The template must not turn a variable sentence into one memorized ID. The same structure can be reused only when slot types and semantics match. Unknown or ambiguous slots must remain unresolved or trigger clarification; they must not be guessed.
+
+Initial scope should be narrow and measurable. Do not attempt to build a universal semantic ontology as a hidden prerequisite.
+
+## 8. Cross-language semantic alignment (L6)
+
+Chinese and English expressions may map to the same canonical representation when they are genuinely equivalent for the intended task. This is semantic alignment, not character substitution and not ordinary BPE.
+
+Required workflow:
+
+1. Preserve original text and source metadata.
+2. Produce a candidate semantic interpretation.
+3. Extract typed semantic anchors: entities, relations, action, polarity, modality, time, quantity, conditions, exceptions and scope.
+4. Validate types and domain rules.
+5. Use independently adjudicated examples or deterministic evidence where available.
+6. Mark ambiguity, partial equivalence and uncertainty; do not force a merge.
+7. Keep a trace from every canonical representation back to its source expressions and schema version.
+
+A model-generated equivalence label is a hypothesis, not a ground-truth oracle. Human annotation cost, adjudication rules and model-assisted labeling error must be measured. A small pilot should establish whether the alignment is reliable before scaling the corpus.
+
+Do not silently replace original Chinese/English text with a canonical semantic form in the training corpus. Keep original text, normalized text and semantic representation as linked but distinct views.
+
+## 9. Small translator / encoder / decoder architecture
+
+The proposal's “small model translates all text into compact code, large model trains on the compact code” requires a strict distinction between deterministic tokenization and learned semantic translation.
+
+### 9.1 Deterministic front-end
+
+Use a deterministic tokenizer for literal character/subword/phrase IDs. It must be versioned, reversible and independent of a learned semantic model. There is no need to train a small neural model merely to map a known dictionary entry to its ID.
+
+### 9.2 Optional semantic encoder
+
+A small model may propose L5/L6 semantic structures. It must output typed values and confidence/uncertainty, retain source spans and abstain when uncertain. It is not allowed to delete or overwrite the original text.
+
+### 9.3 Main-model training
+
+Training the main model on a new ID vocabulary changes the model's input/output distribution and embedding dimensions. A tokenizer swap is not a harmless preprocessing change. It requires:
+- a frozen tokenizer artifact and digest;
+- an explicit vocabulary-to-embedding mapping;
+- checkpoint/tokenizer compatibility checks;
+- a training plan for new or remapped embeddings and output head;
+- paired original-text and compact-representation data;
+- held-out evaluation against the standard-tokenizer model;
+- a rollback path.
+
+A model trained only on compact codes may become dependent on that code language and may not understand ordinary human language without a reliable front-end. Conversely, if the model must still understand ordinary text directly, its tokenizer and natural-language training path remain necessary.
+
+### 9.4 Inference and answer path
+
+At runtime, preserve the original user message. The front-end may provide:
+- original tokenized text;
+- an optional semantic candidate;
+- schema/version and source-span links;
+- confidence and unresolved fields.
+
+The main model reasons over an explicitly specified input contract. Output is validated, then realized into natural language. The response must be traceable to the original request and must not depend on an unverified semantic rewrite.
+
+## 10. Training data design
+
+Every example should retain multiple linked views rather than storing only a compressed string:
+
+- stable sample ID;
+- source language and source text;
+- normalized text, if applicable;
+- tokenizer ID sequence and tokenizer digest;
+- optional L5 typed template;
+- optional L6 canonical semantic structure;
+- source spans and alignment links;
+- semantic anchors and validation results;
+- provenance, license/authorization, collection time and deduplication family;
+- split assignment and quality status.
+
+Do not count alternate encodings of the same sentence as independent knowledge. Do not inflate corpus size by counting Chinese, English, normalized and compact versions as separate unique semantic facts.
+
+Required data categories include:
+- ordinary statements and paraphrases;
+- Chinese/English and additional-language equivalents;
+- negation, modality and temporal scope;
+- quantities, units, thresholds and ranges;
+- conditions, exceptions and counterfactuals;
+- coreference and multi-sentence references;
+- idioms, proverbs and fixed expressions in context;
+- ambiguous and out-of-domain examples;
+- code, JSON, tables and mixed-script content where the model is expected to handle them.
+
+The alpha66 dataset is a programmatically generated Chinese construction/slot-grounding diagnostic set (3,943 training and 980 holdout records). It is not representative general-language pretraining data. The repository's earlier 1,448,879 figure was bytes, not measured tokenizer tokens. No provenance-qualified general-pretraining corpus is established by that count. The MTC 3M manifest is a target plan, not a collected 3M corpus.
+
+## 11. Experimental design
+
+Experiments are staged so that a failure in one layer does not invalidate another.
+
+### Experiment A — tokenizer-only baseline
+
+Compare:
+- fixed UTF-8 byte fallback;
+- existing ADGI ByteBPE;
+- standard Hugging Face ByteLevel BPE;
+- standard SentencePiece BPE;
+- any future materially different phrase-aware tokenizer.
+
+Use identical train/validation/holdout document-family splits. Fit tokenizers on train only. Report actual vocabulary size, per-language/domain token counts, bytes/token, tokens per character, exact round-trip, source offsets, dictionary/model-file size, training time and encode/decode throughput.
+
+### Experiment B — physical storage coding
+
+Take the exact same token-ID sequences and compare:
+- fixed-width bit packing;
+- variable-length integer coding;
+- selected entropy coding;
+- textual decimal/hex/base-12/base-100 serialization only as diagnostic controls.
+
+Report serialized bytes including headers, vocabulary/dictionary, index and framing overhead. The model-token sequence must remain identical. This experiment cannot claim reduced Transformer context or attention cost.
+
+### Experiment C — L5 template representation
+
+Compare ordinary text input against typed parameterized template input on the same semantic tasks. Measure exact slot/value accuracy, scope, negation, modality, time, quantity, exception preservation, abstention and downstream task correctness.
+
+### Experiment D — L6 cross-language alignment
+
+Use independently adjudicated Chinese/English paraphrase pairs and held-out expression families. Measure semantic-equivalence precision/recall, exact anchor accuracy, ambiguity handling, abstention, cross-language task transfer and annotation/adjudication cost.
+
+### Experiment E — integrated learning ablation
+
+Only after A-D have credible results and a compute/data plan exists, compare:
+- standard tokenizer + ordinary text;
+- standard tokenizer + auxiliary L5/L6 supervision;
+- any justified compact representation + explicit paired natural-language bridge.
+
+Keep model architecture, parameter count, training data provenance, compute budget and evaluation set controlled. Report training FLOPs, wall-clock, tokens, optimizer steps, memory, convergence and held-out task performance. No claim of reduced training cost is allowed from token count alone.
+
+## 12. Metrics and acceptance criteria
+
+### Tokenizer metrics
+- actual vocabulary size;
+- held-out logical token count;
+- tokens per Unicode character and per CJK character;
+- bytes per token;
+- unknown/fallback rate;
+- exact round-trip and source-span coverage;
+- tokenizer artifact size;
+- embedding/output-head parameter overhead;
+- training and encode/decode throughput.
+
+### Physical coding metrics
+- serialized bytes per original text;
+- dictionary/index/header overhead;
+- encode/decode throughput;
+- exact reconstruction;
+- no change to logical model-token count.
+
+### Semantic metrics
+- exact entity/relation/predicate accuracy;
+- polarity, negation, modality and scope accuracy;
+- time, quantity, unit and threshold accuracy;
+- semantic-equivalence precision/recall;
+- ambiguity detection and abstention;
+- provenance traceability;
+- downstream task/execution correctness.
+
+### Model metrics
+- held-out task quality;
+- cross-lingual transfer;
+- compositional generalization;
+- robustness to rare words and unseen phrases;
+- training compute and wall-clock to a fixed quality target;
+- inference latency and memory.
+
+**Acceptance rule:** a new tokenizer must beat standard BPE on held-out data and remain favorable after total artifact and model-parameter costs. A semantic layer must independently improve task performance or data efficiency without unacceptable semantic errors. A physical codec is accepted only for a demonstrated storage/transport benefit and must not be described as a model-context optimization.
+
+## 13. Corpus, compute and scaling constraints
+
+The previously circulated 1.45M number is not a verified token count. It was derived from a repository byte count. Before any scaling-law or model-size calculation, generate a checksum-addressed corpus manifest with:
+- source and license/authorization evidence;
+- exact documents and byte counts;
+- tokenizer name/version/digest and exact token count;
+- deduplication and near-duplicate policy;
+- train/validation/holdout split-family assignments;
+- language/domain distribution;
+- quality and provenance status.
+
+Do not plan hundreds of millions of training tokens or a 35M-parameter multi-arm study until the actual corpus and compute budget are measured. Chinchilla-style token/parameter ratios are heuristics for compute-optimal scaling, not a hard universal minimum and not something token compression can satisfy by relabeling the same text.
+
+## 14. Checkpoint, compatibility and security rules
+
+- Every tokenizer/semantic schema has an immutable version and digest.
+- Checkpoints record tokenizer digest, vocabulary size, special-token map and embedding/output-head dimensions.
+- A checkpoint cannot load under a different token-ID mapping unless an explicit, tested migration is performed.
+- Runtime semantic candidate IDs are scoped to tenant, request, schema version and authorization context; they are references, not authority.
+- Preserve original text and source spans for audit, recovery and re-decoding.
+- Do not allow semantic normalization to silently remove negation, thresholds, time, scope or uncertainty.
+- Unknown or malformed IDs, schema mismatches and digest mismatches fail closed.
+- Do not execute generated code or plans merely because a compact representation parses.
+
+## 15. Phased roadmap and deliverables
+
+### Phase 0 — consolidate decisions (current)
+
+Deliverables:
+- this unified roadmap;
+- HALC/BPE measured result and negative decision;
+- separate L5/L6 semantic research boundary;
+- no production integration.
+
+Exit: owners agree on layer boundaries and no duplicate tokenizer experiment remains active.
+
+### Phase 1 — establish the real corpus
+
+Deliverables:
+- immutable source manifest and license/provenance records;
+- exact tokenizer token counts (not byte estimates);
+- deduplication report and split-family policy;
+- representative Chinese, multilingual, code and document-domain evaluation slices.
+
+Exit: corpus is sufficient for the intended tokenizer comparison and the exact data is reproducible.
+
+### Phase 2 — establish the standard tokenizer baseline
+
+Deliverables:
+- reproducible standard BPE artifacts at matched and practical vocabulary sizes;
+- exact held-out token/byte/latency/round-trip report;
+- vocabulary and embedding/output-head cost calculation.
+
+Exit: stable baseline and clear measured gaps. No custom tokenizer work without a specific gap it addresses.
+
+### Phase 3 — physical code experiment
+
+Deliverables:
+- radix/bit-packing/variable-length/entropy-code comparison on identical token IDs;
+- complete artifact and framing accounting.
+
+Exit: choose a storage codec only if it materially reduces physical bytes. Do not change model-tokenization based on this phase.
+
+### Phase 4 — L5 typed expression pilot
+
+Deliverables:
+- narrow typed template grammar;
+- slot schema and semantic invariants;
+- paired examples and independent validation set;
+- accuracy, ambiguity and abstention report.
+
+Exit: demonstrated semantic fidelity and task utility.
+
+### Phase 5 — L6 cross-language pilot
+
+Deliverables:
+- adjudicated bilingual equivalence set;
+- canonical semantic schema and provenance trace;
+- held-out equivalence and downstream transfer evaluation;
+- annotation cost and uncertainty report.
+
+Exit: reliable semantic alignment without forcing uncertain equivalence.
+
+### Phase 6 — model integration experiment
+
+Deliverables:
+- paired original/compact data pipeline;
+- immutable tokenizer/schema artifacts;
+- controlled model-training ablation;
+- checkpoint compatibility and rollback tests;
+- measured compute/quality comparison.
+
+Exit: a demonstrated end-to-end gain over standard-tokenizer baseline. Only then may a separate production proposal be considered.
+
+## 16. Explicit stop / continue rules
+
+| Finding | Action |
+|---|---|
+| Character/word/phrase dictionary loses to same-size BPE | Stop custom L1-L4 merge/tokenizer work |
+| Radix changes only printed digits | Treat as serialization only; no model-token claim |
+| Physical codec saves bytes but adds unacceptable latency/metadata | Reject or restrict to archival/transport use |
+| L5 preserves typed semantics and improves task/data efficiency | Continue L5 independently |
+| L6 equivalence cannot be independently validated | Do not merge meanings; retain source text and uncertainty |
+| Compact-only training harms ordinary-language understanding | Keep natural-language bridge and paired training |
+| New tokenizer reduces token count but increases total model cost or harms quality | Reject tokenizer change |
+| Corpus provenance/token count is unknown | Block scaling claims and large training experiments |
+
+## 17. Current implementation and evidence index
+
+- HALC prototype and matched BPE evaluation: PR #180, research-only.
+- Measured tokenizer report: docs/HALC_STANDARD_BPE_BASELINE_RESULTS_20261217.md.
+- HALC prototype history: PR #179; superseded by the integrated evaluation in PR #180.
+- Semantic representation research boundary: docs/ADGI_SEMANTIC_REPRESENTATION_LAYER_RESEARCH_V0_1.md.
+- Current measured HALC result: workflow #50077897331; HALC focused tests and compile check passed, and the benchmark artifact was uploaded.
+- The alpha66 diagnostic corpus is not a general-language pretraining corpus.
+- No production tokenizer replacement, model retraining, checkpoint migration, merge, release or deployment is included.
+
+---
+
+## Appendix A. Example of the complete distinction
+
+Source Chinese:
+
+“如果订单金额超过1000元，就需要经理审批。”
+
+1. **Original text:** retained exactly.
+2. **Lossless tokenizer:** maps characters/subwords to stable IDs; decoding reproduces the source.
+3. **Physical serialization:** packs those same IDs into fewer storage bytes, if beneficial.
+4. **L5 template:** IF amount > 1000 CNY THEN require manager approval.
+5. **L6 alignment:** an English sentence with exactly the same predicate, threshold, currency, modality and approval condition may map to the same canonical semantic representation.
+6. **Model output:** validated result is rendered back into Chinese or another requested language.
+
+The L5/L6 form is not a reversible spelling of the source. It is a structured interpretation. It must therefore retain a link to the original and be validated separately.
+
+## Appendix B. Non-negotiable invariants
+
+- No loss of negation, modality, threshold, unit, time boundary, scope or exception.
+- No semantic merge based only on similar wording.
+- No test/holdout leakage into tokenizer or dictionary construction.
+- No confusion between bytes, characters, logical tokens, vocabulary size and semantic units.
+- No claim that radix notation creates token savings.
+- No model/checkpoint tokenizer change without explicit version binding and migration tests.
+- No large training plan without verified corpus and measured compute budget.
