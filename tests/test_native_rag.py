@@ -1,5 +1,6 @@
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 try:
     import torch
@@ -140,6 +141,28 @@ class NativeEvidenceRAGTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertTrue(result["independent_answer_verification_required"])
         self.assertIsNotNone(self.model.last_generation_kwargs["context_input_ids"])
+
+    def test_checkpoint_factory_loads_native_answerer_with_host_acl(self):
+        with patch(
+            "adgi.native_evidence_answerer.NativeTransformerEvidenceAnswerer.from_checkpoint",
+            return_value=self.answerer,
+        ) as load:
+            pipeline = NativeEvidenceRAGPipeline.from_checkpoint(
+                self.retriever,
+                "native-base.pt",
+                domain="software",
+                trusted_scope={"tenant_id": "tenant-a"},
+                authorize_evidence=self.authorize,
+                device="cpu",
+                max_new_tokens=96,
+            )
+        self.assertIs(pipeline.answerer, self.answerer)
+        load.assert_called_once_with(
+            "native-base.pt",
+            device="cpu",
+            max_new_tokens=96,
+            authorization_check=self.authorize,
+        )
 
     def test_same_authorization_callback_is_required(self):
         def different_callback(record):
