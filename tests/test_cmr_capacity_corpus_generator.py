@@ -25,7 +25,7 @@ def test_default_capacity_corpus_sizes_match_sweep_training_budget(length, expec
 
 def test_training_document_count_rejects_unachievable_token_budget():
     with pytest.raises(ValueError, match="cannot meet training-token budget"):
-        _training_document_count(1024, 1_048_576, 65_536, 0.001)
+        _training_document_count(1024, 1_048_576, 65_536, 0.0005)
 
 
 def test_split_count_rejects_invalid_validation_fraction():
