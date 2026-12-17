@@ -387,7 +387,8 @@ def main() -> int:
         ))
 
     report["all_round_trips_exact"] = all(row["exact_round_trip"] for row in report["results"])
-    report["all_targets_reached"] = all(row["target_vocab_reached"] for row in report["results"])
+    target_rows = [row for row in report["results"] if row["target_vocab_reached"] is not None]
+    report["all_targets_reached"] = all(row["target_vocab_reached"] for row in target_rows)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))
