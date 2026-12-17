@@ -131,3 +131,19 @@ The baseline runner now includes:
 CI runs focused tests and a tokenizer saturation diagnostic on alpha66. This diagnostic dataset is synthetic and narrow; it is not the qualifying corpus needed for the real four-way comparison. A 32K/44K target not reached by actual vocabulary size is reported as saturation, never as a successful full-size baseline.
 
 The V1.4 roadmap addendum is in docs/ADGI_LANGUAGE_COMPRESSION_AND_SEMANTIC_ROADMAP_V1_0.md. No production tokenizer, model, checkpoint, or training path is modified.
+
+
+For a reviewed corpus, the benchmark runner also accepts the deduplicated JSONL output directly. It re-runs the duplicate/family-leakage audit before fitting any tokenizer and requires an explicit operator signoff flag:
+
+~~~bash
+python scripts/run_halc_bpe_baseline.py \
+  --dataset artifacts/tokenizer_corpus_deduplicated.jsonl \
+  --provenance-approved \
+  --evaluation-split test \
+  --vocab-sizes 30500 32000 44000 \
+  --self-vocab-size 30500 \
+  --repeats 3 \
+  --output artifacts/real_corpus_four_way_baseline.json
+~~~
+
+The signoff flag records that a human has externally reviewed source and license evidence; it does not itself prove legal eligibility. The runner rejects JSONL with duplicate clusters or source-family leakage and uses only the train partition to build vocabularies. The selected validation/test partition is measurement-only.
