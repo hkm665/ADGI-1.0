@@ -63,8 +63,19 @@ def main() -> None:
         torch.set_num_threads(args.cpu_threads)
         torch.set_num_interop_threads(1)
 
+    if args.tokenizer_metadata:
+        metadata_path = Path(args.tokenizer_metadata)
+        tokenizer_metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
+        tokenizer_source = "trained_model_export"
+    else:
+        tokenizer = ByteBPETokenizer()
+        tokenizer_metadata = tokenizer.to_metadata()
+        tokenizer_source = "untrained_byte_fallback"
+
     torch.manual_seed(20261217)
     config = NativeTransformerConfig.adgi_48l_profile(
+        vocab_size=tokenizer.vocab_size,
         enable_lcsi=bool(args.causal_memory),
     )
     if args.chunk_tokens > config.max_seq_len:
@@ -78,20 +89,6 @@ def main() -> None:
             capacity=args.memory_capacity,
             retrieval_slots=min(args.memory_slots, args.memory_capacity),
         ).to(device).eval()
-
-    if args.tokenizer_metadata:
-        metadata_path = Path(args.tokenizer_metadata)
-        tokenizer_metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-        tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
-        tokenizer_source = "trained_model_export"
-    else:
-        tokenizer = ByteBPETokenizer()
-        tokenizer_metadata = tokenizer.to_metadata()
-        tokenizer_source = "untrained_byte_fallback"
-    if tokenizer.vocab_size != config.vocab_size:
-        parser.error(
-            f"tokenizer vocab_size {tokenizer.vocab_size} does not match model vocab_size {config.vocab_size}"
-        )
 
     raw = _source(args.bytes)
     if len(raw) != args.bytes:
