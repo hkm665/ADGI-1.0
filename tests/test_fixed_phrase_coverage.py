@@ -88,6 +88,23 @@ class FixedPhraseCoverageTests(unittest.TestCase):
         self.assertEqual(row["fixed_phrase_hits"], 1)
         self.assertGreater(row["fallback_bytes"], 0)
 
+    def test_unicode_word_boundary_treats_combining_marks_as_word_continuations(self):
+        # The decomposed accent is category Mn, so "cafe" must not match its
+        # prefix. The standalone ASCII occurrence remains a valid match.
+        payload = {
+            "training": [{"text": "cafe cafe\\u0301"}],
+            "holdout": [{"text": "cafe\\u0301 cafe"}],
+            "candidates": [{
+                "surface": "cafe",
+                "family_id": "cafe",
+                "match_policy": "unicode_word_boundary",
+            }],
+            "family_completeness": {"cafe": True},
+        }
+        row = analyze(payload, thresholds=(1.0,))["threshold_results"][0]
+        self.assertEqual(row["fixed_phrase_hits"], 1)
+        self.assertEqual(row["fixed_phrase_covered_source_bytes"], len("cafe".encode("utf-8")))
+
     def test_invalid_match_policy_fails_closed(self):
         payload = self.payload()
         payload["candidates"][0]["match_policy"] = ["substring"]
