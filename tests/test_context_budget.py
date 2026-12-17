@@ -2,6 +2,7 @@ import unittest
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.context_budget import (
     CANONICAL_CONTEXT_WINDOW_TOKENS, ContextBudgetError, calculate_context_budget,
+    calculate_context_budget_from_token_count,
 )
 
 class ByteTokenizer:
@@ -51,6 +52,16 @@ class ContextBudgetTests(unittest.TestCase):
             calculate_context_budget(
                 self.tokenizer, serialized_prompt="x" * 91, window_tokens=100,
                 output_reserve_tokens=10,
+            )
+
+    def test_precounted_token_budget_uses_same_overflow_contract(self):
+        budget = calculate_context_budget_from_token_count(
+            90, window_tokens=100, output_reserve_tokens=10,
+        )
+        self.assertEqual(budget.total_reserved_tokens, 100)
+        with self.assertRaisesRegex(ContextBudgetError, "no content was truncated"):
+            calculate_context_budget_from_token_count(
+                91, window_tokens=100, output_reserve_tokens=10,
             )
 
     def test_invalid_budget_values_are_rejected(self):
