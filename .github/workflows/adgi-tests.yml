@@ -9,7 +9,7 @@ on:
   pull_request:
     branches: [main, chatgpt/nlp-system-integrated-20261214, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-legacy-checkpoint-compat-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/context-target-position-contract-20261216, chatgpt/release-candidate-alpha89-integration-20261217]
   push:
-    branches: [chatgpt/nlp-system-integrated-20261214, chatgpt/review-hardening-integrated-20261215, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/context-target-position-contract-20261216, chatgpt/causal-memory-runtime-20261216, chatgpt/alpha89-full-suite-regression-fix-20261217]
+    branches: [chatgpt/nlp-system-integrated-20261214, chatgpt/review-hardening-integrated-20261215, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/context-target-position-contract-20261216, chatgpt/causal-memory-runtime-20261216, chatgpt/alpha89-full-suite-regression-fix-20261217, chatgpt/alpha89-unified-runtime-registry-mrke-20261217]
   workflow_dispatch:
 
 permissions:
