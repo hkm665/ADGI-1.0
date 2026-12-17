@@ -10,7 +10,7 @@ except ImportError:
 
 from adgi.halc import DictionaryEntry, HALCTokenizer
 from adgi.native_data import build_text_dataloaders
-from adgi.native_pretrain import _load_halc_dictionary, build_parser
+from adgi.native_pretrain import (\n    _load_halc_dictionary, _validate_halc_dictionary_corpus, build_parser,\n)
 from adgi.native_tokenizer_artifact import load_tokenizer_artifact, save_tokenizer_artifact
 
 
@@ -75,6 +75,19 @@ class NativeHALCIntegrationTests(unittest.TestCase):
             ], ensure_ascii=False), encoding="utf-8")
             tokenizer = _load_halc_dictionary(str(path))
             self.assertEqual(tokenizer.decode(tokenizer.encode("经理审批+新词")), "经理审批+新词")
+
+    def test_dictionary_rows_must_be_observed_in_training_partition(self):
+        tokenizer = self._tokenizer()
+        documents = [
+            type("Doc", (), {"text": "经理审批", "context": ()})(),
+            type("Doc", (), {"text": "employee", "context": ()})(),
+        ]
+        _validate_halc_dictionary_corpus(tokenizer, documents)
+        missing = HALCTokenizer([
+            DictionaryEntry("未见搭配", frequency=1),
+        ])
+        with self.assertRaisesRegex(ValueError, "absent from the training partition"):
+            _validate_halc_dictionary_corpus(missing, documents)
 
     def test_cli_exposes_explicit_halc_backend(self):
         args = build_parser().parse_args([
