@@ -1,8 +1,8 @@
-# ADGI 80-Layer Architecture and 600 KiB+ Context Design
+# ADGI 80-Layer Research Profile: Historical Byte-Context Proposal (Superseded)
 
-**Document status:** Architecture proposal with an executable research baseline  
+**Document status:** Historical research proposal; superseded by the canonical 48-layer / 128K-stable / 256K-design context specification.  
 **Implementation locations:** PR #67 (full-context computation) and PR #68 (lossless request intake)  
-**Primary objective:** Ensure a request containing at least 600 KiB of UTF-8 text can be accepted without truncation, processed through a deep shared Transformer backbone, and inspected later at exact source-byte spans—without applying dense global attention to the entire request.
+**Historical objective:** Explore lossless intake and full-source processing for large UTF-8 requests. The former 600 KiB threshold is not a current product requirement. The canonical model context is token-based: 128K tokens first stable milestone and 256K tokens formal design target. Raw UTF-8 intake uses a configurable 4 MiB safety guard, independent of model context.
 
 ---
 
@@ -28,14 +28,14 @@ The two paths are complementary. Retrieval is not a substitute for full-context 
 
 ### 2.1 Capacity is not a per-request minimum
 
-- Required supported payload capacity: at least **614,400 UTF-8 bytes (600 KiB)**.
-- Current intake default maximum: **1,048,576 bytes (1 MiB)**.
-- Ordinary shorter, non-empty prompts must remain valid.
-- The 600 KiB requirement describes a supported request size, not a requirement that every request be at least 600 KiB.
+- The 600 KiB payload threshold is retired and is not a minimum or maximum request size.
+- Current raw-byte safety guard: configurable, default **4 MiB**; it is not model context capacity.
+- Model request admission is controlled by the exact serialized-prompt token budget: 128K first stable milestone / 256K formal design target.
+- Ordinary shorter, non-empty prompts remain valid.
 
 ### 2.2 Bytes are not tokens
 
-A 600 KiB UTF-8 request does not imply exactly 614,400 model tokens. Token count depends on tokenizer and content. Chinese, English, source code and JSON have different token densities. ByteTokenizer can approach one token per byte and is useful as a conservative capacity bound, not as a prediction of typical token count.
+UTF-8 byte length never implies a fixed token count. Token count depends on tokenizer and content. Chinese, English, source code and JSON have different token densities. ByteTokenizer approaches one token per byte and is a conservative tokenizer-specific stress case, not a prediction of typical token count.
 
 The system must record separately:
 - source bytes;
@@ -49,7 +49,7 @@ Do not label byte capacity as model context-window capacity.
 
 ### 2.3 The 80-layer target
 
-The architecture target is an 80-layer Native Transformer profile. The existing small/default model configuration remains useful for tests and development. A profile setting is not evidence that an 80-layer model has been trained, fits a target accelerator, or provides better reasoning.
+The 80-layer Native Transformer profile is a research comparison only. The canonical ADGI base is 48 layers. A profile setting is not evidence that an 80-layer model has been trained, fits a target accelerator, or provides better reasoning.
 
 ## 3. Full-context computation baseline
 
@@ -86,15 +86,15 @@ Approximate dominant terms:
 | Feed-forward stack | (O(LND D_{ff})) | Still evaluates every token at every layer |
 | Global latent fusion | (O(KCD)) | Latents aggregate information across chunk states; exact cost depends on implementation |
 
-For a conservative byte-tokenized case with (N=614{,}400), (W=2{,}048), and (L=80):
+For the formal (N=262{,}144)-token context target, using (W=2{,}048) and (L=80) only as a research cost comparison:
 
-- (C=300) chunks.
-- Dense attention has about 377.5 billion token-pair positions per layer.
-- Chunk-local attention has about 1.26 billion token-pair positions per layer.
-- The local-attention pair count is approximately 300 times smaller than dense global attention.
-- Across 80 layers, the local-attention count is still about 100.7 billion token-pair positions.
+- (C=128) chunks.
+- Dense attention has about 68.7 billion token-pair positions per layer.
+- Chunk-local attention has about 537 million token-pair positions per layer.
+- The local-attention pair count is approximately 128 times smaller than dense global attention.
+- Across 80 layers, the local-attention count is still about 42.95 billion token-pair positions.
 
-These are operation-count comparisons, not measured FLOPs, speedups, memory use or latency. They exclude projections, feed-forward layers, activations, memory traffic, padding, kernel efficiency and hardware behavior. Chunking reduces the attention interaction term; it does not make a 600 KiB / 80-layer workload inexpensive.
+These are operation-count comparisons, not measured FLOPs, speedups, memory use or latency. They exclude projections, feed-forward layers, activations, memory traffic, padding, kernel efficiency and hardware behavior. Chunking reduces the attention interaction term; it does not make a 256K-token / 80-layer research workload inexpensive.
 
 ## 5. Global communication and information preservation
 
@@ -156,7 +156,7 @@ A valid benchmark must identify hardware, software versions, dtype, attention ba
 ## 8. Acceptance gates
 
 ### Gate A — lossless intake
-- Accept a 600 KiB+ UTF-8 request without truncation.
+- Preserve complete UTF-8 source under a configurable raw-byte safety guard and enforce the token-based 128K/256K request budget.
 - Accept ordinary shorter prompts.
 - Verify full-source and per-chunk digests.
 - Reconstruct the exact original bytes.
@@ -189,7 +189,7 @@ A valid benchmark must identify hardware, software versions, dtype, attention ba
 PR #71 consolidates the 80-layer profile, lossless request intake, exact byte-span retrieval, full-context computation, multi-latent chunk compression and opt-in PICE path into one review unit.
 
 The current baseline does **not** establish:
-- production feasibility for 600 KiB at 80 layers on unspecified hardware;
+- production feasibility for 256K tokens at 80 layers on unspecified hardware;
 - reasoning-quality improvement;
 - lossless preservation of every token in the finite latent representation;
 - production promotion of periodic inter-chunk exchange;
