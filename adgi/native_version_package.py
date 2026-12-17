@@ -223,7 +223,7 @@ def _validate_cross_artifact_links(
     try:
         checkpoint = torch.load(
             io.BytesIO(snapshots["model_checkpoint"]),
-            map_location="cpu",
+            map_location="meta",
             weights_only=True,
         )
     except Exception as exc:
