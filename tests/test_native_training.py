@@ -577,7 +577,7 @@ class NativeTrainingTests(unittest.TestCase):
             target = build_model(self.config(activation_checkpointing=False))
             with self.assertRaisesRegex(
                 ValueError,
-                "checkpoint activation_checkpointing does not match requested training policy",
+                "checkpoint activation_checkpointing does not match requested training execution policy",
             ):
                 train_native_transformer(
                     target, self.batches(),
