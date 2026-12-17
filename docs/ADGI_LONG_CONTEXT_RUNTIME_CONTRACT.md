@@ -2,9 +2,16 @@
 
 ## Scope
 
-This runtime layer accepts up to 614,400 UTF-8 bytes (600 KiB), tokenizes without
-loss, runs bounded windows through the model's normal complete forward path, and
-retains immutable source bytes with exact token/byte evidence spans.
+This is the byte-ingress compatibility adapter contract for the external-LLM
+conversation path. Its 614,400 UTF-8 byte (600 KiB) ceiling is not the model's
+context-window specification and is not the primary long-context research
+target. The canonical model context roadmap is 128K tokens for the first stable
+acceptance milestone and 256K tokens for the formal design target, as defined in
+`ADGI_48L_600KB_CONTEXT_ARCHITECTURE.md`.
+
+Where this adapter is used, it tokenizes the accepted source without loss, runs
+bounded windows through the model's normal complete forward path, and retains
+immutable source bytes with exact token/byte evidence spans.
 
 It does **not** claim dense global attention across the complete input. Each
 window uses the model's configured bounded context and resets local positions.
@@ -51,7 +58,7 @@ retrieval module's presence proves integration, not semantic quality. Its
 weights must be trained and evaluated against held-out evidence queries before
 claiming useful learned retrieval.
 
-## Reproducible capacity measurement
+## Optional byte-compatibility measurement (not the model context roadmap)
 
 The real-model benchmark is `scripts/benchmark_long_context_runtime.py`. Run
 each size in a fresh process so `ru_maxrss` is attributable to that size:
@@ -70,7 +77,7 @@ retrieval. The benchmark reports exact source hash, byte/token/window coverage,
 per-process peak RSS, throughput, hardware/software identity and model shape.
 Do not combine runs from different hardware profiles into one capacity claim.
 
-## Acceptance stages
+## Compatibility-adapter acceptance stages
 
 - Unit: exact UTF-8 reconstruction, multibyte boundary handling, complete
   token/byte coverage, over-limit rejection, duplicate source rejection,
@@ -87,7 +94,7 @@ Do not combine runs from different hardware profiles into one capacity claim.
   48-layer test double; this verifies byte/window accounting, not production
   memory or latency. The real 48-layer integration test separately exercises
   LCSI causal-memory conditioning on later windows.
-- Capacity: run 100 KiB, 300 KiB, and exactly 614,400 bytes while recording
+- Optional byte-compatibility profiling (not a context-window milestone): run 100 KiB, 300 KiB, and exactly 614,400 bytes while recording
   peak RSS/VRAM, throughput, latency, window count, and source/evidence hashes.
 - Reasoning: add learned causal-memory/query integration and evaluate retrieval
   against held-out long-context evidence questions. Lexical baseline is the
@@ -95,6 +102,4 @@ Do not combine runs from different hardware profiles into one capacity claim.
 
 ## Explicit non-goals
 
-This layer does not make a 600 KiB prompt equivalent to 600 KiB dense global
-self-attention, does not claim semantic retrieval from lexical overlap, and does
-not claim multi-turn memory persistence across process restarts.
+This compatibility adapter does not define or establish the 128K/256K token context milestones, does not make a 600 KiB prompt equivalent to dense global self-attention, does not claim semantic retrieval from lexical overlap, and does not claim multi-turn memory persistence across process restarts.
