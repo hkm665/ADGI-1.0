@@ -20,7 +20,8 @@ from adgi.native_version_package import (
 
 
 class NativeVersionPackageTests(unittest.TestCase):
-    def make_package(self, root: Path, *, include_parent=False, tie_embeddings=False, activation_checkpointing=False):
+    def make_package(self, root: Path, *, include_parent=False, tie_embeddings=False,
+                     activation_checkpointing=False, reserved_token_ids=()):
         root.mkdir(parents=True, exist_ok=True)
         tokenizer = ByteTokenizer()
         tokenizer_result = save_tokenizer_artifact(tokenizer, root / "tokenizer.json")
@@ -33,10 +34,12 @@ class NativeVersionPackageTests(unittest.TestCase):
             penalty_lambda=1.0,
         )
         config = NativeTransformerConfig(
-            vocab_size=260, d_model=16, n_layers=2, n_heads=2,
+            vocab_size=max(260, max(reserved_token_ids, default=259) + 1),
+            d_model=16, n_layers=2, n_heads=2,
             n_kv_heads=1, d_ff=32, max_seq_len=32,
             tie_embeddings=tie_embeddings,
             activation_checkpointing=activation_checkpointing,
+            reserved_token_ids=tuple(reserved_token_ids),
         )
         model = ADGINativeTransformer(config)
         tokenizer_metadata = tokenizer_to_artifact_metadata(tokenizer)
@@ -124,6 +127,22 @@ class NativeVersionPackageTests(unittest.TestCase):
                 )["architecture"]["config"]
                 self.assertNotIn("activation_checkpointing", architecture)
                 build_version_package(package_root, metadata=metadata, artifacts=paths)
+
+    def test_reserved_token_ids_are_bound_in_packaged_architecture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "reserved-row"
+            metadata, paths = self.make_package(root, reserved_token_ids=(260,))
+            manifest = json.loads(
+                (root / paths["base_fingerprint_manifest"]).read_text(encoding="utf-8")
+            )
+            self.assertEqual(
+                manifest["architecture"]["config"]["reserved_token_ids"], [260],
+            )
+            built = build_version_package(root, metadata=metadata, artifacts=paths)
+            verified = verify_version_package(
+                root, expected_package_sha256=built["package_sha256"],
+            )
+            self.assertEqual(verified["schema"], "adgi-training-version-package-v1")
 
     def test_checkpoint_architecture_and_tokenizer_must_match_base_identity(self):
         with tempfile.TemporaryDirectory() as directory:
