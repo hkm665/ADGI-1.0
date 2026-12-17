@@ -104,6 +104,20 @@ def _load_trained_causal_memory_checkpoint(
     global_step = payload.get("global_step")
     if not isinstance(trainer_state, dict) or isinstance(global_step, bool) or not isinstance(global_step, int) or global_step < 0:
         raise ValueError("causal-memory checkpoint is missing valid trainer state/global_step")
+    # Preflight the complete state schema before load_state_dict: PyTorch may copy
+    # matching tensors before reporting a later missing/extra/shape-mismatched key.
+    # This keeps a rejected checkpoint from leaving the model partially restored.
+    expected_state = trainer.state_dict()
+    if set(trainer_state) != set(expected_state):
+        raise ValueError("causal-memory checkpoint trainer state keys do not match the model")
+    for name, expected_tensor in expected_state.items():
+        supplied_tensor = trainer_state[name]
+        if (
+            not isinstance(supplied_tensor, torch.Tensor)
+            or supplied_tensor.shape != expected_tensor.shape
+            or supplied_tensor.dtype != expected_tensor.dtype
+        ):
+            raise ValueError(f"causal-memory checkpoint tensor schema mismatch: {name}")
     trainer.load_state_dict(trainer_state, strict=True)
     trainer.eval()
     checkpoint_sha256 = _file_sha256(path)
