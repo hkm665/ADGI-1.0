@@ -293,6 +293,92 @@ if torch is not None:
 
 
 
+    class PackedTokenBlockDataset(Dataset):
+        """Greedily pack independent causal segments without cross-document leakage.
+
+        Long documents are split with one-token overlap, matching TokenBlockDataset.
+        Every packed segment receives a fresh segment ID and reset position IDs.
+        The first label in each segment is ignored, preventing a preceding segment's
+        final logit from predicting the next segment's first token.
+        """
+
+        def __init__(self, documents, *, tokenizer, max_seq_len):
+            if max_seq_len < 2:
+                raise ValueError("max_seq_len must be at least two")
+            segments = []
+            for document in documents:
+                token_ids = tokenizer.encode(document.text, add_bos=True, add_eos=True)
+                start = 0
+                while start < len(token_ids) - 1:
+                    segment = token_ids[start:start + max_seq_len]
+                    if len(segment) >= 2:
+                        segments.append((document.document_id, segment))
+                    start += max_seq_len - 1
+            if not segments:
+                raise ValueError("documents produced no next-token training segments")
+
+            self.samples = []
+            self.document_ids = []
+            row_tokens, row_labels, row_segments, row_positions = [], [], [], []
+            row_docs = []
+            next_segment_id = 0
+
+            def flush():
+                if not row_tokens:
+                    return
+                valid = len(row_tokens)
+                pad = max_seq_len - valid
+                self.samples.append({
+                    "input_ids": row_tokens + [ByteTokenizer.PAD] * pad,
+                    "labels": row_labels + [-100] * pad,
+                    "attention_mask": [1] * valid + [0] * pad,
+                    "segment_ids": row_segments + [-1] * pad,
+                    "position_ids": row_positions + [0] * pad,
+                })
+                self.document_ids.append(tuple(row_docs))
+
+            for document_id, segment in segments:
+                if row_tokens and len(row_tokens) + len(segment) > max_seq_len:
+                    flush()
+                    row_tokens, row_labels, row_segments, row_positions = [], [], [], []
+                    row_docs = []
+                    next_segment_id = 0
+                row_tokens.extend(segment)
+                labels = list(segment)
+                labels[0] = -100
+                row_labels.extend(labels)
+                row_segments.extend([next_segment_id] * len(segment))
+                row_positions.extend(range(len(segment)))
+                row_docs.append(document_id)
+                next_segment_id += 1
+            flush()
+            if not self.samples:
+                raise ValueError("packing produced no training samples")
+
+        def __len__(self):
+            return len(self.samples)
+
+        def __getitem__(self, index):
+            return {
+                key: torch.tensor(value, dtype=torch.long)
+                for key, value in self.samples[index].items()
+            }
+
+
+    def collate_packed_token_blocks(samples):
+        """Stack fixed-width packed samples, preserving segment and reset-position maps."""
+        if not samples:
+            raise ValueError("cannot collate an empty packed batch")
+        required = {"input_ids", "labels", "attention_mask", "segment_ids", "position_ids"}
+        for sample in samples:
+            if not isinstance(sample, dict) or set(sample) != required:
+                raise ValueError("packed samples must contain exactly the five packed tensor fields")
+            lengths = {int(value.numel()) for value in sample.values()}
+            if len(lengths) != 1:
+                raise ValueError("packed sample tensors must have equal sequence lengths")
+        return {key: torch.stack([sample[key] for sample in samples]) for key in sorted(required)}
+
+
     class CognitiveTokenBlockDataset(Dataset):
         """Text blocks paired with a bounded, provenance-labelled cognitive prefix."""
 
@@ -380,6 +466,7 @@ if torch is not None:
         tokenizer: ByteTokenizer | None = None,
         include_cognitive_context: bool = False,
         max_context_tokens: int = 0,
+        packing: bool = False,
     ):
         """Create reproducible train/validation loaders and a non-content manifest."""
         _require_torch()
@@ -390,6 +477,8 @@ if torch is not None:
             documents, validation_fraction=validation_fraction, seed=seed
         )
         tokenizer = tokenizer or ByteTokenizer()
+        if packing and include_cognitive_context:
+            raise ValueError("packing with cognitive context is disabled until per-segment context isolation is implemented")
         if include_cognitive_context:
             train_dataset = CognitiveTokenBlockDataset(
                 train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len,
@@ -400,6 +489,12 @@ if torch is not None:
                 max_context_tokens=max_context_tokens,
             )
             collator = collate_cognitive_token_blocks
+        elif packing:
+            train_dataset = PackedTokenBlockDataset(train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
+            validation_dataset = PackedTokenBlockDataset(
+                validation_docs, tokenizer=tokenizer, max_seq_len=max_seq_len
+            )
+            collator = collate_packed_token_blocks
         else:
             train_dataset = TokenBlockDataset(train_docs, tokenizer=tokenizer, max_seq_len=max_seq_len)
             validation_dataset = TokenBlockDataset(
@@ -437,6 +532,8 @@ if torch is not None:
             "seed": seed,
             "validation_fraction": validation_fraction,
             "cognitive_context_enabled": include_cognitive_context,
+            "packing_enabled": packing,
+            "packing_attention_contract": "segment_isolated_causal_v1" if packing else "none",
             "max_context_tokens": max_context_tokens if include_cognitive_context else 0,
             "context_document_count": sum(bool(doc.context) for doc in documents),
             "context_item_count": sum(len(doc.context) for doc in documents),
