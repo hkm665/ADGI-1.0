@@ -338,6 +338,10 @@ def generate_probe(spec: dict, output_dir: Path) -> dict:
             "model_vocab_size": common_model_rows,
             "base_vocab_size": BASE_VOCAB_SIZE,
             "local_token_id_to_model_token_id": local_to_model,
+            "model_token_id_to_local_token_id": {
+                str(model_id): int(local_id)
+                for local_id, model_id in local_to_model.items()
+            },
             "model_token_id_by_surface": model_token_id_by_surface,
             "reserved_token_ids": reserved_ids,
         }
