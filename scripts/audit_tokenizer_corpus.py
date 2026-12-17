@@ -123,7 +123,8 @@ def load_rows(path: Path) -> list[dict[str, Any]]:
 
 
 def audit(rows: list[dict[str, Any]], shingle_width: int = 5,
-          jaccard_threshold: float = 0.90, max_hamming: int = 8) -> dict[str, Any]:
+          jaccard_threshold: float = 0.90, max_hamming: int = 8,
+          max_candidate_pairs: int = 1_000_000) -> dict[str, Any]:
     normalized_rows: list[dict[str, Any]] = []
     for index, source_row in enumerate(rows, 1):
         row = dict(source_row)
@@ -136,6 +137,8 @@ def audit(rows: list[dict[str, Any]], shingle_width: int = 5,
     rows = normalized_rows
     if not rows:
         raise ValueError("corpus is empty")
+    if max_candidate_pairs < 1:
+        raise ValueError("max_candidate_pairs must be >= 1")
     uf = _UnionFind(len(rows))
     exact: dict[str, int] = {}
     for i, row in enumerate(rows):
@@ -154,7 +157,16 @@ def audit(rows: list[dict[str, Any]], shingle_width: int = 5,
         for band in range(4):
             key = (band, (value >> (band * 16)) & 0xFFFF)
             for other in buckets[key]:
+                # Exact duplicates are already unioned; do not generate quadratic
+                # candidate pairs for repeated copies of the same normalized text.
+                if rows[other]["_sha256"] == row["_sha256"]:
+                    continue
                 candidate_pairs.add((other, i))
+                if len(candidate_pairs) > max_candidate_pairs:
+                    raise ValueError(
+                        f"near-duplicate candidate limit exceeded ({max_candidate_pairs}); "
+                        "use stricter source-family partitions or a scalable external index"
+                    )
             buckets[key].append(i)
 
     near_pairs = 0
@@ -231,6 +243,7 @@ def audit(rows: list[dict[str, Any]], shingle_width: int = 5,
             "jaccard_threshold": jaccard_threshold,
             "max_simhash_hamming_distance": max_hamming,
             "candidate_pairs_checked": len(candidate_pairs),
+            "candidate_pair_limit": max_candidate_pairs,
             "confirmed_near_duplicate_pairs": near_pairs,
         },
         "input": partition_stats(list(range(len(rows)))),
@@ -259,13 +272,16 @@ def main() -> int:
     parser.add_argument("--shingle-width", type=int, default=5)
     parser.add_argument("--jaccard-threshold", type=float, default=0.90)
     parser.add_argument("--max-hamming", type=int, default=8)
+    parser.add_argument("--max-candidate-pairs", type=int, default=1_000_000)
     args = parser.parse_args()
-    if args.shingle_width < 1 or not 0 < args.jaccard_threshold <= 1 or not 0 <= args.max_hamming <= 64:
+    if (args.shingle_width < 1 or not 0 < args.jaccard_threshold <= 1
+            or not 0 <= args.max_hamming <= 64 or args.max_candidate_pairs < 1):
         parser.error("invalid near-duplicate parameters")
 
     try:
         rows = load_rows(args.input)
-        report = audit(rows, args.shingle_width, args.jaccard_threshold, args.max_hamming)
+        report = audit(rows, args.shingle_width, args.jaccard_threshold, args.max_hamming,
+                       args.max_candidate_pairs)
     except (OSError, ValueError) as exc:
         print(f"corpus audit failed: {exc}", file=sys.stderr)
         return 2
