@@ -56,11 +56,11 @@ Approximate dominant terms:
 - local chunk compression: approximately (O(C K_c W D)) attention interactions, plus projections;
 - global latent fusion: approximately (O(K_g C K_c D)) attention interactions, plus projections.
 
-For (N=614{,}400), (W=2{,}048) and (L=80):
-- 300 chunks are required;
-- dense attention has approximately 377.5 billion token-pair positions per layer;
-- local attention has approximately 1.26 billion token-pair positions per layer;
-- across 80 layers, local attention still has approximately 100.7 billion token-pair positions.
+For (N=262{,}144), (W=2{,}048) and (L=80) in this 80-layer research cost model:
+- 128 chunks are required;
+- dense attention has approximately 68.7 billion token-pair positions per layer;
+- local attention has approximately 268 million token-pair positions per layer;
+- across 80 layers, local attention still has approximately 21.9 billion token-pair positions.
 
 The 300x figure applies to attention pair-count comparison only. It is not a 300x reduction in total FLOPs or measured latency. Feed-forward work still processes every token at every layer. Projections, activations, memory traffic, padding and kernel efficiency also contribute.
 
@@ -70,7 +70,7 @@ For the default 80-layer profile with (D=256) and (D_{ff}=704), the three dense 
 3 	imes N 	imes D 	imes D_{ff}
 ]
 
-At (N=614{,}400), this is approximately **332.2 billion MACs per layer**, or approximately **26.6 trillion MACs across 80 layers**, before attention projections, latent fusion, memory operations and other overhead. This is a formula-based estimate, not a measured runtime result. Actual MoE cost depends on expert width, routing and top-k; MoE is not automatically cheaper than dense SwiGLU.
+At (N=262{,}144), this is approximately **141.7 billion MACs per layer**, or approximately **11.3 trillion MACs across 80 layers**, before attention projections, latent fusion, memory operations and other overhead. This is a formula-based estimate, not a measured runtime result. Actual MoE cost depends on expert width, routing and top-k; MoE is not automatically cheaper than dense SwiGLU.
 
 ## 5. Information bottleneck and source-of-truth rules
 
@@ -136,11 +136,11 @@ PICE is implemented and covered by unit/gradient tests, but its long-context qua
 
 `estimate_full_context_compute()` separately estimates attention score/value MACs, Q/K/V/O projection MACs, SwiGLU or top-k expert MACs, and MoE router MACs. This avoids treating attention pair reduction as total-compute reduction.
 
-For the default 80-layer profile (`d_model=256`, `d_ff=704`, 8 query heads, 4 KV heads), at 614,400 tokens and 2,048-token chunks, the current partial core estimate is approximately:
-- attention score/value products: 51.54 trillion MACs;
-- Q/K/V/O projections: 9.66 trillion MACs;
-- dense SwiGLU: 26.58 trillion MACs;
-- combined: 87.78 trillion MACs (about 175.56 TFLOPs if one MAC is counted as two floating-point operations).
+For the default 80-layer profile (`d_model=256`, `d_ff=704`, 8 query heads, 4 KV heads), at 262,144 tokens and 2,048-token chunks, the current partial core estimate is approximately:
+- attention score/value products: 22.0 trillion MACs;
+- Q/K/V/O projections: 4.12 trillion MACs;
+- dense SwiGLU: 11.33 trillion MACs;
+- combined: 37.45 trillion MACs (about 175.56 TFLOPs if one MAC is counted as two floating-point operations).
 
 These are mathematical operation-count estimates, not measured FLOPs/s or latency. They exclude embeddings, norms, residual/activation elementwise operations, LM head, optimizer, communication, kernel overhead and memory traffic. The attention count reflects the current explicit attention-mask implementation's mathematical score/value products; actual backend kernels and hardware may execute differently. Never treat this partial core estimate as a complete end-to-end operation count.
 
