@@ -278,6 +278,23 @@ def _validate_cross_artifact_links(
         if not isinstance(entry["dtype"], str) or not entry["dtype"]:
             raise ValueError(f"base fingerprint parameter dtype is invalid for {name}")
         expected_parameters[name] = (shape, entry["dtype"])
+    expected_names = set(expected_parameters)
+    extra_state_names = set(model_state) - expected_names
+    # Tied embeddings appear twice in state_dict but once in named_parameters.
+    # Accept only the exact, config-declared lm_head alias and verify its bytes.
+    if extra_state_names:
+        tied_alias = (
+            checkpoint["model_config"].get("tie_embeddings") is True
+            and extra_state_names == {"lm_head.weight"}
+            and "token_embedding.weight" in expected_parameters
+            and "token_embedding.weight" in model_state
+            and isinstance(model_state.get("lm_head.weight"), torch.Tensor)
+            and torch.equal(model_state["lm_head.weight"], model_state["token_embedding.weight"])
+        )
+        if not tied_alias:
+            raise ValueError("model checkpoint contains state entries outside the base fingerprint parameter schema")
+    if not expected_names.issubset(set(model_state)):
+        raise ValueError("model checkpoint is missing parameters from the base fingerprint")
     for name, (shape, dtype) in expected_parameters.items():
         tensor = model_state.get(name)
         if not isinstance(tensor, torch.Tensor):
