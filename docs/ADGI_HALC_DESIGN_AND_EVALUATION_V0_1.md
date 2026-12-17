@@ -93,7 +93,7 @@ A0 remains useful for compatibility and quantifying the existing byte-level pena
 
 The review cites approximately 1.45M existing training tokens. That number is not yet tied here to a fetched, provenance-qualified corpus manifest and must be independently verified before use as an experimental denominator.
 
-Even if tokenization reduces the same text from 1.45M to 4.35M? No: compression cannot create new source information or independent training examples. Report the exact before/after counts from the benchmark; never multiply the original corpus size into a claim of new knowledge.
+Even if a new tokenizer represents the same corpus with fewer tokens, it does not create new source information or independent training examples. Report the exact before/after counts from the benchmark; never treat a token-count reduction as an increase in the underlying knowledge or corpus diversity.
 
 A 1.45M-token corpus is suitable for tokenizer statistics, mechanical round-trip, small-scale pipeline tests, and carefully scoped pilot experiments. It is not enough to substantiate general large-model pretraining claims. Chinchilla-style token/parameter ratios are rough compute-optimal heuristics, not a universal minimum, and tokenizer changes alter the token count without increasing the underlying information content.
 
