@@ -713,3 +713,62 @@ def test_v1_checkpoint_schema_is_rejected_after_identity_schema_upgrade(tmp_path
     for name, value in trainer.state_dict().items():
         assert torch.equal(value, before[name]), name
     assert not optimizer.state_dict()["state"]
+
+
+def test_backward_document_applies_separate_lm_and_memory_loss_scales():
+    torch.manual_seed(771)
+    reference_model = _model(layers=2, max_seq_len=4)
+    scaled_model = _model(layers=2, max_seq_len=4)
+    scaled_model.load_state_dict(reference_model.state_dict())
+    reference = LongContextCausalTrainer(
+        reference_model, chunk_size=3, memory_slots=3, chunk_latent_count=2,
+        gradient_horizon_chunks=2, memory_aux_loss_coefficient=0.05,
+    )
+    scaled = LongContextCausalTrainer(
+        scaled_model, chunk_size=3, memory_slots=3, chunk_latent_count=2,
+        gradient_horizon_chunks=2, memory_aux_loss_coefficient=0.05,
+    )
+    scaled.load_state_dict(reference.state_dict())
+    tokens = torch.tensor([[4, 7, 9, 12, 15, 18, 21, 24, 27]])
+    reference_result = reference.backward_document(tokens)
+    scaled_result = scaled.backward_document(tokens, lm_loss_scale=0.25, memory_loss_scale=0.5)
+    expected = (
+        scaled_result["lm_loss"] * 0.25
+        + scaled_result["moe_aux_loss"] * 0.0
+        + scaled_result["memory_aux_loss"] * 0.05 * 0.5
+    )
+    assert torch.allclose(scaled_result["loss"], expected, atol=1e-6, rtol=1e-6)
+    assert torch.isfinite(reference_result["loss"])
+    assert torch.isfinite(scaled_result["loss"])
+    assert any(parameter.grad is not None and torch.count_nonzero(parameter.grad).item() for parameter in scaled.parameters())
+
+
+def test_checkpoint_identity_binds_memory_aux_loss_coefficient(tmp_path):
+    trainer = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4), chunk_size=3, memory_slots=3,
+        chunk_latent_count=2, memory_aux_loss_coefficient=0.05,
+    )
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=1e-3)
+    path = tmp_path / "coefficient-bound.pt"
+    save_long_context_causal_checkpoint(
+        str(path), trainer, optimizer=optimizer,
+        tokenizer_fingerprint="byte-tokenizer-v1",
+        data_manifest_sha256="d" * 64, global_step=1,
+        tokenizer_metadata={"tokenizer": "byte-tokenizer-v1", "vocab_size": 64},
+    )
+    changed = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4), chunk_size=3, memory_slots=3,
+        chunk_latent_count=2, memory_aux_loss_coefficient=0.1,
+    )
+    changed_optimizer = torch.optim.AdamW(changed.parameters(), lr=1e-3)
+    before = {name: value.detach().clone() for name, value in changed.state_dict().items()}
+    with pytest.raises(ValueError, match="identity mismatch"):
+        load_long_context_causal_checkpoint(
+            str(path), changed, optimizer=changed_optimizer,
+            tokenizer_fingerprint="byte-tokenizer-v1",
+            data_manifest_sha256="d" * 64,
+            tokenizer_metadata={"tokenizer": "byte-tokenizer-v1", "vocab_size": 64},
+        )
+    for name, value in changed.state_dict().items():
+        assert torch.equal(value, before[name]), name
+    assert not changed_optimizer.state_dict()["state"]
