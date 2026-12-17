@@ -341,6 +341,58 @@ def test_long_context_causal_checkpoint_rejects_identity_mismatch_before_restore
         assert torch.equal(value, before[name]), name
 
 
+def test_causal_checkpoint_identity_binds_precision_configuration(tmp_path):
+    trainer = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4), chunk_size=3, memory_slots=3,
+        chunk_latent_count=2,
+    )
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=1e-3)
+    path = tmp_path / "precision-bound.pt"
+    precision = {
+        "schema": "adgi-precision-config-v1",
+        "parameter_storage_dtype": "float32",
+        "forward_autocast_enabled": False,
+        "forward_compute_dtype": "float32",
+        "gradient_dtype": "float32",
+        "gradient_scaling": {"enabled": False, "scaler": None},
+        "optimizer_state_dtype": "float32",
+        "optimizer_state_quantization": None,
+        "offload": {"enabled": False, "target": None, "policy": "none"},
+    }
+    save_long_context_causal_checkpoint(
+        str(path), trainer, optimizer=optimizer,
+        tokenizer_fingerprint="byte-tokenizer-v1",
+        data_manifest_sha256="c" * 64, global_step=0,
+        precision_config=precision,
+    )
+    payload = torch.load(path, map_location="cpu", weights_only=True)
+    assert payload["schema"] == "adgi-long-context-causal-checkpoint-v4"
+    assert payload["identity"]["precision_config"] == precision
+
+    changed = {**precision, "optimizer_state_dtype": "uint8"}
+    with pytest.raises(ValueError, match="identity mismatch"):
+        load_long_context_causal_checkpoint(
+            str(path), trainer, optimizer=optimizer,
+            tokenizer_fingerprint="byte-tokenizer-v1",
+            data_manifest_sha256="c" * 64, precision_config=changed,
+        )
+
+
+def test_causal_checkpoint_rejects_malformed_precision_contract(tmp_path):
+    trainer = LongContextCausalTrainer(
+        _model(layers=2, max_seq_len=4), chunk_size=3, memory_slots=3,
+        chunk_latent_count=2,
+    )
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=1e-3)
+    with pytest.raises(ValueError, match="fields do not match"):
+        save_long_context_causal_checkpoint(
+            str(tmp_path / "invalid.pt"), trainer, optimizer=optimizer,
+            tokenizer_fingerprint="byte-tokenizer-v1",
+            data_manifest_sha256="d" * 64, global_step=0,
+            precision_config={"parameter_storage_dtype": "float16"},
+        )
+
+
 def test_activation_checkpointing_matches_eager_loss_and_gradients():
     torch.manual_seed(41)
     eager_model = _model(layers=2, max_seq_len=4)
