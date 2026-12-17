@@ -11,6 +11,7 @@ is not presented as learned semantic memory; that is a separately gated adapter.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import ctypes
 import hashlib
 import re
 from typing import Any
@@ -295,7 +296,11 @@ class LongContextRuntime:
                         token_end=token_end,
                         text=chunk_bytes.decode("utf-8", errors="strict"),
                         hidden_state_digest=hashlib.sha256(
-                            bytes(hidden.detach().float().cpu().contiguous().view(torch.uint8).reshape(-1).tolist())
+                            ctypes.string_at(
+                                hidden.detach().float().cpu().contiguous()
+                                .view(torch.uint8).reshape(-1).data_ptr(),
+                                hidden.numel() * hidden.element_size(),
+                            )
                         ).hexdigest(),
                         memory_id=memory_id,
                         retrieved_memory_ids=retrieved_ids,
