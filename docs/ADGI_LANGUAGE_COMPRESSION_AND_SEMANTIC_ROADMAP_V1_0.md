@@ -236,6 +236,30 @@ The evaluation suite must include unseen words, nonce words, new names, misspell
 
 The 100% guarantees apply to deterministic representability and reconstruction under the declared input domain, not to semantic understanding or translation accuracy. Semantic coverage is measured empirically and must never be reported as 100% merely because every input received an ID.
 
+### 8.5 Unified multilingual and symbol repertoire; compression claims must be measured
+
+The research target is a unified numeric representation layer for natural-language text and its associated symbols, not a Chinese-English lookup table. The declared input domain should cover Unicode text across scripts, punctuation, digits, combining marks, emoji, mathematical/scientific symbols, technical notation and mixed-script content. Code, markup and domain-specific symbol systems may be supported through explicitly versioned profiles. Preserve original bytes/text and offsets; do not assume every visible grapheme is one Unicode scalar or one byte.
+
+Every in-domain input must have a deterministic encoding path:
+1. registered fixed-width code for a known atomic unit;
+2. deterministic composition/segmentation into registered units;
+3. fixed-width fallback units for unregistered Unicode scalars or UTF-8 bytes, with exact source preservation;
+4. an explicit opaque/invalid-input representation when the input is outside the declared text domain, without silent deletion.
+
+The inventory must be extensible and versioned. New scripts, symbols, terms and user-defined units can be registered without changing the identity of existing codes. Registration must not imply semantic understanding. Lexical/symbol identity, semantic interpretation and contextual expression relations remain separate layers as defined in §§8.1–8.4.
+
+**Do not claim that a universal code table automatically doubles knowledge capacity.** Measure at least four distinct quantities:
+- physical representation size (bits/bytes, including code tables, indexes and metadata);
+- logical model sequence length (actual input positions/tokens);
+- model parameter and activation/attention cost (including embeddings and output heads);
+- retained information and task performance (meaning, facts, relations, exact details and generalization).
+
+Fixed-width packing can simplify deterministic slicing and reduce serialization overhead, but by itself it does not reduce Transformer sequence length or create new information. A larger lexical unit may reduce sequence positions only if the model consumes it as one learned model token/embedding; it may also enlarge the vocabulary, embedding/output parameters and data sparsity. Compare against a strong standard BPE baseline on the same corpus, same tokenizer/model budget, same training tokens and held-out tasks.
+
+Define “knowledge density” operationally, for example as independently verified task-relevant facts/relations or held-out task performance per fixed model-parameter, training-compute and context-window budget. Also report exact-recall and semantic-fidelity regressions. A claimed 2× capacity improvement requires a controlled experiment showing approximately twice the useful retained/learned knowledge under matched budgets, without unacceptable degradation in recall, reasoning, multilingual coverage or generation. Token/byte reduction alone is not evidence of knowledge doubling.
+
+Required evaluation: broad script and symbol coverage; Unicode normalization and combining sequences; grapheme clusters; emoji sequences; code-switching; new and user-defined symbols; unknown-unit round-trip; code-table growth/version migration; random-access slicing; and matched-budget language-model training/evaluation against BPE.
+
 ### 8.4 Fixed-width logical codes and unambiguous boundaries (owner's design preference)
 
 The owner prefers fixed-width codes to avoid variable-length codeword parsing and confusion between adjacent short/long code units. Adopt **fixed-width logical codewords as the default design constraint for the proposed native numeric language-code layer**. Do not serialize human-readable prefixes, separators, decimal digits or textual labels into the model input.
