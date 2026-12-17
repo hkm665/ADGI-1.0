@@ -1,0 +1,219 @@
+"""Runtime device discovery and bounded pre-training admission for Native ADGI.
+
+The pure planner estimates persistent model/gradient/AdamW storage. This module
+adds live CUDA discovery and a one-batch forward/backward preflight. It never
+writes checkpoints and restores sampler/RNG state before handing control to the
+real training loop.
+"""
+from __future__ import annotations
+
+import copy
+import math
+from typing import Any
+
+import torch
+
+from .native_resource_planner import ResourceBudget, ResourceCandidate, select_resource_plan
+from .native_training import _prepare_batch
+
+
+def _host_memory_snapshot() -> tuple[int | None, int | None]:
+    """Return (total, available) host RAM where the platform exposes sysconf."""
+    try:
+        page_size = int(__import__("os").sysconf("SC_PAGE_SIZE"))
+        total_pages = int(__import__("os").sysconf("SC_PHYS_PAGES"))
+        available_pages = int(__import__("os").sysconf("SC_AVPHYS_PAGES"))
+        if min(page_size, total_pages, available_pages) <= 0:
+            return None, None
+        return page_size * total_pages, page_size * available_pages
+    except (AttributeError, OSError, TypeError, ValueError):
+        return None, None
+
+
+def _sampler_snapshot(loader: Any) -> tuple[Any, Any, Any]:
+    sampler = getattr(loader, "sampler", None)
+    state_fn = getattr(sampler, "state_dict", None)
+    load_fn = getattr(sampler, "load_state_dict", None)
+    sampler_state = copy.deepcopy(state_fn()) if callable(state_fn) else None
+    generator = getattr(loader, "generator", None)
+    generator_state = generator.get_state() if isinstance(generator, torch.Generator) else None
+    return sampler, sampler_state, (generator, generator_state)
+
+
+def _restore_sampler(snapshot: tuple[Any, Any, Any]) -> None:
+    sampler, sampler_state, generator_snapshot = snapshot
+    load_fn = getattr(sampler, "load_state_dict", None)
+    if sampler_state is not None and callable(load_fn):
+        load_fn(sampler_state)
+    generator, generator_state = generator_snapshot
+    if generator_state is not None:
+        generator.set_state(generator_state)
+
+
+def run_native_pretraining_preflight(
+    model: Any,
+    train_batches: Any,
+    *,
+    device: Any,
+    profile_id: str,
+    micro_batch_size: int,
+    absolute_vram_reserve_bytes: int | None = None,
+    fragmentation_margin: float = 0.10,
+) -> dict[str, Any]:
+    """Discover CUDA resources, plan the run, then measure one bounded train batch.
+
+    CPU runs return a clear not-applicable status. CUDA runs fail closed if the
+    static estimate or measured forward/backward peak plus lazy AdamW state do
+    not fit. The model remains on the requested device only after a successful
+    preflight; on failure it is returned to CPU before the exception propagates.
+    """
+    target = torch.device(device)
+    if target.type != "cuda":
+        return {"status": "not_applicable", "reason": "non_cuda_device", "device": str(target)}
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA preflight requested but CUDA is unavailable")
+    if iter(train_batches) is train_batches:
+        raise TypeError("CUDA preflight requires a re-iterable training loader")
+    if isinstance(micro_batch_size, bool) or not isinstance(micro_batch_size, int) or micro_batch_size <= 0:
+        raise ValueError("micro_batch_size must be a positive integer")
+    if not 0.0 <= fragmentation_margin < 1.0:
+        raise ValueError("fragmentation_margin must be in [0, 1)")
+
+    parameter_list = list(model.parameters())
+    if not parameter_list:
+        raise ValueError("preflight model has no parameters")
+    dtypes = {parameter.dtype for parameter in parameter_list}
+    if dtypes != {torch.float32}:
+        raise ValueError("resource preflight currently qualifies the FP32 AdamW baseline only")
+    parameter_count = sum(parameter.numel() for parameter in parameter_list)
+    trainable_count = sum(parameter.numel() for parameter in parameter_list if parameter.requires_grad)
+    parameter_bytes = sum(parameter.numel() * parameter.element_size() for parameter in parameter_list)
+    gradient_bytes = sum(
+        parameter.numel() * parameter.element_size()
+        for parameter in parameter_list if parameter.requires_grad
+    )
+    # torch.optim.AdamW creates exp_avg and exp_avg_sq lazily, both matching
+    # FP32 parameter dtype in this baseline.
+    optimizer_state_bytes = trainable_count * 2 * 4
+
+    torch.cuda.init()
+    torch.cuda.synchronize(target)
+    free_vram, total_vram = torch.cuda.mem_get_info(target)
+    props = torch.cuda.get_device_properties(target)
+    allocated_before = torch.cuda.memory_allocated(target)
+    reserved_before = torch.cuda.memory_reserved(target)
+    host_total, host_available = _host_memory_snapshot()
+    if absolute_vram_reserve_bytes is None:
+        absolute_vram_reserve_bytes = max(512 * 1024**2, int(total_vram * 0.10))
+    if isinstance(absolute_vram_reserve_bytes, bool) or not isinstance(absolute_vram_reserve_bytes, int) or absolute_vram_reserve_bytes < 0:
+        raise ValueError("absolute_vram_reserve_bytes must be a non-negative integer")
+
+    budget = ResourceBudget(
+        total_vram_bytes=int(total_vram),
+        free_vram_bytes=int(free_vram),
+        absolute_reserve_bytes=absolute_vram_reserve_bytes,
+        fragmentation_margin=fragmentation_margin,
+        allocator_allocated_bytes=int(allocated_before),
+        allocator_reserved_bytes=int(reserved_before),
+        host_total_bytes=host_total,
+        host_free_bytes=host_available,
+    )
+    loader_snapshot = _sampler_snapshot(train_batches)
+    batch = next(iter(train_batches), None)
+    if batch is None:
+        raise ValueError("preflight training loader is empty")
+    input_ids = batch.get("input_ids") if isinstance(batch, dict) else None
+    if not isinstance(input_ids, torch.Tensor) or input_ids.ndim != 2:
+        raise ValueError("preflight batch input_ids must have [batch, sequence] shape")
+    actual_batch, sequence_length = map(int, input_ids.shape)
+    if actual_batch <= 0 or sequence_length <= 0:
+        raise ValueError("preflight batch dimensions must be positive")
+
+    candidate = ResourceCandidate(
+        name=f"{profile_id}-fp32-adamw",
+        micro_batch_size=actual_batch,
+        active_window_tokens=sequence_length,
+        concurrency=1,
+        precision_policy="fp32",
+        parameter_bytes=parameter_bytes,
+        gradient_bytes=gradient_bytes,
+        optimizer_state_bytes=optimizer_state_bytes,
+        activation_bytes=0,
+    )
+    plan = select_resource_plan(
+        budget, [candidate], requested_precision_policy="fp32",
+    )
+
+    cpu_rng = torch.get_rng_state()
+    cuda_rng = torch.cuda.get_rng_state(target)
+    was_training = model.training
+    moved_to_device = False
+    try:
+        model.to(target)
+        moved_to_device = True
+        model.train()
+        model.zero_grad(set_to_none=True)
+        torch.cuda.reset_peak_memory_stats(target)
+        prepared = _prepare_batch(batch, target)
+        output = model(**prepared)
+        loss = output.get("loss") if isinstance(output, dict) else None
+        if loss is None or not torch.isfinite(loss).item():
+            raise FloatingPointError("preflight forward pass produced a missing or non-finite loss")
+        loss.backward()
+        torch.cuda.synchronize(target)
+        peak_allocated = int(torch.cuda.max_memory_allocated(target))
+        peak_reserved = int(torch.cuda.max_memory_reserved(target))
+        free_after, _ = torch.cuda.mem_get_info(target)
+        measured_required = peak_allocated + optimizer_state_bytes
+        if measured_required > plan.usable_vram_bytes:
+            raise MemoryError(
+                "measured preflight peak plus lazy AdamW state exceeds usable VRAM "
+                f"({measured_required} > {plan.usable_vram_bytes} bytes)"
+            )
+        reserve_after = absolute_vram_reserve_bytes + math.ceil(
+            int(free_vram) * fragmentation_margin
+        )
+        if int(free_after) < reserve_after + optimizer_state_bytes:
+            raise MemoryError(
+                "CUDA driver free memory after preflight cannot cover lazy AdamW state "
+                "and the required reserve"
+            )
+        return {
+            "status": "passed",
+            "device": str(target),
+            "device_name": props.name,
+            "device_total_vram_bytes": int(total_vram),
+            "device_free_vram_before_bytes": int(free_vram),
+            "device_free_vram_after_bytes": int(free_after),
+            "allocator_allocated_before_bytes": int(allocated_before),
+            "allocator_reserved_before_bytes": int(reserved_before),
+            "peak_allocated_bytes": peak_allocated,
+            "peak_reserved_bytes": peak_reserved,
+            "estimated_parameter_bytes": parameter_bytes,
+            "estimated_gradient_bytes": gradient_bytes,
+            "estimated_adamw_state_bytes": optimizer_state_bytes,
+            "measured_peak_plus_adamw_bytes": measured_required,
+            "usable_vram_bytes": plan.usable_vram_bytes,
+            "host_total_bytes": host_total,
+            "host_available_bytes": host_available,
+            "parameter_count": parameter_count,
+            "trainable_parameter_count": trainable_count,
+            "micro_batch_size": actual_batch,
+            "sequence_length": sequence_length,
+            "profile_id": profile_id,
+            "precision_policy": "fp32",
+            "optimizer": "torch.optim.AdamW",
+            "checkpoint_write_started": False,
+            "plan_status": plan.plan_status,
+        }
+    except Exception:
+        if moved_to_device:
+            model.to("cpu")
+        torch.cuda.empty_cache()
+        raise
+    finally:
+        model.zero_grad(set_to_none=True)
+        model.train(was_training)
+        torch.set_rng_state(cpu_rng)
+        torch.cuda.set_rng_state(cuda_rng, target)
+        _restore_sampler(loader_snapshot)
