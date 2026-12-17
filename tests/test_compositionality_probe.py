@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from scripts.generate_compositionality_probe import generate_probe
+from adgi.halc import HALCPairedTokenIDAdapter, HALCTokenizer
 
 
 def sample_spec() -> dict:
@@ -86,6 +87,19 @@ class CompositionalityProbeGeneratorTests(unittest.TestCase):
             self.assertEqual(
                 budget["reserved_token_ids_per_arm"]["selective"],
                 selective_map["reserved_token_ids"],
+            )
+            selective_tokenizer = HALCTokenizer.from_metadata(selective, allow_unreviewed=True)
+            all_whole_tokenizer = HALCTokenizer.from_metadata(all_whole, allow_unreviewed=True)
+            selective_adapter = HALCPairedTokenIDAdapter(selective_tokenizer, selective_map)
+            all_whole_adapter = HALCPairedTokenIDAdapter(all_whole_tokenizer, all_whole_map)
+            for surface in ("经理", "总监", "法务", "审批"):
+                self.assertEqual(
+                    selective_adapter.encode(surface, add_bos=False),
+                    all_whole_adapter.encode(surface, add_bos=False),
+                )
+            self.assertEqual(
+                selective_adapter.decode(selective_adapter.encode("法务审批", add_bos=False)),
+                "法务审批",
             )
             self.assertEqual(budget["model_config_contract"]["reserved_token_ids_field"],
                              "NativeTransformerConfig.reserved_token_ids")
