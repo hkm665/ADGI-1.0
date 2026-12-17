@@ -638,4 +638,36 @@ class NativeTransformerTests(unittest.TestCase):
    self.assertEqual(name_a,name_b)
    self.assertTrue(torch.allclose(param_a.grad,param_b.grad,atol=2e-6,rtol=2e-5),name_a)
 
+
+ def test_activation_checkpointing_matches_adamw_update_and_preserves_tied_embedding_alias(self):
+  torch.manual_seed(233)
+  baseline=build_model(self.config(tie_embeddings=True,dropout=0.0)).train()
+  checked=build_model(self.config(tie_embeddings=True,dropout=0.0,activation_checkpointing=True)).train()
+  self.assertIs(baseline.lm_head.weight,baseline.token_embedding.weight)
+  self.assertIs(checked.lm_head.weight,checked.token_embedding.weight)
+  checked.load_state_dict(baseline.state_dict())
+  self.assertIs(checked.lm_head.weight,checked.token_embedding.weight)
+  base_optimizer=torch.optim.AdamW(baseline.parameters(),lr=2e-4,weight_decay=0.01)
+  checked_optimizer=torch.optim.AdamW(checked.parameters(),lr=2e-4,weight_decay=0.01)
+  tokens=torch.tensor([[1,10,11,12,13]])
+  base_optimizer.zero_grad(set_to_none=True)
+  checked_optimizer.zero_grad(set_to_none=True)
+  baseline(tokens,labels=tokens)["loss"].backward()
+  checked(tokens,labels=tokens)["loss"].backward()
+  for (name_a,param_a),(name_b,param_b) in zip(baseline.named_parameters(),checked.named_parameters()):
+   self.assertEqual(name_a,name_b)
+   self.assertEqual(param_a.grad is None,param_b.grad is None,name_a)
+   if param_a.grad is not None:
+    self.assertTrue(torch.allclose(param_a.grad,param_b.grad,atol=2e-6,rtol=2e-5),name_a)
+  base_optimizer.step()
+  checked_optimizer.step()
+  self.assertIs(baseline.lm_head.weight,baseline.token_embedding.weight)
+  self.assertIs(checked.lm_head.weight,checked.token_embedding.weight)
+  for (name_a,param_a),(name_b,param_b) in zip(baseline.named_parameters(),checked.named_parameters()):
+   self.assertEqual(name_a,name_b)
+   self.assertTrue(torch.allclose(param_a,param_b,atol=2e-7,rtol=2e-6),name_a)
+  restored=build_model(self.config(tie_embeddings=True,dropout=0.0,activation_checkpointing=True)).train()
+  restored.load_state_dict(checked.state_dict())
+  self.assertIs(restored.lm_head.weight,restored.token_embedding.weight)
+
 if __name__=="__main__": unittest.main()
