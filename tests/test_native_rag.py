@@ -130,7 +130,27 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             domain="software",
             trusted_scope={"tenant_id": "tenant-a", "subject": "user-a"},
             authorize_evidence=authorize or self.authorize,
+            allow_unqualified_answerer=True,
         )
+
+    def test_direct_pipeline_constructor_requires_explicit_unqualified_opt_in(self):
+        with self.assertRaisesRegex(NativeEvidenceRAGError, "direct pipeline construction is unqualified"):
+            NativeEvidenceRAGPipeline(
+                self.retriever,
+                self.answerer,
+                domain="software",
+                trusted_scope={"tenant_id": "tenant-a", "subject": "user-a"},
+                authorize_evidence=self.authorize,
+            )
+        pipeline = NativeEvidenceRAGPipeline(
+            self.retriever,
+            self.answerer,
+            domain="software",
+            trusted_scope={"tenant_id": "tenant-a", "subject": "user-a"},
+            authorize_evidence=self.authorize,
+            allow_unqualified_answerer=True,
+        )
+        self.assertEqual(pipeline.answerer_qualification_status, "unqualified_smoke_only")
 
     def test_retrieval_is_authorized_then_consumed_by_native_answerer(self):
         result = self.pipeline().answer(
@@ -138,6 +158,7 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             entities=["feature X"], limit=3,
         )
         self.assertEqual(result["status"], "answer_candidate_generated")
+        self.assertEqual(result["answerer_qualification_status"], "unqualified_smoke_only")
         self.assertIn("supports feature X", result["answer_text"])
         self.assertEqual(result["retrieval"]["hit_count"], 1)
         self.assertEqual(result["retrieval"]["hits"][0]["record_id"], "foundation-1")
@@ -199,6 +220,7 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             domain="software",
             trusted_scope={"tenant_id": "tenant-a", "subject": "user-a"},
             authorize_evidence=self.authorize,
+            allow_unqualified_answerer=True,
         )
         runtime = LongContextRuntime(model, self.tokenizer, chunk_tokens=64)
         raw = ("Feature X is supported in version 4.2. " * 12).encode("utf-8")
@@ -247,6 +269,7 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             self.retriever, answerer, domain="software",
             trusted_scope={"tenant_id": "tenant-a"},
             authorize_evidence=self.authorize,
+            allow_unqualified_answerer=True,
         )
         runtime = LongContextRuntime(model, self.tokenizer, chunk_tokens=64)
         with self.assertRaisesRegex(PermissionError, "denied"):
@@ -321,6 +344,7 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             self.retriever, answerer, domain="software",
             trusted_scope={"tenant_id": "tenant-a"},
             authorize_evidence=self.authorize,
+            allow_unqualified_answerer=True,
         )
         runtime = LongContextRuntime(model, self.tokenizer, chunk_tokens=64)
         with self.assertRaisesRegex(ValueError, "source-isolated session_id"):
@@ -352,6 +376,7 @@ class NativeEvidenceRAGTests(unittest.TestCase):
                 require_evidence_sft=False,
             )
         self.assertIs(pipeline.answerer, self.answerer)
+        self.assertEqual(pipeline.answerer_qualification_status, "unqualified_smoke_only")
         load.assert_called_once_with(
             "native-base.pt",
             device="cpu",
@@ -424,6 +449,10 @@ class NativeEvidenceRAGTests(unittest.TestCase):
                     authorize_evidence=self.authorize,
                 )
             self.assertIs(pipeline.answerer, self.answerer)
+            self.assertEqual(
+                pipeline.answerer_qualification_status,
+                "qualified_evidence_sft_checkpoint",
+            )
             load.assert_called_once()
 
     def test_checkpoint_factory_rejects_prompt_template_mismatch(self):

@@ -22,6 +22,9 @@ class NativeEvidenceRAGError(ValueError):
     """Invalid retrieval-to-answer integration contract."""
 
 
+_QUALIFIED_PIPELINE_TOKEN = object()
+
+
 def _validate_evidence_sft_checkpoint(path: str) -> str:
     """Require a completed evidence-conditioned SFT checkpoint before qualified RAG serving."""
     try:
@@ -213,7 +216,14 @@ class NativeEvidenceRAGPipeline:
         domain: str,
         trusted_scope: Mapping[str, str],
         authorize_evidence: Callable[[EvidenceRecord], bool],
+        allow_unqualified_answerer: bool = False,
+        _qualification_token: Any = None,
+        _qualified_checkpoint_digest: str | None = None,
     ) -> None:
+        if not isinstance(allow_unqualified_answerer, bool):
+            raise TypeError("allow_unqualified_answerer must be a boolean")
+        if _qualification_token is not None and _qualification_token is not _QUALIFIED_PIPELINE_TOKEN:
+            raise NativeEvidenceRAGError("invalid private evidence-SFT qualification token")
         if not callable(retriever):
             raise TypeError("retriever must be callable")
         if not callable(answerer):
@@ -235,6 +245,24 @@ class NativeEvidenceRAGPipeline:
         if getattr(answerer, "authorization_check", None) is not authorize_evidence:
             raise ValueError(
                 "the identical authorization callback must be bound to the Native evidence answerer"
+            )
+        if _qualification_token is _QUALIFIED_PIPELINE_TOKEN:
+            if (
+                not isinstance(_qualified_checkpoint_digest, str)
+                or len(_qualified_checkpoint_digest) != 64
+                or any(char not in "0123456789abcdef" for char in _qualified_checkpoint_digest)
+                or getattr(answerer, "checkpoint_sha256", None) != _qualified_checkpoint_digest
+            ):
+                raise NativeEvidenceRAGError(
+                    "qualified pipeline requires the exact checkpoint digest validated by the serving factory"
+                )
+            self.answerer_qualification_status = "qualified_evidence_sft_checkpoint"
+        elif allow_unqualified_answerer:
+            self.answerer_qualification_status = "unqualified_smoke_only"
+        else:
+            raise NativeEvidenceRAGError(
+                "direct pipeline construction is unqualified; use from_checkpoint() "
+                "or explicitly set allow_unqualified_answerer=True for smoke tests"
             )
         self.retriever = retriever
         self.answerer = answerer
@@ -283,6 +311,11 @@ class NativeEvidenceRAGPipeline:
             domain=domain,
             trusted_scope=trusted_scope,
             authorize_evidence=authorize_evidence,
+            allow_unqualified_answerer=not require_evidence_sft,
+            _qualification_token=(
+                _QUALIFIED_PIPELINE_TOKEN if require_evidence_sft else None
+            ),
+            _qualified_checkpoint_digest=expected_digest,
         )
 
     def answer_from_long_source(
@@ -473,6 +506,7 @@ class NativeEvidenceRAGPipeline:
                 ),
             },
             "generation": dict(generated),
+            "answerer_qualification_status": self.answerer_qualification_status,
             "epistemic_status": "unverified_model_generated_candidate",
             "independent_answer_verification_required": True,
             "external_capability_dispatch": False,
