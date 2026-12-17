@@ -97,6 +97,7 @@ def _load_trained_causal_memory_checkpoint(
         optimizer_config=identity.get("optimizer_config"),
         tokenizer_metadata=tokenizer_metadata,
     )
+    trainer.to(next(model.parameters()).device)
     if identity != expected_identity:
         raise ValueError("causal-memory checkpoint identity does not match model/tokenizer/chunk/memory configuration")
     trainer_state = payload.get("trainer_state")
