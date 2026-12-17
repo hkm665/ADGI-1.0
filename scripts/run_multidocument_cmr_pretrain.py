@@ -168,12 +168,22 @@ def run(args) -> dict:
     total_train_writes = 0
     started = time.perf_counter()
 
+    # Freeze a true pre-training held-out baseline before any optimizer step.
+    initial_heldout = [
+        {"document_id": d.document_id, **_evaluate(trainer, ids, args.chunk_size, device)}
+        for d, ids in heldout
+    ]
+
     for epoch in range(1, args.epochs + 1):
         trainer.train()
         order = list(range(len(train)))
         random.Random(args.seed + epoch).shuffle(order)
         epoch_stats = {"documents": 0, "target_tokens": 0, "memory_writes_consumed": 0,
-                       "base_only_documents": 0, "optimizer_steps": 0}
+                       "base_only_documents": 0, "optimizer_steps": 0,
+                       "lm_loss_nats_per_token": 0.0,
+                       "memory_aux_loss_per_write": 0.0}
+        epoch_lm_loss_numerator = 0.0
+        epoch_memory_loss_numerator = 0.0
         for offset in range(0, len(order), args.documents_per_step):
             group = [train[i] for i in order[offset:offset + args.documents_per_step]]
             token_counts = [len(ids) - 1 for _, ids in group]
@@ -197,25 +207,46 @@ def run(args) -> dict:
                 epoch_stats["documents"] += 1
                 epoch_stats["target_tokens"] += int(result["target_tokens"])
                 epoch_stats["memory_writes_consumed"] += int(result["memory_updates"])
+                epoch_lm_loss_numerator += float(result["lm_loss"].detach().cpu()) * (
+                    targets / total_targets
+                )
+                if writes:
+                    epoch_memory_loss_numerator += float(
+                        result["memory_aux_loss"].detach().cpu()
+                    ) * (writes / total_writes)
                 if int(result["memory_updates"]) == 0:
                     epoch_stats["base_only_documents"] += 1
                 del result, stream
             grad_norm_sq = 0.0
-            update_norm_sq = 0.0
+            clipped_grad_norm_sq = 0.0
+            cmr_gradient_l2_by_parameter = {}
+            cmr_clipped_gradient_l2_by_parameter = {}
             for name, parameter in trainer.named_parameters():
-                if name not in memory_names:
+                if name not in memory_names or parameter.grad is None:
                     continue
-                if parameter.grad is not None:
-                    grad_norm_sq += float(parameter.grad.detach().float().pow(2).sum().cpu())
+                norm_sq = float(parameter.grad.detach().float().pow(2).sum().cpu())
+                grad_norm_sq += norm_sq
+                cmr_gradient_l2_by_parameter[name] = math.sqrt(norm_sq)
             torch.nn.utils.clip_grad_norm_(trainer.parameters(), 1.0)
             for name, parameter in trainer.named_parameters():
-                if name in memory_names:
-                    update_norm_sq += float(parameter.grad.detach().float().pow(2).sum().cpu()) if parameter.grad is not None else 0.0
+                if name not in memory_names or parameter.grad is None:
+                    continue
+                norm_sq = float(parameter.grad.detach().float().pow(2).sum().cpu())
+                clipped_grad_norm_sq += norm_sq
+                cmr_clipped_gradient_l2_by_parameter[name] = math.sqrt(norm_sq)
             optimizer.step()
             optimizer_steps += 1
             epoch_stats["optimizer_steps"] += 1
             epoch_stats["cmr_gradient_l2"] = math.sqrt(grad_norm_sq)
-            epoch_stats["cmr_clipped_gradient_l2"] = math.sqrt(update_norm_sq)
+            epoch_stats["cmr_post_clip_gradient_l2"] = math.sqrt(clipped_grad_norm_sq)
+            epoch_stats["cmr_gradient_l2_by_parameter"] = cmr_gradient_l2_by_parameter
+            epoch_stats["cmr_post_clip_gradient_l2_by_parameter"] = cmr_clipped_gradient_l2_by_parameter
+        epoch_stats["lm_loss_nats_per_token"] = epoch_lm_loss_numerator / max(
+            epoch_stats["documents"], 1
+        )
+        epoch_stats["memory_aux_loss_per_write"] = (
+            epoch_memory_loss_numerator / max(epoch_stats["memory_writes_consumed"], 1)
+        )
         total_train_writes += epoch_stats["memory_writes_consumed"]
         heldout_eval = [
             {"document_id": d.document_id, **_evaluate(trainer, ids, args.chunk_size, device)}
@@ -253,6 +284,7 @@ def run(args) -> dict:
         "optimizer_config": optimizer_config, "optimizer_steps": optimizer_steps,
         "training_memory_writes_consumed": total_train_writes,
         "cmr_parameter_updates": changed, "cmr_updated_parameter_count": changed_count,
+        "initial_heldout": initial_heldout,
         "history": history, "elapsed_seconds": elapsed,
         "checkpoint": str(args.output),
         "acceptance_note": "A measured run is not proof of benefit: require held-out memory-on loss below matched memory-off loss across multiple documents and seeds.",
