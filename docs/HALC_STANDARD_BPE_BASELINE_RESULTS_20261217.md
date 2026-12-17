@@ -163,13 +163,19 @@ This run adds a requested-size-matched HALC/HF ByteLevel BPE pair. Both backends
 
 | Backend | Requested vocab | Actual vocab | Holdout tokens | Dictionary metadata |
 |---|---:|---:|---:|---:|
+| HALC n-gram dictionary + byte fallback | 2,048 | 2,048 | 8,151 | 286,347 bytes |
+| HF ByteLevel BPE | 2,048 | 2,048 | 5,861 | tokenizer model bytes not yet included |
 | HALC n-gram dictionary + byte fallback | 2,351 | 2,351 | 8,073 | 335,535 bytes |
 | HF ByteLevel BPE | 2,351 | 2,351 | 5,795 | tokenizer model bytes not yet included |
 
-**Observed result:** HALC used **39.31% more held-out tokens** than HF ByteLevel BPE at exactly the same actual vocabulary size. This is the cleanest same-size comparison currently available on alpha66. It strengthens the negative result for the current HALC n-gram miner/DP tokenizer on this diagnostic corpus. It does not establish a universal result for all phrase-aware or semantic representations.
+**Observed result:** HALC used **39.07% more tokens at 2,048 IDs** and **39.31% more tokens at 2,351 IDs** than HF ByteLevel BPE. The two exact-size pairs show that increasing this HALC dictionary from 2,048 to 2,351 IDs only modestly reduces its own token count (8,151 → 8,073), while it remains about 39% behind BPE. This is the strongest same-size comparison currently available on alpha66. It strengthens the negative result for the current HALC n-gram miner/DP tokenizer on this diagnostic corpus. It does not establish a universal result for all phrase-aware or semantic representations.
 
 The 30,500-request HALC arm in this latest run produced 18,125 actual entries, 7,105 held-out tokens and 2,869,019 bytes of JSON dictionary metadata. Its actual vocabulary is not matched to the 2,351-entry HF BPE arm, so it is not an algorithmic same-size comparison. The older 19,785-entry / 1,465,039-byte result in §8 is a historical earlier revision and is superseded for current-head diagnostics by this run.
 
-For a conditional physical-cost illustration of the 2,351-entry HALC arm: the holdout is 29,247 source UTF-8 bytes and 8,073 tokens. Assuming 2-byte stored token IDs gives 16,146 body bytes and `R_body = 29,247 / 16,146 = 1.81141x`. With the measured 335,535-byte JSON dictionary artifact and omitting frame/index/checksum costs, `B_min ≈ 749,057 bytes`. This remains a conditional estimate, not a production compression claim. A fair full physical-storage comparison also requires measuring the serialized HF tokenizer artifact, framing and index overhead, and the actual dataset serialization format.
+For conditional physical-cost illustrations (holdout source = 29,247 UTF-8 bytes), assume 2-byte stored token IDs:
+- 2,048-entry HALC: 8,151 tokens → 16,302 body bytes; `R_body≈1.79407x`; D=286,347-byte JSON dictionary; `B_min≈646,952 bytes`.
+- 2,351-entry HALC: 8,073 tokens → 16,146 body bytes; `R_body≈1.81141x`; D=335,535-byte JSON dictionary; `B_min≈749,057 bytes`.
+
+Both break-even values omit frame/index/checksum costs and assume the measured JSON dictionary is reused unchanged. They are conditional estimates, not production compression claims. A fair full physical-storage comparison also requires measuring the serialized HF tokenizer artifact, framing/index overhead, and the actual dataset serialization format.
 
 The earlier B1/B2 boundary-policy hypothesis is **not tested by this run**. The production HALCTokenizer still performs literal substring matching; `unicode_word_boundary` currently exists in the offline coverage analyzer only. In addition, applying that boundary policy indiscriminately to Chinese would be invalid because Chinese characters are Unicode letters and ordinary Chinese lexical spans often have no spaces. A valid B1/B2 experiment requires explicit per-entry policy support and a curated English (or otherwise language-appropriate) corpus. Do not claim that this follow-up measured or fixed the 35–39% disadvantage.
