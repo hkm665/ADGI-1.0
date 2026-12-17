@@ -54,6 +54,7 @@ def build_parser():
     p.add_argument("--chunk-size", type=int, default=4096)
     p.add_argument("--memory-slots", type=int, default=64)
     p.add_argument("--chunk-latents", type=int, default=4)
+    p.add_argument("--memory-aux-loss-coefficient", type=float, default=0.05)
     p.add_argument("--gradient-horizon-chunks", type=int, default=4)
     p.add_argument("--epochs", type=int, default=10)
     p.add_argument("--learning-rate", type=float, default=1e-4)
@@ -70,6 +71,8 @@ def run_experiment(args) -> dict:
         raise ValueError("epochs, memory slots and gradient horizon must be positive; chunk size must exceed one")
     if args.expected_bytes is not None and args.expected_bytes <= 0:
         raise ValueError("expected-bytes must be positive when supplied")
+    if not math.isfinite(args.memory_aux_loss_coefficient) or args.memory_aux_loss_coefficient < 0:
+        raise ValueError("memory-aux-loss-coefficient must be finite and non-negative")
     train_raw, train_sha = _read_document(args.train_document, args.expected_bytes)
     heldout_raw, heldout_sha = _read_document(args.heldout_document, args.expected_bytes)
     if train_sha == heldout_sha:
@@ -95,7 +98,8 @@ def run_experiment(args) -> dict:
     trainer = LongContextCausalTrainer(
         model, chunk_size=args.chunk_size, memory_slots=args.memory_slots,
         chunk_latent_count=args.chunk_latents, memory_backend="latent_reducer",
-        gradient_horizon_chunks=args.gradient_horizon_chunks).to(device)
+        gradient_horizon_chunks=args.gradient_horizon_chunks,
+        memory_aux_loss_coefficient=args.memory_aux_loss_coefficient).to(device)
     optimizer = torch.optim.AdamW(trainer.parameters(), lr=args.learning_rate, weight_decay=args.weight_decay)
     initial_train = _evaluate(trainer, train_ids, len(train_raw), device)
     initial_heldout = _evaluate(trainer, heldout_ids, len(heldout_raw), device)
@@ -139,6 +143,7 @@ def run_experiment(args) -> dict:
         "document_size_policy": "variable; exact byte count enforced only when --expected-bytes is explicitly supplied",
         "chunk_size_tokens": args.chunk_size, "memory_backend": trainer.memory_backend,
         "memory_slots": args.memory_slots, "gradient_horizon_chunks": args.gradient_horizon_chunks,
+        "memory_aux_loss_coefficient": args.memory_aux_loss_coefficient,
         "epochs": args.epochs, "initial_train": initial_train, "initial_heldout": initial_heldout,
         "history": history, "elapsed_seconds": elapsed,
         "interpretation": {
