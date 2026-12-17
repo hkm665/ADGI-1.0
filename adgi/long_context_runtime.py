@@ -124,6 +124,22 @@ class LongContextRuntime:
             return [bytes((token_id - 4,)) for token_id in token_ids]
         raise RuntimeContextError("tokenizer must expose reversible byte pieces for exact source offsets")
 
+    def process_bytes(
+        self, source_id: str, raw_bytes: bytes, *, session_id: str | None = None
+    ) -> ContextSource:
+        """Accept raw UTF-8 bytes without replacement decoding or silent truncation."""
+        if not isinstance(raw_bytes, bytes):
+            raise TypeError("raw_bytes must be bytes")
+        if len(raw_bytes) > self.max_input_bytes:
+            raise RuntimeContextError(
+                f"input is {len(raw_bytes)} UTF-8 bytes; limit is {self.max_input_bytes}"
+            )
+        try:
+            text = raw_bytes.decode("utf-8", errors="strict")
+        except UnicodeDecodeError as exc:
+            raise RuntimeContextError("input bytes are not valid UTF-8") from exc
+        return self.process_text(source_id, text, session_id=session_id)
+
     def process_text(
         self, source_id: str, text: str, *, session_id: str | None = None
     ) -> ContextSource:
