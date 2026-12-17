@@ -37,3 +37,8 @@ Promotion is compare-and-swap: callers must provide the expected active package 
 ## Acceptance
 
 The Native Transformer workflow runs fingerprint, forgetting-protocol, tokenizer-artifact, package-integrity and registry tests. Tests cover tampering, path traversal, symlinks/FIFOs, immutable manifest creation, idempotent registration, compare-and-swap, hash-chained event integrity, crash recovery, audited abort and rollback generations.
+
+
+## Checkpoint-to-base identity gate
+
+A package is not accepted merely because its checkpoint bytes have a valid SHA-256. The restricted weights-only loader verifies the native checkpoint schema, exact model configuration, parameter names/shapes/dtypes against the base fingerprint manifest, and tokenizer metadata against the packaged immutable tokenizer artifact. Corpus and ADGI training-identity fields are intentionally excluded from the tokenizer comparison because they belong to run lineage, not tokenizer identity.
