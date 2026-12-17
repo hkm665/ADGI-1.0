@@ -32,7 +32,7 @@ capabilities and must be integrated and tested independently.
 
 ## Causal-memory integration
 
-When a trained `CausalMemoryRuntime` is supplied, the model must have
+When a `CausalMemoryRuntime` module is supplied, the model must have
 `enable_lcsi=True` and matching `d_model`, device, and dtype. Before each
 window, the runtime embeds the current window as a retrieval query, retrieves
 only memory entries whose timestamps precede the current window, and injects
