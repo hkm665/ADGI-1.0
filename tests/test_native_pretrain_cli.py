@@ -20,6 +20,7 @@ def _args(profile, **overrides):
         "kv_heads": None,
         "d_ff": None,
         "use_cognitive_context": False,
+        "activation_checkpointing": False,
         "max_context_tokens": 256,
     }
     values.update(overrides)
@@ -32,6 +33,19 @@ class NativePretrainCliTests(unittest.TestCase):
     def test_native_pretrain_cli_exposes_opt_in_safe_packing(self):
         args = build_parser().parse_args(["--data", "corpus.jsonl", "--output", "model.pt", "--packing"])
         self.assertTrue(args.packing)
+
+
+    def test_native_pretrain_cli_exposes_opt_in_activation_checkpointing(self):
+        default = build_parser().parse_args(["--data", "corpus.jsonl", "--output", "model.pt"])
+        enabled = build_parser().parse_args([
+            "--data", "corpus.jsonl", "--output", "model.pt", "--activation-checkpointing"
+        ])
+        self.assertFalse(default.activation_checkpointing)
+        self.assertTrue(enabled.activation_checkpointing)
+        self.assertFalse(_build_model_config(_args("adgi_48l"), vocab_size=512).activation_checkpointing)
+        self.assertTrue(_build_model_config(
+            _args("adgi_48l", activation_checkpointing=True), vocab_size=512
+        ).activation_checkpointing)
 
     def test_native_pretrain_defaults_to_noncanonical_smoke_profile(self):
         config = _build_model_config(_args("smoke"), vocab_size=512)
