@@ -246,7 +246,7 @@ class LongContextRuntimeTests(unittest.TestCase):
         with self.assertRaises(RuntimeContextError):
             LongContextRuntime(self.model, self.tokenizer, chunk_tokens=64, causal_memory=memory)
 
-    def test_one_mib_ingress_is_not_blocked_by_legacy_600kib_limit(self):
+    def test_one_mib_ingress_fits_configurable_four_mib_raw_guard(self):
         # This is an ingress/partition contract test using a lightweight test double.
         # Real 48-layer compute is separately exercised by the native-model test and benchmark CLI.
         model = _RuntimeModel(max_seq_len=4096)
