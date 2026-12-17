@@ -1246,4 +1246,4 @@ Held-out 端使用 trie + 动态规划，在每个文本跨度上选择总物理
 
 示例 spec：`examples/compositionality/approval_probe_spec.json`。当前最小探针只有一个 family、两个已见组合和一个未见组合；它用于验证数据生成、切分、词典差异和字面编码链路，不是统计显著性实验。 CI #50111711300 成功（focused tests、compile、Tokenizer baseline、probe generation 和 artifact upload）；探针 artifact ID 为 `17143473403`。
 
-**重要边界：** 当前 selective 与 all-whole 两臂的词表规模不同（示例分别 265 和 266）；manifest 明确记录 `vocabulary_size_matched_between_arms=false`、`model_training_allowed=false`。在通过保留行/参数预算配平、多个 family/随机种子扩展、held-out 语义标签审查以及训练预算匹配前，不得用该数据进行模型效果结论。生成器只验证数据与字面编码；没有训练模型就没有组合泛化能力结果。近重复语义泄漏仍需人工 family/member 设计审核，字符串扫描不能证明语义上完全无泄漏。
+**重要边界：** 当前 selective 与 all-whole 两臂的词表规模不同（示例分别 265 和 266）；manifest 明确记录 `vocabulary_size_matched_between_arms=false`、`model_training_allowed=false`。生成器提供了后续参数预算计划：两臂统一按 266 行 Embedding 规划，selective 预留 1 行、all-whole 预留 0 行；预留输出类别必须屏蔽，且不得成为训练目标。这只是预算规划，不代表训练接线已经完成。在多个 family/随机种子扩展、held-out 语义标签审查以及训练预算匹配前，不得用该数据进行模型效果结论。生成器只验证数据与字面编码；没有训练模型就没有组合泛化能力结果。近重复语义泄漏仍需人工 family/member 设计审核，字符串扫描不能证明语义上完全无泄漏。
