@@ -91,6 +91,24 @@ class NativeResourceRuntimeTests(unittest.TestCase):
             _move_model_to_device_with_rollback(model, torch.device("cuda"))
         self.assertEqual(model.calls, ["cuda", "cpu"])
 
+    def test_partial_transfer_and_cpu_rollback_failure_are_reported_as_unsafe(self):
+        class UnrecoverableModel:
+            def __init__(self):
+                self.calls = []
+
+            def to(self, device):
+                self.calls.append(str(device))
+                if str(device).startswith("cuda"):
+                    raise RuntimeError("simulated partial CUDA allocation failure")
+                if str(device) == "cpu":
+                    raise RuntimeError("simulated CPU rollback failure")
+                return self
+
+        model = UnrecoverableModel()
+        with self.assertRaisesRegex(RuntimeError, "device state is unknown"):
+            _move_model_to_device_with_rollback(model, torch.device("cuda"))
+        self.assertEqual(model.calls, ["cuda", "cpu"])
+
     def test_cpu_training_reports_preflight_not_applicable_without_consuming_loader(self):
         class NonIterable:
             pass
