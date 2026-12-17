@@ -56,7 +56,7 @@ class LongContextRuntimeTests(unittest.TestCase):
         self.model = _RuntimeModel()
         self.tokenizer = ByteBPETokenizer()
         self.runtime = LongContextRuntime(
-            self.model, self.tokenizer, chunk_tokens=64, max_input_bytes=614400
+            self.model, self.tokenizer, chunk_tokens=64, max_input_bytes=4 * 1024 * 1024
         )
 
     def test_process_request_enforces_exact_serialized_prompt_budget_before_model_call(self):
@@ -108,12 +108,12 @@ class LongContextRuntimeTests(unittest.TestCase):
         self.assertEqual(first.raw_bytes, b"The order is 42 and delivery is tomorrow.")
         self.assertEqual(second.raw_bytes, b"The customer changed delivery to Friday.")
 
-    def test_rejects_input_over_600kib_without_truncating(self):
+    def test_rejects_input_over_configured_four_mib_safety_guard(self):
         runtime = LongContextRuntime(
-            self.model, self.tokenizer, chunk_tokens=8, max_input_bytes=614400
+            self.model, self.tokenizer, chunk_tokens=8, max_input_bytes=4 * 1024 * 1024
         )
         with self.assertRaises(RuntimeContextError):
-            runtime.process_text("too-large", "x" * 614401)
+            runtime.process_text("too-large", "x" * (4 * 1024 * 1024 + 1))
         self.assertNotIn("too-large", runtime.sources)
 
     def test_rejects_noncanonical_layer_count_and_nonreversible_tokenizer(self):
@@ -239,22 +239,22 @@ class LongContextRuntimeTests(unittest.TestCase):
         with self.assertRaises(RuntimeContextError):
             LongContextRuntime(self.model, self.tokenizer, chunk_tokens=64, causal_memory=memory)
 
-    def test_exact_600kib_ingress_partition_preserves_bytes_with_test_model(self):
+    def test_one_mib_ingress_is_not_blocked_by_legacy_600kib_limit(self):
         # This is an ingress/partition contract test using a lightweight test double.
         # Real 48-layer compute is separately exercised by the native-model test and benchmark CLI.
         model = _RuntimeModel(max_seq_len=4096)
         runtime = LongContextRuntime(
             model, self.tokenizer, chunk_tokens=4096, max_input_bytes=614400
         )
-        text = "x" * 614400
+        text = "x" * (1024 * 1024)
         source = runtime.process_bytes("exact-600kib", text.encode("utf-8"))
-        self.assertEqual(len(source.raw_bytes), 614400)
-        self.assertEqual(source.token_count, 614400)
-        self.assertEqual(len(source.spans), 150)
+        self.assertEqual(len(source.raw_bytes), 1024 * 1024)
+        self.assertEqual(source.token_count, 1024 * 1024)
+        self.assertEqual(len(source.spans), 256)
         self.assertEqual(source.spans[0].byte_start, 0)
-        self.assertEqual(source.spans[-1].byte_end, 614400)
-        self.assertEqual(sum(span.byte_end - span.byte_start for span in source.spans), 614400)
-        self.assertEqual(len(model.calls), 150)
+        self.assertEqual(source.spans[-1].byte_end, 1024 * 1024)
+        self.assertEqual(sum(span.byte_end - span.byte_start for span in source.spans), 1024 * 1024)
+        self.assertEqual(len(model.calls), 256)
         self.assertTrue(all(call == (1, 4096) for call in model.calls))
         self.assertEqual(
             b"".join(runtime.get_evidence_bytes(span) for span in source.spans),
