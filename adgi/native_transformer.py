@@ -320,6 +320,11 @@ if torch is not None:
   def __init__(self,config):
    super().__init__(); config.validate(); self.config=config
    self._reserved_token_ids=frozenset(config.reserved_token_ids)
+   self.register_buffer(
+    "_reserved_token_id_tensor",
+    torch.tensor(config.reserved_token_ids,dtype=torch.long),
+    persistent=False,
+   )
    self.token_embedding=nn.Embedding(config.vocab_size,config.d_model)
    self.context_type_embedding=nn.Embedding(config.context_types,config.d_model)
    self.layers=nn.ModuleList([TransformerBlock(config) for _ in range(config.n_layers)])
@@ -339,15 +344,15 @@ if torch is not None:
     nn.init.zeros_(self.cognitive_state_record_mlp[2].bias)
    if config.tie_embeddings: self.lm_head.weight=self.token_embedding.weight
   def _reject_reserved_input_ids(self,input_ids,field_name):
-   if self._reserved_token_ids and input_ids.numel():
-    for token_id in self._reserved_token_ids:
-     if torch.any(input_ids==token_id).item():
-      raise ValueError(f"{field_name} contains reserved token ID {token_id}")
+   if self._reserved_token_id_tensor.numel() and input_ids.numel():
+    if input_ids.device!=self._reserved_token_id_tensor.device:
+     raise ValueError(f"{field_name} must be on the model device")
+    if torch.isin(input_ids,self._reserved_token_id_tensor).any().item():
+     raise ValueError(f"{field_name} contains a reserved token ID")
   def _mask_reserved_logits(self,logits):
-   if not self._reserved_token_ids:
+   if not self._reserved_token_id_tensor.numel():
     return logits
-   indices=torch.tensor(sorted(self._reserved_token_ids),device=logits.device,dtype=torch.long)
-   return logits.index_fill(-1,indices,float("-inf"))
+   return logits.index_fill(-1,self._reserved_token_id_tensor,float("-inf"))
   @staticmethod
   def _init_weights(m):
    if isinstance(m,(nn.Linear,nn.Embedding)): nn.init.normal_(m.weight,mean=0.0,std=0.02)
@@ -654,10 +659,11 @@ if torch is not None:
      raise ValueError("labels must match combined context/input sequence")
     if attention_mask is not None: labels=labels.masked_fill(~attention_mask.bool(),-100)
     shifted_labels=labels[:,1:].contiguous().view(-1)
-    if self._reserved_token_ids and shifted_labels.numel():
-     for token_id in self._reserved_token_ids:
-      if torch.any(shifted_labels==token_id).item():
-       raise ValueError(f"reserved token ID {token_id} cannot be a training target")
+    if self._reserved_token_id_tensor.numel() and shifted_labels.numel():
+     if shifted_labels.device!=self._reserved_token_id_tensor.device:
+      raise ValueError("labels must be on the model device")
+     if torch.isin(shifted_labels,self._reserved_token_id_tensor).any().item():
+      raise ValueError("reserved token ID cannot be a training target")
     if shifted_labels.numel()==0 or not torch.any(shifted_labels!=-100):
      raise ValueError("labels must contain at least one next-token target")
     language_model_loss=F.cross_entropy(
