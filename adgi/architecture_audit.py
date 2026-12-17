@@ -87,9 +87,11 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
         "adgi.native_evidence_answerer", "adgi.native_evidence_sft_data",
         "adgi.retrieval_evaluation",
         "adgi.evidence_use_evaluation", "adgi.native_parameter_efficient",
-        "adgi.native_moe",
+        "adgi.native_moe", "adgi.causal_memory_runtime",
         "adgi.context_intake", "adgi.context_retrieval",
         "adgi.full_context_compute", "adgi.inter_chunk_exchange",
+        "adgi.long_context_benchmark", "adgi.long_context_causal",
+        "adgi.checkpoint_roundtrip_worker",
     ) if name in known]
     unreachable = sorted(known - reachable)
     classified_unreachable = set(legacy_entrypoints) | set(low_level_library_modules) | set(standalone_research_modules)
@@ -136,10 +138,14 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
             "adgi.evidence_use_evaluation": "Sealed-label answer/evidence evaluator used by model research workflows, not a Runtime capability handler.",
             "adgi.native_parameter_efficient": "Opt-in Native LoRA adapter injection and artifact lifecycle research primitive; not a default Runtime handler.",
             "adgi.native_moe": "Opt-in sparse MoE feed-forward selected by NativeTransformerConfig.ffn_type='moe'; dense SwiGLU remains the default, and MoE is not a default Runtime handler.",
+            "adgi.causal_memory_runtime": "Differentiable request-local causal memory primitive used by the long-context causal trainer; state is explicit and not persisted across requests.",
             "adgi.context_intake": "Lossless request-local UTF-8 manifest and byte-offset integrity library used by explicit long-context workflows.",
             "adgi.context_retrieval": "Exact source-span retrieval adapter for request-local context manifests; not a default Runtime capability.",
             "adgi.full_context_compute": "Opt-in full-token chunked Transformer computation and latent fusion path for long-context research.",
             "adgi.inter_chunk_exchange": "Request-local latent exchange primitive used by the opt-in periodic full-context path.",
+            "adgi.long_context_benchmark": "Explicit long-context training/benchmark CLI and evaluation harness; not imported by the default runtime.",
+            "adgi.long_context_causal": "Causal long-context trainer and checkpoint lifecycle for explicit model-training workflows.",
+            "adgi.checkpoint_roundtrip_worker": "Fresh-process checkpoint restoration worker invoked by the benchmark; not a runtime entrypoint.",
         },
         "low_level_library_modules": low_level_library_modules,
         "low_level_library_module_notes": {

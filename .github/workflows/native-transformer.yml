@@ -19,14 +19,31 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install CPU PyTorch
-        run: python -m pip install --upgrade pip && python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Install CPU PyTorch and pytest
+        run: |
+          python -m pip install --upgrade pip pytest
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile ADGI neural model and cognitive interfaces
         run: python -m compileall -q adgi tests
+      - name: Verify alpha.89 package metadata and clean wheel/sdist installs
+        run: |
+          python -m unittest discover -s tests -p 'test_version_consistency.py' -v
+          python -m pip install build
+          python -m build --sdist --wheel --outdir dist
+          python -m venv /tmp/adgi-wheel-venv
+          /tmp/adgi-wheel-venv/bin/python -m pip install --no-deps dist/*.whl
+          /tmp/adgi-wheel-venv/bin/python -c "import adgi, importlib.metadata as m; assert adgi.__version__ == '1.0-alpha.89'; assert m.version('adgi') == '1.0a89'; assert callable(adgi.run_workflow)"
+          python -m venv /tmp/adgi-sdist-venv
+          /tmp/adgi-sdist-venv/bin/python -m pip install --no-deps dist/*.tar.gz
+          /tmp/adgi-sdist-venv/bin/python -c "import adgi, importlib.metadata as m; assert adgi.__version__ == '1.0-alpha.89'; assert m.version('adgi') == '1.0a89'"
       - name: Transformer architecture numerical tests
         run: python -m unittest discover -s tests -p 'test_native_transformer.py' -v
       - name: Canonical 48-layer profile forward and backward contract
         run: python -m unittest discover -s tests -p 'test_native_48l_profile.py' -v
+      - name: Long-context causal LM objective, target coverage and checkpoint tests
+        run: python -m pytest -q tests/test_long_context_causal.py
+      - name: Long-context benchmark checkpoint round-trip and UTF-8 source integrity
+        run: python -m pytest -q tests/test_long_context_benchmark.py
       - name: Exact UTF-8 source preservation and test-profile contracts
         run: python -m unittest discover -s tests -p 'test_native_long_context_ingress.py' -v
       - name: Full-context compute, compaction and PICE gradient tests

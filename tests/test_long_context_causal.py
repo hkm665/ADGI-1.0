@@ -110,6 +110,121 @@ def test_chunked_causal_loss_backpropagates_through_all_layers_and_memory():
     assert not torch.equal(before, model.token_embedding.weight.detach())
 
 
+def test_tbptt_horizon_one_keeps_finite_gradients_across_optimizer_steps():
+    torch.manual_seed(3801)
+    model = _model(layers=48, max_seq_len=4, d_model=16)
+    trainer = LongContextCausalTrainer(
+        model,
+        chunk_size=2,
+        memory_slots=2,
+        chunk_latent_count=2,
+        gradient_horizon_chunks=1,
+    )
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=1e-4)
+    documents = (
+        torch.tensor([[4, 8, 12, 16, 20, 24, 28, 32, 36]]),
+        torch.tensor([[5, 9, 13, 17, 21, 25, 29, 33, 37]]),
+    )
+    for step, tokens in enumerate(documents, start=1):
+        optimizer.zero_grad(set_to_none=True)
+        result = trainer.backward_document(tokens)
+        assert result["backward_strategy"] == "WINDOWED_TBPTT"
+        assert result["streaming_backward_windows"] == 4
+        assert result["target_coverage_exactly_once"] is True
+        assert torch.isfinite(result["memory_aux_loss"])
+        assert result["memory_aux_loss"].item() > 0
+        memory_parameters = [
+            parameter for name, parameter in trainer.named_parameters()
+            if name.startswith(("chunk_queries", "chunk_compressor.", "chunk_norm.", "memory_reducer."))
+        ]
+        assert memory_parameters
+        assert all(parameter.grad is not None for parameter in memory_parameters)
+        assert all(torch.isfinite(parameter.grad).all() for parameter in memory_parameters)
+        assert all(torch.count_nonzero(parameter.grad).item() > 0 for parameter in memory_parameters)
+        # This causal-LM objective does not consume typed context embeddings
+        # or the separate pooled-state adapter. Require gradients for every
+        # parameter on the active token, cross-attention and memory paths.
+        active_parameters = [
+            ("model.token_embedding.weight", model.token_embedding.weight),
+            ("model.final_norm.weight", model.final_norm.weight),
+            ("model.lm_head.weight", model.lm_head.weight),
+        ]
+        for index, layer in enumerate(model.layers):
+            active_parameters.extend(
+                (f"model.layers.{index}.active.{j}", parameter)
+                for j, parameter in enumerate(_active_layer_parameters(layer))
+            )
+        active_parameters.extend(
+            (f"trainer.memory.{name}", parameter)
+            for name, parameter in trainer.named_parameters()
+            if name.startswith(("chunk_queries", "chunk_compressor.", "chunk_norm.", "memory_reducer."))
+        )
+        missing = [name for name, parameter in active_parameters if parameter.grad is None]
+        non_finite = [
+            name for name, parameter in active_parameters
+            if parameter.grad is not None and not torch.isfinite(parameter.grad).all()
+        ]
+        zero = [
+            name for name, parameter in active_parameters
+            if parameter.grad is not None and torch.count_nonzero(parameter.grad).item() == 0
+        ]
+        assert not missing, {"step": step, "missing_active_gradients": missing}
+        assert not non_finite, {"step": step, "non_finite_gradients": non_finite}
+        assert not zero, {"step": step, "zero_active_gradients": zero}
+        optimizer.step()
+
+
+def test_tbptt_horizon_one_trains_causal_retrieval_backend_parameters():
+    torch.manual_seed(3812)
+    model = _model(layers=48, max_seq_len=4, d_model=16)
+    trainer = LongContextCausalTrainer(
+        model,
+        chunk_size=2,
+        memory_slots=2,
+        chunk_latent_count=2,
+        gradient_horizon_chunks=1,
+        memory_backend="causal_retrieval",
+        causal_retrieval_slots=2,
+    )
+    optimizer = torch.optim.AdamW(trainer.parameters(), lr=1e-4)
+    documents = (
+        torch.tensor([[4, 8, 12, 16, 20, 24, 28, 32, 36]]),
+        torch.tensor([[5, 9, 13, 17, 21, 25, 29, 33, 37]]),
+    )
+    memory_parameters = list(trainer.causal_memory_runtime.parameters())
+    assert memory_parameters
+    for step, tokens in enumerate(documents, start=1):
+        optimizer.zero_grad(set_to_none=True)
+        result = trainer.backward_document(tokens)
+        assert result["backward_strategy"] == "WINDOWED_TBPTT"
+        assert result["target_coverage_exactly_once"] is True
+        assert torch.isfinite(result["memory_aux_loss"])
+        assert result["memory_aux_loss"].item() > 0
+        missing_memory = [
+            name for name, parameter in trainer.causal_memory_runtime.named_parameters()
+            if parameter.requires_grad and parameter.grad is None
+        ]
+        non_finite_memory = [
+            name for name, parameter in trainer.causal_memory_runtime.named_parameters()
+            if parameter.grad is not None and not torch.isfinite(parameter.grad).all()
+        ]
+        zero_memory = [
+            name for name, parameter in trainer.causal_memory_runtime.named_parameters()
+            if parameter.requires_grad and parameter.grad is not None
+            and torch.count_nonzero(parameter.grad).item() == 0
+        ]
+        assert not missing_memory, {"step": step, "missing_memory_gradients": missing_memory}
+        assert not non_finite_memory, {"step": step, "non_finite_memory_gradients": non_finite_memory}
+        assert not zero_memory, {"step": step, "zero_memory_gradients": zero_memory}
+        for index, layer in enumerate(model.layers):
+            gradients = [
+                parameter.grad for parameter in layer.parameters()
+                if parameter.requires_grad and parameter.grad is not None
+            ]
+            assert any(torch.count_nonzero(gradient).item() for gradient in gradients), index
+        optimizer.step()
+
+
 def test_canonical_48_layer_causal_step_and_memory_gradients():
     torch.manual_seed(29)
     model = _model(layers=48, max_seq_len=4, d_model=16)
@@ -186,7 +301,7 @@ def test_long_context_causal_checkpoint_round_trip_restores_memory_and_optimizer
         tokenizer_metadata={"tokenizer": "byte-tokenizer-v1", "vocab_size": 64},
     )
     assert metadata["global_step"] == 7
-    assert metadata["objective_id"] == "LONG_CONTEXT_CAUSAL_LM"
+    assert metadata["objective_id"] == "LONG_CONTEXT_CAUSAL_LM_V2"
     for name, value in restored.state_dict().items():
         assert torch.equal(value, expected[name]), name
     assert restored_optimizer.state_dict()["state"]
