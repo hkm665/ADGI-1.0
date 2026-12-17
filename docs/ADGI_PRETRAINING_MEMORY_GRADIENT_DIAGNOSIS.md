@@ -26,7 +26,7 @@ Thus the most important gap is not merely that the chunk is too large for short 
 - The reported zero memory gradient for one chunk is expected under the current cross-chunk read contract when no memory write is materialized for a successor. It means such a sample does not train cross-chunk memory.
 - The reported two-chunk gradient is a useful warning, not a universal threshold. Comparing raw gradient norms across modules is insufficient because parameter scales, loss scaling and optimizer dynamics differ.
 - Similar gradient norms after layer 25 do not prove that those layers perform the same computation or that 48 layers are excessive.
-- The 600 KiB requirement belongs to conversation runtime only. It is not a pretraining sample-size requirement.
+- The 128K/256K token context targets belong to runtime admission and quality evaluation. They are not mandatory per-sample pretraining sequence lengths.
 - Raw byte length must not be used as a proxy for token count. Chunking decisions use the frozen tokenizer's actual token IDs.
 
 ## Correct engineering response
@@ -50,7 +50,7 @@ Thus the most important gap is not merely that the chunk is too large for short 
 
 ## Acceptance rule
 
-Do not claim long-context memory was pretrained until the production pretraining entrypoint demonstrably updates the memory writer/reducer/retriever on multi-chunk streams, subsequent chunks consume those writes, and held-out memory-enabled evaluation improves over a matched memory-disabled baseline without leakage. Keep the 600 KiB conversation-runtime test as a separate acceptance track.
+Do not claim long-context memory was pretrained until the production pretraining entrypoint demonstrably updates the memory writer/reducer/retriever on multi-chunk streams, subsequent chunks consume those writes, and held-out memory-enabled evaluation improves over a matched memory-disabled baseline without leakage. Keep 128K/256K token-context runtime acceptance separate from pretraining acceptance.
 
 ## Review request
 
