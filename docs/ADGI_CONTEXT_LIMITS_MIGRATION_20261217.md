@@ -20,7 +20,7 @@ The former 614,400-byte / 600 KiB threshold is retired as a product or model-con
 | `adgi/context_intake.py` | `MIN_REQUEST_CAPACITY_BYTES=600*1024`, `MIN_REQUEST_BYTES` alias, 1 MiB default max | Removed the legacy minimum-capacity constants; configurable raw-byte safety default is 4 MiB |
 | `adgi/long_context_runtime.py` | 614,400-byte per-input default and 6,144,000-byte aggregate retention default | 4 MiB configurable raw-input safety guard; 64 MiB aggregate retention; exact whole-request token budget remains authoritative |
 | `scripts/benchmark_long_context_runtime.py` | Refused any source above 614,400 bytes | Accepts raw stress inputs up to 4 MiB; reports actual tokenizer token counts |
-| `adgi/long_context_benchmark.py` | Default training probe used 614,400 bytes | Default probe is 128 KiB / 128K tokens for the benchmark's byte tokenizer |
+| `adgi/long_context_benchmark.py` | Default training probe used 614,400 bytes | Default probe is sized to exactly 128K tokens including BOS/EOS for the benchmark's byte tokenizer |
 | Full-context compute tests and benchmark | 614,400-token estimate and 300 chunks at 2,048 tokens | 256K-token estimate and 128 chunks; attention ratio expectation updated to 1/128 |
 | Intake/runtime tests | Treated 600 KiB as a required/maximum boundary | Exercise 4 MiB intake safety, one-MiB runtime input above the retired threshold, 128K token milestone and 256K compute estimates |
 
