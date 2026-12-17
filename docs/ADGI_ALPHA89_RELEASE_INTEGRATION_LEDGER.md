@@ -198,3 +198,63 @@ PR #149 remains separate and unmerged. Do not integrate it into the alpha.89 can
 - Session memory is in-process/request-local; durable persistence across process restarts is not claimed.
 
 No release, mainline merge, trained-model qualification or deployment is authorized by this update.
+
+
+---
+
+## 2026-12-17 trained causal-memory benchmark integration and exact-head test repair
+
+### Candidate HEAD at this update
+
+`242d21707eb84695e5695ffdcf671e18ec3f1a27`
+
+The unified candidate now includes the trained causal-retrieval memory checkpoint path formerly isolated in PR #156. This is a direct integration into the candidate branch, not a merge of the side PR.
+
+### Trained CMR checkpoint loading
+
+`scripts/benchmark_long_context_runtime.py` now supports `--causal-memory-checkpoint` for a complete `LONG_CONTEXT_CAUSAL_LM` artifact containing both Transformer and causal-retrieval memory state.
+
+The loader:
+- rejects simultaneous use of `--checkpoint` and `--causal-memory-checkpoint`, and rejects combining a trained CMR artifact with random `--causal-memory`;
+- verifies checkpoint file identity before/after loading and while hashing;
+- validates checkpoint schema and requires the `causal_retrieval` backend;
+- canonicalizes/validates the supplied tokenizer metadata and checks the tokenizer fingerprint and metadata digest;
+- rebuilds the trainer from the requested model/chunk/memory configuration and compares the complete training identity, including model config, memory capacity, retrieval slots, temporal decay, gradient policy and optimizer metadata;
+- requires a positive training global step;
+- preflights every trainer-state key, tensor type, shape and dtype before `load_state_dict`, preventing partial model restoration on malformed checkpoints;
+- reports the joint checkpoint SHA-256, causal-memory checkpoint SHA-256 and training global step.
+
+Randomly initialized CMR remains explicitly labeled wiring/compute-only evidence. It is not accepted as learned retrieval evidence.
+
+Added `tests/test_trained_causal_memory_benchmark_checkpoint.py` covering exact-identity round trip, malformed state rejection without partial weight mutation, tokenizer mismatch and memory-dimension mismatch. The Native Transformer workflow now executes this suite alongside the long-context benchmark contract tests.
+
+### Additional package verification hardening
+
+Checkpoint package validation now keeps all storages on Meta and checks the tied `lm_head.weight` is a true storage alias of `token_embedding.weight` using storage identity, rather than materializing CPU tensors selected by byte-size coincidence. Tests cover missing and copied/non-aliased tied weights. This avoids unrelated same-sized parameters being materialized into host RAM during package verification.
+
+### Full-suite regression found and fixed
+
+The completed full-suite run on predecessor candidate `84d8385857cc909a64d1e1aa62fbf4df92cde27a` executed 2,084 tests and reported one error:
+- `test_new_event_journal_creation_fsyncs_registry_directory` called `root.mkdir()` on the directory already created by `TemporaryDirectory`, causing `FileExistsError`.
+- Removed the redundant mkdir. The fsync assertion and production registry implementation are unchanged.
+
+This is a test-fixture correction, not a waived failure.
+
+### Exact-head workflows
+
+For candidate HEAD `242d21707eb84695e5695ffdcf671e18ec3f1a27`:
+- Native Transformer: run `50017115828` PENDING.
+- Full-suite PR: run `50017115834` PENDING.
+- Push-triggered full suite: run `50017111617` PENDING.
+
+The runs are not yet evidence of success. All predecessor SHA results remain scoped to their exact commits.
+
+### Remaining gates
+
+- Exact 614,400-byte runtime with a provenance-qualified production tokenizer and trained canonical 48-layer checkpoint: **NOT_MEASURED**.
+- Exact 614,400-byte runtime with a trained causal-retrieval memory checkpoint: **NOT_MEASURED**.
+- Held-out retrieval quality, multi-turn causal transfer, session isolation and evidence-grounded QA: **NOT_QUALIFIED**.
+- Named target hardware, latency, throughput, peak RSS/VRAM and fresh-process run evidence: **NOT_MEASURED**.
+- Mainline ancestry reconciliation, license decision and trained-model qualification remain open.
+
+No merge, release, production promotion or deployment has occurred.
