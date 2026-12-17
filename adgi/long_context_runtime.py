@@ -16,6 +16,13 @@ import hashlib
 import re
 from typing import Any
 
+from adgi.context_budget import (
+    CANONICAL_CONTEXT_WINDOW_TOKENS,
+    ContextBudget,
+    ContextBudgetError,
+    calculate_context_budget,
+)
+
 
 @dataclass(frozen=True)
 class EvidenceSpan:
@@ -129,6 +136,35 @@ class LongContextRuntime:
         if all(4 <= token_id < 260 for token_id in token_ids):
             return [bytes((token_id - 4,)) for token_id in token_ids]
         raise RuntimeContextError("tokenizer must expose reversible byte pieces for exact source offsets")
+
+    def process_request(
+        self,
+        source_id: str,
+        raw_bytes: bytes,
+        *,
+        serialized_prompt: str,
+        session_id: str | None = None,
+        context_window_tokens: int = CANONICAL_CONTEXT_WINDOW_TOKENS,
+        output_reserve_tokens: int = 8192,
+    ) -> tuple[ContextSource, ContextBudget]:
+        """Enforce the complete serialized request budget before model execution.
+
+        The caller must pass the exact canonical serialization sent to the model,
+        including system/history/user framing/retrieval/tool content. `raw_bytes`
+        remains the independently bounded current user payload (614,400 bytes
+        by default). This does not equate a byte cap with a token cap.
+        """
+        try:
+            budget = calculate_context_budget(
+                self.tokenizer,
+                serialized_prompt=serialized_prompt,
+                window_tokens=context_window_tokens,
+                output_reserve_tokens=output_reserve_tokens,
+            )
+        except (ContextBudgetError, TypeError) as exc:
+            raise RuntimeContextError(str(exc)) from exc
+        source = self.process_bytes(source_id, raw_bytes, session_id=session_id)
+        return source, budget
 
     def process_bytes(
         self, source_id: str, raw_bytes: bytes, *, session_id: str | None = None
