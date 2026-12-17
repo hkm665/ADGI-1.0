@@ -609,12 +609,18 @@ def load_native_checkpoint(
             raise TypeError("expected_tokenizer_metadata must be a mapping")
         if dict(saved_tokenizer_metadata) != dict(expected_tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
+    # A base-identity-only load deliberately does not pin the training
+    # corpus/round identity. Enforce the v2 training identity only when the
+    # caller explicitly supplies the expected tokenizer/data metadata for a
+    # resume operation.
     saved_training_identity = saved_tokenizer_metadata.get("adgi_training_identity")
     requested_training_identity = (
         expected_tokenizer_metadata.get("adgi_training_identity")
         if isinstance(expected_tokenizer_metadata, Mapping) else None
     )
-    if saved_training_identity is not None or requested_training_identity is not None:
+    if expected_tokenizer_metadata is not None and (
+        saved_training_identity is not None or requested_training_identity is not None
+    ):
         if (
             not isinstance(saved_training_identity, Mapping)
             or not isinstance(requested_training_identity, Mapping)
