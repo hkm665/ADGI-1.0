@@ -1366,11 +1366,11 @@ The initial count-only budget plan appended reserved IDs at the end of the short
 Generator V2 now builds one union ID space from the complete all-whole-phrase lexicon:
 - The union vocabulary has 277 rows for the three-family synthetic probe and 266 rows for the minimal one-family fixture.
 - Both arms use the same `model_token_id_by_surface`; every shared component therefore has the same model ID in both arms.
-- Each arm gets a `model_id_map.json` with `local_token_id_to_model_token_id` and the inverse `model_token_id_to_local_token_id` mapping.
+- Each arm gets a `model_id_map.json` with `local_token_id_to_model_token_id` and the inverse `model_token_id_to_local_token_id` mapping. Special IDs and all 256 byte-fallback IDs are explicitly identity-mapped.
 - In the selective arm, phrase entries omitted from its lexicon keep their union positions as reserved IDs. These IDs can be interleaved with active phrase IDs; they must not be assumed to form a contiguous tail.
 - All-whole-phrase has no reserved IDs because it contains the full union lexicon.
 - The manifest records exact reserved IDs, the shared surface-to-model-ID map, and SHA-256 digests of each arm's mapping.
 
-**Training adapter requirement:** every local HALCTokenizer ID must be remapped to the stable model ID before embedding lookup and before being used as a training target. Generated model IDs must be mapped back to local tokenizer IDs before passing them to that arm's HALCTokenizer decoder. Reserved IDs have no local-tokenizer inverse and must remain impossible to generate. The mapping digest must be included in the tokenizer/base fingerprint used by a future paired training runner.
+**Training adapter:** `adgi.halc.HALCPairedTokenIDAdapter` now validates the complete forward/reverse mapping, preserves identity mapping for special and byte-fallback IDs, remaps dictionary IDs into the union space, rejects reserved IDs during decode, and exposes the paired map in `to_metadata()`. Every local HALCTokenizer ID must be remapped before embedding lookup and before use as a training target. Generated model IDs must be mapped back to local tokenizer IDs before HALCTokenizer decoding. Reserved IDs have no local-tokenizer inverse and must remain impossible to generate. The adapter metadata makes the mapping available to the tokenizer/base fingerprint.
 
 This fixes the paired row-alignment contract but does not yet create a full training runner or a held-out semantic score. The paired probe remains `model_training_allowed=false` until the family set, corpus and evaluation protocol pass their independent gates.
