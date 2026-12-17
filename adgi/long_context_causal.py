@@ -313,7 +313,7 @@ class LongContextCausalTrainer(nn.Module):
             if self.model.config.ffn_type == "moe":
                 weighted = aux * max(chunk_target_counts[-1], 1)
                 moe_aux_numerator = weighted if moe_aux_numerator is None else moe_aux_numerator + weighted
-                moe_aux_chunks += max(count, 1)
+                moe_aux_chunks += max(chunk_target_counts[-1], 1)
 
             # This chunk's memory is deliberately not passed into its own
             # forward. It becomes readable only by the next chunk.
@@ -385,9 +385,12 @@ class LongContextCausalTrainer(nn.Module):
                     memory_aux_chunks += 1
                 memory_updates += 1
 
-        if target_count <= 0 or loss_numerator is None:
-            raise ValueError("no valid next-token targets")
-        lm_loss = loss_numerator / target_count
+        if target_count <= 0:
+            lm_loss = input_ids.new_zeros((), dtype=torch.float32)
+        elif loss_numerator is None:
+            raise RuntimeError("selected target count is positive but no language-model loss was accumulated")
+        else:
+            lm_loss = loss_numerator / target_count
         moe_aux_loss = (
             moe_aux_numerator / max(moe_aux_chunks, 1)
             if moe_aux_numerator is not None else lm_loss.new_zeros(())
