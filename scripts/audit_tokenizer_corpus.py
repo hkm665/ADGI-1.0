@@ -191,6 +191,13 @@ def audit(rows: list[dict[str, Any]], shingle_width: int = 5,
         split: [i for i, row in enumerate(rows) if row["split"] == split]
         for split in sorted(SPLITS)
     }
+    family_splits: dict[str, set[str]] = defaultdict(set)
+    for row in rows:
+        family_splits[row["source_family"]].add(row["split"])
+    source_family_leakage = {
+        family: sorted(splits) for family, splits in sorted(family_splits.items())
+        if len(splits) > 1
+    }
     kept_by_split = {
         split: [i for i in sorted(kept_indices) if rows[i]["split"] == split]
         for split in sorted(SPLITS)
@@ -215,13 +222,14 @@ def audit(rows: list[dict[str, Any]], shingle_width: int = 5,
         "removed_record_ids": sorted(removed_ids),
         "duplicate_clusters": sorted(duplicate_clusters, key=lambda x: x["record_ids"]),
         "cross_split_leakage_clusters": sorted(leakage_clusters, key=lambda x: x["record_ids"]),
+        "source_family_leakage": source_family_leakage,
         "source_families_by_split": {
             split: sorted({rows[i]["source_family"] for i in idx})
             for split, idx in split_indices.items()
         },
         "license_values": sorted({row["license"] for row in rows}),
         "exact_round_trip_input_bytes": sum(len(row["text"].encode("utf-8")) for row in rows),
-        "status": "blocked_cross_split_leakage" if leakage_clusters else "audited",
+        "status": "blocked_cross_split_leakage" if (leakage_clusters or source_family_leakage) else "audited",
     }
 
 
@@ -247,8 +255,8 @@ def main() -> int:
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if args.deduplicated_jsonl:
-        if report["cross_split_leakage_clusters"]:
-            print("refusing to write deduplicated corpus: cross-split leakage detected", file=sys.stderr)
+        if report["cross_split_leakage_clusters"] or report["source_family_leakage"]:
+            print("refusing to write deduplicated corpus: cross-split duplicate/family leakage detected", file=sys.stderr)
             return 3
         removed = set(report["removed_record_ids"])
         retained = [row for row in rows if row["id"] not in removed]
@@ -259,7 +267,7 @@ def main() -> int:
                 handle.write(json.dumps(clean, ensure_ascii=False) + "\n")
 
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 3 if report["cross_split_leakage_clusters"] else 0
+    return 3 if (report["cross_split_leakage_clusters"] or report["source_family_leakage"]) else 0
 
 
 if __name__ == "__main__":
