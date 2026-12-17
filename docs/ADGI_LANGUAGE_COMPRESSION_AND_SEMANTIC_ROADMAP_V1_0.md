@@ -1121,7 +1121,7 @@ L1 的准入依据不是字符串长度，而是该表达是否为可复用的�
 
 #### 实现与验收约束
 
-- N-gram miner 输出的是**候选**，不是自动批准的生产词表。生产词项必须绑定 admission_status=approved、entry_class=fixed_lexical、variable_policy=none、语言/领域、来源和审核记录。
+- N-gram miner 输出的是**候选**，不是自动批准的生产词表。HALC 的 DictionaryEntry 已增加 admission_status（candidate/approved/rejected）、entry_class=fixed_lexical、variable_policy=none；默认 HALCTokenizer 拒绝 candidate/rejected，只有隔离的诊断基准可显式设置 allow_unreviewed=True。生产词项必须以 approved 状态加载，并绑定语言/领域、来源和审核记录。该元数据变更将 HALC artifact schema 升级为 v2。
 - 参数化模板必须独立存储模板 AST/DSL、槽位名称、类型、约束、操作符、版本和执行/验证策略；不得与 HALC 字面短语词典共用一个准入通道。
 - 自由值必须保留原始值及类型/来源信息；字符/字节 fallback 必须保持无损可恢复。
 - 词汇 Token 训练和评估应同时报告：固定表达覆盖率、候选拒绝率、变量值回退率、完整实例句被错误整体收词的数量（硬门槛为 0）、精确往返率。
