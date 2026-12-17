@@ -127,6 +127,26 @@ class LongContextRuntimeTests(unittest.TestCase):
         with self.assertRaises(RuntimeContextError):
             LongContextRuntime(self.model, self.tokenizer, chunk_tokens=64, causal_memory=memory)
 
+    def test_exact_600kib_ingress_covers_all_bytes_across_48_layer_windows(self):
+        model = _RuntimeModel(max_seq_len=4096)
+        runtime = LongContextRuntime(
+            model, self.tokenizer, chunk_tokens=4096, max_input_bytes=614400
+        )
+        text = "x" * 614400
+        source = runtime.process_text("exact-600kib", text)
+        self.assertEqual(len(source.raw_bytes), 614400)
+        self.assertEqual(source.token_count, 614400)
+        self.assertEqual(len(source.spans), 150)
+        self.assertEqual(source.spans[0].byte_start, 0)
+        self.assertEqual(source.spans[-1].byte_end, 614400)
+        self.assertEqual(sum(span.byte_end - span.byte_start for span in source.spans), 614400)
+        self.assertEqual(len(model.calls), 150)
+        self.assertTrue(all(call == (1, 4096) for call in model.calls))
+        self.assertEqual(
+            b"".join(runtime.get_evidence_bytes(span) for span in source.spans),
+            source.raw_bytes,
+        )
+
     def test_duplicate_source_ids_fail_closed(self):
         self.runtime.process_text("stable-id", "source")
         with self.assertRaises(RuntimeContextError):
