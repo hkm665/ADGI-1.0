@@ -214,7 +214,8 @@ def main() -> None:
         ),
         "limitations": [
             "Synthetic ASCII source; does not establish language comprehension.",
-            "A trained checkpoint may be loaded for compute-path evidence, but synthetic ASCII input does not establish semantic quality.",\n            "Tokenizer metadata presence is recorded; production corpus/license provenance is not certified by this benchmark.",
+            "A trained checkpoint may be loaded for compute-path evidence, but synthetic ASCII input does not establish semantic quality.",
+            "Tokenizer metadata presence is recorded; production corpus/license provenance is not certified by this benchmark.",
             "Without --tokenizer-metadata, the benchmark uses the untrained byte fallback and is not production-tokenizer evidence.",
             "One source per fresh process; session restart persistence is not tested.",
             "Causal-memory mode uses randomly initialized memory weights unless explicitly replaced by a trained artifact.",
