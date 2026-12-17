@@ -16,7 +16,7 @@ SHA-256: `1e0bf5b50c3cea8f399b0863a8773ac995ad9b9c503a4934128ceef79694f5f4`
 | Train (tokenizer fitting only) | 3,943 | 118,044 | 39,348 | 38,942 |
 | Holdout (measurement only) | 980 | 29,247 | 9,749 | 9,651 |
 
-The holdout partition was not used for tokenizer training. This is a narrow Chinese construction/slot-grounding corpus. It is not representative general Chinese, multilingual, code, or office-document pretraining data.
+The holdout partition was not used for tokenizer training. The alpha66 release audit identifies this dataset as programmatically generated and not human-annotated; real-world language-generalization claims are blocked. It is a narrow Chinese construction/slot-grounding corpus, not representative general Chinese, multilingual, code, or office-document pretraining data. This run is therefore a pipeline/tokenizer sanity measurement only, not the required real-corpus baseline.
 
 ## 2. Matched 2,048 vocabulary comparison
 
@@ -79,7 +79,7 @@ The Chinchilla 20:1 ratio is a compute-optimal scaling observation, not a hard p
 
 ## 7. Next required experiment
 
-Before deciding whether any HALC tokenizer layer has value, obtain the claimed 1.45M-token corpus (or another representative, provenance-cleared general-language corpus) as an immutable, checksum-addressed dataset with train/validation/holdout family splits.
+Before deciding whether any HALC tokenizer layer has value, obtain the claimed 1.45M-token corpus (or another representative, provenance-cleared general-language corpus) as an immutable, checksum-addressed dataset with the required adgi-text-corpus-manifest-v2 contract, authorization/provenance metadata, tokenizer/version record, deduplicated token-count calculation, and train/validation/holdout family splits. The current repository and Library search did not identify this corpus or a storage path; the 3M manifest is a target plan, not collected data.
 
 Then rerun:
 - 32k standard BPE on that real corpus;
@@ -88,4 +88,4 @@ Then rerun:
 - exact round trip and offset preservation;
 - held-out language/task evaluation.
 
-Only after tokenizer-level results justify it should a small, compute-budgeted model experiment compare learning quality. This report does not claim that stage has occurred.
+Only after tokenizer-level results justify it should a small, compute-budgeted model experiment compare learning quality. This report does not claim that stage has occurred. The current diagnostic corpus does not satisfy the project's real-corpus validation requirement.
