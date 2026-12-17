@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build-and-install:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -46,16 +46,15 @@ jobs:
               raise SystemExit(f"expected exactly one wheel and one sdist; found: {[p.name for p in files]}")
           print("\n".join(f"{p.name}: {p.stat().st_size} bytes" for p in files))
           PY
-      - name: Install CPU PyTorch for native CLI import validation
-        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - name: Install runtime dependencies when declared by repository
+      - name: Create isolated installation environment
+        run: python -m venv /tmp/adgi-clean-install
+      - name: Install runtime dependencies into isolated environment
         run: |
-          if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
-      - name: Install built wheel into a clean virtual environment
-        run: |
-          python -m venv /tmp/adgi-clean-install
           /tmp/adgi-clean-install/bin/python -m pip install --upgrade pip
-          /tmp/adgi-clean-install/bin/python -m pip install --no-deps dist/*.whl
+          /tmp/adgi-clean-install/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          if [ -f requirements.txt ]; then /tmp/adgi-clean-install/bin/python -m pip install -r requirements.txt; fi
+      - name: Install built wheel into isolated environment
+        run: /tmp/adgi-clean-install/bin/python -m pip install --no-deps dist/*.whl
       - name: Validate installed package version and public import
         run: |
           /tmp/adgi-clean-install/bin/python - <<'PY'
