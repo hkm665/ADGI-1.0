@@ -119,7 +119,11 @@ def run_native_pretraining_preflight(
         host_free_bytes=host_available,
     )
     loader_snapshot = _sampler_snapshot(train_batches)
-    batch = next(iter(train_batches), None)
+    try:
+        batch = next(iter(train_batches), None)
+    finally:
+        # The probe must not consume the deterministic training order.
+        _restore_sampler(loader_snapshot)
     if batch is None:
         raise ValueError("preflight training loader is empty")
     input_ids = batch.get("input_ids") if isinstance(batch, dict) else None
@@ -164,7 +168,11 @@ def run_native_pretraining_preflight(
         peak_allocated = int(torch.cuda.max_memory_allocated(target))
         peak_reserved = int(torch.cuda.max_memory_reserved(target))
         free_after, _ = torch.cuda.mem_get_info(target)
-        measured_required = peak_allocated + optimizer_state_bytes
+        # mem_get_info() already excludes allocations that existed before this
+        # probe. Compare only this probe's incremental allocator peak to that
+        # free-memory snapshot to avoid counting the baseline twice.
+        peak_incremental = max(0, peak_allocated - int(allocated_before))
+        measured_required = peak_incremental + optimizer_state_bytes
         if measured_required > plan.usable_vram_bytes:
             raise MemoryError(
                 "measured preflight peak plus lazy AdamW state exceeds usable VRAM "
@@ -188,6 +196,7 @@ def run_native_pretraining_preflight(
             "allocator_allocated_before_bytes": int(allocated_before),
             "allocator_reserved_before_bytes": int(reserved_before),
             "peak_allocated_bytes": peak_allocated,
+            "peak_incremental_allocated_bytes": peak_incremental,
             "peak_reserved_bytes": peak_reserved,
             "estimated_parameter_bytes": parameter_bytes,
             "estimated_gradient_bytes": gradient_bytes,
