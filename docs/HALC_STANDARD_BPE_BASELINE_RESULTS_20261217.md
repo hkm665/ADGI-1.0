@@ -34,6 +34,29 @@ Observations:
 - The current Python native BPE trainer was substantially slower on this small corpus. This is an implementation/runtime comparison on the same hosted runner, not a model-quality result.
 - All encoders reproduced the original holdout text exactly.
 
+## 2.1 HALC literal n-gram result at the same 2,048 vocabulary
+
+The HALC prototype from PR #179 was added to this exact benchmark runner. It mined 1,788 literal n-gram entries from the training partition only, giving HALC an actual vocabulary of 2,048 IDs. The 980-record holdout was not used for mining.
+
+| Backend | Actual vocab | Holdout tokens | Tokens/CJK char | UTF-8 bytes/token | Train/mining seconds | Median encode seconds | Artifact bytes |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| HALC n-gram dictionary + byte fallback | 2,048 | 7,927 | 0.82137 | 3.6895 | 0.2410 | 0.00922 | 133,533 dictionary metadata |
+| ADGI native ByteBPE | 2,048 | 6,076 | 0.62957 | 4.8135 | 14.5261 | 0.02734 | merge metadata not included in this report |
+| Hugging Face ByteLevel BPE (Rust) | 2,048 | 5,861 | 0.60729 | 4.9901 | 0.1495 | 0.00646 | model file not included in this report |
+| SentencePiece BPE + byte fallback | 2,048 | 5,943 | 0.61579 | 4.9213 | 0.02934 | 0.00217 | model file not included in this report |
+
+All four tokenizers achieved exact holdout round-trip.
+
+Interpretation:
+- HALC used **35.25% more tokens** than Hugging Face ByteLevel BPE, **33.38% more** than SentencePiece BPE, and **30.46% more** than the current ADGI native ByteBPE at the same 2,048 vocabulary size.
+- HALC still reduces tokens substantially versus the fixed UTF-8 byte baseline, but that is the expected benefit of adding multi-character dictionary entries. It does not beat standard BPE.
+- HALC's serialized dictionary metadata alone is 133,533 bytes, larger than the entire 118,044-byte training text partition. This is not a full physical-storage comparison, but it is already a warning that per-run dictionary overhead can erase storage savings.
+- The current HALC candidate ranking is not competitive with BPE's learned pair-merging on this dataset. Do not treat the current L2-L4 n-gram dictionary as a tokenizer improvement.
+
+Decision for this diagnostic corpus: **REJECT the current HALC L2-L4 literal n-gram tokenizer as a replacement for standard BPE.** Keep its byte fallback and round-trip implementation as an isolated research prototype only. Any further L2-L4 work must first propose a materially different, falsifiable mechanism (for example, typed semantic templates are explicitly outside this tokenizer comparison) and beat same-size standard BPE on held-out data after counting full artifact/model costs.
+
+This is a narrow, programmatically generated Chinese construction/slot-grounding corpus, not representative general Chinese pretraining data. The negative result is decisive for this implementation on this dataset, not a universal proof that every future multi-granular tokenizer must lose.
+
 ## 3. Requested 32,000 vocabulary probe
 
 The corpus could not support a full 32k vocabulary under the chosen minimum-frequency and byte-fallback settings.
