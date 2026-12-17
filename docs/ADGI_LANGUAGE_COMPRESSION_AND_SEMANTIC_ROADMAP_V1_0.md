@@ -1342,3 +1342,33 @@ A-body、A-total、B、C 不可互换。A-body 的理论值不得写成实际存
 - 组合语义泛化未评估，`model_training_allowed=false`。
 
 该扩展验证了多family数据生成、共享组件去重、分区检查、词典构建和预算规划。它仍是人工编写的合成流水线数据，不是自然语言真实语料，也没有训练模型；不能用这些统计宣称组合泛化能力。
+
+
+## 14. Reserved vocabulary rows: native Transformer enforcement (V0.1)
+
+The paired compositionality probe's previous `model_parameter_budget_plan` was only a count-level plan. It now emits exact per-arm reserved token IDs and the corresponding native model config contract.
+
+### Native model contract
+
+`NativeTransformerConfig.reserved_token_ids` is an immutable tuple of vocabulary IDs. JSON-loaded lists are canonicalized to tuples. Validation rejects duplicates, booleans, special-token IDs 0–3, negative IDs, and IDs outside `[4, vocab_size)`.
+
+For every configured reserved ID, `ADGINativeTransformer` now enforces:
+1. Main input IDs, context-prefix IDs, and cognitive-state record IDs containing a reserved ID are rejected before embedding lookup.
+2. Reserved output logits are set to negative infinity, so generation cannot select those classes and the normal cross-entropy path gives them zero output-class gradient.
+3. A reserved ID appearing as a non-ignored next-token training target raises an error rather than being silently trained.
+4. The rule applies with tied and untied embeddings. With tied embeddings, tests explicitly verify that the reserved row receives zero gradient while active rows receive non-zero gradient.
+5. The default empty tuple preserves the prior model behavior and checkpoint config compatibility.
+
+### Exact paired-arm mapping
+
+For the three-family synthetic probe, common vocabulary size is 277:
+- Selective actual vocabulary = 274; `reserved_token_ids=(274, 275, 276)`.
+- All-whole actual vocabulary = 277; `reserved_token_ids=()`.
+
+For the minimal one-family fixture, common vocabulary size is 266:
+- Selective actual vocabulary = 265; `reserved_token_ids=(265,)`.
+- All-whole actual vocabulary = 266; `reserved_token_ids=()`.
+
+The generator's manifest records the exact IDs and names `NativeTransformerConfig.reserved_token_ids` as the model-side contract. These rows remain inactive in the selective arm: not inputs, not targets, and not output classes. Both arms therefore have identical embedding and output-head row counts without falsely treating reserved capacity as learned vocabulary.
+
+This is model-path enforcement and unit-test coverage, not a trained compositionality result. It does not yet create a full training runner, checkpoint tokenizer-fingerprint binding, or held-out semantic score. The paired probe remains `model_training_allowed=false` until the family set, corpus and evaluation protocol pass their independent gates.
