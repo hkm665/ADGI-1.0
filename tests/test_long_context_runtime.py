@@ -135,6 +135,23 @@ class LongContextRuntimeTests(unittest.TestCase):
         self.assertEqual(first.raw_bytes, b"The order is 42 and delivery is tomorrow.")
         self.assertEqual(second.raw_bytes, b"The customer changed delivery to Friday.")
 
+    def test_source_scoped_retrieval_cannot_mix_other_sources(self):
+        self.runtime.process_text("tenant-a-doc", "The order delivery is Friday.")
+        self.runtime.process_text("tenant-b-doc", "The order delivery is Monday.")
+        scoped = self.runtime.retrieve_evidence(
+            "order delivery", top_k=10, source_ids=("tenant-a-doc",),
+        )
+        self.assertTrue(scoped)
+        self.assertEqual({span.source_id for span in scoped}, {"tenant-a-doc"})
+        with self.assertRaisesRegex(RuntimeContextError, "sources are unavailable"):
+            self.runtime.retrieve_evidence(
+                "order delivery", source_ids=("missing-source",),
+            )
+        with self.assertRaisesRegex(RuntimeContextError, "duplicates"):
+            self.runtime.retrieve_evidence(
+                "order delivery", source_ids=("tenant-a-doc", "tenant-a-doc"),
+            )
+
     def test_rejects_input_over_configured_four_mib_safety_guard(self):
         runtime = LongContextRuntime(
             self.model, self.tokenizer, chunk_tokens=8, max_input_bytes=4 * 1024 * 1024
