@@ -48,7 +48,7 @@ def test_multidocument_cmr_pretrain_resets_documents_and_updates_memory(tmp_path
         epoch["train"]["documents"] for epoch in result["history"]
     )
     assert reset_audit["all_post_reset_digests_match_empty"]
-    assert reset_audit["cross_document_read_count"] == 0
+    assert reset_audit["cross_document_state_supplied_count"] == 0
     assert all(event["explicit_none_initial_state"] for event in reset_audit["events"])
     assert all(len(event["state_digest_before_reset"]) == 64 for event in reset_audit["events"])
     assert all(len(event["state_digest_after_reset"]) == 64 for event in reset_audit["events"])
