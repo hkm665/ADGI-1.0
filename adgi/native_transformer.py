@@ -36,11 +36,16 @@ class NativeTransformerConfig:
  moe_aux_loss_coefficient:float=0.01
  moe_max_routed_tokens:int=16384
  reserved_token_ids:tuple[int,...]=()
+ def __post_init__(self):
+  # JSON checkpoint configs deserialize tuples as lists; canonicalize them
+  # immediately so the frozen config remains immutable and round-trippable.
+  if isinstance(self.reserved_token_ids,list):
+   object.__setattr__(self,"reserved_token_ids",tuple(self.reserved_token_ids))
  def validate(self):
   if self.vocab_size<4 or self.d_model<=0 or self.n_layers<=0 or self.n_heads<=0: raise ValueError("invalid model dimensions")
   if not isinstance(self.reserved_token_ids,tuple): raise ValueError("reserved_token_ids must be an immutable tuple")
-  if len(set(self.reserved_token_ids))!=len(self.reserved_token_ids): raise ValueError("reserved_token_ids must be unique")
   if any(isinstance(token_id,bool) or not isinstance(token_id,int) or token_id<0 or token_id>=self.vocab_size for token_id in self.reserved_token_ids): raise ValueError("reserved_token_ids must be valid vocabulary IDs")
+  if len(set(self.reserved_token_ids))!=len(self.reserved_token_ids): raise ValueError("reserved_token_ids must be unique")
   if self.d_model%self.n_heads: raise ValueError("d_model must be divisible by n_heads")
   if self.n_kv_heads<=0 or self.n_heads%self.n_kv_heads: raise ValueError("n_heads must be divisible by n_kv_heads")
   if (self.d_model//self.n_heads)%2: raise ValueError("head_dim must be even for RoPE")
