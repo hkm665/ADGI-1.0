@@ -5,8 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import torch
+
 from adgi.forgetting_monitor import build_forgetting_protocol
-from adgi.native_fingerprints import build_base_fingerprint_manifest, canonical_sha256, canonical_sha256
+from adgi.native_fingerprints import build_base_fingerprint_manifest, canonical_sha256
 from adgi.native_tokenizer_artifact import save_tokenizer_artifact, tokenizer_to_artifact_metadata
 from adgi.native_training import save_native_checkpoint
 from adgi.native_transformer import ADGINativeTransformer, ByteTokenizer, NativeTransformerConfig
