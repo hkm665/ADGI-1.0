@@ -24,6 +24,7 @@ from .native_training import (
 )
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from .native_fingerprints import build_base_fingerprint_manifest
+from .native_resource_runtime import run_native_pretraining_preflight
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -301,6 +302,17 @@ def main(argv=None) -> int:
     base_fingerprint_manifest = build_base_fingerprint_manifest(
         model_config, model=model, tokenizer_metadata=tokenizer_metadata,
     )
+    # CUDA training is admitted only after live device discovery and a bounded
+    # forward/backward probe. The probe runs before train_native_transformer can
+    # create optimizer state or write the requested checkpoint.
+    resource_preflight = run_native_pretraining_preflight(
+        model,
+        train_loader,
+        device=args.device,
+        profile_id=args.profile,
+        micro_batch_size=args.batch_size,
+        max_sequence_length=model_config.max_seq_len,
+    )
     result = train_native_transformer(
         model,
         train_loader,
@@ -333,6 +345,7 @@ def main(argv=None) -> int:
         "multi_round": result.get("multi_round", {"round_aware": False}),
         "run_classification": "NON_CANONICAL_SMOKE_RUN" if args.profile == "smoke" else ("EXPERIMENTAL_SCALE_UP" if args.profile == "experimental_80l" else "CANONICAL_48L_PROFILE"),
         "parameter_count": sum(parameter.numel() for parameter in model.parameters()),
+        "resource_preflight": resource_preflight,
         "warning": "Pretraining loss is not evidence of semantic understanding; use the live Chinese holdout benchmark.",
     }
     print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
