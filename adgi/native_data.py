@@ -566,6 +566,7 @@ if torch is not None:
             "vocab_size": tokenizer.vocab_size,
             "max_seq_len": max_seq_len,
             "seed": seed,
+            "sampler_algorithm": DeterministicEpochSampler.SCHEMA,
             "validation_fraction": validation_fraction,
             "cognitive_context_enabled": include_cognitive_context,
             "packing_enabled": packing,
