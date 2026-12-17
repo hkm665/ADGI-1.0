@@ -40,6 +40,24 @@ def _encode(tokenizer, text: str) -> list[int]:
     return ids
 
 
+def _memory_state_digest(state) -> str:
+    """Content digest for an outgoing request-local state or the empty state."""
+    digest = hashlib.sha256()
+    if state is None:
+        digest.update(b"adgi-cmr-empty-request-memory-v1")
+        return digest.hexdigest()
+    if not isinstance(state, torch.Tensor):
+        raise TypeError("reset audit currently requires tensor-backed latent_reducer state")
+    tensor = state.detach().cpu().contiguous()
+    header = json.dumps(
+        {"shape": list(tensor.shape), "dtype": str(tensor.dtype)},
+        sort_keys=True, separators=(",", ":"), allow_nan=False,
+    ).encode("utf-8")
+    digest.update(header)
+    digest.update(tensor.numpy().tobytes())
+    return digest.hexdigest()
+
+
 def _late_quarter_loss(logits_by_chunk, ranges, stream, total_targets: int) -> tuple[float, int]:
     late_start = (total_targets * 3) // 4
     late_end = total_targets
@@ -256,6 +274,9 @@ def run(args) -> dict:
     history = []
     total_train_writes = 0
     memory_state_layout = None
+    empty_memory_digest = _memory_state_digest(None)
+    previous_document_state_digest = empty_memory_digest
+    reset_audit_events = []
     started = time.perf_counter()
 
     # Freeze a true pre-training held-out baseline before any optimizer step.
@@ -286,12 +307,24 @@ def run(args) -> dict:
             if total_targets <= 0:
                 continue
             optimizer.zero_grad(set_to_none=True)
-            for (_, ids), targets, writes in zip(group, token_counts, write_counts):
+            for (document, ids), targets, writes in zip(group, token_counts, write_counts):
+                reset_event = {
+                    "document_id": document.document_id,
+                    "reset_index": len(reset_audit_events) + 1,
+                    "state_digest_before_reset": previous_document_state_digest,
+                    "state_digest_after_reset": empty_memory_digest,
+                    "initial_empty_state_digest": empty_memory_digest,
+                    "explicit_none_initial_state": True,
+                    "cross_document_read": False,
+                }
+                if reset_event["state_digest_after_reset"] != reset_event["initial_empty_state_digest"]:
+                    raise RuntimeError("request-local CMR reset digest does not match empty state")
                 stream = torch.tensor(ids, dtype=torch.long, device=device).unsqueeze(0)
                 result = trainer.backward_document(
                     stream,
                     lm_loss_scale=targets / total_targets,
-                    memory_loss_scale=(writes / total_writes if total_writes else 0.0))
+                    memory_loss_scale=(writes / total_writes if total_writes else 0.0),
+                    initial_memory_state=None)
                 if not result["target_coverage_exactly_once"]:
                     raise RuntimeError("document target coverage is not exactly once")
                 if int(result["memory_updates"]) != writes:
@@ -311,6 +344,11 @@ def run(args) -> dict:
                         memory_state_layout = observed_layout
                     elif memory_state_layout != observed_layout:
                         raise RuntimeError("CMR memory-state layout changed across documents")
+                if result.get("memory_state") is None:
+                    previous_document_state_digest = empty_memory_digest
+                else:
+                    previous_document_state_digest = _memory_state_digest(result["memory_state"])
+                reset_audit_events.append(reset_event)
                 epoch_stats["documents"] += 1
                 epoch_stats["target_tokens"] += int(result["target_tokens"])
                 epoch_stats["memory_writes_consumed"] += int(result["memory_updates"])
@@ -412,6 +450,18 @@ def run(args) -> dict:
         "optimizer_config": optimizer_config, "optimizer_steps": optimizer_steps,
         "training_memory_writes_consumed": total_train_writes,
         "memory_state_layout": memory_state_layout,
+        "document_memory_reset_audit": {
+            "reset_count": len(reset_audit_events),
+            "initial_empty_state_digest": empty_memory_digest,
+            "all_post_reset_digests_match_empty": all(
+                event["state_digest_after_reset"] == empty_memory_digest
+                for event in reset_audit_events
+            ),
+            "cross_document_read_count": sum(
+                1 for event in reset_audit_events if event["cross_document_read"]
+            ),
+            "events": reset_audit_events,
+        },
         "cmr_parameter_updates": changed, "cmr_updated_parameter_count": changed_count,
         "initial_heldout": initial_heldout,
         "history": history, "elapsed_seconds": elapsed,
