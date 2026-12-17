@@ -22,7 +22,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Install tokenizer benchmark dependencies
-        run: python -m pip install --upgrade pip tokenizers sentencepiece
+        run: python -m pip install --upgrade pip "tokenizers>=0.20,<1.0" "sentencepiece>=0.2,<0.3"
       - name: Run held-out 32k BPE baseline
         run: |
           python scripts/run_halc_bpe_baseline.py \
