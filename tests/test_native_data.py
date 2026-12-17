@@ -99,6 +99,9 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.write_jsonl(path, [{"id": "bad-time", "text": "text", "collected_at": "yesterday"}])
             with self.assertRaisesRegex(ValueError, "ISO-8601"):
                 load_text_documents(path)
+            self.write_jsonl(path, [{"id": "bad-license", "text": "text", "license_status": "not-a-license-class"}])
+            with self.assertRaisesRegex(ValueError, "license_status"):
+                load_text_documents(path)
 
     def test_source_family_groups_never_cross_train_validation(self):
         docs = [
