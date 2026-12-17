@@ -103,6 +103,11 @@ class MultiRoundExtractionTests(unittest.TestCase):
         entry=ExtractionLedgerEntry("e2","CORRECTION","corrected","CANDIDATE",("doc://2",),"r2")
         with self.assertRaises(ValueError): entry.validate()
 
+    def test_unresolved_count_cannot_exceed_candidate_count(self):
+        metrics = RoundMetrics(0, 0, 0, 0, 1, None, 0.0)
+        with self.assertRaisesRegex(ValueError, "counts cannot exceed candidate_count"):
+            metrics.validate()
+
     def test_conflict_or_unresolved_blocks_auto_control(self):
         metrics=RoundMetrics(10,5,1,4,0,0.1,100.0)
         self.assertEqual(recommend_next_round(metrics),"NEEDS_REVIEW")
