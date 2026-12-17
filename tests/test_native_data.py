@@ -235,6 +235,8 @@ class NativeTextCorpusTests(unittest.TestCase):
                 validation_batches=validation_loader,
             )
             self.assertGreater(result["global_step"], 0)
+            self.assertTrue(torch.isfinite(torch.tensor(result["history"][0]["train_loss"])).item())
+            self.assertTrue(torch.isfinite(torch.tensor(result["history"][0]["validation"]["loss"])).item())
 
     @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
     def test_data_loaders_feed_native_training_end_to_end(self):
