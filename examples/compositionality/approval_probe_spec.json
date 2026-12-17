@@ -1,0 +1,37 @@
+{
+  "schema": "adgi-compositionality-probe-spec-v1",
+  "families": [
+    {
+      "family_id": "approval_role_action",
+      "family_completeness": true,
+      "components": [
+        {"component_id": "role_manager", "surface": "经理"},
+        {"component_id": "role_director", "surface": "总监"},
+        {"component_id": "role_legal", "surface": "法务"},
+        {"component_id": "action_approval", "surface": "审批"}
+      ],
+      "seen_members": [
+        {
+          "member_id": "manager_approval",
+          "component_ids": ["role_manager", "action_approval"],
+          "surface": "经理审批",
+          "frequency": 3
+        },
+        {
+          "member_id": "director_approval",
+          "component_ids": ["role_director", "action_approval"],
+          "surface": "总监审批",
+          "frequency": 2
+        }
+      ],
+      "heldout_members": [
+        {
+          "member_id": "legal_approval",
+          "component_ids": ["role_legal", "action_approval"],
+          "surface": "法务审批"
+        }
+      ],
+      "selective_member_ids": ["manager_approval"]
+    }
+  ]
+}
