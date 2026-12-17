@@ -542,6 +542,27 @@ class NativeTrainingTests(unittest.TestCase):
                 config=NativeTrainingConfig(epochs=1, max_steps=1),
             )
 
+    def test_activation_checkpointing_policy_is_bound_to_training_config(self):
+        model = build_model(self.config(activation_checkpointing=True))
+        with self.assertRaisesRegex(ValueError, "must match NativeTrainingConfig"):
+            train_native_transformer(
+                model, self.batches(),
+                config=NativeTrainingConfig(epochs=1),
+            )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "activation-policy.pt"
+            train_native_transformer(
+                model, self.batches(),
+                config=NativeTrainingConfig(
+                    epochs=1, activation_checkpointing=True,
+                ),
+                checkpoint_path=path,
+            )
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            self.assertTrue(
+                payload["training_state"]["training_config"]["activation_checkpointing"]
+            )
+
     def test_training_updates_weights_and_writes_checkpoint(self):
         torch.manual_seed(4)
         model = build_model(self.config())
