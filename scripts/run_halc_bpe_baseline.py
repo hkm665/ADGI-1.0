@@ -241,11 +241,14 @@ def main() -> int:
 
     report = {
         "schema_version": "adgi.halc.bpe_baseline.v1",
-        "status": "measurement",
-        "scope": "tokenizer-only held-out measurement; not a neural capability evaluation",
+        "status": "diagnostic_only",
+        "scope": "synthetic-corpus tokenizer pipeline sanity check; not a real-corpus baseline or neural capability evaluation",
         "source": {
             "dataset_path": str(args.dataset),
             "dataset_sha256": source_sha256,
+            "dataset_provenance": "programmatically_generated_not_human_annotated",
+            "real_corpus_eligibility": False,
+            "required_real_corpus_manifest": "adgi-text-corpus-manifest-v2",
             "training_partition": train_summary,
             "holdout_partition": holdout_summary,
             "holdout_used_for_tokenizer_training": False,
