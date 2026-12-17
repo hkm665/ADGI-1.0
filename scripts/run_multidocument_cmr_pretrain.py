@@ -45,7 +45,7 @@ def _memory_state_digest(state) -> str:
         "shape": list(tensor.shape),
         "dtype": str(tensor.dtype),
     }, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    payload = tensor.view(torch.uint8).numpy().tobytes()
+    payload = bytes(tensor.reshape(-1).view(torch.uint8).untyped_storage())
     return hashlib.sha256(metadata + b"\\0" + payload).hexdigest()
 
 
