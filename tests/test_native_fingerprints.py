@@ -77,6 +77,7 @@ class NativeBaseFingerprintTests(unittest.TestCase):
             "tokenizer": "fixed-byte-v1",
             "vocab_size": tokenizer.vocab_size,
             "corpus": {"digest": "a" * 64},
+            "adgi_training_identity": {"data_manifest_sha256": "a" * 64},
         }
         manifest = build_base_fingerprint_manifest(
             config, tokenizer_metadata=first_metadata, model=model,
@@ -90,6 +91,7 @@ class NativeBaseFingerprintTests(unittest.TestCase):
             second_metadata = {
                 **first_metadata,
                 "corpus": {"digest": "b" * 64},
+                "adgi_training_identity": {"data_manifest_sha256": "b" * 64},
             }
             second_manifest = build_base_fingerprint_manifest(
                 config, tokenizer_metadata=second_metadata, model=model,
