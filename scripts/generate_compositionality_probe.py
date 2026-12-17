@@ -298,6 +298,9 @@ def generate_probe(spec: dict, output_dir: Path) -> dict:
         (arm_dir / "lexicon.json").write_text(json.dumps(payload["lexicon"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         (arm_dir / "metrics.json").write_text(json.dumps(payload["metrics"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
+    common_model_rows = max(
+        payload["metrics"]["actual_vocab_size"] for payload in arms.values()
+    )
     manifest = {
         "schema": "adgi-compositionality-probe-manifest-v1",
         "generator": GENERATOR,
@@ -316,6 +319,16 @@ def generate_probe(spec: dict, output_dir: Path) -> dict:
             == arms["all_whole_phrase"]["metrics"]["actual_vocab_size"]
         ),
         "model_training_allowed": False,
+        "model_parameter_budget_plan": {
+            "status": "planning_only",
+            "embedding_rows_per_arm": common_model_rows,
+            "reserved_rows_per_arm": {
+                name: common_model_rows - payload["metrics"]["actual_vocab_size"]
+                for name, payload in arms.items()
+            },
+            "reserved_output_classes_must_be_masked": True,
+            "reserved_rows_must_never_appear_as_training_targets": True,
+        },
         "component_independent_exposure_counts": component_exposures,
         "arms": {
             name: {
