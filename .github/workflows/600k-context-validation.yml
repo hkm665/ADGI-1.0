@@ -1,0 +1,81 @@
+name: ADGI 600KiB full-context compute validation
+
+on:
+  push:
+    branches:
+      - chatgpt/alpha89-600k-compute-validation-20261217
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adgi-600k-compute-validation
+  cancel-in-progress: false
+
+jobs:
+  full-context-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile long-context training path
+        run: python -m compileall -q adgi
+      - name: Execute canonical 48-layer 614400-byte optimizer benchmark
+        env:
+          PYTHONPATH: .
+          OMP_NUM_THREADS: "2"
+          MKL_NUM_THREADS: "2"
+        run: |
+          mkdir -p artifacts
+          /usr/bin/time -v -o artifacts/host_resource_usage.txt \
+            python -m adgi.long_context_benchmark \
+              --bytes 614400 \
+              --chunk-size 512 \
+              --device cpu \
+              --gradient-horizon-chunks 8 \
+              --checkpoint artifacts/adgi_48l_600k_checkpoint.pt \
+            | tee artifacts/adgi_48l_600k_report.json
+      - name: Enforce complete 600KiB numerical acceptance
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("artifacts/adgi_48l_600k_report.json").read_text())
+          assert report["status"] == "completed"
+          assert report["profile_id"] == "adgi_48l"
+          assert report["physical_layers"] == 48
+          assert report["source_bytes"] == 614400
+          assert report["token_count_including_bos_eos"] == 614402
+          assert report["target_tokens"] == 614401
+          assert report["target_coverage_exactly_once"] is True
+          assert report["optimizer_steps"] and len(report["optimizer_steps"]) == 2
+          assert all(step["target_coverage_exactly_once"] for step in report["optimizer_steps"])
+          audit = report["gradient_audit_after_gate_warmup"]
+          assert audit["all_components_finite"] is True
+          assert audit["all_components_nonzero"] is True
+          assert report["checkpoint_round_trip_status"] == "passed"
+          assert report["checkpoint_round_trip"]["fresh_process"] is True
+          print("600KiB full-context compute acceptance passed")
+          print("source_kind:", report["source_kind"])
+          print("source_sha256:", report["source_sha256"])
+          print("chunks:", report["chunk_count"], "chunk_size:", report["chunk_size"])
+          print("elapsed_seconds:", report["elapsed_seconds"])
+          PY
+      - name: Upload full-scale training and resource evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-48l-600k-compute-evidence
+          path: |
+            artifacts/adgi_48l_600k_report.json
+            artifacts/host_resource_usage.txt
+            artifacts/adgi_48l_600k_checkpoint.pt
+          if-no-files-found: warn
+          retention-days: 14
