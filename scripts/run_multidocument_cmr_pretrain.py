@@ -317,7 +317,7 @@ def run(args) -> dict:
         epoch_cmr_post_clip_gradient_sq_by_parameter = {}
         ordered_rows = [train[i] for i in order]
         if target_step_budget is not None:
-            groups = _group_documents_by_target_budget(ordered_rows, args.target_tokens_per_optimizer_step)
+            groups = _group_documents_by_target_budget(ordered_rows, target_step_budget)
         else:
             groups = [ordered_rows[offset:offset + args.documents_per_step] for offset in range(0, len(ordered_rows), args.documents_per_step)]
         for group in groups:
@@ -326,7 +326,7 @@ def run(args) -> dict:
                             for n in token_counts]
             total_targets = sum(token_counts)
             total_writes = sum(write_counts)
-            if args.target_tokens_per_optimizer_step is not None and total_targets != args.target_tokens_per_optimizer_step:
+            if target_step_budget is not None and total_targets != target_step_budget:
                 raise RuntimeError('optimizer step target-token budget mismatch')
             if total_targets <= 0:
                 continue
