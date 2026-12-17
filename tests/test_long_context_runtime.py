@@ -59,6 +59,31 @@ class LongContextRuntimeTests(unittest.TestCase):
             self.model, self.tokenizer, chunk_tokens=64, max_input_bytes=614400
         )
 
+    def test_process_request_enforces_exact_serialized_prompt_budget_before_model_call(self):
+        model = _RuntimeModel(max_seq_len=64)
+        runtime = LongContextRuntime(model, self.tokenizer, chunk_tokens=64)
+        raw = "用户输入".encode("utf-8")
+        serialized = "<system>policy</system><history>previous turn</history><user>用户输入</user>"
+        source, budget = runtime.process_request(
+            "budget-ok", raw, serialized_prompt=serialized,
+            context_window_tokens=1000, output_reserve_tokens=10,
+        )
+        self.assertEqual(source.raw_bytes, raw)
+        self.assertEqual(budget.prompt_tokens, len(self.tokenizer.encode(serialized, add_bos=False, add_eos=False)))
+        self.assertEqual(len(model.calls), 1)
+
+    def test_process_request_rejects_over_budget_before_any_model_call_or_state_commit(self):
+        model = _RuntimeModel(max_seq_len=64)
+        runtime = LongContextRuntime(model, self.tokenizer, chunk_tokens=64)
+        with self.assertRaisesRegex(RuntimeContextError, "exceeds context window"):
+            runtime.process_request(
+                "budget-over", b"payload", serialized_prompt="x" * 100,
+                context_window_tokens=100, output_reserve_tokens=10,
+            )
+        self.assertEqual(model.calls, [])
+        self.assertNotIn("budget-over", runtime.sources)
+        self.assertEqual(runtime._retained_bytes, 0)
+
     def test_exact_utf8_roundtrip_and_chunk_coverage(self):
         text = ("第一段 café 数据\n" * 7) + "终"
         source = self.runtime.process_text("turn-1", text)
