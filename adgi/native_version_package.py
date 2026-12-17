@@ -241,24 +241,53 @@ def _validate_cross_artifact_links(
         import torch
     except ImportError as exc:
         raise RuntimeError("PyTorch is required to validate a native model checkpoint package") from exc
-    try:
-        checkpoint = torch.load(
-            io.BytesIO(snapshots["model_checkpoint"]),
-            # CPU materialization is required for exact tied-embedding alias
-            # equality checks below; Meta tensors do not implement torch.equal.
-            map_location="cpu",
-            weights_only=True,
-        )
-    except Exception as exc:
-        raise ValueError("model checkpoint is not a valid restricted ADGI checkpoint") from exc
-    if not isinstance(checkpoint, Mapping) or checkpoint.get("schema") != "adgi-native-transformer-checkpoint-v1":
-        raise ValueError("model checkpoint has an unsupported ADGI checkpoint schema")
     architecture = base_manifest.get("architecture")
     if not isinstance(architecture, Mapping) or not isinstance(architecture.get("config"), Mapping):
         raise ValueError("base fingerprint manifest must include the model architecture config")
     parameter_schema = architecture.get("parameter_schema")
     if not isinstance(parameter_schema, list) or not parameter_schema:
         raise ValueError("base fingerprint manifest must include a non-empty parameter_schema")
+    # Keep almost all checkpoint storages on Meta while materializing only the
+    # tied embedding storage needed for an exact alias-value comparison. This
+    # avoids duplicating an entire multi-gigabyte model in host RAM during
+    # package verification.
+    tied_embedding_storage_bytes = None
+    if architecture["config"].get("tie_embeddings") is True:
+        embedding_entry = next(
+            (entry for entry in parameter_schema
+             if isinstance(entry, Mapping) and entry.get("name") == "token_embedding.weight"),
+            None,
+        )
+        if embedding_entry is None:
+            raise ValueError("tied-embedding architecture is missing token_embedding.weight schema")
+        try:
+            embedding_dtype = getattr(torch, str(embedding_entry["dtype"]).split(".")[-1])
+            embedding_element_size = torch.empty((), dtype=embedding_dtype).element_size()
+            embedding_numel = 1
+            for dimension in embedding_entry["shape"]:
+                embedding_numel *= dimension
+            tied_embedding_storage_bytes = embedding_numel * embedding_element_size
+        except Exception as exc:
+            raise ValueError("tied-embedding parameter schema has invalid dtype or shape") from exc
+
+    def _checkpoint_storage_map(storage, _location):
+        if (
+            tied_embedding_storage_bytes is not None
+            and storage.nbytes() == tied_embedding_storage_bytes
+        ):
+            return storage.cpu()
+        return torch.UntypedStorage(storage.nbytes(), device="meta")
+
+    try:
+        checkpoint = torch.load(
+            io.BytesIO(snapshots["model_checkpoint"]),
+            map_location=_checkpoint_storage_map,
+            weights_only=True,
+        )
+    except Exception as exc:
+        raise ValueError("model checkpoint is not a valid restricted ADGI checkpoint") from exc
+    if not isinstance(checkpoint, Mapping) or checkpoint.get("schema") != "adgi-native-transformer-checkpoint-v1":
+        raise ValueError("model checkpoint has an unsupported ADGI checkpoint schema")
     if checkpoint.get("model_config") != dict(architecture["config"]):
         raise ValueError("model checkpoint architecture does not match the base fingerprint manifest")
     model_state = checkpoint.get("model_state")
