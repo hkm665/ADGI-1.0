@@ -26,8 +26,26 @@ from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.halc import HALCTokenizer, mine_ngram_entries
 
 
-def _load_corpus(path: Path) -> tuple[list[str], list[str], str]:
+def _load_corpus(path: Path, evaluation_split: str = "test") -> tuple[list[str], list[str], str, dict | None]:
     raw = path.read_bytes()
+    if path.suffix.lower() == ".jsonl":
+        from scripts.audit_tokenizer_corpus import audit, load_rows
+        rows = load_rows(path)
+        audit_report = audit(rows)
+        if audit_report["duplicate_cluster_count"] or audit_report["cross_split_leakage_clusters"] or audit_report["source_family_leakage"]:
+            raise ValueError("JSONL corpus must be deduplicated and source-family isolated before tokenizer training")
+        training = [row["text"] for row in rows if row["split"] == "train"]
+        holdout = [row["text"] for row in rows if row["split"] == evaluation_split]
+        if not training or not holdout:
+            raise ValueError(f"JSONL corpus must contain train and {evaluation_split} partitions")
+        return training, holdout, hashlib.sha256(raw).hexdigest(), {
+            "status": "audited",
+            "evaluation_split": evaluation_split,
+            "input_by_split": audit_report["input_by_split"],
+            "deduplicated_by_split": audit_report["deduplicated_by_split"],
+            "source_families_by_split": audit_report["source_families_by_split"],
+            "license_values": audit_report["license_values"],
+        }
     payload = json.loads(raw.decode("utf-8"))
     if not isinstance(payload, dict):
         raise ValueError("dataset root must be a JSON object")
@@ -49,7 +67,7 @@ def _load_corpus(path: Path) -> tuple[list[str], list[str], str]:
             raise ValueError(f"{name} partition is empty")
         return result
 
-    return texts(training, "training"), texts(holdout, "holdout"), hashlib.sha256(raw).hexdigest()
+    return texts(training, "training"), texts(holdout, "holdout"), hashlib.sha256(raw).hexdigest(), None
 
 
 def _cjk_count(text: str) -> int:
@@ -301,13 +319,17 @@ def main() -> int:
     parser.add_argument("--vocab-sizes", type=int, nargs="+", default=[2048, 32000, 44000])
     parser.add_argument("--self-vocab-size", type=int, default=30500,
                         help="requested ADGI word/phrase dictionary size (train partition only)")
+    parser.add_argument("--evaluation-split", choices=["validation", "test"], default="test",
+                        help="held-out split to measure when --dataset is provenance-qualified JSONL")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--output", type=Path, default=Path("artifacts/halc_bpe_baseline.json"))
     args = parser.parse_args()
     if any(size < 300 for size in args.vocab_sizes) or args.self_vocab_size < 260 or args.repeats < 1:
         parser.error("vocabulary sizes must be >= 260 and --repeats must be >= 1")
 
-    train_texts, holdout_texts, source_sha256 = _load_corpus(args.dataset)
+    train_texts, holdout_texts, source_sha256, corpus_audit = _load_corpus(
+        args.dataset, evaluation_split=args.evaluation_split,
+    )
     train_summary = {
         "records": len(train_texts),
         "utf8_bytes": sum(len(text.encode("utf-8")) for text in train_texts),
@@ -329,7 +351,8 @@ def main() -> int:
             "dataset_path": str(args.dataset),
             "dataset_sha256": source_sha256,
             "dataset_provenance": "programmatically_generated_not_human_annotated",
-            "real_corpus_eligibility": False,
+            "real_corpus_eligibility": corpus_audit is not None,
+            "corpus_dedup_audit": corpus_audit,
             "required_real_corpus_manifest": "adgi-text-corpus-manifest-v2",
             "training_partition": train_summary,
             "holdout_partition": holdout_summary,
