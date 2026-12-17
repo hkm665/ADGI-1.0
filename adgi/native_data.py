@@ -313,6 +313,7 @@ if torch is not None:
             self.rows = []
             self.document_segment_count = len(segments)
             self.packed_token_count = sum(len(segment) for segment in segments)
+            self.target_token_count = sum(len(segment) - 1 for segment in segments)
             self.padding_token_count = len(rows) * max_seq_len - self.packed_token_count
             self.max_seq_len = max_seq_len
             for row_segments in rows:
@@ -515,6 +516,8 @@ if torch is not None:
             "max_seq_len": max_seq_len,
             "packing_enabled": bool(pack_documents),
             "packed_token_count": (train_dataset.packed_token_count + validation_dataset.packed_token_count) if pack_documents else 0,
+            "packed_segment_count": (train_dataset.document_segment_count + validation_dataset.document_segment_count) if pack_documents else 0,
+            "target_token_count": (train_dataset.target_token_count + validation_dataset.target_token_count) if pack_documents else 0,
             "padding_token_count": (train_dataset.padding_token_count + validation_dataset.padding_token_count) if pack_documents else 0,
             "packing_efficiency": (
                 (train_dataset.packed_token_count + validation_dataset.packed_token_count)
