@@ -168,7 +168,7 @@ class CompositionalityProbeGeneratorTests(unittest.TestCase):
                 manifest["model_parameter_budget_plan"]["reserved_token_ids_per_arm"]["all_whole_phrase"],
                 [],
             )
-            for surface in ("审批", "工资", "奖金", "补贴", "复核"):
+            for surface in ("审批", "员工", "部门", "工会", "经理", "总监", "法务"):
                 self.assertEqual(
                     selective_map["model_token_id_by_surface"][surface],
                     all_whole_map["model_token_id_by_surface"][surface],
