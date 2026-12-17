@@ -34,6 +34,24 @@ def _source(byte_count: int) -> bytes:
     return (pattern * ((byte_count + len(pattern) - 1) // len(pattern)))[:byte_count]
 
 
+def _load_source(input_file: str = "", expected_bytes: int | None = None):
+    if expected_bytes is not None and not 1 <= expected_bytes <= 614400:
+        raise ValueError("--bytes must be between 1 and 614400")
+    if input_file:
+        raw = Path(input_file).read_bytes()
+        if not 1 <= len(raw) <= 614400:
+            raise ValueError("--input-file must contain between 1 and 614400 bytes")
+        if expected_bytes is not None and len(raw) != expected_bytes:
+            raise ValueError("--bytes does not match the actual --input-file byte count")
+        try:
+            raw.decode("utf-8", errors="strict")
+        except UnicodeDecodeError as exc:
+            raise ValueError("--input-file must contain valid UTF-8") from exc
+        return raw, "supplied_utf8_file", Path(input_file).name
+    byte_count = expected_bytes if expected_bytes is not None else 102400
+    return _source(byte_count), "synthetic_ascii_control", None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bytes", type=int, default=None,
@@ -52,19 +70,10 @@ def main() -> None:
     parser.add_argument("--output", default="")
     args = parser.parse_args()
 
-    if args.bytes is not None and not 1 <= args.bytes <= 614400:
-        parser.error("--bytes must be between 1 and 614400")
-    if args.input_file:
-        raw = Path(args.input_file).read_bytes()
-        if not 1 <= len(raw) <= 614400:
-            parser.error("--input-file must contain between 1 and 614400 bytes")
-        if args.bytes is not None and len(raw) != args.bytes:
-            parser.error("--bytes does not match the actual --input-file byte count")
-        source_origin = "supplied_utf8_file"
-    else:
-        requested_bytes = args.bytes if args.bytes is not None else 102400
-        raw = _source(requested_bytes)
-        source_origin = "synthetic_ascii_control"
+    try:
+        raw, source_origin, source_file_name = _load_source(args.input_file, args.bytes)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.chunk_tokens <= 0 or args.cpu_threads <= 0:
         parser.error("--chunk-tokens and --cpu-threads must be positive")
     if args.device == "cuda" and not torch.cuda.is_available():
@@ -171,7 +180,7 @@ def main() -> None:
         "checkpoint_sha256": checkpoint_sha256,
         "source_bytes": len(raw),
         "source_origin": source_origin,
-        "source_file_name": Path(args.input_file).name if args.input_file else None,
+        "source_file_name": source_file_name,
         "source_sha256": source.sha256,
         "token_count": source.token_count,
         "token_ids_sha256": token_ids_sha256,
