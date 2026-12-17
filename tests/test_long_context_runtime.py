@@ -208,6 +208,36 @@ class LongContextRuntimeTests(unittest.TestCase):
         self.assertEqual(recovered.raw_bytes, b"A" * 24)
         self.assertIn("atomic-session", runtime._session_memory_states)
 
+    def test_causal_memory_sessions_are_isolated_and_keep_independent_causal_chains(self):
+        model = _RuntimeModel(enable_lcsi=True)
+        memory = CausalMemoryRuntime(d_model=4, n_heads=2, capacity=8, retrieval_slots=2)
+        runtime = LongContextRuntime(
+            model, self.tokenizer, chunk_tokens=64, causal_memory=memory
+        )
+
+        a1 = runtime.process_text("a-turn-1", "Session A private reference A-17.", session_id="A")
+        b1 = runtime.process_text("b-turn-1", "Session B private reference B-29.", session_id="B")
+        a2 = runtime.process_text("a-turn-2", "Session A follow-up.", session_id="A")
+        b2 = runtime.process_text("b-turn-2", "Session B follow-up.", session_id="B")
+
+        self.assertTrue(a2.spans[0].retrieved_memory_ids)
+        self.assertTrue(b2.spans[0].retrieved_memory_ids)
+        self.assertEqual(a1.spans[0].memory_id, b1.spans[0].memory_id)
+        self.assertEqual(
+            {span.source_id for span in runtime.retrieve_causal_evidence("reference", session_id="A")},
+            {"a-turn-1"},
+        )
+        self.assertEqual(
+            {span.source_id for span in runtime.retrieve_causal_evidence("reference", session_id="B")},
+            {"b-turn-1"},
+        )
+        self.assertEqual(runtime._session_positions["A"], len(self.tokenizer.encode(
+            a1.raw_bytes.decode("utf-8"), add_bos=False, add_eos=False
+        )) + len(self.tokenizer.encode(a2.raw_bytes.decode("utf-8"), add_bos=False, add_eos=False)))
+        self.assertEqual(runtime._session_positions["B"], len(self.tokenizer.encode(
+            b1.raw_bytes.decode("utf-8"), add_bos=False, add_eos=False
+        )) + len(self.tokenizer.encode(b2.raw_bytes.decode("utf-8"), add_bos=False, add_eos=False)))
+
     def test_causal_memory_requires_lcsi_enabled_model(self):
         memory = CausalMemoryRuntime(d_model=4, n_heads=2)
         with self.assertRaises(RuntimeContextError):
