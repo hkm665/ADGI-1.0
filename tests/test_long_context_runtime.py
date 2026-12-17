@@ -74,6 +74,26 @@ class LongContextRuntimeTests(unittest.TestCase):
         self.assertEqual(sum(shape[1] for shape in model.calls), budget.prompt_tokens)
         self.assertEqual(b"".join(runtime.get_evidence_bytes(span) for span in source.spans), serialized.encode("utf-8"))
 
+    def test_process_request_tokenizes_exact_serialization_once(self):
+        model = _RuntimeModel(max_seq_len=64)
+        tokenizer = ByteBPETokenizer()
+        original_encode = tokenizer.encode
+        calls = []
+        def counted_encode(*args, **kwargs):
+            calls.append(args[0])
+            return original_encode(*args, **kwargs)
+        tokenizer.encode = counted_encode
+        runtime = LongContextRuntime(model, tokenizer, chunk_tokens=64)
+        raw = "问题".encode("utf-8")
+        serialized = "<system>policy</system><user>问题</user>"
+        source, budget = runtime.process_request(
+            "single-tokenization", raw, serialized_prompt=serialized,
+            context_window_tokens=1000, output_reserve_tokens=10,
+        )
+        self.assertEqual(calls, [serialized])
+        self.assertEqual(source.token_count, budget.prompt_tokens)
+        self.assertEqual(sum(shape[1] for shape in model.calls), budget.prompt_tokens)
+
     def test_process_request_rejects_over_budget_before_any_model_call_or_state_commit(self):
         model = _RuntimeModel(max_seq_len=64)
         runtime = LongContextRuntime(model, self.tokenizer, chunk_tokens=64)
