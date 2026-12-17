@@ -39,8 +39,8 @@ Run:
 python -m pip install tokenizers sentencepiece
 python scripts/run_halc_bpe_baseline.py \
   --dataset examples/language_grounding_zh/alpha66_5000_leakfree_dataset.json \
-  --vocab-size 32000 --repeats 3 \
-  --output artifacts/halc_bpe_32k_baseline.json
+  --vocab-sizes 2048 32000 --repeats 3 \
+  --output artifacts/halc_bpe_baseline.json
 \`\`\`
 
 Controls:
@@ -69,3 +69,17 @@ This experiment does not demonstrate:
 - reduced model FLOPs;
 - semantic equivalence or cross-lingual reasoning;
 - production tokenizer readiness.
+
+
+## Measured result (2026-12-17)
+
+The baseline runner completed successfully on workflow run [#50076734056](https://github.com/hkm665/ADGI-1.0/actions/runs/50076734056). Detailed results, corpus counts, vocabulary saturation, caveats and next gates are recorded in [HALC_STANDARD_BPE_BASELINE_RESULTS_20261217.md](HALC_STANDARD_BPE_BASELINE_RESULTS_20261217.md).
+
+At matched 2,048 vocabulary:
+- ADGI native ByteBPE: 6,076 holdout tokens;
+- Hugging Face ByteLevel BPE: 5,861 holdout tokens;
+- SentencePiece BPE: 5,943 holdout tokens.
+
+All round trips were exact. The requested 32k vocabulary was not reached: actual vocabularies were 2,351 (ByteLevel BPE) and 16,974 (SentencePiece BPE). This demonstrates that the checked-in 4k/980 construction corpus is too small/narrow for a 32k baseline, not that 32k BPE is intrinsically unsuitable.
+
+The measured source is not general-language pretraining data. The 1.45M-token claim remains unverified against the repository's current corpus manifests.
