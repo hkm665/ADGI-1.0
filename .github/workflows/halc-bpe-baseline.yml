@@ -26,6 +26,7 @@ jobs:
       - name: Run tokenizer research focused tests
         run: |
           python -m unittest discover -s tests -p 'test_halc.py' -v
+          python -m unittest discover -s tests -p 'test_halc_paired_id_adapter.py' -v
           python -m unittest discover -s tests -p 'test_tokenizer_corpus_dedup_audit.py' -v
           python -m unittest discover -s tests -p 'test_halc_bpe_baseline.py' -v
           python -m unittest discover -s tests -p 'test_fixed_phrase_coverage.py' -v
