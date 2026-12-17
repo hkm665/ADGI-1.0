@@ -102,6 +102,8 @@ def _restore_training_rng_state(
             torch.cuda.set_rng_state_all([
                 torch.tensor(value, dtype=torch.uint8) for value in saved_cuda
             ])
+    elif torch.cuda.is_available():
+        determinism = "partial_cuda_rng_missing"
 
     saved_loader = state["loader_generator"]
     current_generator = getattr(train_batches, "generator", None)
