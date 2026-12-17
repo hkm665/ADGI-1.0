@@ -804,6 +804,10 @@ def train_native_transformer(
     validated_multi_round = _validated_multi_round_metadata(multi_round_metadata)
     if not isinstance(allow_multi_round_transition, bool):
         raise TypeError("allow_multi_round_transition must be a boolean")
+    if validated_multi_round.get("round_index", 1) > 1 and resume_from is None:
+        raise ValueError("later MRKE rounds require resuming from the declared parent checkpoint")
+    if allow_multi_round_transition and resume_from is None:
+        raise ValueError("multi-round transition authorization requires a parent checkpoint")
     if (
         isinstance(ewc_strength, bool) or not isinstance(ewc_strength, (int, float))
         or not math.isfinite(float(ewc_strength)) or ewc_strength < 0
