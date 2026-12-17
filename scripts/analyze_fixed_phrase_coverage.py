@@ -17,11 +17,16 @@ from collections import defaultdict
 import json
 from pathlib import Path
 import sys
+import unicodedata
 from typing import Iterable
 
 
 def _is_word_char(char: str) -> bool:
-    return char == "_" or char.isalnum()
+    # Treat combining marks as part of a word. Otherwise an ASCII candidate
+    # such as "cafe" would falsely match the prefix of decomposed "cafe\\u0301".
+    # This is a conservative Unicode-category boundary, not full UAX #29.
+    category = unicodedata.category(char)
+    return category[0] in {"L", "M", "N"} or category == "Pc"
 
 
 def _matches_at(text: str, start: int, end: int, policy: str) -> bool:
