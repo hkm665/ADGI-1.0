@@ -84,7 +84,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
         "adgi.knowledge_assimilation", "adgi.native_data",
         "adgi.native_evidence", "adgi.native_semantic_retrieval",
         "adgi.foundation_retrieval", "adgi.native_retrieval",
-        "adgi.native_evidence_answerer", "adgi.native_evidence_sft_data",
+        "adgi.native_evidence_sft_data",
         "adgi.retrieval_evaluation",
         "adgi.evidence_use_evaluation", "adgi.native_parameter_efficient",
         "adgi.native_moe", "adgi.causal_memory_runtime",
@@ -125,14 +125,20 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
             "adgi.language_world_state": "历史手写正则事件框架基线；已从默认 CLI/runtime 和包级导出中隔离，仅供回归对照。"
         },
         "standalone_research_modules": standalone_research_modules,
+        "integrated_public_api_modules": [
+            name for name in ("adgi.native_rag", "adgi.native_evidence_answerer") if name in reachable
+        ],
+        "integrated_public_api_module_notes": {
+            "adgi.native_rag": "Public retrieval-to-Native-answer composition API; loads the Native answer checkpoint, requires one identical host ACL callback at both stages, and returns unverified candidates without external dispatch.",
+            "adgi.native_evidence_answerer": "Checkpoint-backed evidence-conditioned Native generation used by NativeEvidenceRAGPipeline; output still requires independent claim verification.",
+        },
         "standalone_research_module_notes": {
             "adgi.knowledge_assimilation": "Reviewed-data classification and routing library; training authorization remains a separate explicit gate.",
             "adgi.native_data": "Guarded native training dataset construction used by training workflows, not a Runtime capability handler.",
             "adgi.native_evidence": "Evidence normalization and context adapter used by native retrieval/generation workflows.",
-            "adgi.native_semantic_retrieval": "Trainable dense retrieval head and provider used by explicit retrieval workflows, not a default Runtime handler.",
-            "adgi.foundation_retrieval": "Validated lexical corpus provider used by explicit evidence retrieval workflows, not a default Runtime handler.",
+            "adgi.native_semantic_retrieval": "Trainable dense retrieval provider supplied to NativeEvidenceRAGPipeline by the trusted host; not automatically instantiated by the default Runtime handler.",
+            "adgi.foundation_retrieval": "Validated lexical corpus provider supplied to NativeEvidenceRAGPipeline by the trusted host; every read still requires the host ACL callback.",
             "adgi.native_retrieval": "Native retrieval planning, evidence retrieval orchestration and SFT utilities used by explicit research workflows.",
-            "adgi.native_evidence_answerer": "Native Transformer free-form evidence-conditioned generation adapter used by explicit evaluation workflows.",
             "adgi.native_evidence_sft_data": "Reviewed evidence-conditioned answer SFT dataset and context-prefix encoding used by explicit Native training workflows.",
             "adgi.retrieval_evaluation": "Sealed-label ranking evaluator used by retrieval research workflows, not a Runtime capability handler.",
             "adgi.evidence_use_evaluation": "Sealed-label answer/evidence evaluator used by model research workflows, not a Runtime capability handler.",
