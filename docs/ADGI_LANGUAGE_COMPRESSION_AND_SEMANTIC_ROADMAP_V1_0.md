@@ -388,6 +388,40 @@ Acceptance requires 100% source-span coverage and exact reconstruction in lossle
 
 **Core rule:** use the largest valid registered fixed code when it is safe and appropriate; otherwise compose from smaller registered fixed codes; use character/byte fallback only for what remains unregistered. This is multi-granular fixed-code-first encoding, not an instruction to maximize phrase length at the expense of meaning.
 
+## 8.8 Effective knowledge capacity and parameter-efficiency hypothesis
+
+The strategic hypothesis is that multi-granular fixed-code-first representation, shared semantic identities, explicit typed relations and addressable retrieval may let a smaller ADGI model achieve task quality that conventionally trained larger models require more parameters and compute to reach. This is a hypothesis to test, not a consequence guaranteed by shorter encodings.
+
+Keep the following quantities separate:
+- **Physical compression:** serialized bytes/bits per source document.
+- **Sequence compression:** logical model input positions/tokens per source document.
+- **Representation efficiency:** useful, recoverable semantic facts/relations represented per unit of vocabulary, embedding parameters, storage and compute.
+- **Learning efficiency:** held-out task quality per training token, FLOP, wall-clock and energy.
+- **Parameter efficiency:** held-out task quality at a fixed total parameter budget, including embeddings, output head, adapters and any trainable memory interface.
+- **Effective knowledge capacity:** independently measured coverage and correct use of facts, concepts, typed relations, compositional rules and reasoning patterns under a fixed evaluation protocol.
+
+Reducing surface-token count alone does not demonstrate increased effective knowledge capacity. A large phrase inventory can move cost into embedding/output parameters; external graph/vector storage can move cost outside the model; retrieving more knowledge can increase context tokens and latency. All such costs must be included and reported rather than hidden.
+
+### Required scaling experiment
+
+Compare at least:
+1. conventional text + standard BPE baseline;
+2. multi-granular fixed-code-first lexical representation without semantic graph;
+3. semantic graph/vector retrieval without the new lexical encoding;
+4. combined multi-granular encoding + semantic graph/vector retrieval + trained model interface.
+
+Use at least two model parameter scales and matched training/evaluation budgets. Count all trainable parameters (including embedding/output tables and adapters); report external storage and retrieval separately. Match training data provenance, deduplication, train/validation/holdout splits, optimizer/search budget, context budget, hardware and compute as closely as possible. Evaluate on both seen-domain and held-out-domain tasks, multilingual paraphrases, compositional generalization, long-context retrieval, relation reasoning, exact literals and adversarial ambiguity.
+
+Report quality curves against parameter count, training FLOPs, unique source information, logical sequence tokens, physical bytes, external-memory bytes, retrieval latency and inference cost. Include ablations and confidence intervals across multiple seeds where feasible.
+
+A claim that a smaller model exceeds a much larger model is permitted only for a named evaluation scope and only when:
+- the smaller system's aggregate held-out quality is statistically and practically higher under the matched protocol;
+- gains are not explained by extra hidden trainable parameters, extra training compute, test leakage, external retrieval unavailable to the baseline or a larger context budget;
+- factual accuracy, calibration, robustness, multilingual coverage and exactness are not materially regressed;
+- the full cost of encoder, decoder, embedding tables, graph/vector store, retrieval and serving is disclosed.
+
+Do not convert compression ratios into parameter-equivalence ratios (for example, do not claim that a 10x shorter sequence makes a model equivalent to a 10x larger parameter model). The valid target is a measured quality/cost Pareto improvement: more held-out capability for the same total cost, or the same capability for less total cost.
+
 ## 9. Small translator / encoder / decoder architecture
 
 The proposal's “small model translates all text into compact code, large model trains on the compact code” requires a strict distinction between deterministic tokenization and learned semantic translation.
