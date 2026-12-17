@@ -27,7 +27,7 @@ def _model():
     ))
 
 
-def _trainer(model):
+def _trainer(model, *, memory_aux_loss_coefficient=0.05):
     return LongContextCausalTrainer(
         model,
         chunk_size=8,
@@ -36,6 +36,7 @@ def _trainer(model):
         memory_backend="causal_retrieval",
         causal_retrieval_slots=2,
         gradient_horizon_chunks=2,
+        memory_aux_loss_coefficient=memory_aux_loss_coefficient,
     )
 
 
@@ -76,6 +77,25 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
         for name, value in source_state.items():
             self.assertTrue(torch.equal(value, restored_state[name]), name)
 
+    def test_restores_non_default_memory_auxiliary_coefficient_from_checkpoint_identity(self):
+        tokenizer_metadata = {"tokenizer": "adgi-utf8-byte-tokenizer-v1", "vocab_size": 260, "special_tokens": {"pad": 0, "bos": 1, "eos": 2, "unk": 3}, "encoding": "utf-8 bytes mapped to token_id=byte+4"}
+        source_trainer = _trainer(_model(), memory_aux_loss_coefficient=0.1)
+        optimizer = torch.optim.AdamW(source_trainer.parameters(), lr=1e-4)
+        fingerprint = hashlib.sha256(json.dumps(tokenizer_metadata, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "long-context-causal-coefficient.pt"
+            save_long_context_causal_checkpoint(
+                checkpoint, source_trainer, optimizer=optimizer, global_step=2,
+                tokenizer_fingerprint=fingerprint, data_manifest_sha256="d" * 64,
+                optimizer_config={"lr": 1e-4}, tokenizer_metadata=tokenizer_metadata,
+            )
+            restored, global_step, _, identity = _load_trained_causal_memory_checkpoint(
+                str(checkpoint), _model(), tokenizer_metadata,
+                chunk_tokens=8, memory_capacity=4, memory_slots=2,
+            )
+        self.assertEqual(global_step, 2)
+        self.assertEqual(identity["memory_aux_loss_coefficient"], 0.1)
+        self.assertEqual(restored.memory_aux_loss_coefficient, 0.1)
     def test_rejects_malformed_trainer_state_without_partial_model_restore(self):
         tokenizer_metadata = {"tokenizer": "adgi-utf8-byte-tokenizer-v1", "vocab_size": 260, "special_tokens": {"pad": 0, "bos": 1, "eos": 2, "unk": 3}, "encoding": "utf-8 bytes mapped to token_id=byte+4"}
         source_trainer = _trainer(_model())
