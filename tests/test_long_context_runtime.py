@@ -11,6 +11,7 @@ class _RuntimeModel(torch.nn.Module):
     def __init__(self, *, n_layers=48, max_seq_len=64):
         super().__init__()
         self.config = type("Config", (), {"n_layers": n_layers, "max_seq_len": max_seq_len})()
+        self.layers = [object() for _ in range(n_layers)]
         self.anchor = torch.nn.Parameter(torch.zeros(1))
         self.calls = []
 
