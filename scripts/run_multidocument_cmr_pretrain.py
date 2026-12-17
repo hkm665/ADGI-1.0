@@ -122,8 +122,7 @@ def run(args) -> dict:
     torch.manual_seed(args.seed)
     docs = load_text_documents(args.data)
     allowed_training_licenses = {
-        "public_domain", "cc0", "cc_by", "cc_by_sa", "cc_by_nc",
-        "cc_by_nc_sa", "cc_by_nd", "cc_by_nc_nd", "licensed",
+        "public_domain", "cc0", "cc_by", "licensed",
         "permission_granted", "internal_owned",
     }
     for document in docs:
