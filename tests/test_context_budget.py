@@ -1,4 +1,5 @@
 import unittest
+from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.context_budget import (
     CANONICAL_CONTEXT_WINDOW_TOKENS, ContextBudgetError, calculate_context_budget,
 )
@@ -22,6 +23,21 @@ class ContextBudgetTests(unittest.TestCase):
         )
         self.assertEqual(budget.prompt_tokens, len(serialized.encode("utf-8")))
         self.assertEqual(budget.total_reserved_tokens, budget.prompt_tokens + 10)
+
+    def test_production_bpe_counts_the_fully_serialized_prompt_across_boundaries(self):
+        tokenizer = ByteBPETokenizer.train(["ab", "ab", "ab"], vocab_size=261)
+        serialized = "<user>a" + "b</user>"
+        independently_counted = (
+            len(tokenizer.encode("<user>a", add_bos=False, add_eos=False))
+            + len(tokenizer.encode("b</user>", add_bos=False, add_eos=False))
+        )
+        exact_count = len(tokenizer.encode(serialized, add_bos=False, add_eos=False))
+        self.assertLess(exact_count, independently_counted)
+        budget = calculate_context_budget(
+            tokenizer, serialized_prompt=serialized, window_tokens=100,
+            output_reserve_tokens=10,
+        )
+        self.assertEqual(budget.prompt_tokens, exact_count)
 
     def test_exact_budget_boundary_is_accepted(self):
         budget = calculate_context_budget(
