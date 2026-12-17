@@ -68,6 +68,20 @@ class NativePretrainCliTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "fixes n_layers=48"):
             _build_model_config(_args("adgi_48l", layers=4), vocab_size=512)
 
+    def test_training_identity_excludes_activation_checkpoint_execution_policy(self):
+        enabled = NativeTransformerConfig.adgi_48l_profile(vocab_size=512)
+        enabled.activation_checkpointing = True
+        disabled = NativeTransformerConfig.adgi_48l_profile(vocab_size=512)
+        tokenizer = {"kind": "test-tokenizer", "version": 1}
+        manifest = {"documents": 3, "digest": "abc"}
+        self.assertEqual(
+            _training_identity("adgi_48l", enabled, tokenizer, manifest),
+            _training_identity("adgi_48l", disabled, tokenizer, manifest),
+        )
+        self.assertNotEqual(
+            _training_identity("adgi_48l", enabled, tokenizer, manifest, include_execution_policy=True),
+            _training_identity("adgi_48l", disabled, tokenizer, manifest, include_execution_policy=True),
+        )
     def test_training_identity_binds_profile_config_tokenizer_data_and_objective(self):
         config = NativeTransformerConfig.adgi_48l_profile(vocab_size=512)
         tokenizer = {"kind": "test-tokenizer", "version": 1}
