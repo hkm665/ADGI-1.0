@@ -20,15 +20,31 @@ import sys
 from typing import Iterable
 
 
-def _occurrences(text: str, needle: str) -> int:
+def _is_word_char(char: str) -> bool:
+    return char == "_" or char.isalnum()
+
+
+def _matches_at(text: str, start: int, end: int, policy: str) -> bool:
+    if policy == "substring":
+        return True
+    if policy == "unicode_word_boundary":
+        left_ok = start == 0 or not _is_word_char(text[start - 1])
+        right_ok = end == len(text) or not _is_word_char(text[end])
+        return left_ok and right_ok
+    raise ValueError(f"unsupported match policy: {policy}")
+
+
+def _occurrences(text: str, needle: str, policy: str) -> int:
     count = 0
     start = 0
     while True:
         index = text.find(needle, start)
         if index < 0:
             return count
-        count += 1
-        start = index + len(needle)
+        end = index + len(needle)
+        if _matches_at(text, index, end, policy):
+            count += 1
+        start = end
 
 
 def _load_rows(value: object, name: str) -> list[str]:
@@ -51,34 +67,37 @@ def analyze(payload: dict, *, codeword_bytes: int = 2,
     raw_candidates = payload.get("candidates")
     if not isinstance(raw_candidates, list):
         raise ValueError("candidates must be an array")
-    candidates: dict[str, str] = {}
+    candidates: dict[str, tuple[str, str]] = {}
     for i, item in enumerate(raw_candidates):
         if not isinstance(item, dict):
             raise ValueError(f"candidates[{i}] must be an object")
         surface, family = item.get("surface"), item.get("family_id")
+        policy = item.get("match_policy", "substring")
         if not isinstance(surface, str) or len(surface) < 2 or not isinstance(family, str) or not family:
             raise ValueError(f"candidates[{i}] requires surface (>=2 chars) and curated family_id")
+        if policy not in {"substring", "unicode_word_boundary"}:
+            raise ValueError(f"candidates[{i}].match_policy is unsupported: {policy!r}")
         # Spaces are valid inside multiword fixed expressions. Reject only
         # edge whitespace and control characters; preserve exact source form.
         if surface != surface.strip() or any(ord(ch) < 0x20 for ch in surface):
             raise ValueError(f"candidate {surface!r} has edge whitespace/control characters")
         if surface in candidates:
             raise ValueError(f"duplicate candidate surface: {surface!r}")
-        candidates[surface] = family
+        candidates[surface] = (family, policy)
 
     completeness = payload.get("family_completeness")
     if not isinstance(completeness, dict):
         raise ValueError("family_completeness must explicitly declare each curated family complete")
-    required_families = set(candidates.values())
+    required_families = {family for family, _policy in candidates.values()}
     if set(completeness) != required_families or any(value is not True for value in completeness.values()):
         raise ValueError("every candidate family must be explicitly declared complete (true)")
 
     frequencies = {
-        phrase: sum(_occurrences(text, phrase) for text in train)
-        for phrase in candidates
+        phrase: sum(_occurrences(text, phrase, policy) for text in train)
+        for phrase, (_family, policy) in candidates.items()
     }
     family_max: dict[str, int] = defaultdict(int)
-    for phrase, family in candidates.items():
+    for phrase, (family, _policy) in candidates.items():
         family_max[family] = max(family_max[family], frequencies[phrase])
 
     parsed_thresholds = sorted(set(float(t) for t in thresholds))
@@ -95,7 +114,7 @@ def analyze(payload: dict, *, codeword_bytes: int = 2,
     results = []
     for threshold in parsed_thresholds:
         admitted = {
-            phrase for phrase, family in candidates.items()
+            phrase for phrase, (family, _policy) in candidates.items()
             if frequencies[phrase] > 0 and
             frequencies[phrase] / family_max[family] >= threshold
         }
@@ -111,7 +130,7 @@ def analyze(payload: dict, *, codeword_bytes: int = 2,
             node = trie
             for char in phrase:
                 node = node.setdefault(char, {})
-            node[None] = phrase
+            node[None] = (phrase, candidates[phrase][1])
         source_bytes = fallback_bytes = encoded_bytes = logical_tokens = 0
         phrase_hits = covered_bytes = 0
         for text in holdout:
@@ -127,12 +146,14 @@ def analyze(payload: dict, *, codeword_bytes: int = 2,
                 while j < n and text[j] in node:
                     node = node[text[j]]
                     j += 1
-                    phrase = node.get(None)
-                    if phrase is not None:
-                        cost = codeword_bytes + best[j]
-                        if cost < best[i]:
-                            best[i] = cost
-                            choice[i] = (j, phrase)
+                    terminal = node.get(None)
+                    if terminal is not None:
+                        phrase, policy = terminal
+                        if _matches_at(text, i, j, policy):
+                            cost = codeword_bytes + best[j]
+                            if cost < best[i]:
+                                best[i] = cost
+                                choice[i] = (j, phrase)
             source_bytes += len(text.encode("utf-8"))
             encoded_bytes += best[0]
             i = 0
@@ -180,7 +201,7 @@ def analyze(payload: dict, *, codeword_bytes: int = 2,
             "Coverage is measured on holdout; no holdout text contributes to frequency or admission.",
             "Encoded bytes exclude dictionary/registry metadata, framing, indexes and model parameter costs.",
             "The byte-cost model assumes every admitted phrase receives one unique codeword; reserved_codewords must cover all non-phrase IDs.",
-            "Phrase matching is exact substring matching, not language-aware word-boundary or semantic matching; candidate policy must be reviewed for each language/domain.",
+            "Match policy is explicit per candidate: substring or Unicode alphanumeric/underscore word boundary; neither policy performs semantic matching or language-specific Chinese segmentation.",
             "This is a fixed-phrase-vs-byte-fallback probe, not a BPE comparison or model-quality result.",
         ],
     }
