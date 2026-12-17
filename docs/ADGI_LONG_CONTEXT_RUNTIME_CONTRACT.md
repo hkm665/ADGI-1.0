@@ -22,7 +22,9 @@ capabilities and must be integrated and tested independently.
 4. Each window is passed through the model's ordinary forward method. The
    canonical configuration must contain exactly 48 physical Transformer layers.
 5. The original source bytes and SHA-256 are retained. Retrieved evidence is
-   materialized from those bytes, not reconstructed from summaries.
+   materialized from those bytes, not reconstructed from summaries. Aggregate
+   retained source bytes have a configurable hard cap (default 10 × 600 KiB);
+   new input is rejected rather than silently evicting source evidence.
 6. Evidence byte ranges are half-open, contiguous, and checked against retained
    immutable source content.
 7. Lexical retrieval is a baseline index only; it is not represented as semantic
@@ -41,7 +43,10 @@ new memory entry and mapped back to immutable source evidence spans.
 
 The runtime does not silently share memory between sessions. Session state is
 currently in-process only; durable cross-process/session restart requires a
-separate versioned checkpoint/store adapter and is not claimed here. The
+separate versioned checkpoint/store adapter and is not claimed here. The learned
+memory evidence map is pruned to entries still present in the causal-memory
+capacity; original raw source retention is governed independently by the
+aggregate byte cap. The
 retrieval module's presence proves integration, not semantic quality. Its
 weights must be trained and evaluated against held-out evidence queries before
 claiming useful learned retrieval.
