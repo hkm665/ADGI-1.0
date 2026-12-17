@@ -423,9 +423,11 @@ Decision:
 - Before enabling AMP/low precision/8-bit optimizer/offload, add a normalized precision configuration to checkpoint identity and version the checkpoint schema. The current CMR v3 identity has no precision/offload fields.
 - The canonical four-arm experiment must use one fixed precision/optimizer configuration across arms; precision comparisons are separate experiments.
 
-Exact candidate HEAD at this update: `8130b476c11e719040748881e866da1dcc6e9b67`.
-- Package build and clean install run `50042324696`: SUCCESS.
-- Full test suite run `50042323828`: PENDING.
-- PR full suite run `50042330154`: PENDING.
-- Native Transformer run `50042330135`: PENDING.
+The package run `50042324696` completed SUCCESS on exact code/test HEAD `5d2f51068c6735eb4a97a3e9ab8184524c0417ce`. The full suite `50042323828`, PR suite `50042330154` and Native run `50042330135` were CANCELLED by Actions orchestration, not failed tests and not passes.
+
+Current candidate HEAD after the memory-accounting and ledger updates: `f20dc6b4b163d956f796cc0421816102b4f67073`.
+- Push package build/clean install `50042916215`: PENDING.
+- Push full suite `50042916379`: PENDING.
+- PR full suite `50042925852`: PENDING.
+- PR Native Transformer `50042925813`: PENDING.
 No 4 GiB CUDA fit, 8-bit optimizer result, long-context quality result or release is claimed.
