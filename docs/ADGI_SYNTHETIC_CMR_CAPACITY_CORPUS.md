@@ -31,10 +31,10 @@ generated to `length - 2` bytes and encodes to exactly `length` tokens including
 
 | Band | Documents | Train / held-out | Measured tokens |
 |---|---|---|---|
-| 1024 | 16 | 12 / 4 | 1024 ± 0 |
-| 4096 | 16 | 12 / 4 | 4096 ± 0 |
-| 16384 | 16 | 12 / 4 | 16384 ± 0 |
-| 65536 | 16 | 12 / 4 | 65536 ± 0 |
+| 1024 | 1,280 | 1,024 / 256 | 1024 ± 0 |
+| 4096 | 320 | 256 / 64 | 4096 ± 0 |
+| 16384 | 80 | 64 / 16 | 16384 ± 0 |
+| 65536 | 20 | 16 / 4 | 65536 ± 0 |
 
 Generation is deterministic. Two runs with the same seed produce byte-identical files, so any third
 party can regenerate and diff rather than trusting a shipped artifact.
@@ -54,9 +54,12 @@ python -m scripts.run_cmr_capacity_sweep \
   --epochs 1
 ```
 
-Passing `_validate_corpus` was confirmed for all four bands at the sweep defaults
-(`length_tolerance=0.05`, `validation_fraction=0.25`, `seed=17`): 16 documents, 12/4 split,
-`split_family_overlap_count = 0`, token counts exactly on target.
+The generator now derives each length's corpus size from the sweep's default training budget
+(1,048,576 target tokens per epoch; 65,536 target tokens per optimizer step; 1% budget tolerance)
+and validation fraction (20%). This is necessary because the original 16-document-per-band
+scaffold could pass corpus-shape validation but could not satisfy the actual training plan.
+The expected split sizes are shown above; the sweep runner independently checks exact train count,
+optimizer steps, per-step tokens and total measured target tokens before accepting a run.
 
 ## Provenance and rights
 
@@ -96,3 +99,11 @@ A provenance-qualified natural-text held-out evaluation is still required and is
   length control, but it is visible if a document is read end to end.
 - Byte-level tokenization makes a "1024-token" document fairly short in character terms; these
   lengths are token budgets, not natural document sizes.
+
+## Budget alignment correction
+
+The corpus generator's default document counts are now computed from the same training-token and
+per-step budget contract used by `run_cmr_capacity_sweep`. Do not pass a fixed
+`--documents-per-length` when using the default sweep budget unless the resulting training split
+is independently proven to match the runner's required document count. Synthetic data remains
+mechanism-validation scaffolding only; the natural-text held-out evaluation requirement is unchanged.
