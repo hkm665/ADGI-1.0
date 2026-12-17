@@ -131,6 +131,9 @@ class NativeEvidenceSFTDataTests(unittest.TestCase):
         sample = dataset[0]
         first_target = int(torch.nonzero(sample["labels"] != -100)[0].item())
         self.assertTrue(torch.all(sample["labels"][:first_target] == -100))
+        prompt_text = ByteTokenizer().decode(sample["input_ids"][:first_target].tolist())
+        self.assertIn("\\nQuestion:", prompt_text)
+        self.assertNotIn(r"\\nQuestion:", prompt_text)
         self.assertEqual(int(sample["labels"][-1]), ByteTokenizer.EOS)
         context_text = ByteTokenizer().decode(sample["context_input_ids"].tolist())
         self.assertIn("甲事实", context_text)
