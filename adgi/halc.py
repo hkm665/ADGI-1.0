@@ -13,7 +13,7 @@ import re
 from typing import Iterable, Mapping, Sequence
 
 BASE_VOCAB_SIZE = 260
-ARTIFACT_SCHEMA = "adgi-halc-tokenizer-v1"
+ARTIFACT_SCHEMA = "adgi-halc-tokenizer-v2"
 _ALLOWED_KINDS = {"character", "word", "ngram", "phrase", "idiom", "fixed_expression"}
 
 
