@@ -39,7 +39,7 @@ def _trainer(model):
 
 class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
     def test_restores_model_and_causal_memory_with_exact_identity(self):
-        tokenizer_metadata = {"tokenizer": "utf8-byte-v1", "vocab_size": 260}
+        tokenizer_metadata = {"tokenizer": "byte-utf8-v1", "vocab_size": 260, "bos_token_id": 1, "eos_token_id": 2}
         source_model = _model()
         source_trainer = _trainer(source_model)
         optimizer = torch.optim.AdamW(source_trainer.parameters(), lr=1e-4)
@@ -74,7 +74,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
             self.assertTrue(torch.equal(value, restored_state[name]), name)
 
     def test_rejects_malformed_trainer_state_without_partial_model_restore(self):
-        tokenizer_metadata = {"tokenizer": "utf8-byte-v1", "vocab_size": 260}
+        tokenizer_metadata = {"tokenizer": "byte-utf8-v1", "vocab_size": 260, "bos_token_id": 1, "eos_token_id": 2}
         source_trainer = _trainer(_model())
         optimizer = torch.optim.AdamW(source_trainer.parameters(), lr=1e-4)
         with tempfile.TemporaryDirectory() as directory:
@@ -102,7 +102,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
                 self.assertTrue(torch.equal(value, before[name]), name)
 
     def test_rejects_tokenizer_or_memory_dimension_mismatch_before_restore(self):
-        tokenizer_metadata = {"tokenizer": "utf8-byte-v1", "vocab_size": 260}
+        tokenizer_metadata = {"tokenizer": "byte-utf8-v1", "vocab_size": 260, "bos_token_id": 1, "eos_token_id": 2}
         source_trainer = _trainer(_model())
         optimizer = torch.optim.AdamW(source_trainer.parameters(), lr=1e-4)
         with tempfile.TemporaryDirectory() as directory:
@@ -123,7 +123,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
                 _load_trained_causal_memory_checkpoint(
                     str(checkpoint),
                     target_model,
-                    {"tokenizer": "different", "vocab_size": 260},
+                    {"tokenizer": "different", "vocab_size": 260, "bos_token_id": 1, "eos_token_id": 2},
                     chunk_tokens=8,
                     memory_capacity=4,
                     memory_slots=2,
