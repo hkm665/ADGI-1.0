@@ -11,6 +11,7 @@ from adgi.foundation_retrieval import FoundationRetrievalHit
 from adgi.native_evidence import EvidenceRecord
 from adgi.native_evidence_answerer import NativeTransformerEvidenceAnswerer
 from adgi.native_rag import NativeEvidenceRAGPipeline
+from adgi.nlp_system import NLPSystem, NLPSystemError
 
 
 class StubRetriever:
@@ -141,6 +142,23 @@ class NativeEvidenceRAGTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertTrue(result["independent_answer_verification_required"])
         self.assertIsNotNone(self.model.last_generation_kwargs["context_input_ids"])
+
+    def test_nlp_system_exposes_the_host_configured_evidence_pipeline(self):
+        pipeline = self.pipeline()
+        system = NLPSystem(provider=object(), evidence_pipeline=pipeline)
+        result = system.answer_with_evidence(
+            "Does feature X work?", knowledge_kind="capability",
+            entities=["feature X"], limit=2,
+        )
+        self.assertEqual(result["status"], "answer_candidate_generated")
+        self.assertEqual(result["retrieval"]["hit_count"], 1)
+
+    def test_nlp_system_fails_closed_when_evidence_pipeline_is_not_configured(self):
+        system = NLPSystem(provider=object())
+        with self.assertRaisesRegex(NLPSystemError, "not configured"):
+            system.answer_with_evidence(
+                "Does feature X work?", knowledge_kind="capability",
+            )
 
     def test_checkpoint_factory_loads_native_answerer_with_host_acl(self):
         with patch(
