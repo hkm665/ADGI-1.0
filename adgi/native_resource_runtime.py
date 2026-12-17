@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import math
+from collections.abc import Mapping
 from typing import Any
 
 import torch
@@ -126,7 +127,7 @@ def run_native_pretraining_preflight(
         _restore_sampler(loader_snapshot)
     if batch is None:
         raise ValueError("preflight training loader is empty")
-    input_ids = batch.get("input_ids") if isinstance(batch, dict) else None
+    input_ids = batch.get("input_ids") if isinstance(batch, Mapping) else None
     if not isinstance(input_ids, torch.Tensor) or input_ids.ndim != 2:
         raise ValueError("preflight batch input_ids must have [batch, sequence] shape")
     actual_batch, sequence_length = map(int, input_ids.shape)
