@@ -431,3 +431,21 @@ Current candidate HEAD after the memory-accounting and ledger updates: `f20dc6b4
 - PR full suite `50042925852`: PENDING.
 - PR Native Transformer `50042925813`: PENDING.
 No 4 GiB CUDA fit, 8-bit optimizer result, long-context quality result or release is claimed.
+
+
+---
+
+## 2026-12-17 CMR checkpoint precision identity v4
+
+Implemented a versioned precision contract before introducing any mixed precision or optimizer-state quantization:
+- `LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA` advanced from v3 to v4.
+- The checkpoint identity now includes a validated `adgi-precision-config-v1` object distinguishing parameter storage dtype, autocast state/compute dtype, gradient dtype/scaling, optimizer-state dtype/quantization and offload target/policy.
+- The opt-in multi-document CMR runner explicitly records the canonical FP32/no-autocast/no-scaling/no-quantization/no-offload configuration in its report and checkpoint identity.
+- Added tests for precision identity mismatch and malformed precision config rejection.
+- No AMP, 8-bit optimizer, FP8/INT4, or offload implementation was enabled. Legacy v3 checkpoints fail closed under the v4 loader; no silent migration.
+
+Code/test commits:
+- CMR checkpoint identity + tests: `7f5a75e050f33b4a2733c90b8d6c50fd23808c8d`
+- Runner explicit FP32 identity: `3731f1c8d9ee8c0c3403a44a4c1bf7ed74d4aaee`
+
+This is a schema/identity correctness prerequisite, not evidence of lower-precision training or a 4 GiB hardware fit.
