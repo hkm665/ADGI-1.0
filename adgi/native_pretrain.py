@@ -288,7 +288,8 @@ def main(argv=None) -> int:
         if not isinstance(saved_identity, dict):
             raise ValueError("resume checkpoint is missing ADGI training identity; legacy checkpoint cannot be promoted")
         expected_identity = _training_identity(args.profile, model_config, saved_metadata, manifest)
-        if saved_identity != expected_identity:
+        identity_upgrade_required = saved_identity != expected_identity
+        if identity_upgrade_required:
             # Preserve exact-resume compatibility for checkpoints created before
             # execution policy was separated from semantic training identity.
             legacy_identity = _training_identity(
@@ -306,6 +307,10 @@ def main(argv=None) -> int:
         # requested execution-only checkpointing policy for this resumed process.
         model_config.activation_checkpointing = bool(args.activation_checkpointing)
         tokenizer_metadata = dict(saved_metadata)
+        if identity_upgrade_required:
+            # Upgrade a compatible legacy checkpoint to the policy-independent
+            # identity when the next checkpoint is written.
+            tokenizer_metadata["adgi_training_identity"] = expected_identity
     else:
         model_config = _build_model_config(args, vocab_size=tokenizer.vocab_size)
         tokenizer_metadata = {
