@@ -58,11 +58,20 @@ def analyze(payload: dict, *, codeword_bytes: int = 2,
         surface, family = item.get("surface"), item.get("family_id")
         if not isinstance(surface, str) or len(surface) < 2 or not isinstance(family, str) or not family:
             raise ValueError(f"candidates[{i}] requires surface (>=2 chars) and curated family_id")
-        if any(ch.isspace() or ord(ch) < 0x20 for ch in surface):
-            raise ValueError(f"candidate {surface!r} contains whitespace/control characters")
+        # Spaces are valid inside multiword fixed expressions. Reject only
+        # edge whitespace and control characters; preserve exact source form.
+        if surface != surface.strip() or any(ord(ch) < 0x20 for ch in surface):
+            raise ValueError(f"candidate {surface!r} has edge whitespace/control characters")
         if surface in candidates:
             raise ValueError(f"duplicate candidate surface: {surface!r}")
         candidates[surface] = family
+
+    completeness = payload.get("family_completeness")
+    if not isinstance(completeness, dict):
+        raise ValueError("family_completeness must explicitly declare each curated family complete")
+    required_families = set(candidates.values())
+    if set(completeness) != required_families or any(value is not True for value in completeness.values()):
+        raise ValueError("every candidate family must be explicitly declared complete (true)")
 
     frequencies = {
         phrase: sum(_occurrences(text, phrase) for text in train)
@@ -152,7 +161,9 @@ def analyze(payload: dict, *, codeword_bytes: int = 2,
         "frequency_source": "training_partition_only",
         "threshold_results": results,
         "limitations": [
-            "Family IDs must be curated; lexical strings cannot reliably infer semantic/structural families.",
+            "Family IDs and family membership completeness are curated declarations; lexical strings cannot infer them.",
+            "Frequency ratios are only meaningful relative to the explicitly enumerated complete candidate family.",
+            "Matching is exact codepoint-string matching; no Unicode normalization or whitespace canonicalization is applied.",
             "Coverage is measured on holdout; no holdout text contributes to frequency or admission.",
             "Encoded bytes exclude dictionary/registry metadata, framing, indexes and model parameter costs.",
             "This is a fixed-phrase-vs-byte-fallback probe, not a BPE comparison or model-quality result.",
