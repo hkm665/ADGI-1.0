@@ -10,6 +10,7 @@ from adgi.native_training import (
     _validated_multi_round_metadata,
     load_native_checkpoint,
     save_native_checkpoint,
+    train_native_transformer,
 )
 from adgi.native_transformer import ADGINativeTransformer, NativeTransformerConfig
 
@@ -127,6 +128,22 @@ class MultiRoundCheckpointLineageTests(unittest.TestCase):
         child = _validated_multi_round_metadata(_round_two("b" * 64))
         self.assertEqual(child["round_index"], parent["round_index"] + 1)
         self.assertEqual(child["parent_round_id"], parent["round_id"])
+
+    def test_later_round_training_requires_parent_checkpoint_before_training(self):
+        model = ADGINativeTransformer(_config())
+        with self.assertRaisesRegex(ValueError, "later MRKE rounds require resuming"):
+            train_native_transformer(
+                model,
+                [],
+                multi_round_metadata=_round_two("b" * 64),
+            )
+        with self.assertRaisesRegex(ValueError, "transition authorization requires"):
+            train_native_transformer(
+                model,
+                [],
+                multi_round_metadata=_round_one(),
+                allow_multi_round_transition=True,
+            )
 
 
 if __name__ == "__main__":
