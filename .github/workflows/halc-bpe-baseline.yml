@@ -46,6 +46,12 @@ jobs:
           python scripts/generate_compositionality_probe.py \
             --spec examples/compositionality/approval_probe_spec.json \
             --output-dir artifacts/compositionality_probe
+      - name: Upload compositionality probe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-compositionality-probe
+          path: artifacts/compositionality_probe/
+          if-no-files-found: error
       - name: Upload benchmark report
         uses: actions/upload-artifact@v4
         with:
