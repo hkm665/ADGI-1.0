@@ -14,6 +14,8 @@ def row(record_id: str, text: str, split: str = "train", family: str | None = No
         "text": text,
         "source_url": f"https://example.org/{record_id}",
         "license": "CC-BY-4.0",
+        "license_status": "approved",
+        "permitted_uses": ["tokenizer_training", "evaluation"],
         "source_family": family or record_id,
         "split": split,
         "language": "en",
@@ -50,6 +52,24 @@ class TokenizerCorpusDedupAuditTests(unittest.TestCase):
             del item["license"]
             path.write_text(json.dumps(item) + "\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "license"):
+                load_rows(path)
+
+    def test_unapproved_license_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corpus.jsonl"
+            item = row("a", "valid")
+            item["license_status"] = "review_required"
+            path.write_text(json.dumps(item) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "license_status"):
+                load_rows(path)
+
+    def test_tokenizer_training_permission_is_explicit(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corpus.jsonl"
+            item = row("a", "valid")
+            item["permitted_uses"] = ["evaluation"]
+            path.write_text(json.dumps(item) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "tokenizer_training"):
                 load_rows(path)
 
     def test_unicode_normalization_is_deterministic(self) -> None:
