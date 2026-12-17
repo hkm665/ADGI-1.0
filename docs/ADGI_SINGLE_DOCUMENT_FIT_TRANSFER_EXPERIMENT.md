@@ -112,3 +112,10 @@ The following distinctions are mandatory when interpreting the proposed performa
 6. **Tokenizer efficiency.** Byte-level tokenization guarantees reversible UTF-8 coverage but increases sequence length. The committed synthetic tokenizer baseline measured 2.337 bytes/token for ADGI byte-BPE at vocabulary 512 and 1.958 bytes/token for SentencePiece Unigram; those are synthetic-corpus results, not production guarantees. Benchmark the frozen production tokenizer by domain, exact offsets, bytes/token, throughput and downstream quality.
 
 The right order is: verify corpus manifest and effective unique tokens; verify sample packing and cross-chunk training semantics; run the controlled fit/transfer diagnostic; then tune model scale, memory design and kernel efficiency. Do not treat 2 GB, 700M tokens, 3–4 bytes/token or MFU 20–30% as universal acceptance numbers without a measured target workload.
+
+
+The default memory capacity is 64 slots, matching the current long-context runtime
+benchmark default. For the canonical d_model=256 profile this is 16,384 scalar
+latent values in a [batch, 64, 256] latent state; the report records the actual
+shape and count. Base-model parameters and trainer-total parameters are reported
+separately so auxiliary memory parameters are not misreported as Transformer size.
