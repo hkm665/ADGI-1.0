@@ -206,6 +206,9 @@ class NativeEvidenceRAGPipeline:
     The same host authorization callback must be bound to both this pipeline
     and the answerer. The pipeline checks before dispatch; the answerer checks
     again immediately before materializing evidence into model context.
+
+    Qualified serving is created through from_checkpoint(). Direct construction
+    requires an explicit allow_unqualified_answerer=True smoke-test opt-in.
     """
 
     def __init__(

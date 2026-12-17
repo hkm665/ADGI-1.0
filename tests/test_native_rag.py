@@ -15,7 +15,7 @@ from adgi.native_evidence_prompt import EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256
 from adgi.foundation_retrieval import FoundationRetrievalHit
 from adgi.native_evidence import EvidenceRecord, build_evidence_context
 from adgi.native_evidence_answerer import NativeTransformerEvidenceAnswerer
-from adgi.native_rag import NativeEvidenceRAGPipeline
+from adgi.native_rag import NativeEvidenceRAGError, NativeEvidenceRAGPipeline
 from adgi.nlp_system import NLPSystem, NLPSystemError
 
 if torch is not None:
