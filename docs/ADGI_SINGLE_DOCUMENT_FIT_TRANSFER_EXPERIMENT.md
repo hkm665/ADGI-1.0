@@ -75,7 +75,7 @@ software revision and elapsed wall time.
       --heldout-document /data/heldout-600k.txt \
       --tokenizer-artifact /data/frozen-tokenizer.json \
       --profile adgi_48l --chunk-size 4096 \
-      --epochs 10 --gradient-horizon-chunks 1 \
+      --epochs 10 --gradient-horizon-chunks 4 \
       --device cpu --output artifacts/single-document-fit-transfer.json
 
 Start with profile smoke and tiny test fixtures to verify the harness. Smoke results
@@ -90,3 +90,11 @@ The current native text path has two different behaviors:
 - Optional `PackedTokenBlockDataset` greedily places independent segments in one physical row, but assigns distinct segment IDs, resets position IDs and masks the first target of each segment. This prevents cross-document attention/next-token leakage. It improves padding utilization; it does not train a persistent memory state across documents or make multiple short documents one continuous semantic stream.
 
 Therefore, the claim that current training never learns long-range cross-chunk continuity is plausible for the ordinary native-pretraining path, but it must be stated precisely: the code does preserve next-token overlap for blocks of a long document; it does not, by itself, prove learned recurrent memory transfer across 150 chunks. The new experiment explicitly exercises the separate LongContextCausalTrainer path to test that capability.
+
+
+The harness accepts --expected-bytes for the smoke profile only, allowing tiny
+fixtures to verify the code path. Canonical 48-layer runs reject any value other
+than 614,400 bytes. The default truncated gradient horizon is four chunks: this
+allows a bounded amount of cross-chunk gradient credit while retaining the
+request-local recurrent memory across the entire document. It is not full BPTT
+through all 150 chunks.
