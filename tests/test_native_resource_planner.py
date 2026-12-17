@@ -163,3 +163,13 @@ def test_plan_reports_host_memory_for_offloaded_candidate():
     plan = select_resource_plan(host_budget, [item], requested_precision_policy="fp32")
     assert plan.estimated_host_bytes == 500
     assert plan.usable_host_bytes == 1_800
+
+
+def test_negative_host_staging_bytes_are_rejected():
+    with pytest.raises(ValueError, match="non-negative integers"):
+        ResourceCandidate(
+            name="invalid", micro_batch_size=1, active_window_tokens=512,
+            concurrency=1, precision_policy="fp32", parameter_bytes=0,
+            gradient_bytes=0, optimizer_state_bytes=0, activation_bytes=0,
+            host_staging_bytes=-1,
+        )
