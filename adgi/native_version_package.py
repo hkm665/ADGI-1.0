@@ -7,6 +7,7 @@ independent custody or promotion authority.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -210,6 +211,67 @@ def _validate_cross_artifact_links(
     )
     if tokenizer_info["tokenizer_sha256"] != metadata["tokenizer_artifact_sha256"]:
         raise ValueError("tokenizer artifact identity digest does not match version metadata")
+
+    # A correctly hashed checkpoint can still be unrelated to the advertised
+    # base model. Validate the actual restricted checkpoint payload against the
+    # architecture/parameter schema and immutable tokenizer artifact.
+    try:
+        import torch
+    except ImportError as exc:
+        raise RuntimeError("PyTorch is required to validate a native model checkpoint package") from exc
+    try:
+        checkpoint = torch.load(
+            io.BytesIO(snapshots["model_checkpoint"]),
+            map_location="cpu",
+            weights_only=True,
+        )
+    except Exception as exc:
+        raise ValueError("model checkpoint is not a valid restricted ADGI checkpoint") from exc
+    if not isinstance(checkpoint, Mapping) or checkpoint.get("schema") != "adgi-native-transformer-checkpoint-v1":
+        raise ValueError("model checkpoint has an unsupported ADGI checkpoint schema")
+    architecture = base_manifest.get("architecture")
+    if not isinstance(architecture, Mapping) or not isinstance(architecture.get("config"), Mapping):
+        raise ValueError("base fingerprint manifest must include the model architecture config")
+    parameter_schema = architecture.get("parameter_schema")
+    if not isinstance(parameter_schema, list) or not parameter_schema:
+        raise ValueError("base fingerprint manifest must include a non-empty parameter_schema")
+    if checkpoint.get("model_config") != dict(architecture["config"]):
+        raise ValueError("model checkpoint architecture does not match the base fingerprint manifest")
+    model_state = checkpoint.get("model_state")
+    if not isinstance(model_state, Mapping):
+        raise ValueError("model checkpoint must contain a model_state mapping")
+    expected_parameters = {}
+    for entry in parameter_schema:
+        if not isinstance(entry, Mapping) or set(entry) != {"name", "shape", "dtype"}:
+            raise ValueError("base fingerprint parameter_schema entry is malformed")
+        name = entry["name"]
+        if not isinstance(name, str) or not name or name in expected_parameters:
+            raise ValueError("base fingerprint parameter_schema contains an invalid or duplicate name")
+        shape = entry["shape"]
+        if not isinstance(shape, list) or any(
+            isinstance(dimension, bool) or not isinstance(dimension, int) or dimension < 0
+            for dimension in shape
+        ):
+            raise ValueError(f"base fingerprint parameter shape is invalid for {name}")
+        if not isinstance(entry["dtype"], str) or not entry["dtype"]:
+            raise ValueError(f"base fingerprint parameter dtype is invalid for {name}")
+        expected_parameters[name] = (shape, entry["dtype"])
+    if set(model_state) != set(expected_parameters):
+        raise ValueError("model checkpoint parameter names do not exactly match the base fingerprint")
+    for name, (shape, dtype) in expected_parameters.items():
+        tensor = model_state.get(name)
+        if not isinstance(tensor, torch.Tensor):
+            raise ValueError(f"model checkpoint is missing parameter {name}")
+        if list(tensor.shape) != shape or str(tensor.dtype) != dtype:
+            raise ValueError(f"model checkpoint parameter schema does not match base fingerprint: {name}")
+    checkpoint_tokenizer = checkpoint.get("tokenizer_metadata")
+    if not isinstance(checkpoint_tokenizer, Mapping):
+        raise ValueError("model checkpoint is missing tokenizer metadata")
+    checkpoint_tokenizer = dict(checkpoint_tokenizer)
+    checkpoint_tokenizer.pop("corpus", None)
+    checkpoint_tokenizer.pop("adgi_training_identity", None)
+    if checkpoint_tokenizer != dict(tokenizer_info["tokenizer_metadata"]):
+        raise ValueError("model checkpoint tokenizer does not match the packaged tokenizer artifact")
 
     protocol = _decode_json_object(snapshots["evaluation_protocol"], "evaluation protocol")
     from .forgetting_monitor import validate_forgetting_protocol
