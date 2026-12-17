@@ -76,8 +76,26 @@ A higher-VRAM device should not be forced into quantization merely to share a 4-
 
 ## 4. Runtime profile selection
 
-Implement resource selection from measured capacity rather than a hard-coded maximum:
-- `total_vram_bytes`, `free_vram_bytes`, device name and compute capability;
+Implement resource selection from measured capacity rather than a hard-coded maximum.
+
+Use two explicit quantities:
+
+- `available_for_adgi_bytes = max(0, free_vram_at_start_bytes - configured_safety_reserve_bytes)`
+- `required_peak_bytes = persistent_model_bytes + peak_gradient_bytes + peak_optimizer_state_bytes + peak_activation_bytes + peak_kv_and_recurrent_bytes + peak_workspace_bytes + allocator_fragmentation_allowance_bytes`
+
+The plan is admissible only when `required_peak_bytes <= available_for_adgi_bytes`. The safety reserve must be configurable and must include a conservative allowance for driver/CUDA activity and unrelated processes; the fragmentation/workspace terms must be measured or conservatively estimated, not silently set to zero. Do not subtract the same workspace or fragmentation allowance twice. Physical VRAM capacity is a device descriptor, not the admission budget.
+
+Record these as distinct measurements: physical total VRAM, free VRAM immediately before the run, PyTorch allocated and reserved bytes, peak allocated and reserved bytes, and observed transient workspace. A change in another process's allocation between planning and execution invalidates the plan and must trigger a fresh preflight.
+
+Offload must be represented as separate policies, never one ambiguous `model_state_offload` flag:
+
+- parameter/weight offload (which parameters move, target device, prefetch policy);
+- gradient offload (which gradients move and when);
+- optimizer-state offload (which moments/state move and optimizer implementation).
+
+For each, record enabled state, target, bytes transferred per step and total, transfer time, and host-memory peak. Their memory savings and transfer costs are different and must not be conflated.
+- `total_vram_bytes`, `free_vram_bytes` sampled immediately before planning, device name and compute capability;
+- configured absolute/percentage VRAM safety reserve and the computed `available_for_adgi_bytes`;
 - host RAM availability and configured host-memory reserve;
 - model parameter bytes by dtype;
 - gradient and optimizer-state bytes;
@@ -95,10 +113,12 @@ Every named hardware class is validated independently with the exact GPU model, 
 
 | Gate | 4 GiB floor | 8/12 GiB | 16/32+ GiB |
 |---|---|---|---|
-| Model load / forward / generation | Required | Required | Required |
+| Inference load / forward / generation | Required compatibility gate | Required | Required |
 | Exact input/window coverage | Required | Required | Required |
-| Training forward/backward/update | Required in a documented feasible mode | Required | Required |
-| Checkpoint save/load and resume | Required | Required | Required |
+| Full-parameter pretraining forward/backward/update | Separate feasibility gate; report pass or exact blocker, never infer from inference pass | Required | Required |
+| At least one documented useful training mode | Required; identify whether full-parameter or a separately qualified adapter mode | Required | Required |
+| Adapter fine-tuning | Separate opt-in qualification; requires a verified pretrained base | Separate opt-in qualification | Separate opt-in qualification |
+| Checkpoint save/load and resume for each qualified mode | Required | Required | Required |
 | Peak allocated and reserved VRAM | Record | Record | Record |
 | Host RAM and transfer volume | Record, especially with offload | Record | Record |
 | Throughput and latency | Record; no minimum inferred | Record | Record |
