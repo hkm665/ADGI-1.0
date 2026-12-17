@@ -6,6 +6,7 @@ adapters must measure resources and provide conservative candidate estimates.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Iterable, Optional
 
 
@@ -21,6 +22,7 @@ class ResourceBudget:
     host_total_bytes: Optional[int] = None
     host_free_bytes: Optional[int] = None
     host_absolute_reserve_bytes: int = 0
+    host_fragmentation_margin: float = 0.10
 
     def __post_init__(self) -> None:
         integer_fields = (
@@ -29,17 +31,24 @@ class ResourceBudget:
             self.allocator_reserved_bytes, self.transient_workspace_reserve_bytes,
             self.host_absolute_reserve_bytes,
         )
-        if any(not isinstance(value, int) or value < 0 for value in integer_fields):
-            raise ValueError("VRAM byte fields must be non-negative integers")
+        if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in integer_fields):
+            raise ValueError("memory byte fields must be non-negative integers")
         if self.total_vram_bytes <= 0 or self.free_vram_bytes > self.total_vram_bytes:
             raise ValueError("free VRAM must be between zero and total VRAM")
-        if not 0.0 <= self.fragmentation_margin < 1.0:
-            raise ValueError("fragmentation_margin must be in [0, 1)")
+        if not math.isfinite(self.fragmentation_margin) or not 0.0 <= self.fragmentation_margin < 1.0:
+            raise ValueError("fragmentation_margin must be finite and in [0, 1)")
+        if not math.isfinite(self.host_fragmentation_margin) or not 0.0 <= self.host_fragmentation_margin < 1.0:
+            raise ValueError("host_fragmentation_margin must be finite and in [0, 1)")
         if (self.host_total_bytes is None) != (self.host_free_bytes is None):
             raise ValueError("host total and free memory must be supplied together")
         if self.host_total_bytes is not None:
-            if self.host_total_bytes <= 0 or self.host_free_bytes < 0 or self.host_free_bytes > self.host_total_bytes:
-                raise ValueError("host free memory must be between zero and host total memory")
+            if (
+                isinstance(self.host_total_bytes, bool) or not isinstance(self.host_total_bytes, int)
+                or isinstance(self.host_free_bytes, bool) or not isinstance(self.host_free_bytes, int)
+                or self.host_total_bytes <= 0 or self.host_free_bytes < 0
+                or self.host_free_bytes > self.host_total_bytes
+            ):
+                raise ValueError("host free memory must be an integer between zero and host total memory")
         if self.allocator_allocated_bytes > self.allocator_reserved_bytes:
             raise ValueError("allocator allocated bytes cannot exceed reserved bytes")
 
@@ -66,8 +75,9 @@ class ResourceCandidate:
     def __post_init__(self) -> None:
         if not self.name or not self.precision_policy:
             raise ValueError("candidate name and precision_policy are required")
-        if min(self.micro_batch_size, self.active_window_tokens, self.concurrency) <= 0:
-            raise ValueError("micro-batch, active window and concurrency must be positive")
+        dimensions = (self.micro_batch_size, self.active_window_tokens, self.concurrency)
+        if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0 for value in dimensions):
+            raise ValueError("micro-batch, active window and concurrency must be positive integers")
         byte_fields = (
             self.parameter_bytes, self.gradient_bytes, self.optimizer_state_bytes,
             self.activation_bytes, self.kv_cache_bytes, self.workspace_bytes,
@@ -75,7 +85,7 @@ class ResourceCandidate:
             self.gradient_offload_bytes, self.optimizer_state_offload_bytes,
             self.host_staging_bytes,
         )
-        if any(not isinstance(value, int) or value < 0 for value in byte_fields):
+        if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in byte_fields):
             raise ValueError("candidate memory estimates must be non-negative integers")
         if self.parameter_offload_bytes > self.parameter_bytes:
             raise ValueError("parameter offload cannot exceed parameter bytes")
@@ -88,6 +98,11 @@ class ResourceCandidate:
     def host_resident_bytes(self) -> int:
         return (self.parameter_offload_bytes + self.gradient_offload_bytes
                 + self.optimizer_state_offload_bytes + self.host_staging_bytes)
+
+    @property
+    def effective_tokens_per_step(self) -> int:
+        """Capacity proxy only; measured throughput remains a runtime metric."""
+        return self.micro_batch_size * self.active_window_tokens * self.concurrency
 
     @property
     def device_resident_bytes(self) -> int:
@@ -143,8 +158,12 @@ def select_resource_plan(
     uses_host = any(item.host_resident_bytes > 0 for item in choices)
     if uses_host and budget.host_free_bytes is None:
         raise ValueError("host memory budget is required when a candidate uses CPU offload")
+    host_margin = (
+        0 if budget.host_free_bytes is None
+        else int(budget.host_free_bytes * budget.host_fragmentation_margin + 0.999999999)
+    )
     usable_host = None if budget.host_free_bytes is None else max(
-        0, budget.host_free_bytes - budget.host_absolute_reserve_bytes
+        0, budget.host_free_bytes - budget.host_absolute_reserve_bytes - host_margin
     )
     feasible = [
         item for item in choices
@@ -160,6 +179,7 @@ def select_resource_plan(
     selected = max(
         feasible,
         key=lambda item: (
+            item.effective_tokens_per_step,
             item.micro_batch_size,
             item.active_window_tokens,
             item.concurrency,
