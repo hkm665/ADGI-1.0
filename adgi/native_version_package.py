@@ -194,6 +194,25 @@ def _validate_cross_artifact_links(
         raise ValueError("evaluation report file digest does not match version metadata")
 
     base_manifest = _decode_json_object(snapshots["base_fingerprint_manifest"], "base fingerprint manifest")
+    if base_manifest.get("schema") != "adgi-base-fingerprint-v1":
+        raise ValueError("base fingerprint manifest schema is unsupported")
+    architecture = base_manifest.get("architecture")
+    tokenizer_payload = base_manifest.get("tokenizer")
+    if not isinstance(architecture, Mapping) or not isinstance(tokenizer_payload, Mapping):
+        raise ValueError("base fingerprint manifest must include architecture and tokenizer payloads")
+    architecture_fingerprint = canonical_sha256(architecture)
+    tokenizer_fingerprint = canonical_sha256(tokenizer_payload)
+    identity = {
+        "schema": "adgi-base-fingerprint-v1",
+        "architecture_fingerprint": architecture_fingerprint,
+        "tokenizer_fingerprint": tokenizer_fingerprint,
+    }
+    if base_manifest.get("architecture_fingerprint") != architecture_fingerprint:
+        raise ValueError("base fingerprint architecture digest does not match its payload")
+    if base_manifest.get("tokenizer_fingerprint") != tokenizer_fingerprint:
+        raise ValueError("base fingerprint tokenizer digest does not match its payload")
+    if base_manifest.get("base_fingerprint") != canonical_sha256(identity):
+        raise ValueError("base fingerprint digest does not match its identity fields")
     if (
         base_manifest.get("base_fingerprint") != metadata["base_fingerprint"]
         or base_manifest.get("tokenizer_fingerprint") != metadata["tokenizer_fingerprint"]
@@ -211,6 +230,8 @@ def _validate_cross_artifact_links(
     )
     if tokenizer_info["tokenizer_sha256"] != metadata["tokenizer_artifact_sha256"]:
         raise ValueError("tokenizer artifact identity digest does not match version metadata")
+    if dict(tokenizer_payload) != dict(tokenizer_info["tokenizer_metadata"]):
+        raise ValueError("base fingerprint tokenizer payload does not match the packaged tokenizer artifact")
 
     # The checkpoint is the actual model payload, not an opaque file. Bind it
     # to the same architecture/parameter schema and tokenizer artifact that the
