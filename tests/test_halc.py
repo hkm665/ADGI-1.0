@@ -76,6 +76,11 @@ class HALCTokenizerTests(unittest.TestCase):
         self.assertIn("人工智能", {entry.surface for entry in entries_a})
         self.assertNotIn("模型处理", {entry.surface for entry in entries_a})
 
+    def test_ngram_miner_counts_non_overlapping_occurrences(self):
+        entries = mine_ngram_entries(["aaaaaa"], min_frequency=2, max_chars=2, max_entries=10)
+        frequencies = {entry.surface: entry.frequency for entry in entries}
+        self.assertEqual(frequencies["aa"], 3)
+
     def test_report_distinguishes_token_savings_from_storage_claim(self):
         tokenizer = HALCTokenizer([DictionaryEntry("人工智能", frequency=10)])
         report = token_count_report("人工智能人工智能", tokenizer)
