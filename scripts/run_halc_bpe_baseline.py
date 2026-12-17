@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Measure a standard 32k byte-level BPE baseline on ADGI's held-out Chinese corpus.
+
+Tokenizers are trained on the training partition only. The holdout partition is
+used only for measurement. This is a tokenizer baseline, not a model-quality
+evaluation and not evidence that HALC beats BPE.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import platform
+import statistics
+import tempfile
+import time
+from pathlib import Path
+from typing import Callable
+
+
+def _load_corpus(path: Path) -> tuple[list[str], list[str], str]:
+    raw = path.read_bytes()
+    payload = json.loads(raw.decode("utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("dataset root must be a JSON object")
+    training = payload.get("training")
+    holdout = payload.get("holdout")
+    if not isinstance(training, list) or not isinstance(holdout, list):
+        raise ValueError("dataset must contain training and holdout arrays")
+
+    def texts(rows: list[object], name: str) -> list[str]:
+        result = []
+        for index, row in enumerate(rows):
+            if not isinstance(row, dict) or not isinstance(row.get("text"), str):
+                raise ValueError(f"{name}[{index}] must contain a string text field")
+            text = row["text"]
+            if not text:
+                raise ValueError(f"{name}[{index}].text must not be empty")
+            result.append(text)
+        if not result:
+            raise ValueError(f"{name} partition is empty")
+        return result
+
+    return texts(training, "training"), texts(holdout, "holdout"), hashlib.sha256(raw).hexdigest()
+
+
+def _cjk_count(text: str) -> int:
+    count = 0
+    for char in text:
+        code = ord(char)
+        if (
+            0x3400 <= code <= 0x4DBF
+            or 0x4E00 <= code <= 0x9FFF
+            or 0xF900 <= code <= 0xFAFF
+            or 0x20000 <= code <= 0x2FA1F
+        ):
+            count += 1
+    return count
+
+
+def _summarize(texts: list[str], encode: Callable[[str], list[int]], decode: Callable[[list[int]], str],
+               repeats: int) -> dict:
+    token_lengths: list[int] = []
+    total_tokens = 0
+    exact_round_trip = True
+    for text in texts:
+        ids = encode(text)
+        total_tokens += len(ids)
+        token_lengths.append(len(ids))
+        exact_round_trip = decode(ids) == text and exact_round_trip
+
+    timings = []
+    for _ in range(repeats):
+        start = time.perf_counter()
+        for text in texts:
+            encode(text)
+        timings.append(time.perf_counter() - start)
+
+    utf8_bytes = sum(len(text.encode("utf-8")) for text in texts)
+    unicode_chars = sum(len(text) for text in texts)
+    cjk_chars = sum(_cjk_count(text) for text in texts)
+    median_seconds = statistics.median(timings)
+    return {
+        "records": len(texts),
+        "utf8_bytes": utf8_bytes,
+        "unicode_characters": unicode_chars,
+        "cjk_characters": cjk_chars,
+        "token_count": total_tokens,
+        "bytes_per_token": utf8_bytes / total_tokens if total_tokens else None,
+        "tokens_per_unicode_character": total_tokens / unicode_chars if unicode_chars else None,
+        "tokens_per_cjk_character": total_tokens / cjk_chars if cjk_chars else None,
+        "median_encode_seconds": median_seconds,
+        "records_per_second": len(texts) / median_seconds if median_seconds else None,
+        "exact_round_trip": exact_round_trip,
+        "token_length_p50": statistics.median(token_lengths),
+        "token_length_p95": sorted(token_lengths)[max(0, int(0.95 * (len(token_lengths) - 1)))],
+    }
+
+
+def _train_tokenizers_bpe(train_texts: list[str], test_texts: list[str], vocab_size: int,
+                          repeats: int) -> dict:
+    try:
+        from tokenizers import Tokenizer, decoders, models, pre_tokenizers, trainers
+    except ImportError as exc:
+        raise RuntimeError("install tokenizers to run the standard Rust ByteLevel BPE baseline") from exc
+
+    tokenizer = Tokenizer(models.BPE(unk_token="[UNK]"))
+    tokenizer.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
+    tokenizer.decoder = decoders.ByteLevel()
+    trainer = trainers.BpeTrainer(
+        vocab_size=vocab_size,
+        min_frequency=2,
+        special_tokens=["[UNK]"],
+        initial_alphabet=pre_tokenizers.ByteLevel.alphabet(),
+        show_progress=False,
+    )
+    start = time.perf_counter()
+    tokenizer.train_from_iterator(iter(train_texts), trainer=trainer, length=len(train_texts))
+    train_seconds = time.perf_counter() - start
+
+    def encode(text: str) -> list[int]:
+        return tokenizer.encode(text, add_special_tokens=False).ids
+
+    def decode(ids: list[int]) -> str:
+        return tokenizer.decode(ids, skip_special_tokens=True)
+
+    result = _summarize(test_texts, encode, decode, repeats)
+    result.update({
+        "backend": "Hugging Face tokenizers ByteLevel BPE (Rust)",
+        "requested_vocab_size": vocab_size,
+        "actual_vocab_size": tokenizer.get_vocab_size(with_added_tokens=True),
+        "target_vocab_reached": tokenizer.get_vocab_size(with_added_tokens=True) == vocab_size,
+        "train_seconds": train_seconds,
+    })
+    return result
+
+
+def _train_sentencepiece_bpe(train_texts: list[str], test_texts: list[str], vocab_size: int,
+                             repeats: int) -> dict:
+    try:
+        import sentencepiece as spm
+    except ImportError as exc:
+        raise RuntimeError("install sentencepiece to run the SentencePiece BPE cross-check") from exc
+
+    with tempfile.TemporaryDirectory(prefix="adgi-halc-bpe-") as directory:
+        prefix = str(Path(directory) / "spm-bpe")
+        start = time.perf_counter()
+        spm.SentencePieceTrainer.train(
+            sentence_iterator=iter(train_texts),
+            model_prefix=prefix,
+            model_type="bpe",
+            vocab_size=vocab_size,
+            character_coverage=1.0,
+            byte_fallback=True,
+            normalization_rule_name="identity",
+            remove_extra_whitespaces=False,
+            add_dummy_prefix=False,
+            hard_vocab_limit=False,
+            pad_id=-1,
+            bos_id=-1,
+            eos_id=-1,
+            unk_id=0,
+            unk_piece="[UNK]",
+            minloglevel=2,
+        )
+        train_seconds = time.perf_counter() - start
+        processor = spm.SentencePieceProcessor(model_file=prefix + ".model")
+
+        def encode(text: str) -> list[int]:
+            return processor.encode(text, out_type=int)
+
+        def decode(ids: list[int]) -> str:
+            return processor.decode(ids)
+
+        result = _summarize(test_texts, encode, decode, repeats)
+        result.update({
+            "backend": "SentencePiece BPE with byte fallback",
+            "requested_vocab_size": vocab_size,
+            "actual_vocab_size": processor.get_piece_size(),
+            "target_vocab_reached": processor.get_piece_size() == vocab_size,
+            "train_seconds": train_seconds,
+        })
+        return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--dataset",
+        type=Path,
+        default=Path("examples/language_grounding_zh/alpha66_5000_leakfree_dataset.json"),
+    )
+    parser.add_argument("--vocab-size", type=int, default=32000)
+    parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--output", type=Path, default=Path("artifacts/halc_bpe_32k_baseline.json"))
+    args = parser.parse_args()
+    if args.vocab_size < 300 or args.repeats < 1:
+        parser.error("--vocab-size must be >= 300 and --repeats must be >= 1")
+
+    train_texts, holdout_texts, source_sha256 = _load_corpus(args.dataset)
+    train_summary = {
+        "records": len(train_texts),
+        "utf8_bytes": sum(len(text.encode("utf-8")) for text in train_texts),
+        "unicode_characters": sum(len(text) for text in train_texts),
+        "cjk_characters": sum(_cjk_count(text) for text in train_texts),
+    }
+    holdout_summary = {
+        "records": len(holdout_texts),
+        "utf8_bytes": sum(len(text.encode("utf-8")) for text in holdout_texts),
+        "unicode_characters": sum(len(text) for text in holdout_texts),
+        "cjk_characters": sum(_cjk_count(text) for text in holdout_texts),
+    }
+
+    report = {
+        "schema_version": "adgi.halc.bpe_baseline.v1",
+        "status": "measurement",
+        "scope": "tokenizer-only held-out measurement; not a neural capability evaluation",
+        "source": {
+            "dataset_path": str(args.dataset),
+            "dataset_sha256": source_sha256,
+            "training_partition": train_summary,
+            "holdout_partition": holdout_summary,
+            "holdout_used_for_tokenizer_training": False,
+        },
+        "configuration": {
+            "requested_vocab_size": args.vocab_size,
+            "min_frequency": 2,
+            "round_trip_required": True,
+            "normalization": "none / identity",
+            "byte_fallback": True,
+            "repeats": args.repeats,
+        },
+        "environment": {"python": platform.python_version()},
+        "results": [],
+        "interpretation_limits": [
+            "The source dataset is a Chinese construction/slot-grounding corpus, not broad natural-language pretraining data.",
+            "A tokenizer-only token reduction does not prove lower training FLOPs or improved semantic learning.",
+            "If actual vocabulary size is below the requested 32k, the corpus does not support a full 32k vocabulary comparison.",
+            "No HALC semantic-template or semantic-sharing implementation is measured by this experiment.",
+        ],
+    }
+
+    report["results"].append({
+        "backend": "ADGI fixed UTF-8 byte tokenizer",
+        "requested_vocab_size": 260,
+        "actual_vocab_size": 260,
+        "target_vocab_reached": True,
+        **_summarize(
+            holdout_texts,
+            lambda text: list(text.encode("utf-8")),
+            lambda ids: bytes(ids).decode("utf-8", errors="strict"),
+            args.repeats,
+        ),
+        "train_seconds": 0.0,
+    })
+    report["results"].append(_train_tokenizers_bpe(
+        train_texts, holdout_texts, args.vocab_size, args.repeats,
+    ))
+    report["results"].append(_train_sentencepiece_bpe(
+        train_texts, holdout_texts, args.vocab_size, args.repeats,
+    ))
+
+    report["all_round_trips_exact"] = all(row["exact_round_trip"] for row in report["results"])
+    report["all_targets_reached"] = all(row["target_vocab_reached"] for row in report["results"])
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0 if report["all_round_trips_exact"] else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
