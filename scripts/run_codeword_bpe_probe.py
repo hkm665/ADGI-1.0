@@ -80,15 +80,20 @@ def apply_merges(sequence: list[int], merges: list[tuple[int, int, int]]) -> lis
 
 
 def expand_merges(ids: list[int], merges: list[tuple[int, int, int]]) -> list[int]:
+    """Expand merge IDs iteratively so deep merge chains cannot hit recursion limits."""
     expansions = {merged: (left, right) for left, right, merged in merges}
-    def expand(token_id: int) -> list[int]:
-        pair = expansions.get(token_id)
-        if pair is None:
-            return [token_id]
-        return expand(pair[0]) + expand(pair[1])
     result: list[int] = []
     for token_id in ids:
-        result.extend(expand(token_id))
+        stack = [token_id]
+        while stack:
+            current = stack.pop()
+            pair = expansions.get(current)
+            if pair is None:
+                result.append(current)
+            else:
+                # Push right first so the left expansion is emitted first.
+                stack.append(pair[1])
+                stack.append(pair[0])
     return result
 
 
