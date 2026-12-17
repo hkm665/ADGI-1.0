@@ -66,8 +66,8 @@ class LongContextRuntime:
         tokenizer: Any,
         *,
         chunk_tokens: int = 4096,
-        max_input_bytes: int = 614400,
-        max_retained_bytes: int = 6144000,
+        max_input_bytes: int = 4 * 1024 * 1024,
+        max_retained_bytes: int = 64 * 1024 * 1024,
         require_48_layers: bool = True,
         causal_memory: Any | None = None,
     ) -> None:
@@ -151,8 +151,8 @@ class LongContextRuntime:
 
         The caller must pass the exact canonical serialization sent to the model,
         including system/history/user framing/retrieval/tool content. `raw_bytes`
-        remains the independently bounded current user payload (614,400 bytes
-        by default). The complete serialized prompt, not merely raw user text,
+        remains independently bounded by a configurable raw-input safety guard
+        (4 MiB by default), not by the model's token context window. The complete serialized prompt, not merely raw user text,
         is then tokenized and passed through every model window. The serializer
         must include the exact user text as a substring so inclusion is checked.
         """
