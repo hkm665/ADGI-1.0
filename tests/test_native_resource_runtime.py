@@ -29,6 +29,12 @@ class NativeResourceRuntimeTests(unittest.TestCase):
         self.assertEqual(padded["segment_ids"].tolist(), [[4, 4, 4, 0, 0, 0]])
         self.assertEqual(padded["position_ids"].tolist(), [[0, 1, 2, 0, 0, 0]])
 
+    def test_preflight_padding_masks_implicit_labels_too(self):
+        input_ids = torch.tensor([[5, 6, 7]])
+        padded = _pad_batch_to_sequence_length({"input_ids": input_ids}, 5)
+        self.assertEqual(padded["labels"].tolist(), [[5, 6, 7, -100, -100]])
+        self.assertEqual(padded["attention_mask"].tolist(), [[1, 1, 1, 0, 0]])
+
     def test_preflight_batch_padding_rejects_overlong_batch(self):
         batch = {"input_ids": torch.ones((1, 7), dtype=torch.long)}
         with self.assertRaisesRegex(ValueError, "exceeds model max_sequence_length"):
