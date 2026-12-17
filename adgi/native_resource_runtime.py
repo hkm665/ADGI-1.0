@@ -73,8 +73,9 @@ def _pad_batch_to_sequence_length(batch: Mapping[str, Any], max_sequence_length:
     pad = max_sequence_length - current
     padded["input_ids"] = torch.nn.functional.pad(input_ids, (0, pad), value=0)
     labels = batch.get("labels")
-    if labels is not None:
-        padded["labels"] = torch.nn.functional.pad(labels, (0, pad), value=-100)
+    if labels is None:
+        labels = input_ids
+    padded["labels"] = torch.nn.functional.pad(labels, (0, pad), value=-100)
     mask = batch.get("attention_mask")
     if mask is None:
         mask = torch.ones_like(input_ids, dtype=torch.long)
@@ -275,7 +276,6 @@ def run_native_pretraining_preflight(
             "parameter_count": parameter_count,
             "trainable_parameter_count": trainable_count,
             "micro_batch_size": actual_batch,
-            "sequence_length": sequence_length,
 "sequence_length": sequence_length,
             "observed_batch_sequence_length": observed_sequence_length,
             "profile_id": profile_id,
