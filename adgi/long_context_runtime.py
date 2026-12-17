@@ -16,6 +16,8 @@ import hashlib
 import re
 from typing import Any
 
+from adgi.context_intake import DEFAULT_MAX_REQUEST_BYTES, DEFAULT_MAX_RETAINED_SOURCE_BYTES
+
 from adgi.context_budget import (
     CANONICAL_CONTEXT_WINDOW_TOKENS,
     ContextBudget,
@@ -66,8 +68,8 @@ class LongContextRuntime:
         tokenizer: Any,
         *,
         chunk_tokens: int = 4096,
-        max_input_bytes: int = 4 * 1024 * 1024,
-        max_retained_bytes: int = 64 * 1024 * 1024,
+        max_input_bytes: int = DEFAULT_MAX_REQUEST_BYTES,
+        max_retained_bytes: int = DEFAULT_MAX_RETAINED_SOURCE_BYTES,
         require_48_layers: bool = True,
         causal_memory: Any | None = None,
     ) -> None:
