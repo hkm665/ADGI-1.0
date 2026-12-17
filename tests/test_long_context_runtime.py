@@ -14,6 +14,18 @@ class _PassLayer(torch.nn.Module):
         return hidden
 
 
+class _FailOnSecondWindowModel(_RuntimeModel):
+    def forward(self, input_ids, *, compute_logits, return_hidden_states, **kwargs):
+        if len(self.calls) == 1:
+            raise RuntimeError("injected second-window failure")
+        return super().forward(
+            input_ids,
+            compute_logits=compute_logits,
+            return_hidden_states=return_hidden_states,
+            **kwargs,
+        )
+
+
 class _RuntimeModel(torch.nn.Module):
     def __init__(self, *, n_layers=48, max_seq_len=64, skip_layer=None, enable_lcsi=False):
         super().__init__()
@@ -165,6 +177,36 @@ class LongContextRuntimeTests(unittest.TestCase):
             source.raw_bytes,
         )
         self.assertEqual(len(model.layers), 48)
+
+    def test_failed_later_window_does_not_commit_partial_source_or_session_memory(self):
+        model = _FailOnSecondWindowModel(enable_lcsi=True)
+        memory = CausalMemoryRuntime(d_model=4, n_heads=2, capacity=8, retrieval_slots=2)
+        runtime = LongContextRuntime(
+            model, self.tokenizer, chunk_tokens=8, causal_memory=memory
+        )
+        with self.assertRaisesRegex(RuntimeError, "injected second-window failure"):
+            runtime.process_text(
+                "atomic-source",
+                "A" * 24,
+                session_id="atomic-session",
+            )
+
+        self.assertNotIn("atomic-source", runtime.sources)
+        self.assertEqual(runtime._retained_bytes, 0)
+        self.assertNotIn("atomic-session", runtime._session_memory_states)
+        self.assertNotIn("atomic-session", runtime._session_positions)
+        self.assertNotIn("atomic-session", runtime._session_memory_evidence)
+        self.assertEqual(len(model.layers[0]._forward_hooks), 0)
+
+        # A failed attempt must not reserve the source ID or poison a retry.
+        model.forward = _RuntimeModel.forward.__get__(model, _RuntimeModel)
+        recovered = runtime.process_text(
+            "atomic-source",
+            "A" * 24,
+            session_id="atomic-session",
+        )
+        self.assertEqual(recovered.raw_bytes, b"A" * 24)
+        self.assertIn("atomic-session", runtime._session_memory_states)
 
     def test_causal_memory_requires_lcsi_enabled_model(self):
         memory = CausalMemoryRuntime(d_model=4, n_heads=2)
