@@ -76,3 +76,11 @@ Only run an 8-bit optimizer experiment after a baseline profile on the actual ta
 - repeat at least three seeds before any promotion claim.
 
 Promotion requires a material measured memory/throughput benefit with no unacceptable held-out quality regression. A smoke run or successful CI only validates plumbing.
+
+## 7. Implemented checkpoint precision identity (CMR schema v4)
+
+The opt-in multi-document CMR path now writes an explicit `adgi-precision-config-v1` object into run telemetry and the CMR checkpoint identity. Its FP32 baseline declares parameter storage, forward autocast state/compute dtype, gradient dtype/scaling, optimizer-state dtype/quantization and offload policy separately.
+
+The causal checkpoint schema is now v4. The v4 loader requires an exact identity match; v3 checkpoints are not silently reinterpreted as v4. Existing callers that omit a precision configuration receive the canonical FP32/no-autocast/no-scaling/no-quantization/no-offload contract. Any future non-default precision run must pass its full explicit precision object on both save and load.
+
+This is identity plumbing only. It does not enable AMP, low-bit optimizer states, offload or any quantized model tensors.
