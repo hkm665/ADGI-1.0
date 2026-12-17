@@ -58,3 +58,8 @@ Passing the small 48-layer unit test does not imply passing the 600 KiB resource
 ## Release rule
 
 The alpha.89 candidate uses the 48-layer profile as its canonical base. Do not promote the 80-layer experiment to the default. Do not declare the 600 KiB requirement complete until the full-scale resource and quality gates pass on named target hardware.
+
+
+## TBPTT lower bound
+
+For the current trainable latent-memory path, `gradient_horizon_chunks` must be at least **2**. A horizon of 1 detaches the outgoing memory at every one-chunk window boundary before the next chunk can consume it; the chunk compressor/reducer then receive no task gradient. The trainer rejects this configuration immediately rather than reporting a misleading successful step with missing memory-module gradients. Use horizon 2 or greater for TBPTT, or explicitly select FULL_BPTT (`None`) when its memory cost is acceptable. This is a training-correctness constraint, not a claim that horizon 2 is optimal.
