@@ -23,6 +23,7 @@ from .native_training import (
     train_native_transformer,
 )
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+from .native_fingerprints import build_base_fingerprint_manifest
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -294,6 +295,9 @@ def main(argv=None) -> int:
             args.profile, model_config, tokenizer_metadata, manifest
         )
     model = build_model(model_config)
+    base_fingerprint_manifest = build_base_fingerprint_manifest(
+        model_config, model=model, tokenizer_metadata=tokenizer_metadata,
+    )
     result = train_native_transformer(
         model,
         train_loader,
@@ -307,6 +311,7 @@ def main(argv=None) -> int:
         checkpoint_path=args.output,
         resume_from=args.resume,
         tokenizer_metadata=tokenizer_metadata,
+        base_fingerprint_manifest=base_fingerprint_manifest,
         device=args.device,
         multi_round_metadata=round_metadata,
         allow_multi_round_transition=args.allow_multi_round_transition,
