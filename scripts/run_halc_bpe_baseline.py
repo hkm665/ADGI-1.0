@@ -353,7 +353,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=Path("artifacts/halc_bpe_baseline.json"))
     args = parser.parse_args()
     if (any(size < 300 for size in args.vocab_sizes) or args.self_vocab_size < 260
-            or any(size < 260 for size in args.matched_vocab_sizes) or args.repeats < 1:
+            or any(size < 260 for size in args.matched_vocab_sizes) or args.repeats < 1):
         parser.error("vocabulary sizes must be >= 260 and --repeats must be >= 1")
 
     if args.dataset.suffix.lower() == ".jsonl" and not args.provenance_approved:
