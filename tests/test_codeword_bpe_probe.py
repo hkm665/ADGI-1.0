@@ -18,6 +18,24 @@ class CodewordBpeProbeTests(unittest.TestCase):
             merged = apply_merges(sequence, merges)
             self.assertEqual(expand_merges(merged, merges), sequence)
 
+    def test_overlapping_pair_counts_merge_left_to_right(self):
+        merges = train_pair_bpe([[1, 1, 1]], base_vocab_size=4,
+                                max_merges=1, min_frequency=2)
+        self.assertEqual(merges, [(1, 1, 4)])
+        self.assertEqual(apply_merges([1, 1, 1], merges), [4, 1])
+
+    def test_pairs_never_cross_document_boundaries(self):
+        self.assertEqual(
+            train_pair_bpe([[1], [2]], base_vocab_size=3,
+                           max_merges=5, min_frequency=2),
+            [],
+        )
+
+    def test_rejects_ids_outside_base_vocabulary(self):
+        with self.assertRaises(ValueError):
+            train_pair_bpe([[1, 4]], base_vocab_size=4,
+                           max_merges=1, min_frequency=2)
+
     def test_no_merge_below_frequency_threshold(self):
         self.assertEqual(
             train_pair_bpe([[1, 2], [3, 4]], base_vocab_size=5,
