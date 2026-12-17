@@ -5,7 +5,9 @@
 
 ## 1. Purpose and non-negotiable invariant
 
-A request of 600 KiB or more must not be reduced to stored text, an index, a summary or query-selected fragments before entering model computation. Every valid token produced by tokenizing the complete request must be processed by the shared Transformer encoder and have a differentiable path to the context representation consumed by the reasoning model.
+The complete admitted model request must not be reduced to stored text, an index, a summary or query-selected fragments before entering model computation. The canonical roadmap is 128K tokens for the first stable end-to-end milestone and 256K tokens for the formal first-generation design target. Every valid token produced by tokenizing the complete request must be processed by the shared Transformer encoder and have a differentiable path to the context representation consumed by the reasoning model.
+
+A 600 KiB UTF-8 input may remain as an optional byte-ingress compatibility/stress fixture, but it is not the model context specification or a mandatory standalone research target. The total request context is measured in tokens using the exact canonical serialization and tokenizer.
 
 This does not mean every token remains simultaneously present in every attention operation. The baseline uses bounded local windows to control attention cost, then communicates globally through learned context latents.
 
@@ -96,7 +98,7 @@ Passing item 3 is an integration test, not proof of item 4.
 ## 7. Acceptance tests
 
 ### Coverage and integrity
-- 600 KiB+ and 1 MiB requests retain their source digest.
+- Optional byte-ingress stress fixtures retain their source digest; canonical context acceptance is measured by exact whole-request token budgets at 128K and 256K.
 - The complete source is tokenized once.
 - Every valid token is assigned to exactly one chunk.
 - Processed-token count equals tokenized input length.
