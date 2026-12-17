@@ -244,7 +244,9 @@ def _validate_cross_artifact_links(
     try:
         checkpoint = torch.load(
             io.BytesIO(snapshots["model_checkpoint"]),
-            map_location="meta",
+            # CPU materialization is required for exact tied-embedding alias
+            # equality checks below; Meta tensors do not implement torch.equal.
+            map_location="cpu",
             weights_only=True,
         )
     except Exception as exc:
