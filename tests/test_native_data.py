@@ -224,6 +224,7 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertLessEqual(manifest["packing_efficiency"], 1.0)
             batch = next(iter(train_loader))
             self.assertIn("segment_ids", batch)
+            self.assertIn("segment_offsets", batch)
             self.assertIn("position_ids", batch)
             model = build_model(NativeTransformerConfig(
                 vocab_size=260, d_model=32, n_layers=1, n_heads=4,
