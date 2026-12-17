@@ -342,6 +342,8 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             "example_count": 2,
             "train_example_ids": ["train-1"],
             "validation_example_ids": ["validation-1"],
+            "train_group_ids": ["train-family"],
+            "validation_group_ids": ["validation-family"],
         }
         state = {
             "completed_epochs": 1,
@@ -395,6 +397,26 @@ class NativeEvidenceRAGTests(unittest.TestCase):
                 )
             self.assertIs(pipeline.answerer, self.answerer)
             load.assert_called_once()
+
+
+    def test_checkpoint_factory_rejects_overlapping_evidence_sft_group_manifests(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "overlapping-groups.pt"
+            self._write_evidence_sft_checkpoint(path)
+            payload = torch.load(path, weights_only=True)
+            payload["tokenizer_metadata"]["validation_group_ids"] = ["train-family"]
+            torch.save(payload, path)
+            with patch(
+                "adgi.native_evidence_answerer.NativeTransformerEvidenceAnswerer.from_checkpoint",
+                return_value=self.answerer,
+            ) as load:
+                with self.assertRaisesRegex(ValueError, "scenario-family manifest"):
+                    NativeEvidenceRAGPipeline.from_checkpoint(
+                        self.retriever, str(path), domain="software",
+                        trusted_scope={"tenant_id": "tenant-a"},
+                        authorize_evidence=self.authorize,
+                    )
+            load.assert_not_called()
 
     def test_checkpoint_factory_rejects_partial_evidence_sft_snapshot(self):
         with tempfile.TemporaryDirectory() as directory:
