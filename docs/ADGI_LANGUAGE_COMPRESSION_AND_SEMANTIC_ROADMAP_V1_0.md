@@ -1073,11 +1073,11 @@ BPE 冻结版本同样可以确定性解析；不能把“BPE 天然漂移”当
 本分支已增加：
 - scripts/audit_tokenizer_corpus.py：带来源/许可元数据的 JSONL 语料审计，要求 license_status=approved 且 permitted_uses 显式包含 tokenizer_training；执行 NFC/换行规范化、精确去重、SimHash 候选筛选、字符 shingle Jaccard 近重复确认、跨分区重复簇与来源家族泄漏检查。
 - tests/test_tokenizer_corpus_dedup_audit.py：精确重复、跨分区重复、来源家族泄漏、元数据缺失和 Unicode 规范化测试。
-- scripts/run_halc_bpe_baseline.py：增加 Unicode 字符级 + byte fallback 对照、自有词/短语词典目标规模参数、BPE 30.5K/32K/44K 规模运行能力。
+- scripts/run_halc_bpe_baseline.py：增加 Unicode 字符级 + byte fallback 对照、自有词/短语词典目标规模参数、BPE 30.5K/32K/44K 规模运行能力；支持经审计的 JSONL train/validation/test 输入，并在词表拟合前重新检查去重和来源家族隔离，要求操作者显式确认外部许可审查。
 - tests/test_halc_bpe_baseline.py：字符级与 OOV Unicode byte fallback 精确往返测试。
 - .github/workflows/halc-bpe-baseline.yml：执行上述测试，并在诊断语料上运行 30.5K/32K/44K 词表饱和检查。
 
-**重要限制：** SimHash/LSH 是近重复候选生成器，不是数学上穷尽的相似文本检测器；来源家族隔离是主要防泄漏控制，近重复候选仍需人工/更强审计。工具只验证许可审查状态和用途字段存在，不代替法律审查或来源许可核验。去重算法不得被描述成对所有语义重复的完备识别。
+**重要限制：** SimHash/LSH 是近重复候选生成器，不是数学上穷尽的相似文本检测器；来源家族隔离是主要防泄漏控制，近重复候选仍需人工/更强审计。工具只验证许可审查状态和用途字段存在，不代替法律审查或来源许可核验；真实语料基准运行还要求操作者通过 --provenance-approved 明确确认外部来源/许可审查。去重算法不得被描述成对所有语义重复的完备识别。
 
 截至本补充编写时，仓库尚无已证明满足来源许可、规模和领域代表性的通用自然语言 Tokenizer 语料。当前 alpha66 仅是程序生成诊断集；MTC 3M 是目标计划，不是已采集数据。因此新增 CI 只验证代码和诊断语料的词表饱和行为，不构成真实语料四组基线结果，也不授权模型训练。
 
