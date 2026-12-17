@@ -49,6 +49,8 @@ jobs:
       - name: Long-context runtime capacity benchmark source contract
         run: python -m pytest -q tests/test_long_context_runtime_benchmark.py
       - name: Real canonical 48-layer runtime inference smoke
+        env:
+          PYTHONPATH: .
         run: python scripts/benchmark_long_context_runtime.py --bytes 1024 --chunk-tokens 512 --device cpu --output artifacts/long_context_runtime_smoke.json
       - name: Exact UTF-8 source preservation and test-profile contracts
         run: python -m unittest discover -s tests -p 'test_native_long_context_ingress.py' -v
