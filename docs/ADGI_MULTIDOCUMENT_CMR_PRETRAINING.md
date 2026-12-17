@@ -39,7 +39,9 @@ document as an independent causal stream.
 Prepare a JSONL corpus whose records include `id`, `text`,
 `license_status`, `license_ref`, and `acquisition_ref`. The license status
 must be explicitly reusable (for example `internal_owned`, `public_domain`,
-or an applicable CC license); unknown or unsupported rights are rejected.
+`cc0`, `cc_by`, `licensed`, or `permission_granted`). Non-commercial,
+no-derivatives, and share-alike licenses are excluded from this default training
+path pending explicit rights review; unknown or unsupported rights are rejected.
 Remove exact duplicates and preserve source/rights evidence before training.
 
 First create an immutable tokenizer artifact using the repository tokenizer
