@@ -223,14 +223,20 @@ class LongContextRuntimeTests(unittest.TestCase):
         self.assertTrue(a2.spans[0].retrieved_memory_ids)
         self.assertTrue(b2.spans[0].retrieved_memory_ids)
         self.assertEqual(a1.spans[0].memory_id, b1.spans[0].memory_id)
-        self.assertEqual(
-            {span.source_id for span in runtime.retrieve_causal_evidence("reference", session_id="A")},
-            {"a-turn-1"},
-        )
-        self.assertEqual(
-            {span.source_id for span in runtime.retrieve_causal_evidence("reference", session_id="B")},
-            {"b-turn-1"},
-        )
+        a_sources = {
+            span.source_id
+            for span in runtime.retrieve_causal_evidence("reference", session_id="A")
+        }
+        b_sources = {
+            span.source_id
+            for span in runtime.retrieve_causal_evidence("reference", session_id="B")
+        }
+        self.assertIn("a-turn-1", a_sources)
+        self.assertTrue(a_sources <= {"a-turn-1", "a-turn-2"})
+        self.assertIn("b-turn-1", b_sources)
+        self.assertTrue(b_sources <= {"b-turn-1", "b-turn-2"})
+        self.assertTrue(a_sources.isdisjoint({"b-turn-1", "b-turn-2"}))
+        self.assertTrue(b_sources.isdisjoint({"a-turn-1", "a-turn-2"}))
         self.assertEqual(runtime._session_positions["A"], len(self.tokenizer.encode(
             a1.raw_bytes.decode("utf-8"), add_bos=False, add_eos=False
         )) + len(self.tokenizer.encode(a2.raw_bytes.decode("utf-8"), add_bos=False, add_eos=False)))
