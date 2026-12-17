@@ -81,6 +81,27 @@ class NativeVersionRegistryTests(unittest.TestCase):
                 _append_event(root, "REGISTERED", {"package_sha256": "a" * 64})
             sync_directory.assert_called_once_with(root)
 
+    def test_registration_recovers_package_published_before_journal_append(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source"
+            registry = root / "registry"
+            fixture = NativeVersionPackageTests()
+            metadata, paths = fixture.make_package(source)
+            package = build_version_package(source, metadata=metadata, artifacts=paths)
+            with patch.object(registry_module, "_append_event", side_effect=RuntimeError("simulated crash")):
+                with self.assertRaisesRegex(RuntimeError, "simulated crash"):
+                    register_version_package(registry, source)
+
+            package_path = registry / "packages" / package["package_sha256"]
+            self.assertTrue(package_path.is_dir())
+            recovered = register_version_package(registry, source)
+            self.assertTrue(recovered["already_registered"])
+            self.assertTrue(recovered["registration_recovered"])
+            report = verify_version_registry(registry)
+            self.assertEqual(report["integrity"], "VERIFIED")
+            self.assertEqual(report["registered_package_count"], 1)
+
     def test_registration_is_content_addressed_idempotent_and_copy_isolated(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
