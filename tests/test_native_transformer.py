@@ -358,6 +358,48 @@ class NativeTransformerTests(unittest.TestCase):
    labels[0,3]=99
    b=m(x,labels=labels,attention_mask=mask)["loss"]
   self.assertTrue(torch.allclose(a,b,atol=1e-7,rtol=1e-7))
+ def test_reserved_vocab_rows_are_rejected_as_inputs_and_masked_from_outputs(self):
+  model=build_model(self.config(vocab_size=270,reserved_token_ids=(269,))).eval()
+  tokens=torch.tensor([[1,10,11,12]])
+  with torch.no_grad():
+   logits=model(tokens)["logits"]
+  self.assertTrue(torch.isneginf(logits[...,269]).all().item())
+  with self.assertRaisesRegex(ValueError,"input_ids contains reserved token ID 269"):
+   model(torch.tensor([[1,269,11]]))
+  with self.assertRaisesRegex(ValueError,"context_input_ids contains reserved token ID 269"):
+   model(tokens,context_input_ids=torch.tensor([[269]]),context_type_ids=torch.tensor([[0]]))
+  with self.assertRaisesRegex(ValueError,"cognitive state input_ids contains reserved token ID 269"):
+   model.encode_cognitive_state_records(
+    torch.tensor([[[1,269]]]),torch.tensor([[[0,0]]]),torch.ones((1,1,2),dtype=torch.long)
+   )
+
+ def test_reserved_vocab_rows_cannot_be_training_targets(self):
+  model=build_model(self.config(vocab_size=270,reserved_token_ids=(269,))).train()
+  with self.assertRaisesRegex(ValueError,"reserved token ID 269 cannot be a training target"):
+   model(torch.tensor([[1,10,11]]),labels=torch.tensor([[1,269,11]]))
+
+ def test_tied_reserved_embedding_row_receives_no_gradient(self):
+  torch.manual_seed(907)
+  model=build_model(self.config(vocab_size=270,reserved_token_ids=(269,),tie_embeddings=True)).train()
+  tokens=torch.tensor([[1,10,11,12,13]])
+  output=model(tokens,labels=tokens)
+  self.assertTrue(torch.isneginf(output["logits"][...,269]).all().item())
+  output["loss"].backward()
+  self.assertEqual(model.token_embedding.weight.grad[269].abs().sum().item(),0.0)
+  self.assertGreater(model.token_embedding.weight.grad[10].abs().sum().item(),0.0)
+
+ def test_reserved_vocab_rows_are_never_generated(self):
+  torch.manual_seed(911)
+  model=build_model(self.config(vocab_size=270,reserved_token_ids=(269,))).eval()
+  generated=model.generate(torch.tensor([[1,10,11]]),max_new_tokens=12)
+  self.assertFalse(torch.any(generated==269).item())
+
+ def test_reserved_vocab_config_requires_unique_valid_immutable_ids(self):
+  for ids in ((269,269),(270,),(-1,),(True,),[269]):
+   with self.subTest(ids=ids):
+    with self.assertRaises(ValueError):
+     self.config(vocab_size=270,reserved_token_ids=ids).validate()
+
  def test_tied_embeddings_share_parameters_after_initialization(self):
   m=build_model(self.config(tie_embeddings=True))
   self.assertIs(m.lm_head.weight,m.token_embedding.weight)
