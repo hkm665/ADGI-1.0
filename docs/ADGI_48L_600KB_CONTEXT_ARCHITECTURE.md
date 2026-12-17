@@ -1,6 +1,6 @@
-# ADGI canonical 48-layer base model and 600 KiB runtime context
+# ADGI canonical 48-layer base model and long-context architecture
 
-**Status:** canonical architecture profile plus bounded long-input runtime implementation. The full 614,400-byte production-checkpoint runtime benchmark remains a separate, not-yet-passed acceptance gate.
+**Status:** canonical 48-layer architecture; formal context-window target 256K tokens, first stable acceptance milestone 128K tokens. The existing 614,400-byte UTF-8 ingress contract is a separate compatibility/runtime request limit, not the model's context-window specification. Neither long-context milestone is considered achieved until measured with a real checkpoint and named target hardware.
 
 ## Architecture decision
 
@@ -10,9 +10,24 @@
 - The 48-layer profile uses the Native Transformer implementation: pre-normalized residual blocks, RoPE, grouped-query attention and SwiGLU by default. MoE remains opt-in.
 - The canonical profile is created by `NativeTransformerConfig.adgi_48l_profile()`.
 
-## Correct meaning of 600 KiB
+## Canonical context-window decision
 
-600 KiB means the runtime must accept and process an exact UTF-8 request/context payload of at least **614,400 bytes**. It does **not** mean a 614,400-token dense-attention window, nor does it require one optimizer step to backpropagate through the entire 600 KiB sequence.
+ADGI adopts the following token-based context roadmap, aligned with the long-context range used by current leading model families while keeping quality and resource gates explicit:
+
+- **128K tokens:** first stable end-to-end acceptance milestone.
+- **256K tokens:** formal canonical design target for the first long-context generation.
+- **512K tokens:** subsequent scale-up research target.
+- **1M tokens:** long-term research ceiling, not a current capability claim or release gate.
+
+The context window is the total token budget for one model request: system instructions, conversation history, current user input, retrieved memory, tool content and other prompt material all consume the same budget. Output reservation is accounted for separately within the serving budget. The user does not need to fill the window; shorter requests are normal.
+
+The current 48-layer profile's `max_seq_len=4096` is the bounded active computation window used by chunked execution, not the total request context. `max_position_embeddings=1_000_000` is a positional-encoding ceiling, not evidence that the full 1M context is supported. Keep these concepts separate. Do not set `max_seq_len=256K` as a shortcut: that would change active attention memory and compute characteristics and bypass the bounded-window design.
+
+## Separate 600 KiB UTF-8 ingress compatibility contract
+
+The existing **614,400-byte** limit is retained as a per-request UTF-8 byte-ingress compatibility contract for the external-LLM conversation/runtime path. It is not the model's token context-window size, not a 600K-token setting, not a pretraining sample-size requirement, and not a cumulative multi-turn session cap. Requests below the cap are valid; requests above it must fail explicitly rather than be silently truncated.
+
+A 614,400-byte payload can tokenize to a tokenizer-dependent number of tokens. Therefore byte ingress acceptance and token-window acceptance are separate tests. A request can satisfy the byte limit yet exceed the configured total token budget once system/history/tool content is included.
 
 The bounded runtime contract is:
 
@@ -27,7 +42,7 @@ The active per-pass sequence window is bounded by `max_seq_len`; the canonical p
 
 ## Runtime acceptance gate
 
-The full 600 KiB runtime acceptance must use a fresh process and record:
+The 600 KiB byte-ingress compatibility acceptance must use a fresh process and record:
 
 - exactly 614,400 UTF-8 source bytes and source SHA-256;
 - tokenizer class, vocabulary size, canonical metadata digest, tokenizer artifact provenance and actual token count;
@@ -56,4 +71,4 @@ Passing a short 48-layer gradient test or a synthetic runtime capacity benchmark
 
 Chunking bounds active attention memory but does not remove the cost of processing every token through all 48 layers. If the named target hardware cannot complete the requested runtime, fail explicitly and report the resource boundary; never silently skip chunks or layers.
 
-The alpha.89 candidate uses the 48-layer profile as its canonical base. Do not promote the 80-layer experiment to the default. Do not declare the 600 KiB requirement complete until the exact 614,400-byte runtime gate and separate held-out quality gates pass on named target hardware.
+The alpha.89 candidate uses the 48-layer profile as its canonical base. Do not promote the 80-layer experiment to the default. Do not declare the 128K milestone or 256K design target achieved until token-counted end-to-end tests, position correctness, long-range quality evaluation and named-hardware resource measurements pass. Separately, do not declare the 614,400-byte ingress compatibility contract complete until its exact byte gate passes.
