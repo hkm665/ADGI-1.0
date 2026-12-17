@@ -469,7 +469,9 @@ class NativeTextCorpusTests(unittest.TestCase):
     def test_packed_loader_preserves_segment_boundaries_and_exact_target_coverage(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "short-docs.jsonl"
-            rows = [{"id": f"p{i}", "text": f"短文{i}"} for i in range(12)]
+            rows = [{"id": f"p{i}", "text": f"短文{i}"} for i in range(11)] + [
+                {"id": "long-packed", "text": "跨窗口长文档内容" * 12},
+            ]
             self.write_jsonl(path, rows)
             train_loader, validation_loader, manifest = build_text_dataloaders(
                 path, batch_size=3, max_seq_len=16, seed=37,
