@@ -174,7 +174,7 @@ def main(argv=None) -> int:
     rendered = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False)
     if args.report is not None:
         args.report.parent.mkdir(parents=True, exist_ok=True)
-        args.report.write_text(rendered + "\\n", encoding="utf-8")
+        args.report.write_text(rendered + "\n", encoding="utf-8")
     print(rendered)
     return 0
 
