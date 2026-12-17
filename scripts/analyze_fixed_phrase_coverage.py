@@ -13,7 +13,7 @@ Only training text determines candidate frequency and family maxima.
 from __future__ import annotations
 
 import argparse
-from collections import Counter, defaultdict
+from collections import defaultdict
 import json
 from pathlib import Path
 import sys
@@ -82,8 +82,15 @@ def analyze(payload: dict, *, codeword_bytes: int = 2,
         family_max[family] = max(family_max[family], frequencies[phrase])
 
     parsed_thresholds = sorted(set(float(t) for t in thresholds))
-    if any(not 0.0 <= t <= 1.0 for t in parsed_thresholds):
-        raise ValueError("frequency-ratio thresholds must be in [0, 1]")
+    if not parsed_thresholds or any(not 0.0 <= t <= 1.0 for t in parsed_thresholds):
+        raise ValueError("at least one frequency-ratio threshold in [0, 1] is required")
+    reserved_codewords = payload.get("reserved_codewords", 0)
+    if isinstance(reserved_codewords, bool) or not isinstance(reserved_codewords, int) or reserved_codewords < 0:
+        raise ValueError("reserved_codewords must be a non-negative integer")
+    codeword_capacity = 1 << (8 * codeword_bytes)
+    if reserved_codewords >= codeword_capacity:
+        raise ValueError("reserved_codewords exhaust the fixed-width codeword space")
+    usable_codewords = codeword_capacity - reserved_codewords
 
     results = []
     for threshold in parsed_thresholds:
@@ -92,6 +99,11 @@ def analyze(payload: dict, *, codeword_bytes: int = 2,
             if frequencies[phrase] > 0 and
             frequencies[phrase] / family_max[family] >= threshold
         }
+        if len(admitted) > usable_codewords:
+            raise ValueError(
+                f"threshold {threshold} admits {len(admitted)} phrases but only "
+                f"{usable_codewords} codewords are available after reservations"
+            )
         # Trie-backed dynamic programming minimizes physical stream bytes.
         # A phrase costs one fixed-width codeword; fallback emits UTF-8 bytes.
         trie: dict = {}
@@ -150,6 +162,7 @@ def analyze(payload: dict, *, codeword_bytes: int = 2,
             "encoded_stream_bytes_excluding_dictionary": encoded_bytes,
             "compression_ratio_excluding_dictionary": source_bytes / encoded_bytes if encoded_bytes else None,
             "codeword_bytes": codeword_bytes,
+            "usable_codeword_capacity": usable_codewords,
         })
     return {
         "schema": "adgi-fixed-phrase-coverage-v1",
@@ -166,6 +179,8 @@ def analyze(payload: dict, *, codeword_bytes: int = 2,
             "Matching is exact codepoint-string matching; no Unicode normalization or whitespace canonicalization is applied.",
             "Coverage is measured on holdout; no holdout text contributes to frequency or admission.",
             "Encoded bytes exclude dictionary/registry metadata, framing, indexes and model parameter costs.",
+            "The byte-cost model assumes every admitted phrase receives one unique codeword; reserved_codewords must cover all non-phrase IDs.",
+            "Phrase matching is exact substring matching, not language-aware word-boundary or semantic matching; candidate policy must be reviewed for each language/domain.",
             "This is a fixed-phrase-vs-byte-fallback probe, not a BPE comparison or model-quality result.",
         ],
     }
