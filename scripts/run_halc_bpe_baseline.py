@@ -309,6 +309,30 @@ def _train_sentencepiece_bpe(train_texts: list[str], test_texts: list[str], voca
         return result
 
 
+def _matched_vocab_comparisons(results: list[dict]) -> list[dict]:
+    """Return only exact actual-vocabulary HALC/HF-BPE pairs."""
+    halc_rows = [row for row in results if row["backend"].startswith("HALC ")]
+    hf_rows = [row for row in results
+               if row["backend"] == "Hugging Face tokenizers ByteLevel BPE (Rust)"]
+    comparisons = []
+    for halc in halc_rows:
+        for hf in hf_rows:
+            if halc["actual_vocab_size"] == hf["actual_vocab_size"]:
+                comparisons.append({
+                    "actual_vocab_size": halc["actual_vocab_size"],
+                    "halc_requested_vocab_size": halc["requested_vocab_size"],
+                    "hf_bpe_requested_vocab_size": hf["requested_vocab_size"],
+                    "halc_holdout_tokens": halc["token_count"],
+                    "hf_bpe_holdout_tokens": hf["token_count"],
+                    "halc_token_delta_percent_vs_hf_bpe": (
+                        100.0 * (halc["token_count"] / hf["token_count"] - 1.0)
+                        if hf["token_count"] else None
+                    ),
+                    "both_exact_round_trip": halc["exact_round_trip"] and hf["exact_round_trip"],
+                })
+    return comparisons
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -434,25 +458,7 @@ def main() -> int:
             ))
             trained_hf_sizes.add(vocab_size)
 
-    halc_rows = [row for row in report["results"] if row["backend"].startswith("HALC ")]
-    hf_rows = [row for row in report["results"]
-               if row["backend"] == "Hugging Face tokenizers ByteLevel BPE (Rust)"]
-    report["matched_vocab_comparisons"] = []
-    for halc in halc_rows:
-        for hf in hf_rows:
-            if halc["actual_vocab_size"] == hf["actual_vocab_size"]:
-                report["matched_vocab_comparisons"].append({
-                    "actual_vocab_size": halc["actual_vocab_size"],
-                    "halc_requested_vocab_size": halc["requested_vocab_size"],
-                    "hf_bpe_requested_vocab_size": hf["requested_vocab_size"],
-                    "halc_holdout_tokens": halc["token_count"],
-                    "hf_bpe_holdout_tokens": hf["token_count"],
-                    "halc_token_delta_percent_vs_hf_bpe": (
-                        100.0 * (halc["token_count"] / hf["token_count"] - 1.0)
-                        if hf["token_count"] else None
-                    ),
-                    "both_exact_round_trip": halc["exact_round_trip"] and hf["exact_round_trip"],
-                })
+    report["matched_vocab_comparisons"] = _matched_vocab_comparisons(report["results"])
 
     report["all_round_trips_exact"] = all(row["exact_round_trip"] for row in report["results"])
     target_rows = [row for row in report["results"] if row["target_vocab_reached"] is not None]
