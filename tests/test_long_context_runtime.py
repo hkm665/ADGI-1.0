@@ -8,7 +8,7 @@ from adgi.native_tokenizer import ByteBPETokenizer
 
 
 class _RuntimeModel(torch.nn.Module):
-    def __init__(self, *, n_layers=48, max_seq_len=8):
+    def __init__(self, *, n_layers=48, max_seq_len=64):
         super().__init__()
         self.config = type("Config", (), {"n_layers": n_layers, "max_seq_len": max_seq_len})()
         self.anchor = torch.nn.Parameter(torch.zeros(1))
@@ -25,7 +25,7 @@ class LongContextRuntimeTests(unittest.TestCase):
         self.model = _RuntimeModel()
         self.tokenizer = ByteBPETokenizer()
         self.runtime = LongContextRuntime(
-            self.model, self.tokenizer, chunk_tokens=8, max_input_bytes=614400
+            self.model, self.tokenizer, chunk_tokens=64, max_input_bytes=614400
         )
 
     def test_exact_utf8_roundtrip_and_chunk_coverage(self):
@@ -39,7 +39,7 @@ class LongContextRuntimeTests(unittest.TestCase):
         for left, right in zip(source.spans, source.spans[1:]):
             self.assertEqual(left.byte_end, right.byte_start)
             self.assertEqual(left.token_end, right.token_start)
-        self.assertTrue(all(call[1] <= 8 for call in self.model.calls))
+        self.assertTrue(all(call[1] <= 64 for call in self.model.calls))
 
     def test_multiturn_sources_remain_retrievable_with_exact_evidence(self):
         first = self.runtime.process_text("turn-1", "The order is 42 and delivery is tomorrow.")
@@ -61,11 +61,11 @@ class LongContextRuntimeTests(unittest.TestCase):
 
     def test_rejects_noncanonical_layer_count_and_nonreversible_tokenizer(self):
         with self.assertRaises(RuntimeContextError):
-            LongContextRuntime(_RuntimeModel(n_layers=47), self.tokenizer, chunk_tokens=8)
+            LongContextRuntime(_RuntimeModel(n_layers=47), self.tokenizer, chunk_tokens=64)
         class BadTokenizer:
             def encode(self, text, *, add_bos=True, add_eos=False):
                 return [999]
-        runtime = LongContextRuntime(self.model, BadTokenizer(), chunk_tokens=8)
+        runtime = LongContextRuntime(self.model, BadTokenizer(), chunk_tokens=64)
         with self.assertRaises(RuntimeContextError):
             runtime.process_text("bad-tokenizer", "evidence")
 
