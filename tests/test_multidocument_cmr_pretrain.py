@@ -11,7 +11,13 @@ from scripts.run_multidocument_cmr_pretrain import run
 def test_multidocument_cmr_pretrain_resets_documents_and_updates_memory(tmp_path):
     corpus = tmp_path / "corpus.jsonl"
     rows = [
-        {"id": f"doc-{i}", "text": (f"document {i} causal memory training sequence. " * 12)}
+        {
+            "id": f"doc-{i}",
+            "text": (f"document {i} causal memory training sequence. " * 12),
+            "license_status": "internal_owned",
+            "license_ref": "internal-test-fixture",
+            "acquisition_ref": "generated-test-fixture",
+        }
         for i in range(4)
     ]
     corpus.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
