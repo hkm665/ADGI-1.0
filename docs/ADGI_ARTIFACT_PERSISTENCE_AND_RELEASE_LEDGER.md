@@ -6,15 +6,19 @@ commit and repository path can be fetched from GitHub.
 
 ## Current alpha.89 candidate evidence (2026-12-17)
 
+Current candidate head: `9e7dd53403c3c8e3a2c4bc23ebf5562ed15744ce`. Runtime, immutable version package/registry and MRKE code are present in this candidate tree; exact-head CI is required before merge or release.
+
 | Work item | Durable location | State | Notes |
 |---|---|---|---|
 | Boundary-safe length-aware packing | PR #140, merged into `chatgpt/release-candidate-alpha89-integration-20261217` | Integrated in candidate | Segment isolation, position reset, exact-once target coverage, cross-document leakage regression. |
 | Deterministic epoch sampler and checkpoint resume | PR #142, branch `chatgpt/deterministic-epoch-sampler-rebased-20261217`, head `d8f10fd800045b0a5a850a9041205e03c6e5d7a7` | Uploaded; CI pending | Sampler, checkpoint sampler state, pre-mutation mismatch guard, tests and docs. |
-| Bounded long-context runtime and causal-memory integration | PR #147, branch `chatgpt/runtime-context-causal-memory-20261217`, current head recorded by PR metadata | Uploaded; CI pending | UTF-8 byte limit, per-physical-layer execution hooks, exact source spans, optional LCSI causal-memory injection and source lineage. Added `scripts/benchmark_long_context_runtime.py` for fresh-process real 48-layer 100/300/600 KiB measurements. Semantic quality and persistent session storage remain unqualified. |
+| Bounded long-context runtime and causal-memory integration | `chatgpt/release-candidate-alpha89-integration-20261217` | Integrated in candidate; exact-head CI pending | UTF-8 byte limit, per-physical-layer execution hooks, exact source spans, optional LCSI causal-memory injection, atomic failure behavior and source lineage. Real 48-layer benchmark is integrated; exact 614,400-byte production-checkpoint measurement remains NOT_MEASURED. Semantic quality and persistent session storage remain unqualified. |
 | 48-layer model smoke training | Earlier local smoke artifacts only | Experimental; not release artifact | Small synthetic corpus and short sequence; does not establish language capability. |
 | alpha.89 installable package | No release asset yet | Not delivered | Packaging integration exists in candidate history, but final unified candidate must pass release gates first. |
 | Trained model weights | No qualified release artifact yet | Not delivered | No production-quality trained model checkpoint is claimed. |
-| 600 KiB runtime capacity | PR #146 initial implementation only | Not yet capacity-verified | Exact 614,400-byte run with real 48-layer model, peak memory and latency still required. |
+| Immutable version package and atomic registry | `chatgpt/release-candidate-alpha89-integration-20261217` | Integrated in candidate; exact-head CI pending | Recomputed architecture/tokenizer/base fingerprints; checkpoint config, parameter schema and tokenizer identity bound to packaged artifact. Registry uses CAS promotion, hash-chained events and crash reconciliation. Hashes prove integrity, not signatures or external authorization. |
+| Multi-round knowledge extraction (MRKE) | `chatgpt/release-candidate-alpha89-integration-20261217` | Integrated in candidate; exact-head CI pending | Round identity pins source corpus/evidence, prior ledger digest and exact parent checkpoint SHA; later-round checkpoint transition validated before model/optimizer state mutation. Held-out extraction/transfer quality remains unqualified. |
+| 600 KiB runtime capacity | `scripts/benchmark_long_context_runtime.py` | Not yet capacity-verified | Exact 614,400-byte run with real 48-layer model, trained production checkpoint/tokenizer, peak memory and latency still required. The test-double ingress test is not a capacity measurement. |
 
 ## Mandatory persistence procedure
 
