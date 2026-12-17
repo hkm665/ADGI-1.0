@@ -223,7 +223,10 @@ class RoundMetrics:
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise ValueError(f"{name} must be a non-negative integer")
-        if self.validated_new_count > self.candidate_count or self.duplicate_count > self.candidate_count or self.conflict_count > self.candidate_count:
+        if any(
+            getattr(self, name) > self.candidate_count
+            for name in ("validated_new_count", "duplicate_count", "conflict_count", "unresolved_count")
+        ):
             raise ValueError("counts cannot exceed candidate_count")
         if isinstance(self.compute_cost, bool) or not isinstance(self.compute_cost, (int,float)) or not math.isfinite(float(self.compute_cost)) or self.compute_cost < 0:
             raise ValueError("compute_cost must be finite and non-negative")
