@@ -2,12 +2,7 @@
 
 ## Scope
 
-This is the byte-ingress compatibility adapter contract for the external-LLM
-conversation path. Its 614,400 UTF-8 byte (600 KiB) ceiling is not the model's
-context-window specification and is not the primary long-context research
-target. The canonical model context roadmap is 128K tokens for the first stable
-acceptance milestone and 256K tokens for the formal design target, as defined in
-`ADGI_48L_600KB_CONTEXT_ARCHITECTURE.md`.
+This is the bounded-window runtime/evidence contract. The previous 614,400-byte (600 KiB) ceiling is retired as a product constraint. Raw input has a configurable 4 MiB safety guard; the authoritative model request budget is 128K tokens for first stable acceptance and 256K tokens as the formal design target, as defined in `ADGI_48L_600KB_CONTEXT_ARCHITECTURE.md`.
 
 Where this adapter is used, it tokenizes the accepted source without loss, runs
 bounded windows through the model's normal complete forward path, and retains
@@ -58,15 +53,15 @@ retrieval module's presence proves integration, not semantic quality. Its
 weights must be trained and evaluated against held-out evidence queries before
 claiming useful learned retrieval.
 
-## Optional byte-compatibility measurement (not the model context roadmap)
+## Optional raw-byte safety measurement (not the model context roadmap)
 
 The real-model benchmark is `scripts/benchmark_long_context_runtime.py`. Run
 each size in a fresh process so `ru_maxrss` is attributable to that size:
 
 ```bash
-python scripts/benchmark_long_context_runtime.py --bytes 102400 --chunk-tokens 512 --device cpu --output artifacts/runtime-100k.json
-python scripts/benchmark_long_context_runtime.py --bytes 307200 --chunk-tokens 512 --device cpu --output artifacts/runtime-300k.json
-python scripts/benchmark_long_context_runtime.py --bytes 614400 --chunk-tokens 512 --device cpu --output artifacts/runtime-600k.json
+python scripts/benchmark_long_context_runtime.py --bytes 131072 --chunk-tokens 512 --device cpu --output artifacts/runtime-128k-byte-tokenizer.json
+python scripts/benchmark_long_context_runtime.py --bytes 524288 --chunk-tokens 512 --device cpu --output artifacts/runtime-512kib-raw.json
+python scripts/benchmark_long_context_runtime.py --bytes 1048576 --chunk-tokens 512 --device cpu --output artifacts/runtime-1mib-raw.json
 ```
 
 For GPU measurement, use `--device cuda`; the report includes peak allocated
@@ -77,7 +72,7 @@ retrieval. The benchmark reports exact source hash, byte/token/window coverage,
 per-process peak RSS, throughput, hardware/software identity and model shape.
 Do not combine runs from different hardware profiles into one capacity claim.
 
-## Compatibility-adapter acceptance stages
+## Bounded-runtime acceptance stages
 
 - Unit: exact UTF-8 reconstruction, multibyte boundary handling, complete
   token/byte coverage, over-limit rejection, duplicate source rejection,
@@ -90,11 +85,11 @@ Do not combine runs from different hardware profiles into one capacity claim.
 - Model integration: run with the actual 48-layer ADGI model and assert all 48
   blocks execute for every window. The runtime's forward hooks verify this per
   window rather than trusting a model-reported layer count.
-- CI includes an exact 614,400-byte ingress/coverage test using a deterministic
-  48-layer test double; this verifies byte/window accounting, not production
+- CI includes multi-megabyte ingress/coverage tests using deterministic
+  48-layer test doubles; these verify byte/window accounting, not production
   memory or latency. The real 48-layer integration test separately exercises
   LCSI causal-memory conditioning on later windows.
-- Optional byte-compatibility profiling (not a context-window milestone): run 100 KiB, 300 KiB, and exactly 614,400 bytes while recording
+- Optional byte-compatibility profiling (not a context-window milestone): run 128 KiB, 512 KiB, and 1 MiB raw inputs while recording
   peak RSS/VRAM, throughput, latency, window count, and source/evidence hashes.
 - Reasoning: add learned causal-memory/query integration and evaluate retrieval
   against held-out long-context evidence questions. Lexical baseline is the
@@ -102,4 +97,4 @@ Do not combine runs from different hardware profiles into one capacity claim.
 
 ## Explicit non-goals
 
-This compatibility adapter does not define or establish the 128K/256K token context milestones, does not make a 600 KiB prompt equivalent to dense global self-attention, does not claim semantic retrieval from lexical overlap, and does not claim multi-turn memory persistence across process restarts.
+This compatibility adapter does not define or establish the 128K/256K token context milestones, does not make bounded-window processing equivalent to dense global self-attention, does not claim semantic retrieval from lexical overlap, and does not claim multi-turn memory persistence across process restarts.
