@@ -58,6 +58,14 @@ class NativeBaseFingerprintTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "architecture_fingerprint"):
             validate_base_fingerprint_manifest(manifest, changed, tokenizer)
 
+    def test_empty_reserved_token_policy_preserves_legacy_architecture_payload(self):
+        config = self.small_config()
+        manifest = build_base_fingerprint_manifest(config, ByteTokenizer())
+        self.assertNotIn(
+            "reserved_token_ids",
+            manifest["architecture"]["config"],
+        )
+
     def test_reserved_token_rows_are_bound_into_architecture_fingerprint(self):
         tokenizer = ByteTokenizer()
         baseline = self.small_config(vocab_size=270)
