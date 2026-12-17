@@ -588,7 +588,55 @@ class LongContextCausalTrainer(nn.Module):
 
 # Dedicated checkpoint contract for this objective. The native model-only
 # checkpoint schema cannot represent the trainer-owned compressor/reducer.
-LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA = "adgi-long-context-causal-checkpoint-v3"
+LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA = "adgi-long-context-causal-checkpoint-v4"
+
+
+DEFAULT_LONG_CONTEXT_PRECISION_CONFIG = {
+    "schema": "adgi-precision-config-v1",
+    "parameter_storage_dtype": "float32",
+    "forward_autocast_enabled": False,
+    "forward_compute_dtype": "float32",
+    "gradient_dtype": "float32",
+    "gradient_scaling": {"enabled": False, "scaler": None},
+    "optimizer_state_dtype": "float32",
+    "optimizer_state_quantization": None,
+    "offload": {"enabled": False, "target": None, "policy": "none"},
+}
+
+
+def _normalize_long_context_precision_config(
+    value: dict[str, Any] | None,
+) -> dict[str, Any]:
+    import json
+
+    config = dict(DEFAULT_LONG_CONTEXT_PRECISION_CONFIG if value is None else value)
+    if not isinstance(config, dict):
+        raise TypeError("precision_config must be a dictionary")
+    required = set(DEFAULT_LONG_CONTEXT_PRECISION_CONFIG)
+    if set(config) != required:
+        raise ValueError("precision_config fields do not match the v1 precision contract")
+    if config.get("schema") != "adgi-precision-config-v1":
+        raise ValueError("unsupported precision_config schema")
+    for key in ("parameter_storage_dtype", "forward_compute_dtype", "gradient_dtype",
+                "optimizer_state_dtype"):
+        if not isinstance(config.get(key), str) or not config[key].strip():
+            raise ValueError(f"precision_config.{key} must be a non-empty string")
+    if not isinstance(config.get("forward_autocast_enabled"), bool):
+        raise TypeError("precision_config.forward_autocast_enabled must be boolean")
+    scaling = config.get("gradient_scaling")
+    if not isinstance(scaling, dict) or set(scaling) != {"enabled", "scaler"}:
+        raise ValueError("precision_config.gradient_scaling must contain enabled and scaler")
+    if not isinstance(scaling["enabled"], bool):
+        raise TypeError("precision_config.gradient_scaling.enabled must be boolean")
+    offload = config.get("offload")
+    if not isinstance(offload, dict) or set(offload) != {"enabled", "target", "policy"}:
+        raise ValueError("precision_config.offload must contain enabled, target and policy")
+    if not isinstance(offload["enabled"], bool) or not isinstance(offload["policy"], str):
+        raise TypeError("precision_config.offload enabled/policy fields are invalid")
+    if offload["enabled"] and (not isinstance(offload["target"], str) or not offload["target"]):
+        raise ValueError("enabled precision offload requires an explicit target")
+    # Canonical JSON round-trip rejects non-serializable values and NaN/Inf.
+    return json.loads(json.dumps(config, sort_keys=True, separators=(",", ":"), allow_nan=False))
 
 
 def _long_context_checkpoint_identity(
@@ -598,6 +646,7 @@ def _long_context_checkpoint_identity(
     data_manifest_sha256: str,
     optimizer_config: dict[str, Any] | None = None,
     tokenizer_metadata: dict[str, Any] | None = None,
+    precision_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     import hashlib
     import json
@@ -636,6 +685,7 @@ def _long_context_checkpoint_identity(
         "gradient_horizon_chunks": trainer.gradient_horizon_chunks,
         "backward_strategy": "WINDOWED_TBPTT" if trainer.gradient_horizon_chunks is not None else "FULL_BPTT",
         "optimizer_config": optimizer_config,
+        "precision_config": _normalize_long_context_precision_config(precision_config),
     }
 
 
@@ -649,6 +699,7 @@ def save_long_context_causal_checkpoint(
     global_step: int,
     tokenizer_metadata: dict[str, Any] | None = None,
     optimizer_config: dict[str, Any] | None = None,
+    precision_config: dict[str, Any] | None = None,
 ) -> None:
     """Atomically save model, causal-memory modules, optimizer and objective identity."""
     import os
@@ -665,6 +716,7 @@ def save_long_context_causal_checkpoint(
             data_manifest_sha256=data_manifest_sha256,
             optimizer_config=optimizer_config,
             tokenizer_metadata=tokenizer_metadata,
+            precision_config=precision_config,
         ),
         "global_step": global_step,
         "metadata": {"tokenizer": tokenizer_metadata} if tokenizer_metadata is not None else {},
@@ -696,8 +748,9 @@ def load_long_context_causal_checkpoint(
     map_location: str | torch.device = "cpu",
     optimizer_config: dict[str, Any] | None = None,
     tokenizer_metadata: dict[str, Any] | None = None,
+    precision_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Restore only when every objective/config/data/tokenizer identity field matches exactly."""
+    """Restore only when every objective/config/data/tokenizer/precision field matches exactly."""
     payload = torch.load(path, map_location=map_location, weights_only=True)
     if not isinstance(payload, dict) or payload.get("schema") != LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA:
         raise ValueError("unsupported LONG_CONTEXT_CAUSAL_LM checkpoint schema")
@@ -707,6 +760,7 @@ def load_long_context_causal_checkpoint(
         data_manifest_sha256=data_manifest_sha256,
         optimizer_config=optimizer_config,
         tokenizer_metadata=tokenizer_metadata,
+        precision_config=precision_config,
     )
     if payload.get("identity") != expected:
         raise ValueError("LONG_CONTEXT_CAUSAL_LM checkpoint identity mismatch")
