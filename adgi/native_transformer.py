@@ -619,6 +619,11 @@ if torch is not None:
        raise ValueError("segment span must map to one unique non-negative segment ID")
       if attention_mask is not None and not torch.all(attention_mask[row,start:end].bool()).item():
        raise ValueError("segment spans cannot include padded attention positions")
+      if position_ids is not None:
+       row_positions=position_ids if position_ids.ndim==1 else position_ids[row]
+       expected_positions=torch.arange(end-start,device=input_ids.device,dtype=row_positions.dtype)
+       if not torch.equal(row_positions[start:end],expected_positions):
+        raise ValueError("position_ids must reset to zero within every packed segment")
       seen_ids.add(segment_id)
       previous_end=end
      covered=segment_ids[row]>=0
@@ -672,6 +677,11 @@ if torch is not None:
    if labels is not None:
     if labels.shape!=logits.shape[:2]:
      raise ValueError("labels must match combined context/input sequence")
+    if segment_offsets is not None:
+     labels=labels.clone()
+     for row,spans in enumerate(segment_offsets):
+      for start,end in spans:
+       labels[row,start]=-100
     if attention_mask is not None: labels=labels.masked_fill(~attention_mask.bool(),-100)
     shifted_labels=labels[:,1:].contiguous().view(-1)
     if shifted_labels.numel()==0 or not torch.any(shifted_labels!=-100):
