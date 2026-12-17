@@ -282,6 +282,11 @@ def _validate_cross_artifact_links(
     # exact-resume policy remains enforced by training-state metadata.
     checkpoint_architecture = _json_compatible(dict(checkpoint_config))
     checkpoint_architecture.pop("activation_checkpointing", None)
+    # Match the fingerprint builder's legacy-compatible rule: an empty
+    # reserved-token policy is omitted, while a non-empty policy is identity-
+    # critical and must remain present in both representations.
+    if not checkpoint_architecture.get("reserved_token_ids"):
+        checkpoint_architecture.pop("reserved_token_ids", None)
     if checkpoint_architecture != dict(architecture["config"]):
         raise ValueError("model checkpoint architecture does not match the base fingerprint manifest")
     model_state = checkpoint.get("model_state")
