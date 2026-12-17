@@ -218,6 +218,44 @@ class LongContextRuntimeTests(unittest.TestCase):
         for span in retrieved:
             self.assertEqual(runtime.get_evidence_bytes(span).decode("utf-8"), span.text)
 
+    def test_release_source_reclaims_retained_bytes_and_allows_reingestion(self):
+        source = self.runtime.process_text("release-me", "retained source bytes")
+        self.assertEqual(self.runtime._retained_bytes, len(source.raw_bytes))
+        self.assertTrue(self.runtime.release_source("release-me"))
+        self.assertNotIn("release-me", self.runtime.sources)
+        self.assertEqual(self.runtime._retained_bytes, 0)
+        self.assertFalse(self.runtime.release_source("release-me"))
+        replacement = self.runtime.process_text("release-me", "new source bytes")
+        self.assertEqual(replacement.raw_bytes, b"new source bytes")
+
+    def test_release_source_preserves_other_sources_without_causal_memory(self):
+        self.runtime.process_text("shared-one", "first source", session_id="shared")
+        self.runtime.process_text("shared-two", "second source", session_id="shared")
+        self.assertTrue(self.runtime.release_source("shared-one"))
+        self.assertNotIn("shared-one", self.runtime.sources)
+        self.assertIn("shared-two", self.runtime.sources)
+        self.assertEqual(self.runtime._session_sources["shared"], {"shared-two"})
+        self.assertEqual(self.runtime._retained_bytes, len(b"second source"))
+
+    def test_shared_causal_memory_source_release_requires_whole_session_release(self):
+        model = _RuntimeModel(enable_lcsi=True)
+        memory = CausalMemoryRuntime(d_model=4, n_heads=2, capacity=8, retrieval_slots=2)
+        runtime = LongContextRuntime(
+            model, self.tokenizer, chunk_tokens=64, causal_memory=memory,
+        )
+        runtime.process_text("session-doc-1", "The shipment reference is ZX-41.", session_id="session-A")
+        runtime.process_text("session-doc-2", "The delivery window changed to Friday.", session_id="session-A")
+        with self.assertRaisesRegex(RuntimeContextError, "shared causal-memory session"):
+            runtime.release_source("session-doc-1")
+        self.assertIn("session-doc-1", runtime.sources)
+        self.assertIn("session-doc-2", runtime.sources)
+        self.assertEqual(runtime.release_session("session-A"), 2)
+        self.assertEqual(runtime.sources, {})
+        self.assertEqual(runtime._retained_bytes, 0)
+        self.assertNotIn("session-A", runtime._session_memory_states)
+        self.assertNotIn("session-A", runtime._session_memory_evidence)
+        self.assertFalse(runtime.release_session("session-A"))
+
     def test_real_48_layer_transformer_uses_causal_memory_on_later_windows(self):
         config = NativeTransformerConfig(
             vocab_size=260,
