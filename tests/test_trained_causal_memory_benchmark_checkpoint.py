@@ -1,4 +1,5 @@
 import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,7 +41,7 @@ def _trainer(model):
 
 class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
     def test_restores_model_and_causal_memory_with_exact_identity(self):
-        tokenizer_metadata = {"tokenizer": "byte-utf8-v1", "vocab_size": 260, "bos_token_id": 1, "eos_token_id": 2}
+        tokenizer_metadata = {"tokenizer": "adgi-utf8-byte-tokenizer-v1", "vocab_size": 260, "special_tokens": {"pad": 0, "bos": 1, "eos": 2, "unk": 3}, "encoding": "utf-8 bytes mapped to token_id=byte+4"}
         source_model = _model()
         source_trainer = _trainer(source_model)
         optimizer = torch.optim.AdamW(source_trainer.parameters(), lr=1e-4)
@@ -51,7 +52,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
                 source_trainer,
                 optimizer,
                 global_step=3,
-                tokenizer_fingerprint=hashlib.sha256(b"byte-utf8-v1:vocab=260:bos=1:eos=2").hexdigest(),
+                tokenizer_fingerprint=hashlib.sha256(json.dumps({"tokenizer": "adgi-utf8-byte-tokenizer-v1", "vocab_size": 260, "special_tokens": {"pad": 0, "bos": 1, "eos": 2, "unk": 3}, "encoding": "utf-8 bytes mapped to token_id=byte+4"}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(),
                 data_manifest_sha256="a" * 64,
                 optimizer_config={"lr": 1e-4},
                 tokenizer_metadata=tokenizer_metadata,
@@ -67,7 +68,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
             )
         self.assertEqual(global_step, 3)
         self.assertEqual(len(digest), 64)
-        self.assertEqual(restored_identity["tokenizer_fingerprint"], hashlib.sha256(b"byte-utf8-v1:vocab=260:bos=1:eos=2").hexdigest())
+        self.assertEqual(restored_identity["tokenizer_fingerprint"], hashlib.sha256(json.dumps({"tokenizer": "adgi-utf8-byte-tokenizer-v1", "vocab_size": 260, "special_tokens": {"pad": 0, "bos": 1, "eos": 2, "unk": 3}, "encoding": "utf-8 bytes mapped to token_id=byte+4"}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest())
         self.assertIsNotNone(restored.causal_memory_runtime)
         source_state = source_trainer.state_dict()
         restored_state = restored.state_dict()
@@ -76,14 +77,14 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
             self.assertTrue(torch.equal(value, restored_state[name]), name)
 
     def test_rejects_malformed_trainer_state_without_partial_model_restore(self):
-        tokenizer_metadata = {"tokenizer": "byte-utf8-v1", "vocab_size": 260, "bos_token_id": 1, "eos_token_id": 2}
+        tokenizer_metadata = {"tokenizer": "adgi-utf8-byte-tokenizer-v1", "vocab_size": 260, "special_tokens": {"pad": 0, "bos": 1, "eos": 2, "unk": 3}, "encoding": "utf-8 bytes mapped to token_id=byte+4"}
         source_trainer = _trainer(_model())
         optimizer = torch.optim.AdamW(source_trainer.parameters(), lr=1e-4)
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = Path(directory) / "long-context-causal.pt"
             save_long_context_causal_checkpoint(
                 checkpoint, source_trainer, optimizer, global_step=1,
-                tokenizer_fingerprint=hashlib.sha256(b"byte-utf8-v1:vocab=260:bos=1:eos=2").hexdigest(),
+                tokenizer_fingerprint=hashlib.sha256(json.dumps({"tokenizer": "adgi-utf8-byte-tokenizer-v1", "vocab_size": 260, "special_tokens": {"pad": 0, "bos": 1, "eos": 2, "unk": 3}, "encoding": "utf-8 bytes mapped to token_id=byte+4"}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(),
                 data_manifest_sha256="c" * 64,
                 optimizer_config={"lr": 1e-4},
                 tokenizer_metadata=tokenizer_metadata,
@@ -104,7 +105,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
                 self.assertTrue(torch.equal(value, before[name]), name)
 
     def test_rejects_tokenizer_or_memory_dimension_mismatch_before_restore(self):
-        tokenizer_metadata = {"tokenizer": "byte-utf8-v1", "vocab_size": 260, "bos_token_id": 1, "eos_token_id": 2}
+        tokenizer_metadata = {"tokenizer": "adgi-utf8-byte-tokenizer-v1", "vocab_size": 260, "special_tokens": {"pad": 0, "bos": 1, "eos": 2, "unk": 3}, "encoding": "utf-8 bytes mapped to token_id=byte+4"}
         source_trainer = _trainer(_model())
         optimizer = torch.optim.AdamW(source_trainer.parameters(), lr=1e-4)
         with tempfile.TemporaryDirectory() as directory:
@@ -114,18 +115,18 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
                 source_trainer,
                 optimizer,
                 global_step=1,
-                tokenizer_fingerprint=hashlib.sha256(b"byte-utf8-v1:vocab=260:bos=1:eos=2").hexdigest(),
+                tokenizer_fingerprint=hashlib.sha256(json.dumps({"tokenizer": "adgi-utf8-byte-tokenizer-v1", "vocab_size": 260, "special_tokens": {"pad": 0, "bos": 1, "eos": 2, "unk": 3}, "encoding": "utf-8 bytes mapped to token_id=byte+4"}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(),
                 data_manifest_sha256="b" * 64,
                 optimizer_config={"lr": 1e-4},
                 tokenizer_metadata=tokenizer_metadata,
             )
             target_model = _model()
             before = {name: value.detach().clone() for name, value in target_model.state_dict().items()}
-            with self.assertRaisesRegex(ValueError, "invalid bos_token_id"):
+            with self.assertRaisesRegex(ValueError, "metadata is invalid"):
                 _load_trained_causal_memory_checkpoint(
                     str(checkpoint),
                     target_model,
-                    {"tokenizer": "byte-utf8-v1", "vocab_size": 260, "bos_token_id": 9, "eos_token_id": 2},
+                    {"tokenizer": "adgi-utf8-byte-tokenizer-v1", "vocab_size": 260, "special_tokens": {"pad": 0, "bos": 9, "eos": 2, "unk": 3}, "encoding": "utf-8 bytes mapped to token_id=byte+4"},
                     chunk_tokens=8,
                     memory_capacity=4,
                     memory_slots=2,
