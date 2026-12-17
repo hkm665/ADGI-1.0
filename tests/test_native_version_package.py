@@ -138,6 +138,17 @@ class NativeVersionPackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "outside the base fingerprint parameter schema"):
                 build_version_package(root, metadata=metadata, artifacts=paths)
 
+    def test_tied_embedding_checkpoint_requires_lm_head_alias(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "missing-tied-alias"
+            metadata, paths = self.make_package(root)
+            checkpoint_path = root / paths["model_checkpoint"]
+            checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+            checkpoint["model_state"].pop("lm_head.weight", None)
+            torch.save(checkpoint, checkpoint_path)
+            with self.assertRaisesRegex(ValueError, "missing the lm_head.weight state alias"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
     def test_base_fingerprint_payload_digests_are_recomputed_and_bound_to_tokenizer_artifact(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "forged-architecture"
