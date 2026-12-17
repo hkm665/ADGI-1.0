@@ -236,6 +236,24 @@ The evaluation suite must include unseen words, nonce words, new names, misspell
 
 The 100% guarantees apply to deterministic representability and reconstruction under the declared input domain, not to semantic understanding or translation accuracy. Semantic coverage is measured empirically and must never be reported as 100% merely because every input received an ID.
 
+### 8.4 Fixed-width logical codes and unambiguous boundaries (owner's design preference)
+
+The owner prefers fixed-width codes to avoid variable-length codeword parsing and confusion between adjacent short/long code units. Adopt **fixed-width logical codewords as the default design constraint for the proposed native numeric language-code layer**. Do not serialize human-readable prefixes, separators, decimal digits or textual labels into the model input.
+
+Requirements:
+
+- Every codeword in a given encoded stream has exactly the same declared bit width. Boundaries are determined by position and width, not by prefix parsing, delimiter guessing or learned heuristics.
+- Define the encoded atom/token before assigning an ID: a codeword may represent a character, byte fallback unit, lexical item, multiword expression, structural marker or semantic symbol. Fixed width solves codeword boundary parsing; it does **not** by itself decide where natural-language words or phrases begin. Segmentation is a separate, explicit stage and must be deterministic/versioned or represented with explicit structural markers.
+- If multiple atom classes share one stream, reserve fixed bit fields or a versioned namespace/type table so a lexical ID cannot be misread as a byte, structural marker or semantic ID. The type scheme must not introduce variable-length prefixes.
+- Keep lexical IDs, semantic IDs and structural/control IDs logically distinct even if they share a fixed-width physical container.
+- Unknown input must use the same fixed-width fallback unit format; for byte fallback, each byte value is represented as a fixed-width code unit. Preserve original bytes and offsets for exact reconstruction.
+- Choose the actual width only after measuring required inventory capacity, reserved ranges, future growth, embedding-table cost and hardware/storage trade-offs. Do not prematurely declare 8/16/24/32 bits as final. A fixed-width logical ID does not imply allocating a dense embedding row for every possible numeric value: use a versioned ID-to-dense-index mapping or another sparse-safe model interface where appropriate.
+- Model input must receive integer IDs/embeddings directly, not textual spellings such as `ZH-001582`, `0x...` or a printed bit string. Report logical sequence length, physical bit count and embedding/model compute separately; bit packing alone does not reduce Transformer token count.
+
+Required tests: exact fixed-width framing across long streams; no boundary drift after insertions/deletions; mixed atom classes and reserved-ID collisions; all-zero/all-one and maximum-ID values; version migration; unknown-byte fallback; exact round-trip; and proof that model preprocessing never converts IDs into verbose textual strings.
+
+**Important trade-off:** fixed-width codes spend the same number of bits on frequent and rare units, so they may be less storage-efficient than entropy-coded variable-length streams. That is an explicit trade-off for deterministic framing and simpler parsing. Evaluate it against the actual objective; do not silently replace the owner's fixed-width preference with variable-length prefix coding.
+
 ### 8.3 Time-, context- and register-dependent lexical alignment (no permanent bilingual binding)
 
 **Never encode a translation choice as an immutable one-to-one identity.** A lexical ID identifies a language-specific form (or a defined lexical sense); it does not prescribe one permanent target-language word. A semantic ID identifies a concept/sense under a versioned ontology; it does not prescribe one universal surface expression in every language, region, era or communicative situation.
