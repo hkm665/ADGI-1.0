@@ -165,6 +165,32 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
             for name, value in target_model.state_dict().items():
                 self.assertTrue(torch.equal(value, before[name]), name)
 
+    def test_rejects_positive_step_checkpoint_without_optimizer_updates(self):
+        tokenizer_metadata = self._tokenizer_metadata()
+        source_trainer = _trainer(_model())
+        optimizer = torch.optim.AdamW(source_trainer.parameters(), lr=1e-4)
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "no-optimizer-updates.pt"
+            save_long_context_causal_checkpoint(
+                checkpoint,
+                source_trainer,
+                optimizer=optimizer,
+                global_step=1,
+                tokenizer_fingerprint=_tokenizer_fingerprint_from_metadata(tokenizer_metadata),
+                data_manifest_sha256="f" * 64,
+                optimizer_config={"lr": 1e-4},
+                tokenizer_metadata=tokenizer_metadata,
+            )
+            target_model = _model()
+            before = {name: value.detach().clone() for name, value in target_model.state_dict().items()}
+            with self.assertRaisesRegex(ValueError, "no completed optimizer update"):
+                _load_trained_causal_memory_checkpoint(
+                    str(checkpoint), target_model, tokenizer_metadata,
+                    chunk_tokens=8, memory_capacity=4, memory_slots=2,
+                )
+            for name, value in target_model.state_dict().items():
+                self.assertTrue(torch.equal(value, before[name]), name)
+
     def test_rejects_checkpoint_tensor_shape_mismatch_before_model_restore(self):
         tokenizer_metadata = self._tokenizer_metadata()
         source_trainer = _trainer(_model())
