@@ -259,6 +259,11 @@ class HALCPairedTokenIDAdapter:
             if model_id < BASE_VOCAB_SIZE or model_id >= model_vocab_size:
                 raise ValueError("surface map ID outside dictionary vocabulary")
             surface_map[surface] = model_id
+        expected_union_ids = set(range(BASE_VOCAB_SIZE, model_vocab_size))
+        if set(surface_map.values()) != expected_union_ids:
+            raise ValueError("surface map must cover every union dictionary model ID exactly once")
+        if len(set(surface_map.values())) != len(surface_map):
+            raise ValueError("each union dictionary surface must have a unique model ID")
 
         for index, entry in enumerate(tokenizer.entries):
             local_id = BASE_VOCAB_SIZE + index
