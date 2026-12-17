@@ -73,6 +73,27 @@ class FixedPhraseCoverageTests(unittest.TestCase):
         self.assertEqual(row["fixed_phrase_hits"], 1)
         self.assertEqual(row["fallback_bytes"], 0)
 
+    def test_unicode_word_boundary_prevents_embedded_english_matches(self):
+        payload = {
+            "training": [{"text": "manager approval manager approval xmanager approvalworkflow"}],
+            "holdout": [{"text": "xmanager approvalworkflow manager approval"}],
+            "candidates": [{
+                "surface": "manager approval",
+                "family_id": "approval",
+                "match_policy": "unicode_word_boundary",
+            }],
+            "family_completeness": {"approval": True},
+        }
+        row = analyze(payload, thresholds=(1.0,))["threshold_results"][0]
+        self.assertEqual(row["fixed_phrase_hits"], 1)
+        self.assertGreater(row["fallback_bytes"], 0)
+
+    def test_invalid_match_policy_fails_closed(self):
+        payload = self.payload()
+        payload["candidates"][0]["match_policy"] = ["substring"]
+        with self.assertRaises(ValueError):
+            analyze(payload)
+
     def test_incomplete_family_declaration_fails_closed(self):
         payload = self.payload()
         payload["family_completeness"]["approval_role"] = False
