@@ -21,6 +21,7 @@ from adgi.causal_memory_runtime import CausalMemoryRuntime
 from adgi.long_context_runtime import LongContextRuntime
 from adgi.native_tokenizer import ByteBPETokenizer
 from adgi.native_transformer import NativeTransformerConfig, build_model
+from adgi.native_training import load_native_checkpoint
 
 
 def _peak_rss_bytes() -> int:
@@ -38,6 +39,7 @@ def main() -> None:
     parser.add_argument("--bytes", type=int, default=102400,
                         help="exact UTF-8 source byte count; maximum 614400")
     parser.add_argument("--chunk-tokens", type=int, default=4096)
+    parser.add_argument("--checkpoint", default="", help="load a trained canonical 48-layer checkpoint; requires --tokenizer-metadata")
     parser.add_argument("--tokenizer-metadata", default="",
                         help="JSON ByteBPETokenizer metadata exported by the trained model; omitted means the untrained byte fallback")
     parser.add_argument("--device", choices=("cpu", "cuda", "auto"), default="auto")
@@ -63,6 +65,8 @@ def main() -> None:
         torch.set_num_threads(args.cpu_threads)
         torch.set_num_interop_threads(1)
 
+    if args.checkpoint and not args.tokenizer_metadata:
+        parser.error("--checkpoint requires --tokenizer-metadata exported from the same checkpoint")
     if args.tokenizer_metadata:
         metadata_path = Path(args.tokenizer_metadata)
         tokenizer_metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
@@ -81,6 +85,19 @@ def main() -> None:
     if args.chunk_tokens > config.max_seq_len:
         parser.error("--chunk-tokens cannot exceed canonical max_seq_len (4096)")
     model = build_model(config).to(device).eval()
+    checkpoint_sha256 = None
+    if args.checkpoint:
+        restored = load_native_checkpoint(args.checkpoint, model, map_location=device)
+        if dict(restored.get("tokenizer_metadata") or {}) != dict(tokenizer_metadata):
+            parser.error("checkpoint tokenizer metadata does not match --tokenizer-metadata")
+        checkpoint_digest = hashlib.sha256()
+        with open(args.checkpoint, "rb") as checkpoint_handle:
+            for checkpoint_chunk in iter(lambda: checkpoint_handle.read(1024 * 1024), b""):
+                checkpoint_digest.update(checkpoint_chunk)
+        checkpoint_sha256 = checkpoint_digest.hexdigest()
+        model_weights = "loaded_from_native_checkpoint"
+    else:
+        model_weights = "seeded_random_initialization"
     memory = None
     if args.causal_memory:
         memory = CausalMemoryRuntime(
@@ -141,18 +158,18 @@ def main() -> None:
         "schema_version": "adgi-long-context-runtime-capacity-v1",
         "status": "completed",
         "scope": "real 48-layer model forward/inference capacity; no language-quality claim",
-        "model_weights": "seeded_random_initialization; compute-path evidence only, not a trained model artifact",
+        "model_weights": model_weights,\n        "checkpoint_sha256": checkpoint_sha256,
         "source_bytes": len(raw),
         "source_sha256": source.sha256,
         "token_count": source.token_count,
         "token_ids_sha256": token_ids_sha256,
         "tokenizer": {
             "class": type(tokenizer).__name__,
-            "source": tokenizer_source,
+            "source": tokenizer_source,\n            "metadata_provided": bool(args.tokenizer_metadata),
             "vocab_size": tokenizer.vocab_size,
             "metadata_sha256": tokenizer_metadata_sha256,
             "metadata_file": args.tokenizer_metadata or None,
-            "qualified_production_tokenizer": bool(args.tokenizer_metadata),
+            "qualified_production_tokenizer": False,
         },
         "window_count": len(source.spans),
         "chunk_tokens": args.chunk_tokens,
@@ -195,7 +212,7 @@ def main() -> None:
         ),
         "limitations": [
             "Synthetic ASCII source; does not establish language comprehension.",
-            "Model weights are seeded random initialization unless a separately versioned trained checkpoint is integrated; this run is not model-quality evidence.",
+            "A trained checkpoint may be loaded for compute-path evidence, but synthetic ASCII input does not establish semantic quality.",\n            "Tokenizer metadata presence is recorded; production corpus/license provenance is not certified by this benchmark.",
             "Without --tokenizer-metadata, the benchmark uses the untrained byte fallback and is not production-tokenizer evidence.",
             "One source per fresh process; session restart persistence is not tested.",
             "Causal-memory mode uses randomly initialized memory weights unless explicitly replaced by a trained artifact.",
