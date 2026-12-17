@@ -1,6 +1,6 @@
 # ADGI system integration audit — 2026-12-17
 
-Reviewed candidate: `78af30d59d6eac60126f51fe4abf05770bc28ede`
+Reviewed candidate: `ac6ce7c724eb403e4d5394f0b17b5305b7efd0b1`
 PR: #133 (Draft; not merged or released)
 
 ## Purpose
@@ -26,7 +26,7 @@ A unit test for an isolated module proves neither system integration nor model c
 | Long-context request processing | `LongContextRuntime.process_request()` admits a canonical serialized request and processes bounded windows with evidence spans; `FullContextComputer` has a generation adapter. | **Not connected to the default serving path.** Native provider still fits/trims the prompt to `model.config.max_seq_len`. FullContext latent weights also need a verified training/checkpoint lifecycle before being trusted in serving. |
 | Foundation lexical retrieval | `FoundationCorpusRetriever` reads only validated `training_eligible.jsonl`, enforces provenance and invokes per-record ACL. | **Callable research/library API; not a default runtime handler.** |
 | Native dense / hybrid retrieval | `NativeDenseCorpusRetriever` requires a base checkpoint, retrieval checkpoint and matching tokenizer metadata; `HybridFoundationRetriever` fuses BM25+dense results over the same ACL corpus. | **Callable with qualified artifacts; not default serving.** Dense retrieval quality is not established by having the retriever class. |
-| Retrieval → Native evidence answer | Previously the retriever and `NativeTransformerEvidenceAnswerer` were separate components. This candidate adds `NativeEvidenceRAGPipeline`, composing retrieval, host ACL recheck and Native evidence-conditioned generation. | **New explicit public API integration.** It returns an unverified answer candidate, requires independent verification, and cannot dispatch external capabilities. Exact-head tests are pending. |
+| Retrieval → Native evidence answer | Previously the retriever and `NativeTransformerEvidenceAnswerer` were separate components. This candidate adds `NativeEvidenceRAGPipeline`, composing retrieval, host ACL recheck and Native evidence-conditioned generation. | **New explicit public API integration.** `NativeEvidenceRAGPipeline.from_checkpoint()` loads the Native answerer; `NLPSystem.answer_with_evidence()` exposes the host-injected pipeline. It returns an unverified answer candidate, requires independent verification, and cannot dispatch external capabilities. Host ACL callbacks and the retriever remain explicit dependencies. Exact-head tests are pending. |
 | Planner / verifier / executor | `nlp_task_pipeline` recalls and reconstructs plans, independently verifies them and simulates the caller-supplied declarative DSL. | **Connected for finite-state simulation only.** It explicitly does not turn model text into arbitrary external actions. |
 | MoE | Native Transformer has an opt-in MoE FFN implementation. | **Not exposed through the canonical `native_pretrain.py` CLI at this candidate.** MoE + activation checkpointing is deliberately rejected pending a validated aux-loss/router-stat recompute contract. |
 | EWC / approved replay | `train_native_transformer()` accepts EWC state/strength and approved replay buffer/count and persists their state in checkpoints. | **Training-function integration exists; canonical pretrain CLI does not expose this lifecycle.** Needs a separate verified-base continual-training entrypoint, not random-base pretraining flags. |
@@ -56,7 +56,10 @@ A unit test for an isolated module proves neither system integration nor model c
 ## Current implementation added during this audit
 
 - Added `adgi/native_rag.py` and exported `NativeEvidenceRAGPipeline` from the package surface.
-- Added `tests/test_native_rag.py` covering retrieval-to-generation wiring, ACL denial before model invocation, empty retrieval, callback identity and duplicate evidence rejection.
+- Added `NativeEvidenceRAGPipeline.from_checkpoint()` to load the answerer from a Native checkpoint with the same host ACL callback.
+- Added `NLPSystem.answer_with_evidence()` as the conversation subsystem's explicit host-injected entry point; no trusted scope or permission is inferred from model/user text.
+- Added `tests/test_native_rag.py` covering retrieval-to-generation wiring, ACL denial before model invocation, empty retrieval, callback identity, duplicate evidence rejection, checkpoint factory and NLPSystem API wiring.
+- Added the focused test to the Native Transformer workflow and updated architecture reachability classification.
 - Exact candidate SHA is recorded above. The new tests have not yet been run successfully on that exact SHA; no pass is claimed.
 
 This is a living integration ledger. Each row must be updated from exact-source inspection and exact-head test evidence as integration work proceeds.
