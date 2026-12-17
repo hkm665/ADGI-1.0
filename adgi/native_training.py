@@ -718,6 +718,10 @@ def train_native_transformer(
             lr=config.learning_rate,
             weight_decay=config.weight_decay,
         )
+    sampler = getattr(train_batches, "sampler", None)
+    sampler_state_dict = getattr(sampler, "state_dict", None)
+    sampler_load_state_dict = getattr(sampler, "load_state_dict", None)
+    sampler_set_epoch = getattr(sampler, "set_epoch", None)
     if resume_from is not None:
         restored = load_native_checkpoint(
             resume_from, model, optimizer=optimizer, map_location=device,
@@ -733,6 +737,13 @@ def train_native_transformer(
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
         prior_state = restored["training_state"]
+        saved_sampler_state = prior_state.get("sampler")
+        if callable(sampler_load_state_dict):
+            if not isinstance(saved_sampler_state, Mapping):
+                raise ValueError("checkpoint is missing deterministic data sampler state; exact resume is not possible")
+            sampler_load_state_dict(dict(saved_sampler_state))
+        elif saved_sampler_state is not None:
+            raise ValueError("checkpoint requires a deterministic sampler but the current loader does not provide one")
         prior_cl = prior_state.get("continual_learning", {})
         expected_method = "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled"
         if not isinstance(prior_cl, Mapping) or prior_cl.get("method", "disabled") != expected_method:
@@ -764,6 +775,8 @@ def train_native_transformer(
     model.train()
     stop = False
     for epoch_index in range(start_epoch, start_epoch + config.epochs):
+        if callable(sampler_set_epoch):
+            sampler_set_epoch(epoch_index)
         optimizer.zero_grad(set_to_none=True)
         pending = 0
         epoch_loss = 0.0
@@ -877,6 +890,7 @@ def train_native_transformer(
                         "strength": float(ewc_strength),
                         "state_schema": ewc_state.get("schema") if ewc_strength > 0 else None,
                     },
+                    "sampler": sampler_state_dict() if callable(sampler_state_dict) else None,
                     "replay": {
                         "samples_per_epoch": replay_count,
                         "seed": replay_seed,
