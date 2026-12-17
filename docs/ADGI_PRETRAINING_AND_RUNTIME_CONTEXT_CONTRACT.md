@@ -3,21 +3,21 @@
 Status: engineering baseline for review and implementation
 Scope: ADGI-1.0 model training, long-context runtime, and release acceptance
 Canonical model context window: 256K tokens; first stable acceptance milestone: 128K tokens
-Separate compatibility ingress limit: 614,400 UTF-8 bytes (600 KiB) for the external-LLM conversation adapter only
+Separate raw UTF-8 intake safety guard: configurable 4 MiB default; not a model context limit
 
 ## 1. Non-negotiable separation of requirements
 
-The canonical context requirement is token-based: 128K tokens is the first stable end-to-end milestone and 256K tokens is the formal first-generation design target. The separate 614,400-byte (600 KiB) limit is retained only as a raw-input compatibility constraint for the external-LLM conversation adapter; it does not define model context capacity and is not the primary long-context research target.
+The canonical context requirement is token-based: 128K tokens is the first stable end-to-end milestone and 256K tokens is the formal first-generation design target. Raw UTF-8 intake has a configurable 4 MiB safety guard to protect allocations. The old 614,400-byte threshold is retired as a product constraint. The authoritative limit is the exact serialized-prompt token budget, including system/history/current input/retrieval/tools and output reservation.
 
 These quantities must never be conflated:
 
-- **Payload bytes**: UTF-8 bytes received by the service. The external-LLM compatibility adapter retains a separate 614,400-byte raw-input limit; it does not define the model's context window.
+- **Payload bytes**: UTF-8 bytes received by the service. A configurable 4 MiB raw-input safety guard is applied independently; it does not define the model's context window.
 - **Token count**: tokenizer output for the exact payload. It is measured after tokenization and varies with language, code, whitespace, and tokenizer design.
 - **Model context capacity**: the total token budget for one request, including system instructions, history, current input, retrieved memory, tools and output reservation. The canonical roadmap is 128K stable / 256K formal design; a byte limit alone does not establish this capacity.
-- **Training sequence length**: the number of tokens in an individual optimizer sample. It is selected from data distribution, hardware budget and curriculum; it is independent of both the model context window and the byte-ingress compatibility cap.
+- **Training sequence length**: the number of tokens in an individual optimizer sample. It is selected from data distribution, hardware budget and curriculum; it is independent of both the model context window and the raw-byte safety guard.
 - **Corpus volume**: total unique, quality-controlled training tokens across all sources. This is a separate scale variable.
 
-A release claim must state the token context budget, tokenizer/version, model profile, execution semantics and measured hardware. Report the 614,400-byte compatibility ingress check separately; do not present it as a context-window milestone.
+A release claim must state the token context budget, tokenizer/version, model profile, execution semantics and measured hardware. Report raw-byte safety checks separately; do not present them as context-window milestones.
 
 ## 2. Pretraining system
 
@@ -75,7 +75,7 @@ A run that improves training loss while degrading held-out quality is not an acc
 
 ### 3.1 Ingress contract
 
-- Enforce the configured whole-request token budget (128K first stable milestone; 256K formal design target). Separately preserve the 614,400-byte raw-input compatibility limit only where the external-LLM adapter requires it.
+- Enforce the configured whole-request token budget (128K first stable milestone; 256K formal design target). Apply the configurable 4 MiB raw-byte safety guard separately; it is a resource-protection setting and can be tuned by deployment policy.
 - Preserve the exact original byte stream and strict decoding behavior; no silent replacement, trimming, newline normalization, or truncation.
 - Return explicit errors for invalid encoding or configured size overflow.
 - Maintain reversible mapping between source byte offsets, Unicode character offsets, token offsets, chunks, and evidence spans.
@@ -108,7 +108,7 @@ The following are separate gates and must all be reported independently.
 
 | Gate | Required evidence |
 |---|---|
-| Byte compatibility | External-LLM adapter's 614,400-byte raw-input boundary, strict UTF-8 and exact round-trip; report separately from model context capacity |
+| Byte compatibility | Configurable 4 MiB raw-byte safety guard, strict UTF-8 and exact round-trip; include payloads above the retired 614,400-byte threshold and report separately from model context capacity |
 | Token accounting | Tokenizer/version and exact token count; byte-to-token offsets preserved |
 | Coverage | Every admitted token/span accounted for exactly once in the declared processing plan; no hidden truncation |
 | Layer execution | Hooks/counters prove all 48 physical Transformer blocks execute for all scheduled chunks |
@@ -133,7 +133,7 @@ Payload integrity, token admission, complete processing coverage, actual 48-laye
 One canonical version source, reproducible wheel/sdist, clean isolated installation, exact-head full regression, native model tests, documented limitations, and release artifacts with hashes.
 
 Passing one gate never implies another gate passed. In particular:
-- a byte-ingress compatibility test does not prove model context capacity or pretraining quality;
+- a raw-byte safety test does not prove model context capacity or pretraining quality;
 - a short-sample pretraining run does not prove 128K/256K runtime context capability;
 - a synthetic compute benchmark does not prove semantic learning;
 - a unit test for chunk coverage does not prove long-range reasoning quality.
@@ -152,8 +152,8 @@ For every proposed optimization or architectural change:
 ## 7. Immediate implementation order
 
 1. Audit the current pretraining data builder, tokenizer, packer, trainer, and evaluation path against Section 2.
-2. Audit whole-request token budgeting, tokenizer/position mapping, bounded-window execution and cross-window memory against Section 3; keep byte-ingress compatibility checks separate.
-3. Build separate CI acceptance suites for pretraining and runtime; remove any test that treats 600 KiB as a mandatory pretraining sample.
+2. Audit whole-request token budgeting, tokenizer/position mapping, bounded-window execution and cross-window memory against Section 3; keep raw-byte safety checks separate.
+3. Build separate CI acceptance suites for pretraining and runtime; remove any test that treats a fixed byte count as a mandatory pretraining sample.
 4. Implement missing behavior and tests in the existing ADGI architecture; do not replace the architecture wholesale.
 5. Run measured short/moderate pretraining experiments and independent long-context runtime tests.
 6. Do not mark alpha.89 releasable until the exact integrated candidate passes all release gates applicable to its declared scope.
