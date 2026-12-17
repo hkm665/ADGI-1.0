@@ -15,6 +15,7 @@ from .native_data import (
     round_source_corpus_fingerprint,
 )
 from .native_tokenizer import ByteBPETokenizer
+from .halc import HALCTokenizer
 from .multi_round_extraction import LEDGER_SCHEMA, ledger_digest
 from .native_training import _validated_multi_round_metadata
 from .native_training import (
@@ -50,6 +51,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--heads", type=int)
     parser.add_argument("--kv-heads", type=int)
     parser.add_argument("--d-ff", type=int)
+    parser.add_argument("--tokenizer-backend", choices=("byte_bpe", "halc"), default="byte_bpe", help="tokenizer used by Native training")
+    parser.add_argument("--halc-dictionary", help="JSON file containing explicitly approved HALC dictionary entries; required for --tokenizer-backend halc")
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
     parser.add_argument("--require-provenance", action="store_true", help="reject documents without explicit license status and license reference")
@@ -80,6 +83,29 @@ def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int)
         raise ValueError("training partition contains no tokenizer training text")
     return samples
 
+
+
+def _load_halc_dictionary(path: str) -> HALCTokenizer:
+    if not path:
+        raise ValueError("--tokenizer-backend halc requires --halc-dictionary")
+    with open(path, "r", encoding="utf-8") as handle:
+        payload = json.load(handle)
+    if isinstance(payload, dict) and payload.get("schema") == HALCTokenizer.tokenizer_id:
+        return HALCTokenizer.from_metadata(payload)
+    entries = payload.get("entries") if isinstance(payload, dict) else payload
+    if not isinstance(entries, list):
+        raise ValueError("HALC dictionary JSON must be a list of approved entries or an HALC metadata object")
+    # Production training never silently promotes mined candidates. Every entry
+    # must carry the explicit approved admission status checked by HALCTokenizer.
+    return HALCTokenizer.from_metadata({
+        "schema": HALCTokenizer.tokenizer_id,
+        "base_vocab_size": HALCTokenizer.BASE_VOCAB_SIZE,
+        "vocab_size": HALCTokenizer.BASE_VOCAB_SIZE + len(entries),
+        "entries": entries,
+        "dictionary_sha256": __import__("hashlib").sha256(
+            json.dumps(entries, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest(),
+    })
 
 
 def _canonical_json_sha256(value) -> str:
@@ -241,7 +267,9 @@ def main(argv=None) -> int:
             raise ValueError("resume checkpoint has an unsupported schema")
         saved_metadata = resume_payload.get("tokenizer_metadata") or {}
         tokenizer_name = saved_metadata.get("tokenizer")
-        if tokenizer_name == ByteBPETokenizer.tokenizer_id:
+        if saved_metadata.get("schema") == HALCTokenizer.tokenizer_id:
+            tokenizer = HALCTokenizer.from_metadata(saved_metadata)
+        elif tokenizer_name == ByteBPETokenizer.tokenizer_id:
             tokenizer = ByteBPETokenizer.from_metadata(saved_metadata)
         elif saved_metadata.get("kind") == "byte-utf8-v1":
             tokenizer = ByteTokenizer()
@@ -253,10 +281,15 @@ def main(argv=None) -> int:
             include_context=args.use_cognitive_context,
             max_bytes=args.tokenizer_sample_bytes,
         )
-        tokenizer = ByteBPETokenizer.train(
-            samples,
-            vocab_size=args.tokenizer_vocab_size,
-        )
+        if args.tokenizer_backend == "halc":
+            tokenizer = _load_halc_dictionary(args.halc_dictionary)
+        else:
+            if args.halc_dictionary:
+                raise ValueError("--halc-dictionary is only valid with --tokenizer-backend halc")
+            tokenizer = ByteBPETokenizer.train(
+                samples,
+                vocab_size=args.tokenizer_vocab_size,
+            )
     train_loader, validation_loader, manifest = build_text_dataloaders(
         args.data,
         batch_size=args.batch_size,
