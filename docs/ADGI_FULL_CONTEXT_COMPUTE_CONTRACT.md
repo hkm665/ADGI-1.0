@@ -26,6 +26,8 @@ This does not mean every token remains simultaneously present in every attention
 
 The manifest supplied to `compute_manifest_context()` must therefore represent the exact canonical serialized request, not merely the raw current-user message. The 4 MiB raw-payload safety guard remains a separate ingress concern; the 128K/256K limits are token budgets.
 
+For `generate_with_manifest_context()`, every row of `prompt_input_ids` must equal the tokenizer output for that same canonical manifest serialization. The adapter rejects mismatches before changing module train/eval modes or executing a Transformer layer. It tokenizes the manifest once, uses those exact IDs for budget admission and FullContext computation, and reserves `max_new_tokens`. This prevents a budget check on one string followed by generation from a different prompt.
+
 Relevant adapters:
 - `compute_manifest_context()`: verified manifest through full-context computation.
 - `generate_with_manifest_context()`: verified manifest through context computation and the normal `model.generate(..., cognitive_state_mode="cross_attention")` path.
