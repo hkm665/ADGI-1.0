@@ -184,6 +184,8 @@ def run(args) -> dict:
                        "memory_aux_loss_per_write": 0.0}
         epoch_lm_loss_numerator = 0.0
         epoch_memory_loss_numerator = 0.0
+        epoch_cmr_gradient_sq_by_parameter = {}
+        epoch_cmr_post_clip_gradient_sq_by_parameter = {}
         for offset in range(0, len(order), args.documents_per_step):
             group = [train[i] for i in order[offset:offset + args.documents_per_step]]
             token_counts = [len(ids) - 1 for _, ids in group]
@@ -225,6 +227,9 @@ def run(args) -> dict:
                 norm_sq = float(parameter.grad.detach().float().pow(2).sum().cpu())
                 grad_norm_sq += norm_sq
                 cmr_gradient_l2_by_parameter[name] = math.sqrt(norm_sq)
+                epoch_cmr_gradient_sq_by_parameter[name] = (
+                    epoch_cmr_gradient_sq_by_parameter.get(name, 0.0) + norm_sq
+                )
             torch.nn.utils.clip_grad_norm_(trainer.parameters(), 1.0)
             for name, parameter in trainer.named_parameters():
                 if name not in memory_names or parameter.grad is None:
@@ -232,13 +237,24 @@ def run(args) -> dict:
                 norm_sq = float(parameter.grad.detach().float().pow(2).sum().cpu())
                 clipped_grad_norm_sq += norm_sq
                 cmr_clipped_gradient_l2_by_parameter[name] = math.sqrt(norm_sq)
+                epoch_cmr_post_clip_gradient_sq_by_parameter[name] = (
+                    epoch_cmr_post_clip_gradient_sq_by_parameter.get(name, 0.0) + norm_sq
+                )
             optimizer.step()
             optimizer_steps += 1
             epoch_stats["optimizer_steps"] += 1
-            epoch_stats["cmr_gradient_l2"] = math.sqrt(grad_norm_sq)
-            epoch_stats["cmr_post_clip_gradient_l2"] = math.sqrt(clipped_grad_norm_sq)
-            epoch_stats["cmr_gradient_l2_by_parameter"] = cmr_gradient_l2_by_parameter
-            epoch_stats["cmr_post_clip_gradient_l2_by_parameter"] = cmr_clipped_gradient_l2_by_parameter
+        epoch_stats["cmr_gradient_l2_by_parameter"] = {
+            name: math.sqrt(value)
+            for name, value in epoch_cmr_gradient_sq_by_parameter.items()
+        }
+        epoch_stats["cmr_post_clip_gradient_l2_by_parameter"] = {
+            name: math.sqrt(value)
+            for name, value in epoch_cmr_post_clip_gradient_sq_by_parameter.items()
+        }
+        epoch_stats["cmr_gradient_l2"] = math.sqrt(sum(epoch_cmr_gradient_sq_by_parameter.values()))
+        epoch_stats["cmr_post_clip_gradient_l2"] = math.sqrt(
+            sum(epoch_cmr_post_clip_gradient_sq_by_parameter.values())
+        )
         epoch_stats["lm_loss_nats_per_token"] = epoch_lm_loss_numerator / max(
             epoch_stats["target_tokens"], 1
         )
