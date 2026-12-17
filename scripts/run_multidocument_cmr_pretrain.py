@@ -369,6 +369,18 @@ def run(args) -> dict:
     if changed_count <= 0:
         raise RuntimeError("CMR run produced no measurable writer/reducer/reader parameter updates")
 
+    expected_reset_count = len(train) * args.epochs
+    if memory_reset_count != expected_reset_count or len(memory_reset_audit) != expected_reset_count:
+        raise RuntimeError("CMR per-document memory reset audit count is incomplete")
+    if any(
+        not event["reset_verified"]
+        or event["state_digest_after"] != empty_memory_state_digest
+        or event["initial_empty_digest"] != empty_memory_state_digest
+        or event["cross_document_state_injected"]
+        for event in memory_reset_audit
+    ):
+        raise RuntimeError("CMR per-document memory reset audit failed closed")
+
     tokenizer_meta = tokenizer_info["tokenizer_metadata"]
     save_long_context_causal_checkpoint(
         args.output, trainer, optimizer=optimizer,
