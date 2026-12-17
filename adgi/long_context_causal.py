@@ -7,6 +7,7 @@ produced by earlier chunks; its own summary becomes visible starting next chunk.
 from __future__ import annotations
 
 from typing import Any
+import math
 
 import torch
 from torch import nn
@@ -40,6 +41,7 @@ class LongContextCausalTrainer(nn.Module):
         memory_backend: str = "latent_reducer",
         causal_retrieval_slots: int = 8,
         causal_temporal_decay: float = 1e-4,
+        memory_aux_loss_coefficient: float = MEMORY_AUX_LOSS_COEFFICIENT,
     ) -> None:
         super().__init__()
         for name, value in (
@@ -59,6 +61,8 @@ class LongContextCausalTrainer(nn.Module):
             raise ValueError("memory_backend must be 'latent_reducer' or 'causal_retrieval'")
         if isinstance(causal_retrieval_slots, bool) or not isinstance(causal_retrieval_slots, int) or causal_retrieval_slots <= 0:
             raise ValueError("causal_retrieval_slots must be a positive integer")
+        if isinstance(memory_aux_loss_coefficient, bool) or not isinstance(memory_aux_loss_coefficient, (int, float)) or not math.isfinite(float(memory_aux_loss_coefficient)) or memory_aux_loss_coefficient < 0:
+            raise ValueError("memory_aux_loss_coefficient must be finite and non-negative")
         if not isinstance(activation_checkpointing, bool):
             raise TypeError("activation_checkpointing must be a boolean")
         if gradient_horizon_chunks is not None and (
@@ -76,6 +80,7 @@ class LongContextCausalTrainer(nn.Module):
         self.memory_slots = memory_slots
         self.causal_retrieval_slots = causal_retrieval_slots
         self.causal_temporal_decay = float(causal_temporal_decay)
+        self.memory_aux_loss_coefficient = float(memory_aux_loss_coefficient)
         if memory_backend == "latent_reducer":
             self.chunk_queries = nn.Parameter(
                 torch.empty(1, chunk_latent_count, model.config.d_model)
@@ -372,7 +377,7 @@ class LongContextCausalTrainer(nn.Module):
             "loss": (
                 lm_loss
                 + moe_aux_loss * getattr(self.model.config, "moe_aux_loss_coefficient", 0.0)
-                + memory_aux_loss * self.MEMORY_AUX_LOSS_COEFFICIENT
+                + memory_aux_loss * self.memory_aux_loss_coefficient
             ),
             "lm_loss": lm_loss,
             "moe_aux_loss": moe_aux_loss,
@@ -419,6 +424,8 @@ class LongContextCausalTrainer(nn.Module):
         input_ids: torch.Tensor,
         *,
         attention_mask: torch.Tensor | None = None,
+        lm_loss_scale: float = 1.0,
+        memory_loss_scale: float = 1.0,
     ) -> dict[str, Any]:
         """Backpropagate one document with a bounded live graph under TBPTT.
 
@@ -428,8 +435,16 @@ class LongContextCausalTrainer(nn.Module):
         gradients accumulate across windows and are applied by the caller once
         per document. FULL_BPTT intentionally retains the single-window path.
         """
+        for name, value in (("lm_loss_scale", lm_loss_scale), ("memory_loss_scale", memory_loss_scale)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value < 0:
+                raise ValueError(f"{name} must be finite and non-negative")
         if self.gradient_horizon_chunks is None:
             result = self.forward(input_ids, attention_mask=attention_mask)
+            result["loss"] = (
+                result["lm_loss"] * float(lm_loss_scale)
+                + result["moe_aux_loss"] * float(getattr(self.model.config, "moe_aux_loss_coefficient", 0.0)) * float(lm_loss_scale)
+                + result["memory_aux_loss"] * self.memory_aux_loss_coefficient * float(memory_loss_scale)
+            )
             result["loss"].backward()
             result["backward_performed"] = True
             result["backward_strategy"] = "FULL_BPTT"
@@ -488,10 +503,10 @@ class LongContextCausalTrainer(nn.Module):
             # windowed TBPTT disagree with the equivalent single forward pass
             # whenever the final window has a different number of memory writes.
             window_objective = (
-                result["lm_loss"] * target_scale
-                + result["moe_aux_loss"] * (moe_coefficient * target_scale)
+                result["lm_loss"] * (target_scale * float(lm_loss_scale))
+                + result["moe_aux_loss"] * (moe_coefficient * target_scale * float(lm_loss_scale))
                 + result["memory_aux_loss"] * (
-                    self.MEMORY_AUX_LOSS_COEFFICIENT * memory_scale
+                    self.memory_aux_loss_coefficient * memory_scale * float(memory_loss_scale)
                 )
             )
             window_objective.backward()
@@ -504,7 +519,7 @@ class LongContextCausalTrainer(nn.Module):
             weighted_loss = (
                 weighted_lm_loss
                 + weighted_moe_aux_loss * moe_coefficient
-                + weighted_memory_aux_loss * self.MEMORY_AUX_LOSS_COEFFICIENT
+                + weighted_memory_aux_loss * self.memory_aux_loss_coefficient
             )
             for target_start, target_end in result["chunk_target_ranges"]:
                 coverage[target_start - 1:target_end - 1] += 1
@@ -553,6 +568,7 @@ class LongContextCausalTrainer(nn.Module):
             "activation_checkpointing": self.activation_checkpointing,
             "gradient_mode": "TBPTT",
             "gradient_horizon_chunks": self.gradient_horizon_chunks,
+            "memory_aux_loss_coefficient": self.memory_aux_loss_coefficient,
             "backward_strategy": "WINDOWED_TBPTT",
             "direct_attention_span": self.chunk_size,
             "backward_performed": True,
@@ -562,7 +578,7 @@ class LongContextCausalTrainer(nn.Module):
 
 # Dedicated checkpoint contract for this objective. The native model-only
 # checkpoint schema cannot represent the trainer-owned compressor/reducer.
-LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA = "adgi-long-context-causal-checkpoint-v2"
+LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA = "adgi-long-context-causal-checkpoint-v3"
 
 
 def _long_context_checkpoint_identity(
@@ -604,6 +620,7 @@ def _long_context_checkpoint_identity(
         "memory_backend": trainer.memory_backend,
         "causal_retrieval_slots": trainer.causal_retrieval_slots,
         "causal_temporal_decay": trainer.causal_temporal_decay,
+        "memory_aux_loss_coefficient": trainer.memory_aux_loss_coefficient,
         "activation_checkpointing": trainer.activation_checkpointing,
         "gradient_mode": "TBPTT" if trainer.gradient_horizon_chunks is not None else "FULL_BPTT",
         "gradient_horizon_chunks": trainer.gradient_horizon_chunks,
