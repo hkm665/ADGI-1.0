@@ -10,25 +10,22 @@ from scripts.run_single_document_fit_transfer import (
 
 
 class SingleDocumentFitTransferInputTests(unittest.TestCase):
-    def test_requires_exact_600_kib_valid_utf8_and_returns_sha256(self):
-        raw = ("订单交付与系统验收。".encode("utf-8") * (EXPECTED_BYTES // len("订单交付与系统验收。".encode("utf-8")) + 1))[:EXPECTED_BYTES]
-        # Truncation must not split a multibyte character.
-        raw = raw[:len(raw.decode("utf-8", errors="ignore").encode("utf-8"))]
-        raw += b" " * (EXPECTED_BYTES - len(raw))
+    def test_accepts_variable_size_valid_utf8_and_returns_sha256(self):
+        raw = "普通预训练样本可以按 token 长度切块。".encode("utf-8") * 7
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "train.txt"
             path.write_bytes(raw)
             loaded, digest = _read_document(str(path))
-        self.assertEqual(len(loaded), EXPECTED_BYTES)
+        self.assertEqual(loaded, raw)
         self.assertEqual(len(digest), 64)
 
-    def test_rejects_wrong_size_and_invalid_utf8(self):
+    def test_optional_exact_size_guard_and_invalid_utf8(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "source.txt"
-            path.write_bytes(b"too short")
-            with self.assertRaisesRegex(ValueError, "exactly 614400"):
-                _read_document(str(path))
-            path.write_bytes(b"x" * (EXPECTED_BYTES - 1) + b"\xff")
+            path.write_bytes(b"short valid sample")
+            with self.assertRaisesRegex(ValueError, "exactly 99"):
+                _read_document(str(path), expected_bytes=99)
+            path.write_bytes(b"x" * 17 + b"\\xff")
             with self.assertRaises(UnicodeDecodeError):
                 _read_document(str(path))
 
