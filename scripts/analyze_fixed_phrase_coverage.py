@@ -65,8 +65,8 @@ def _load_rows(value: object, name: str) -> list[str]:
 
 def analyze(payload: dict, *, codeword_bytes: int = 2,
             thresholds: Iterable[float] = (0.0, 0.4, 0.6, 0.8, 1.0)) -> dict:
-    if isinstance(codeword_bytes, bool) or not isinstance(codeword_bytes, int) or codeword_bytes < 1:
-        raise ValueError("codeword_bytes must be a positive integer")
+    if isinstance(codeword_bytes, bool) or not isinstance(codeword_bytes, int) or not 1 <= codeword_bytes <= 8:
+        raise ValueError("codeword_bytes must be an integer from 1 through 8")
     train = _load_rows(payload.get("training"), "training")
     holdout = _load_rows(payload.get("holdout"), "holdout")
     raw_candidates = payload.get("candidates")
