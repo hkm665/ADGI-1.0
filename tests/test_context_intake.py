@@ -4,7 +4,6 @@ import unittest
 
 from adgi.context_intake import (
     DEFAULT_MAX_REQUEST_BYTES,
-    MIN_REQUEST_BYTES,
     ingest_request_context,
     profile_context_manifest,
     reconstruct_request_context,
@@ -24,9 +23,9 @@ class RequestContextIntakeTests(unittest.TestCase):
     def test_rejects_lone_unicode_surrogate_as_explicit_value_error(self):
         with self.assertRaisesRegex(ValueError, "surrogate"):
             ingest_request_context("\ud800")
-    def test_accepts_exact_600_kib_multibyte_payload_without_loss(self):
-        text = "汉" * (MIN_REQUEST_BYTES // 3)
-        self.assertEqual(len(text.encode("utf-8")), MIN_REQUEST_BYTES)
+    def test_accepts_multimegabyte_multibyte_payload_without_loss(self):
+        text = "汉" * (DEFAULT_MAX_REQUEST_BYTES // 3)
+        self.assertEqual(len(text.encode("utf-8")), DEFAULT_MAX_REQUEST_BYTES)
         manifest = ingest_request_context(text, chunk_bytes=8192)
         self.assertEqual(manifest["source_byte_length"], MIN_REQUEST_BYTES)
         self.assertEqual(manifest["chunking_policy"], "paragraph-first-utf8-safe-contiguous-v1")
@@ -35,7 +34,7 @@ class RequestContextIntakeTests(unittest.TestCase):
         self.assertEqual(len(raw), MIN_REQUEST_BYTES)
         self.assertEqual(raw, text.encode("utf-8"))
 
-    def test_accepts_exact_default_one_mib_capacity(self):
+    def test_accepts_exact_default_four_mib_capacity(self):
         payload = "x" * DEFAULT_MAX_REQUEST_BYTES
         manifest = ingest_request_context(payload, chunk_bytes=8192)
         self.assertEqual(manifest["source_byte_length"], DEFAULT_MAX_REQUEST_BYTES)
