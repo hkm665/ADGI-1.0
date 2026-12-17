@@ -13,6 +13,42 @@ from adgi.native_evidence_answerer import NativeTransformerEvidenceAnswerer
 from adgi.native_rag import NativeEvidenceRAGPipeline
 from adgi.nlp_system import NLPSystem, NLPSystemError
 
+if torch is not None:
+    class LongContextFakeModel(torch.nn.Module):
+        def __init__(self, tokenizer):
+            super().__init__()
+            self.anchor = torch.nn.Parameter(torch.zeros(1))
+            self.token_embedding = torch.nn.Embedding(260, 4)
+            self.layers = torch.nn.ModuleList([torch.nn.Identity() for _ in range(48)])
+            self.config = SimpleNamespace(
+                max_seq_len=2048, n_layers=48, d_model=4,
+                enable_lcsi=False, vocab_size=260,
+            )
+            self.tokenizer = tokenizer
+            self.forward_calls = 0
+
+        def forward(self, input_ids, **kwargs):
+            self.forward_calls += 1
+            hidden = self.token_embedding(input_ids)
+            for layer in self.layers:
+                hidden = layer(hidden)
+            return {"hidden_states": hidden}
+
+        def generate(self, input_ids, **kwargs):
+            answer = torch.tensor(
+                [self.tokenizer.encode(
+                    "The approved source supports feature X.",
+                    add_bos=False, add_eos=False,
+                )],
+                dtype=torch.long,
+                device=input_ids.device,
+            )
+            return torch.cat((input_ids, answer), dim=1)
+else:
+    class LongContextFakeModel:
+        pass
+
+
 
 class StubRetriever:
     def __init__(self, hits):
@@ -110,6 +146,84 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             self.retriever.last_kwargs["trusted_scope"],
             {"tenant_id": "tenant-a", "subject": "user-a"},
         )
+
+    def test_long_source_is_processed_in_windows_then_answered_from_source_scoped_evidence(self):
+        from adgi.long_context_runtime import LongContextRuntime
+
+        model = LongContextFakeModel(self.tokenizer)
+        answerer = NativeTransformerEvidenceAnswerer(
+            model,
+            tokenizer=self.tokenizer,
+            max_new_tokens=64,
+            as_of="2026-12-17T01:00:00Z",
+            authorization_check=self.authorize,
+        )
+        pipeline = NativeEvidenceRAGPipeline(
+            self.retriever,
+            answerer,
+            domain="software",
+            trusted_scope={"tenant_id": "tenant-a", "subject": "user-a"},
+            authorize_evidence=self.authorize,
+        )
+        runtime = LongContextRuntime(model, self.tokenizer, chunk_tokens=64)
+        raw = ("Feature X is supported in version 4.2. " * 12).encode("utf-8")
+        source_authorizations = []
+
+        def authorize_source(scope, source_id, digest):
+            source_authorizations.append((dict(scope), source_id, digest))
+            return True
+
+        result = pipeline.answer_from_long_source(
+            runtime,
+            source_id="tenant-a-document-1",
+            raw_bytes=raw,
+            question="Is feature X supported?",
+            knowledge_kind="capability",
+            authorize_source=authorize_source,
+        )
+        self.assertEqual(result["status"], "answer_candidate_generated")
+        self.assertGreater(result["long_context"]["processed_chunk_count"], 1)
+        self.assertEqual(result["long_context"]["source_byte_length"], len(raw))
+        self.assertTrue(result["long_context"]["all_source_bytes_preserved"])
+        self.assertTrue(result["long_context"]["all_source_tokens_processed"])
+        self.assertEqual(
+            result["long_context"]["attention_semantics"],
+            "bounded_windows_not_dense_global_attention",
+        )
+        self.assertTrue(result["retrieval"]["hits"])
+        self.assertTrue(all(
+            hit["source_ref"].startswith("adgi-context://tenant-a-document-1/")
+            for hit in result["retrieval"]["hits"]
+        ))
+        self.assertEqual(model.forward_calls, result["long_context"]["processed_chunk_count"])
+        self.assertGreaterEqual(len(source_authorizations), 2)
+
+    def test_long_source_acl_denial_happens_before_any_model_window(self):
+        from adgi.long_context_runtime import LongContextRuntime
+
+        model = LongContextFakeModel(self.tokenizer)
+        answerer = NativeTransformerEvidenceAnswerer(
+            model, tokenizer=self.tokenizer,
+            authorization_check=self.authorize,
+            as_of="2026-12-17T01:00:00Z",
+        )
+        pipeline = NativeEvidenceRAGPipeline(
+            self.retriever, answerer, domain="software",
+            trusted_scope={"tenant_id": "tenant-a"},
+            authorize_evidence=self.authorize,
+        )
+        runtime = LongContextRuntime(model, self.tokenizer, chunk_tokens=64)
+        with self.assertRaisesRegex(PermissionError, "denied"):
+            pipeline.answer_from_long_source(
+                runtime,
+                source_id="forbidden-source",
+                raw_bytes=b"private source material",
+                question="What is in this source?",
+                knowledge_kind="capability",
+                authorize_source=lambda scope, source_id, digest: False,
+            )
+        self.assertEqual(model.forward_calls, 0)
+        self.assertNotIn("forbidden-source", runtime.sources)
 
     def test_denied_record_never_reaches_model_generation(self):
         calls = []
