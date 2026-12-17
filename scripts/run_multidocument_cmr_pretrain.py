@@ -316,7 +316,7 @@ def run(args) -> dict:
                     "state_digest_after_reset": empty_memory_digest,
                     "initial_empty_state_digest": empty_memory_digest,
                     "explicit_none_initial_state": True,
-                    "cross_document_read": False,
+                    "cross_document_state_supplied": False,
                 }
                 if reset_event["state_digest_after_reset"] != reset_event["initial_empty_state_digest"]:
                     raise RuntimeError("request-local CMR reset digest does not match empty state")
@@ -460,8 +460,8 @@ def run(args) -> dict:
                 event["state_digest_after_reset"] == empty_memory_digest
                 for event in reset_audit_events
             ),
-            "cross_document_read_count": sum(
-                1 for event in reset_audit_events if event["cross_document_read"]
+            "cross_document_state_supplied_count": sum(
+                1 for event in reset_audit_events if event["cross_document_state_supplied"]
             ),
             "events": reset_audit_events,
         },
