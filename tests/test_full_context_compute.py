@@ -718,14 +718,14 @@ class FullContextComputeTests(unittest.TestCase):
         result = compute_manifest_context(
             manifest, tokenizer=ByteTokenizer(), computer=computer, device="cpu"
         )
-        self.assertEqual(result["source_byte_length"], MIN_REQUEST_CAPACITY_BYTES)
-        self.assertEqual(result["token_count"], MIN_REQUEST_CAPACITY_BYTES)
+        self.assertEqual(result["source_byte_length"], FIRST_STABLE_CONTEXT_MILESTONE_TOKENS)
+        self.assertEqual(result["token_count"], FIRST_STABLE_CONTEXT_MILESTONE_TOKENS)
         self.assertTrue(result["all_tokens_processed"])
-        self.assertEqual(result["processed_tokens"].tolist(), [MIN_REQUEST_CAPACITY_BYTES])
-        self.assertEqual(model.seen_tokens, MIN_REQUEST_CAPACITY_BYTES)
+        self.assertEqual(result["processed_tokens"].tolist(), [FIRST_STABLE_CONTEXT_MILESTONE_TOKENS])
+        self.assertEqual(model.seen_tokens, FIRST_STABLE_CONTEXT_MILESTONE_TOKENS)
         self.assertEqual(
             model.calls,
-            ((MIN_REQUEST_CAPACITY_BYTES + 2047) // 2048 + computer.chunk_batch_size - 1)
+            ((FIRST_STABLE_CONTEXT_MILESTONE_TOKENS + 2047) // 2048 + computer.chunk_batch_size - 1)
             // computer.chunk_batch_size,
         )
 
