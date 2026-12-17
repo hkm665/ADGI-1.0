@@ -44,6 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--d-ff", type=int)
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
+    parser.add_argument("--require-provenance", action="store_true", help="reject documents without explicit license status and license reference")
     parser.add_argument("--device", default="cpu")
     return parser
 
@@ -137,6 +138,11 @@ def main(argv=None) -> int:
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     documents = load_text_documents(args.data)
+    if args.require_provenance:
+        missing = [doc.document_id for doc in documents if doc.license_status == "unknown" or not doc.license_ref]
+        if missing:
+            preview = ", ".join(missing[:10])
+            raise PermissionError(f"training corpus is missing license evidence for {len(missing)} document(s): {preview}")
     train_documents, _ = split_text_documents(
         documents,
         validation_fraction=args.validation_fraction,
