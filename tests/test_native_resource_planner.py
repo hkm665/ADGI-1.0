@@ -121,3 +121,45 @@ def test_planner_rejects_optimizer_offload_above_optimizer_state():
             parameter_bytes=0, gradient_bytes=0, optimizer_state_bytes=100,
             activation_bytes=0, optimizer_state_offload_bytes=101,
         )
+
+
+def test_cpu_offload_requires_host_memory_budget():
+    item = ResourceCandidate(
+        name="cpu-offload", micro_batch_size=1, active_window_tokens=512,
+        concurrency=1, precision_policy="fp32", parameter_bytes=1_000,
+        gradient_bytes=0, optimizer_state_bytes=0, activation_bytes=0,
+        parameter_offload_bytes=500,
+    )
+    with pytest.raises(ValueError, match="host memory budget is required"):
+        select_resource_plan(budget(), [item], requested_precision_policy="fp32")
+
+
+def test_cpu_offload_must_fit_host_free_memory_after_reserve():
+    item = ResourceCandidate(
+        name="cpu-offload", micro_batch_size=1, active_window_tokens=512,
+        concurrency=1, precision_policy="fp32", parameter_bytes=1_000,
+        gradient_bytes=0, optimizer_state_bytes=0, activation_bytes=0,
+        parameter_offload_bytes=500,
+    )
+    host_budget = ResourceBudget(
+        total_vram_bytes=5_000, free_vram_bytes=4_000, absolute_reserve_bytes=500,
+        host_total_bytes=2_000, host_free_bytes=600, host_absolute_reserve_bytes=200,
+    )
+    with pytest.raises(MemoryError, match="no candidate fits"):
+        select_resource_plan(host_budget, [item], requested_precision_policy="fp32")
+
+
+def test_plan_reports_host_memory_for_offloaded_candidate():
+    item = ResourceCandidate(
+        name="cpu-offload", micro_batch_size=1, active_window_tokens=512,
+        concurrency=1, precision_policy="fp32", parameter_bytes=1_000,
+        gradient_bytes=0, optimizer_state_bytes=0, activation_bytes=0,
+        parameter_offload_bytes=500,
+    )
+    host_budget = ResourceBudget(
+        total_vram_bytes=5_000, free_vram_bytes=4_000, absolute_reserve_bytes=500,
+        host_total_bytes=4_000, host_free_bytes=2_000, host_absolute_reserve_bytes=200,
+    )
+    plan = select_resource_plan(host_budget, [item], requested_precision_policy="fp32")
+    assert plan.estimated_host_bytes == 500
+    assert plan.usable_host_bytes == 1_800
