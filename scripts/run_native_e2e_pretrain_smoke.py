@@ -118,14 +118,25 @@ def run(*, steps: int, seed: int, output: Path) -> dict:
         )
 
     reloaded = build_model(config)
+    reloaded_optimizer = torch.optim.AdamW(
+        reloaded.parameters(), lr=1e-3, weight_decay=0.0,
+    )
     restored = load_native_checkpoint(
         output,
         reloaded,
+        optimizer=reloaded_optimizer,
         map_location="cpu",
         expected_base_fingerprint_manifest=fingerprint,
     )
     if restored["training_state"].get("global_step") != steps:
         raise RuntimeError("reloaded checkpoint lost the optimizer-step counter")
+    if not restored.get("optimizer_state_restored") or not reloaded_optimizer.state:
+        raise RuntimeError("reloaded checkpoint did not restore AdamW optimizer state")
+    if not torch.equal(
+        next(model.parameters()).detach().cpu(),
+        next(reloaded.parameters()).detach().cpu(),
+    ):
+        raise RuntimeError("reloaded model parameters differ from the trained model")
     prompt = torch.tensor([tokenizer.encode("ADGI", add_bos=True)], dtype=torch.long)
     reloaded.eval()
     with torch.inference_mode():
@@ -150,6 +161,7 @@ def run(*, steps: int, seed: int, output: Path) -> dict:
         "checkpoint_bytes": output.stat().st_size,
         "checkpoint_sha256": digest,
         "checkpoint_reload": "passed",
+        "optimizer_state_reload": "passed",
         "inference": "passed",
         "generated_token_ids": generated[0, prompt.shape[1]:].tolist(),
         "warning": (
