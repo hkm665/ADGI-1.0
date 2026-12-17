@@ -50,7 +50,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
             save_long_context_causal_checkpoint(
                 checkpoint,
                 source_trainer,
-                optimizer,
+                optimizer=optimizer,
                 global_step=3,
                 tokenizer_fingerprint=hashlib.sha256(json.dumps({"tokenizer": "adgi-utf8-byte-tokenizer-v1", "vocab_size": 260, "special_tokens": {"pad": 0, "bos": 1, "eos": 2, "unk": 3}, "encoding": "utf-8 bytes mapped to token_id=byte+4"}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(),
                 data_manifest_sha256="a" * 64,
@@ -83,7 +83,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = Path(directory) / "long-context-causal.pt"
             save_long_context_causal_checkpoint(
-                checkpoint, source_trainer, optimizer, global_step=1,
+                checkpoint, source_trainer, optimizer=optimizer, global_step=1,
                 tokenizer_fingerprint=hashlib.sha256(json.dumps({"tokenizer": "adgi-utf8-byte-tokenizer-v1", "vocab_size": 260, "special_tokens": {"pad": 0, "bos": 1, "eos": 2, "unk": 3}, "encoding": "utf-8 bytes mapped to token_id=byte+4"}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(),
                 data_manifest_sha256="c" * 64,
                 optimizer_config={"lr": 1e-4},
@@ -113,7 +113,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
             save_long_context_causal_checkpoint(
                 checkpoint,
                 source_trainer,
-                optimizer,
+                optimizer=optimizer,
                 global_step=1,
                 tokenizer_fingerprint=hashlib.sha256(json.dumps({"tokenizer": "adgi-utf8-byte-tokenizer-v1", "vocab_size": 260, "special_tokens": {"pad": 0, "bos": 1, "eos": 2, "unk": 3}, "encoding": "utf-8 bytes mapped to token_id=byte+4"}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(),
                 data_manifest_sha256="b" * 64,
