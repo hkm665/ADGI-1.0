@@ -7,7 +7,9 @@ that case, for example 100 KiB, 300 KiB, then 600 KiB.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import struct
 import platform
 import resource
 import time
@@ -17,7 +19,8 @@ import torch
 
 from adgi.causal_memory_runtime import CausalMemoryRuntime
 from adgi.long_context_runtime import LongContextRuntime
-from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+from adgi.native_tokenizer import ByteBPETokenizer
+from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
 def _peak_rss_bytes() -> int:
@@ -34,7 +37,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bytes", type=int, default=102400,
                         help="exact UTF-8 source byte count; maximum 614400")
-    parser.add_argument("--chunk-tokens", type=int, default=512)
+    parser.add_argument("--chunk-tokens", type=int, default=4096)
+    parser.add_argument("--tokenizer-metadata", default="",
+                        help="JSON ByteBPETokenizer metadata exported by the trained model; omitted means the untrained byte fallback")
     parser.add_argument("--device", choices=("cpu", "cuda", "auto"), default="auto")
     parser.add_argument("--cpu-threads", type=int, default=1)
     parser.add_argument("--causal-memory", action="store_true",
@@ -74,12 +79,26 @@ def main() -> None:
             retrieval_slots=min(args.memory_slots, args.memory_capacity),
         ).to(device).eval()
 
+    if args.tokenizer_metadata:
+        metadata_path = Path(args.tokenizer_metadata)
+        tokenizer_metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
+        tokenizer_source = "trained_model_export"
+    else:
+        tokenizer = ByteBPETokenizer()
+        tokenizer_metadata = tokenizer.to_metadata()
+        tokenizer_source = "untrained_byte_fallback"
+    if tokenizer.vocab_size != config.vocab_size:
+        parser.error(
+            f"tokenizer vocab_size {tokenizer.vocab_size} does not match model vocab_size {config.vocab_size}"
+        )
+
     raw = _source(args.bytes)
     if len(raw) != args.bytes:
         raise AssertionError("synthetic source byte count mismatch")
     runtime = LongContextRuntime(
         model,
-        ByteTokenizer(),
+        tokenizer,
         chunk_tokens=args.chunk_tokens,
         max_input_bytes=614400,
         max_retained_bytes=614400,
@@ -88,13 +107,33 @@ def main() -> None:
     )
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
+    layer_execution_counts = [0 for _ in model.layers]
+    hook_handles = [
+        layer.register_forward_hook(
+            lambda _module, _inputs, _output, index=index: layer_execution_counts.__setitem__(
+                index, layer_execution_counts[index] + 1
+            )
+        )
+        for index, layer in enumerate(model.layers)
+    ]
     started = time.perf_counter()
-    source = runtime.process_bytes("capacity-benchmark-source", raw)
+    try:
+        source = runtime.process_bytes("capacity-benchmark-source", raw)
+    finally:
+        for handle in hook_handles:
+            handle.remove()
     if device.type == "cuda":
         torch.cuda.synchronize(device)
     elapsed = time.perf_counter() - started
 
     evidence = b"".join(runtime.get_evidence_bytes(span) for span in source.spans)
+    token_ids = tokenizer.encode(raw.decode("utf-8", errors="strict"), add_bos=False, add_eos=False)
+    token_ids_sha256 = hashlib.sha256(
+        b"".join(struct.pack("<I", int(token_id)) for token_id in token_ids)
+    ).hexdigest()
+    tokenizer_metadata_sha256 = hashlib.sha256(
+        json.dumps(tokenizer_metadata, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
     if evidence != raw:
         raise AssertionError("source evidence reconstruction mismatch")
     if sum(span.token_end - span.token_start for span in source.spans) != source.token_count:
@@ -106,9 +145,22 @@ def main() -> None:
         "source_bytes": len(raw),
         "source_sha256": source.sha256,
         "token_count": source.token_count,
+        "token_ids_sha256": token_ids_sha256,
+        "tokenizer": {
+            "class": type(tokenizer).__name__,
+            "source": tokenizer_source,
+            "vocab_size": tokenizer.vocab_size,
+            "metadata_sha256": tokenizer_metadata_sha256,
+            "metadata_file": args.tokenizer_metadata or None,
+            "qualified_production_tokenizer": bool(args.tokenizer_metadata),
+        },
         "window_count": len(source.spans),
         "chunk_tokens": args.chunk_tokens,
-        "all_48_layers_verified_per_window": True,
+        "layer_execution_counts": layer_execution_counts,
+        "all_48_layers_verified_per_window": (
+            len(layer_execution_counts) == 48
+            and all(count == len(source.spans) for count in layer_execution_counts)
+        ),
         "exact_source_evidence_reconstruction": evidence == raw,
         "exact_token_coverage": sum(
             span.token_end - span.token_start for span in source.spans
@@ -143,6 +195,7 @@ def main() -> None:
         ),
         "limitations": [
             "Synthetic ASCII source; does not establish language comprehension.",
+            "Without --tokenizer-metadata, the benchmark uses the untrained byte fallback and is not production-tokenizer evidence.",
             "One source per fresh process; session restart persistence is not tested.",
             "Causal-memory mode uses randomly initialized memory weights unless explicitly replaced by a trained artifact.",
             "Peak RSS is process high-water mark; run each byte size in a separate process for comparable measurements.",
