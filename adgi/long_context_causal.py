@@ -617,7 +617,7 @@ class LongContextCausalTrainer(nn.Module):
 
 # Dedicated checkpoint contract for this objective. The native model-only
 # checkpoint schema cannot represent the trainer-owned compressor/reducer.
-LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA = "adgi-long-context-causal-checkpoint-v2"
+LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA = "adgi-long-context-causal-checkpoint-v3"
 
 
 def _long_context_checkpoint_identity(
@@ -644,7 +644,13 @@ def _long_context_checkpoint_identity(
     metadata = tokenizer_metadata if tokenizer_metadata is not None else {}
     if not isinstance(metadata, dict):
         raise TypeError("tokenizer_metadata must be a dictionary")
-    metadata_bytes = json.dumps(metadata, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    tokenizer_identity = {
+        key: value for key, value in metadata.items()
+        if key not in ("corpus", "adgi_training_identity")
+    }
+    metadata_bytes = json.dumps(
+        tokenizer_identity, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
     config_bytes = json.dumps(
         config, sort_keys=True, separators=(",", ":"), allow_nan=False
     ).encode("utf-8")
