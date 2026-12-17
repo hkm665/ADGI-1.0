@@ -72,6 +72,39 @@ class CompositionalityProbeGeneratorTests(unittest.TestCase):
             self.assertEqual(manifest["arms"]["selective"]["actual_vocab_size"],
                              manifest["arms"]["all_whole_phrase"]["actual_vocab_size"] - 1)
 
+    def test_deduplicates_shared_components_across_families(self) -> None:
+        spec = sample_spec()
+        spec["families"].append({
+            "family_id": "leave_approval",
+            "family_completeness": True,
+            "components": [
+                {"component_id": "role_employee", "surface": "员工"},
+                {"component_id": "role_department", "surface": "部门"},
+                {"component_id": "role_union", "surface": "工会"},
+                {"component_id": "action_approval", "surface": "审批"},
+            ],
+            "seen_members": [
+                {"member_id": "employee_approval", "component_ids": ["role_employee", "action_approval"],
+                 "surface": "员工审批", "frequency": 2},
+                {"member_id": "department_approval", "component_ids": ["role_department", "action_approval"],
+                 "surface": "部门审批", "frequency": 2},
+            ],
+            "heldout_members": [
+                {"member_id": "union_approval", "component_ids": ["role_union", "action_approval"],
+                 "surface": "工会审批"},
+            ],
+            "selective_member_ids": ["employee_approval"],
+        })
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            manifest = generate_probe(spec, output)
+            lexicon = json.loads((output / "arms/selective/lexicon.json").read_text(encoding="utf-8"))
+            surfaces = [entry["surface"] for entry in lexicon["entries"]]
+            self.assertEqual(surfaces.count("审批"), 1)
+            self.assertEqual(len(manifest["family_ids"]), 2)
+            self.assertEqual(len(manifest["heldout_member_ids"]), 2)
+            self.assertEqual(manifest["component_surface_independent_exposure_counts"]["审批"], 4)
+
     def test_requires_explicit_complete_family(self) -> None:
         spec = sample_spec()
         spec["families"][0]["family_completeness"] = False
