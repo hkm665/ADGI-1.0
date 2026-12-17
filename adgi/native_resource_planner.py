@@ -73,6 +73,7 @@ class ResourceCandidate:
             self.activation_bytes, self.kv_cache_bytes, self.workspace_bytes,
             self.data_staging_bytes, self.parameter_offload_bytes,
             self.gradient_offload_bytes, self.optimizer_state_offload_bytes,
+            self.host_staging_bytes,
         )
         if any(not isinstance(value, int) or value < 0 for value in byte_fields):
             raise ValueError("candidate memory estimates must be non-negative integers")
