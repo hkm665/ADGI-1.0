@@ -213,6 +213,49 @@ def _validated_replay_buffer_state(value: Optional[Mapping[str, Any]]) -> Option
     return candidate.state_dict()
 
 
+def _validated_multi_round_metadata(value: Optional[Mapping[str, Any]]) -> dict[str, Any]:
+    """Normalize MRKE v1 identity; legacy training remains explicitly round-unaware."""
+    if value is None:
+        return {"round_aware": False}
+    if not isinstance(value, Mapping):
+        raise TypeError("multi_round_metadata must be a mapping")
+    clean = dict(value)
+    if clean.get("schema") != "adgi-mrke-round-v1":
+        raise ValueError("multi-round metadata schema is unsupported")
+    required = {
+        "schema", "round_id", "round_index", "round_objective",
+        "source_corpus_id", "source_digest", "round_policy_version",
+    }
+    missing = required - set(clean)
+    if missing:
+        raise ValueError(f"multi-round metadata is missing fields: {sorted(missing)}")
+    for key in ("round_id", "round_objective", "source_corpus_id", "round_policy_version"):
+        if not isinstance(clean.get(key), str) or not clean[key].strip():
+            raise ValueError(f"multi-round metadata {key} must be a non-empty string")
+    index = clean.get("round_index")
+    if isinstance(index, bool) or not isinstance(index, int) or index < 1:
+        raise ValueError("multi-round metadata round_index must be a positive integer")
+    for key in ("source_digest", "prior_ledger_digest", "output_ledger_digest", "parent_checkpoint_sha256"):
+        digest = clean.get(key)
+        if digest is not None and (
+            not isinstance(digest, str) or len(digest) != 64
+            or any(char not in "0123456789abcdef" for char in digest)
+        ):
+            raise ValueError(f"multi-round metadata {key} must be a lowercase SHA-256 digest")
+    if index > 1 and (
+        not isinstance(clean.get("parent_round_id"), str) or not clean["parent_round_id"].strip()
+        or not isinstance(clean.get("prior_extractions_ref"), str) or not clean["prior_extractions_ref"].strip()
+        or not isinstance(clean.get("prior_ledger_digest"), str)
+        or not isinstance(clean.get("parent_checkpoint_sha256"), str)
+    ):
+        raise ValueError(
+            "later multi-round runs require parent_round_id, prior_extractions_ref, prior_ledger_digest and parent_checkpoint_sha256"
+        )
+    clean["round_aware"] = True
+    _safe_metadata(clean, "multi_round_metadata")
+    return clean
+
+
 def save_native_checkpoint(
     path: str | os.PathLike[str],
     model: Any,
@@ -271,10 +314,31 @@ def load_native_checkpoint(
     expected_sampler_config: Optional[Mapping[str, Any]] = None,
     replay_buffer: Any = None,
     require_replay_state: bool = False,
+    expected_multi_round_metadata: Optional[Mapping[str, Any]] = None,
+    allow_multi_round_transition: bool = False,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
-    payload = torch.load(path, map_location=map_location, weights_only=True)
+    if not isinstance(allow_multi_round_transition, bool):
+        raise TypeError("allow_multi_round_transition must be a boolean")
+    with open(path, "rb") as checkpoint_handle:
+        before = os.fstat(checkpoint_handle.fileno())
+        checkpoint_digest = hashlib.sha256()
+        while True:
+            chunk = checkpoint_handle.read(1024 * 1024)
+            if not chunk:
+                break
+            checkpoint_digest.update(chunk)
+        after_digest = os.fstat(checkpoint_handle.fileno())
+        stable_fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+        if any(getattr(before, field) != getattr(after_digest, field) for field in stable_fields):
+            raise ValueError("checkpoint changed while computing its parent identity digest")
+        checkpoint_file_sha256 = checkpoint_digest.hexdigest()
+        checkpoint_handle.seek(0)
+        payload = torch.load(checkpoint_handle, map_location=map_location, weights_only=True)
+        after_load = os.fstat(checkpoint_handle.fileno())
+        if any(getattr(before, field) != getattr(after_load, field) for field in stable_fields):
+            raise ValueError("checkpoint changed while loading its parent identity")
     if not isinstance(payload, dict) or payload.get("schema") != CHECKPOINT_SCHEMA:
         raise ValueError("unsupported or invalid ADGI checkpoint schema")
     expected_config = model.config.to_dict()
@@ -361,6 +425,35 @@ def load_native_checkpoint(
     training_metadata = payload.get("training_state", {})
     if not isinstance(training_metadata, Mapping):
         raise ValueError("checkpoint training_state must be a mapping")
+    saved_multi_round = training_metadata.get("multi_round", {"round_aware": False})
+    if not isinstance(saved_multi_round, Mapping):
+        raise ValueError("checkpoint multi_round metadata must be a mapping")
+    expected_multi_round = _validated_multi_round_metadata(expected_multi_round_metadata)
+    if saved_multi_round.get("round_aware") is True or "schema" in saved_multi_round:
+        normalized_saved_multi_round = _validated_multi_round_metadata(saved_multi_round)
+    elif set(saved_multi_round).issubset({"round_aware"}) and saved_multi_round.get("round_aware", False) is False:
+        normalized_saved_multi_round = {"round_aware": False}
+    else:
+        raise ValueError("checkpoint multi_round metadata is malformed or missing its MRKE schema")
+    if normalized_saved_multi_round != expected_multi_round:
+        if not allow_multi_round_transition:
+            raise ValueError("checkpoint multi-round identity does not match the requested run")
+        if not normalized_saved_multi_round.get("round_aware") or not expected_multi_round.get("round_aware"):
+            raise ValueError("cross-round transition requires round-aware parent and child metadata")
+        parent_index = normalized_saved_multi_round["round_index"]
+        child_index = expected_multi_round["round_index"]
+        if child_index != parent_index + 1:
+            raise ValueError("cross-round transition must advance exactly one round")
+        if expected_multi_round["round_id"] == normalized_saved_multi_round["round_id"]:
+            raise ValueError("child round_id must differ from the parent round_id")
+        if expected_multi_round.get("parent_round_id") != normalized_saved_multi_round["round_id"]:
+            raise ValueError("child parent_round_id does not match checkpoint round_id")
+        if expected_multi_round.get("parent_checkpoint_sha256") != checkpoint_file_sha256:
+            raise ValueError("parent checkpoint SHA-256 does not match the supplied checkpoint")
+        expected_ledger = expected_multi_round.get("prior_ledger_digest")
+        parent_output_ledger = normalized_saved_multi_round.get("output_ledger_digest")
+        if not expected_ledger or not parent_output_ledger or expected_ledger != parent_output_ledger:
+            raise ValueError("child prior_ledger_digest does not match parent output ledger digest")
     if expected_sampler_config is not None:
         if not isinstance(expected_sampler_config, Mapping):
             raise TypeError("expected_sampler_config must be a mapping")
@@ -698,6 +791,8 @@ def train_native_transformer(
     replay_buffer: Any = None,
     replay_count: int = 0,
     replay_seed: int = 0,
+    multi_round_metadata: Optional[Mapping[str, Any]] = None,
+    allow_multi_round_transition: bool = False,
 ) -> dict[str, Any]:
     """Train with AdamW, accumulation, clipping, validation and resumable checkpoints.
 
@@ -706,6 +801,9 @@ def train_native_transformer(
     """
     _require_torch()
     config.validate()
+    validated_multi_round = _validated_multi_round_metadata(multi_round_metadata)
+    if not isinstance(allow_multi_round_transition, bool):
+        raise TypeError("allow_multi_round_transition must be a boolean")
     if (
         isinstance(ewc_strength, bool) or not isinstance(ewc_strength, (int, float))
         or not math.isfinite(float(ewc_strength)) or ewc_strength < 0
@@ -756,6 +854,8 @@ def train_native_transformer(
             expected_replay_config={"samples_per_epoch": replay_count, "seed": replay_seed},
             replay_buffer=replay_buffer,
             require_replay_state=replay_count > 0,
+            expected_multi_round_metadata=multi_round_metadata,
+            allow_multi_round_transition=allow_multi_round_transition,
         )
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
@@ -905,6 +1005,7 @@ def train_native_transformer(
                 optimizer=optimizer,
                 training_state={
                     "completed_epochs": epoch_index + 1,
+                    "multi_round": validated_multi_round,
                     "global_step": global_step,
                     "history": history,
                     "training_config": asdict(config),
@@ -929,6 +1030,7 @@ def train_native_transformer(
     return {
         "global_step": global_step,
         "completed_epochs": len(history),
+        "multi_round": validated_multi_round,
         "history": history,
         "model": model,
         "optimizer": optimizer,
