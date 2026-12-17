@@ -1,0 +1,91 @@
+# HALC standard BPE baseline — measured results
+
+**Date:** 2026-12-17  
+**PR:** #180 (draft, research-only)  
+**Measured source revision:** `a30050946e1622d1e428ab826be1aca5142aab27`  
+**Workflow:** [HALC standard BPE baseline #50076734056](https://github.com/hkm665/ADGI-1.0/actions/runs/50076734056)  
+**Artifact:** [Download JSON report](https://github.com/hkm665/ADGI-1.0/actions/runs/50076734056/artifacts/17127836741)
+
+## 1. Corpus actually measured
+
+Dataset: `examples/language_grounding_zh/alpha66_5000_leakfree_dataset.json`  
+SHA-256: `1e0bf5b50c3cea8f399b0863a8773ac995ad9b9c503a4934128ceef79694f5f4`
+
+| Partition | Records | UTF-8 bytes | Unicode chars | CJK chars |
+|---|---:|---:|---:|---:|
+| Train (tokenizer fitting only) | 3,943 | 118,044 | 39,348 | 38,942 |
+| Holdout (measurement only) | 980 | 29,247 | 9,749 | 9,651 |
+
+The holdout partition was not used for tokenizer training. This is a narrow Chinese construction/slot-grounding corpus. It is not representative general Chinese, multilingual, code, or office-document pretraining data.
+
+## 2. Matched 2,048 vocabulary comparison
+
+All three learned tokenizers reached exactly 2,048 entries. All round trips were exact.
+
+| Backend | Actual vocab | Holdout tokens | Tokens/CJK char | UTF-8 bytes/token | Train seconds | Median encode seconds |
+|---|---:|---:|---:|---:|---:|---:|
+| ADGI native ByteBPETokenizer | 2,048 | 6,076 | 0.62957 | 4.8135 | 16.5700 | 0.03174 |
+| Hugging Face ByteLevel BPE (Rust) | 2,048 | 5,861 | 0.60729 | 4.9901 | 0.1379 | 0.006735 |
+| SentencePiece BPE + byte fallback | 2,048 | 5,943 | 0.61579 | 4.9213 | 0.02882 | 0.002588 |
+
+Observations:
+- At matched vocabulary size, the standard ByteLevel BPE used 3.54% fewer holdout tokens than the current ADGI native ByteBPE implementation.
+- SentencePiece BPE used 2.19% fewer tokens than the current ADGI native ByteBPE implementation.
+- The current Python native BPE trainer was substantially slower on this small corpus. This is an implementation/runtime comparison on the same hosted runner, not a model-quality result.
+- All encoders reproduced the original holdout text exactly.
+
+## 3. Requested 32,000 vocabulary probe
+
+The corpus could not support a full 32k vocabulary under the chosen minimum-frequency and byte-fallback settings.
+
+| Backend | Requested vocab | Actual vocab | Holdout tokens | Tokens/CJK char | UTF-8 bytes/token | Exact round trip |
+|---|---:|---:|---:|---:|---:|---|
+| Hugging Face ByteLevel BPE | 32,000 | 2,351 | 5,795 | 0.60046 | 5.0469 | yes |
+| SentencePiece BPE + byte fallback | 32,000 | 16,974 | 5,539 | 0.57393 | 5.2802 | yes |
+
+Neither backend reached 32,000 entries. The actual vocabulary sizes differ because the backends use different pre-tokenization and vocabulary construction rules. Therefore this is a 32k requested-size capacity probe, not a matched-32k comparison.
+
+Increasing the requested vocabulary from 2,048 to 32,000 only reduced holdout tokens by:
+- ByteLevel BPE: 5,861 → 5,795 (1.13%);
+- SentencePiece BPE: 5,943 → 5,539 (6.80%).
+
+These results are specific to this small corpus and must not be generalized to ordinary Chinese text.
+
+## 4. Byte-level baseline
+
+The fixed UTF-8 byte tokenizer used 29,247 tokens on the same holdout set:
+- 3.03046 tokens per CJK character;
+- 1.0 UTF-8 byte per token;
+- exact round trip.
+
+At 2,048 vocabulary, the BPE systems used approximately 79–80% fewer tokens than the fixed byte representation on this corpus. This is expected subword compression and does not establish a HALC-specific gain.
+
+## 5. Decision
+
+1. **Do not implement HALC L2-L4 as a new tokenizer merely to merge characters into words and phrases.** Standard BPE already performs this class of operation.
+2. Keep the current fixed-byte fallback for universal coverage and exact reversibility.
+3. Treat the current ADGI native ByteBPE as a research baseline, not a proven improvement over standard BPE. Its training and encoding performance warrants optimization or replacement if it remains in a production path.
+4. Do not claim a 32k vocabulary result: this dataset only produced 2,351 ByteLevel BPE entries and 16,974 SentencePiece BPE entries.
+5. Keep parameterized templates, typed semantic structures and cross-language semantic sharing outside the tokenizer experiment. They need a separate semantic/DSL evaluation.
+6. Do not run neural model training on the basis of this tokenizer-only result.
+
+## 6. Corpus-size and scaling-law correction
+
+The candidate repository does not contain evidence for the forwarded claim of a 1.45M-token general pretraining corpus. Its MTC manifest is explicitly a coverage target, not a collected corpus; the current inventory lists 74 authored scenarios, 32 source catalog entries and zero verified evaluation records.
+
+If a fixed text corpus is reduced to one-third as many tokens, 1.45M tokens would become about 0.483M tokens, not 4.35M. Token compression does not multiply the source information. It may allow more source bytes to fit within a fixed storage or compute budget only if additional source material actually exists.
+
+The Chinchilla 20:1 ratio is a compute-optimal scaling observation, not a hard parameter-count ceiling. It should not be used to certify a tiny corpus as sufficient for a target model.
+
+## 7. Next required experiment
+
+Before deciding whether any HALC tokenizer layer has value, obtain the claimed 1.45M-token corpus (or another representative, provenance-cleared general-language corpus) as an immutable, checksum-addressed dataset with train/validation/holdout family splits.
+
+Then rerun:
+- 32k standard BPE on that real corpus;
+- same-actual-vocabulary comparisons for standard BPE and any HALC tokenizer candidate;
+- bytes/token, tokens/CJK-character, tokenization throughput and vocabulary/embedding overhead;
+- exact round trip and offset preservation;
+- held-out language/task evaluation.
+
+Only after tokenizer-level results justify it should a small, compute-budgeted model experiment compare learning quality. This report does not claim that stage has occurred.
