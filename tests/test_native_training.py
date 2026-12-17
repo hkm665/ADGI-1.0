@@ -563,29 +563,143 @@ class NativeTrainingTests(unittest.TestCase):
                 payload["training_state"]["training_config"]["activation_checkpointing"]
             )
 
-    def test_resume_rejects_activation_checkpoint_policy_mismatch_explicitly(self):
+    def test_resume_allows_activation_checkpoint_policy_transition(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "activation-policy-resume.pt"
             source = build_model(self.config(activation_checkpointing=True))
-            train_native_transformer(
+            first = train_native_transformer(
                 source, self.batches(),
                 config=NativeTrainingConfig(
                     epochs=1, activation_checkpointing=True, seed=17,
                 ),
+                tokenizer_metadata={
+                    "kind": "byte",
+                    "adgi_training_identity": {
+                        "schema": "adgi-native-training-identity-v2",
+                        "profile": "test-profile",
+                        "dataset_sha256": "a" * 64,
+                    },
+                },
+                checkpoint_path=path,
+            )
+            self.assertGreater(first["global_step"], 0)
+            target = build_model(self.config(activation_checkpointing=False))
+            resumed = train_native_transformer(
+                target, self.batches(),
+                config=NativeTrainingConfig(
+                    epochs=1, activation_checkpointing=False, seed=17,
+                ),
+                tokenizer_metadata={
+                    "kind": "byte",
+                    "adgi_training_identity": {
+                        "schema": "adgi-native-training-identity-v2",
+                        "profile": "test-profile",
+                        "dataset_sha256": "a" * 64,
+                    },
+                },
+                resume_from=path,
+                checkpoint_path=path,
+            )
+            self.assertEqual(resumed["global_step"], first["global_step"] * 2)
+            self.assertTrue(any(state for state in resumed["optimizer"].state.values()))
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            self.assertFalse(payload["training_state"]["training_config"]["activation_checkpointing"])
+            self.assertEqual(payload["training_state"]["completed_epochs"], 2)
+    def test_resume_rejects_activation_policy_transition_without_v2_identity_atomically(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-activation-policy.pt"
+            source = build_model(self.config(activation_checkpointing=True))
+            train_native_transformer(
+                source, self.batches(),
+                config=NativeTrainingConfig(epochs=1, activation_checkpointing=True, seed=19),
                 checkpoint_path=path,
             )
             target = build_model(self.config(activation_checkpointing=False))
-            with self.assertRaisesRegex(
-                ValueError,
-                "checkpoint activation_checkpointing does not match requested training execution policy",
-            ):
+            before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+            optimizer = torch.optim.AdamW(target.parameters(), lr=3e-4, weight_decay=0.01)
+            with self.assertRaisesRegex(ValueError, "activation_checkpointing policy transition"):
                 train_native_transformer(
                     target, self.batches(),
-                    config=NativeTrainingConfig(
-                        epochs=1, activation_checkpointing=False, seed=17,
-                    ),
+                    config=NativeTrainingConfig(epochs=1, activation_checkpointing=False, seed=19),
+                    optimizer=optimizer,
                     resume_from=path,
                 )
+            self.assertEqual(len(optimizer.state), 0)
+            self.assertTrue(all(torch.equal(value, target.state_dict()[name]) for name, value in before.items()))
+
+    def test_resume_rejects_changed_optimizer_and_accumulation_config_before_mutation(self):
+        for changed in (
+            {"learning_rate": 6e-4},
+            {"weight_decay": 0.02},
+            {"gradient_accumulation_steps": 2},
+            {"seed": 23},
+        ):
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "training-config.pt"
+                source = build_model(self.config())
+                train_native_transformer(
+                    source, self.batches(),
+                    config=NativeTrainingConfig(epochs=1, seed=17),
+                    checkpoint_path=path,
+                )
+                target = build_model(self.config())
+                before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+                requested = {"epochs": 1, "seed": 17}
+                requested.update(changed)
+                config = NativeTrainingConfig(**requested)
+                optimizer = torch.optim.AdamW(
+                    target.parameters(), lr=config.learning_rate,
+                    weight_decay=config.weight_decay,
+                )
+                with self.assertRaisesRegex(ValueError, "does not match requested training config"):
+                    train_native_transformer(
+                        target, self.batches(), config=config,
+                        optimizer=optimizer, resume_from=path,
+                    )
+                self.assertEqual(len(optimizer.state), 0)
+                self.assertTrue(all(torch.equal(value, target.state_dict()[name]) for name, value in before.items()))
+
+    def test_resume_rejects_optimizer_class_mismatch_before_model_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "optimizer-class.pt"
+            source = build_model(self.config())
+            train_native_transformer(
+                source, self.batches(),
+                config=NativeTrainingConfig(epochs=1),
+                checkpoint_path=path,
+            )
+            target = build_model(self.config())
+            before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+            optimizer = torch.optim.SGD(target.parameters(), lr=3e-4)
+            with self.assertRaisesRegex(ValueError, "optimizer class_path"):
+                train_native_transformer(
+                    target, self.batches(),
+                    config=NativeTrainingConfig(epochs=1),
+                    optimizer=optimizer, resume_from=path,
+                )
+            self.assertEqual(len(optimizer.state), 0)
+            self.assertTrue(all(torch.equal(value, target.state_dict()[name]) for name, value in before.items()))
+
+    def test_resume_rejects_parameter_precision_conversion_before_model_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "parameter-dtype.pt"
+            source = build_model(self.config())
+            train_native_transformer(
+                source, self.batches(),
+                config=NativeTrainingConfig(epochs=1),
+                checkpoint_path=path,
+            )
+            target = build_model(self.config()).to(dtype=torch.bfloat16)
+            before = {name: value.detach().clone() for name, value in target.state_dict().items()}
+            optimizer = torch.optim.AdamW(target.parameters(), lr=3e-4, weight_decay=0.01)
+            with self.assertRaisesRegex(ValueError, "parameter dtype"):
+                train_native_transformer(
+                    target, self.batches(),
+                    config=NativeTrainingConfig(epochs=1),
+                    optimizer=optimizer, resume_from=path,
+                )
+            self.assertEqual(len(optimizer.state), 0)
+            self.assertTrue(all(torch.equal(value, target.state_dict()[name]) for name, value in before.items()))
 
     def test_training_updates_weights_and_writes_checkpoint(self):
         torch.manual_seed(4)

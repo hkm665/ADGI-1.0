@@ -78,6 +78,112 @@ def _safe_metadata(value: Any, path: str = "metadata") -> None:
     raise TypeError(f"{path} contains unsupported value type: {type(value).__name__}")
 
 
+
+
+
+def _optimizer_value_identity(value: Any) -> Any:
+    if isinstance(value, tuple):
+        return [_optimizer_value_identity(item) for item in value]
+    if isinstance(value, list):
+        return [_optimizer_value_identity(item) for item in value]
+    if isinstance(value, Mapping):
+        return {
+            str(key): _optimizer_value_identity(item)
+            for key, item in sorted(value.items(), key=lambda pair: str(pair[0]))
+            if key != "params"
+        }
+    if isinstance(value, torch.dtype):
+        return str(value)
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    raise TypeError(
+        f"optimizer identity contains unsupported value type: {type(value).__name__}"
+    )
+
+
+def _optimizer_group_identity(groups: Any) -> list[dict[str, Any]]:
+    if not isinstance(groups, (list, tuple)):
+        raise ValueError("optimizer parameter groups must be a list")
+    result = []
+    for group in groups:
+        if not isinstance(group, Mapping):
+            raise ValueError("optimizer parameter group must be a mapping")
+        result.append({
+            str(key): _optimizer_value_identity(value)
+            for key, value in sorted(group.items())
+            if key != "params"
+        })
+    return result
+
+
+def _optimizer_identity(optimizer: Any) -> dict[str, Any]:
+    """Capture optimizer algorithm, hyperparameters and numerical state dtypes."""
+    if optimizer is None or not hasattr(optimizer, "param_groups") or not hasattr(optimizer, "state"):
+        raise TypeError("optimizer identity requires a PyTorch optimizer")
+    parameter_dtypes = sorted({
+        str(parameter.dtype)
+        for group in optimizer.param_groups
+        for parameter in group.get("params", ())
+        if isinstance(parameter, torch.Tensor)
+    })
+    state_dtypes = sorted({
+        str(value.dtype)
+        for state in optimizer.state.values()
+        for value in state.values()
+        if isinstance(value, torch.Tensor)
+    })
+    return {
+        "schema": "adgi-native-optimizer-identity-v1",
+        "class_path": f"{type(optimizer).__module__}.{type(optimizer).__qualname__}",
+        "param_groups": _optimizer_group_identity(optimizer.param_groups),
+        "parameter_dtypes": parameter_dtypes,
+        "state_tensor_dtypes": state_dtypes,
+    }
+
+
+def _validate_resume_training_config(
+    saved_config: Any,
+    requested_config: Mapping[str, Any],
+    *,
+    activation_policy_transition_allowed: bool,
+) -> None:
+    if saved_config is None:
+        saved_config = {}
+    if not isinstance(saved_config, Mapping):
+        raise ValueError("checkpoint training_config must be a mapping for exact resume")
+    defaults = asdict(NativeTrainingConfig())
+    for field in (
+        "learning_rate", "weight_decay", "grad_clip_norm",
+        "gradient_accumulation_steps", "seed", "cognitive_state_mode",
+    ):
+        saved_value = saved_config.get(field, defaults[field])
+        requested_value = requested_config.get(field, defaults[field])
+        if saved_value != requested_value:
+            raise ValueError(
+                f"checkpoint training_config.{field} does not match requested training config"
+            )
+
+    saved_max_steps = saved_config.get("max_steps", defaults["max_steps"])
+    requested_max_steps = requested_config.get("max_steps", defaults["max_steps"])
+    if saved_max_steps is None and requested_max_steps is not None:
+        raise ValueError("resume cannot introduce a new max_steps cap")
+    if (
+        saved_max_steps is not None and requested_max_steps is not None
+        and requested_max_steps < saved_max_steps
+    ):
+        raise ValueError("resume max_steps cannot reduce the saved training-step limit")
+
+    saved_activation = saved_config.get("activation_checkpointing", defaults["activation_checkpointing"])
+    requested_activation = requested_config.get("activation_checkpointing", defaults["activation_checkpointing"])
+    if not isinstance(saved_activation, bool) or not isinstance(requested_activation, bool):
+        raise ValueError("checkpoint activation_checkpointing policy must be boolean")
+    if saved_activation != requested_activation and not activation_policy_transition_allowed:
+        raise ValueError(
+            "activation_checkpointing policy transition requires a matching "
+            "adgi-native-training-identity-v2"
+        )
+
+
 def _named_tensor_sha256(items: Mapping[str, Any]) -> str:
     digest = hashlib.sha256()
     for name in sorted(items):
@@ -274,6 +380,12 @@ def save_native_checkpoint(
     _require_torch()
     state = dict(training_state or {})
     tokenizer = dict(tokenizer_metadata or {})
+    if optimizer is not None:
+        identity = _optimizer_identity(optimizer)
+        existing_identity = state.get("optimizer_identity")
+        if existing_identity is not None and dict(existing_identity) != identity:
+            raise ValueError("training_state optimizer_identity does not match the supplied optimizer")
+        state["optimizer_identity"] = identity
     base_manifest = None
     if base_fingerprint_manifest is not None:
         if not isinstance(base_fingerprint_manifest, Mapping):
@@ -332,6 +444,8 @@ def load_native_checkpoint(
     expected_multi_round_metadata: Optional[Mapping[str, Any]] = None,
     allow_multi_round_transition: bool = False,
     expected_base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
+    expected_training_config: Optional[Mapping[str, Any]] = None,
+    expected_tokenizer_metadata: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """Load a checkpoint using PyTorch's restricted weights-only unpickler."""
     _require_torch()
@@ -460,6 +574,16 @@ def load_native_checkpoint(
             "checkpoint model parameters do not match target model "
             f"(missing={sorted(missing_keys)}, unexpected={sorted(unexpected_keys)})"
         )
+    for name, saved_tensor in model_state.items():
+        target_tensor = expected_state.get(name)
+        if (
+            isinstance(saved_tensor, torch.Tensor)
+            and isinstance(target_tensor, torch.Tensor)
+            and saved_tensor.dtype != target_tensor.dtype
+        ):
+            raise ValueError(
+                f"checkpoint parameter dtype for {name} does not match target model dtype"
+            )
     if legacy_lcsi_checkpoint:
         model_state = {
             **model_state,
@@ -470,6 +594,54 @@ def load_native_checkpoint(
     training_metadata = payload.get("training_state", {})
     if not isinstance(training_metadata, Mapping):
         raise ValueError("checkpoint training_state must be a mapping")
+    # Partial snapshots are valid for inference/evaluation, but must never be
+    # mistaken for resumable training state. Reject before mutating model or
+    # optimizer objects supplied by the caller.
+    if optimizer is not None and training_metadata.get("resume_supported") is False:
+        raise ValueError(
+            "checkpoint is an inference-only partial snapshot and cannot resume training"
+        )
+    saved_tokenizer_metadata = payload.get("tokenizer_metadata", {})
+    if not isinstance(saved_tokenizer_metadata, Mapping):
+        raise ValueError("checkpoint tokenizer_metadata must be a mapping")
+    if expected_tokenizer_metadata is not None:
+        if not isinstance(expected_tokenizer_metadata, Mapping):
+            raise TypeError("expected_tokenizer_metadata must be a mapping")
+        if dict(saved_tokenizer_metadata) != dict(expected_tokenizer_metadata):
+            raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
+    # A base-identity-only load deliberately does not pin the training
+    # corpus/round identity. Enforce the v2 training identity only when the
+    # caller explicitly supplies the expected tokenizer/data metadata for a
+    # resume operation.
+    saved_training_identity = saved_tokenizer_metadata.get("adgi_training_identity")
+    requested_training_identity = (
+        expected_tokenizer_metadata.get("adgi_training_identity")
+        if isinstance(expected_tokenizer_metadata, Mapping) else None
+    )
+    if expected_tokenizer_metadata is not None and (
+        saved_training_identity is not None or requested_training_identity is not None
+    ):
+        if (
+            not isinstance(saved_training_identity, Mapping)
+            or not isinstance(requested_training_identity, Mapping)
+            or saved_training_identity.get("schema") != "adgi-native-training-identity-v2"
+            or dict(saved_training_identity) != dict(requested_training_identity)
+        ):
+            raise ValueError("checkpoint native training identity does not match the requested run")
+    if expected_training_config is not None:
+        if not isinstance(expected_training_config, Mapping):
+            raise TypeError("expected_training_config must be a mapping")
+        _safe_metadata(expected_training_config, "expected_training_config")
+        _validate_resume_training_config(
+            training_metadata.get("training_config"),
+            expected_training_config,
+            activation_policy_transition_allowed=(
+                isinstance(saved_training_identity, Mapping)
+                and isinstance(requested_training_identity, Mapping)
+                and saved_training_identity.get("schema") == "adgi-native-training-identity-v2"
+                and dict(saved_training_identity) == dict(requested_training_identity)
+            ),
+        )
     saved_multi_round = training_metadata.get("multi_round", {"round_aware": False})
     if not isinstance(saved_multi_round, Mapping):
         raise ValueError("checkpoint multi_round metadata must be a mapping")
@@ -513,13 +685,6 @@ def load_native_checkpoint(
         if (isinstance(completed_epochs, bool) or not isinstance(completed_epochs, int)
                 or completed_epochs <= 0 or saved_epoch != completed_epochs - 1):
             raise ValueError("checkpoint sampler epoch does not match completed training epochs")
-    # Partial snapshots are valid for inference/evaluation, but must never be
-    # mistaken for resumable training state. Reject before mutating model or
-    # optimizer objects supplied by the caller.
-    if optimizer is not None and training_metadata.get("resume_supported") is False:
-        raise ValueError(
-            "checkpoint is an inference-only partial snapshot and cannot resume training"
-        )
     if not isinstance(require_ewc_state, bool):
         raise TypeError("require_ewc_state must be a boolean")
     if expected_cognitive_state_mode is not None:
@@ -625,8 +790,32 @@ def load_native_checkpoint(
     if optimizer is not None and not legacy_lcsi_checkpoint:
         if not isinstance(optimizer_state, dict):
             raise ValueError("checkpoint does not contain optimizer state")
+        saved_optimizer_identity = training_metadata.get("optimizer_identity")
+        current_optimizer_identity = _optimizer_identity(optimizer)
+        if saved_optimizer_identity is not None:
+            if not isinstance(saved_optimizer_identity, Mapping) or saved_optimizer_identity.get(
+                "schema"
+            ) != "adgi-native-optimizer-identity-v1":
+                raise ValueError("checkpoint optimizer_identity schema is unsupported")
+            for field in ("class_path", "param_groups", "parameter_dtypes"):
+                if saved_optimizer_identity.get(field) != current_optimizer_identity.get(field):
+                    raise ValueError(f"checkpoint optimizer {field} does not match requested optimizer")
+        else:
+            if not isinstance(optimizer, torch.optim.AdamW):
+                raise ValueError(
+                    "legacy checkpoint has no optimizer class identity; only default AdamW resume is supported"
+                )
+            saved_groups = _optimizer_group_identity(optimizer_state.get("param_groups"))
+            if saved_groups != current_optimizer_identity["param_groups"]:
+                raise ValueError("legacy checkpoint optimizer parameter groups do not match requested AdamW")
         optimizer_probe = copy.deepcopy(optimizer)
         optimizer_probe.load_state_dict(optimizer_state)
+        if saved_optimizer_identity is not None:
+            probe_identity = _optimizer_identity(optimizer_probe)
+            if probe_identity["state_tensor_dtypes"] != saved_optimizer_identity.get(
+                "state_tensor_dtypes"
+            ):
+                raise ValueError("checkpoint optimizer-state dtype does not match restored optimizer state")
 
     model.load_state_dict(model_state, strict=True)
     optimizer_state_restored = False
@@ -910,9 +1099,9 @@ def train_native_transformer(
             expected_multi_round_metadata=multi_round_metadata,
             allow_multi_round_transition=allow_multi_round_transition,
             expected_base_fingerprint_manifest=base_fingerprint_manifest,
+            expected_training_config=asdict(config),
+            expected_tokenizer_metadata=tokenizer_metadata,
         )
-        if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
-            raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
         prior_state = restored["training_state"]
         saved_sampler_state = prior_state.get("sampler")
         if callable(sampler_load_state_dict):
@@ -932,12 +1121,6 @@ def train_native_transformer(
                 ewc_state = restored.get("continual_learning_state")
                 if ewc_state is None:
                     raise ValueError("resume checkpoint is missing its EWC consolidation state")
-        saved_config = prior_state.get("training_config", {})
-        if isinstance(saved_config, Mapping) and saved_config:
-            if saved_config.get("cognitive_state_mode", "pooled") != config.cognitive_state_mode:
-                raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
-            if saved_config.get("activation_checkpointing", False) != config.activation_checkpointing:
-                raise ValueError("checkpoint activation_checkpointing does not match requested training execution policy")
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))
