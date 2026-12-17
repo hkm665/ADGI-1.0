@@ -13,6 +13,7 @@ CONTEXT_INTAKE_SCHEMA = "adgi-request-context-manifest-v1"
 # Raw-byte safety guard only. The authoritative model request limit is token-based
 # and enforced by context_budget.py; this is deliberately not a 600 KiB context cap.
 DEFAULT_MAX_REQUEST_BYTES = 4 * 1024 * 1024
+DEFAULT_MAX_RETAINED_SOURCE_BYTES = 64 * 1024 * 1024
 DEFAULT_CHUNK_BYTES = 8 * 1024
 CHUNKING_POLICY = "paragraph-first-utf8-safe-contiguous-v1"
 
