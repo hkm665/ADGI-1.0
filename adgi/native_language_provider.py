@@ -20,6 +20,7 @@ except ImportError as exc:
 else:
     _TORCH_IMPORT_ERROR = None
 
+from .context_budget import ContextBudgetError, calculate_context_budget_from_token_count
 from .language_provider import (
     LanguageRequest,
     ProviderResponse,
@@ -218,8 +219,15 @@ class NativeTransformerLanguageProvider:
             update_manifest()
             prompt = self._prompt(request.text, context)
             prompt_tokens = len(self.tokenizer.encode(prompt, add_bos=True))
-            available_output = self.model.config.max_seq_len - prompt_tokens
-            if available_output >= desired_output:
+            try:
+                calculate_context_budget_from_token_count(
+                    prompt_tokens,
+                    window_tokens=self.model.config.max_seq_len,
+                    output_reserve_tokens=desired_output,
+                )
+            except ContextBudgetError:
+                available_output = self.model.config.max_seq_len - prompt_tokens
+            else:
                 return (
                     prompt, context_truncated, desired_output,
                     json.loads(json.dumps(manifest, ensure_ascii=False)), context,
@@ -253,6 +261,14 @@ class NativeTransformerLanguageProvider:
                     raise NativeLanguageProviderError(
                         "current utterance exceeds native model context window"
                     )
+                # The final fallback reserves the actual available output, but
+                # still validates the exact prompt token count against the same
+                # centralized budget contract used by other serving paths.
+                calculate_context_budget_from_token_count(
+                    prompt_tokens,
+                    window_tokens=self.model.config.max_seq_len,
+                    output_reserve_tokens=available_output,
+                )
                 return (
                     prompt, context_truncated, available_output,
                     json.loads(json.dumps(manifest, ensure_ascii=False)), context,
@@ -439,6 +455,12 @@ class NativeTransformerLanguageProvider:
                 })
             generated = self.model.generate(input_ids, **generation_kwargs)
         new_tokens = generated[0, input_ids.shape[1]:].detach().cpu().tolist()
+        prompt_token_count = int(input_ids.shape[1])
+        active_budget = calculate_context_budget_from_token_count(
+            prompt_token_count,
+            window_tokens=self.model.config.max_seq_len,
+            output_reserve_tokens=max_new_tokens,
+        )
         generated_text = self.tokenizer.decode(new_tokens).strip()
         if generated_text.startswith("```"):
             generated_text = generated_text.removeprefix("```json").removeprefix("```").strip()
@@ -462,6 +484,10 @@ class NativeTransformerLanguageProvider:
             raw_response={
                 "checkpoint_sha256": self.checkpoint_digest,
                 "generated_token_count": len(new_tokens),
+                "prompt_token_count": prompt_token_count,
+                "active_context_window_tokens": active_budget.window_tokens,
+                "output_reserve_tokens": active_budget.output_reserve_tokens,
+                "remaining_context_tokens": active_budget.remaining_prompt_tokens,
                 "output_validated": True,
                 "context_truncated": context_truncated,
                 "context_continuity_status": (
