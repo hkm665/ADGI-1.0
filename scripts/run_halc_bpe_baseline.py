@@ -178,7 +178,7 @@ def _train_halc(train_texts: list[str], test_texts: list[str], vocab_size: int,
         max_chars=8,
         max_entries=max(0, vocab_size - 260),
     )
-    tokenizer = HALCTokenizer(entries)
+    tokenizer = HALCTokenizer(entries, allow_unreviewed=True)
     train_seconds = time.perf_counter() - start
     result = _summarize(
         test_texts,
