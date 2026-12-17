@@ -70,4 +70,7 @@ __all__.extend(["CausalMemoryError", "CausalMemoryRuntime", "MemoryRecord",
 
 
 from .memory_training import MemoryTrainingSplitError, split_approved_memory_records
+
+from .long_context_runtime import (LongContextRuntime, ContextSource, EvidenceSpan, RuntimeContextError)
+__all__.extend(["LongContextRuntime", "ContextSource", "EvidenceSpan", "RuntimeContextError"])
 __all__.extend(["MemoryTrainingSplitError", "split_approved_memory_records"])
