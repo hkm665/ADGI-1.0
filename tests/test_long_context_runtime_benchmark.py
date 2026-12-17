@@ -32,7 +32,7 @@ class LongContextRuntimeBenchmarkSourceTests(unittest.TestCase):
         self.assertEqual(origin, "synthetic_ascii_control")
         self.assertIsNone(name)
         with self.assertRaisesRegex(ValueError, "between 1 and 4194304"):
-            _load_source("", 614401)
+            _load_source("", 4 * 1024 * 1024 + 1)
 
 
 if __name__ == "__main__":
