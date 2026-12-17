@@ -56,6 +56,13 @@ class CompositionalityProbeGeneratorTests(unittest.TestCase):
             self.assertTrue(any(row["task_type"] == "unseen_composition" for row in test))
             self.assertTrue(any(row["task_type"] == "variable_substitution" for row in test))
             self.assertEqual(manifest["splits"]["train"]["records"], len(train))
+            for arm in ("selective", "all_whole_phrase"):
+                metrics = json.loads((output / f"arms/{arm}/metrics.json").read_text(encoding="utf-8"))
+                heldout = metrics["heldout_composition_checks"][0]
+                self.assertEqual(heldout["encoded_component_sequence"], ["法务", "审批"])
+                self.assertTrue(heldout["component_sequence_matches"])
+                self.assertFalse(heldout["whole_phrase_token_present"])
+                self.assertTrue(heldout["exact_round_trip"])
             self.assertEqual(manifest["arms"]["selective"]["actual_vocab_size"],
                              manifest["arms"]["all_whole_phrase"]["actual_vocab_size"] - 1)
 
