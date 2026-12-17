@@ -210,8 +210,8 @@ class NativeTransformerTests(unittest.TestCase):
   positions=torch.tensor([[0,1,2,0,1,2,3]])
   changed=packed.clone(); changed[0,4]=99
   with torch.no_grad():
-   packed_logits=m(packed,segment_ids=segments,position_ids=positions)["logits"]
-   changed_logits=m(changed,segment_ids=segments,position_ids=positions)["logits"]
+   packed_logits=m(packed,segment_ids=segments,segment_offsets=[[(0,3),(3,7)]],position_ids=positions)["logits"]
+   changed_logits=m(changed,segment_ids=segments,segment_offsets=[[(0,3),(3,7)]],position_ids=positions)["logits"]
    first=m(packed[:,:3])["logits"]
    second=m(packed[:,3:])["logits"]
   self.assertTrue(torch.allclose(packed_logits[:,:3],first,atol=1e-6,rtol=1e-6))
