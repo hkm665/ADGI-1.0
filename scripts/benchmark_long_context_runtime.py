@@ -164,6 +164,7 @@ def _load_trained_causal_memory_checkpoint(
         memory_backend="causal_retrieval",
         causal_retrieval_slots=memory_slots,
         causal_temporal_decay=identity.get("causal_temporal_decay", 1e-4),
+        memory_aux_loss_coefficient=identity.get("memory_aux_loss_coefficient", LongContextCausalTrainer.MEMORY_AUX_LOSS_COEFFICIENT),
     )
     expected_identity = _long_context_checkpoint_identity(
         trainer,
