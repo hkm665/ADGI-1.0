@@ -124,3 +124,32 @@ Do not reuse the predecessor's green status as exact-head proof until these runs
 9. No trained-model package is qualified, no GitHub Release is published, and no deployment has occurred.
 
 No release, mainline merge, production promotion or deployment is authorized by this progress update.
+
+
+---
+
+## Scope correction: 600KiB is a runtime input requirement, not a training-sequence requirement
+
+This section explicitly supersedes any earlier wording in this ledger or PR descriptions that treated a single 614,400-byte optimizer-training run as a mandatory release gate.
+
+The requirement is to accept a request/context of at least 614,400 UTF-8 bytes and process the complete input through the canonical 48-layer ADGI runtime without silent truncation, omitted tokens, or skipped physical layers, while keeping compute and memory bounded. It is **not** a requirement to train one 600KiB sequence through backpropagation, and it is not a requirement for 600KiB dense global self-attention.
+
+The correct acceptance evidence is:
+1. Exact 614,400-byte source preservation and SHA-256.
+2. Production tokenizer output count and exact token coverage across bounded windows.
+3. Per-window proof that every source token is processed through all 48 physical Transformer layers.
+4. Evidence spans map exactly back to immutable source bytes, with no gaps, duplication or truncation.
+5. Real-model runtime benchmark on declared hardware: latency, throughput, peak RSS/VRAM, window count and software/model identity.
+6. Cross-window/multi-turn memory integration tested separately, with causal ordering and source evidence mapping.
+7. Explicit statement that bounded windows plus memory are not mathematically equivalent to dense 600KiB global attention.
+
+A single 614,400-byte backward/optimizer run is an optional research capacity experiment, not a release blocker. Pretraining should use efficient length-bucketed/boundary-safe packed samples and its own training-quality, gradient, checkpoint and held-out evaluation gates.
+
+Current status remains:
+- exact-byte ingress and deterministic test-double coverage: implemented/tested;
+- actual 48-layer model traversal on short inputs: tested;
+- real canonical 48-layer runtime processing of the complete 614,400-byte input with production tokenization and measured resources: **NOT_MEASURED**;
+- dense global attention over all 614,400 bytes: **NOT_IMPLEMENTED / NOT_CLAIMED**;
+- 614,400-byte single-sequence optimizer training: **NOT_REQUIRED**.
+
+The closed PR #136 records the earlier benchmark conflation and is intentionally not merged. Use PR #147 and its runtime benchmark path for the correct acceptance target.
