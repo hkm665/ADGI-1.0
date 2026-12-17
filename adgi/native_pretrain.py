@@ -40,7 +40,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-context-tokens", type=int, default=256)
     parser.add_argument("--use-cognitive-context", action="store_true")
     parser.add_argument("--packing", action="store_true", help="enable opt-in boundary-safe length-aware segment packing; incompatible with cognitive prefix context")
-    parser.add_argument("--activation-checkpointing", action="store_true", help="recompute dense SwiGLU blocks during training to reduce saved-activation memory; MoE is unsupported")
     parser.add_argument("--activation-checkpointing", action="store_true", help="opt in to dense SwiGLU activation checkpointing during training; increases compute and is incompatible with MoE")
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=17)
