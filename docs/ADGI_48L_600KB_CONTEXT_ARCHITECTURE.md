@@ -72,3 +72,10 @@ Passing a short 48-layer gradient test or a synthetic runtime capacity benchmark
 Chunking bounds active attention memory but does not remove the cost of processing every token through all 48 layers. If the named target hardware cannot complete the requested runtime, fail explicitly and report the resource boundary; never silently skip chunks or layers.
 
 The alpha.89 candidate uses the 48-layer profile as its canonical base. Do not promote the 80-layer experiment to the default. Do not declare the 128K milestone or 256K design target achieved until token-counted end-to-end tests, position correctness, long-range quality evaluation and named-hardware resource measurements pass. Separately, do not declare the 614,400-byte ingress compatibility contract complete until its exact byte gate passes.
+
+
+## Exact whole-request token budget implementation
+
+`adgi/context_budget.py` defines the canonical 256K-token budget and an exact accounting helper. The helper requires the caller to provide the fully serialized prompt (system instructions, history, current input, retrieved memory, tool schemas/results, role markers and separators). It counts that complete string with the supplied production tokenizer and includes the output reserve inside the window. It fails closed on overflow and never truncates. Section-by-section token counts are intentionally not used for enforcement because BPE merges and message framing can change the total.
+
+Integration status: this helper and its unit tests are present on the candidate branch, but the serving/request assembly path has not yet been wired to call it. Until that integration and an end-to-end request test are complete, this is a tested budgeting primitive, not a claim that the deployed runtime enforces 256K.
