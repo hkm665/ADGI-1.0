@@ -1105,7 +1105,9 @@ class FullContextComputeTests(unittest.TestCase):
             manifest, tokenizer=tokenizer, computer=computer,
             prompt_input_ids=prompt, max_new_tokens=2,
         )
-        self.assertEqual(result["generated_ids"].shape, (2, 4))
+        # Native generate() returns the full prompt-plus-continuation sequence.
+        self.assertEqual(result["generated_ids"].shape, (2, 6))
+        self.assertTrue(torch.equal(result["generated_ids"][:, :4], prompt))
         self.assertEqual(encode_calls[calls_before_generation:], [request_text])
         self.assertEqual(result["source_byte_length"], len(request_text.encode("utf-8")))
         self.assertEqual(result["token_count"], result["source_byte_length"])
