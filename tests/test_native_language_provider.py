@@ -268,6 +268,18 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertEqual(result.model_version, "test-checkpoint-v1")
         self.assertEqual(result.intent_draft["arguments"]["employee_id"], "E-100")
         self.assertTrue(result.raw_response["output_validated"])
+        self.assertGreater(result.raw_response["prompt_token_count"], 0)
+        self.assertEqual(
+            result.raw_response["active_context_window_tokens"],
+            provider.model.config.max_seq_len,
+        )
+        self.assertEqual(
+            result.raw_response["prompt_token_count"]
+            + result.raw_response["output_reserve_tokens"]
+            + result.raw_response["remaining_context_tokens"],
+            result.raw_response["active_context_window_tokens"],
+        )
+        self.assertGreaterEqual(result.raw_response["remaining_context_tokens"], 0)
 
     def test_short_context_checkpoint_reserves_dynamic_output_budget(self):
         model = FakeNativeModel({"operation_hint": "查询", "arguments": {}}, max_seq_len=256)
