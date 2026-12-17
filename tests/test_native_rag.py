@@ -173,7 +173,8 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             source_authorizations.append((dict(scope), source_id, digest))
             return True
 
-        result = pipeline.answer_from_long_source(
+        system = NLPSystem(provider=object(), evidence_pipeline=pipeline)
+        result = system.answer_from_long_source(
             runtime,
             source_id="tenant-a-document-1",
             raw_bytes=raw,
