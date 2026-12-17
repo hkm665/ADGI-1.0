@@ -265,7 +265,15 @@ def _validate_cross_artifact_links(
         raise ValueError("model checkpoint is not a valid restricted ADGI checkpoint") from exc
     if not isinstance(checkpoint, Mapping) or checkpoint.get("schema") != "adgi-native-transformer-checkpoint-v1":
         raise ValueError("model checkpoint has an unsupported ADGI checkpoint schema")
-    if checkpoint.get("model_config") != dict(architecture["config"]):
+    checkpoint_config = checkpoint.get("model_config")
+    if not isinstance(checkpoint_config, Mapping):
+        raise ValueError("model checkpoint must contain a model_config mapping")
+    # Execution-only policies are deliberately absent from immutable base
+    # architecture identity. Normalize only this field before comparison;
+    # exact-resume policy remains enforced by training-state metadata.
+    checkpoint_architecture = dict(checkpoint_config)
+    checkpoint_architecture.pop("activation_checkpointing", None)
+    if checkpoint_architecture != dict(architecture["config"]):
         raise ValueError("model checkpoint architecture does not match the base fingerprint manifest")
     model_state = checkpoint.get("model_state")
     if not isinstance(model_state, Mapping):
