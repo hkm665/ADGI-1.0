@@ -125,6 +125,27 @@ class NativeVersionPackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "tokenizer does not match"):
                 build_version_package(root, metadata=metadata, artifacts=paths)
 
+    def test_base_fingerprint_payload_digests_are_recomputed_and_bound_to_tokenizer_artifact(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "forged-architecture"
+            metadata, paths = self.make_package(root)
+            base_path = root / paths["base_fingerprint_manifest"]
+            base = json.loads(base_path.read_text(encoding="utf-8"))
+            base["architecture"]["config"]["d_model"] = 32
+            base_path.write_text(json.dumps(base, sort_keys=True), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "architecture digest does not match"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "forged-tokenizer"
+            metadata, paths = self.make_package(root)
+            base_path = root / paths["base_fingerprint_manifest"]
+            base = json.loads(base_path.read_text(encoding="utf-8"))
+            base["tokenizer"]["vocab_size"] = 999
+            base_path.write_text(json.dumps(base, sort_keys=True), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "tokenizer digest does not match"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
     def test_build_verify_and_detect_artifact_tampering(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "package"
