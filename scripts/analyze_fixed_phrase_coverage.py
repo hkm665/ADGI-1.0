@@ -75,7 +75,7 @@ def analyze(payload: dict, *, codeword_bytes: int = 2,
         policy = item.get("match_policy", "substring")
         if not isinstance(surface, str) or len(surface) < 2 or not isinstance(family, str) or not family:
             raise ValueError(f"candidates[{i}] requires surface (>=2 chars) and curated family_id")
-        if policy not in {"substring", "unicode_word_boundary"}:
+        if not isinstance(policy, str) or policy not in {"substring", "unicode_word_boundary"}:
             raise ValueError(f"candidates[{i}].match_policy is unsupported: {policy!r}")
         # Spaces are valid inside multiword fixed expressions. Reject only
         # edge whitespace and control characters; preserve exact source form.
@@ -190,7 +190,7 @@ def analyze(payload: dict, *, codeword_bytes: int = 2,
         "training_records": len(train),
         "holdout_records": len(holdout),
         "candidate_count": len(candidates),
-        "family_count": len(set(candidates.values())),
+        "family_count": len({family for family, _policy in candidates.values()}),
         "family_assignments": "curated_input_not_inferred",
         "frequency_source": "training_partition_only",
         "threshold_results": results,
