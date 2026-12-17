@@ -126,11 +126,12 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
         },
         "standalone_research_modules": standalone_research_modules,
         "integrated_public_api_modules": [
-            name for name in ("adgi.native_rag", "adgi.native_evidence_answerer") if name in reachable
+            name for name in ("adgi.native_rag", "adgi.native_evidence_answerer", "adgi.long_context_runtime") if name in reachable
         ],
         "integrated_public_api_module_notes": {
             "adgi.native_rag": "Public retrieval-to-Native-answer composition API; loads the Native answer checkpoint, requires one identical host ACL callback at both stages, and returns unverified candidates without external dispatch.",
             "adgi.native_evidence_answerer": "Checkpoint-backed evidence-conditioned Native generation used by NativeEvidenceRAGPipeline; output still requires independent claim verification.",
+            "adgi.long_context_runtime": "Public bounded-window source-processing runtime consumed by NativeEvidenceRAGPipeline.answer_from_long_source through an exact source-ID and SHA-256 bound retriever; this is long-source RAG, not dense global attention.",
         },
         "standalone_research_module_notes": {
             "adgi.knowledge_assimilation": "Reviewed-data classification and routing library; training authorization remains a separate explicit gate.",
