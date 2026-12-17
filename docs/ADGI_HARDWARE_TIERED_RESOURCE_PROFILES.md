@@ -225,3 +225,17 @@ Capacity experiments must keep the corpus split and total target-token budget ma
 6. Run named-device acceptance on 4/8/12/16/24/32+ GiB devices. Record unavailable tiers as NOT RUN rather than extrapolating.
 7. Only after baseline measurements, evaluate optimizer quantization, BF16/FP16 and offload as independent opt-in arms.
 
+
+
+## 12. Pure planner implementation boundary
+
+The first pure planner core is implemented in `adgi.resource_planner.plan_resource_usage()` with immutable `HardwareBudget` and `WorkloadMemoryEstimate` inputs. It:
+- computes usable VRAM/host budgets from free-at-start memory minus the larger of absolute and percentage reserves;
+- uses explicit parameter, gradient, optimizer-state, activation, KV/recurrent, workspace and fragmentation estimates;
+- scales micro-batch while preserving the requested effective sequence batch through gradient accumulation;
+- enables activation checkpointing only when explicitly permitted and a separate checkpointed-activation estimate is supplied;
+- reports parameter, gradient and optimizer-state offload separately, but only accounts for offload explicitly selected by the caller;
+- preserves the requested precision policy and never silently changes dtype/optimizer;
+- returns a deterministic plan digest and a structured infeasible result.
+
+This is a pure planning core only. It does not discover hardware, measure free memory, calibrate estimates, allocate tensors, integrate with inference/training entry points, or prove that any physical GPU can execute the plan. Synthetic 4/8/12/16/24/32/48/80-GiB tests prove deterministic arithmetic and boundary handling only. Runtime discovery, preflight/dry-run, telemetry calibration and entry-point integration remain separate acceptance steps.

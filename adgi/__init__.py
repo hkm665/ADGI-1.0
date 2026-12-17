@@ -123,3 +123,16 @@ __all__.extend([
 # Explicitly compose validated retrieval with Native evidence-conditioned generation.
 from .native_rag import NativeEvidenceRAGError, NativeEvidenceRAGPipeline
 __all__.extend(["NativeEvidenceRAGError", "NativeEvidenceRAGPipeline"])
+
+
+from .resource_planner import (
+    HardwareBudget,
+    ResourcePlan,
+    ResourcePlannerError,
+    WorkloadMemoryEstimate,
+    plan_resource_usage,
+)
+__all__.extend([
+    "HardwareBudget", "ResourcePlan", "ResourcePlannerError",
+    "WorkloadMemoryEstimate", "plan_resource_usage",
+])
