@@ -218,9 +218,9 @@ def generate_probe(spec: dict, output_dir: Path) -> dict:
             component_surface_exposures[surface] = component_surface_exposures.get(surface, 0) + 2
             train_rows.extend([
                 {"id": f"{fid}:component:{cid}:0", "split": "train", "family_id": fid,
-                 "task_type": "component_exposure", "component_id": cid, "text": f"{surface}是一个独立流程要素。样本编号 {cid}-A。"},
+                 "task_type": "component_exposure", "component_id": cid, "text": f"{surface}是一个独立流程要素。样本编号 {fid}-{cid}-A。"},
                 {"id": f"{fid}:component:{cid}:1", "split": "train", "family_id": fid,
-                 "task_type": "component_exposure", "component_id": cid, "text": f"本记录只提及{surface}，用于识别单独要素。样本编号 {cid}-B。"},
+                 "task_type": "component_exposure", "component_id": cid, "text": f"本记录只提及{surface}，用于识别单独要素。样本编号 {fid}-{cid}-B。"},
             ])
         for member in family["seen_members"]:
             train_surfaces.add(member["surface"])
