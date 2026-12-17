@@ -609,9 +609,9 @@ def _normalize_long_context_precision_config(
 ) -> dict[str, Any]:
     import json
 
-    config = dict(DEFAULT_LONG_CONTEXT_PRECISION_CONFIG if value is None else value)
-    if not isinstance(config, dict):
+    if value is not None and not isinstance(value, dict):
         raise TypeError("precision_config must be a dictionary")
+    config = dict(DEFAULT_LONG_CONTEXT_PRECISION_CONFIG if value is None else value)
     required = set(DEFAULT_LONG_CONTEXT_PRECISION_CONFIG)
     if set(config) != required:
         raise ValueError("precision_config fields do not match the v1 precision contract")
@@ -635,6 +635,17 @@ def _normalize_long_context_precision_config(
         raise TypeError("precision_config.offload enabled/policy fields are invalid")
     if offload["enabled"] and (not isinstance(offload["target"], str) or not offload["target"]):
         raise ValueError("enabled precision offload requires an explicit target")
+    if not offload["enabled"] and (offload["target"] is not None or offload["policy"] != "none"):
+        raise ValueError("disabled precision offload must use target=None and policy='none'")
+    quantization = config.get("optimizer_state_quantization")
+    if quantization is not None and (
+        not isinstance(quantization, dict)
+        or not isinstance(quantization.get("scheme"), str)
+        or not isinstance(quantization.get("version"), str)
+    ):
+        raise ValueError("optimizer_state_quantization must be null or declare scheme and version")
+    if not scaling["enabled"] and scaling["scaler"] is not None:
+        raise ValueError("disabled gradient scaling must use scaler=None")
     # Canonical JSON round-trip rejects non-serializable values and NaN/Inf.
     return json.loads(json.dumps(config, sort_keys=True, separators=(",", ":"), allow_nan=False))
 
