@@ -9,10 +9,10 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 
 EXPECTED_BYTES = 614_400
 
-def _read_document(path: str) -> tuple[bytes, str]:
+def _read_document(path: str, expected_bytes: int = EXPECTED_BYTES) -> tuple[bytes, str]:
     raw = Path(path).read_bytes()
-    if len(raw) != EXPECTED_BYTES:
-        raise ValueError(f"{path} must contain exactly {EXPECTED_BYTES} UTF-8 bytes; got {len(raw)}")
+    if len(raw) != expected_bytes:
+        raise ValueError(f"{path} must contain exactly {expected_bytes} UTF-8 bytes; got {len(raw)}")
     raw.decode("utf-8", errors="strict")
     return raw, hashlib.sha256(raw).hexdigest()
 
@@ -22,7 +22,7 @@ def _tokenize(tokenizer, raw: bytes) -> list[int]:
         raise ValueError("tokenizer emitted invalid token IDs")
     return ids
 
-def _evaluate(trainer, ids: list[int], device: torch.device) -> dict:
+def _evaluate(trainer, ids: list[int], source_bytes: int, device: torch.device) -> dict:
     trainer.eval()
     tensor = torch.tensor(ids, dtype=torch.long, device=device).unsqueeze(0)
     with torch.inference_mode():
@@ -33,7 +33,7 @@ def _evaluate(trainer, ids: list[int], device: torch.device) -> dict:
     return {
         "loss_nats_per_token": nats,
         "perplexity": math.exp(min(nats, 80.0)),
-        "bits_per_source_byte": nats * targets / math.log(2.0) / max(1, len(ids) - 2),
+        "bits_per_source_byte": nats * targets / math.log(2.0) / max(1, source_bytes),
         "target_tokens": targets,
         "chunks": len(result["chunk_ranges"]),
         "target_coverage_exactly_once": bool(result["target_coverage_exactly_once"]),
@@ -49,6 +49,8 @@ def build_parser():
     p.add_argument("--tokenizer-artifact", required=True)
     p.add_argument("--output", required=True)
     p.add_argument("--profile", choices=("adgi_48l", "smoke"), default="adgi_48l")
+    p.add_argument("--expected-bytes", type=int, default=EXPECTED_BYTES,
+                   help="document size; canonical 48-layer runs require exactly 614400")
     p.add_argument("--chunk-size", type=int, default=4096)
     p.add_argument("--memory-slots", type=int, default=16)
     p.add_argument("--chunk-latents", type=int, default=4)
@@ -65,8 +67,12 @@ def build_parser():
 def run_experiment(args) -> dict:
     if args.epochs <= 0 or args.chunk_size <= 1 or args.memory_slots <= 0 or args.gradient_horizon_chunks <= 0:
         raise ValueError("epochs, memory slots and gradient horizon must be positive; chunk size must exceed one")
-    train_raw, train_sha = _read_document(args.train_document)
-    heldout_raw, heldout_sha = _read_document(args.heldout_document)
+    if args.expected_bytes <= 0:
+        raise ValueError("expected-bytes must be positive")
+    if args.profile == "adgi_48l" and args.expected_bytes != EXPECTED_BYTES:
+        raise ValueError("canonical 48-layer experiment requires exactly 614400 bytes")
+    train_raw, train_sha = _read_document(args.train_document, args.expected_bytes)
+    heldout_raw, heldout_sha = _read_document(args.heldout_document, args.expected_bytes)
     if train_sha == heldout_sha:
         raise ValueError("training and held-out documents must be different byte sequences")
     tokenizer, tokenizer_info = load_tokenizer_artifact(args.tokenizer_artifact)
@@ -90,7 +96,8 @@ def run_experiment(args) -> dict:
         chunk_latent_count=args.chunk_latents, memory_backend="latent_reducer",
         gradient_horizon_chunks=args.gradient_horizon_chunks).to(device)
     optimizer = torch.optim.AdamW(trainer.parameters(), lr=args.learning_rate, weight_decay=args.weight_decay)
-    initial_train, initial_heldout = _evaluate(trainer, train_ids, device), _evaluate(trainer, heldout_ids, device)
+    initial_train = _evaluate(trainer, train_ids, len(train_raw), device)
+    initial_heldout = _evaluate(trainer, heldout_ids, len(heldout_raw), device)
     history, started = [], time.perf_counter()
     for epoch in range(1, args.epochs + 1):
         trainer.train()
@@ -103,8 +110,8 @@ def run_experiment(args) -> dict:
         optimizer.step()
         history.append({
             "epoch": epoch,
-            "train": _evaluate(trainer, train_ids, device),
-            "heldout": _evaluate(trainer, heldout_ids, device),
+            "train": _evaluate(trainer, train_ids, len(train_raw), device),
+            "heldout": _evaluate(trainer, heldout_ids, len(heldout_raw), device),
             "training_backward_windows": int(train_result["streaming_backward_windows"]),
             "gradient_strategy": train_result["backward_strategy"],
         })
@@ -117,6 +124,7 @@ def run_experiment(args) -> dict:
         "tokenizer_id": tokenizer_info["tokenizer_metadata"]["tokenizer"],
         "train_document": {"bytes": len(train_raw), "sha256": train_sha, "tokens_including_bos_eos": len(train_ids)},
         "heldout_document": {"bytes": len(heldout_raw), "sha256": heldout_sha, "tokens_including_bos_eos": len(heldout_ids)},
+        "expected_document_bytes": args.expected_bytes,
         "chunk_size_tokens": args.chunk_size, "memory_backend": trainer.memory_backend,
         "memory_slots": args.memory_slots, "gradient_horizon_chunks": args.gradient_horizon_chunks,
         "epochs": args.epochs, "initial_train": initial_train, "initial_heldout": initial_heldout,
