@@ -78,7 +78,7 @@ The four arms must report the same held-out metrics as the capacity curve, plus 
 - Keep generated fact values and document IDs disjoint across train and held-out families.
 - Fit or select the tokenizer on training data only; freeze and fingerprint it before any arm is run.
 - Memory-off must start from empty state and never call a write/retrieve path. It must use identical token positions, target positions and trained model weights for the inference-only paired comparison.
-- Every document starts with a fresh request-local memory state. The reset is an explicit event with before/after digest; do not reuse state across documents.
+- Every document starts with a fresh request-local memory state. The runner explicitly passes initial_memory_state=None to backward_document for each document and records a reset event with the previous document's outgoing-state digest and the canonical empty-state digest. It asserts the post-reset digest equals the empty-state digest and reports cross-document reads as zero because no prior state is passed into the next document.
 - Count actual optimizer updates and target tokens, not merely epochs or documents. Match the optimizer-step/token budget across arms.
 - Report documents with zero memory writes as base-only exposure; exclude them from the memory-loss denominator and show their count.
 - Use at least three seeds. Report per-seed values and paired confidence intervals; do not hide negative seeds in a mean.
@@ -86,7 +86,7 @@ The four arms must report the same held-out metrics as the capacity curve, plus 
 
 ## Current implementation delta
 
-The opt-in multi-document runner now emits a paired late-quarter held-out loss for memory-on and memory-off, plus the actual recurrent-state tensor byte count. This supplements the all-token loss and makes long-distance degradation visible. The test suite checks target-count parity and state-byte accounting.
+The opt-in multi-document runner now emits a paired late-quarter held-out loss for memory-on and memory-off, plus the actual recurrent-state tensor byte count. This supplements the all-token loss and makes long-distance degradation visible. The test suite checks target-count parity, state-byte accounting, and the per-document reset audit (explicit empty initial state, before/after digests and zero cross-document reads).
 
 Still not implemented by this protocol commit: automated 1K/4K/16K/64K sweep orchestration, the base/context-prefix/CMR/joint training arms, controlled larger-state arm, and production natural-language evaluation. These remain explicit work items; no capacity or quality conclusion is claimed.
 
