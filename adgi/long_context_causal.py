@@ -426,8 +426,12 @@ class LongContextCausalTrainer(nn.Module):
         attention_mask: torch.Tensor | None = None,
         lm_loss_scale: float = 1.0,
         memory_loss_scale: float = 1.0,
+        initial_memory_state: torch.Tensor | CausalMemoryState | None = None,
     ) -> dict[str, Any]:
         """Backpropagate one document with a bounded live graph under TBPTT.
+
+        initial_memory_state is request-local. Callers processing independent
+        documents must explicitly pass None at every document boundary.
 
         Each window contains at most gradient_horizon_chunks chunks. Its loss is
         normalized by the document-wide target count, backpropagated immediately,
@@ -439,7 +443,10 @@ class LongContextCausalTrainer(nn.Module):
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value < 0:
                 raise ValueError(f"{name} must be finite and non-negative")
         if self.gradient_horizon_chunks is None:
-            result = self.forward(input_ids, attention_mask=attention_mask)
+            result = self.forward(
+                input_ids, attention_mask=attention_mask,
+                initial_memory_state=initial_memory_state,
+            )
             result["loss"] = (
                 result["lm_loss"] * float(lm_loss_scale)
                 + result["moe_aux_loss"] * float(getattr(self.model.config, "moe_aux_loss_coefficient", 0.0)) * float(lm_loss_scale)
@@ -459,7 +466,7 @@ class LongContextCausalTrainer(nn.Module):
         coverage = torch.zeros(
             total_predictors, dtype=torch.int16, device=input_ids.device,
         )
-        memory_state: torch.Tensor | CausalMemoryState | None = None
+        memory_state: torch.Tensor | CausalMemoryState | None = initial_memory_state
         weighted_loss = input_ids.new_zeros((), dtype=torch.float32)
         weighted_lm_loss = input_ids.new_zeros((), dtype=torch.float32)
         weighted_moe_aux_loss = input_ids.new_zeros((), dtype=torch.float32)
