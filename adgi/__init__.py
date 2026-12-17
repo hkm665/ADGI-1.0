@@ -71,3 +71,33 @@ __all__.extend(["CausalMemoryError", "CausalMemoryRuntime", "MemoryRecord",
 
 from .memory_training import MemoryTrainingSplitError, split_approved_memory_records
 __all__.extend(["MemoryTrainingSplitError", "split_approved_memory_records"])
+
+
+# Version identity, immutable training packages and governed promotion surface.
+from .native_fingerprints import (
+    canonical_sha256, build_base_fingerprint_manifest,
+    validate_base_fingerprint_manifest,
+)
+from .forgetting_monitor import (
+    build_forgetting_protocol, evaluate_forgetting_sentinels,
+    validate_forgetting_protocol,
+)
+from .native_tokenizer_artifact import (
+    tokenizer_to_artifact_metadata, save_tokenizer_artifact,
+    load_tokenizer_artifact, load_tokenizer_artifact_bytes,
+)
+from .native_version_package import build_version_package, verify_version_package
+from .native_version_registry import (
+    abort_pending_promotion, register_version_package, promote_version,
+    rollback_version, get_active_version, verify_version_registry,
+)
+__all__.extend([
+    "canonical_sha256", "build_base_fingerprint_manifest",
+    "validate_base_fingerprint_manifest", "build_forgetting_protocol",
+    "evaluate_forgetting_sentinels", "validate_forgetting_protocol",
+    "tokenizer_to_artifact_metadata", "save_tokenizer_artifact",
+    "load_tokenizer_artifact", "load_tokenizer_artifact_bytes",
+    "build_version_package", "verify_version_package",
+    "abort_pending_promotion", "register_version_package", "promote_version",
+    "rollback_version", "get_active_version", "verify_version_registry",
+])
