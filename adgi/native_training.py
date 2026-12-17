@@ -823,6 +823,7 @@ def train_native_transformer(
     checkpoint_path: Optional[str | os.PathLike[str]] = None,
     resume_from: Optional[str | os.PathLike[str]] = None,
     tokenizer_metadata: Optional[Mapping[str, Any]] = None,
+    base_fingerprint_manifest: Optional[Mapping[str, Any]] = None,
     device: Any = None,
     ewc_state: Optional[Mapping[str, Any]] = None,
     ewc_strength: float = 0.0,
@@ -898,6 +899,7 @@ def train_native_transformer(
             require_replay_state=replay_count > 0,
             expected_multi_round_metadata=multi_round_metadata,
             allow_multi_round_transition=allow_multi_round_transition,
+            expected_base_fingerprint_manifest=base_fingerprint_manifest,
         )
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
@@ -1064,6 +1066,7 @@ def train_native_transformer(
                     },
                 },
                 tokenizer_metadata=tokenizer_metadata,
+                base_fingerprint_manifest=base_fingerprint_manifest,
                 continual_learning_state=ewc_state if ewc_strength > 0 else None,
                 replay_buffer_state=replay_buffer.state_dict() if replay_buffer is not None else None,
             )
