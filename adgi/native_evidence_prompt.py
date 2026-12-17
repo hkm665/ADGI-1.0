@@ -10,8 +10,8 @@ EVIDENCE_ANSWER_PROMPT_TEMPLATE = (
     "State factual claims only when supported by the supplied evidence. "
     "If evidence is absent or insufficient, say that the answer cannot be determined. "
     "If sources conflict, identify the conflict and do not invent a resolution. "
-    "Never invent facts or sources.\\n"
-    "Question: {question}\\nAnswer:"
+    "Never invent facts or sources.\n"
+    "Question: {question}\nAnswer:"
 )
 EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256 = hashlib.sha256(
     EVIDENCE_ANSWER_PROMPT_TEMPLATE.encode("utf-8")
