@@ -28,7 +28,11 @@ document as an independent causal stream.
   including tokenizer, data, trainer and optimizer identity.
 - Held-out documents are evaluated with memory enabled and disabled using the
   same trained Transformer weights and target positions.
-- The report records per-CMR-parameter gradient and update evidence.
+- The report captures a held-out baseline before the first optimizer step and
+  post-epoch memory-on/memory-off evaluations.
+- Training telemetry includes token-weighted LM loss, write-weighted memory
+  consistency loss, per-CMR-parameter pre/post-clip gradient norms, and final
+  per-parameter checkpoint deltas.
 
 ## Example
 
@@ -56,8 +60,9 @@ For fast plumbing tests, use `--profile smoke` and CPU.
 A successful process exit proves only that the opt-in training path executed
 and produced a checkpoint. It does not prove that CMR improves long-context
 understanding. Promotion requires repeated held-out evaluation across multiple
-independent documents and seeds, with memory-on loss consistently below the
-matched memory-off loss, finite nonzero CMR gradients and parameter updates,
+independent documents and seeds, comparing both the pre-training baseline and
+post-training memory-on/memory-off loss, with memory-on loss consistently below
+the matched memory-off loss, finite nonzero CMR gradients and parameter updates,
 and passing document-isolation and exact-target-coverage tests.
 
 The default native pretraining path is intentionally unchanged until these
