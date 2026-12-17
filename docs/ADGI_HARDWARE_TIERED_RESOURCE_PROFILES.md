@@ -1,0 +1,130 @@
+# ADGI hardware-tiered resource profiles
+
+**Status:** engineering policy and acceptance contract; not a claim that every workload has already passed on every GPU tier.
+
+## 1. Product decision
+
+The 4 GiB GPU target is the **minimum-device compatibility floor**, not a maximum supported VRAM size and not the only deployment profile. ADGI must remain usable on 8, 12, 16, 32 GiB and larger devices. A larger device must be allowed to use its additional resources for throughput, concurrency, larger micro-batches, fewer transfers, and larger resident working sets.
+
+There is one canonical 48-layer model architecture. Hardware profiles change execution/resource policy, not the model's layer count, tensor shapes, tokenizer identity, or semantic objective. Do not fork the model into a special 4-GiB architecture.
+
+The current context roadmap remains independent of GPU tiers:
+- 128K tokens: first stable end-to-end acceptance milestone.
+- 256K tokens: formal design target.
+- 512K and 1M: later research targets, not present capability claims.
+
+A device tier does not automatically qualify a context length. Context admission, memory use, quality, and throughput must be measured independently.
+
+## 2. Device classes
+
+The following are planning classes, not promises of a particular batch size or tokens/second. Use **usable free VRAM**, not the marketing capacity printed on the GPU. Reserve memory for the driver, display, CUDA context, other processes, allocator fragmentation, and transient workspaces.
+
+| Physical VRAM class | Intended policy | Typical resource response |
+|---|---|---|
+| 4 GiB | Minimum compatibility floor | Smallest micro-batch, gradient accumulation, activation checkpointing, bounded active windows, CPU optimizer/model-state offload where supported; strict memory telemetry |
+| 8 GiB | Entry-level expanded | Increase micro-batch or reduce offload/transfer where measured safe |
+| 12 GiB | Mid-tier | More resident activations/state, larger micro-batch or concurrency |
+| 16 GiB | Mainstream workstation | Further batch/concurrency growth; reduce host-device transfer |
+| 32 GiB | High-memory workstation/server | Larger batches, higher concurrency, larger resident working set and faster experiments |
+| >32 GiB | Scalable | Continue scaling within measured memory and compute budgets; no artificial 32-GiB ceiling |
+
+Do not encode a single fixed micro-batch for a VRAM label. The actual choice depends on parameter storage, active sequence length, hidden width, attention implementation, optimizer, precision, activation checkpointing, gradient accumulation, concurrent requests, and non-model allocations.
+
+## 3. Separate workload contracts
+
+### 3.1 Inference
+
+The runtime must:
+1. Read the actual device and usable free-memory budget.
+2. Select a bounded execution plan without changing model identity.
+3. Keep the whole-request token budget and output reserve enforced.
+4. Keep active attention windows bounded; never silently drop input windows or Transformer layers to fit memory.
+5. Apply KV-cache policy, batch/concurrency limits and host offload only through explicit, observable settings.
+6. Fail with a structured resource-limit result if the request cannot be executed safely.
+
+Long-context context admission (128K/256K) is not a promise that all tokens or KV state reside simultaneously in GPU memory. The implementation must account for chunk/window processing, recurrent memory, cache policy, host memory, transfer cost and the exact tokenizer.
+
+### 3.2 Full-parameter base pretraining
+
+The canonical correctness baseline remains FP32 AdamW unless a separately evaluated precision policy is explicitly selected. Memory-saving controls should be applied in a measured order:
+- micro-batch reduction;
+- gradient accumulation while preserving the effective target-token budget;
+- activation checkpointing;
+- optimizer/model-state CPU offload where supported;
+- bounded token blocks and length bucketing;
+- optional distributed execution when multiple devices are available.
+
+Activation checkpointing reduces retained activation memory; it does not remove parameter, gradient or optimizer-state memory. CPU offload can make a run possible but may severely reduce throughput and increase host-RAM requirements. The system must report those costs rather than hiding them.
+
+A 4-GiB full-parameter training run is a required feasibility investigation, not a result that may be inferred from unit tests. If the full canonical workload cannot fit, report the exact limiting tensor/state and provide the smallest valid execution mode that does run. Do not silently switch to a different architecture or objective.
+
+### 3.3 Adapter fine-tuning
+
+LoRA/adapter fine-tuning is a separate lifecycle and requires a verified pretrained base checkpoint, matching tokenizer/vocabulary, immutable base digest and explicit adapter topology. It must not be used to freeze a randomly initialized base model and then claim useful pretrained adaptation. Adapter tuning reduces trainable gradients and optimizer state but does not eliminate frozen-base forward activations.
+
+### 3.4 Quantization and reduced precision
+
+FP16/BF16, FP8, INT8/INT4, quantized optimizers and other reduced-precision modes are not automatically enabled just because a device is small or large. Each mode requires:
+- explicit opt-in and a versioned precision identity;
+- supported-kernel/device checks;
+- finite-value and overflow checks;
+- numerical comparison against the FP32 baseline;
+- held-out task-quality and stability evaluation;
+- checkpoint save/load and exact-resume tests.
+
+A higher-VRAM device should not be forced into quantization merely to share a 4-GiB profile.
+
+## 4. Runtime profile selection
+
+Implement resource selection from measured capacity rather than a hard-coded maximum:
+- `total_vram_bytes`, `free_vram_bytes`, device name and compute capability;
+- host RAM availability and configured host-memory reserve;
+- model parameter bytes by dtype;
+- gradient and optimizer-state bytes;
+- activation peak measured for the selected micro-batch/window;
+- KV-cache and recurrent-memory estimates;
+- allocator/workspace reserve and safety margin.
+
+The planner must expose both the selected plan and its reasons. It must not change semantic settings (model depth, tokenizer, objective, data split, or context contract) as an implicit memory optimization.
+
+Resource selection should be overrideable by explicit user settings. If the requested profile exceeds available resources, fail before partially mutating a checkpoint or training state. Do not auto-select a lossy precision policy.
+
+## 5. Acceptance matrix
+
+Every named hardware class is validated independently with the exact GPU model, driver, CUDA/PyTorch versions, host RAM, and software commit recorded.
+
+| Gate | 4 GiB floor | 8/12 GiB | 16/32+ GiB |
+|---|---|---|---|
+| Model load / forward / generation | Required | Required | Required |
+| Exact input/window coverage | Required | Required | Required |
+| Training forward/backward/update | Required in a documented feasible mode | Required | Required |
+| Checkpoint save/load and resume | Required | Required | Required |
+| Peak allocated and reserved VRAM | Record | Record | Record |
+| Host RAM and transfer volume | Record, especially with offload | Record | Record |
+| Throughput and latency | Record; no minimum inferred | Record | Record |
+| Held-out quality vs canonical baseline | Required for any precision/objective change | Same | Same |
+
+For every run record:
+- exact commit and model/checkpoint/tokenizer digests;
+- GPU model, physical and free VRAM at start;
+- host RAM, OS, driver, CUDA and PyTorch versions;
+- precision policy, optimizer, micro-batch, accumulation, sequence/window length and checkpointing/offload settings;
+- peak allocated/reserved VRAM, peak host RAM, transfer bytes, elapsed time and tokens/sec;
+- exact input/target-token coverage, finite loss/gradients and checkpoint round-trip;
+- whether the run is inference, full-parameter pretraining, adapter tuning or a synthetic smoke.
+
+A CPU-only or tiny-profile test proves code-path correctness only; it is not evidence that a 4-GiB GPU passed. A 4-GiB pass does not qualify 8/12/16/32-GiB throughput, and vice versa.
+
+## 6. Release language
+
+Allowed before hardware runs:
+- “4 GiB is the minimum compatibility target under active validation.”
+- “The design supports larger VRAM tiers through adaptive resource profiles.”
+
+Not allowed without exact-device evidence:
+- “4 GiB training is fully supported.”
+- “128K/256K context fits on every GPU tier.”
+- “All model training modes fit in 4 GiB.”
+- “A given VRAM tier guarantees a fixed batch size or throughput.”
+
+The acceptance objective is broad hardware compatibility with graceful scaling: the smallest supported device can complete a documented useful workload, while larger devices gain performance and concurrency without being constrained by the minimum-device profile.
