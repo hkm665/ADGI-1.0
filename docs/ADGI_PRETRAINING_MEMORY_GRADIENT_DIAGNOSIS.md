@@ -55,20 +55,26 @@ Do not claim long-context memory was pretrained until the production pretraining
 ## Review request
 
 Doubao is asked to identify every existing memory-training entrypoint, independently verify this source audit, and return a concrete integration proposal with chunk-size and auxiliary-loss coefficient sweeps. No merge, release or deployment is authorized by this diagnostic.
-## Clarification: LCSI cognitive context is trained; CMR recurrent chunk memory is not
+## Clarification: context-prefix conditioning is trained; CMR recurrent memory is not
 
-A further audit of the same candidate distinguishes two different paths. The earlier statement that the native pretraining path does not train the chunk-memory path remains correct, but it must not be generalized to all cognitive memory/context components.
+A further source audit distinguishes the supplied cognitive-context prefix from the separate LCSI record-state encoder/reader and from CMR recurrent chunk memory.
 
-When `--use-cognitive-context` is enabled, `native_pretrain.py` calls `build_text_dataloaders(... include_cognitive_context=True ...)`. `CognitiveTokenBlockDataset` encodes each document's declared cognitive-context records and attaches those context tokens/types to the document's text blocks. `collate_cognitive_token_blocks` supplies the context tensors and attention mask. `train_native_transformer()` passes these fields into `model(**prepared)` and backpropagates the resulting loss. The native model's LCSI record encoder/reader parameters are therefore in the ordinary optimizer path when this option is enabled and compatible context records are present.
+When `--use-cognitive-context` is enabled, `native_pretrain.py` calls `build_text_dataloaders(... include_cognitive_context=True ...)`. `CognitiveTokenBlockDataset` encodes each document's declared context records and attaches `context_input_ids` and `context_type_ids` to each text block. `collate_cognitive_token_blocks` supplies these tensors plus `context_attention_mask`. `train_native_transformer()` forwards them into `model(**prepared)` and backpropagates the language-model loss.
 
-This is genuine supervised conditioning/learning of the LCSI cognitive-context input path. It is not equivalent to CMR's sequential write-then-later-read mechanism: the same supplied context prefix is attached to text blocks; it does not demonstrate that chunk N writes an internal memory state which chunk N+1 retrieves and uses. It also does not by itself prove the CMR `chunk_compressor`/`memory_reducer` is trained.
+`NativeTransformer.forward()` embeds this prefix using the shared `token_embedding` plus `context_type_embedding`, concatenates it before the text tokens, and runs the combined sequence through the Transformer. Therefore this option trains context-prefix conditioning through the shared token embeddings, context-type embeddings and Transformer layers when context records are present.
 
-Therefore use these precise labels in future reports:
-- LCSI context encoder/reader: native-pretraining integration exists behind `--use-cognitive-context`; verify actual parameter gradients and held-out context-use benefit in an enabled run.
-- CMR recurrent cross-chunk memory writer/reducer/retriever: separate `LongContextCausalTrainer` path exists, but is not wired into the default native-pretraining CLI.
-- Native default without `--use-cognitive-context`: ordinary token-block LM training; no supplied cognitive context and no recurrent CMR memory.
+Important limitation: `CognitiveTokenBlockDataset` does NOT emit `cognitive_state_input_ids`, `cognitive_state_type_ids` or `cognitive_state_attention_mask`, and it does not supply `cognitive_state_vectors`. Therefore this specific native-pretraining path does not call `encode_cognitive_state_records()` and does not establish training of the dedicated `cognitive_state_record_mlp` or cognitive-state cross-attention reader parameters.
 
-Do not replace or regress the existing LCSI path while integrating CMR. The eventual joint training design should keep externally supplied LCSI context and internally recurrent CMR memory as distinct, separately instrumented channels, with explicit ablations for base-only, LCSI-only, CMR-only and LCSI+CMR.
+By contrast, `LongContextCausalTrainer` supplies prior chunk memory as `cognitive_state_vectors` with `cognitive_state_mode="cross_attention"` to later chunks. In a multi-chunk run, the later-chunk LM objective can train the cognitive-state cross-attention reader, while the local memory auxiliary objective trains the memory writer/compressor/reducer. This trainer is still not wired into the default `native_pretrain.py` CLI.
+
+Use these precise labels:
+- Context-prefix conditioning: trained in native pretraining only when `--use-cognitive-context` is enabled and context records exist; gradients flow through token embeddings, context-type embeddings and shared Transformer layers.
+- Dedicated LCSI record-state encoder/reader: not shown to be trained by `CognitiveTokenBlockDataset`; verify through an explicit batch containing `cognitive_state_input_ids` or vectors and parameter-gradient tests.
+- CMR recurrent cross-chunk memory: separate `LongContextCausalTrainer` path exists; not wired into the default native-pretraining CLI.
+- Native default without `--use-cognitive-context`: ordinary token-block LM training, with neither supplied context prefix nor recurrent CMR memory.
+
+Do not regress the existing context-prefix path while integrating CMR. Keep externally supplied context-prefix conditioning, dedicated LCSI record-state encoding, and internally recurrent CMR memory as separately named and instrumented channels. Evaluate base-only, context-prefix-only, CMR-only and joint arms; add a separate LCSI record-state arm only when its input path is explicitly exercised.
+
 ## CMR objective calibration groundwork committed
 
 The trainer now exposes `memory_aux_loss_coefficient` as an explicit finite non-negative constructor parameter (default remains 0.05), rather than a hard-coded-only constant. The coefficient is included in checkpoint identity, and the checkpoint schema is advanced to v3 so artifacts trained under different objective weights cannot be silently interchanged.
