@@ -100,6 +100,22 @@ def _load_halc_dictionary(path: str) -> HALCTokenizer:
     return HALCTokenizer(entries)
 
 
+def _validate_halc_dictionary_corpus(tokenizer: HALCTokenizer, documents, *, include_context: bool = False) -> None:
+    """Reject HALC entries absent from the actual training partition."""
+    training_texts = []
+    for document in documents:
+        training_texts.append(document.text)
+        if include_context:
+            training_texts.extend(item.text for item in document.context)
+    missing = [entry.surface for entry in tokenizer.entries
+               if not any(entry.surface in text for text in training_texts)]
+    if missing:
+        preview = ", ".join(repr(value) for value in missing[:10])
+        raise ValueError(
+            f"HALC dictionary contains {len(missing)} entry/entries absent from the training partition: {preview}"
+        )
+
+
 def _canonical_json_sha256(value) -> str:
     payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
@@ -270,6 +286,10 @@ def main(argv=None) -> int:
     else:
         if args.tokenizer_backend == "halc":
             tokenizer = _load_halc_dictionary(args.halc_dictionary)
+            _validate_halc_dictionary_corpus(
+                tokenizer, train_documents,
+                include_context=args.use_cognitive_context,
+            )
         else:
             if args.halc_dictionary:
                 raise ValueError("--halc-dictionary is only valid with --tokenizer-backend halc")
