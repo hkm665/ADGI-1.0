@@ -26,11 +26,34 @@ capabilities and must be integrated and tested independently.
 7. Lexical retrieval is a baseline index only; it is not represented as semantic
    understanding or learned causal memory.
 
+## Causal-memory integration
+
+When a trained `CausalMemoryRuntime` is supplied, the model must have
+`enable_lcsi=True` and matching `d_model`, device, and dtype. Before each
+window, the runtime embeds the current window as a retrieval query, retrieves
+only memory entries whose timestamps precede the current window, and injects
+retrieved values through the model's cognitive-state cross-attention path.
+After the window, its final hidden states are summarized and written to the
+explicit request/session memory state. Parent memory IDs are recorded on the
+new memory entry and mapped back to immutable source evidence spans.
+
+The runtime does not silently share memory between sessions. Session state is
+currently in-process only; durable cross-process/session restart requires a
+separate versioned checkpoint/store adapter and is not claimed here. The
+retrieval module's presence proves integration, not semantic quality. Its
+weights must be trained and evaluated against held-out evidence queries before
+claiming useful learned retrieval.
+
 ## Acceptance stages
 
 - Unit: exact UTF-8 reconstruction, multibyte boundary handling, complete
   token/byte coverage, over-limit rejection, duplicate source rejection,
   multi-turn source retrieval, exact evidence re-materialization.
+- Layer proof: forward hooks on every physical Transformer block verify each
+  configured layer executes exactly once for every window; skipped layers fail closed.
+- Memory integration: verify prior-turn causal retrieval is injected into the
+  next turn, parent IDs are valid, and returned memory IDs resolve to exact raw
+  evidence spans. Test session isolation and causal timestamp exclusion.
 - Model integration: run with the actual 48-layer ADGI model and assert all 48
   blocks execute for every window.
 - Capacity: run 100 KiB, 300 KiB, and exactly 614,400 bytes while recording
