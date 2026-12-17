@@ -247,35 +247,12 @@ def _validate_cross_artifact_links(
     parameter_schema = architecture.get("parameter_schema")
     if not isinstance(parameter_schema, list) or not parameter_schema:
         raise ValueError("base fingerprint manifest must include a non-empty parameter_schema")
-    # Keep almost all checkpoint storages on Meta while materializing only the
-    # tied embedding storage needed for an exact alias-value comparison. This
-    # avoids duplicating an entire multi-gigabyte model in host RAM during
-    # package verification.
-    tied_embedding_storage_bytes = None
-    if architecture["config"].get("tie_embeddings") is True:
-        embedding_entry = next(
-            (entry for entry in parameter_schema
-             if isinstance(entry, Mapping) and entry.get("name") == "token_embedding.weight"),
-            None,
-        )
-        if embedding_entry is None:
-            raise ValueError("tied-embedding architecture is missing token_embedding.weight schema")
-        try:
-            embedding_dtype = getattr(torch, str(embedding_entry["dtype"]).split(".")[-1])
-            embedding_element_size = torch.empty((), dtype=embedding_dtype).element_size()
-            embedding_numel = 1
-            for dimension in embedding_entry["shape"]:
-                embedding_numel *= dimension
-            tied_embedding_storage_bytes = embedding_numel * embedding_element_size
-        except Exception as exc:
-            raise ValueError("tied-embedding parameter schema has invalid dtype or shape") from exc
-
+    # Keep every checkpoint storage on Meta. The tied lm_head entry is
+    # required to be a true storage alias of token_embedding, so its identity
+    # can be checked without materializing either tensor on CPU. Selecting CPU
+    # storages by byte length is unsafe: unrelated parameters may have the same
+    # size and unexpectedly multiply host-RAM use.
     def _checkpoint_storage_map(storage, _location):
-        if (
-            tied_embedding_storage_bytes is not None
-            and storage.nbytes() == tied_embedding_storage_bytes
-        ):
-            return storage.cpu()
         return torch.UntypedStorage(storage.nbytes(), device="meta")
 
     try:
@@ -322,7 +299,9 @@ def _validate_cross_artifact_links(
             and "token_embedding.weight" in expected_parameters
             and "token_embedding.weight" in model_state
             and isinstance(model_state.get("lm_head.weight"), torch.Tensor)
-            and torch.equal(model_state["lm_head.weight"], model_state["token_embedding.weight"])
+            and model_state["lm_head.weight"].is_set_to(
+                model_state["token_embedding.weight"]
+            )
         )
         if not tied_alias:
             raise ValueError("model checkpoint contains state entries outside the base fingerprint parameter schema")
