@@ -148,7 +148,7 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
             save_long_context_causal_checkpoint(
                 checkpoint,
                 source_trainer,
-                optimizer,
+                optimizer=optimizer,
                 global_step=1,
                 tokenizer_fingerprint=_tokenizer_fingerprint_from_metadata(tokenizer_metadata),
                 data_manifest_sha256="b" * 64,
