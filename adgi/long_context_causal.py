@@ -776,7 +776,15 @@ def load_long_context_causal_checkpoint(
     expected_base = {key: value for key, value in expected.items() if key != "multi_round"}
     if saved_base != expected_base:
         raise ValueError("LONG_CONTEXT_CAUSAL_LM checkpoint identity mismatch")
-    saved_round = saved_identity.get("multi_round", {"round_aware": False})
+    saved_round_raw = saved_identity.get("multi_round", {"round_aware": False})
+    if not isinstance(saved_round_raw, dict):
+        raise ValueError("causal checkpoint multi_round identity must be an object")
+    if saved_round_raw.get("round_aware") is True or "schema" in saved_round_raw:
+        saved_round = _validated_multi_round_metadata(saved_round_raw)
+    elif set(saved_round_raw).issubset({"round_aware"}) and saved_round_raw.get("round_aware", False) is False:
+        saved_round = {"round_aware": False}
+    else:
+        raise ValueError("causal checkpoint multi_round identity is malformed")
     expected_round = expected.get("multi_round", {"round_aware": False})
     if saved_round != expected_round:
         if not allow_multi_round_transition:
