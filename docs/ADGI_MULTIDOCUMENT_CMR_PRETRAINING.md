@@ -41,9 +41,7 @@ For the current latent reducer, the recurrent state is
 - 32 slots = 32,768 bytes (32 KiB).
 
 These are tensor payload sizes only; allocator overhead, temporary activations,
-checkpoint tensors and other runtime buffers are separate. Do not equate this
-trainer's state payload with the independent 600 KiB conversation-runtime
-acceptance without measuring the deployed path.
+checkpoint tensors and other runtime buffers are separate. Do not equate this trainer's state payload with the model's 128K/256K-token context budget; these are different resource dimensions.
 
 ## Example
 
@@ -85,5 +83,4 @@ the matched memory-off loss, finite nonzero CMR gradients and parameter updates,
 and passing document-isolation and exact-target-coverage tests.
 
 The default native pretraining path is intentionally unchanged until these
-results justify promotion. This runner does not claim that a 600KiB runtime
-input has been validated.
+results justify promotion. This runner does not claim that 128K/256K runtime context quality or target-hardware feasibility has been validated.
