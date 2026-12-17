@@ -179,3 +179,43 @@ For conditional physical-cost illustrations (holdout source = 29,247 UTF-8 bytes
 Both break-even values omit frame/index/checksum costs and assume the measured JSON dictionary is reused unchanged. They are conditional estimates, not production compression claims. A fair full physical-storage comparison also requires measuring the serialized HF tokenizer artifact, framing/index overhead, and the actual dataset serialization format.
 
 The earlier B1/B2 boundary-policy hypothesis is **not tested by this run**. The production HALCTokenizer still performs literal substring matching; `unicode_word_boundary` currently exists in the offline coverage analyzer only. In addition, applying that boundary policy indiscriminately to Chinese would be invalid because Chinese characters are Unicode letters and ordinary Chinese lexical spans often have no spaces. A valid B1/B2 experiment requires explicit per-entry policy support and a curated English (or otherwise language-appropriate) corpus. Do not claim that this follow-up measured or fixed the 35–39% disadvantage.
+
+
+## 9. Current-head correction and new two-stage research track (2026-12-17)
+
+This section supersedes earlier same-vocabulary figures in §2 when discussing the current implementation head. The older 7,927-token / +35.25% observation remains historical and must not be mixed with the current-head rerun.
+
+| Actual vocabulary | Current HALC holdout tokens | HF ByteLevel BPE holdout tokens | HALC token delta |
+|---:|---:|---:|---:|
+| 2,048 | 8,151 | 5,861 | +39.07% |
+| 2,351 | 8,073 | 5,795 | +39.31% |
+
+Both pairs round-trip exactly on the same alpha66 train/holdout split. These are synthetic diagnostic results only. The increase from 2,048 to 2,351 HALC IDs reduces its own holdout count by only 78 tokens; it does not close the gap to BPE. Do not extrapolate these percentages to natural Chinese or a qualified pretraining corpus.
+
+Conditional first-layer body and dictionary arithmetic (2-byte token-ID storage assumption; not end-to-end wire measurements):
+- 2,048: body 16,302 B, R_body ≈ 1.79407x, JSON dictionary metadata 286,347 B, conditional B_min ≈ 646,952 B.
+- 2,351: body 16,146 B, R_body ≈ 1.81141x, JSON dictionary metadata 335,535 B, conditional B_min ≈ 749,057 B.
+
+Both calculations omit framing/index/checksum and use current JSON metadata size. The complete storage comparison also needs the BPE tokenizer artifact and actual serialized stream format.
+
+### New metric vocabulary
+
+Every reported multiple must carry an explicit label:
+- **[口径A-body]**: source UTF-8 bytes / first-layer codeword body bytes only; theoretical 2.85x is an assumption-based example, not measured total storage.
+- **[口径A-total]**: source UTF-8 bytes / first-layer body + fallback + dictionary/registry + frame/index/checksum/version bytes.
+- **[口径B]**: T_bpe32k / T_codeword; less than 1 means first-layer codeword uses more logical tokens than the raw-text BPE baseline.
+- **[口径C]**: source UTF-8 bytes / fully serialized two-stage BPE_c(codewordize(text)) stream plus both dictionaries/merge tables and protocol overhead.
+
+A-body, A-total, B and C are different quantities. Do not publish a bare “2.85x”.
+
+### BPE over codeword IDs
+
+A research-only prototype is added at scripts/run_codeword_bpe_probe.py. It trains deterministic adjacent-pair merges over the first-layer integer Token ID sequence (not raw UTF-8 bytes and not textual codeword spellings), then recursively expands merges before first-layer decoding. Unit tests cover deterministic training, threshold behavior, input immutability and exact expansion.
+
+CI runs this on alpha66 with a capped 16-merge diagnostic. Its purpose is implementation/round-trip validation only; the tiny synthetic corpus is not allowed to support an algorithmic superiority claim. The report emits the four requested counts (T_byte, T_codeword, T_bpe32k, T_bpe-on-codeword) and records actual BPE vocabulary sizes.
+
+### Corpus gate and model-capacity metric correction
+
+The project now requires at least 100 MB of qualified, deduplicated, license-reviewed training text before making tokenizer superiority claims. This is a minimum screening gate, not a sufficient proof of generality; source diversity, domain coverage, leakage-safe splits, long-tail frequency and multiple seeds remain required.
+
+The heuristic d_model / mean_characters_per_token is not a valid allocation of embedding dimensions per character. Transformer token vectors are not divided among the characters they span. No d_char >= 40 or <20 hard gate is adopted. Phrase span is evaluated through vocabulary/parameter cost, frequency and update statistics, held-out compositionality, contextual ambiguity, reversibility and matched-compute task quality.
