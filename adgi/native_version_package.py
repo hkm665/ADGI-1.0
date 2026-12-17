@@ -1,0 +1,328 @@
+"""Immutable, content-addressed ADGI training version packages.
+
+Artifact hashing, size measurement and JSON validation use one opened file
+snapshot per artifact. Package manifests provide integrity, not signatures,
+independent custody or promotion authority.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import stat
+import tempfile
+from pathlib import Path
+from collections.abc import Mapping
+from typing import Any
+
+from .native_fingerprints import canonical_sha256
+
+PACKAGE_SCHEMA = "adgi-training-version-package-v1"
+MANIFEST_NAME = "MANIFEST.json"
+REQUIRED_ARTIFACTS = {
+    "model_checkpoint", "tokenizer_artifact", "base_fingerprint_manifest",
+    "source_manifest", "split_manifest", "training_report",
+    "evaluation_protocol", "evaluation_report",
+}
+OPTIONAL_ARTIFACTS = {
+    "optimizer_state", "replay_buffer", "ewc_state", "parent_checkpoint",
+}
+
+
+def _require_digest(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
+        raise ValueError(f"{name} must be a lowercase SHA-256 digest")
+    return value
+
+
+def _read_artifact_snapshot(root: Path, relative: Any) -> tuple[bytes, str]:
+    """Open beneath root with no-follow semantics and read one stable file snapshot."""
+    if not isinstance(relative, str) or not relative:
+        raise ValueError("artifact paths must be non-empty relative strings")
+    rel = Path(relative)
+    if (
+        rel.is_absolute() or not rel.parts
+        or any(part in {"", ".", ".."} for part in rel.parts)
+        or rel.as_posix() != relative
+    ):
+        raise ValueError(f"unsafe or non-canonical artifact path: {relative!r}")
+    if not root.is_dir() or root.is_symlink():
+        raise ValueError("package_root must be a real directory")
+    if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
+        raise RuntimeError("secure version-package reads require O_NOFOLLOW and O_DIRECTORY support")
+
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    file_flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
+    root_fd = os.open(str(root.resolve(strict=True)), directory_flags)
+    current_fd = root_fd
+    file_fd = None
+    try:
+        for part in rel.parts[:-1]:
+            next_fd = os.open(part, directory_flags, dir_fd=current_fd)
+            if current_fd != root_fd:
+                os.close(current_fd)
+            current_fd = next_fd
+        file_fd = os.open(rel.parts[-1], file_flags, dir_fd=current_fd)
+        before = os.fstat(file_fd)
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError(f"artifact must be a regular file: {relative}")
+        chunks = []
+        while True:
+            chunk = os.read(file_fd, 1024 * 1024)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        after = os.fstat(file_fd)
+        stable_fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+        if any(getattr(before, field) != getattr(after, field) for field in stable_fields):
+            raise ValueError(f"artifact changed while being read: {relative}")
+        data = b"".join(chunks)
+        if len(data) != after.st_size:
+            raise ValueError(f"artifact size changed while being read: {relative}")
+        return data, rel.as_posix()
+    except OSError as exc:
+        raise ValueError(f"artifact path is unsafe or unavailable: {relative}") from exc
+    finally:
+        if file_fd is not None:
+            os.close(file_fd)
+        if current_fd != root_fd:
+            os.close(current_fd)
+        os.close(root_fd)
+
+
+def _snapshot_digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _validate_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
+    if not isinstance(metadata, Mapping):
+        raise TypeError("version metadata must be a mapping")
+    required = {
+        "run_id", "code_commit", "python_version", "torch_version", "seed",
+        "base_fingerprint", "tokenizer_fingerprint", "tokenizer_artifact_sha256",
+        "training_data_fingerprint", "split_manifest_sha256", "optimizer_policy",
+        "training_config", "evaluation_protocol_sha256", "evaluation_report_sha256",
+    }
+    allowed = required | {
+        "parent_checkpoint_sha256", "round_identity", "replay_policy",
+        "ewc_policy", "lr_warmup", "created_at", "batch_id",
+    }
+    missing = required - set(metadata)
+    unknown = set(metadata) - allowed
+    if missing:
+        raise ValueError(f"version metadata is missing fields: {sorted(missing)}")
+    if unknown:
+        raise ValueError(f"version metadata has unsupported fields: {sorted(unknown)}")
+    clean = dict(metadata)
+    for key in ("run_id", "python_version", "torch_version"):
+        if not isinstance(clean[key], str) or not clean[key].strip():
+            raise ValueError(f"{key} must be a non-empty string")
+    if not isinstance(clean["code_commit"], str) or not re.fullmatch(r"[0-9a-f]{40}", clean["code_commit"]):
+        raise ValueError("code_commit must be a lowercase 40-character Git SHA")
+    seed = clean["seed"]
+    if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+        raise ValueError("seed must be a non-negative integer")
+    for key in (
+        "base_fingerprint", "tokenizer_fingerprint", "tokenizer_artifact_sha256",
+        "training_data_fingerprint", "split_manifest_sha256",
+        "evaluation_protocol_sha256", "evaluation_report_sha256",
+    ):
+        _require_digest(clean[key], key)
+    if clean["optimizer_policy"] not in {"CONTINUE_OPTIMIZER", "RESET_OPTIMIZER", "FRESH"}:
+        raise ValueError("optimizer_policy is unsupported")
+    if not isinstance(clean["training_config"], Mapping):
+        raise ValueError("training_config must be a mapping")
+    if "parent_checkpoint_sha256" in clean:
+        _require_digest(clean["parent_checkpoint_sha256"], "parent_checkpoint_sha256")
+    for key in ("round_identity", "replay_policy", "ewc_policy", "lr_warmup"):
+        if key in clean and not isinstance(clean[key], Mapping):
+            raise ValueError(f"{key} must be a mapping")
+    for key in ("created_at", "batch_id"):
+        if key in clean and (not isinstance(clean[key], str) or not clean[key].strip()):
+            raise ValueError(f"{key} must be a non-empty string")
+    canonical_sha256(clean)
+    return clean
+
+
+def _artifact_inventory(
+    root: Path, artifacts: Mapping[str, str],
+) -> tuple[dict[str, dict[str, Any]], dict[str, bytes]]:
+    if not isinstance(artifacts, Mapping):
+        raise TypeError("artifacts must be a mapping of logical names to relative paths")
+    names = set(artifacts)
+    missing = REQUIRED_ARTIFACTS - names
+    unknown = names - REQUIRED_ARTIFACTS - OPTIONAL_ARTIFACTS
+    if missing:
+        raise ValueError(f"version package is missing required artifacts: {sorted(missing)}")
+    if unknown:
+        raise ValueError(f"version package has unsupported artifact names: {sorted(unknown)}")
+    inventory: dict[str, dict[str, Any]] = {}
+    snapshots: dict[str, bytes] = {}
+    seen_paths = set()
+    for name in sorted(artifacts):
+        data, relative = _read_artifact_snapshot(root, artifacts[name])
+        if relative in seen_paths:
+            raise ValueError(f"artifact path is assigned more than once: {relative}")
+        seen_paths.add(relative)
+        inventory[name] = {
+            "path": relative, "sha256": _snapshot_digest(data), "size_bytes": len(data),
+        }
+        snapshots[name] = data
+    return inventory, snapshots
+
+
+def _decode_json_object(data: bytes, label: str) -> Mapping[str, Any]:
+    try:
+        value = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"{label} must be valid UTF-8 JSON") from exc
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{label} must contain a JSON object")
+    return value
+
+
+def _validate_cross_artifact_links(
+    metadata: Mapping[str, Any],
+    inventory: Mapping[str, Mapping[str, Any]],
+    snapshots: Mapping[str, bytes],
+) -> None:
+    if inventory["split_manifest"]["sha256"] != metadata["split_manifest_sha256"]:
+        raise ValueError("split manifest file digest does not match version metadata")
+    if inventory["evaluation_report"]["sha256"] != metadata["evaluation_report_sha256"]:
+        raise ValueError("evaluation report file digest does not match version metadata")
+
+    base_manifest = _decode_json_object(snapshots["base_fingerprint_manifest"], "base fingerprint manifest")
+    if (
+        base_manifest.get("base_fingerprint") != metadata["base_fingerprint"]
+        or base_manifest.get("tokenizer_fingerprint") != metadata["tokenizer_fingerprint"]
+    ):
+        raise ValueError("base fingerprint manifest does not match version metadata")
+
+    source_manifest = _decode_json_object(snapshots["source_manifest"], "source manifest")
+    if source_manifest.get("training_data_fingerprint") != metadata["training_data_fingerprint"]:
+        raise ValueError("source manifest does not match training data fingerprint")
+
+    from .native_tokenizer_artifact import load_tokenizer_artifact_bytes
+    _, tokenizer_info = load_tokenizer_artifact_bytes(
+        snapshots["tokenizer_artifact"],
+        expected_sha256=metadata["tokenizer_artifact_sha256"],
+    )
+    if tokenizer_info["tokenizer_sha256"] != metadata["tokenizer_artifact_sha256"]:
+        raise ValueError("tokenizer artifact identity digest does not match version metadata")
+
+    protocol = _decode_json_object(snapshots["evaluation_protocol"], "evaluation protocol")
+    from .forgetting_monitor import validate_forgetting_protocol
+    validate_forgetting_protocol(protocol)
+    if protocol["protocol_sha256"] != metadata["evaluation_protocol_sha256"]:
+        raise ValueError("evaluation protocol identity digest does not match version metadata")
+
+    report = _decode_json_object(snapshots["evaluation_report"], "evaluation report")
+    if report.get("protocol_sha256") != metadata["evaluation_protocol_sha256"]:
+        raise ValueError("evaluation report does not reference the frozen evaluation protocol")
+
+    has_parent_artifact = "parent_checkpoint" in inventory
+    has_parent_digest = "parent_checkpoint_sha256" in metadata
+    if has_parent_artifact != has_parent_digest:
+        raise ValueError("parent checkpoint artifact and parent_checkpoint_sha256 must be supplied together")
+    if has_parent_digest and inventory["parent_checkpoint"]["sha256"] != metadata["parent_checkpoint_sha256"]:
+        raise ValueError("parent checkpoint artifact digest does not match version metadata")
+
+
+def build_version_package(
+    package_root: str | os.PathLike[str],
+    *,
+    metadata: Mapping[str, Any],
+    artifacts: Mapping[str, str],
+    manifest_name: str = MANIFEST_NAME,
+) -> dict[str, Any]:
+    """Create an immutable manifest after verifying all required artifact snapshots."""
+    root = Path(package_root)
+    if not root.is_dir() or root.is_symlink():
+        raise ValueError("package_root must be a real existing directory")
+    if manifest_name != MANIFEST_NAME:
+        raise ValueError(f"manifest_name is fixed to {MANIFEST_NAME}")
+    clean_metadata = _validate_metadata(metadata)
+    inventory, snapshots = _artifact_inventory(root, artifacts)
+    _validate_cross_artifact_links(clean_metadata, inventory, snapshots)
+
+    manifest = {
+        "schema": PACKAGE_SCHEMA,
+        "metadata": clean_metadata,
+        "artifacts": inventory,
+    }
+    manifest["package_sha256"] = canonical_sha256(manifest)
+    encoded = json.dumps(
+        manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
+    ).encode("utf-8")
+    destination = root / MANIFEST_NAME
+    fd, temporary = tempfile.mkstemp(prefix=MANIFEST_NAME + ".", suffix=".tmp", dir=str(root))
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.link(temporary, destination)
+    except FileExistsError as exc:
+        raise FileExistsError(f"version package manifest is immutable: {destination}") from exc
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    return {
+        "manifest_path": str(destination),
+        "package_sha256": manifest["package_sha256"],
+        "artifact_count": len(inventory),
+        "schema": PACKAGE_SCHEMA,
+    }
+
+
+def verify_version_package(
+    package_root: str | os.PathLike[str],
+    *,
+    expected_package_sha256: str | None = None,
+) -> dict[str, Any]:
+    """Verify manifest hash and every artifact from one no-follow byte snapshot."""
+    root = Path(package_root)
+    if not root.is_dir() or root.is_symlink():
+        raise ValueError("package_root must be a real directory")
+    manifest_bytes, _ = _read_artifact_snapshot(root, MANIFEST_NAME)
+    manifest = _decode_json_object(manifest_bytes, "version package manifest")
+    if manifest.get("schema") != PACKAGE_SCHEMA:
+        raise ValueError("unsupported version package schema")
+    if set(manifest) != {"schema", "metadata", "artifacts", "package_sha256"}:
+        raise ValueError("version package manifest fields do not match schema")
+    supplied_digest = manifest["package_sha256"]
+    payload = dict(manifest)
+    payload.pop("package_sha256")
+    actual_digest = canonical_sha256(payload)
+    if supplied_digest != actual_digest:
+        raise ValueError("version package SHA-256 mismatch")
+    if expected_package_sha256 is not None and actual_digest != expected_package_sha256:
+        raise ValueError("version package does not match expected SHA-256")
+
+    metadata = _validate_metadata(manifest["metadata"])
+    inventory = manifest["artifacts"]
+    if not isinstance(inventory, Mapping) or REQUIRED_ARTIFACTS - set(inventory):
+        raise ValueError("version package artifact inventory is incomplete")
+    if set(inventory) - REQUIRED_ARTIFACTS - OPTIONAL_ARTIFACTS:
+        raise ValueError("version package contains unsupported artifact names")
+
+    snapshots: dict[str, bytes] = {}
+    seen_paths = set()
+    for name, entry in inventory.items():
+        if not isinstance(entry, Mapping) or set(entry) != {"path", "sha256", "size_bytes"}:
+            raise ValueError(f"artifact inventory entry is malformed: {name}")
+        _require_digest(entry["sha256"], f"artifacts.{name}.sha256")
+        size_value = entry["size_bytes"]
+        if isinstance(size_value, bool) or not isinstance(size_value, int) or size_value < 0:
+            raise ValueError(f"artifact size is invalid: {name}")
+        data, relative = _read_artifact_snapshot(root, entry["path"])
+        if relative in seen_paths:
+            raise ValueError(f"artifact path is assigned more than once: {relative}")
+        seen_paths.add(relative)
+        if _snapshot_digest(data) != entry["sha256"] or len(data) != size_value:
+            raise ValueError(f"version package artifact integrity mismatch: {name}")
+        snapshots[name] = data
+
+    _validate_cross_artifact_links(metadata, inventory, snapshots)
+    return dict(manifest)
