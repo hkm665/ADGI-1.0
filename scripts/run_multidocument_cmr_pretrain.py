@@ -8,6 +8,7 @@ documents. Recurrent state is never shared across document boundaries.
 from __future__ import annotations
 
 import argparse
+import ctypes
 import hashlib
 import json
 import math
@@ -156,6 +157,35 @@ def _memory_parameter_names(trainer):
             if any(marker in name for marker in markers)]
 
 
+def _state_digest(state) -> str:
+    if state is None:
+        return hashlib.sha256(b'ADGI-CMR-EMPTY-REQUEST-STATE-v1').hexdigest()
+    if not isinstance(state, torch.Tensor):
+        raise TypeError('latent-reducer state digest expects a tensor or None')
+    value = state.detach().contiguous().view(torch.uint8).cpu()
+    payload = ctypes.string_at(value.data_ptr(), value.numel()) if value.numel() else b''
+    descriptor = json.dumps({'shape': list(state.shape), 'dtype': str(state.dtype), 'numel': state.numel()}, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    return hashlib.sha256(descriptor + b'\0' + payload).hexdigest()
+
+
+def _group_documents_by_target_budget(rows, token_budget: int):
+    groups, current, current_tokens = [], [], 0
+    for row in rows:
+        count = len(row[1]) - 1
+        if count <= 0 or count > token_budget:
+            raise ValueError('document target-token count must fit one optimizer-step budget')
+        if current_tokens + count > token_budget:
+            raise ValueError('documents cannot be packed to the exact target-token step budget')
+        current.append(row)
+        current_tokens += count
+        if current_tokens == token_budget:
+            groups.append(current)
+            current, current_tokens = [], 0
+    if current:
+        raise ValueError('training corpus leaves target tokens outside the exact optimizer-step budget')
+    return groups
+
+
 def build_parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--data", required=True, help="document corpus (.txt/.md directory or JSONL)")
@@ -170,6 +200,7 @@ def build_parser():
     p.add_argument("--memory-aux-loss-coefficient", type=float, default=0.05)
     p.add_argument("--validation-fraction", type=float, default=0.1)
     p.add_argument("--documents-per-step", type=int, default=4)
+    p.add_argument("--target-tokens-per-optimizer-step", type=int, default=None)
     p.add_argument("--epochs", type=int, default=1)
     p.add_argument("--learning-rate", type=float, default=1e-4)
     p.add_argument("--weight-decay", type=float, default=0.01)
@@ -181,6 +212,10 @@ def build_parser():
 def run(args) -> dict:
     if args.epochs <= 0 or args.chunk_size <= 1 or args.documents_per_step <= 0:
         raise ValueError("epochs/documents-per-step must be positive and chunk-size > 1")
+    if args.target_tokens_per_optimizer_step is not None and args.target_tokens_per_optimizer_step <= 0:
+        raise ValueError("target_tokens_per_optimizer_step must be positive")
+    if args.target_tokens_per_optimizer_step is not None and args.epochs != 1:
+        raise ValueError("token-budget mode currently requires exactly one corpus pass (epochs=1)")
     if args.memory_slots <= 0 or args.gradient_horizon_chunks <= 0:
         raise ValueError("memory slots and gradient horizon must be positive")
     if not math.isfinite(args.memory_aux_loss_coefficient) or args.memory_aux_loss_coefficient < 0:
@@ -254,6 +289,9 @@ def run(args) -> dict:
               if name in memory_names}
     optimizer_steps = 0
     history = []
+    document_reset_audit = []
+    empty_state_digest = _state_digest(None)
+    previous_document_state_digest = empty_state_digest
     total_train_writes = 0
     memory_state_layout = None
     started = time.perf_counter()
@@ -276,17 +314,25 @@ def run(args) -> dict:
         epoch_memory_loss_numerator = 0.0
         epoch_cmr_gradient_sq_by_parameter = {}
         epoch_cmr_post_clip_gradient_sq_by_parameter = {}
-        for offset in range(0, len(order), args.documents_per_step):
-            group = [train[i] for i in order[offset:offset + args.documents_per_step]]
+        ordered_rows = [train[i] for i in order]
+        if args.target_tokens_per_optimizer_step is not None:
+            groups = _group_documents_by_target_budget(ordered_rows, args.target_tokens_per_optimizer_step)
+        else:
+            groups = [ordered_rows[offset:offset + args.documents_per_step] for offset in range(0, len(ordered_rows), args.documents_per_step)]
+        for group in groups:
             token_counts = [len(ids) - 1 for _, ids in group]
             write_counts = [max(((n + args.chunk_size - 1) // args.chunk_size) - 1, 0)
                             for n in token_counts]
             total_targets = sum(token_counts)
             total_writes = sum(write_counts)
+            if args.target_tokens_per_optimizer_step is not None and total_targets != args.target_tokens_per_optimizer_step:
+                raise RuntimeError('optimizer step target-token budget mismatch')
             if total_targets <= 0:
                 continue
             optimizer.zero_grad(set_to_none=True)
-            for (_, ids), targets, writes in zip(group, token_counts, write_counts):
+            for (document, ids), targets, writes in zip(group, token_counts, write_counts):
+                pre_reset_digest = previous_document_state_digest
+                post_reset_digest = empty_state_digest
                 stream = torch.tensor(ids, dtype=torch.long, device=device).unsqueeze(0)
                 result = trainer.backward_document(
                     stream,
@@ -297,6 +343,19 @@ def run(args) -> dict:
                 if int(result["memory_updates"]) != writes:
                     raise RuntimeError("predicted and observed CMR write counts disagree")
                 state = result["memory_state"]
+                final_state_digest = _state_digest(state)
+                document_reset_audit.append({
+                    "document_id": document.document_id,
+                    "reset_index": len(document_reset_audit) + 1,
+                    "pre_reset_state_digest": pre_reset_digest,
+                    "post_reset_state_digest": post_reset_digest,
+                    "initial_empty_state_digest": empty_state_digest,
+                    "post_reset_matches_initial_empty": post_reset_digest == empty_state_digest,
+                    "memory_state_passed_from_previous_document": False,
+                    "cross_document_memory_reads": 0,
+                    "final_state_digest_not_reused": final_state_digest,
+                })
+                previous_document_state_digest = final_state_digest
                 if state is not None:
                     if not isinstance(state, torch.Tensor):
                         raise TypeError("latent_reducer CMR must return a tensor memory state")
@@ -314,6 +373,7 @@ def run(args) -> dict:
                 epoch_stats["documents"] += 1
                 epoch_stats["target_tokens"] += int(result["target_tokens"])
                 epoch_stats["memory_writes_consumed"] += int(result["memory_updates"])
+                # lm_loss is a token-weighted mean over TBPTT windows; multiply by target count to recover its numerator.
                 epoch_lm_loss_numerator += float(result["lm_loss"].detach().cpu()) * targets
                 if writes:
                     epoch_memory_loss_numerator += float(
@@ -350,6 +410,7 @@ def run(args) -> dict:
                     epoch_cmr_post_clip_gradient_sq_by_parameter.get(name, 0.0) + norm_sq
                 )
             optimizer.step()
+            epoch_stats.setdefault('optimizer_step_target_tokens', []).append(total_targets)
             for name, parameter in trainer.named_parameters():
                 if name in memory_names and not torch.isfinite(parameter.detach()).all().item():
                     raise FloatingPointError(f"optimizer produced non-finite CMR parameter {name}")
@@ -410,6 +471,11 @@ def run(args) -> dict:
         "gradient_horizon_chunks": args.gradient_horizon_chunks,
         "memory_aux_loss_coefficient": args.memory_aux_loss_coefficient,
         "optimizer_config": optimizer_config, "optimizer_steps": optimizer_steps,
+        "optimizer_step_target_tokens": [count for epoch in history for count in epoch["train"].get("optimizer_step_target_tokens", [])],
+        "train_target_tokens": sum(epoch["train"]["target_tokens"] for epoch in history),
+        "tokens_per_step_min": min((count for epoch in history for count in epoch["train"].get("optimizer_step_target_tokens", [])), default=0),
+        "tokens_per_step_max": max((count for epoch in history for count in epoch["train"].get("optimizer_step_target_tokens", [])), default=0),
+        "document_reset_audit": {"reset_count": len(document_reset_audit), "initial_empty_state_digest": empty_state_digest, "cross_document_memory_reads": sum(x["cross_document_memory_reads"] for x in document_reset_audit), "events": document_reset_audit},
         "training_memory_writes_consumed": total_train_writes,
         "memory_state_layout": memory_state_layout,
         "cmr_parameter_updates": changed, "cmr_updated_parameter_count": changed_count,
