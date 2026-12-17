@@ -66,7 +66,7 @@ def test_multidocument_cmr_pretrain_resets_documents_and_updates_memory(tmp_path
     assert any(value > 0 for value in train_stats["cmr_gradient_l2_by_parameter"].values())
     assert checkpoint.is_file() and report_path.is_file()
     saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
-    assert saved["schema"] == "adgi-long-context-causal-checkpoint-v3"
+    assert saved["schema"] == "adgi-long-context-causal-checkpoint-v4"
     assert saved["global_step"] == result["optimizer_steps"]
     assert all(
         item["target_coverage_exactly_once"]
