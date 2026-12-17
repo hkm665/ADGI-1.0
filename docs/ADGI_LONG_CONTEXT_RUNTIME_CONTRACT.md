@@ -51,6 +51,25 @@ retrieval module's presence proves integration, not semantic quality. Its
 weights must be trained and evaluated against held-out evidence queries before
 claiming useful learned retrieval.
 
+## Reproducible capacity measurement
+
+The real-model benchmark is `scripts/benchmark_long_context_runtime.py`. Run
+each size in a fresh process so `ru_maxrss` is attributable to that size:
+
+```bash
+python scripts/benchmark_long_context_runtime.py --bytes 102400 --chunk-tokens 512 --device cpu --output artifacts/runtime-100k.json
+python scripts/benchmark_long_context_runtime.py --bytes 307200 --chunk-tokens 512 --device cpu --output artifacts/runtime-300k.json
+python scripts/benchmark_long_context_runtime.py --bytes 614400 --chunk-tokens 512 --device cpu --output artifacts/runtime-600k.json
+```
+
+For GPU measurement, use `--device cuda`; the report includes peak allocated
+and reserved CUDA bytes. Optional `--causal-memory` measures the integrated
+LCSI path, but its default memory weights are random initialization. That mode
+is a wiring/compute measurement only and must not be used as evidence of useful
+retrieval. The benchmark reports exact source hash, byte/token/window coverage,
+per-process peak RSS, throughput, hardware/software identity and model shape.
+Do not combine runs from different hardware profiles into one capacity claim.
+
 ## Acceptance stages
 
 - Unit: exact UTF-8 reconstruction, multibyte boundary handling, complete
