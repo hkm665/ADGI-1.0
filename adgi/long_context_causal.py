@@ -627,6 +627,7 @@ def _long_context_checkpoint_identity(
     data_manifest_sha256: str,
     optimizer_config: dict[str, Any] | None = None,
     tokenizer_metadata: dict[str, Any] | None = None,
+    multi_round_metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     import hashlib
     import json
@@ -647,7 +648,7 @@ def _long_context_checkpoint_identity(
     config_bytes = json.dumps(
         config, sort_keys=True, separators=(",", ":"), allow_nan=False
     ).encode("utf-8")
-    return {
+    identity = {
         "objective_id": trainer.objective_id,
         "model_config_sha256": hashlib.sha256(config_bytes).hexdigest(),
         "tokenizer_fingerprint": tokenizer_fingerprint,
@@ -665,6 +666,10 @@ def _long_context_checkpoint_identity(
         "backward_strategy": "WINDOWED_TBPTT" if trainer.gradient_horizon_chunks is not None else "FULL_BPTT",
         "optimizer_config": optimizer_config,
     }
+    if multi_round_metadata is not None:
+        from .native_training import _validated_multi_round_metadata
+        identity["multi_round"] = _validated_multi_round_metadata(multi_round_metadata)
+    return identity
 
 
 def save_long_context_causal_checkpoint(
@@ -677,6 +682,7 @@ def save_long_context_causal_checkpoint(
     global_step: int,
     tokenizer_metadata: dict[str, Any] | None = None,
     optimizer_config: dict[str, Any] | None = None,
+    multi_round_metadata: dict[str, Any] | None = None,
 ) -> None:
     """Atomically save model, causal-memory modules, optimizer and objective identity."""
     import os
@@ -693,6 +699,7 @@ def save_long_context_causal_checkpoint(
             data_manifest_sha256=data_manifest_sha256,
             optimizer_config=optimizer_config,
             tokenizer_metadata=tokenizer_metadata,
+            multi_round_metadata=multi_round_metadata,
         ),
         "global_step": global_step,
         "metadata": {"tokenizer": tokenizer_metadata} if tokenizer_metadata is not None else {},
@@ -724,9 +731,34 @@ def load_long_context_causal_checkpoint(
     map_location: str | torch.device = "cpu",
     optimizer_config: dict[str, Any] | None = None,
     tokenizer_metadata: dict[str, Any] | None = None,
+    expected_multi_round_metadata: dict[str, Any] | None = None,
+    allow_multi_round_transition: bool = False,
 ) -> dict[str, Any]:
     """Restore only when every objective/config/data/tokenizer identity field matches exactly."""
-    payload = torch.load(path, map_location=map_location, weights_only=True)
+    import hashlib
+    import os
+    from .native_training import _validated_multi_round_metadata
+
+    if not isinstance(allow_multi_round_transition, bool):
+        raise TypeError("allow_multi_round_transition must be a boolean")
+    with open(path, "rb") as checkpoint_handle:
+        before = os.fstat(checkpoint_handle.fileno())
+        digest = hashlib.sha256()
+        while True:
+            chunk = checkpoint_handle.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+        after_digest = os.fstat(checkpoint_handle.fileno())
+        stable_fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+        if any(getattr(before, field) != getattr(after_digest, field) for field in stable_fields):
+            raise ValueError("causal checkpoint changed while computing parent identity")
+        checkpoint_file_sha256 = digest.hexdigest()
+        checkpoint_handle.seek(0)
+        payload = torch.load(checkpoint_handle, map_location=map_location, weights_only=True)
+        after_load = os.fstat(checkpoint_handle.fileno())
+        if any(getattr(before, field) != getattr(after_load, field) for field in stable_fields):
+            raise ValueError("causal checkpoint changed while loading parent identity")
     if not isinstance(payload, dict) or payload.get("schema") != LONG_CONTEXT_CAUSAL_CHECKPOINT_SCHEMA:
         raise ValueError("unsupported LONG_CONTEXT_CAUSAL_LM checkpoint schema")
     expected = _long_context_checkpoint_identity(
@@ -735,9 +767,34 @@ def load_long_context_causal_checkpoint(
         data_manifest_sha256=data_manifest_sha256,
         optimizer_config=optimizer_config,
         tokenizer_metadata=tokenizer_metadata,
+        multi_round_metadata=expected_multi_round_metadata,
     )
-    if payload.get("identity") != expected:
+    saved_identity = payload.get("identity")
+    if not isinstance(saved_identity, dict):
+        raise ValueError("causal checkpoint identity is missing")
+    saved_base = {key: value for key, value in saved_identity.items() if key != "multi_round"}
+    expected_base = {key: value for key, value in expected.items() if key != "multi_round"}
+    if saved_base != expected_base:
         raise ValueError("LONG_CONTEXT_CAUSAL_LM checkpoint identity mismatch")
+    saved_round = saved_identity.get("multi_round", {"round_aware": False})
+    expected_round = expected.get("multi_round", {"round_aware": False})
+    if saved_round != expected_round:
+        if not allow_multi_round_transition:
+            raise ValueError("LONG_CONTEXT_CAUSAL_LM multi-round identity mismatch")
+        if not isinstance(saved_round, dict) or not isinstance(expected_round, dict):
+            raise ValueError("causal checkpoint multi-round metadata must be objects")
+        if saved_round.get("round_aware") is not True or expected_round.get("round_aware") is not True:
+            raise ValueError("cross-round transition requires round-aware parent and child checkpoints")
+        if expected_round.get("round_index") != saved_round.get("round_index", 0) + 1:
+            raise ValueError("cross-round transition must advance exactly one round")
+        if expected_round.get("round_id") == saved_round.get("round_id"):
+            raise ValueError("child round_id must differ from parent round_id")
+        if expected_round.get("parent_round_id") != saved_round.get("round_id"):
+            raise ValueError("child parent_round_id does not match checkpoint round_id")
+        if expected_round.get("parent_checkpoint_sha256") != checkpoint_file_sha256:
+            raise ValueError("parent checkpoint SHA-256 does not match supplied causal checkpoint")
+        if not expected_round.get("prior_ledger_digest") or not expected_round.get("prior_extractions_ref"):
+            raise ValueError("child round requires a pinned prior extraction ledger")
     state = payload.get("trainer_state")
     optimizer_state = payload.get("optimizer_state")
     global_step = payload.get("global_step")
@@ -752,4 +809,6 @@ def load_long_context_causal_checkpoint(
         "global_step": global_step,
         "objective_id": trainer.objective_id,
         "identity": expected,
+        "multi_round": expected_round,
+        "checkpoint_sha256": checkpoint_file_sha256,
     }
