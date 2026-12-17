@@ -9,7 +9,7 @@ concurrency:
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, chatgpt/immutable-version-registry-candidate-20261217, chatgpt/mrke-round-lineage-candidate-20261217]
 jobs:
   native-transformer-cpu:
     runs-on: ubuntu-latest
