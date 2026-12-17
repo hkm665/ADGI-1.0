@@ -73,6 +73,34 @@ class TrainedCausalMemoryBenchmarkCheckpointTests(unittest.TestCase):
         for name, value in source_state.items():
             self.assertTrue(torch.equal(value, restored_state[name]), name)
 
+    def test_rejects_malformed_trainer_state_without_partial_model_restore(self):
+        tokenizer_metadata = {"tokenizer": "utf8-byte-v1", "vocab_size": 260}
+        source_trainer = _trainer(_model())
+        optimizer = torch.optim.AdamW(source_trainer.parameters(), lr=1e-4)
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "long-context-causal.pt"
+            save_long_context_causal_checkpoint(
+                checkpoint, source_trainer, optimizer, global_step=1,
+                tokenizer_fingerprint="tokenizer-fingerprint-v1",
+                data_manifest_sha256="c" * 64,
+                optimizer_config={"lr": 1e-4},
+                tokenizer_metadata=tokenizer_metadata,
+            )
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            first_key = next(iter(payload["trainer_state"]))
+            payload["trainer_state"].pop(first_key)
+            torch.save(payload, checkpoint)
+            target_model = _model()
+            target_trainer = _trainer(target_model)
+            before = {name: value.detach().clone() for name, value in target_model.state_dict().items()}
+            with self.assertRaisesRegex(ValueError, "trainer state keys do not match"):
+                _load_trained_causal_memory_checkpoint(
+                    str(checkpoint), target_model, tokenizer_metadata,
+                    chunk_tokens=8, memory_capacity=4, memory_slots=2,
+                )
+            for name, value in target_model.state_dict().items():
+                self.assertTrue(torch.equal(value, before[name]), name)
+
     def test_rejects_tokenizer_or_memory_dimension_mismatch_before_restore(self):
         tokenizer_metadata = {"tokenizer": "utf8-byte-v1", "vocab_size": 260}
         source_trainer = _trainer(_model())
