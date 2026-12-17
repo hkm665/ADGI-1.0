@@ -27,12 +27,12 @@ jobs:
         run: |
           python scripts/run_halc_bpe_baseline.py \
             --dataset examples/language_grounding_zh/alpha66_5000_leakfree_dataset.json \
-            --vocab-size 32000 \
+            --vocab-sizes 2048 32000 \
             --repeats 3 \
-            --output artifacts/halc_bpe_32k_baseline.json
+            --output artifacts/halc_bpe_baseline.json
       - name: Upload benchmark report
         uses: actions/upload-artifact@v4
         with:
-          name: halc-bpe-32k-baseline
+          name: halc-bpe-baseline
           path: artifacts/halc_bpe_32k_baseline.json
           if-no-files-found: error
