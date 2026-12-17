@@ -116,9 +116,12 @@ class NativeVersionPackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "tokenizer-mismatch"
             metadata, paths = self.make_package(root)
+            # Keep architecture identical to make_package(); this case isolates
+            # tokenizer identity instead of failing earlier on architecture.
             model = ADGINativeTransformer(NativeTransformerConfig(
                 vocab_size=260, d_model=16, n_layers=2, n_heads=2,
                 n_kv_heads=1, d_ff=32, max_seq_len=32,
+                tie_embeddings=False,
             ))
             save_native_checkpoint(
                 root / paths["model_checkpoint"],
