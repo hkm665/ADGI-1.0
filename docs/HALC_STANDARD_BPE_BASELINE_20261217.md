@@ -147,3 +147,17 @@ python scripts/run_halc_bpe_baseline.py \
 ~~~
 
 The signoff flag records that a human has externally reviewed source and license evidence; it does not itself prove legal eligibility. The runner rejects JSONL with duplicate clusters or source-family leakage and uses only the train partition to build vocabularies. The selected validation/test partition is measurement-only.
+
+
+## Fixed phrase admission boundary (V1.4 follow-up)
+
+HALC n-gram mining is a candidate generator, not a production admission authority. The implementation now rejects obvious variable-bearing candidates (numeric/date-like values, common placeholder/control markers and sentence/slot punctuation). This is only a conservative lexical screen: it cannot reliably identify arbitrary Chinese proper names or determine semantic invariance from strings alone. Every production phrase entry therefore still requires reviewed domain-lexicon approval.
+
+The three-way boundary is:
+- L1 fixed lexical expression: may receive a dedicated phrase token after approval.
+- L2 parameterized rule/template: remains a typed DSL/AST with explicit slots and operators; never collapse an instantiated rule sentence into one phrase token.
+- L3 free/runtime values: preserve as typed values or lossless text spans with the existing token/character/byte fallback.
+
+Example: “经理审批” may be L1; “如果金额超过1000元则需要经理审批” is not a single L1 entry. Its rule structure belongs to L2 and 1000 belongs to L3. Likewise, an employee/date instance sentence must not become one dictionary item.
+
+Pre-segmentation does not itself align fixed-length training-window truncation to sentence boundaries. That requires explicit sentence segmentation, a sentence-boundary marker, and boundary-aware sequence packing. Phrase-token savings and sentence-boundary retention must be measured separately.
