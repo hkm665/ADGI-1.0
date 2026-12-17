@@ -196,6 +196,139 @@ class HALCTokenizer:
         return tokenizer
 
 
+class HALCPairedTokenIDAdapter:
+    """Remap arm-local HALC IDs into a stable shared model vocabulary.
+
+    A paired experiment may have different local lexicon sizes. This adapter
+    preserves the union ID layout across arms and keeps omitted phrase slots
+    reserved rather than shifting shared component embedding rows.
+    """
+
+    MAP_SCHEMA = "adgi-paired-model-token-id-map-v1"
+
+    def __init__(self, tokenizer: HALCTokenizer, metadata: Mapping):
+        if not isinstance(tokenizer, HALCTokenizer):
+            raise TypeError("tokenizer must be a HALCTokenizer")
+        if not isinstance(metadata, Mapping) or metadata.get("schema") != self.MAP_SCHEMA:
+            raise ValueError("unsupported paired model token ID map")
+        if metadata.get("base_vocab_size") != BASE_VOCAB_SIZE:
+            raise ValueError("paired model ID map base vocabulary mismatch")
+        model_vocab_size = metadata.get("model_vocab_size")
+        if isinstance(model_vocab_size, bool) or not isinstance(model_vocab_size, int):
+            raise ValueError("model_vocab_size must be an integer")
+        if model_vocab_size < tokenizer.vocab_size:
+            raise ValueError("model vocabulary cannot be smaller than local HALC vocabulary")
+
+        raw_forward = metadata.get("local_token_id_to_model_token_id")
+        raw_reverse = metadata.get("model_token_id_to_local_token_id")
+        raw_surfaces = metadata.get("model_token_id_by_surface")
+        raw_reserved = metadata.get("reserved_token_ids")
+        if not all(isinstance(value, Mapping) for value in (raw_forward, raw_reverse, raw_surfaces)):
+            raise ValueError("paired model ID map requires forward, reverse and surface mappings")
+        if not isinstance(raw_reserved, list):
+            raise ValueError("reserved_token_ids must be a list")
+
+        expected_local_ids = {str(token_id) for token_id in range(tokenizer.vocab_size)}
+        if set(raw_forward) != expected_local_ids:
+            raise ValueError("paired model ID map must cover every local HALC token ID exactly once")
+        forward: dict[int, int] = {}
+        for local_text, model_id in raw_forward.items():
+            try:
+                local_id = int(local_text)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("local token ID map keys must be decimal integers") from exc
+            if str(local_id) != local_text:
+                raise ValueError("local token ID map keys must be canonical decimal integers")
+            if isinstance(model_id, bool) or not isinstance(model_id, int):
+                raise ValueError("model token IDs must be integers")
+            if model_id < 0 or model_id >= model_vocab_size:
+                raise ValueError("model token ID outside shared vocabulary")
+            forward[local_id] = model_id
+
+        if any(forward[token_id] != token_id for token_id in range(BASE_VOCAB_SIZE)):
+            raise ValueError("special and byte-fallback token IDs must remain identity-mapped")
+        if len(set(forward.values())) != len(forward):
+            raise ValueError("active local token IDs must map to unique model IDs")
+
+        surface_map: dict[str, int] = {}
+        for surface, model_id in raw_surfaces.items():
+            if not isinstance(surface, str) or not surface:
+                raise ValueError("surface map keys must be non-empty strings")
+            if isinstance(model_id, bool) or not isinstance(model_id, int):
+                raise ValueError("surface map IDs must be integers")
+            if model_id < BASE_VOCAB_SIZE or model_id >= model_vocab_size:
+                raise ValueError("surface map ID outside dictionary vocabulary")
+            surface_map[surface] = model_id
+
+        for index, entry in enumerate(tokenizer.entries):
+            local_id = BASE_VOCAB_SIZE + index
+            if surface_map.get(entry.surface) != forward[local_id]:
+                raise ValueError("paired model ID map does not match local dictionary surface ordering")
+
+        reserved: list[int] = []
+        for model_id in raw_reserved:
+            if isinstance(model_id, bool) or not isinstance(model_id, int):
+                raise ValueError("reserved token IDs must be integers")
+            if model_id < BASE_VOCAB_SIZE or model_id >= model_vocab_size:
+                raise ValueError("reserved token ID outside dictionary vocabulary")
+            reserved.append(model_id)
+        if len(set(reserved)) != len(reserved):
+            raise ValueError("reserved token IDs must be unique")
+        active_model_ids = set(forward.values())
+        expected_reserved = set(range(BASE_VOCAB_SIZE, model_vocab_size)) - active_model_ids
+        if set(reserved) != expected_reserved:
+            raise ValueError("reserved IDs must exactly cover inactive union-vocabulary rows")
+
+        reverse = {model_id: local_id for local_id, model_id in forward.items()}
+        declared_reverse: dict[int, int] = {}
+        for model_text, local_id in raw_reverse.items():
+            try:
+                model_id = int(model_text)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("reverse model token ID keys must be decimal integers") from exc
+            if str(model_id) != model_text:
+                raise ValueError("reverse model token ID keys must be canonical decimal integers")
+            if isinstance(local_id, bool) or not isinstance(local_id, int):
+                raise ValueError("reverse local token IDs must be integers")
+            declared_reverse[model_id] = local_id
+        if declared_reverse != reverse:
+            raise ValueError("forward and reverse paired token ID maps are inconsistent")
+
+        self.tokenizer = tokenizer
+        self.vocab_size = model_vocab_size
+        self.reserved_token_ids = tuple(sorted(reserved))
+        self._local_to_model = forward
+        self._model_to_local = reverse
+        self._metadata = dict(metadata)
+
+    def encode(self, text: str, *, add_bos: bool = True, add_eos: bool = False) -> list[int]:
+        return [
+            self._local_to_model[token_id]
+            for token_id in self.tokenizer.encode(text, add_bos=add_bos, add_eos=add_eos)
+        ]
+
+    def decode(self, model_ids: Iterable[int]) -> str:
+        local_ids = []
+        for model_id in model_ids:
+            if isinstance(model_id, bool) or not isinstance(model_id, int):
+                raise TypeError("model token IDs must be integers")
+            if model_id not in self._model_to_local:
+                if model_id in self.reserved_token_ids:
+                    raise ValueError(f"reserved model token ID {model_id} cannot be decoded")
+                raise ValueError(f"model token ID {model_id} is outside the paired vocabulary")
+            local_ids.append(self._model_to_local[model_id])
+        return self.tokenizer.decode(local_ids)
+
+    def to_metadata(self) -> dict:
+        return {
+            "schema": "adgi-halc-paired-tokenizer-v1",
+            "local_tokenizer": self.tokenizer.to_metadata(),
+            "paired_model_id_map": self._metadata,
+            "vocab_size": self.vocab_size,
+            "reserved_token_ids": list(self.reserved_token_ids),
+        }
+
+
 _VARIABLE_MARKERS = re.compile(
     r"[0-9０-９]|[{}<>$%]|(?:\b(?:if|then|else|when|where|amount|date|name|id)\b)|(?:如果|假如|当|则|需要|大于|小于|等于|不少于|超过|低于|达到)",
     re.IGNORECASE,
