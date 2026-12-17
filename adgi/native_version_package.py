@@ -311,6 +311,8 @@ def _validate_cross_artifact_links(
         expected_parameters[name] = (shape, entry["dtype"])
     expected_names = set(expected_parameters)
     extra_state_names = set(model_state) - expected_names
+    if checkpoint["model_config"].get("tie_embeddings") is True and "lm_head.weight" not in model_state:
+        raise ValueError("tied-embedding checkpoint is missing the lm_head.weight state alias")
     # Tied embeddings appear twice in state_dict but once in named_parameters.
     # Accept only the exact, config-declared lm_head alias and verify its bytes.
     if extra_state_names:
