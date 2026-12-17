@@ -38,6 +38,19 @@ class TokenizerCorpusDedupAuditTests(unittest.TestCase):
         self.assertEqual(len(report["cross_split_leakage_clusters"]), 1)
         self.assertEqual(report["status"], "blocked_cross_split_leakage")
 
+    def test_near_duplicate_candidate_explosion_fails_closed(self) -> None:
+        rows = [row("a", "alpha beta gamma"),
+                row("b", "alpha  beta gamma"),
+                row("c", "alpha   beta gamma")]
+        with self.assertRaisesRegex(ValueError, "candidate limit exceeded"):
+            audit(rows, max_candidate_pairs=1)
+
+    def test_exact_duplicate_copies_do_not_consume_candidate_budget(self) -> None:
+        rows = [row("a", "same exact text"), row("b", "same exact text")]
+        report = audit(rows, max_candidate_pairs=1)
+        self.assertEqual(report["algorithm"]["candidate_pairs_checked"], 0)
+        self.assertEqual(report["removed_record_ids"], ["b"])
+
     def test_source_family_must_not_cross_splits(self) -> None:
         rows = [row("a", "first document", "train", "repo/doc-family"),
                 row("b", "unrelated wording", "validation", "repo/doc-family")]
