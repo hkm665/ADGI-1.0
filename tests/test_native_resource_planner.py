@@ -101,3 +101,23 @@ def test_planner_accepts_synthetic_vram_tiers_without_hardcoded_device_lookup(gi
     )
     assert plan.candidate == small
     assert plan.usable_vram_bytes > 0
+
+
+def test_planner_rejects_parameter_offload_above_parameter_storage():
+    with pytest.raises(ValueError, match="parameter offload"):
+        ResourceCandidate(
+            name="invalid", micro_batch_size=1, active_window_tokens=512,
+            concurrency=1, precision_policy="fp32",
+            parameter_bytes=100, gradient_bytes=0, optimizer_state_bytes=0,
+            activation_bytes=0, parameter_offload_bytes=101,
+        )
+
+
+def test_planner_rejects_optimizer_offload_above_optimizer_state():
+    with pytest.raises(ValueError, match="optimizer-state offload"):
+        ResourceCandidate(
+            name="invalid", micro_batch_size=1, active_window_tokens=512,
+            concurrency=1, precision_policy="fp32",
+            parameter_bytes=0, gradient_bytes=0, optimizer_state_bytes=100,
+            activation_bytes=0, optimizer_state_offload_bytes=101,
+        )
