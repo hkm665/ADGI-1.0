@@ -39,7 +39,7 @@ def _memory_state_digest(state) -> str:
         return _sha256({"schema": "adgi-cmr-memory-state-v1", "state": "EMPTY"})
     if not isinstance(state, torch.Tensor):
         raise TypeError("latent_reducer memory state must be a tensor or None")
-    tensor = state.detach().cpu().contiguous()
+    tensor = state.detach().cpu().contiguous().clone()
     metadata = json.dumps({
         "schema": "adgi-cmr-memory-state-v1",
         "shape": list(tensor.shape),
