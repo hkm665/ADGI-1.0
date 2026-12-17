@@ -110,6 +110,17 @@ class CompositionalityProbeGeneratorTests(unittest.TestCase):
             self.assertEqual(len(manifest["family_ids"]), 2)
             self.assertEqual(len(manifest["heldout_member_ids"]), 2)
             self.assertEqual(manifest["component_surface_independent_exposure_counts"]["审批"], 4)
+            self.assertEqual(
+                manifest["model_parameter_budget_plan"]["reserved_token_ids_per_arm"]["selective"],
+                list(range(
+                    manifest["arms"]["selective"]["actual_vocab_size"],
+                    manifest["model_parameter_budget_plan"]["embedding_rows_per_arm"],
+                )),
+            )
+            self.assertEqual(
+                manifest["model_parameter_budget_plan"]["reserved_token_ids_per_arm"]["all_whole_phrase"],
+                [],
+            )
 
     def test_requires_explicit_complete_family(self) -> None:
         spec = sample_spec()
