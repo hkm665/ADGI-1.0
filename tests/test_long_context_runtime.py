@@ -184,6 +184,20 @@ class LongContextRuntimeTests(unittest.TestCase):
             self.runtime.process_bytes("invalid-utf8", b"prefix\\xffsuffix")
         self.assertNotIn("invalid-utf8", self.runtime.sources)
 
+    def test_total_retained_raw_source_bytes_are_bounded(self):
+        runtime = LongContextRuntime(
+            self.model,
+            self.tokenizer,
+            chunk_tokens=64,
+            max_input_bytes=100,
+            max_retained_bytes=100,
+        )
+        runtime.process_text("first", "a" * 60)
+        with self.assertRaises(RuntimeContextError):
+            runtime.process_text("second", "b" * 50)
+        self.assertNotIn("second", runtime.sources)
+        self.assertEqual(runtime._retained_bytes, 60)
+
     def test_duplicate_source_ids_fail_closed(self):
         self.runtime.process_text("stable-id", "source")
         with self.assertRaises(RuntimeContextError):
