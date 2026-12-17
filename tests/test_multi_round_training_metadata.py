@@ -31,7 +31,6 @@ def _round_one():
         "source_corpus_id": "corpus-main",
         "source_digest": "1" * 64,
         "round_policy_version": "mrke-policy-v1",
-        "output_ledger_digest": "a" * 64,
     }
 
 
@@ -65,7 +64,7 @@ class MultiRoundCheckpointLineageTests(unittest.TestCase):
             })
         self.assertEqual(_validated_multi_round_metadata(None), {"round_aware": False})
 
-    def test_child_round_accepts_only_exact_parent_checkpoint_and_ledger(self):
+    def test_child_round_accepts_exact_parent_checkpoint_with_pinned_ledger_reference(self):
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = Path(directory) / "parent.pt"
             parent = ADGINativeTransformer(_config())
