@@ -131,6 +131,20 @@ def test_canonical_48_layer_causal_step_and_memory_gradients():
     )
 
 
+def test_trainer_rejects_tbptt_horizon_one_before_training():
+    # A one-chunk window detaches the outgoing recurrent memory before the
+    # next chunk can consume it. The compressor/reducer then receive no loss
+    # gradient, so accepting horizon=1 would silently disable memory learning.
+    with pytest.raises(ValueError, match="at least 2"):
+        LongContextCausalTrainer(
+            _model(max_seq_len=4),
+            chunk_size=2,
+            memory_slots=3,
+            chunk_latent_count=2,
+            gradient_horizon_chunks=1,
+        )
+
+
 def test_trainer_rejects_padding_instead_of_silently_counting_it():
     model = _model(max_seq_len=4)
     trainer = LongContextCausalTrainer(model, chunk_size=3, memory_slots=3, chunk_latent_count=2)
