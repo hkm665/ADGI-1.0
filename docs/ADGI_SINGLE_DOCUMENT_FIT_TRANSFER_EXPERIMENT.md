@@ -98,3 +98,17 @@ than 614,400 bytes. The default truncated gradient horizon is four chunks: this
 allows a bounded amount of cross-chunk gradient credit while retaining the
 request-local recurrent memory across the entire document. It is not full BPTT
 through all 150 chunks.
+
+
+## Six-account causal audit before architectural changes
+
+The following distinctions are mandatory when interpreting the proposed performance diagnosis:
+
+1. **Corpus quantity and diversity.** 20 tokens/parameter (about 700M tokens for 35M parameters) is a useful compute-optimal scaling heuristic, not a hard minimum below which learning is impossible. Raw bytes are not tokens. At 3–4 bytes/token, 2 GB raw text is roughly 0.5–0.67B tokens before filtering/deduplication; actual tokenizer measurement is required. The current repository's MTC manifest is a 3M-record target, not a 3M collected corpus. It reports 74 authored scenarios, 32 source catalog entries and zero verified evaluation records. The 83.6 KB claim is not yet reconciled to a complete native-pretraining manifest, so do not call it the total training corpus without evidence.
+2. **Effective sample length and continuity.** A 1.3 KB sample is shorter than a 4,096-token block under byte tokenization, but short samples can still teach local patterns. Native TokenBlockDataset keeps documents separate; optional packing combines independent segments only for padding efficiency and masks cross-segment prediction. Long documents are split into overlapping blocks. This path does not prove that learned memory is carried across chunks. The new experiment targets that separate gap.
+3. **Parameter capacity.** 35M parameters are a substantial scale limitation relative to 124M GPT-2 small, but the ratio does not imply a categorical ceiling of grammar-only behavior. Data quality, diversity, optimization, tokenizer, objective, architecture and compute jointly determine what can be learned.
+4. **Memory representation.** A count of 16,384 floating-point values cannot be compared directly with raw token count as if each float stores one token. Measure memory writes, retention horizon, retrieval recall/precision, evidence fidelity and cross-chunk transfer. Report actual memory tensor shapes and scalar counts.
+5. **Engineering efficiency.** Low MFU or excessive kernel launches reduce tokens/second and therefore the amount of learning achievable under a fixed wall-clock/compute budget. They do not, by themselves, lower quality when token exposure and optimization are held constant. Require profiler evidence before accepting an MFU or kernel-launch claim.
+6. **Tokenizer efficiency.** Byte-level tokenization guarantees reversible UTF-8 coverage but increases sequence length. The committed synthetic tokenizer baseline measured 2.337 bytes/token for ADGI byte-BPE at vocabulary 512 and 1.958 bytes/token for SentencePiece Unigram; those are synthetic-corpus results, not production guarantees. Benchmark the frozen production tokenizer by domain, exact offsets, bytes/token, throughput and downstream quality.
+
+The right order is: verify corpus manifest and effective unique tokens; verify sample packing and cross-chunk training semantics; run the controlled fit/transfer diagnostic; then tune model scale, memory design and kernel efficiency. Do not treat 2 GB, 700M tokens, 3–4 bytes/token or MFU 20–30% as universal acceptance numbers without a measured target workload.
