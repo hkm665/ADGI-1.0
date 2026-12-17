@@ -597,4 +597,45 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertTrue(torch.allclose(expected,actual,atol=1e-6,rtol=1e-6))
   self.assertEqual(tuple(step["logits"].shape),(1,2,260))
 
+ def test_activation_checkpointing_falls_back_for_training_with_past_kv_and_no_cache_output(self):
+  torch.manual_seed(227)
+  baseline=build_model(self.config(dropout=0.0)).train()
+  checked=build_model(self.config(dropout=0.0,activation_checkpointing=True)).train()
+  checked.load_state_dict(baseline.state_dict())
+  prefix=torch.tensor([[1,10,11]])
+  suffix=torch.tensor([[12,13]])
+  baseline.eval(); checked.eval()
+  with torch.no_grad():
+   base_cache=baseline(prefix,use_cache=True)["past_key_values"]
+   checked_cache=checked(prefix,use_cache=True)["past_key_values"]
+  baseline.train(); checked.train()
+  full_mask=torch.ones((1,5),dtype=torch.long)
+  base_logits=baseline(suffix,past_key_values=base_cache,attention_mask=full_mask)["logits"]
+  checked_logits=checked(suffix,past_key_values=checked_cache,attention_mask=full_mask)["logits"]
+  self.assertTrue(torch.allclose(base_logits,checked_logits,atol=1e-6,rtol=1e-6))
+  base_logits.square().mean().backward()
+  checked_logits.square().mean().backward()
+  for (name_a,param_a),(name_b,param_b) in zip(baseline.named_parameters(),checked.named_parameters()):
+   self.assertEqual(name_a,name_b)
+   self.assertEqual(param_a.grad is None,param_b.grad is None,name_a)
+   if param_a.grad is not None:
+    self.assertTrue(torch.allclose(param_a.grad,param_b.grad,atol=2e-6,rtol=2e-5),name_a)
+
+ def test_activation_checkpointing_preserves_dropout_rng_and_gradient_parity(self):
+  torch.manual_seed(229)
+  baseline=build_model(self.config(dropout=0.15)).train()
+  checked=build_model(self.config(dropout=0.15,activation_checkpointing=True)).train()
+  checked.load_state_dict(baseline.state_dict())
+  tokens=torch.tensor([[1,10,11,12,13]])
+  torch.manual_seed(991)
+  base_loss=baseline(tokens,labels=tokens)["loss"]
+  base_loss.backward()
+  torch.manual_seed(991)
+  checked_loss=checked(tokens,labels=tokens)["loss"]
+  checked_loss.backward()
+  self.assertTrue(torch.allclose(base_loss,checked_loss,atol=1e-6,rtol=1e-6))
+  for (name_a,param_a),(name_b,param_b) in zip(baseline.named_parameters(),checked.named_parameters()):
+   self.assertEqual(name_a,name_b)
+   self.assertTrue(torch.allclose(param_a.grad,param_b.grad,atol=2e-6,rtol=2e-5),name_a)
+
 if __name__=="__main__": unittest.main()
