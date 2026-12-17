@@ -18,12 +18,16 @@ class ResourceBudget:
     allocator_allocated_bytes: int = 0
     allocator_reserved_bytes: int = 0
     transient_workspace_reserve_bytes: int = 0
+    host_total_bytes: Optional[int] = None
+    host_free_bytes: Optional[int] = None
+    host_absolute_reserve_bytes: int = 0
 
     def __post_init__(self) -> None:
         integer_fields = (
             self.total_vram_bytes, self.free_vram_bytes,
             self.absolute_reserve_bytes, self.allocator_allocated_bytes,
             self.allocator_reserved_bytes, self.transient_workspace_reserve_bytes,
+            self.host_absolute_reserve_bytes,
         )
         if any(not isinstance(value, int) or value < 0 for value in integer_fields):
             raise ValueError("VRAM byte fields must be non-negative integers")
@@ -31,6 +35,11 @@ class ResourceBudget:
             raise ValueError("free VRAM must be between zero and total VRAM")
         if not 0.0 <= self.fragmentation_margin < 1.0:
             raise ValueError("fragmentation_margin must be in [0, 1)")
+        if (self.host_total_bytes is None) != (self.host_free_bytes is None):
+            raise ValueError("host total and free memory must be supplied together")
+        if self.host_total_bytes is not None:
+            if self.host_total_bytes <= 0 or self.host_free_bytes < 0 or self.host_free_bytes > self.host_total_bytes:
+                raise ValueError("host free memory must be between zero and host total memory")
         if self.allocator_allocated_bytes > self.allocator_reserved_bytes:
             raise ValueError("allocator allocated bytes cannot exceed reserved bytes")
 
@@ -52,6 +61,7 @@ class ResourceCandidate:
     parameter_offload_bytes: int = 0
     gradient_offload_bytes: int = 0
     optimizer_state_offload_bytes: int = 0
+    host_staging_bytes: int = 0
 
     def __post_init__(self) -> None:
         if not self.name or not self.precision_policy:
@@ -74,6 +84,11 @@ class ResourceCandidate:
             raise ValueError("optimizer-state offload cannot exceed optimizer-state bytes")
 
     @property
+    def host_resident_bytes(self) -> int:
+        return (self.parameter_offload_bytes + self.gradient_offload_bytes
+                + self.optimizer_state_offload_bytes + self.host_staging_bytes)
+
+    @property
     def device_resident_bytes(self) -> int:
         return (
             self.parameter_bytes + self.gradient_bytes + self.optimizer_state_bytes
@@ -90,6 +105,8 @@ class ResourcePlan:
     usable_vram_bytes: int
     estimated_device_bytes: int
     safety_margin_bytes: int
+    estimated_host_bytes: int = 0
+    usable_host_bytes: Optional[int] = None
     plan_status: str = "feasible_estimate_requires_runtime_validation"
 
 
@@ -122,9 +139,16 @@ def select_resource_plan(
     if any(item.precision_policy != requested_precision_policy for item in choices):
         raise ValueError("candidate precision differs from requested policy; no implicit downgrade")
     usable = usable_vram_budget(budget)
+    uses_host = any(item.host_resident_bytes > 0 for item in choices)
+    if uses_host and budget.host_free_bytes is None:
+        raise ValueError("host memory budget is required when a candidate uses CPU offload")
+    usable_host = None if budget.host_free_bytes is None else max(
+        0, budget.host_free_bytes - budget.host_absolute_reserve_bytes
+    )
     feasible = [
         item for item in choices
         if item.device_resident_bytes >= 0 and item.device_resident_bytes <= usable
+        and (usable_host is None or item.host_resident_bytes <= usable_host)
     ]
     if not feasible:
         smallest = min(max(0, item.device_resident_bytes) for item in choices)
@@ -147,4 +171,6 @@ def select_resource_plan(
         usable_vram_bytes=usable,
         estimated_device_bytes=selected.device_resident_bytes,
         safety_margin_bytes=budget.free_vram_bytes - usable,
+        estimated_host_bytes=selected.host_resident_bytes,
+        usable_host_bytes=usable_host,
     )
