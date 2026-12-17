@@ -30,8 +30,9 @@ jobs:
           python -m unittest discover -s tests -p 'test_halc_bpe_baseline.py' -v
           python -m unittest discover -s tests -p 'test_fixed_phrase_coverage.py' -v
           python -m unittest discover -s tests -p 'test_compositionality_probe.py' -v
+          python -m unittest discover -s tests -p 'test_codeword_bpe_probe.py' -v
       - name: Compile HALC and benchmark modules
-        run: python -m compileall -q adgi/halc.py scripts/run_halc_bpe_baseline.py scripts/audit_tokenizer_corpus.py scripts/analyze_fixed_phrase_coverage.py scripts/generate_compositionality_probe.py tests/test_halc.py tests/test_tokenizer_corpus_dedup_audit.py tests/test_halc_bpe_baseline.py tests/test_fixed_phrase_coverage.py tests/test_compositionality_probe.py
+        run: python -m compileall -q adgi/halc.py scripts/run_halc_bpe_baseline.py scripts/audit_tokenizer_corpus.py scripts/analyze_fixed_phrase_coverage.py scripts/generate_compositionality_probe.py scripts/run_codeword_bpe_probe.py tests/test_codeword_bpe_probe.py tests/test_halc.py tests/test_tokenizer_corpus_dedup_audit.py tests/test_halc_bpe_baseline.py tests/test_fixed_phrase_coverage.py tests/test_compositionality_probe.py
       - name: Run diagnostic character / ADGI lexical / BPE 32k and 44k baselines
         run: |
           python scripts/run_halc_bpe_baseline.py \
@@ -41,6 +42,20 @@ jobs:
             --matched-vocab-sizes 2048 2351 \
             --repeats 3 \
             --output artifacts/halc_bpe_baseline.json
+      - name: Run codeword-sequence BPE correctness diagnostic (not a quality claim)
+        run: |
+          python scripts/run_codeword_bpe_probe.py \\
+            --dataset examples/language_grounding_zh/alpha66_5000_leakfree_dataset.json \\
+            --first-layer-vocab-size 2048 \\
+            --total-vocab-size 2064 \\
+            --max-merges 16 \\
+            --output artifacts/codeword_bpe_probe.json
+      - name: Upload codeword-sequence BPE diagnostic
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-codeword-bpe-diagnostic
+          path: artifacts/codeword_bpe_probe.json
+          if-no-files-found: error
       - name: Generate synthetic paired compositionality probe (pipeline validation only)
         run: |
           python scripts/generate_compositionality_probe.py \
