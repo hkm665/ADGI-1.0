@@ -95,17 +95,9 @@ def _load_halc_dictionary(path: str) -> HALCTokenizer:
     entries = payload.get("entries") if isinstance(payload, dict) else payload
     if not isinstance(entries, list):
         raise ValueError("HALC dictionary JSON must be a list of approved entries or an HALC metadata object")
-    # Production training never silently promotes mined candidates. Every entry
-    # must carry the explicit approved admission status checked by HALCTokenizer.
-    return HALCTokenizer.from_metadata({
-        "schema": HALCTokenizer.tokenizer_id,
-        "base_vocab_size": HALCTokenizer.BASE_VOCAB_SIZE,
-        "vocab_size": HALCTokenizer.BASE_VOCAB_SIZE + len(entries),
-        "entries": entries,
-        "dictionary_sha256": __import__("hashlib").sha256(
-            json.dumps(entries, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest(),
-    })
+    # Candidates are deliberately not auto-promoted: production vocabulary
+    # entries must carry admission_status="approved".
+    return HALCTokenizer(entries)
 
 
 def _canonical_json_sha256(value) -> str:
@@ -276,16 +268,16 @@ def main(argv=None) -> int:
         else:
             raise ValueError("resume checkpoint has unsupported tokenizer metadata")
     else:
-        samples = _build_tokenizer_corpus(
-            train_documents,
-            include_context=args.use_cognitive_context,
-            max_bytes=args.tokenizer_sample_bytes,
-        )
         if args.tokenizer_backend == "halc":
             tokenizer = _load_halc_dictionary(args.halc_dictionary)
         else:
             if args.halc_dictionary:
                 raise ValueError("--halc-dictionary is only valid with --tokenizer-backend halc")
+            samples = _build_tokenizer_corpus(
+                train_documents,
+                include_context=args.use_cognitive_context,
+                max_bytes=args.tokenizer_sample_bytes,
+            )
             tokenizer = ByteBPETokenizer.train(
                 samples,
                 vocab_size=args.tokenizer_vocab_size,
