@@ -37,6 +37,7 @@ class TextDocument:
     domain: str | None = None
     quality_score: float | None = None
     split_family_id: str | None = None
+    source_corpus_id: str | None = None
 
 
 def _require_torch() -> None:
@@ -139,6 +140,7 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                     domain=optional_metadata_text("domain"),
                     quality_score=quality_score,
                     split_family_id=optional_metadata_text("split_family_id"),
+                    source_corpus_id=optional_metadata_text("source_corpus_id"),
                 ))
         else:
             # Plain-text documents remain contiguous byte streams: preserve leading/trailing
@@ -238,6 +240,56 @@ def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
             digest.update(json.dumps({"channel": item.channel, "text": item.text, "source_ref": item.source_ref, "trust": item.trust}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))
             digest.update(b"\\0")
     return digest.hexdigest()
+
+
+def round_source_corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
+    """Digest an MRKE round's exact source corpus and untrusted evidence bindings."""
+    rows = []
+    seen_ids = set()
+    corpus_ids = set()
+    for doc in documents:
+        if not isinstance(doc, TextDocument):
+            raise TypeError("round source corpus must contain TextDocument records")
+        if not doc.document_id or doc.document_id in seen_ids:
+            raise ValueError("round source corpus requires unique non-empty document IDs")
+        seen_ids.add(doc.document_id)
+        if not isinstance(doc.source_corpus_id, str) or not doc.source_corpus_id.strip():
+            raise ValueError(f"document {doc.document_id!r} lacks source_corpus_id")
+        corpus_ids.add(doc.source_corpus_id.strip())
+        evidence = []
+        for item in doc.context:
+            if item.channel != "evidence":
+                continue
+            if item.trust != "untrusted" or not item.source_ref:
+                raise ValueError(f"document {doc.document_id!r} has invalid source evidence binding")
+            evidence.append({
+                "source_ref": item.source_ref,
+                "text_sha256": hashlib.sha256(item.text.encode("utf-8")).hexdigest(),
+                "trust": item.trust,
+            })
+        if not evidence:
+            raise ValueError(f"document {doc.document_id!r} lacks source evidence")
+        evidence.sort(key=lambda item: (item["source_ref"], item["text_sha256"], item["trust"]))
+        rows.append({
+            "document_id": doc.document_id,
+            "source": doc.source,
+            "source_group_id": doc.split_family_id,
+            "source_corpus_id": doc.source_corpus_id.strip(),
+            "text_sha256": hashlib.sha256(doc.text.encode("utf-8")).hexdigest(),
+            "evidence": evidence,
+        })
+    if not rows:
+        raise ValueError("round source corpus cannot be empty")
+    if len(corpus_ids) != 1:
+        raise ValueError("round source documents must share one source_corpus_id")
+    payload = {
+        "schema": "adgi-mrke-source-corpus-v1",
+        "source_corpus_id": next(iter(corpus_ids)),
+        "documents": sorted(rows, key=lambda row: row["document_id"]),
+    }
+    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 if torch is not None:
