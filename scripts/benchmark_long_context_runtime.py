@@ -141,6 +141,7 @@ def main() -> None:
         "schema_version": "adgi-long-context-runtime-capacity-v1",
         "status": "completed",
         "scope": "real 48-layer model forward/inference capacity; no language-quality claim",
+        "model_weights": "seeded_random_initialization; compute-path evidence only, not a trained model artifact",
         "source_bytes": len(raw),
         "source_sha256": source.sha256,
         "token_count": source.token_count,
@@ -194,6 +195,7 @@ def main() -> None:
         ),
         "limitations": [
             "Synthetic ASCII source; does not establish language comprehension.",
+            "Model weights are seeded random initialization unless a separately versioned trained checkpoint is integrated; this run is not model-quality evidence.",
             "Without --tokenizer-metadata, the benchmark uses the untrained byte fallback and is not production-tokenizer evidence.",
             "One source per fresh process; session restart persistence is not tested.",
             "Causal-memory mode uses randomly initialized memory weights unless explicitly replaced by a trained artifact.",
