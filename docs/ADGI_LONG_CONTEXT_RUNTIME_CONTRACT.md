@@ -25,7 +25,7 @@ capabilities and must be integrated and tested independently.
    canonical configuration must contain exactly 48 physical Transformer layers.
 5. The original source bytes and SHA-256 are retained. Retrieved evidence is
    materialized from those bytes, not reconstructed from summaries. Aggregate
-   retained source bytes have a configurable hard cap (default 10 × 600 KiB);
+   retained source bytes have a configurable hard cap (default 64 MiB);
    new input is rejected rather than silently evicting source evidence.
 6. Evidence byte ranges are half-open, contiguous, and checked against retained
    immutable source content.
