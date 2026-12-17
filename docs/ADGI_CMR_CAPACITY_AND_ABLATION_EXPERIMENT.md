@@ -68,7 +68,7 @@ Run on a separate research branch, not as a prerequisite for candidate software 
 3. CMR-only: recurrent cross-chunk memory with per-document reset;
 4. joint: context-prefix plus recurrent CMR.
 
-All arms share model initialization, tokenizer artifact, document-family split, effective training tokens, chunk size, optimizer, update count, random seeds and evaluation positions. Where an arm has no memory parameters, report that explicitly rather than inventing zero gradients. Keep the existing default pretraining path unchanged until this ablation shows a repeatable benefit.
+All arms share model initialization, tokenizer artifact, document-family split, effective training tokens, target tokens per optimizer step, optimizer-step count, chunk size, optimizer and random seeds. Also report parameter count and effective training tokens per trainable parameter as a descriptive secondary statistic; it is not a substitute for matching token and optimizer budgets. Where an arm has no memory parameters, report that explicitly rather than inventing zero gradients. Keep the existing default pretraining path unchanged until this ablation shows a repeatable benefit.
 
 The four arms must report the same held-out metrics as the capacity curve, plus objective decomposition, per-module gradient and parameter-relative update norms, checkpoint identity, and per-document reset audit events (reset count, pre-reset and post-reset state digests, and confirmation that no read crossed a document boundary). For training fairness, compare exact total target tokens, exact tokens per optimizer step and optimizer-step count; epochs or document count alone are not a budget.
 
