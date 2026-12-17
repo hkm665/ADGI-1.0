@@ -1,6 +1,7 @@
 import unittest
 
-from adgi.halc import DictionaryEntry, HALCTokenizer, mine_ngram_entries, token_count_report
+from adgi.halc import (DictionaryEntry, HALCTokenizer, is_fixed_literal_candidate,
+                       mine_ngram_entries, token_count_report)
 
 
 class HALCTokenizerTests(unittest.TestCase):
@@ -75,6 +76,21 @@ class HALCTokenizerTests(unittest.TestCase):
         self.assertEqual(entries_a, entries_b)
         self.assertIn("人工智能", {entry.surface for entry in entries_a})
         self.assertNotIn("模型处理", {entry.surface for entry in entries_a})
+
+    def test_fixed_phrase_gate_rejects_obvious_variable_values_and_templates(self):
+        for value in ("金额超过1000元", "员工张三", "入职2026-01-01",
+                      "如果金额超过X", "审批流程？", "amount"):
+            self.assertFalse(is_fixed_literal_candidate(value), value)
+        for value in ("经理审批", "入职审批流程", "考勤异常处理", "自然语言处理"):
+            self.assertTrue(is_fixed_literal_candidate(value), value)
+
+    def test_ngram_miner_never_admits_obvious_numeric_or_template_candidates(self):
+        docs = ["经理审批金额1000元", "经理审批金额1000元", "经理审批金额1000元"]
+        entries = mine_ngram_entries(docs, min_frequency=3, max_chars=8, max_entries=100)
+        surfaces = {entry.surface for entry in entries}
+        self.assertIn("经理审批", surfaces)
+        self.assertFalse(any(any(ch.isdigit() for ch in surface) for surface in surfaces))
+        self.assertFalse(any("元" in surface and "金额" in surface for surface in surfaces))
 
     def test_ngram_miner_counts_non_overlapping_occurrences(self):
         entries = mine_ngram_entries(["aaaaaa"], min_frequency=2, max_chars=2, max_entries=10)
