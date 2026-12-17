@@ -66,6 +66,12 @@ class ResourceCandidate:
         )
         if any(not isinstance(value, int) or value < 0 for value in byte_fields):
             raise ValueError("candidate memory estimates must be non-negative integers")
+        if self.parameter_offload_bytes > self.parameter_bytes:
+            raise ValueError("parameter offload cannot exceed parameter bytes")
+        if self.gradient_offload_bytes > self.gradient_bytes:
+            raise ValueError("gradient offload cannot exceed gradient bytes")
+        if self.optimizer_state_offload_bytes > self.optimizer_state_bytes:
+            raise ValueError("optimizer-state offload cannot exceed optimizer-state bytes")
 
     @property
     def device_resident_bytes(self) -> int:
