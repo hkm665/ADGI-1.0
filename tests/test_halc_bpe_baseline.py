@@ -1,11 +1,51 @@
 from __future__ import annotations
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
-from scripts.run_halc_bpe_baseline import _train_character_fallback
+from scripts.run_halc_bpe_baseline import _load_corpus, _train_character_fallback
 
 
 class CharacterFallbackBaselineTests(unittest.TestCase):
+    def test_provenance_jsonl_requires_clean_split_and_returns_heldout_text(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corpus.jsonl"
+            rows = [
+                {"id": "tr1", "text": "training example", "source_url": "https://example.org/tr1",
+                 "license": "CC-BY-4.0", "license_status": "approved",
+                 "permitted_uses": ["tokenizer_training"], "source_family": "train-family",
+                 "split": "train"},
+                {"id": "te1", "text": "held out example", "source_url": "https://example.org/te1",
+                 "license": "CC-BY-4.0", "license_status": "approved",
+                 "permitted_uses": ["tokenizer_training"], "source_family": "test-family",
+                 "split": "test"},
+            ]
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            train, test, digest, audit_report = _load_corpus(path)
+            self.assertEqual(train, ["training example"])
+            self.assertEqual(test, ["held out example"])
+            self.assertEqual(len(digest), 64)
+            self.assertEqual(audit_report["status"], "audited")
+
+    def test_provenance_jsonl_rejects_duplicate_rows_before_training(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corpus.jsonl"
+            base = {"text": "duplicate text", "source_url": "https://example.org/",
+                    "license": "CC-BY-4.0", "license_status": "approved",
+                    "permitted_uses": ["tokenizer_training"], "split": "train"}
+            rows = [
+                {**base, "id": "a", "source_url": "https://example.org/a", "source_family": "a"},
+                {**base, "id": "b", "source_url": "https://example.org/b", "source_family": "b"},
+                {"id": "test", "text": "test only", "source_url": "https://example.org/test",
+                 "license": "CC-BY-4.0", "license_status": "approved",
+                 "permitted_uses": ["tokenizer_training"], "source_family": "test", "split": "test"},
+            ]
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "deduplicated"):
+                _load_corpus(path)
+
     def test_seen_characters_use_character_ids_and_unseen_unicode_round_trips(self) -> None:
         result = _train_character_fallback(
             ["中文字符", "English text"],
