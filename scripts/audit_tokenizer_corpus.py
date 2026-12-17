@@ -22,7 +22,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-REQUIRED = ("id", "text", "source_url", "license", "license_status", "permitted_uses", "source_family", "split")
+REQUIRED = ("id", "text", "source_url", "license", "license_status", "source_family", "split")
 SPLITS = {"train", "validation", "test"}
 
 
