@@ -206,6 +206,7 @@ def generate_probe(spec: dict, output_dir: Path) -> dict:
     validation_rows: list[dict] = []
     test_rows: list[dict] = []
     component_exposures: dict[str, int] = {}
+    component_surface_exposures: dict[str, int] = {}
     train_surfaces: set[str] = set()
     heldout_surfaces: set[str] = set()
 
@@ -214,6 +215,7 @@ def generate_probe(spec: dict, output_dir: Path) -> dict:
         components = family["components"]
         for cid, surface in components.items():
             component_exposures[f"{fid}:{cid}"] = 2
+            component_surface_exposures[surface] = component_surface_exposures.get(surface, 0) + 2
             train_rows.extend([
                 {"id": f"{fid}:component:{cid}:0", "split": "train", "family_id": fid,
                  "task_type": "component_exposure", "component_id": cid, "text": f"{surface}是一个独立流程要素。样本编号 {cid}-A。"},
@@ -339,6 +341,7 @@ def generate_probe(spec: dict, output_dir: Path) -> dict:
             "reserved_rows_must_never_appear_as_training_targets": True,
         },
         "component_independent_exposure_counts": component_exposures,
+        "component_surface_independent_exposure_counts": component_surface_exposures,
         "arms": {
             name: {
                 "actual_vocab_size": payload["metrics"]["actual_vocab_size"],
