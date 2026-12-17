@@ -66,7 +66,10 @@ class LongContextRuntime:
         config = getattr(model, "config", None)
         if config is None or not isinstance(getattr(config, "n_layers", None), int):
             raise RuntimeContextError("model must expose config.n_layers")
-        if require_48_layers and config.n_layers != 48:
+        physical_layers = getattr(model, "layers", None)
+        if physical_layers is None or len(physical_layers) != config.n_layers:
+            raise RuntimeContextError("model physical layer stack must match config.n_layers")
+        if require_48_layers and (config.n_layers != 48 or len(physical_layers) != 48):
             raise RuntimeContextError("canonical runtime requires exactly 48 physical Transformer layers")
         model_limit = getattr(config, "max_seq_len", None)
         if not isinstance(model_limit, int) or model_limit <= 0:
@@ -123,6 +126,7 @@ class LongContextRuntime:
         for piece in pieces:
             byte_offsets.append(byte_offsets[-1] + len(piece))
         spans: list[EvidenceSpan] = []
+        was_training = bool(self.model.training)
         self.model.eval()
         with torch.inference_mode():
             token_start = 0
@@ -173,6 +177,7 @@ class LongContextRuntime:
                 token_start = token_end
                 chunk_index += 1
 
+        self.model.train(was_training)
         if byte_offsets[-1] != len(raw):
             raise RuntimeContextError("token byte offsets do not cover the complete source")
         source = ContextSource(
