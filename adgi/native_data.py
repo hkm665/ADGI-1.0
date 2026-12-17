@@ -64,8 +64,8 @@ def load_text_documents(source: str | Path) -> list[TextDocument]:
                     raise ValueError(f"invalid JSONL at {relative}:{line_number}") from exc
                 if not isinstance(record, dict) or not isinstance(record.get("text"), str):
                     raise ValueError(f"JSONL record at {relative}:{line_number} requires string field 'text'")
-                text_value = record["text"].strip()
-                if not text_value:
+                text_value = record["text"]
+                if not text_value.strip():
                     raise ValueError(f"empty document at {relative}:{line_number}")
                 document_id = record.get("id", f"{relative}:{line_number}")
                 if not isinstance(document_id, str) or not document_id.strip():
@@ -145,6 +145,8 @@ def corpus_fingerprint(documents: Iterable[TextDocument]) -> str:
     digest = hashlib.sha256()
     for doc in sorted(documents, key=lambda item: item.document_id):
         digest.update(doc.document_id.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(doc.source.encode("utf-8"))
         digest.update(b"\0")
         digest.update(doc.text.encode("utf-8"))
         digest.update(b"\0")
