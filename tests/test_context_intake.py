@@ -27,11 +27,11 @@ class RequestContextIntakeTests(unittest.TestCase):
         text = "汉" * (DEFAULT_MAX_REQUEST_BYTES // 3)
         self.assertEqual(len(text.encode("utf-8")), DEFAULT_MAX_REQUEST_BYTES)
         manifest = ingest_request_context(text, chunk_bytes=8192)
-        self.assertEqual(manifest["source_byte_length"], MIN_REQUEST_BYTES)
+        self.assertEqual(manifest["source_byte_length"], DEFAULT_MAX_REQUEST_BYTES)
         self.assertEqual(manifest["chunking_policy"], "paragraph-first-utf8-safe-contiguous-v1")
         self.assertEqual(reconstruct_request_context(manifest), text)
         raw = verify_context_manifest(manifest)
-        self.assertEqual(len(raw), MIN_REQUEST_BYTES)
+        self.assertEqual(len(raw), DEFAULT_MAX_REQUEST_BYTES)
         self.assertEqual(raw, text.encode("utf-8"))
 
     def test_accepts_exact_default_four_mib_capacity(self):
