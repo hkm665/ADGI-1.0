@@ -6,7 +6,8 @@ from types import SimpleNamespace
 
 from torch import nn
 
-from adgi.context_intake import MIN_REQUEST_CAPACITY_BYTES, ingest_request_context
+from adgi.context_intake import ingest_request_context
+from adgi.context_budget import CANONICAL_CONTEXT_WINDOW_TOKENS, FIRST_STABLE_CONTEXT_MILESTONE_TOKENS
 from adgi.full_context_compute import (
     FullContextComputer, compute_manifest_context, estimate_full_context_compute,
     forward_with_manifest_context, generate_with_manifest_context,
@@ -709,7 +710,7 @@ class FullContextComputeTests(unittest.TestCase):
                 self.seen_tokens += int(attention_mask.sum().item())
                 return {"hidden_states": self.token_embedding(input_ids)}
 
-        payload = "a" * MIN_REQUEST_CAPACITY_BYTES
+        payload = "a" * FIRST_STABLE_CONTEXT_MILESTONE_TOKENS
         manifest = ingest_request_context(payload, chunk_bytes=8192)
         model = CountingModel()
         computer = FullContextComputer(model, chunk_size=2048, latent_count=4)
@@ -799,15 +800,15 @@ class FullContextComputeTests(unittest.TestCase):
 
     def test_cost_estimate_exposes_attention_reduction_and_dense_ffn_work(self):
         config = NativeTransformerConfig.adgi_80l_profile(enable_lcsi=True)
-        estimate = estimate_full_context_compute(config, token_count=614400, chunk_size=2048, latent_count=32)
-        self.assertEqual(estimate["chunk_count"], 300)
+        estimate = estimate_full_context_compute(config, token_count=CANONICAL_CONTEXT_WINDOW_TOKENS, chunk_size=2048, latent_count=32)
+        self.assertEqual(estimate["chunk_count"], CANONICAL_CONTEXT_WINDOW_TOKENS // 2048)
         self.assertEqual(estimate["layer_count"], 80)
         self.assertAlmostEqual(estimate["local_to_dense_attention_ratio"], 1 / 300)
-        self.assertEqual(estimate["estimated_swiglu_ffn_macs"], 80 * 614400 * 3 * 256 * 704)
+        self.assertEqual(estimate["estimated_swiglu_ffn_macs"], 80 * CANONICAL_CONTEXT_WINDOW_TOKENS * 3 * 256 * 704)
         self.assertIn("does not remove", estimate["important_boundary"])
         self.assertEqual(
             estimate["estimated_attention_projection_macs"],
-            614400 * 80 * (2 * 256 * 256 + 2 * 256 * 128),
+            CANONICAL_CONTEXT_WINDOW_TOKENS * 80 * (2 * 256 * 256 + 2 * 256 * 128),
         )
         self.assertEqual(
             estimate["estimated_attention_score_value_macs"],
@@ -827,10 +828,10 @@ class FullContextComputeTests(unittest.TestCase):
             + with_target["estimated_global_latent_fusion_macs"]
             + with_target["estimated_reasoning_lcsi_macs"],
         )
-        self.assertEqual(estimate["estimated_attention_score_value_macs"], 2 * 80 * 614400 * 2048 * 256)
+        self.assertEqual(estimate["estimated_attention_score_value_macs"], 2 * 80 * CANONICAL_CONTEXT_WINDOW_TOKENS * 2048 * 256)
         self.assertEqual(
             estimate["estimated_attention_projection_macs"],
-            80 * 614400 * (2 * 256 * 256 + 2 * 256 * 128),
+            80 * CANONICAL_CONTEXT_WINDOW_TOKENS * (2 * 256 * 256 + 2 * 256 * 128),
         )
         self.assertEqual(
             estimate["estimated_core_transformer_macs"],
