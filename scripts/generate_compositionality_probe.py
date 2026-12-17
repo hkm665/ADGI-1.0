@@ -22,7 +22,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
 from adgi.halc import BASE_VOCAB_SIZE, DictionaryEntry, HALCTokenizer, is_fixed_literal_candidate
 
 SCHEMA = "adgi-compositionality-probe-spec-v1"
-GENERATOR = "adgi-compositionality-probe-generator-v1"
+GENERATOR = "adgi-compositionality-probe-generator-v2"
 
 
 def _canonical(value: Any) -> bytes:
@@ -309,11 +309,40 @@ def generate_probe(spec: dict, output_dir: Path) -> dict:
         (arm_dir / "lexicon.json").write_text(json.dumps(payload["lexicon"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         (arm_dir / "metrics.json").write_text(json.dumps(payload["metrics"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    common_model_rows = max(
-        payload["metrics"]["actual_vocab_size"] for payload in arms.values()
-    )
+    # Build one stable union ID space. Per-arm HALCTokenizer IDs are local
+    # to each sorted lexicon; using them directly would shift shared component
+    # rows whenever one arm admits an extra phrase.
+    union_entries = arms["all_whole_phrase"]["lexicon"]["entries"]
+    model_token_id_by_surface = {
+        entry["surface"]: BASE_VOCAB_SIZE + index
+        for index, entry in enumerate(union_entries)
+    }
+    common_model_rows = BASE_VOCAB_SIZE + len(union_entries)
+    model_id_maps = {}
+    reserved_ids_by_arm = {}
+    for arm, payload in arms.items():
+        local_entries = payload["lexicon"]["entries"]
+        local_to_model = {
+            str(BASE_VOCAB_SIZE + index): model_token_id_by_surface[entry["surface"]]
+            for index, entry in enumerate(local_entries)
+        }
+        local_surfaces = {entry["surface"] for entry in local_entries}
+        reserved_ids = sorted(
+            model_token_id_by_surface[surface]
+            for surface in model_token_id_by_surface
+            if surface not in local_surfaces
+        )
+        reserved_ids_by_arm[arm] = reserved_ids
+        model_id_maps[arm] = {
+            "schema": "adgi-paired-model-token-id-map-v1",
+            "model_vocab_size": common_model_rows,
+            "base_vocab_size": BASE_VOCAB_SIZE,
+            "local_token_id_to_model_token_id": local_to_model,
+            "model_token_id_by_surface": model_token_id_by_surface,
+            "reserved_token_ids": reserved_ids,
+        }
     manifest = {
-        "schema": "adgi-compositionality-probe-manifest-v1",
+        "schema": "adgi-compositionality-probe-manifest-v2",
         "generator": GENERATOR,
         "spec_sha256": hashlib.sha256(_canonical(spec)).hexdigest(),
         "synthetic": True,
@@ -334,12 +363,14 @@ def generate_probe(spec: dict, output_dir: Path) -> dict:
             "status": "planning_only",
             "embedding_rows_per_arm": common_model_rows,
             "reserved_rows_per_arm": {
-                name: common_model_rows - payload["metrics"]["actual_vocab_size"]
-                for name, payload in arms.items()
+                name: len(reserved_ids_by_arm[name])
+                for name in arms
             },
-            "reserved_token_ids_per_arm": {
-                name: list(range(payload["metrics"]["actual_vocab_size"], common_model_rows))
-                for name, payload in arms.items()
+            "reserved_token_ids_per_arm": reserved_ids_by_arm,
+            "shared_model_token_id_by_surface": model_token_id_by_surface,
+            "model_id_map_sha256_per_arm": {
+                name: hashlib.sha256(_canonical(model_id_maps[name])).hexdigest()
+                for name in arms
             },
             "model_config_contract": {
                 "vocab_size": common_model_rows,
@@ -357,6 +388,7 @@ def generate_probe(spec: dict, output_dir: Path) -> dict:
             name: {
                 "actual_vocab_size": payload["metrics"]["actual_vocab_size"],
                 "dictionary_sha256": payload["metrics"]["dictionary_sha256"],
+                "model_id_map_sha256": hashlib.sha256(_canonical(model_id_maps[name])).hexdigest(),
                 "phrase_token_hits_train": payload["metrics"]["split_metrics"]["train"]["phrase_token_hits"],
                 "phrase_token_hits_validation": payload["metrics"]["split_metrics"]["validation"]["phrase_token_hits"],
                 "phrase_token_hits_test": payload["metrics"]["split_metrics"]["test"]["phrase_token_hits"],
@@ -369,6 +401,12 @@ def generate_probe(spec: dict, output_dir: Path) -> dict:
             "Near-duplicate semantic leakage is not inferred automatically; families and member combinations require curated review.",
         ],
     }
+    for arm, model_id_map in model_id_maps.items():
+        arm_dir = output_dir / "arms" / arm
+        (arm_dir / "model_id_map.json").write_text(
+            json.dumps(model_id_map, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
     (output_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return manifest
 
