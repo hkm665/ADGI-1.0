@@ -294,8 +294,11 @@ class LongContextRuntime:
                         token_start=token_start,
                         token_end=token_end,
                         text=chunk_bytes.decode("utf-8", errors="strict"),
+                        # Tensor.__bytes__ exports contiguous uint8 storage directly.
+                        # Avoid Tensor.tolist(): millions of Python integers create
+                        # a large transient memory spike on long-context windows.
                         hidden_state_digest=hashlib.sha256(
-                            bytes(hidden.detach().float().cpu().contiguous().view(torch.uint8).reshape(-1).tolist())
+                            bytes(hidden.detach().float().cpu().contiguous().view(torch.uint8).reshape(-1))
                         ).hexdigest(),
                         memory_id=memory_id,
                         retrieved_memory_ids=retrieved_ids,
