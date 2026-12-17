@@ -1,0 +1,38 @@
+name: HALC standard BPE baseline
+
+on:
+  push:
+    branches:
+      - "chatgpt/halc-bpe-baseline-*"
+  pull_request:
+    branches:
+      - "chatgpt/release-candidate-alpha89-integration-20261217"
+
+permissions:
+  contents: read
+
+jobs:
+  tokenizer-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install tokenizer benchmark dependencies
+        run: python -m pip install --upgrade pip tokenizers sentencepiece
+      - name: Run held-out 32k BPE baseline
+        run: |
+          python scripts/run_halc_bpe_baseline.py \
+            --dataset examples/language_grounding_zh/alpha66_5000_leakfree_dataset.json \
+            --vocab-size 32000 \
+            --repeats 3 \
+            --output artifacts/halc_bpe_32k_baseline.json
+      - name: Upload benchmark report
+        uses: actions/upload-artifact@v4
+        with:
+          name: halc-bpe-32k-baseline
+          path: artifacts/halc_bpe_32k_baseline.json
+          if-no-files-found: error
