@@ -152,8 +152,24 @@ class LongContextRuntime:
         The caller must pass the exact canonical serialization sent to the model,
         including system/history/user framing/retrieval/tool content. `raw_bytes`
         remains the independently bounded current user payload (614,400 bytes
-        by default). This does not equate a byte cap with a token cap.
+        by default). The complete serialized prompt, not merely raw user text,
+        is then tokenized and passed through every model window. The serializer
+        must include the exact user text as a substring so inclusion is checked.
         """
+        if not isinstance(raw_bytes, bytes):
+            raise TypeError("raw_bytes must be bytes")
+        if len(raw_bytes) > self.max_input_bytes:
+            raise RuntimeContextError(
+                f"input is {len(raw_bytes)} UTF-8 bytes; limit is {self.max_input_bytes}"
+            )
+        try:
+            raw_text = raw_bytes.decode("utf-8", errors="strict")
+        except UnicodeDecodeError as exc:
+            raise RuntimeContextError("input bytes are not valid UTF-8") from exc
+        if not isinstance(serialized_prompt, str) or raw_text not in serialized_prompt:
+            raise RuntimeContextError(
+                "serialized_prompt must contain the exact decoded current user input"
+            )
         try:
             budget = calculate_context_budget(
                 self.tokenizer,
@@ -163,7 +179,11 @@ class LongContextRuntime:
             )
         except (ContextBudgetError, TypeError) as exc:
             raise RuntimeContextError(str(exc)) from exc
-        source = self.process_bytes(source_id, raw_bytes, session_id=session_id)
+        # Run the complete serialized prompt through the actual model windows.
+        source = self.process_text(
+            source_id, serialized_prompt, session_id=session_id,
+            enforce_input_byte_limit=False,
+        )
         return source, budget
 
     def process_bytes(
@@ -183,14 +203,15 @@ class LongContextRuntime:
         return self.process_text(source_id, text, session_id=session_id)
 
     def process_text(
-        self, source_id: str, text: str, *, session_id: str | None = None
+        self, source_id: str, text: str, *, session_id: str | None = None,
+        enforce_input_byte_limit: bool = True,
     ) -> ContextSource:
         if not isinstance(source_id, str) or not source_id.strip():
             raise RuntimeContextError("source_id must be a non-empty string")
         if not isinstance(text, str):
             raise TypeError("text must be str")
         raw = text.encode("utf-8", errors="strict")
-        if len(raw) > self.max_input_bytes:
+        if enforce_input_byte_limit and len(raw) > self.max_input_bytes:
             raise RuntimeContextError(
                 f"input is {len(raw)} UTF-8 bytes; limit is {self.max_input_bytes}"
             )
