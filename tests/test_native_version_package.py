@@ -20,7 +20,7 @@ from adgi.native_version_package import (
 
 
 class NativeVersionPackageTests(unittest.TestCase):
-    def make_package(self, root: Path, *, include_parent=False):
+    def make_package(self, root: Path, *, include_parent=False, tie_embeddings=False):
         root.mkdir(parents=True, exist_ok=True)
         tokenizer = ByteTokenizer()
         tokenizer_result = save_tokenizer_artifact(tokenizer, root / "tokenizer.json")
@@ -35,6 +35,7 @@ class NativeVersionPackageTests(unittest.TestCase):
         config = NativeTransformerConfig(
             vocab_size=260, d_model=16, n_layers=2, n_heads=2,
             n_kv_heads=1, d_ff=32, max_seq_len=32,
+            tie_embeddings=tie_embeddings,
         )
         model = ADGINativeTransformer(config)
         tokenizer_metadata = tokenizer_to_artifact_metadata(tokenizer)
@@ -141,12 +142,25 @@ class NativeVersionPackageTests(unittest.TestCase):
     def test_tied_embedding_checkpoint_requires_lm_head_alias(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "missing-tied-alias"
-            metadata, paths = self.make_package(root)
+            metadata, paths = self.make_package(root, tie_embeddings=True)
             checkpoint_path = root / paths["model_checkpoint"]
             checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
             checkpoint["model_state"].pop("lm_head.weight", None)
             torch.save(checkpoint, checkpoint_path)
             with self.assertRaisesRegex(ValueError, "missing the lm_head.weight state alias"):
+                build_version_package(root, metadata=metadata, artifacts=paths)
+
+    def test_tied_embedding_alias_must_share_storage_not_only_equal_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "copied-tied-alias"
+            metadata, paths = self.make_package(root, tie_embeddings=True)
+            checkpoint_path = root / paths["model_checkpoint"]
+            checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+            checkpoint["model_state"]["lm_head.weight"] = (
+                checkpoint["model_state"]["lm_head.weight"].clone()
+            )
+            torch.save(checkpoint, checkpoint_path)
+            with self.assertRaisesRegex(ValueError, "outside the base fingerprint parameter schema"):
                 build_version_package(root, metadata=metadata, artifacts=paths)
 
     def test_base_fingerprint_payload_digests_are_recomputed_and_bound_to_tokenizer_artifact(self):
