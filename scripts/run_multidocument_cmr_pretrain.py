@@ -183,6 +183,17 @@ def run(args) -> dict:
         memory_aux_loss_coefficient=args.memory_aux_loss_coefficient).to(device)
     optimizer_config = {"name": "AdamW", "learning_rate": args.learning_rate,
                         "weight_decay": args.weight_decay}
+    precision_config = {
+        "schema": "adgi-precision-config-v1",
+        "parameter_storage_dtype": "float32",
+        "forward_autocast_enabled": False,
+        "forward_compute_dtype": "float32",
+        "gradient_dtype": "float32",
+        "gradient_scaling": {"enabled": False, "scaler": None},
+        "optimizer_state_dtype": "float32",
+        "optimizer_state_quantization": None,
+        "offload": {"enabled": False, "target": None, "policy": "none"},
+    }
     optimizer = torch.optim.AdamW(trainer.parameters(), lr=args.learning_rate,
                                   weight_decay=args.weight_decay)
     memory_names = _memory_parameter_names(trainer)
@@ -386,7 +397,8 @@ def run(args) -> dict:
         args.output, trainer, optimizer=optimizer,
         tokenizer_fingerprint=tokenizer_info["tokenizer_sha256"],
         data_manifest_sha256=manifest_sha, global_step=optimizer_steps,
-        tokenizer_metadata=tokenizer_meta, optimizer_config=optimizer_config)
+        tokenizer_metadata=tokenizer_meta, optimizer_config=optimizer_config,
+        precision_config=precision_config)
     elapsed = time.perf_counter() - started
     report = {
         "schema": "adgi-multidocument-cmr-pretrain-v1", "status": "MEASURED",
@@ -397,7 +409,8 @@ def run(args) -> dict:
         "chunk_size_tokens": args.chunk_size, "memory_slots": args.memory_slots,
         "gradient_horizon_chunks": args.gradient_horizon_chunks,
         "memory_aux_loss_coefficient": args.memory_aux_loss_coefficient,
-        "optimizer_config": optimizer_config, "optimizer_steps": optimizer_steps,
+        "optimizer_config": optimizer_config, "precision_config": precision_config,
+        "optimizer_steps": optimizer_steps,
         "training_memory_writes_consumed": total_train_writes,
         "memory_state_layout": memory_state_layout,
         "memory_reset_count": memory_reset_count,
