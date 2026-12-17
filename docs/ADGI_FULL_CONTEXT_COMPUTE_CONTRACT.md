@@ -59,10 +59,10 @@ Approximate dominant terms:
 For (N=262{,}144), (W=2{,}048) and (L=80) in this 80-layer research cost model:
 - 128 chunks are required;
 - dense attention has approximately 68.7 billion token-pair positions per layer;
-- local attention has approximately 268 million token-pair positions per layer;
-- across 80 layers, local attention still has approximately 21.9 billion token-pair positions.
+- local attention has approximately 537 million token-pair positions per layer;
+- across 80 layers, local attention still has approximately 42.95 billion token-pair positions.
 
-The 300x figure applies to attention pair-count comparison only. It is not a 300x reduction in total FLOPs or measured latency. Feed-forward work still processes every token at every layer. Projections, activations, memory traffic, padding and kernel efficiency also contribute.
+The 128x figure applies to attention pair-count comparison only. It is not a 128x reduction in total FLOPs or measured latency. Feed-forward work still processes every token at every layer. Projections, activations, memory traffic, padding and kernel efficiency also contribute.
 
 For the default 80-layer profile with (D=256) and (D_{ff}=704), the three dense SwiGLU linear maps (gate, up and down) have a theoretical per-layer MAC count of:
 
