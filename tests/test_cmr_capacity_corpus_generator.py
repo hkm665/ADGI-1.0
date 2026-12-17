@@ -4,6 +4,7 @@ from scripts.generate_cmr_capacity_corpus import (
     _total_document_count_for_split,
     _training_document_count,
 )
+from scripts.run_cmr_capacity_sweep import _training_plan
 
 
 @pytest.mark.parametrize(
@@ -18,9 +19,12 @@ from scripts.generate_cmr_capacity_corpus import (
 def test_default_capacity_corpus_sizes_match_sweep_training_budget(length, expected_train_documents, expected_total_documents):
     train_count = _training_document_count(length, 1_048_576, 65_536, 0.01)
     total_count = _total_document_count_for_split(train_count, 0.20)
+    sweep_plan = _training_plan(length, 1_048_576, 65_536, 0.01)
     assert train_count == expected_train_documents
     assert total_count == expected_total_documents
     assert total_count - round(total_count * 0.20) == expected_train_documents
+    assert train_count == sweep_plan["training_documents"]
+    assert sweep_plan["optimizer_steps_per_epoch"] == 16
 
 
 def test_training_document_count_rejects_unachievable_token_budget():
