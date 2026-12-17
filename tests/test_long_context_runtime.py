@@ -159,7 +159,9 @@ class LongContextRuntimeTests(unittest.TestCase):
         with self.assertRaises(RuntimeContextError):
             LongContextRuntime(self.model, self.tokenizer, chunk_tokens=64, causal_memory=memory)
 
-    def test_exact_600kib_ingress_covers_all_bytes_across_48_layer_windows(self):
+    def test_exact_600kib_ingress_partition_preserves_bytes_with_test_model(self):
+        # This is an ingress/partition contract test using a lightweight test double.
+        # Real 48-layer compute is separately exercised by the native-model test and benchmark CLI.
         model = _RuntimeModel(max_seq_len=4096)
         runtime = LongContextRuntime(
             model, self.tokenizer, chunk_tokens=4096, max_input_bytes=614400
