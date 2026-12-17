@@ -279,12 +279,21 @@ def generate_probe(spec: dict, output_dir: Path) -> dict:
     rows_by_split = {"train": train_rows, "validation": validation_rows, "test": test_rows}
     arms = {}
     for arm in ("selective", "all_whole_phrase"):
-        all_entries = []
+        entries_by_surface: dict[str, DictionaryEntry] = {}
         for family in families:
-            all_entries.extend(_make_entries(family, arm))
-        surfaces = [entry.surface for entry in all_entries]
-        if len(set(surfaces)) != len(surfaces):
-            raise ValueError(f"{arm}: dictionary surfaces collide across families")
+            for entry in _make_entries(family, arm):
+                existing = entries_by_surface.get(entry.surface)
+                if existing is None:
+                    entries_by_surface[entry.surface] = entry
+                elif existing.kind == "word" and entry.kind == "word" and existing.language == entry.language:
+                    # A shared lexical component is one vocabulary item even
+                    # when multiple independently curated families use it.
+                    continue
+                else:
+                    raise ValueError(
+                        f"{arm}: non-component dictionary surface collides across families: {entry.surface!r}"
+                    )
+        all_entries = list(entries_by_surface.values())
         metrics, metadata = _measure_arm(rows_by_split, all_entries)
         arms[arm] = {"metrics": metrics, "lexicon": metadata}
 
