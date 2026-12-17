@@ -40,6 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-context-tokens", type=int, default=256)
     parser.add_argument("--use-cognitive-context", action="store_true")
     parser.add_argument("--packing", action="store_true", help="enable opt-in boundary-safe length-aware segment packing; incompatible with cognitive prefix context")
+    parser.add_argument("--activation-checkpointing", action="store_true", help="opt in to dense SwiGLU activation checkpointing during training; increases compute and is incompatible with MoE")
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
@@ -101,7 +102,7 @@ def _build_model_config(args, *, vocab_size: int) -> NativeTransformerConfig:
         defaults = {"max_seq_len": 4096}
         factory = NativeTransformerConfig.adgi_80l_profile
 
-    values = {"vocab_size": vocab_size}
+    values = {"vocab_size": vocab_size, "activation_checkpointing": bool(getattr(args, "activation_checkpointing", False))}
     for arg_name, config_name in (
         ("d_model", "d_model"), ("layers", "n_layers"),
         ("heads", "n_heads"), ("kv_heads", "n_kv_heads"), ("d_ff", "d_ff"),
@@ -272,6 +273,8 @@ def main(argv=None) -> int:
         if tokenizer_metadata.get("corpus") != manifest:
             raise ValueError("resume corpus/split/context manifest does not match checkpoint")
         model_config = NativeTransformerConfig(**resume_payload["model_config"])
+        if bool(args.activation_checkpointing) != model_config.activation_checkpointing:
+            raise ValueError("resume activation-checkpointing setting does not match checkpoint; pass --activation-checkpointing to resume an enabled run")
         if model_config.vocab_size != tokenizer.vocab_size:
             raise ValueError("resume checkpoint model vocabulary does not match tokenizer")
         expected_seq_len = args.max_seq_len or (768 if args.profile == "smoke" else 4096)
