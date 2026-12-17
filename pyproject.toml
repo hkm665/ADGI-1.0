@@ -8,6 +8,10 @@ dynamic = ["version"]
 description = "ADGI cognitive architecture and native model runtime"
 readme = "README.md"
 requires-python = ">=3.10"
+
+[project.optional-dependencies]
+# Install this extra for the native Transformer training and inference runtime.
+native = ["torch>=2.2"]
 license = {text = "Proprietary"}
 classifiers = [
   "Programming Language :: Python :: 3",
