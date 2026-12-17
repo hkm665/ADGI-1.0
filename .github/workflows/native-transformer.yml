@@ -139,4 +139,5 @@ jobs:
             artifacts/native_decode_benchmark_smoke.json
             artifacts/context_optimizer_sweep.json
             artifacts/context_uncertainty_experiment.json
+            artifacts/long_context_runtime_smoke.json
           if-no-files-found: warn
