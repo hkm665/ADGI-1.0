@@ -300,6 +300,7 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             self.retriever, answerer, domain="software",
             trusted_scope={"tenant_id": "tenant-a"},
             authorize_evidence=deny,
+            allow_unqualified_answerer=True,
         )
         with self.assertRaises(PermissionError):
             pipeline.answer("Does feature X work?", knowledge_kind="capability")
