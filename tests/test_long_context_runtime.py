@@ -68,9 +68,10 @@ class LongContextRuntimeTests(unittest.TestCase):
             "budget-ok", raw, serialized_prompt=serialized,
             context_window_tokens=1000, output_reserve_tokens=10,
         )
-        self.assertEqual(source.raw_bytes, raw)
+        self.assertEqual(source.raw_bytes, serialized.encode("utf-8"))
         self.assertEqual(budget.prompt_tokens, len(self.tokenizer.encode(serialized, add_bos=False, add_eos=False)))
-        self.assertEqual(len(model.calls), 1)
+        self.assertEqual(sum(shape[1] for shape in model.calls), budget.prompt_tokens)
+        self.assertEqual(b"".join(runtime.get_evidence_bytes(span) for span in source.spans), serialized.encode("utf-8"))
 
     def test_process_request_rejects_over_budget_before_any_model_call_or_state_commit(self):
         model = _RuntimeModel(max_seq_len=64)
