@@ -336,6 +336,10 @@ class NativeEvidenceRAGTests(unittest.TestCase):
             "objective": "native-evidence-conditioned-answer-sft-v1",
             "loss_scope": "answer-completion-only; evidence-is-context-only",
             "context_channel": "evidence",
+            "prompt_template_id": "adgi-evidence-answer-prompt-v1",
+            "prompt_template_sha256": __import__(
+                "adgi.native_evidence_prompt", fromlist=["EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256"]
+            ).EVIDENCE_ANSWER_PROMPT_TEMPLATE_SHA256,
             "pretrained_checkpoint_sha256": "a" * 64,
             "pretrained_global_step": 4,
             "dataset_sha256": "b" * 64,
@@ -395,6 +399,25 @@ class NativeEvidenceRAGTests(unittest.TestCase):
                 )
             self.assertIs(pipeline.answerer, self.answerer)
             load.assert_called_once()
+
+    def test_checkpoint_factory_rejects_prompt_template_mismatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wrong-prompt.pt"
+            self._write_evidence_sft_checkpoint(path)
+            payload = torch.load(path, weights_only=True)
+            payload["tokenizer_metadata"]["prompt_template_sha256"] = "0" * 64
+            torch.save(payload, path)
+            with patch(
+                "adgi.native_evidence_answerer.NativeTransformerEvidenceAnswerer.from_checkpoint",
+                return_value=self.answerer,
+            ) as load:
+                with self.assertRaisesRegex(ValueError, "prompt template identity"):
+                    NativeEvidenceRAGPipeline.from_checkpoint(
+                        self.retriever, str(path), domain="software",
+                        trusted_scope={"tenant_id": "tenant-a"},
+                        authorize_evidence=self.authorize,
+                    )
+            load.assert_not_called()
 
     def test_checkpoint_factory_rejects_partial_evidence_sft_snapshot(self):
         with tempfile.TemporaryDirectory() as directory:
