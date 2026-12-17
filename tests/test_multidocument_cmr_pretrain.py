@@ -101,7 +101,7 @@ def test_document_reset_audit_is_explicit_and_never_reuses_previous_state(tmp_pa
     torch.set_num_threads(1)
     result = run(args)
     audit = result["document_reset_audit"]
-    assert audit["reset_count"] == result["train_document_count"]
+    assert audit["reset_count"] == sum(item["split"] == "train" for item in result["documents"])
     assert audit["cross_document_memory_reads"] == 0
     assert audit["initial_empty_state_digest"]
     assert all(event["post_reset_matches_initial_empty"] for event in audit["events"])
