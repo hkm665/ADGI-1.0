@@ -91,10 +91,16 @@ def _fsync_tree(root: Path) -> None:
 def _exclusive_lock(root: Path) -> Iterator[None]:
     if fcntl is None:
         raise RuntimeError("atomic version registry locking requires POSIX fcntl support")
-    root_was_missing = not root.exists()
+    missing_directories: list[Path] = []
+    cursor = root
+    while not cursor.exists():
+        missing_directories.append(cursor)
+        if cursor.parent == cursor:
+            break
+        cursor = cursor.parent
     root.mkdir(parents=True, exist_ok=True)
-    if root_was_missing:
-        _fsync_directory(root.parent)
+    for created_directory in reversed(missing_directories):
+        _fsync_directory(created_directory.parent)
     if root.is_symlink() or not root.is_dir():
         raise ValueError("registry_root must be a real directory, not a symlink")
     lock_path = root / ".registry.lock"
