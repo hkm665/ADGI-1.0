@@ -178,7 +178,9 @@ class HALCTokenizer:
         }
 
     @classmethod
-    def from_metadata(cls, metadata: Mapping) -> "HALCTokenizer":
+    def from_metadata(
+        cls, metadata: Mapping, *, allow_unreviewed: bool = False,
+    ) -> "HALCTokenizer":
         if not isinstance(metadata, Mapping) or metadata.get("schema") != ARTIFACT_SCHEMA:
             raise ValueError("unsupported HALC tokenizer metadata")
         if metadata.get("base_vocab_size") != BASE_VOCAB_SIZE:
@@ -186,7 +188,7 @@ class HALCTokenizer:
         entries = metadata.get("entries")
         if not isinstance(entries, list):
             raise ValueError("HALC entries must be a list")
-        tokenizer = cls(entries)
+        tokenizer = cls(entries, allow_unreviewed=allow_unreviewed)
         if metadata.get("vocab_size") != tokenizer.vocab_size:
             raise ValueError("HALC vocabulary size mismatch")
         if metadata.get("dictionary_sha256") != tokenizer.dictionary_sha256:
