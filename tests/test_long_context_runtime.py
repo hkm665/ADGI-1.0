@@ -23,6 +23,7 @@ class _RuntimeModel(torch.nn.Module):
         })()
         self.layers = torch.nn.ModuleList([_PassLayer() for _ in range(n_layers)])
         self.skip_layer = skip_layer
+        self.token_embedding = torch.nn.Embedding(260, 4)
         self.anchor = torch.nn.Parameter(torch.zeros(1))
         self.calls = []
         self.memory_conditioned_calls = 0
