@@ -904,6 +904,7 @@ def compute_manifest_context(
     device: torch.device | str | None = None,
     context_window_tokens: int = CANONICAL_CONTEXT_WINDOW_TOKENS,
     output_reserve_tokens: int = 8192,
+    _pretokenized_ids: torch.Tensor | None = None,
 ) -> dict[str, Any]:
     """Verify, budget, tokenize and compute every token from a lossless request manifest.
 
@@ -929,7 +930,10 @@ def compute_manifest_context(
     encode = getattr(tokenizer, "encode", None)
     if not callable(encode):
         raise TypeError("tokenizer must provide encode(text, add_bos=False, add_eos=False)")
-    encoded = encode(text, add_bos=False, add_eos=False)
+    encoded = (
+        encode(text, add_bos=False, add_eos=False)
+        if _pretokenized_ids is None else _pretokenized_ids
+    )
     token_ids = torch.as_tensor(encoded, dtype=torch.long)
     if token_ids.ndim != 1 or token_ids.numel() <= 0:
         raise ValueError("tokenizer must produce a non-empty one-dimensional token sequence")
@@ -1058,6 +1062,32 @@ def generate_with_manifest_context(
         raise ValueError("prompt_input_ids must be a [batch, sequence] tensor")
     if prompt_input_ids.device != model.token_embedding.weight.device:
         raise ValueError("prompt_input_ids must be on the model device")
+    if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or max_new_tokens <= 0:
+        raise ValueError("max_new_tokens must be a positive integer")
+
+    # The manifest is the canonical complete request serialization. Require
+    # every generation row to be that exact token stream; otherwise the
+    # admission check would cover different input from model.generate().
+    raw = verify_context_manifest(manifest)
+    request_text = raw.decode("utf-8", errors="strict")
+    request_token_ids = torch.as_tensor(
+        tokenizer.encode(request_text, add_bos=False, add_eos=False),
+        dtype=torch.long, device=prompt_input_ids.device,
+    )
+    if request_token_ids.ndim != 1 or request_token_ids.numel() <= 0:
+        raise ValueError("tokenizer must produce a non-empty one-dimensional request")
+    if prompt_input_ids.shape[1] != request_token_ids.numel() or not torch.equal(
+        prompt_input_ids,
+        request_token_ids.unsqueeze(0).expand(prompt_input_ids.shape[0], -1),
+    ):
+        raise ValueError(
+            "every prompt_input_ids row must equal the canonical manifest tokenization"
+        )
+    calculate_context_budget_from_token_count(
+        int(request_token_ids.numel()),
+        window_tokens=context_window_tokens,
+        output_reserve_tokens=max_new_tokens,
+    )
     module_modes = [(module, module.training) for module in computer.modules()]
     try:
         # Generation is an inference operation even if the caller's model is
@@ -1070,6 +1100,7 @@ def generate_with_manifest_context(
                 device=prompt_input_ids.device,
                 context_window_tokens=context_window_tokens,
                 output_reserve_tokens=max_new_tokens,
+                _pretokenized_ids=request_token_ids,
             )
             context_vectors = context["cognitive_state_vectors"]
             context_mask = context["cognitive_state_mask"]
