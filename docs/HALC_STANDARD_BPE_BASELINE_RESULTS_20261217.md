@@ -112,3 +112,29 @@ Then rerun:
 - held-out language/task evaluation.
 
 Only after tokenizer-level results justify it should a small, compute-budgeted model experiment compare learning quality. This report does not claim that stage has occurred. The current diagnostic corpus does not satisfy the project's real-corpus validation requirement.
+
+
+## 8. V1.4 four-arm diagnostic extension (not a real-corpus result)
+
+**Implementation revision:** 979b3bfdb446d5394931d41fab30d5a021549155  
+**Workflow:** [#50100578249](https://github.com/hkm665/ADGI-1.0/actions/runs/50100578249)  
+**Artifact:** [JSON benchmark artifact](https://github.com/hkm665/ADGI-1.0/actions/runs/50100578249/artifacts/17137729906)
+
+This run added the Unicode character + byte fallback arm, the ADGI literal word/phrase dictionary arm, and requested ByteLevel BPE sizes 30.5K, 32K and 44K. It still used the same 3,943-record training / 980-record holdout alpha66 synthetic diagnostic corpus. All exact round trips passed.
+
+| Arm | Requested vocabulary | Actual vocabulary | Holdout tokens | Tokens/CJK char | Dictionary metadata |
+|---|---:|---:|---:|---:|---:|
+| A: Unicode character + byte fallback | — | 418 (162 train chars + 256 byte IDs) | 11,547 | 1.19646 | — |
+| B: ADGI literal n-gram + byte fallback | 30,500 | 19,785 | 6,764 | 0.70086 | 1,465,039 bytes |
+| C: HF ByteLevel BPE | 30,500 | 2,351 | 5,795 | 0.60046 | tokenizer model not included |
+| C: HF ByteLevel BPE | 32,000 | 2,351 | 5,795 | 0.60046 | tokenizer model not included |
+| D: HF ByteLevel BPE | 44,000 | 2,351 | 5,795 | 0.60046 | tokenizer model not included |
+
+Interpretation:
+- The synthetic corpus supports only 2,351 ByteLevel BPE entries under these settings. The 30.5K/32K/44K requests all saturate at the same actual vocabulary. This is not a valid comparison among three large BPE vocabularies and does not establish that 44K BPE is intrinsically limited.
+- The ADGI word/phrase dictionary reaches only 19,785 of its requested 30,500 entries. Its metadata alone is about 1.47 MB, over twelve times the 118,044-byte training partition. Its 6,764 holdout tokens remain above ByteLevel BPE's 5,795, but actual vocabulary sizes are not matched, so this is not a fair algorithmic win/loss comparison.
+- The character arm uses 11,547 tokens, as expected for a finer-grained representation. It provides the low-granularity control, not a model-quality result.
+- All arms reproduced the holdout text exactly. This establishes only correctness for these tested examples.
+- No neural model was trained. No held-out language-model quality, BPB/NLL, FLOPs, Attention/KV cost, or semantic capability was measured.
+
+**Decision:** the new runner and diagnostic controls work, but alpha66 cannot answer the real V1.4 question. The decisive experiment remains blocked until a provenance-qualified, deduplicated, family-isolated general-language corpus is acquired. Do not treat these saturation numbers as a real-corpus four-way result or as evidence for selecting a production tokenizer.
