@@ -936,8 +936,10 @@ def train_native_transformer(
         if isinstance(saved_config, Mapping) and saved_config:
             if saved_config.get("cognitive_state_mode", "pooled") != config.cognitive_state_mode:
                 raise ValueError("checkpoint cognitive_state_mode does not match requested training mode")
-            if saved_config.get("activation_checkpointing", False) != config.activation_checkpointing:
-                raise ValueError("checkpoint activation_checkpointing does not match requested training execution policy")
+            # Activation checkpointing is an execution-only policy. It may change
+            # across a resume when architecture, optimizer and semantic training
+            # identity remain compatible. The chosen policy is still recorded in
+            # each checkpoint's training_config for auditability.
         start_epoch = int(prior_state.get("completed_epochs", 0))
         global_step = int(prior_state.get("global_step", 0))
         history = list(prior_state.get("history", []))

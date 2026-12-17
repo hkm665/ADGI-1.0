@@ -563,30 +563,32 @@ class NativeTrainingTests(unittest.TestCase):
                 payload["training_state"]["training_config"]["activation_checkpointing"]
             )
 
-    def test_resume_rejects_activation_checkpoint_policy_mismatch_explicitly(self):
+    def test_resume_allows_activation_checkpoint_policy_transition(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "activation-policy-resume.pt"
             source = build_model(self.config(activation_checkpointing=True))
-            train_native_transformer(
+            first = train_native_transformer(
                 source, self.batches(),
                 config=NativeTrainingConfig(
                     epochs=1, activation_checkpointing=True, seed=17,
                 ),
                 checkpoint_path=path,
             )
+            self.assertGreater(first["global_step"], 0)
             target = build_model(self.config(activation_checkpointing=False))
-            with self.assertRaisesRegex(
-                ValueError,
-                "checkpoint activation_checkpointing does not match requested training execution policy",
-            ):
-                train_native_transformer(
-                    target, self.batches(),
-                    config=NativeTrainingConfig(
-                        epochs=1, activation_checkpointing=False, seed=17,
-                    ),
-                    resume_from=path,
-                )
-
+            resumed = train_native_transformer(
+                target, self.batches(),
+                config=NativeTrainingConfig(
+                    epochs=1, activation_checkpointing=False, seed=17,
+                ),
+                resume_from=path,
+                checkpoint_path=path,
+            )
+            self.assertEqual(resumed["global_step"], first["global_step"] * 2)
+            self.assertTrue(any(state for state in resumed["optimizer"].state.values()))
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            self.assertFalse(payload["training_state"]["training_config"]["activation_checkpointing"])
+            self.assertEqual(payload["training_state"]["completed_epochs"], 2)
     def test_training_updates_weights_and_writes_checkpoint(self):
         torch.manual_seed(4)
         model = build_model(self.config())
