@@ -2,6 +2,7 @@ import unittest
 try: import torch
 except ImportError: torch=None
 from adgi.native_transformer import ByteTokenizer,NativeTransformerConfig,build_model,count_parameters
+from adgi.halc import BASE_VOCAB_SIZE, DictionaryEntry, HALCPairedTokenIDAdapter, HALCTokenizer
 @unittest.skipIf(torch is None,"PyTorch optional dependency not installed")
 class NativeTransformerTests(unittest.TestCase):
  def config(self,**kw):
@@ -387,6 +388,52 @@ class NativeTransformerTests(unittest.TestCase):
   output["loss"].backward()
   self.assertEqual(model.token_embedding.weight.grad[269].abs().sum().item(),0.0)
   self.assertGreater(model.token_embedding.weight.grad[10].abs().sum().item(),0.0)
+
+ def test_paired_halc_ids_train_through_reserved_row_native_model_contract(self):
+  components=[
+   DictionaryEntry("经理","word",4,"zh"),
+   DictionaryEntry("总监","word",4,"zh"),
+   DictionaryEntry("审批","word",8,"zh"),
+  ]
+  selective=HALCTokenizer(components+[DictionaryEntry("经理审批","phrase",3,"zh")])
+  union=HALCTokenizer(components+[
+   DictionaryEntry("经理审批","phrase",3,"zh"),
+   DictionaryEntry("总监审批","phrase",2,"zh"),
+  ])
+  surface_ids={
+   entry.surface:BASE_VOCAB_SIZE+index
+   for index,entry in enumerate(union.entries)
+  }
+  forward={str(token_id):token_id for token_id in range(BASE_VOCAB_SIZE)}
+  forward.update({
+   str(BASE_VOCAB_SIZE+index):surface_ids[entry.surface]
+   for index,entry in enumerate(selective.entries)
+  })
+  reverse={str(model_id):int(local_id) for local_id,model_id in forward.items()}
+  reserved=sorted(set(range(BASE_VOCAB_SIZE,union.vocab_size))-set(forward.values()))
+  adapter=HALCPairedTokenIDAdapter(selective,{
+   "schema":HALCPairedTokenIDAdapter.MAP_SCHEMA,
+   "base_vocab_size":BASE_VOCAB_SIZE,
+   "model_vocab_size":union.vocab_size,
+   "local_token_id_to_model_token_id":forward,
+   "model_token_id_to_local_token_id":reverse,
+   "model_token_id_by_surface":surface_ids,
+   "reserved_token_ids":reserved,
+  })
+  model=build_model(self.config(
+   vocab_size=adapter.vocab_size,
+   reserved_token_ids=adapter.reserved_token_ids,
+   tie_embeddings=True,
+  )).train()
+  ids=torch.tensor([adapter.encode("经理审批总监审批",add_bos=True,add_eos=True)])
+  self.assertEqual(adapter.decode(ids[0].tolist()),"经理审批总监审批")
+  output=model(ids,labels=ids)
+  self.assertTrue(torch.isfinite(output["loss"]).item())
+  for reserved_id in adapter.reserved_token_ids:
+   self.assertTrue(torch.isneginf(output["logits"][...,reserved_id]).all().item())
+  output["loss"].backward()
+  for reserved_id in adapter.reserved_token_ids:
+   self.assertEqual(model.token_embedding.weight.grad[reserved_id].abs().sum().item(),0.0)
 
  def test_reserved_vocab_rows_are_never_generated(self):
   torch.manual_seed(911)
