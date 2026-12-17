@@ -126,14 +126,19 @@ def _build_model_config(args, *, vocab_size: int) -> NativeTransformerConfig:
     return config
 
 
-def _training_identity(profile_id, model_config, tokenizer_metadata, manifest):
+def _training_identity(profile_id, model_config, tokenizer_metadata, manifest, *, include_execution_policy=False):
+    model_config_identity = model_config.to_dict()
+    if not include_execution_policy:
+        # Activation checkpointing changes memory/compute scheduling, not model
+        # semantics, parameter topology, tokenizer, data or objective.
+        model_config_identity.pop("activation_checkpointing", None)
     tokenizer_fingerprint = _canonical_json_sha256({
         key: value for key, value in tokenizer_metadata.items()
         if key not in ("corpus", "adgi_training_identity")
     })
     return {
         "profile_id": profile_id,
-        "model_config_sha256": _canonical_json_sha256(model_config.to_dict()),
+        "model_config_sha256": _canonical_json_sha256(model_config_identity),
         "tokenizer_fingerprint": tokenizer_fingerprint,
         "data_manifest_sha256": _canonical_json_sha256(manifest),
         "training_objective_id": "causal_next_token_cross_entropy_v1",
@@ -273,8 +278,6 @@ def main(argv=None) -> int:
         if tokenizer_metadata.get("corpus") != manifest:
             raise ValueError("resume corpus/split/context manifest does not match checkpoint")
         model_config = NativeTransformerConfig(**resume_payload["model_config"])
-        if bool(args.activation_checkpointing) != model_config.activation_checkpointing:
-            raise ValueError("resume activation-checkpointing setting does not match checkpoint; pass --activation-checkpointing to resume an enabled run")
         if model_config.vocab_size != tokenizer.vocab_size:
             raise ValueError("resume checkpoint model vocabulary does not match tokenizer")
         expected_seq_len = args.max_seq_len or (768 if args.profile == "smoke" else 4096)
@@ -286,7 +289,22 @@ def main(argv=None) -> int:
             raise ValueError("resume checkpoint is missing ADGI training identity; legacy checkpoint cannot be promoted")
         expected_identity = _training_identity(args.profile, model_config, saved_metadata, manifest)
         if saved_identity != expected_identity:
-            raise ValueError("resume profile/model/tokenizer/data/objective identity does not match checkpoint")
+            # Preserve exact-resume compatibility for checkpoints created before
+            # execution policy was separated from semantic training identity.
+            legacy_identity = _training_identity(
+                args.profile, model_config, saved_metadata, manifest,
+                include_execution_policy=True,
+            )
+            if saved_identity != legacy_identity:
+                raise ValueError("resume profile/model/tokenizer/data/objective identity does not match checkpoint")
+            if bool(args.activation_checkpointing) != model_config.activation_checkpointing:
+                raise ValueError(
+                    "legacy checkpoint binds activation_checkpointing into its training identity; "
+                    "resume with the saved execution policy before creating a policy-independent checkpoint"
+                )
+        # The saved model config is the architecture source of truth; select the
+        # requested execution-only checkpointing policy for this resumed process.
+        model_config.activation_checkpointing = bool(args.activation_checkpointing)
         tokenizer_metadata = dict(saved_metadata)
     else:
         model_config = _build_model_config(args, vocab_size=tokenizer.vocab_size)
