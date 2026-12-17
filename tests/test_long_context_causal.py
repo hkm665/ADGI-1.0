@@ -713,3 +713,36 @@ def test_v1_checkpoint_schema_is_rejected_after_identity_schema_upgrade(tmp_path
     for name, value in trainer.state_dict().items():
         assert torch.equal(value, before[name]), name
     assert not optimizer.state_dict()["state"]
+
+
+def test_target_mask_scores_document_targets_without_training_on_context_prefix():
+    torch.manual_seed(31)
+    model = _model(layers=2, max_seq_len=8)
+    trainer = LongContextCausalTrainer(
+        model, chunk_size=4, memory_slots=3, chunk_latent_count=2,
+    )
+    tokens = torch.tensor([[1, 7, 8, 9, 10, 11, 12, 2]])
+    target_mask = torch.tensor([[False, False, False, False, True, True, True, True]])
+    result = trainer(tokens, target_mask=target_mask, return_chunk_logits=True)
+    assert result["target_tokens"] == 4
+    assert result["target_coverage_exactly_once"] is True
+    assert torch.isfinite(result["loss"])
+
+
+def test_tbptt_allows_context_only_windows_and_masks_prefix_targets():
+    torch.manual_seed(32)
+    model = _model(layers=2, max_seq_len=8)
+    trainer = LongContextCausalTrainer(
+        model,
+        chunk_size=2,
+        memory_slots=3,
+        chunk_latent_count=2,
+        gradient_horizon_chunks=1,
+    )
+    tokens = torch.tensor([[1, 4, 5, 6, 7, 8, 9, 10, 2]])
+    target_mask = torch.tensor([[False, False, False, False, False, True, True, True, True]])
+    result = trainer.backward_document(tokens, target_mask=target_mask)
+    assert result["target_tokens"] == 4
+    assert result["target_coverage_exactly_once"] is True
+    assert torch.isfinite(result["loss"])
+    assert result["memory_updates"] > 0
