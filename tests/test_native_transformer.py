@@ -442,10 +442,14 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertFalse(torch.any(generated==269).item())
 
  def test_reserved_vocab_config_requires_unique_valid_immutable_ids(self):
-  for ids in ((269,269),(270,),(-1,),(True,),[269]):
+  for ids in ((269,269),(270,),(-1,),(True,),(0,),(3,),(259,)):
    with self.subTest(ids=ids):
     with self.assertRaises(ValueError):
      self.config(vocab_size=270,reserved_token_ids=ids).validate()
+  from_json=self.config(vocab_size=270,reserved_token_ids=[269])
+  self.assertEqual(from_json.reserved_token_ids,(269,))
+  with self.assertRaises(ValueError):
+   self.config(vocab_size=270,reserved_token_ids="269").validate()
 
  def test_tied_embeddings_share_parameters_after_initialization(self):
   m=build_model(self.config(tie_embeddings=True))
