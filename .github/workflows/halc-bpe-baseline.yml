@@ -67,6 +67,17 @@ jobs:
           name: adgi-compositionality-probe
           path: artifacts/compositionality_probe/
           if-no-files-found: error
+      - name: Generate multi-family compositionality probe (synthetic pipeline validation)
+        run: |
+          python scripts/generate_compositionality_probe.py \
+            --spec examples/compositionality/multi_family_probe_spec.json \
+            --output-dir artifacts/compositionality_probe_multi
+      - name: Upload multi-family compositionality probe
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-compositionality-probe-multi
+          path: artifacts/compositionality_probe_multi/
+          if-no-files-found: error
       - name: Upload benchmark report
         uses: actions/upload-artifact@v4
         with:
