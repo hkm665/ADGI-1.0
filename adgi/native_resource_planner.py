@@ -6,6 +6,7 @@ adapters must measure resources and provide conservative candidate estimates.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Iterable, Optional
 
 
@@ -18,19 +19,25 @@ class ResourceBudget:
     allocator_allocated_bytes: int = 0
     allocator_reserved_bytes: int = 0
     transient_workspace_reserve_bytes: int = 0
+    free_host_ram_bytes: int = 0
+    host_memory_reserve_bytes: int = 0
+    host_fragmentation_margin: float = 0.10
 
     def __post_init__(self) -> None:
         integer_fields = (
             self.total_vram_bytes, self.free_vram_bytes,
             self.absolute_reserve_bytes, self.allocator_allocated_bytes,
             self.allocator_reserved_bytes, self.transient_workspace_reserve_bytes,
+            self.free_host_ram_bytes, self.host_memory_reserve_bytes,
         )
-        if any(not isinstance(value, int) or value < 0 for value in integer_fields):
-            raise ValueError("VRAM byte fields must be non-negative integers")
+        if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in integer_fields):
+            raise ValueError("memory byte fields must be non-negative integers")
         if self.total_vram_bytes <= 0 or self.free_vram_bytes > self.total_vram_bytes:
             raise ValueError("free VRAM must be between zero and total VRAM")
-        if not 0.0 <= self.fragmentation_margin < 1.0:
-            raise ValueError("fragmentation_margin must be in [0, 1)")
+        if not math.isfinite(self.fragmentation_margin) or not 0.0 <= self.fragmentation_margin < 1.0:
+            raise ValueError("fragmentation_margin must be finite and in [0, 1)")
+        if not math.isfinite(self.host_fragmentation_margin) or not 0.0 <= self.host_fragmentation_margin < 1.0:
+            raise ValueError("host_fragmentation_margin must be finite and in [0, 1)")
         if self.allocator_allocated_bytes > self.allocator_reserved_bytes:
             raise ValueError("allocator allocated bytes cannot exceed reserved bytes")
 
@@ -56,15 +63,16 @@ class ResourceCandidate:
     def __post_init__(self) -> None:
         if not self.name or not self.precision_policy:
             raise ValueError("candidate name and precision_policy are required")
-        if min(self.micro_batch_size, self.active_window_tokens, self.concurrency) <= 0:
-            raise ValueError("micro-batch, active window and concurrency must be positive")
+        dimensions = (self.micro_batch_size, self.active_window_tokens, self.concurrency)
+        if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0 for value in dimensions):
+            raise ValueError("micro-batch, active window and concurrency must be positive integers")
         byte_fields = (
             self.parameter_bytes, self.gradient_bytes, self.optimizer_state_bytes,
             self.activation_bytes, self.kv_cache_bytes, self.workspace_bytes,
             self.data_staging_bytes, self.parameter_offload_bytes,
             self.gradient_offload_bytes, self.optimizer_state_offload_bytes,
         )
-        if any(not isinstance(value, int) or value < 0 for value in byte_fields):
+        if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in byte_fields):
             raise ValueError("candidate memory estimates must be non-negative integers")
         if self.parameter_offload_bytes > self.parameter_bytes:
             raise ValueError("parameter offload cannot exceed parameter bytes")
@@ -72,6 +80,14 @@ class ResourceCandidate:
             raise ValueError("gradient offload cannot exceed gradient bytes")
         if self.optimizer_state_offload_bytes > self.optimizer_state_bytes:
             raise ValueError("optimizer-state offload cannot exceed optimizer-state bytes")
+
+    @property
+    def host_resident_bytes(self) -> int:
+        """Peak host residency required by offloaded tensors and staging."""
+        return (
+            self.parameter_offload_bytes + self.gradient_offload_bytes
+            + self.optimizer_state_offload_bytes
+        )
 
     @property
     def device_resident_bytes(self) -> int:
@@ -90,6 +106,8 @@ class ResourcePlan:
     usable_vram_bytes: int
     estimated_device_bytes: int
     safety_margin_bytes: int
+    available_host_ram_bytes: int
+    estimated_host_bytes: int
     plan_status: str = "feasible_estimate_requires_runtime_validation"
 
 
@@ -101,6 +119,12 @@ def usable_vram_budget(budget: ResourceBudget) -> int:
         budget.free_vram_bytes - budget.absolute_reserve_bytes
         - margin - budget.transient_workspace_reserve_bytes,
     )
+
+
+def usable_host_memory_budget(budget: ResourceBudget) -> int:
+    """Free host RAM less reserve and fragmentation allowance."""
+    margin = int(budget.free_host_ram_bytes * budget.host_fragmentation_margin + 0.999999999)
+    return max(0, budget.free_host_ram_bytes - budget.host_memory_reserve_bytes - margin)
 
 
 def select_resource_plan(
@@ -122,15 +146,22 @@ def select_resource_plan(
     if any(item.precision_policy != requested_precision_policy for item in choices):
         raise ValueError("candidate precision differs from requested policy; no implicit downgrade")
     usable = usable_vram_budget(budget)
+    host_usable = usable_host_memory_budget(budget)
     feasible = [
         item for item in choices
-        if item.device_resident_bytes >= 0 and item.device_resident_bytes <= usable
+        if (
+            item.device_resident_bytes >= 0
+            and item.device_resident_bytes <= usable
+            and item.host_resident_bytes <= host_usable
+        )
     ]
     if not feasible:
-        smallest = min(max(0, item.device_resident_bytes) for item in choices)
+        smallest_gpu = min(max(0, item.device_resident_bytes) for item in choices)
+        smallest_host = min(item.host_resident_bytes for item in choices)
         raise MemoryError(
-            f"no candidate fits usable VRAM budget ({usable} bytes); "
-            f"smallest estimated candidate requires {smallest} bytes"
+            f"no candidate fits combined budgets: usable VRAM {usable} bytes, "
+            f"usable host RAM {host_usable} bytes; minimum GPU estimate "
+            f"{smallest_gpu} bytes, minimum host estimate {smallest_host} bytes"
         )
     selected = max(
         feasible,
@@ -147,4 +178,6 @@ def select_resource_plan(
         usable_vram_bytes=usable,
         estimated_device_bytes=selected.device_resident_bytes,
         safety_margin_bytes=budget.free_vram_bytes - usable,
+        available_host_ram_bytes=host_usable,
+        estimated_host_bytes=selected.host_resident_bytes,
     )
