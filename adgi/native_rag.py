@@ -136,6 +136,12 @@ class LongContextSourceRetriever:
             raise TypeError("runtime must expose source-scoped evidence retrieval")
         if not callable(authorize_source):
             raise TypeError("authorize_source callback is required")
+        if session_id is not None and session_id != source_id:
+            raise NativeEvidenceRAGError(
+                "long-source RAG requires a source-isolated session_id equal to source_id"
+            )
+        # A document's CMR state must not inherit another document's memory.
+        session_id = source_id
         self.runtime = runtime
         self.source_id = source_id
         self.source_sha256 = source_sha256

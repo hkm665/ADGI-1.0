@@ -310,6 +310,32 @@ class NativeEvidenceRAGTests(unittest.TestCase):
                 "Does feature X work?", knowledge_kind="capability",
             )
 
+    def test_long_source_rejects_cross_source_session_before_model_processing(self):
+        from adgi.long_context_runtime import LongContextRuntime
+
+        model = LongContextFakeModel(self.tokenizer)
+        answerer = NativeTransformerEvidenceAnswerer(
+            model, tokenizer=self.tokenizer, authorization_check=self.authorize,
+        )
+        pipeline = NativeEvidenceRAGPipeline(
+            self.retriever, answerer, domain="software",
+            trusted_scope={"tenant_id": "tenant-a"},
+            authorize_evidence=self.authorize,
+        )
+        runtime = LongContextRuntime(model, self.tokenizer, chunk_tokens=64)
+        with self.assertRaisesRegex(ValueError, "source-isolated session_id"):
+            pipeline.answer_from_long_source(
+                runtime,
+                source_id="immutable-doc-1",
+                raw_bytes=b"Source evidence for feature X.",
+                question="What does this source say?",
+                knowledge_kind="document_evidence",
+                authorize_source=lambda scope, source_id, digest: True,
+                session_id="shared-conversation-session",
+            )
+        self.assertEqual(model.forward_calls, 0)
+        self.assertEqual(runtime.sources, {})
+
     def test_checkpoint_factory_loads_native_answerer_with_host_acl(self):
         with patch(
             "adgi.native_evidence_answerer.NativeTransformerEvidenceAnswerer.from_checkpoint",
