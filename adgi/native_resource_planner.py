@@ -59,6 +59,7 @@ class ResourceCandidate:
     parameter_offload_bytes: int = 0
     gradient_offload_bytes: int = 0
     optimizer_state_offload_bytes: int = 0
+    host_staging_bytes: int = 0
 
     def __post_init__(self) -> None:
         if not self.name or not self.precision_policy:
@@ -71,6 +72,7 @@ class ResourceCandidate:
             self.activation_bytes, self.kv_cache_bytes, self.workspace_bytes,
             self.data_staging_bytes, self.parameter_offload_bytes,
             self.gradient_offload_bytes, self.optimizer_state_offload_bytes,
+            self.host_staging_bytes,
         )
         if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in byte_fields):
             raise ValueError("candidate memory estimates must be non-negative integers")
@@ -86,8 +88,13 @@ class ResourceCandidate:
         """Peak host residency required by offloaded tensors and staging."""
         return (
             self.parameter_offload_bytes + self.gradient_offload_bytes
-            + self.optimizer_state_offload_bytes
+            + self.optimizer_state_offload_bytes + self.host_staging_bytes
         )
+
+    @property
+    def effective_tokens_per_step(self) -> int:
+        """Capacity proxy only; real throughput must be measured after warm-up."""
+        return self.micro_batch_size * self.active_window_tokens * self.concurrency
 
     @property
     def device_resident_bytes(self) -> int:
@@ -166,6 +173,7 @@ def select_resource_plan(
     selected = max(
         feasible,
         key=lambda item: (
+            item.effective_tokens_per_step,
             item.micro_batch_size,
             item.active_window_tokens,
             item.concurrency,
