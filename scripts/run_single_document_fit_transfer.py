@@ -49,8 +49,8 @@ def build_parser():
     p.add_argument("--tokenizer-artifact", required=True)
     p.add_argument("--output", required=True)
     p.add_argument("--profile", choices=("adgi_48l", "smoke"), default="adgi_48l")
-    p.add_argument("--expected-bytes", type=int, default=EXPECTED_BYTES,
-                   help="document size; canonical 48-layer runs require exactly 614400")
+    p.add_argument("--expected-bytes", type=int, default=None,
+                   help="optional exact UTF-8 byte count for both documents; normally leave unset")
     p.add_argument("--chunk-size", type=int, default=4096)
     p.add_argument("--memory-slots", type=int, default=64)
     p.add_argument("--chunk-latents", type=int, default=4)
@@ -68,10 +68,8 @@ def build_parser():
 def run_experiment(args) -> dict:
     if args.epochs <= 0 or args.chunk_size <= 1 or args.memory_slots <= 0 or args.gradient_horizon_chunks <= 0:
         raise ValueError("epochs, memory slots and gradient horizon must be positive; chunk size must exceed one")
-    if args.expected_bytes <= 0:
-        raise ValueError("expected-bytes must be positive")
-    if args.profile == "adgi_48l" and args.expected_bytes != EXPECTED_BYTES:
-        raise ValueError("canonical 48-layer experiment requires exactly 614400 bytes")
+    if args.expected_bytes is not None and args.expected_bytes <= 0:
+        raise ValueError("expected-bytes must be positive when supplied")
     train_raw, train_sha = _read_document(args.train_document, args.expected_bytes)
     heldout_raw, heldout_sha = _read_document(args.heldout_document, args.expected_bytes)
     if train_sha == heldout_sha:
