@@ -10,6 +10,7 @@ except ImportError:
 
 from adgi.native_data import (
     TextDocument,
+    DeterministicEpochSampler,
     build_text_dataloaders,
     build_knowledge_candidate_dataloaders,
     collate_token_blocks,
@@ -26,6 +27,22 @@ class NativeTextCorpusTests(unittest.TestCase):
     def write_jsonl(self, path, rows):
         path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
 
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_epoch_sampler_reconstructs_order_from_seed_and_epoch(self):
+        sampler = DeterministicEpochSampler(list(range(32)), seed=91)
+        epoch_zero = list(iter(sampler))
+        self.assertEqual(epoch_zero, list(iter(sampler)))
+        sampler.set_epoch(1)
+        epoch_one = list(iter(sampler))
+        self.assertNotEqual(epoch_zero, epoch_one)
+        restored = DeterministicEpochSampler(list(range(32)), seed=91)
+        restored.load_state_dict(sampler.state_dict())
+        self.assertEqual(epoch_one, list(iter(restored)))
+        with self.assertRaisesRegex(ValueError, "seed"):
+            DeterministicEpochSampler(list(range(32)), seed=92).load_state_dict(
+                sampler.state_dict()
+            )
+
     def test_jsonl_ingestion_and_fingerprint_are_stable(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "corpus.jsonl"
@@ -35,6 +52,61 @@ class NativeTextCorpusTests(unittest.TestCase):
             self.assertEqual(len(docs), 4)
             self.assertEqual(corpus_fingerprint(docs), corpus_fingerprint(list(reversed(docs))))
 
+
+    @unittest.skipIf(torch is None, "PyTorch optional dependency not installed")
+    def test_training_checkpoint_resume_reproduces_uninterrupted_epoch_order(self):
+        import copy
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "resume-corpus.jsonl"
+            rows = [{"id": f"resume-{i}", "text": f"ADGI resume sample {i}"} for i in range(12)]
+            self.write_jsonl(path, rows)
+
+            def loaders():
+                return build_text_dataloaders(
+                    path, batch_size=2, max_seq_len=12, seed=29,
+                    validation_fraction=0.25,
+                )
+
+            config = NativeTransformerConfig(
+                vocab_size=260, d_model=16, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=32, max_seq_len=12, dropout=0.0,
+            )
+            torch.manual_seed(404)
+            full_model = build_model(config)
+            split_model = build_model(config)
+            split_model.load_state_dict(copy.deepcopy(full_model.state_dict()))
+
+            full_train, full_validation, _ = loaders()
+            train_native_transformer(
+                full_model, full_train,
+                config=NativeTrainingConfig(epochs=2, learning_rate=1e-3, seed=7),
+                validation_batches=full_validation,
+            )
+
+            checkpoint = Path(directory) / "sampler-resume.pt"
+            first_train, first_validation, _ = loaders()
+            train_native_transformer(
+                split_model, first_train,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=7),
+                validation_batches=first_validation,
+                checkpoint_path=checkpoint,
+            )
+
+            resumed_model = build_model(config)
+            resumed_train, resumed_validation, _ = loaders()
+            train_native_transformer(
+                resumed_model, resumed_train,
+                config=NativeTrainingConfig(epochs=1, learning_rate=1e-3, seed=7),
+                validation_batches=resumed_validation,
+                checkpoint_path=checkpoint,
+                resume_from=checkpoint,
+            )
+            for name, expected in full_model.state_dict().items():
+                self.assertTrue(
+                    torch.equal(expected, resumed_model.state_dict()[name]),
+                    msg=f"resumed parameter differs from uninterrupted run: {name}",
+                )
 
     def test_jsonl_ingestion_preserves_leading_trailing_whitespace(self):
         with tempfile.TemporaryDirectory() as directory:
