@@ -148,7 +148,7 @@ def build_parser():
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--lengths", type=_parse_ints, default=[1024, 4096, 16384, 65536])
     parser.add_argument("--seeds", type=_parse_ints, default=[17, 29, 43])
-    parser.add_argument("--length-tolerance", type=float, default=0.05)
+    parser.add_argument("--length-tolerance", type=float, default=0.01)
     parser.add_argument("--profile", choices=("smoke", "adgi_48l"), default="adgi_48l")
     parser.add_argument("--chunk-size", type=int, default=256)
     parser.add_argument("--memory-slots", type=int, default=32)
