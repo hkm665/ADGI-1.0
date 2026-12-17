@@ -304,7 +304,7 @@ def run_sweep(args) -> dict:
                 int(epoch["train"]["target_tokens"]) for epoch in result["history"]
             )
             expected_train_tokens = plan["training_target_tokens_per_epoch"] * args.epochs
-            if abs(actual_train_tokens - expected_train_tokens) / expected_train_tokens > args.length_tolerance:
+            if abs(actual_train_tokens - expected_train_tokens) / expected_train_tokens > args.budget_tolerance:
                 raise RuntimeError(
                     f"{run_id}: actual training target tokens {actual_train_tokens} "
                     f"do not match planned {expected_train_tokens}"
