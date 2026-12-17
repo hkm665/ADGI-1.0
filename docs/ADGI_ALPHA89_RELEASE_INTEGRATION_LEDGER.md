@@ -258,3 +258,37 @@ The runs are not yet evidence of success. All predecessor SHA results remain sco
 - Mainline ancestry reconciliation, license decision and trained-model qualification remain open.
 
 No merge, release, production promotion or deployment has occurred.
+
+
+---
+
+## 2026-12-17 single-document fit / held-out transfer diagnostic
+
+Added a controlled learnability experiment before any architectural scale change:
+
+- `scripts/run_single_document_fit_transfer.py`
+- `docs/ADGI_SINGLE_DOCUMENT_FIT_TRANSFER_EXPERIMENT.md`
+- `tests/test_single_document_fit_transfer.py`
+
+The experiment requires two distinct, same-size 614,400-byte UTF-8 documents and a frozen tokenizer artifact. It uses the canonical 48-layer profile, 4,096-token chunks, ordered continuous stream processing, request-local memory carried across chunks, and windowed TBPTT. Only the training document receives gradients; the held-out document is evaluated before training and after each epoch. Reports include actual token counts, tokenizer/document SHA-256, nats/token, perplexity, bits/source-byte, exact target coverage, chunk/memory counts, parameter count and wall time.
+
+Interpretation is deliberately stricter than a single loss threshold:
+- Training loss reduction measures fit/memorization on one document.
+- Held-out loss reduction is only a first transfer signal; one held-out document cannot establish broad generalization.
+- Loss < 1 is not a tokenizer-independent acceptance criterion. Report bits/source-byte and compare only under the same frozen tokenizer.
+- A 48-layer CPU run may exceed one or two hours; actual wall time must be measured.
+
+The repository's MTC-3M manifest currently states 74 authored scenario records, 32 source catalog entries and zero verified evaluation records; the 3M number is a target, not a collected corpus. This inventory does not by itself establish the full native neural pretraining corpus size. The asserted 83.6 KB total must be reconciled against the exact data manifest, tokenizer, deduplicated bytes and effective token count before treating it as the whole training set.
+
+### Checkpoint test API defect found
+
+The previous Native workflow on SHA `1eccfe3531a2ce30d54804aadd5e0aeb94bf2206` exposed three failures in `test_trained_causal_memory_benchmark_checkpoint.py`: the tests passed optimizer as a positional argument although `save_long_context_causal_checkpoint` declares it keyword-only. All three calls were corrected to `optimizer=optimizer`; no assertion was removed.
+
+### Exact-head workflows
+
+Candidate HEAD after this work: `4fd884b7fb2dae91d12c662160d24a4580ac95e7`
+- Native workflow `50020323695`: PENDING.
+- Full-suite PR workflow `50020323809`: PENDING.
+- Push full suite `50020311683`: PENDING.
+
+The real two-document experiment has not yet been run: the actual two 614,400-byte source documents and frozen tokenizer artifact are not present in the accessible repository inputs. No architecture conclusion is claimed.
