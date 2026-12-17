@@ -1,4 +1,5 @@
 """Tests for content-addressed version registration and atomic promotion."""
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from test_native_version_package import NativeVersionPackageTests
 from adgi.native_version_package import build_version_package
+import adgi.native_version_registry as registry_module
 from adgi.native_version_registry import (
     abort_pending_promotion,
     get_active_version,
@@ -30,6 +32,54 @@ class NativeVersionRegistryTests(unittest.TestCase):
         registered = register_version_package(registry_root, source_root)
         self.assertEqual(registered["package_sha256"], result["package_sha256"])
         return result["package_sha256"], source_root, registered["package_path"]
+
+    def test_registration_fsyncs_package_tree_before_publish_and_parent_after_rename(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source"
+            registry = root / "registry"
+            fixture = NativeVersionPackageTests()
+            metadata, paths = fixture.make_package(source)
+            build_version_package(source, metadata=metadata, artifacts=paths)
+
+            events = []
+            original_tree = registry_module._fsync_tree
+            original_directory = registry_module._fsync_directory
+            original_replace = os.replace
+
+            def fsync_tree(path):
+                events.append(("tree", Path(path).name))
+                return original_tree(path)
+
+            def fsync_directory(path):
+                events.append(("directory", Path(path).name))
+                return original_directory(path)
+
+            def replace(source_path, destination_path):
+                events.append(("rename", Path(destination_path).parent.name))
+                return original_replace(source_path, destination_path)
+
+            with patch.object(registry_module, "_fsync_tree", side_effect=fsync_tree), \
+                 patch.object(registry_module, "_fsync_directory", side_effect=fsync_directory), \
+                 patch.object(registry_module.os, "replace", side_effect=replace):
+                register_version_package(registry, source)
+
+            tree_index = next(i for i, event in enumerate(events) if event[0] == "tree")
+            rename_index = next(i for i, event in enumerate(events) if event[0] == "rename")
+            package_directory_fsync = next(
+                i for i, event in enumerate(events)
+                if i > rename_index and event == ("directory", "packages")
+            )
+            self.assertLess(tree_index, rename_index)
+            self.assertLess(rename_index, package_directory_fsync)
+
+    def test_new_event_journal_creation_fsyncs_registry_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            root.mkdir()
+            with patch.object(registry_module, "_fsync_directory") as sync_directory:
+                _append_event(root, "REGISTERED", {"package_sha256": "a" * 64})
+            sync_directory.assert_called_once_with(root)
 
     def test_registration_is_content_addressed_idempotent_and_copy_isolated(self):
         with tempfile.TemporaryDirectory() as directory:
