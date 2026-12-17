@@ -92,5 +92,16 @@ class SingleDocumentFitTransferInputTests(unittest.TestCase):
         self.assertEqual(tokenizer.decode(ids), "订单")
 
 
+    def test_rejects_negative_memory_aux_loss_coefficient_before_io(self):
+        args = build_parser().parse_args([
+            "--train-document", "unused-train.txt",
+            "--heldout-document", "unused-heldout.txt",
+            "--tokenizer-artifact", "unused-tokenizer.json",
+            "--output", "unused-report.json",
+            "--memory-aux-loss-coefficient", "-0.1",
+        ])
+        with self.assertRaisesRegex(ValueError, "memory-aux-loss-coefficient must be finite and non-negative"):
+            run_experiment(args)
+
 if __name__ == "__main__":
     unittest.main()
