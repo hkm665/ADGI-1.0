@@ -235,3 +235,6 @@ The first research-only CI diagnostic completed successfully. On alpha66 (traini
 First-layer vocabulary = 2,048; second-layer merges = 16; total vocabulary = 2,064; exact recursive expansion + first-layer decode = true. Raw-text HF BPE requested 32K but reached only 2,351 actual IDs.
 
 This confirms the new merge/expand pipeline is lossless and executes in CI. The 16-merge cap is only a smoke-test setting; it is not a converged BPE_c tokenizer and must not be used to decide whether BPE_c can compete. The source corpus is synthetic and only 118 KB, far below the new 100 MB minimum evidence gate. No tokenizer superiority claim is made.
+
+
+Prototype boundary clarification: the current BPE_c probe merges HALC dense first-layer Token IDs as atomic symbol surrogates. It does not yet consume the production fixed-length-codeword wire stream or the finalized codeword-to-dense-ID adapter. Therefore its successful round-trip validates the two-stage symbol merge/expansion path only; it is not a physical fixed-codeword serialization benchmark.
