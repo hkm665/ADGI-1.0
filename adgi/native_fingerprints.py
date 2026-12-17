@@ -30,9 +30,11 @@ def _tokenizer_metadata(tokenizer: Any = None, *, metadata: Mapping | None = Non
     if metadata is not None:
         if not isinstance(metadata, Mapping):
             raise TypeError("tokenizer metadata must be a mapping")
-        # Corpus/batch lineage is deliberately excluded from base identity.
+        # Corpus/batch lineage and the derived training identity are deliberately
+        # excluded: the base fingerprint identifies architecture + tokenizer only.
         clean = dict(metadata)
         clean.pop("corpus", None)
+        clean.pop("adgi_training_identity", None)
         return clean
     if hasattr(tokenizer, "to_metadata"):
         metadata = tokenizer.to_metadata()
