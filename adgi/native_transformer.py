@@ -29,6 +29,7 @@ class NativeTransformerConfig:
  tie_embeddings:bool=True
  context_types:int=6
  enable_lcsi:bool=False
+ activation_checkpointing:bool=False
  ffn_type:str="swiglu"
  moe_num_experts:int=4
  moe_top_k:int=2
@@ -45,6 +46,9 @@ class NativeTransformerConfig:
   if self.max_position_embeddings is not None and self.max_position_embeddings<self.max_seq_len: raise ValueError("max_position_embeddings must be >= max_seq_len")
   if not 0<=self.dropout<1: raise ValueError("dropout must be in [0,1)")
   if not isinstance(self.enable_lcsi,bool): raise ValueError("enable_lcsi must be a boolean")
+  if not isinstance(self.activation_checkpointing,bool): raise ValueError("activation_checkpointing must be a boolean")
+  if self.activation_checkpointing and self.ffn_type != "swiglu":
+   raise ValueError("activation checkpointing currently supports only dense SwiGLU; MoE requires a separately validated checkpoint contract")
   if self.ffn_type not in ("swiglu","moe"): raise ValueError("ffn_type must be 'swiglu' or 'moe'")
   for name,value in (("moe_num_experts",self.moe_num_experts),("moe_top_k",self.moe_top_k),("moe_max_routed_tokens",self.moe_max_routed_tokens)):
    if isinstance(value,bool) or not isinstance(value,int) or value<=0: raise ValueError(f"{name} must be a positive integer")
@@ -576,18 +580,33 @@ if torch is not None:
    moe_router_stats=[]
    for index,layer in enumerate(self.layers):
     past=None if past_key_values is None else past_key_values[index]
-    layer_result=layer(
-     x,attention_mask=attention_mask,segment_ids=segment_ids,past_key_value=past,
-     position_offset=past_len,position_ids=position_ids,use_cache=use_cache,
-     cognitive_state_vectors=cognitive_state_vectors,
-     cognitive_state_mask=cognitive_state_mask,
-     cognitive_state_mode=cognitive_state_mode,position_ids_validated=True,
-    )
-    if use_cache:
-     x,present,aux_loss,router_stats=layer_result
-     presents.append(present)
+    if self.config.activation_checkpointing and self.training and not use_cache:
+     # Bind each block at the call site and pass recurrent state explicitly so
+     # gradients flow through both hidden states and LCSI state inputs.
+     from torch.utils.checkpoint import checkpoint
+     def run_dense_block(hidden,state_vectors,block=layer):
+      result=block(
+       hidden,attention_mask=attention_mask,segment_ids=segment_ids,past_key_value=None,
+       position_offset=past_len,position_ids=position_ids,use_cache=False,
+       cognitive_state_vectors=state_vectors,cognitive_state_mask=cognitive_state_mask,
+       cognitive_state_mode=cognitive_state_mode,position_ids_validated=True,
+      )
+      return result[0]
+     x=checkpoint(run_dense_block,x,cognitive_state_vectors,use_reentrant=False,preserve_rng_state=True)
+     aux_loss=router_stats=None
     else:
-     x,aux_loss,router_stats=layer_result
+     layer_result=layer(
+      x,attention_mask=attention_mask,segment_ids=segment_ids,past_key_value=past,
+      position_offset=past_len,position_ids=position_ids,use_cache=use_cache,
+      cognitive_state_vectors=cognitive_state_vectors,
+      cognitive_state_mask=cognitive_state_mask,
+      cognitive_state_mode=cognitive_state_mode,position_ids_validated=True,
+     )
+     if use_cache:
+      x,present,aux_loss,router_stats=layer_result
+      presents.append(present)
+     else:
+      x,aux_loss,router_stats=layer_result
     if aux_loss is not None:
      moe_aux_losses.append(aux_loss)
     if router_stats is not None:
