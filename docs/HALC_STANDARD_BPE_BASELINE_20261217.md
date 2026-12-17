@@ -109,7 +109,7 @@ The research branch now adds a provenance-aware corpus audit:
 - scripts/audit_tokenizer_corpus.py
 - tests/test_tokenizer_corpus_dedup_audit.py
 
-Input is UTF-8 JSONL with required id, text, source_url, license, source_family, and split (train, validation, or test) fields. The audit performs deterministic NFC/line-ending normalization, exact SHA-256 deduplication, SimHash/LSH near-duplicate candidate generation followed by character-shingle Jaccard confirmation, and source-family / cross-split leakage checks. It refuses to write a deduplicated output if leakage is detected.
+Input is UTF-8 JSONL with required id, text, source_url, license, license_status, permitted_uses, source_family, and split (train, validation, or test) fields. license_status must be approved and permitted_uses must explicitly contain tokenizer_training; this checks recorded metadata, not legal validity. The audit performs deterministic NFC/line-ending normalization, exact SHA-256 deduplication, SimHash/LSH near-duplicate candidate generation followed by character-shingle Jaccard confirmation, and source-family / cross-split leakage checks. It refuses to write a deduplicated output if leakage is detected.
 
 Example:
 
