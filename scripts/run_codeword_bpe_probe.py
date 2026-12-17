@@ -23,60 +23,189 @@ from adgi.halc import HALCTokenizer, mine_ngram_entries
 from scripts.run_halc_bpe_baseline import _load_corpus, _train_tokenizers_bpe
 
 
+def _remove_pair(pair_positions: dict[tuple[int, int], set[int]],
+                  pair: tuple[int, int], left_index: int) -> None:
+    positions = pair_positions.get(pair)
+    if positions is not None:
+        positions.discard(left_index)
+        if not positions:
+            pair_positions.pop(pair, None)
+
+
+def _add_pair(pair_positions: dict[tuple[int, int], set[int]],
+              pair: tuple[int, int], left_index: int) -> None:
+    pair_positions.setdefault(pair, set()).add(left_index)
+
+
 def train_pair_bpe(sequences: list[list[int]], *, base_vocab_size: int,
                    max_merges: int, min_frequency: int = 2) -> list[tuple[int, int, int]]:
-    """Learn deterministic adjacent-pair merges from training sequences only."""
+    """Learn deterministic adjacent-pair merges with linked nodes and a lazy heap.
+
+    Pair counts include overlapping adjacent occurrences; applying a selected
+    merge is left-to-right and non-overlapping, matching conventional BPE.
+    """
+    import heapq
+
     if isinstance(base_vocab_size, bool) or not isinstance(base_vocab_size, int) or base_vocab_size < 1:
         raise ValueError("base_vocab_size must be a positive integer")
     if isinstance(max_merges, bool) or not isinstance(max_merges, int) or max_merges < 0:
         raise ValueError("max_merges must be a non-negative integer")
     if isinstance(min_frequency, bool) or not isinstance(min_frequency, int) or min_frequency < 2:
         raise ValueError("min_frequency must be an integer >= 2")
-    work = [list(sequence) for sequence in sequences]
+
+    values: list[int] = []
+    previous: list[int] = []
+    following: list[int] = []
+    alive: list[bool] = []
+    pair_positions: dict[tuple[int, int], set[int]] = {}
+    for sequence in sequences:
+        if any(isinstance(token, bool) or not isinstance(token, int)
+               or token < 0 or token >= base_vocab_size for token in sequence):
+            raise ValueError("training sequences must contain base-vocabulary integer IDs")
+        local: list[int] = []
+        for token in sequence:
+            index = len(values)
+            values.append(token)
+            previous.append(index - 1 if local else -1)
+            following.append(-1)
+            alive.append(True)
+            if local:
+                following[local[-1]] = index
+            local.append(index)
+        for left, right in zip(local, local[1:]):
+            _add_pair(pair_positions, (values[left], values[right]), left)
+
+    versions: dict[tuple[int, int], int] = {}
+    heap: list[tuple[int, int, int, int]] = []
+
+    def refresh(pair: tuple[int, int]) -> None:
+        version = versions.get(pair, 0) + 1
+        versions[pair] = version
+        count = len(pair_positions.get(pair, ()))
+        if count >= min_frequency:
+            heapq.heappush(heap, (-count, pair[0], pair[1], version))
+
+    for pair in list(pair_positions):
+        refresh(pair)
+
     merges: list[tuple[int, int, int]] = []
     next_id = base_vocab_size
-    for _ in range(max_merges):
-        counts: Counter[tuple[int, int]] = Counter()
-        for sequence in work:
-            counts.update(zip(sequence, sequence[1:]))
-        if not counts:
+    while len(merges) < max_merges:
+        selected = None
+        while heap:
+            negative_count, left_value, right_value, version = heapq.heappop(heap)
+            pair = (left_value, right_value)
+            if versions.get(pair) == version and len(pair_positions.get(pair, ())) == -negative_count:
+                selected = pair
+                break
+        if selected is None:
             break
-        pair, frequency = min(counts.items(), key=lambda item: (-item[1], item[0]))
-        if frequency < min_frequency:
-            break
+
         merged_id = next_id
         next_id += 1
-        merges.append((pair[0], pair[1], merged_id))
-        updated = []
-        for sequence in work:
-            output: list[int] = []
-            index = 0
-            while index < len(sequence):
-                if index + 1 < len(sequence) and (sequence[index], sequence[index + 1]) == pair:
-                    output.append(merged_id)
-                    index += 2
-                else:
-                    output.append(sequence[index])
-                    index += 1
-            updated.append(output)
-        work = updated
+        changed_pairs: set[tuple[int, int]] = set()
+        for left_index in sorted(pair_positions.get(selected, ())):
+            if not alive[left_index]:
+                continue
+            right_index = following[left_index]
+            if right_index < 0 or not alive[right_index]:
+                continue
+            if (values[left_index], values[right_index]) != selected:
+                continue
+
+            before = previous[left_index]
+            after = following[right_index]
+            if before >= 0:
+                old_pair = (values[before], values[left_index])
+                _remove_pair(pair_positions, old_pair, before)
+                changed_pairs.add(old_pair)
+            _remove_pair(pair_positions, selected, left_index)
+            changed_pairs.add(selected)
+            if after >= 0:
+                old_pair = (values[right_index], values[after])
+                _remove_pair(pair_positions, old_pair, right_index)
+                changed_pairs.add(old_pair)
+
+            values[left_index] = merged_id
+            following[left_index] = after
+            if after >= 0:
+                previous[after] = left_index
+            alive[right_index] = False
+            previous[right_index] = -1
+            following[right_index] = -1
+
+            if before >= 0:
+                new_pair = (values[before], merged_id)
+                _add_pair(pair_positions, new_pair, before)
+                changed_pairs.add(new_pair)
+            if after >= 0:
+                new_pair = (merged_id, values[after])
+                _add_pair(pair_positions, new_pair, left_index)
+                changed_pairs.add(new_pair)
+
+        merges.append((selected[0], selected[1], merged_id))
+        for pair in changed_pairs:
+            refresh(pair)
     return merges
 
 
 def apply_merges(sequence: list[int], merges: list[tuple[int, int, int]]) -> list[int]:
-    output = list(sequence)
-    for left, right, merged_id in merges:
-        merged: list[int] = []
-        index = 0
-        while index < len(output):
-            if index + 1 < len(output) and output[index] == left and output[index + 1] == right:
-                merged.append(merged_id)
-                index += 2
-            else:
-                merged.append(output[index])
-                index += 1
-        output = merged
-    return output
+    """Apply ordered BPE merges in near-linear linked-list passes."""
+    values = list(sequence)
+    previous = [index - 1 for index in range(len(values))]
+    following = [index + 1 for index in range(len(values))]
+    if following:
+        following[-1] = -1
+    alive = [True] * len(values)
+    pair_positions: dict[tuple[int, int], set[int]] = {}
+    for left_index in range(len(values) - 1):
+        _add_pair(pair_positions, (values[left_index], values[left_index + 1]), left_index)
+
+    for left_value, right_value, merged_id in merges:
+        pair = (left_value, right_value)
+        changed_pairs: set[tuple[int, int]] = set()
+        for left_index in sorted(pair_positions.get(pair, ())):
+            if not alive[left_index]:
+                continue
+            right_index = following[left_index]
+            if right_index < 0 or not alive[right_index]:
+                continue
+            if (values[left_index], values[right_index]) != pair:
+                continue
+            before = previous[left_index]
+            after = following[right_index]
+            if before >= 0:
+                old_pair = (values[before], values[left_index])
+                _remove_pair(pair_positions, old_pair, before)
+                changed_pairs.add(old_pair)
+            _remove_pair(pair_positions, pair, left_index)
+            changed_pairs.add(pair)
+            if after >= 0:
+                old_pair = (values[right_index], values[after])
+                _remove_pair(pair_positions, old_pair, right_index)
+                changed_pairs.add(old_pair)
+            values[left_index] = merged_id
+            following[left_index] = after
+            if after >= 0:
+                previous[after] = left_index
+            alive[right_index] = False
+            previous[right_index] = -1
+            following[right_index] = -1
+            if before >= 0:
+                new_pair = (values[before], merged_id)
+                _add_pair(pair_positions, new_pair, before)
+                changed_pairs.add(new_pair)
+            if after >= 0:
+                new_pair = (merged_id, values[after])
+                _add_pair(pair_positions, new_pair, left_index)
+                changed_pairs.add(new_pair)
+
+    result: list[int] = []
+    head = next((index for index, is_alive in enumerate(alive) if is_alive and previous[index] < 0), -1)
+    while head >= 0:
+        result.append(values[head])
+        head = following[head]
+    return result
 
 
 def expand_merges(ids: list[int], merges: list[tuple[int, int, int]]) -> list[int]:
