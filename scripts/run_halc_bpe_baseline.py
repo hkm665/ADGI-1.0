@@ -319,6 +319,8 @@ def main() -> int:
     parser.add_argument("--vocab-sizes", type=int, nargs="+", default=[2048, 32000, 44000])
     parser.add_argument("--self-vocab-size", type=int, default=30500,
                         help="requested ADGI word/phrase dictionary size (train partition only)")
+    parser.add_argument("--matched-vocab-sizes", type=int, nargs="*", default=[2351],
+                        help="run HALC and HF ByteLevel BPE at identical requested sizes")
     parser.add_argument("--evaluation-split", choices=["validation", "test"], default="test",
                         help="held-out split to measure when --dataset is provenance-qualified JSONL")
     parser.add_argument("--provenance-approved", action="store_true",
@@ -326,7 +328,8 @@ def main() -> int:
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--output", type=Path, default=Path("artifacts/halc_bpe_baseline.json"))
     args = parser.parse_args()
-    if any(size < 300 for size in args.vocab_sizes) or args.self_vocab_size < 260 or args.repeats < 1:
+    if (any(size < 300 for size in args.vocab_sizes) or args.self_vocab_size < 260
+            or any(size < 260 for size in args.matched_vocab_sizes) or args.repeats < 1:
         parser.error("vocabulary sizes must be >= 260 and --repeats must be >= 1")
 
     if args.dataset.suffix.lower() == ".jsonl" and not args.provenance_approved:
@@ -366,6 +369,7 @@ def main() -> int:
         "configuration": {
             "requested_vocab_sizes": args.vocab_sizes,
             "self_vocab_size": args.self_vocab_size,
+            "matched_vocab_sizes": args.matched_vocab_sizes,
             "min_frequency": 2,
             "round_trip_required": True,
             "normalization": "none / identity",
@@ -402,6 +406,7 @@ def main() -> int:
     report["results"].append(_train_halc(
         train_texts, holdout_texts, args.self_vocab_size, args.repeats,
     ))
+    trained_hf_sizes = set()
     for vocab_size in args.vocab_sizes:
         if vocab_size == 2048:
             report["results"].append(_train_adgi_byte_bpe(
@@ -410,10 +415,44 @@ def main() -> int:
         report["results"].append(_train_tokenizers_bpe(
             train_texts, holdout_texts, vocab_size, args.repeats,
         ))
+        trained_hf_sizes.add(vocab_size)
         if vocab_size == 2048:
             report["results"].append(_train_sentencepiece_bpe(
                 train_texts, holdout_texts, vocab_size, args.repeats,
             ))
+
+    # Matched-size HALC/HF pairs isolate vocabulary capacity from tokenizer
+    # algorithm. Keep requested and actual sizes separate: a pair is valid only
+    # when both backends really produce the same number of IDs.
+    for vocab_size in args.matched_vocab_sizes:
+        report["results"].append(_train_halc(
+            train_texts, holdout_texts, vocab_size, args.repeats,
+        ))
+        if vocab_size not in trained_hf_sizes:
+            report["results"].append(_train_tokenizers_bpe(
+                train_texts, holdout_texts, vocab_size, args.repeats,
+            ))
+            trained_hf_sizes.add(vocab_size)
+
+    halc_rows = [row for row in report["results"] if row["backend"].startswith("HALC ")]
+    hf_rows = [row for row in report["results"]
+               if row["backend"] == "Hugging Face tokenizers ByteLevel BPE (Rust)"]
+    report["matched_vocab_comparisons"] = []
+    for halc in halc_rows:
+        for hf in hf_rows:
+            if halc["actual_vocab_size"] == hf["actual_vocab_size"]:
+                report["matched_vocab_comparisons"].append({
+                    "actual_vocab_size": halc["actual_vocab_size"],
+                    "halc_requested_vocab_size": halc["requested_vocab_size"],
+                    "hf_bpe_requested_vocab_size": hf["requested_vocab_size"],
+                    "halc_holdout_tokens": halc["token_count"],
+                    "hf_bpe_holdout_tokens": hf["token_count"],
+                    "halc_token_delta_percent_vs_hf_bpe": (
+                        100.0 * (halc["token_count"] / hf["token_count"] - 1.0)
+                        if hf["token_count"] else None
+                    ),
+                    "both_exact_round_trip": halc["exact_round_trip"] and hf["exact_round_trip"],
+                })
 
     report["all_round_trips_exact"] = all(row["exact_round_trip"] for row in report["results"])
     target_rows = [row for row in report["results"] if row["target_vocab_reached"] is not None]
