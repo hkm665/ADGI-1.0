@@ -1140,7 +1140,7 @@ class FullContextComputeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exceeds context window"):
             generate_with_manifest_context(
                 manifest, tokenizer=tokenizer, computer=computer,
-                prompt_input_ids=prompt, max_new_tokens=64, context_window_tokens=64,
+                prompt_input_ids=prompt, max_new_tokens=96, context_window_tokens=100,
             )
         self.assertEqual([module.training for module in computer.modules()], modes_before)
 
