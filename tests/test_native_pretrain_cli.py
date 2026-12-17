@@ -1,4 +1,5 @@
 from argparse import Namespace
+from dataclasses import replace
 import unittest
 
 try:
@@ -69,9 +70,8 @@ class NativePretrainCliTests(unittest.TestCase):
             _build_model_config(_args("adgi_48l", layers=4), vocab_size=512)
 
     def test_training_identity_excludes_activation_checkpoint_execution_policy(self):
-        enabled = NativeTransformerConfig.adgi_48l_profile(vocab_size=512)
-        enabled.activation_checkpointing = True
         disabled = NativeTransformerConfig.adgi_48l_profile(vocab_size=512)
+        enabled = replace(disabled, activation_checkpointing=True)
         tokenizer = {"kind": "test-tokenizer", "version": 1}
         manifest = {"documents": 3, "digest": "abc"}
         self.assertEqual(
