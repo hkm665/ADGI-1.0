@@ -80,13 +80,14 @@ def test_offload_categories_are_separately_accounted():
         parameter_bytes=1_000, gradient_bytes=500, optimizer_state_bytes=1_000,
         activation_bytes=500, parameter_offload_bytes=200,
         gradient_offload_bytes=100, optimizer_state_offload_bytes=400,
+        host_staging_bytes=50,
     )
     plan = select_resource_plan(
         budget(), [item], requested_precision_policy="fp32"
     )
     assert item.device_resident_bytes == 2_300
-    assert item.host_resident_bytes == 700
-    assert plan.estimated_host_bytes == 700
+    assert item.host_resident_bytes == 750
+    assert plan.estimated_host_bytes == 750
 
 
 def test_invalid_allocator_accounting_is_rejected():
@@ -164,3 +165,23 @@ def test_resource_budget_rejects_invalid_host_byte_values(bad):
             total_vram_bytes=8_000, free_vram_bytes=4_000, absolute_reserve_bytes=500,
             free_host_ram_bytes=bad,
         )
+
+
+
+def test_planner_prefers_larger_effective_token_capacity_not_microbatch_alone():
+    narrow = ResourceCandidate(
+        name="larger-microbatch-narrow-window", micro_batch_size=4,
+        active_window_tokens=512, concurrency=1, precision_policy="fp32",
+        parameter_bytes=1_000, gradient_bytes=0, optimizer_state_bytes=0,
+        activation_bytes=0,
+    )
+    wide = ResourceCandidate(
+        name="smaller-microbatch-wide-window", micro_batch_size=2,
+        active_window_tokens=4096, concurrency=1, precision_policy="fp32",
+        parameter_bytes=1_000, gradient_bytes=0, optimizer_state_bytes=0,
+        activation_bytes=0,
+    )
+    plan = select_resource_plan(
+        budget(), [narrow, wide], requested_precision_policy="fp32"
+    )
+    assert plan.candidate == wide
