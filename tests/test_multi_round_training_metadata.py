@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import tempfile
 import unittest
@@ -94,16 +95,32 @@ class MultiRoundCheckpointLineageTests(unittest.TestCase):
                 training_state={"multi_round": _round_one(), "global_step": 7},
             )
             child = ADGINativeTransformer(_config())
-            before = {name: value.detach().clone() for name, value in child.state_dict().items()}
+            optimizer = torch.optim.AdamW(child.parameters(), lr=1e-3)
+            child.token_embedding.weight.sum().backward()
+            optimizer.step()
+            optimizer.zero_grad(set_to_none=True)
+            before_model = {name: value.detach().clone() for name, value in child.state_dict().items()}
+            before_optimizer = copy.deepcopy(optimizer.state_dict())
             with self.assertRaisesRegex(ValueError, "parent checkpoint SHA-256"):
                 load_native_checkpoint(
                     checkpoint,
                     child,
+                    optimizer=optimizer,
                     expected_multi_round_metadata=_round_two("f" * 64),
                     allow_multi_round_transition=True,
                 )
             for name, value in child.state_dict().items():
-                self.assertTrue(torch.equal(value, before[name]), name)
+                self.assertTrue(torch.equal(value, before_model[name]), name)
+            after_optimizer = optimizer.state_dict()
+            self.assertEqual(after_optimizer["param_groups"], before_optimizer["param_groups"])
+            self.assertEqual(after_optimizer["state"].keys(), before_optimizer["state"].keys())
+            for parameter_id, state in after_optimizer["state"].items():
+                for state_name, value in state.items():
+                    before_value = before_optimizer["state"][parameter_id][state_name]
+                    if isinstance(value, torch.Tensor):
+                        self.assertTrue(torch.equal(value, before_value))
+                    else:
+                        self.assertEqual(value, before_value)
 
     def test_round_transition_must_advance_one_step_and_match_parent_round(self):
         parent = _validated_multi_round_metadata(_round_one())
