@@ -265,6 +265,7 @@ def _validate_cross_artifact_links(
             checkpoint["model_config"].get("tie_embeddings") is True
             and extra_state_names == {"lm_head.weight"}
             and "token_embedding.weight" in expected_parameters
+            and "token_embedding.weight" in model_state
             and isinstance(model_state.get("lm_head.weight"), torch.Tensor)
             and torch.equal(model_state["lm_head.weight"], model_state["token_embedding.weight"])
         )
