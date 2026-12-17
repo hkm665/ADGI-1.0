@@ -43,7 +43,7 @@ def _source(byte_count: int) -> bytes:
 
 def _load_source(input_file: str = "", expected_bytes: int | None = None):
     if expected_bytes is not None and not 1 <= expected_bytes <= 4 * 1024 * 1024:
-        raise ValueError("--bytes must be between 1 and 614400")
+        raise ValueError("--bytes must be between 1 and 4194304")
     if input_file:
         raw = Path(input_file).read_bytes()
         if not 1 <= len(raw) <= 4 * 1024 * 1024:
