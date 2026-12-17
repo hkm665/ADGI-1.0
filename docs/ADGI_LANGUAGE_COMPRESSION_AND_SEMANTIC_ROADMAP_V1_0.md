@@ -1350,7 +1350,7 @@ The paired compositionality probe's previous `model_parameter_budget_plan` was o
 
 ### Native model contract
 
-`NativeTransformerConfig.reserved_token_ids` is an immutable tuple of vocabulary IDs. JSON-loaded lists are canonicalized to tuples. Validation rejects duplicates, booleans, special-token IDs 0–3, negative IDs, and IDs outside `[4, vocab_size)`.
+`NativeTransformerConfig.reserved_token_ids` is an immutable tuple of vocabulary IDs. JSON-loaded lists are canonicalized to tuples. Validation rejects duplicates, booleans, special-token IDs 0–3, negative IDs, special-token IDs 0–3, byte-fallback IDs 4–259, and IDs outside `[260, vocab_size)`. This protects the complete UTF-8 byte fallback alphabet.
 
 For every configured reserved ID, `ADGINativeTransformer` now enforces:
 1. Main input IDs, context-prefix IDs, and cognitive-state record IDs containing a reserved ID are rejected before embedding lookup.
