@@ -44,7 +44,7 @@ class NativeTransformerConfig:
  def validate(self):
   if self.vocab_size<4 or self.d_model<=0 or self.n_layers<=0 or self.n_heads<=0: raise ValueError("invalid model dimensions")
   if not isinstance(self.reserved_token_ids,tuple): raise ValueError("reserved_token_ids must be an immutable tuple")
-  if any(isinstance(token_id,bool) or not isinstance(token_id,int) or token_id<0 or token_id>=self.vocab_size for token_id in self.reserved_token_ids): raise ValueError("reserved_token_ids must be valid vocabulary IDs")
+  if any(isinstance(token_id,bool) or not isinstance(token_id,int) or token_id<4 or token_id>=self.vocab_size for token_id in self.reserved_token_ids): raise ValueError("reserved_token_ids must be non-special vocabulary IDs in [4, vocab_size)")
   if len(set(self.reserved_token_ids))!=len(self.reserved_token_ids): raise ValueError("reserved_token_ids must be unique")
   if self.d_model%self.n_heads: raise ValueError("d_model must be divisible by n_heads")
   if self.n_kv_heads<=0 or self.n_heads%self.n_kv_heads: raise ValueError("n_heads must be divisible by n_kv_heads")
