@@ -181,22 +181,36 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=20261217)
     args = parser.parse_args(argv)
 
-    if args.documents_per_length < 4:
+    if args.documents_per_length is not None and args.documents_per_length < 4:
         raise SystemExit("each length corpus needs at least four documents for a split")
     lengths = [int(item) for item in args.lengths.split(",") if item.strip()]
+    if not lengths or any(length <= 2 for length in lengths) or len(set(lengths)) != len(lengths):
+        raise SystemExit("lengths must be unique integers greater than two")
     root = Path(args.output_root)
     written: list[dict] = []
     for length in lengths:
+        if args.documents_per_length is None:
+            plan = plan_corpus_documents(
+                length, args.training_token_budget, args.target_tokens_per_step,
+                args.validation_fraction, args.budget_tolerance,
+            )
+            document_count = plan["total_documents"]
+        else:
+            plan = None
+            document_count = args.documents_per_length
         directory = root / str(length)
         directory.mkdir(parents=True, exist_ok=True)
         target = directory / "corpus.jsonl"
         with target.open("w", encoding="utf-8", newline="\n") as handle:
-            for index in range(args.documents_per_length):
+            for index in range(document_count):
                 record = build_document(index, length, args.seed)
                 handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True))
                 handle.write("\n")
-        written.append({"length": length, "path": str(target), "documents": args.documents_per_length})
-        print(f"wrote {args.documents_per_length} documents to {target}")
+        entry = {"length": length, "path": str(target), "documents": document_count}
+        if plan is not None:
+            entry["training_plan"] = plan
+        written.append(entry)
+        print(f"wrote {document_count} documents to {target}")
     print(json.dumps({"seed": args.seed, "corpora": written}, indent=2))
     return 0
 
