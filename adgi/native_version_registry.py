@@ -6,7 +6,11 @@ provide integrity, not signatures, independent custody, or authorization.
 """
 from __future__ import annotations
 
-import fcntl
+try:
+    import fcntl
+except ImportError:  # Keep the ADGI package importable on non-POSIX platforms.
+    fcntl = None
+
 import json
 import os
 import shutil
@@ -50,6 +54,8 @@ def _canonical_bytes(value: Any) -> bytes:
 
 @contextmanager
 def _exclusive_lock(root: Path) -> Iterator[None]:
+    if fcntl is None:
+        raise RuntimeError("atomic version registry locking requires POSIX fcntl support")
     root.mkdir(parents=True, exist_ok=True)
     if root.is_symlink() or not root.is_dir():
         raise ValueError("registry_root must be a real directory, not a symlink")
