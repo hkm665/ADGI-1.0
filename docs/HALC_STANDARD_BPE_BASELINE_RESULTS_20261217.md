@@ -71,7 +71,7 @@ At 2,048 vocabulary, the BPE systems used approximately 79–80% fewer tokens th
 
 ## 6. Corpus-size and scaling-law correction
 
-The candidate repository does not contain evidence for the forwarded claim of a 1.45M-token general pretraining corpus. Its MTC manifest is explicitly a coverage target, not a collected corpus; the current inventory lists 74 authored scenarios, 32 source catalog entries and zero verified evaluation records.
+A prior audit counted 1,448,879 bytes of repository text and described this as approximately 1.45M tokens. That unit conversion is invalid: bytes are not tokenizer tokens. The full-repository token count has not been measured with a specified tokenizer, and the byte count is not evidence of a general pretraining corpus. The MTC manifest is explicitly a coverage target, not a collected corpus; its current inventory lists 74 authored scenarios, 32 source catalog entries and zero verified evaluation records.
 
 If a fixed text corpus is reduced to one-third as many tokens, 1.45M tokens would become about 0.483M tokens, not 4.35M. Token compression does not multiply the source information. It may allow more source bytes to fit within a fixed storage or compute budget only if additional source material actually exists.
 
