@@ -7,11 +7,33 @@ except ImportError:
 
 from adgi.native_resource_runtime import (
     _move_model_to_device_with_rollback,
+    _pad_batch_to_sequence_length,
     run_native_pretraining_preflight,
 )
 
 
 class NativeResourceRuntimeTests(unittest.TestCase):
+    def test_preflight_batch_padding_masks_added_tokens_and_loss(self):
+        batch = {
+            "input_ids": torch.tensor([[1, 2, 3]]),
+            "labels": torch.tensor([[1, 2, 3]]),
+            "attention_mask": torch.tensor([[1, 1, 1]]),
+            "segment_ids": torch.tensor([[4, 4, 4]]),
+            "position_ids": torch.tensor([[0, 1, 2]]),
+        }
+        padded = _pad_batch_to_sequence_length(batch, 6)
+        self.assertEqual(tuple(padded["input_ids"].shape), (1, 6))
+        self.assertEqual(padded["input_ids"].tolist(), [[1, 2, 3, 0, 0, 0]])
+        self.assertEqual(padded["labels"].tolist(), [[1, 2, 3, -100, -100, -100]])
+        self.assertEqual(padded["attention_mask"].tolist(), [[1, 1, 1, 0, 0, 0]])
+        self.assertEqual(padded["segment_ids"].tolist(), [[4, 4, 4, 0, 0, 0]])
+        self.assertEqual(padded["position_ids"].tolist(), [[0, 1, 2, 0, 0, 0]])
+
+    def test_preflight_batch_padding_rejects_overlong_batch(self):
+        batch = {"input_ids": torch.ones((1, 7), dtype=torch.long)}
+        with self.assertRaisesRegex(ValueError, "exceeds model max_sequence_length"):
+            _pad_batch_to_sequence_length(batch, 6)
+
     def test_partial_device_transfer_failure_rolls_model_back_to_cpu(self):
         class PartiallyMovable:
             def __init__(self):
