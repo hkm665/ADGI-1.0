@@ -219,3 +219,19 @@ CI runs this on alpha66 with a capped 16-merge diagnostic. Its purpose is implem
 The project now requires at least 100 MB of qualified, deduplicated, license-reviewed training text before making tokenizer superiority claims. This is a minimum screening gate, not a sufficient proof of generality; source diversity, domain coverage, leakage-safe splits, long-tail frequency and multiple seeds remain required.
 
 The heuristic d_model / mean_characters_per_token is not a valid allocation of embedding dimensions per character. Transformer token vectors are not divided among the characters they span. No d_char >= 40 or <20 hard gate is adopted. Phrase span is evaluated through vocabulary/parameter cost, frequency and update statistics, held-out compositionality, contextual ambiguity, reversibility and matched-compute task quality.
+
+
+### BPE_c pipeline diagnostic artifact (run #50117468890)
+
+The first research-only CI diagnostic completed successfully. On alpha66 (training 118,044 UTF-8 bytes; held-out 29,247 UTF-8 bytes), using a 2,048-ID first layer and a deliberately capped 16 second-layer merges:
+
+| Metric | Count |
+|---|---:|
+| T_byte | 29,247 |
+| T_codeword | 8,151 |
+| T_bpe32k (raw text) | 5,795 |
+| T_bpe-on-codeword (16 merges only) | 7,815 |
+
+First-layer vocabulary = 2,048; second-layer merges = 16; total vocabulary = 2,064; exact recursive expansion + first-layer decode = true. Raw-text HF BPE requested 32K but reached only 2,351 actual IDs.
+
+This confirms the new merge/expand pipeline is lossless and executes in CI. The 16-merge cap is only a smoke-test setting; it is not a converged BPE_c tokenizer and must not be used to decide whether BPE_c can compete. The source corpus is synthetic and only 118 KB, far below the new 100 MB minimum evidence gate. No tokenizer superiority claim is made.
