@@ -636,7 +636,9 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertTrue(torch.allclose(base_loss,checked_loss,atol=1e-6,rtol=1e-6))
   for (name_a,param_a),(name_b,param_b) in zip(baseline.named_parameters(),checked.named_parameters()):
    self.assertEqual(name_a,name_b)
-   self.assertTrue(torch.allclose(param_a.grad,param_b.grad,atol=2e-6,rtol=2e-5),name_a)
+   self.assertEqual(param_a.grad is None,param_b.grad is None,name_a)
+   if param_a.grad is not None:
+    self.assertTrue(torch.allclose(param_a.grad,param_b.grad,atol=2e-6,rtol=2e-5),name_a)
 
 
  def test_activation_checkpointing_matches_adamw_update_and_preserves_tied_embedding_alias(self):
