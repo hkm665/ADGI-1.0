@@ -81,3 +81,12 @@ software revision and elapsed wall time.
 Start with profile smoke and tiny test fixtures to verify the harness. Smoke results
 are not architecture evidence. A 48-layer CPU run may take substantially longer
 than one or two hours; measure wall time instead of promising a duration.
+
+
+## Existing pretraining-path audit (important distinction)
+
+The current native text path has two different behaviors:
+- `TokenBlockDataset` splits each document into overlapping token blocks with a one-token overlap. A document shorter than the configured maximum sequence length produces a shorter effective sample; it is not automatically concatenated with another document into one causal stream.
+- Optional `PackedTokenBlockDataset` greedily places independent segments in one physical row, but assigns distinct segment IDs, resets position IDs and masks the first target of each segment. This prevents cross-document attention/next-token leakage. It improves padding utilization; it does not train a persistent memory state across documents or make multiple short documents one continuous semantic stream.
+
+Therefore, the claim that current training never learns long-range cross-chunk continuity is plausible for the ordinary native-pretraining path, but it must be stated precisely: the code does preserve next-token overlap for blocks of a long document; it does not, by itself, prove learned recurrent memory transfer across 150 chunks. The new experiment explicitly exercises the separate LongContextCausalTrainer path to test that capability.
