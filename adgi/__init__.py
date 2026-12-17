@@ -118,3 +118,8 @@ __all__.extend([
     "recommend_next_round", "round_cache_key", "build_round_conditioning_context",
     "ledger_digest",
 ])
+
+
+# Explicitly compose validated retrieval with Native evidence-conditioned generation.
+from .native_rag import NativeEvidenceRAGError, NativeEvidenceRAGPipeline
+__all__.extend(["NativeEvidenceRAGError", "NativeEvidenceRAGPipeline"])
