@@ -89,7 +89,9 @@ def run_experiment(args) -> dict:
     else:
         config = NativeTransformerConfig.adgi_test_profile(
             vocab_size=tokenizer.vocab_size, d_model=32, n_layers=2, n_heads=4,
-            n_kv_heads=2, d_ff=64, max_seq_len=args.chunk_size, enable_lcsi=True)
+            n_kv_heads=2, d_ff=64, max_seq_len=args.chunk_size,
+            max_position_embeddings=max(args.expected_bytes * 2 + 16, args.chunk_size),
+            enable_lcsi=True)
     model = build_model(config).to(device)
     trainer = LongContextCausalTrainer(
         model, chunk_size=args.chunk_size, memory_slots=args.memory_slots,
