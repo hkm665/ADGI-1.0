@@ -517,9 +517,11 @@ class LongContextCausalTrainer(nn.Module):
                 + result["memory_aux_loss"].detach().float() * memory_scale
             )
             weighted_loss = (
-                weighted_lm_loss
-                + weighted_moe_aux_loss * moe_coefficient
-                + weighted_memory_aux_loss * self.memory_aux_loss_coefficient
+                weighted_lm_loss * float(lm_loss_scale)
+                + weighted_moe_aux_loss * (moe_coefficient * float(lm_loss_scale))
+                + weighted_memory_aux_loss * (
+                    self.memory_aux_loss_coefficient * float(memory_loss_scale)
+                )
             )
             for target_start, target_end in result["chunk_target_ranges"]:
                 coverage[target_start - 1:target_end - 1] += 1
