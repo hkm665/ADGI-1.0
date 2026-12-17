@@ -35,10 +35,15 @@ class ResourceBudget:
             raise ValueError("memory byte fields must be non-negative integers")
         if self.total_vram_bytes <= 0 or self.free_vram_bytes > self.total_vram_bytes:
             raise ValueError("free VRAM must be between zero and total VRAM")
-        if not math.isfinite(self.fragmentation_margin) or not 0.0 <= self.fragmentation_margin < 1.0:
-            raise ValueError("fragmentation_margin must be finite and in [0, 1)")
-        if not math.isfinite(self.host_fragmentation_margin) or not 0.0 <= self.host_fragmentation_margin < 1.0:
-            raise ValueError("host_fragmentation_margin must be finite and in [0, 1)")
+        for name, margin in (
+            ("fragmentation_margin", self.fragmentation_margin),
+            ("host_fragmentation_margin", self.host_fragmentation_margin),
+        ):
+            if (
+                isinstance(margin, bool) or not isinstance(margin, (int, float))
+                or not math.isfinite(margin) or not 0.0 <= margin < 1.0
+            ):
+                raise ValueError(f"{name} must be a finite number in [0, 1)")
         if (self.host_total_bytes is None) != (self.host_free_bytes is None):
             raise ValueError("host total and free memory must be supplied together")
         if self.host_total_bytes is not None:
