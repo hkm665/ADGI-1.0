@@ -236,6 +236,31 @@ The evaluation suite must include unseen words, nonce words, new names, misspell
 
 The 100% guarantees apply to deterministic representability and reconstruction under the declared input domain, not to semantic understanding or translation accuracy. Semantic coverage is measured empirically and must never be reported as 100% merely because every input received an ID.
 
+### 8.3 Time-, context- and register-dependent lexical alignment (no permanent bilingual binding)
+
+**Never encode a translation choice as an immutable one-to-one identity.** A lexical ID identifies a language-specific form (or a defined lexical sense); it does not prescribe one permanent target-language word. A semantic ID identifies a concept/sense under a versioned ontology; it does not prescribe one universal surface expression in every language, region, era or communicative situation.
+
+Represent cross-language alignment as independently versioned relation records, not as hardwired equality between lexical IDs. Each relation record should support:
+
+- source lexical ID and, when resolved, source sense/concept ID;
+- target lexical ID or a set of candidate target expressions;
+- relation type (exact equivalent, context-limited equivalent, partial equivalent, broader/narrower, paraphrase, idiomatic equivalent, transliteration, etc.);
+- domain/topic, locale/region, dialect, register/formality, audience and communicative intent where relevant;
+- context predicates and disambiguating evidence;
+- confidence/calibration, provenance, annotator or model origin, and review status;
+- valid-time interval (when the relation is considered applicable in the language/community) and recorded-time/version (when the system learned or stored it);
+- usage evidence, frequency/recency signals and explicit supersedes/retracts links.
+
+A source expression may have zero, one or many target candidates. Candidate ranking is contextual and probabilistic or policy-driven; it is not a permanent binding. If no candidate meets the required confidence or suitability threshold, preserve the source term, paraphrase with qualification, or ask for clarification rather than forcing a translation.
+
+**Do not overwrite historical mappings.** New evidence creates a new relation version or a new scoped relation. Older records remain auditable and may be marked deprecated, superseded or invalid for a specified context/time interval. The system must be able to answer both “what is the best expression now?” and “what mapping was valid/used at that earlier time?” Avoid retroactively changing the meaning of a prior training example by silently updating its dictionary entry.
+
+Distinguish two kinds of change:
+1. **Language change:** meanings, idioms, conventions and preferred terms evolve over calendar time and across communities.
+2. **Situation change:** even at the same time, a different domain, locale, register, audience or intent can select a different translation.
+
+Training data must preserve the context needed to learn these distinctions. Evaluation must include temporal holdouts and context-shift pairs where the same source word requires different target expressions, plus cases where a once-common translation becomes dated or inappropriate. Measure contextual candidate selection, suitability, calibration, stale-mapping rate and inappropriate forced-translation rate—not just bilingual dictionary lookup accuracy.
+
 **Core design objective:** make the model learn and use reliable code-to-code relationships (lexical ID ↔ semantic ID ↔ lexical ID), with context deciding which relationship applies. Do not force every word to have one universal code or assume that a bilingual dictionary alone solves semantic understanding.
 
 Required workflow:
