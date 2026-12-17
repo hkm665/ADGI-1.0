@@ -25,6 +25,14 @@ class CodewordBpeProbeTests(unittest.TestCase):
             [],
         )
 
+    def test_deep_merge_chain_expands_without_recursion(self):
+        merges = [(0, 1, 3)]
+        previous = 3
+        for merged_id in range(4, 1504):
+            merges.append((previous, 2, merged_id))
+            previous = merged_id
+        self.assertEqual(expand_merges([previous], merges), [0, 1] + [2] * 1500)
+
     def test_merges_do_not_mutate_input(self):
         sequence = [1, 2, 1, 2]
         merged = apply_merges(sequence, [(1, 2, 5)])
