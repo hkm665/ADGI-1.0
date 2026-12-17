@@ -27,6 +27,48 @@ def _parse_ints(value: str) -> list[int]:
     return values
 
 
+def _training_plan(length_tokens: int, training_token_budget: int,
+                   target_tokens_per_step: int, budget_tolerance: float) -> dict:
+    """Derive equal-token/equal-update training plans for every length arm.
+
+    Lengths include BOS/EOS; each document contributes length_tokens - 1
+    next-token targets. Round the number of documents to a whole optimizer
+    batch, then reject plans whose effective budget misses the requested
+    target by more than the declared tolerance.
+    """
+    if length_tokens < 2 or training_token_budget <= 0 or target_tokens_per_step <= 0:
+        raise ValueError("length and training budgets must be positive")
+    if not 0.0 <= budget_tolerance < 1.0:
+        raise ValueError("budget_tolerance must be in [0, 1)")
+    targets_per_document = length_tokens - 1
+    documents_per_step = max(1, round(target_tokens_per_step / targets_per_document))
+    actual_tokens_per_step = documents_per_step * targets_per_document
+    ideal_documents = training_token_budget / targets_per_document
+    optimizer_steps = max(1, round(ideal_documents / documents_per_step))
+    training_documents = optimizer_steps * documents_per_step
+    actual_training_tokens = training_documents * targets_per_document
+    if abs(actual_training_tokens - training_token_budget) / training_token_budget > budget_tolerance:
+        raise ValueError(
+            f"{length_tokens}-token arm cannot meet training-token budget within "
+            f"{budget_tolerance:.1%}: planned {actual_training_tokens}, "
+            f"requested {training_token_budget}"
+        )
+    if abs(actual_tokens_per_step - target_tokens_per_step) / target_tokens_per_step > budget_tolerance:
+        raise ValueError(
+            f"{length_tokens}-token arm cannot meet per-step token budget within "
+            f"{budget_tolerance:.1%}: planned {actual_tokens_per_step}, "
+            f"requested {target_tokens_per_step}"
+        )
+    return {
+        "documents_per_step": documents_per_step,
+        "training_documents": training_documents,
+        "optimizer_steps_per_epoch": optimizer_steps,
+        "target_tokens_per_step": actual_tokens_per_step,
+        "training_target_tokens_per_epoch": actual_training_tokens,
+        "requested_training_target_tokens": training_token_budget,
+    }
+
+
 def _file_sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -114,7 +156,9 @@ def build_parser():
     parser.add_argument("--gradient-horizon-chunks", type=int, default=4)
     parser.add_argument("--memory-aux-loss-coefficient", type=float, default=0.05)
     parser.add_argument("--validation-fraction", type=float, default=0.25)
-    parser.add_argument("--documents-per-step", type=int, default=4)
+    parser.add_argument("--training-token-budget", type=int, default=1_048_576)
+    parser.add_argument("--target-tokens-per-step", type=int, default=65_536)
+    parser.add_argument("--budget-tolerance", type=float, default=0.01)
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--learning-rate", type=float, default=1e-4)
     parser.add_argument("--weight-decay", type=float, default=0.01)
@@ -137,6 +181,10 @@ def run_sweep(args) -> dict:
         raise ValueError("length_tolerance must be in (0, 1)")
     if args.memory_slots <= 0 or args.chunk_size <= 1:
         raise ValueError("memory_slots must be positive and chunk_size > 1")
+    if args.epochs <= 0:
+        raise ValueError("epochs must be positive")
+    if not 0.0 <= args.budget_tolerance < 1.0:
+        raise ValueError("budget_tolerance must be in [0, 1)")
     root = Path(args.data_root)
     if not root.is_dir():
         raise FileNotFoundError(f"data-root does not exist: {root}")
@@ -160,6 +208,14 @@ def run_sweep(args) -> dict:
         "profile": args.profile,
         "chunk_size_tokens": args.chunk_size,
         "memory_slots": args.memory_slots,
+        "training_budget_contract": {
+            "primary": "equal_training_target_tokens_per_length_arm",
+            "secondary": "equal_optimizer_steps_and_approximately_equal_tokens_per_step",
+            "requested_training_target_tokens_per_epoch": args.training_token_budget,
+            "requested_target_tokens_per_optimizer_step": args.target_tokens_per_step,
+            "relative_tolerance": args.budget_tolerance,
+            "epochs": args.epochs,
+        },
         "memory_state_budget_formula": "memory_slots * d_model * dtype_element_size",
         "device": str(device),
         "device_name": device_name,
@@ -175,12 +231,22 @@ def run_sweep(args) -> dict:
         corpus_path = root / str(length) / "corpus.jsonl"
         if not corpus_path.is_file():
             raise FileNotFoundError(f"missing length corpus: {corpus_path}")
-        corpus_validation = _validate_corpus(
-            corpus_path, tokenizer, length, args.length_tolerance,
-            args.validation_fraction, args.seeds[0],
+        plan = _training_plan(
+            length, args.training_token_budget,
+            args.target_tokens_per_step, args.budget_tolerance,
         )
         corpus_digest = _corpus_sha256(corpus_path)
         for seed in args.seeds:
+            corpus_validation = _validate_corpus(
+                corpus_path, tokenizer, length, args.length_tolerance,
+                args.validation_fraction, seed,
+            )
+            if corpus_validation["train_document_count"] != plan["training_documents"]:
+                raise ValueError(
+                    f"{corpus_path} seed={seed}: expected exactly "
+                    f"{plan['training_documents']} training documents for the matched "
+                    f"token/update budget, got {corpus_validation['train_document_count']}"
+                )
             run_id = f"tokens-{length}-seed-{seed}"
             run_dir = output_dir / run_id
             run_dir.mkdir(parents=True, exist_ok=True)
@@ -210,6 +276,34 @@ def run_sweep(args) -> dict:
                 raise RuntimeError(f"{run_id}: CMR runner did not report MEASURED")
             if result.get("memory_state_layout") is None:
                 raise RuntimeError(f"{run_id}: no recurrent memory state was materialized")
+            actual_steps = int(result["optimizer_steps"])
+            expected_steps = plan["optimizer_steps_per_epoch"] * args.epochs
+            if actual_steps != expected_steps:
+                raise RuntimeError(
+                    f"{run_id}: optimizer-step budget mismatch: expected {expected_steps}, got {actual_steps}"
+                )
+            step_tokens = [
+                count
+                for epoch in result["history"]
+                for count in epoch["train"]["optimizer_step_target_tokens"]
+            ]
+            if len(step_tokens) != actual_steps:
+                raise RuntimeError(f"{run_id}: missing per-step target-token telemetry")
+            if any(
+                abs(count - plan["target_tokens_per_step"]) / plan["target_tokens_per_step"]
+                > args.budget_tolerance
+                for count in step_tokens
+            ):
+                raise RuntimeError(f"{run_id}: per-step target-token budget outside tolerance")
+            actual_train_tokens = sum(
+                int(epoch["train"]["target_tokens"]) for epoch in result["history"]
+            )
+            expected_train_tokens = plan["training_target_tokens_per_epoch"] * args.epochs
+            if abs(actual_train_tokens - expected_train_tokens) / expected_train_tokens > args.length_tolerance:
+                raise RuntimeError(
+                    f"{run_id}: actual training target tokens {actual_train_tokens} "
+                    f"do not match planned {expected_train_tokens}"
+                )
             run_record = {
                 "run_id": run_id,
                 "target_length_tokens": length,
@@ -218,6 +312,9 @@ def run_sweep(args) -> dict:
                 "corpus_validation": corpus_validation,
                 "checkpoint_sha256": _file_sha256(checkpoint),
                 "optimizer_steps": result["optimizer_steps"],
+                "training_target_tokens": actual_train_tokens,
+                "tokens_per_optimizer_step": step_tokens,
+                "training_plan": plan,
                 "training_memory_writes_consumed": result["training_memory_writes_consumed"],
                 "memory_state_layout": result["memory_state_layout"],
                 "initial_heldout": result["initial_heldout"],
@@ -228,6 +325,20 @@ def run_sweep(args) -> dict:
             sweep["runs"].append(run_record)
             sweep["elapsed_seconds"] = time.perf_counter() - started
             _atomic_write(report_path, sweep)
+    # A sweep is comparable only if every length/seed run used the same
+    # optimizer-step count and matched target-token budget within tolerance.
+    expected_steps = {
+        int(run["optimizer_steps"]) for run in sweep["runs"]
+    }
+    if len(expected_steps) != 1:
+        raise RuntimeError("capacity sweep arms did not use an equal optimizer-step budget")
+    expected_budget = args.training_token_budget * args.epochs
+    if any(
+        abs(int(run["training_target_tokens"]) - expected_budget) / expected_budget
+        > max(args.budget_tolerance, args.length_tolerance)
+        for run in sweep["runs"]
+    ):
+        raise RuntimeError("capacity sweep arms did not use a matched training-token budget")
     sweep["status"] = "MEASURED"
     sweep["elapsed_seconds"] = time.perf_counter() - started
     _atomic_write(report_path, sweep)
