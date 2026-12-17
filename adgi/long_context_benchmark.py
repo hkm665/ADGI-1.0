@@ -1,9 +1,9 @@
 """End-to-end UTF-8 long-context causal-LM training benchmark.
 
 This is a real numerical training run, not a routing/proxy benchmark. The
-default workload is 128 KiB of UTF-8 source, which is exactly 128K tokens
-for this benchmark's byte tokenizer; this is a first-stable-milestone training
-probe, not a general tokenizer-to-byte equivalence claim. It intentionally performs two optimizer steps: the
+default workload is sized to exactly 128K tokens including BOS/EOS for this
+benchmark's byte tokenizer; this is a first-stable-milestone training probe,
+not a general tokenizer-to-byte equivalence claim. It intentionally performs two optimizer steps: the
 first warms the zero-initialized LCSI gates; the second audits gradient flow
 through the causal memory compressor/reducer.
 """
@@ -32,7 +32,9 @@ from .long_context_causal import (
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 
 
-DEFAULT_SOURCE_BYTES = 128 * 1024
+DEFAULT_SOURCE_TOKENS = 128 * 1024
+# ByteTokenizer adds one BOS and one EOS token.
+DEFAULT_SOURCE_BYTES = DEFAULT_SOURCE_TOKENS - 2
 
 
 def _load_exact_utf8_source(path: str | None, byte_count: int) -> bytes:
