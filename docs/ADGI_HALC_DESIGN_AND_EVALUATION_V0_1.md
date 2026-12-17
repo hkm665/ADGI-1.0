@@ -50,65 +50,113 @@ Later stages may add trusted word segmentation, phrase/idiom catalogs, parameter
 
 Character/phrase-to-ID mapping is deterministic and should not require a learned model. A learned model is only relevant for semantic normalization or cross-language alignment. Those operations can lose negation, scope, time, quantity, or modality, so they must remain separate, provenance-bearing, and independently evaluated. Raw text must remain available for exact reconstruction and auditing.
 
-## 6. Evaluation protocol
+## 6. Correct baseline and experiment scope
 
-Compare at least:
+The original four-way plan is replaced. Comparing only against the existing ADGI byte-level tokenizer is insufficient: that baseline is intentionally byte-oriented and is not a strong modern subword baseline.
 
-- A: current ADGI byte-BPE tokenizer;
-- B: HALC with mined literal n-grams;
-- C (later): HALC plus curated word/phrase/idiom entries;
-- D (later): HALC plus parameterized templates and validated multilingual semantic alignment.
+### 6.1 Required tokenizer-only comparison
 
-Keep source corpus, document split, model size, training FLOPs, and evaluation tasks controlled. Record:
+Compare these systems on identical, provenance-qualified train/validation/test splits:
 
-- UTF-8 bytes and document counts by language/domain;
-- actual vocabulary size and dictionary metadata bytes;
-- tokens/document and tokens/UTF-8-byte by language/domain;
-- encode/decode throughput and exact round-trip;
-- unknown-byte fallback rate and dictionary utilization;
+- **A0 — Existing ADGI byte-BPE:** compatibility baseline only.
+- **A1 — Standard SentencePiece BPE, 32K:** strong subword baseline.
+- **A2 — Standard SentencePiece BPE, vocabulary matched to HALC actual size:** isolates algorithmic benefit from vocabulary-size benefit.
+- **B — HALC literal multi-granular dictionary:** same actual vocabulary budget as A2; candidate mining uses training data only.
+
+SentencePiece must use `model_type=bpe`, byte fallback, identity normalization, no dummy prefix, and no whitespace collapsing. Report requested and actual vocabulary sizes; SentencePiece may return fewer entries when the corpus cannot support the requested size. Do not call Unigram a BPE baseline.
+
+The committed runner is `scripts/benchmark_halc_vs_standard_bpe.py`. It accepts explicit train, validation, and test files, supports UTF-8 text and JSONL records with a `text` field, mines HALC entries and trains BPE on train only, then measures validation/test token counts and exact round-trip. Install the optional benchmark dependency with `pip install 'sentencepiece>=0.2.0'`.
+
+Example:
+
+```bash
+python scripts/benchmark_halc_vs_standard_bpe.py \
+  --train train.jsonl --validation validation.jsonl --test test.jsonl \
+  --halc-vocab-size 32000 --standard-bpe-vocab-size 32000 \
+  --output halc-bpe-comparison.json
+```
+
+A0 remains useful for compatibility and quantifying the existing byte-level penalty, but a HALC win over A0 alone is not evidence that HALC beats standard tokenization.
+
+### 6.2 Fairness requirements
+
+- Split by source/document family before any tokenizer training or dictionary mining.
+- Train BPE and mine HALC candidates from the exact same training split.
+- Never use validation/test documents to choose dictionary entries or BPE merges.
+- Compare A2 and B at matched **actual** vocabulary size, not merely requested size.
+- Also report the independent 32K BPE result, even if HALC cannot reach 32K useful entries.
+- Report per-language and per-domain results; do not aggregate Chinese, English, code, JSON, and tables into one headline number.
+- Include vocabulary metadata/model-file bytes, tokenizer training time, encode/decode throughput, and embedding/output-head parameter implications.
+- Verify exact round-trip for every held-out document.
+
+### 6.3 Corpus sufficiency and model-training boundary
+
+The review cites approximately 1.45M existing training tokens. That number is not yet tied here to a fetched, provenance-qualified corpus manifest and must be independently verified before use as an experimental denominator.
+
+Even if tokenization reduces the same text from 1.45M to 4.35M? No: compression cannot create new source information or independent training examples. Report the exact before/after counts from the benchmark; never multiply the original corpus size into a claim of new knowledge.
+
+A 1.45M-token corpus is suitable for tokenizer statistics, mechanical round-trip, small-scale pipeline tests, and carefully scoped pilot experiments. It is not enough to substantiate general large-model pretraining claims. Chinchilla-style token/parameter ratios are rough compute-optimal heuristics, not a universal minimum, and tokenizer changes alter the token count without increasing the underlying information content.
+
+Do not start a four-arm, 35M-parameter, hundreds-of-millions-token training comparison without an explicit compute budget and data plan. The next gate is tokenizer-only measurement. If model-learning ablations are later authorized, size them from measured available compute and report training FLOPs, wall-clock, tokens, parameters, and uncertainty.
+
+## 7. Candidate mining objective and limitations
+
+V0.1 candidate mining is lexical, not semantic. Candidate frequency must not be inflated by overlapping occurrences. The miner now counts deterministic non-overlapping occurrences per document for each fixed candidate surface; document boundaries reset the occurrence state.
+
+The current gross-saving score remains a candidate-ranking proxy, not the final objective. The DP encoder minimizes the number of logical HALC IDs relative to its UTF-8 byte fallback. It does **not** minimize token count relative to BPE. The benchmark against standard BPE is the decision-making measurement.
+
+The next selector should use measured whole-corpus token savings after global DP segmentation, with a fixed vocabulary budget. It should include:
+- actual held-out token savings versus matched-vocabulary BPE;
+- dictionary/model metadata size;
 - embedding/output-head parameter overhead;
-- train/validation loss and held-out task quality;
-- time/compute to reach matched quality, not merely matched steps.
+- tokenizer train/encode/decode time;
+- per-domain utility and unknown-byte fallback rate.
 
-Use provenance-qualified, deduplicated train/validation/test splits. Split by source/document family before mining the dictionary. Dictionary mining must use training data only; validation/test text must not influence candidate selection. For a fair test, compare the same actual vocabulary budget and report any vocabulary shortfall.
+Do not add an undefined “semantic risk” weight to the L1–L4 lexical tokenizer objective. Semantic equivalence, parameterized templates, and cross-language meaning alignment are outside this tokenizer experiment.
 
-## 7. Acceptance gates
+## 8. Negative-result decision rules
+
+- If HALC does not beat matched-vocabulary standard BPE on held-out token count or operational cost, stop L2–L4 dictionary/tokenizer development. Use a standard BPE implementation instead.
+- Keep L1 character/byte fallback only as a correctness and unknown-character mechanism; it is not itself a claim of tokenizer advantage.
+- Move parameterized sentence templates and semantic sharing into the separate ADGI semantic-layer research track. Their value does not depend on HALC winning.
+- If HALC reduces token count but increases total model cost or harms held-out language/task quality, reject the tokenizer change.
+- No production tokenizer or checkpoint change is permitted based on tokenizer-only statistics.
+
+## 9. Acceptance gates
 
 ### Gate 1 — mechanical correctness
-
 - Exact round-trip for Chinese, English, mixed-language, code, JSON, whitespace, punctuation, emoji, and rare Unicode.
 - No candidate crosses document boundaries.
 - Stable dictionary digest and deterministic token IDs for the same metadata.
 - Strict rejection of duplicate surfaces, malformed metadata, unknown IDs, and digest mismatch.
 - Complete source-span coverage without gaps or overlaps.
+- Candidate frequencies do not count overlapping instances as independently usable tokens.
 
-### Gate 2 — token efficiency
+### Gate 2 — strong tokenizer baseline
+- Run A0, A1, A2, and B on the same manifested splits.
+- A1 is standard SentencePiece BPE at 32K requested vocabulary.
+- A2 is standard SentencePiece BPE matched to HALC's actual vocabulary size.
+- Dictionary mining and BPE training use train only.
+- Report exact actual vocabulary sizes, per-domain token counts, round-trip, model-file/dictionary bytes, and throughput.
 
-- Compare HALC against the current byte-BPE baseline, not only raw UTF-8 bytes.
-- Report per-domain and per-language token counts.
-- Include dictionary and model vocabulary overhead.
-- No universal compression claim from synthetic/repetitive corpora.
-
-### Gate 3 — model learning
-
-- Train matched model configurations with matched compute budgets.
-- Evaluate held-out language modeling, factual QA, reasoning, code, multilingual transfer, and novel composition.
-- Reject any token reduction that materially degrades semantic quality or compositional generalization.
+### Gate 3 — data and compute feasibility
+- Publish the exact corpus manifest, source/license evidence, split-family policy, deduplication report, and token-counting method.
+- Confirm the 1.45M-token figure from the actual manifest rather than a copied estimate.
+- No model-training experiment proceeds without a measured compute budget and a training/validation/test data plan.
 
 ### Gate 4 — production consideration
-
 Only after Gates 1–3 pass may a separate proposal consider integrating HALC into Native training/inference. Production tokenizer artifacts remain immutable; checkpoints must pin tokenizer digest and vocabulary dimensions. No existing checkpoint may be loaded with a different token-ID mapping.
 
-## 8. Known risks
+## 10. Known risks
 
 - Dictionary growth increases embedding and possibly output-head parameters.
 - Long literal entries may improve compression but weaken compositional reuse.
 - Character n-gram frequency does not establish word boundaries or semantic stability.
 - One surface can have multiple senses; V0.1 leaves contextual disambiguation to the model.
-- Greedy longest-match is not globally optimal; V0.1 uses dynamic programming.
+- Token savings against byte fallback can be misleading; standard BPE is the required comparator.
 - Token savings may be offset by dictionary storage, model parameter growth, or slower encode/decode.
 - Semantic normalization can destroy information and is excluded from the lossless lexical path.
 
-## 9. Current implementation boundary
+## 11. Current implementation boundary
 
-The first prototype consists of adgi/halc.py, focused tests, and scripts/benchmark_halc.py. It is independent of Native pretraining and the production tokenizer registry. The benchmark compares HALC to the existing ADGI byte-BPE implementation at a matched requested vocabulary size. It does not claim model learning gains, physical storage compression, or production readiness.
+The prototype consists of `adgi/halc.py`, focused tests, and tokenizer benchmark scripts. It is independent of Native pretraining and the production tokenizer registry. The standard-BPE comparison runner is `scripts/benchmark_halc_vs_standard_bpe.py`. No real-corpus benchmark result or model-learning gain is claimed until the runner has been executed on the manifested corpus and its report reviewed.
