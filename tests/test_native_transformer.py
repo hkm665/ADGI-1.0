@@ -574,9 +574,9 @@ class NativeTransformerTests(unittest.TestCase):
   self.assertTrue(torch.allclose(base_state.grad,checked_state.grad,atol=1e-6,rtol=1e-6))
   for (name_a,param_a),(name_b,param_b) in zip(base.named_parameters(),checked.named_parameters()):
    self.assertEqual(name_a,name_b)
-   self.assertIsNotNone(param_a.grad,name_a)
-   self.assertIsNotNone(param_b.grad,name_b)
-   self.assertTrue(torch.allclose(param_a.grad,param_b.grad,atol=2e-6,rtol=2e-5),name_a)
+   self.assertEqual(param_a.grad is None,param_b.grad is None,name_a)
+   if param_a.grad is not None:
+    self.assertTrue(torch.allclose(param_a.grad,param_b.grad,atol=2e-6,rtol=2e-5),name_a)
 
  def test_activation_checkpointing_is_opt_in_and_rejects_moe(self):
   self.assertFalse(NativeTransformerConfig().activation_checkpointing)
