@@ -1,0 +1,46 @@
+# ADGI long-context runtime and evidence contract
+
+## Scope
+
+This runtime layer accepts up to 614,400 UTF-8 bytes (600 KiB), tokenizes without
+loss, runs bounded windows through the model's normal complete forward path, and
+retains immutable source bytes with exact token/byte evidence spans.
+
+It does **not** claim dense global attention across the complete input. Each
+window uses the model's configured bounded context and resets local positions.
+Cross-window reasoning and learned causal-memory retrieval are separate
+capabilities and must be integrated and tested independently.
+
+## Invariants
+
+1. Input limit is measured in UTF-8 bytes, not characters or tokens.
+2. Tokenizer pieces must reconstruct the original byte sequence exactly.
+3. Every token belongs to exactly one inference window; no truncation, omission,
+   duplication, or cross-window byte gaps are permitted.
+4. Each window is passed through the model's ordinary forward method. The
+   canonical configuration must contain exactly 48 physical Transformer layers.
+5. The original source bytes and SHA-256 are retained. Retrieved evidence is
+   materialized from those bytes, not reconstructed from summaries.
+6. Evidence byte ranges are half-open, contiguous, and checked against retained
+   immutable source content.
+7. Lexical retrieval is a baseline index only; it is not represented as semantic
+   understanding or learned causal memory.
+
+## Acceptance stages
+
+- Unit: exact UTF-8 reconstruction, multibyte boundary handling, complete
+  token/byte coverage, over-limit rejection, duplicate source rejection,
+  multi-turn source retrieval, exact evidence re-materialization.
+- Model integration: run with the actual 48-layer ADGI model and assert all 48
+  blocks execute for every window.
+- Capacity: run 100 KiB, 300 KiB, and exactly 614,400 bytes while recording
+  peak RSS/VRAM, throughput, latency, window count, and source/evidence hashes.
+- Reasoning: add learned causal-memory/query integration and evaluate retrieval
+  against held-out long-context evidence questions. Lexical baseline is the
+  control, not the final result.
+
+## Explicit non-goals
+
+This layer does not make a 600 KiB prompt equivalent to 600 KiB dense global
+self-attention, does not claim semantic retrieval from lexical overlap, and does
+not claim multi-turn memory persistence across process restarts.
