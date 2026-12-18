@@ -15,7 +15,7 @@ from scripts.context_recurrent_depth_variable_binding import (
 class RecurrentDepthVariableBindingTests(unittest.TestCase):
     def test_recurrent_depth_reuses_one_block_and_constant_parameter_count(self):
         counts = []
-        for depth in (1, 2, 4):
+        for depth in (1, 2, 4, 8):
             model = build_recurrent_model(1729, depth)
             self.assertEqual(len(model.layers), depth)
             self.assertTrue(all(layer is model.layers[0] for layer in model.layers))
@@ -69,8 +69,9 @@ class RecurrentDepthVariableBindingTests(unittest.TestCase):
             cognitive_state_attention_mask=mask,
             cognitive_state_mode="cross_attention",
         )
-        self.assertEqual(generated.shape, (1, 5))
+        self.assertEqual(generated.shape, (1, 6))
         self.assertIn(int(generated[0, 4]), range(64))
+        self.assertIn(int(generated[0, 5]), range(64))
 
 
 if __name__ == "__main__":
