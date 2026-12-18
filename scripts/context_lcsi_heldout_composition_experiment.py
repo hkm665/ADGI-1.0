@@ -158,13 +158,13 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
     batch_schedule_digest = hashlib.sha256()
     train_combinations, heldout_combinations = split_factor_combinations(heldout)
 
-    for _ in range(steps):
+    for step_index in range(steps):
         (x, labels, context_ids, context_types), rows, permutations = make_training_batch(
             heldout, generator,
         )
         _update_batch_schedule_digest(
             batch_schedule_digest,
-            step=len(final_permutation_counts),
+            step=step_index,
             tensors=(
                 ("input_ids", x),
                 ("labels", labels),
