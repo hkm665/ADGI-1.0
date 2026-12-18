@@ -11,7 +11,7 @@ except ImportError:
     raise unittest.SkipTest("Native HALC integration requires PyTorch")
 
 from adgi.halc import DictionaryEntry, HALCTokenizer
-from adgi.native_data import build_text_dataloaders
+from adgi.native_data import build_text_dataloaders, load_text_documents, split_text_documents
 from adgi.native_pretrain import (
     _load_halc_dictionary, _validate_halc_dictionary_corpus, build_parser, main,
 )
@@ -151,7 +151,22 @@ class NativeHALCIntegrationTests(unittest.TestCase):
             self.assertEqual(payload["admission_status"], "candidate_only")
             self.assertFalse(payload["model_training_allowed"])
             self.assertEqual(payload["training_document_count"], 9)
+            expected_train, _ = split_text_documents(
+                load_text_documents(corpus), validation_fraction=0.25, seed=31,
+            )
+            self.assertEqual(
+                payload["training_document_ids"],
+                [document.document_id for document in expected_train],
+            )
             self.assertGreater(payload["candidate_count"], 0)
+            self.assertEqual(
+                payload["diagnostic_train_byte_fallback_token_count"],
+                payload["training_utf8_bytes"],
+            )
+            self.assertLessEqual(
+                payload["diagnostic_train_halc_token_count"],
+                payload["diagnostic_train_byte_fallback_token_count"],
+            )
             self.assertTrue(all(row["admission_status"] == "candidate" for row in payload["candidates"]))
             self.assertTrue(all(row["review_required"] for row in payload["candidates"]))
             with self.assertRaises(FileExistsError):
