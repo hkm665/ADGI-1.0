@@ -6,7 +6,7 @@ from torch import nn
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from scripts.context_lcsi_heldout_composition_experiment import (
     as_state_records, encode_state, evaluate_pair, evaluate_matching,
-    train_seed, parameter_counts, fingerprint,
+    train_seed, parameter_counts, fingerprint, HELDOUT_BY_SEED,
 )
 from scripts.context_heldout_composition_experiment import (
     HELDOUT_BY_SEED as BASELINE_HELDOUT_BY_SEED,
@@ -42,8 +42,8 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         self.assertNotEqual(fingerprint(first), fingerprint(second))
 
     def test_lcsi_matching_schedule_is_unique_and_matches_raw_prefix_baseline(self):
-        self.assertEqual(len({frozenset(m) for m in BASELINE_HELDOUT_BY_SEED}), 5)
-        self.assertEqual(BASELINE_HELDOUT_BY_SEED, tuple(BASELINE_HELDOUT_BY_SEED))
+        self.assertEqual(len({frozenset(m) for m in HELDOUT_BY_SEED}), 5)
+        self.assertEqual(HELDOUT_BY_SEED, BASELINE_HELDOUT_BY_SEED)
 
     def test_evaluate_matching_covers_four_pairs_and_both_record_orders(self):
         model = tiny_lcsi_model()
