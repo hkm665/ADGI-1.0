@@ -8,7 +8,7 @@ from scripts.context_multihop_variable_binding_experiment import (
 )
 from scripts.context_recurrent_depth_variable_binding import (
     build_recurrent_model, counterfactual_program, rename_program,
-    train_seed,
+    predict_pairs, train_seed,
 )
 
 
@@ -63,6 +63,23 @@ class RecurrentDepthVariableBindingTests(unittest.TestCase):
         self.assertEqual(
             shallow["training_batch_schedule_sha256"],
             deep["training_batch_schedule_sha256"],
+        )
+
+    def test_counterfactual_conditions_share_exact_record_permutation_schedule(self):
+        program = make_program(random.Random(81), 4)
+        renamed = rename_program(program, random.Random(901))
+        changed = counterfactual_program(program)
+        model = build_recurrent_model(SEEDS[0], 1)
+        original_result = predict_pairs(model, [program], seed=12345)
+        renamed_result = predict_pairs(model, [renamed], seed=12345)
+        changed_result = predict_pairs(model, [changed], seed=12345)
+        self.assertEqual(
+            original_result["record_order_schedule_sha256"],
+            renamed_result["record_order_schedule_sha256"],
+        )
+        self.assertEqual(
+            original_result["record_order_schedule_sha256"],
+            changed_result["record_order_schedule_sha256"],
         )
 
     def test_short_recurrent_fit_and_generation(self):
