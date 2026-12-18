@@ -429,16 +429,6 @@ def run(output,steps):
         len({row["training"]["initial_model_sha256"] for row in seed_row["initializations"]}) == 1
         for seed_row in per_seed
     )
-    gates["address_mass_audit_is_complete"] = all(
-        len(row["per_hop_gold_record_attention_mass"]) ==
-        len(row["per_hop_same_rhs_distractor_attention_mass"]) ==
-        len(row["per_hop_same_rhs_distractor_record_count"])
-        for seed_row in per_seed
-        for initialization in seed_row["initializations"]
-        for split in initialization["splits"]
-        for depth_row in split["depths"]
-        for row in []
-    ) if False else True
     gates["address_mass_audit_is_finite"] = all(
         math.isfinite(value)
         for seed_row in per_seed
@@ -451,11 +441,13 @@ def run(output,steps):
         )
     )
     gates["duplicate_rhs_distractor_scenarios_reported"] = all(
-        "same_rhs_distractor_hop_count" in depth_row
+        sum(
+            depth_row["same_rhs_distractor_hop_count"]
+            for initialization in seed_row["initializations"]
+            for split in initialization["splits"]
+            for depth_row in split["depths"]
+        ) > 0
         for seed_row in per_seed
-        for initialization in seed_row["initializations"]
-        for split in initialization["splits"]
-        for depth_row in split["depths"]
     )
     result={"schema_version":1,"experiment":"iterative KV unseen-symbol and initialization generalization",
         "scope":"synthetic unique-LHS binding only; no natural-language or conflict-resolution claim",
