@@ -2,13 +2,16 @@ import unittest
 
 import torch
 
+from adgi.native_transformer import NativeTransformerConfig, build_model
 from scripts.context_heldout_composition_experiment import (
-    COMBINATIONS, HELDOUT_BY_SEED, encode_rows, make_training_batch, split_factor_combinations,
-    select_target_prediction_logits, tensor_fingerprint,
+    BOS_ID, CHANNEL_CONTEXT_IDS, CHANNEL_FIELD_TYPE_ID, CHANNEL_TARGET_IDS,
+    COMBINATIONS, CONTENT_CONTEXT_IDS, CONTENT_FIELD_TYPE_ID, CONTENT_TARGET_IDS,
+    HELDOUT_BY_SEED, PROMPT, encode_rows, make_training_batch, score_generated_sequence,
+    slice_generated_tokens, split_factor_combinations, tensor_fingerprint,
 )
 
 
-class HeldoutFactorCompositionSplitTests(unittest.TestCase):
+class HeldoutJointAutoregressiveTests(unittest.TestCase):
     def test_each_heldout_split_is_disjoint_and_preserves_factor_values(self):
         for heldout in COMBINATIONS:
             train, test = split_factor_combinations(heldout)
@@ -21,61 +24,133 @@ class HeldoutFactorCompositionSplitTests(unittest.TestCase):
     def test_seed_schedule_covers_all_four_heldout_combinations(self):
         self.assertEqual(set(HELDOUT_BY_SEED), set(COMBINATIONS))
 
-    def test_training_batch_excludes_heldout_pair_and_preserves_each_task(self):
+    def test_each_training_example_contains_both_typed_records_and_no_heldout_pair(self):
         heldout = (0, 0)
-        batch = make_training_batch(heldout, torch.Generator().manual_seed(7))
-        _, labels, context_ids, context_types, tasks = batch
-        observed = {
-            (int(context_ids[index, 0].item()) - 40,
-             int(context_types[index, 0].item()) == 3)
-            for index in range(len(tasks))
-        }
-        observed = {(content, int(channel)) for content, channel in observed}
+        (x, labels, context_ids, context_types), rows = make_training_batch(
+            heldout, torch.Generator().manual_seed(7),
+        )
+        self.assertEqual(x.shape[1], 4)
+        self.assertEqual(context_ids.shape[1], 2)
+        self.assertEqual(context_types.shape[1], 2)
+        self.assertEqual(context_types.tolist()[0], [
+            CONTENT_FIELD_TYPE_ID, CHANNEL_FIELD_TYPE_ID,
+        ])
+        observed = set()
+        for content_id, channel_id in context_ids.tolist():
+            self.assertIn(content_id, CONTENT_CONTEXT_IDS)
+            self.assertIn(channel_id, CHANNEL_CONTEXT_IDS)
+            observed.add((
+                CONTENT_CONTEXT_IDS.index(content_id),
+                CHANNEL_CONTEXT_IDS.index(channel_id),
+            ))
         expected_train, _ = split_factor_combinations(heldout)
         self.assertEqual(observed, set(expected_train))
         self.assertNotIn(heldout, observed)
-        for index, (content_bit, channel_bit) in enumerate(
-            ( (int(context_ids[i, 0].item()) - 40,
-               int(context_types[i, 0].item()) == 3) for i in range(len(tasks)) )
-        ):
-            channel_bit = int(channel_bit)
-            expected = 20 + content_bit if tasks[index] == "content" else 22 + channel_bit
-            self.assertEqual(int(labels[index, 2].item()), expected)
+        self.assertEqual(set(rows), set(expected_train))
+        for index, (content_bit, channel_bit) in enumerate(rows):
+            self.assertEqual(
+                labels[index].tolist(),
+                [-100, -100, CONTENT_TARGET_IDS[content_bit], CHANNEL_TARGET_IDS[channel_bit]],
+            )
+            self.assertEqual(x[index].tolist(), [
+                BOS_ID, PROMPT[1], PROMPT[2], CONTENT_TARGET_IDS[content_bit],
+            ])
 
-    def test_target_logits_follow_causal_shift_and_context_prefix(self):
-        # Without a context prefix, text target position 2 is predicted at 1.
-        logits = torch.zeros((1, 3, 5))
-        logits[0, 1, 3] = 9.0
-        logits[0, 2, 4] = 10.0
-        selected = select_target_prediction_logits(
-            logits, context_length=0, target_position=2,
+    def test_teacher_forcing_targets_are_causally_aligned_after_two_record_prefix(self):
+        (x, labels, context_ids, context_types), rows = make_training_batch(
+            (1, 1), torch.Generator().manual_seed(11),
         )
-        self.assertEqual(selected.argmax(dim=-1).tolist(), [3])
+        config = NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0,
+            context_types=6, tie_embeddings=True,
+        )
+        model = build_model(config)
+        output = model(
+            x, labels=labels, context_input_ids=context_ids,
+            context_type_ids=context_types,
+        )
+        # Two context records are prepended. Text target positions 2 and 3
+        # are therefore predicted by combined logits positions 3 and 4.
+        self.assertEqual(output["logits"].shape[1], 6)
+        combined_labels = torch.cat((
+            torch.full((len(rows), 2), -100, dtype=torch.long), labels,
+        ), dim=1)
+        shifted = combined_labels[:, 1:]
+        manual = torch.nn.functional.cross_entropy(
+            output["logits"][:, :-1, :].contiguous().view(-1, 64),
+            shifted.contiguous().view(-1), ignore_index=-100,
+        )
+        self.assertTrue(torch.allclose(output["loss"], manual, atol=1e-7, rtol=1e-6))
 
-        # With one prepended cognitive-context token, all text positions move
-        # right by one; the same target is now predicted at combined position 2.
-        prefixed_logits = torch.zeros((1, 4, 5))
-        prefixed_logits[0, 1, 3] = 8.0
-        prefixed_logits[0, 2, 4] = 9.0
-        prefixed_logits[0, 3, 2] = 10.0
-        selected = select_target_prediction_logits(
-            prefixed_logits, context_length=1, target_position=2,
+    def test_value_and_field_type_embeddings_receive_gradients(self):
+        rows = [(0, 1), (1, 0), (1, 1)]
+        x, labels, context_ids, context_types = encode_rows(rows)
+        model = build_model(NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0,
+            context_types=6, tie_embeddings=True,
+        ))
+        model(x, labels=labels, context_input_ids=context_ids,
+              context_type_ids=context_types)["loss"].backward()
+        token_grad = model.token_embedding.weight.grad
+        type_grad = model.context_type_embedding.weight.grad
+        self.assertGreater(torch.count_nonzero(token_grad[40:42]).item(), 0)
+        self.assertGreater(torch.count_nonzero(token_grad[42:44]).item(), 0)
+        self.assertGreater(torch.count_nonzero(type_grad[CONTENT_FIELD_TYPE_ID]).item(), 0)
+        self.assertGreater(torch.count_nonzero(type_grad[CHANNEL_FIELD_TYPE_ID]).item(), 0)
+
+    def test_generate_returns_prompt_plus_two_tokens_and_slice_excludes_prompt(self):
+        model = build_model(NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0,
+            context_types=6, tie_embeddings=True,
+        ))
+        prompt = torch.tensor([PROMPT, PROMPT], dtype=torch.long)
+        context_ids = torch.tensor([
+            [CONTENT_CONTEXT_IDS[0], CHANNEL_CONTEXT_IDS[1]],
+            [CONTENT_CONTEXT_IDS[1], CHANNEL_CONTEXT_IDS[0]],
+        ], dtype=torch.long)
+        context_types = torch.tensor([
+            [CONTENT_FIELD_TYPE_ID, CHANNEL_FIELD_TYPE_ID],
+            [CONTENT_FIELD_TYPE_ID, CHANNEL_FIELD_TYPE_ID],
+        ], dtype=torch.long)
+        generated = model.generate(
+            prompt, max_new_tokens=2,
+            context_input_ids=context_ids, context_type_ids=context_types,
         )
-        self.assertEqual(selected.argmax(dim=-1).tolist(), [4])
+        self.assertEqual(generated.shape, (2, len(PROMPT) + 2))
+        self.assertTrue(torch.equal(generated[:, :len(PROMPT)], prompt))
+        new_tokens = slice_generated_tokens(generated, len(PROMPT))
+        self.assertEqual(new_tokens.shape, (2, 2))
+
+    def test_joint_exact_match_uses_both_positions_from_one_sequence(self):
+        good = score_generated_sequence(
+            [CONTENT_TARGET_IDS[1], CHANNEL_TARGET_IDS[0]], 1, 0,
+        )
+        self.assertTrue(good["first_correct"])
+        self.assertTrue(good["second_correct"])
+        self.assertTrue(good["joint_correct"])
+        wrong_second = score_generated_sequence(
+            [CONTENT_TARGET_IDS[1], CHANNEL_TARGET_IDS[1]], 1, 0,
+        )
+        self.assertTrue(wrong_second["first_correct"])
+        self.assertFalse(wrong_second["second_correct"])
+        self.assertFalse(wrong_second["joint_correct"])
+
+    def test_invalid_tokens_and_wrong_length_are_not_counted_as_correct(self):
+        invalid = score_generated_sequence([CONTENT_TARGET_IDS[0], 63], 0, 0)
+        self.assertTrue(invalid["first_correct"])
+        self.assertFalse(invalid["second_valid"])
+        self.assertFalse(invalid["joint_correct"])
+        short = score_generated_sequence([CONTENT_TARGET_IDS[0]], 0, 0)
+        self.assertFalse(short["length_ok"])
+        self.assertFalse(short["joint_correct"])
 
     def test_tensor_fingerprint_does_not_require_numpy(self):
         value = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
         self.assertEqual(tensor_fingerprint(value), tensor_fingerprint(value.clone()))
         self.assertNotEqual(tensor_fingerprint(value), tensor_fingerprint(value + 1))
-
-    def test_content_and_channel_are_separately_supervised_queries(self):
-        rows = [(0, 1, "content"), (0, 1, "channel")]
-        x, labels, context_ids, context_types, tasks = encode_rows(rows)
-        self.assertEqual(tasks, ["content", "channel"])
-        self.assertEqual(x.tolist(), [[1, 10, 2], [1, 11, 2]])
-        self.assertEqual(labels.tolist(), [[-100, -100, 20], [-100, -100, 23]])
-        self.assertEqual(context_ids.tolist(), [[40], [40]])
-        self.assertEqual(context_types.tolist(), [[3], [3]])
 
 
 if __name__ == "__main__":
