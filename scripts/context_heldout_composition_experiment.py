@@ -236,8 +236,9 @@ def main():
     seen_joint = [row["seen_combination_evaluation"]["joint_accuracy"] for row in results]
     gates = {
         "train_heldout_combinations_disjoint": all(
-            not (set(map(tuple, row["train_factor_combinations"]) &
-                     set(map(tuple, row["heldout_factor_combinations"])))
+            not set(map(tuple, row["train_factor_combinations"])).intersection(
+                set(map(tuple, row["heldout_factor_combinations"]))
+            )
             for row in results
         ),
         "each_factor_value_seen_during_training": all(
