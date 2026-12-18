@@ -125,6 +125,39 @@ class NativeHALCIntegrationTests(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(main(common + ["--resume", str(checkpoint)]), 0)
 
+    def test_candidate_report_uses_training_split_only_and_never_auto_approves(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            corpus = root / "corpus.jsonl"
+            report = root / "candidates.json"
+            rows = [
+                {"id": f"doc-{index}", "text": "经理审批 经理审批 固定搭配"}
+                for index in range(12)
+            ]
+            corpus.write_text(
+                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                encoding="utf-8",
+            )
+            args = [
+                "--data", str(corpus), "--output", str(root / "unused.pt"),
+                "--validation-fraction", "0.25", "--seed", "31",
+                "--halc-mine-candidates", "--halc-candidate-output", str(report),
+                "--halc-min-frequency", "3", "--halc-max-chars", "8",
+            ]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(args), 0)
+            payload = json.loads(report.read_text(encoding="utf-8"))
+            self.assertEqual(payload["source_split"], "train_only")
+            self.assertEqual(payload["admission_status"], "candidate_only")
+            self.assertFalse(payload["model_training_allowed"])
+            self.assertEqual(payload["training_document_count"], 9)
+            self.assertGreater(payload["candidate_count"], 0)
+            self.assertTrue(all(row["admission_status"] == "candidate" for row in payload["candidates"]))
+            self.assertTrue(all(row["review_required"] for row in payload["candidates"]))
+            with self.assertRaises(FileExistsError):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    main(args)
+
     def test_cli_exposes_explicit_halc_backend(self):
         args = build_parser().parse_args([
             "--data", "corpus.jsonl", "--output", "model.pt",
