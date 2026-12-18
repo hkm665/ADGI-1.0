@@ -7,6 +7,7 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 from scripts.context_lcsi_heldout_composition_experiment import (
     as_state_records, encode_state, evaluate_pair, evaluate_matching,
     train_seed, parameter_counts, fingerprint, HELDOUT_BY_SEED,
+    PROMPT, OUTPUT_VALUE_IDS, ROLE_SCHEDULE,
 )
 from scripts.context_heldout_composition_experiment import (
     HELDOUT_BY_SEED as BASELINE_HELDOUT_BY_SEED,
@@ -16,11 +17,12 @@ from scripts.context_heldout_composition_experiment import (
 )
 
 
-def tiny_lcsi_model():
+def tiny_lcsi_model(role_conditioning=True):
     return build_model(NativeTransformerConfig(
         vocab_size=64, d_model=32, n_layers=1, n_heads=4,
         n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0,
         context_types=6, tie_embeddings=False, enable_lcsi=True,
+        enable_lcsi_role_conditioning=role_conditioning,
     ))
 
 
@@ -61,6 +63,8 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         self.assertEqual(len(evidence["all_four_shared_input_value_rows"]), 4)
         self.assertEqual(len(evidence["both_task_and_evidence_type_rows"]), 2)
         self.assertEqual(len(evidence["all_four_shared_output_rows"]), 4)
+        self.assertEqual(len(evidence["both_output_role_rows"]), 2)
+        self.assertTrue(training["both_output_role_embedding_rows_pass"])
         counts = parameter_counts(model)
         self.assertGreater(counts["total"], 0)
         self.assertGreater(counts["record_encoder_mlp"], 0)
@@ -95,12 +99,116 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         self.assertTrue(all(len(item["tokens"]) == 2 for item in result.values()))
         self.assertTrue(all(item["length_ok"] for item in result.values()))
 
-    def test_lcsi_model_has_separate_record_encoder_and_cross_attention(self):
+    def test_lcsi_model_has_separate_record_encoder_cross_attention_and_role_embedding(self):
         model = tiny_lcsi_model()
         self.assertTrue(model.config.enable_lcsi)
+        self.assertTrue(model.config.enable_lcsi_role_conditioning)
         self.assertTrue(hasattr(model, "cognitive_state_record_mlp"))
+        self.assertTrue(hasattr(model, "cognitive_state_role_embedding"))
+        self.assertTrue(torch.equal(
+            model.cognitive_state_role_embedding.weight,
+            torch.zeros_like(model.cognitive_state_role_embedding.weight),
+        ))
         self.assertTrue(hasattr(model.layers[0], "cognitive_state_cross_q"))
         self.assertTrue(hasattr(model.layers[0], "cognitive_state_cross_gate"))
+
+    def test_role_conditioning_is_opt_in_and_legacy_lcsi_still_works(self):
+        model = tiny_lcsi_model(role_conditioning=False)
+        self.assertFalse(model.config.enable_lcsi_role_conditioning)
+        self.assertFalse(hasattr(model, "cognitive_state_role_embedding"))
+        ids = torch.tensor([[40, 41]], dtype=torch.long)
+        types = torch.tensor([[TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID]], dtype=torch.long)
+        vectors, mask = encode_state(model, ids, types)
+        output = model(
+            torch.tensor([[1, 10, 12]], dtype=torch.long),
+            cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+            cognitive_state_mode="cross_attention",
+        )
+        self.assertEqual(output["logits"].shape, (1, 3, 64))
+
+    def test_role_conditioning_requires_lcsi(self):
+        with self.assertRaises(ValueError):
+            NativeTransformerConfig(
+                vocab_size=64, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=8,
+                enable_lcsi_role_conditioning=True,
+            ).validate()
+
+    def test_role_embedding_rows_receive_gradients_and_updates(self):
+        model = tiny_lcsi_model()
+        with torch.no_grad():
+            model.layers[0].cognitive_state_cross_gate.fill_(0.25)
+        ids = torch.tensor([[40, 41]], dtype=torch.long)
+        types = torch.tensor([[TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID]], dtype=torch.long)
+        vectors, mask = encode_state(model, ids, types)
+        x = torch.tensor([[1, PROMPT[1], PROMPT[2], OUTPUT_VALUE_IDS[2], OUTPUT_VALUE_IDS[1]]])
+        labels = torch.tensor([[-100, -100, -100, OUTPUT_VALUE_IDS[2], OUTPUT_VALUE_IDS[1]]])
+        role_ids = torch.tensor([ROLE_SCHEDULE], dtype=torch.long)
+        before = model.cognitive_state_role_embedding.weight.detach().clone()
+        loss = model(
+            x, labels=labels, cognitive_state_vectors=vectors,
+            cognitive_state_mask=mask, cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=role_ids,
+        )["loss"]
+        loss.backward()
+        grad = model.cognitive_state_role_embedding.weight.grad
+        self.assertGreater(torch.count_nonzero(grad[1]).item(), 0)
+        self.assertGreater(torch.count_nonzero(grad[2]).item(), 0)
+        optimizer = torch.optim.SGD([model.cognitive_state_role_embedding.weight], lr=0.1)
+        optimizer.step()
+        self.assertFalse(torch.equal(before[1], model.cognitive_state_role_embedding.weight[1]))
+        self.assertFalse(torch.equal(before[2], model.cognitive_state_role_embedding.weight[2]))
+
+    def test_role_conditioned_teacher_forcing_matches_incremental_generation(self):
+        model = tiny_lcsi_model()
+        model.eval()
+        with torch.no_grad():
+            model.layers[0].cognitive_state_cross_gate.fill_(0.25)
+        ids = torch.tensor([[[40], [41]]], dtype=torch.long)
+        types = torch.tensor([[[TASK_RECORD_CHANNEL_ID], [EVIDENCE_RECORD_CHANNEL_ID]]], dtype=torch.long)
+        state_mask = torch.ones_like(ids)
+        vectors, mask = encode_state(model, ids.squeeze(-1), types.squeeze(-1))
+        prompt = torch.tensor([PROMPT], dtype=torch.long)
+        gold_first = torch.tensor([[OUTPUT_VALUE_IDS[2]]], dtype=torch.long)
+        full_input = torch.cat((prompt, gold_first), dim=1)
+        full_roles = torch.tensor([[0, 0, 1, 2]], dtype=torch.long)
+        teacher_forced = model(
+            full_input, cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+            cognitive_state_mode="cross_attention", cognitive_state_role_ids=full_roles,
+        )
+        prefill = model(
+            prompt, cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+            cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=torch.tensor([[0, 0, 1]], dtype=torch.long),
+            use_cache=True,
+        )
+        incremental_gold = model(
+            gold_first, past_key_values=prefill["past_key_values"],
+            cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+            cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=torch.tensor([[2]], dtype=torch.long),
+            use_cache=True,
+        )
+        self.assertTrue(torch.allclose(
+            teacher_forced["logits"][:, 3, :], incremental_gold["logits"][:, -1, :],
+            atol=1e-5, rtol=1e-5,
+        ))
+        generated = model.generate(
+            prompt, max_new_tokens=2, cognitive_state_vectors=vectors,
+            cognitive_state_mask=mask, cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=torch.tensor([ROLE_SCHEDULE], dtype=torch.long),
+        )
+        first_predicted = prefill["logits"][:, -1, :].argmax(dim=-1, keepdim=True)
+        incremental_predicted = model(
+            first_predicted, past_key_values=prefill["past_key_values"],
+            cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+            cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=torch.tensor([[2]], dtype=torch.long),
+            use_cache=True,
+        )
+        second_predicted = incremental_predicted["logits"][:, -1, :].argmax(dim=-1, keepdim=True)
+        expected = torch.cat((prompt, first_predicted, second_predicted), dim=1)
+        self.assertTrue(torch.equal(generated, expected))
 
 
 if __name__ == "__main__":
