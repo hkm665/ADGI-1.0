@@ -8,6 +8,7 @@ from scripts.context_lcsi_heldout_composition_experiment import (
     as_state_records, encode_state, evaluate_pair, evaluate_matching,
     train_seed, parameter_counts, fingerprint, HELDOUT_BY_SEED,
     PROMPT, OUTPUT_VALUE_IDS, ROLE_SCHEDULE,
+    _update_batch_tensor_digest,
 )
 from scripts.context_heldout_composition_experiment import (
     HELDOUT_BY_SEED as BASELINE_HELDOUT_BY_SEED,
@@ -47,6 +48,20 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
             second.scalar.add_(1.0)
         self.assertNotEqual(fingerprint(first), fingerprint(second))
 
+    def test_batch_tensor_digest_frames_shape_and_dtype(self):
+        import hashlib
+
+        def digest(tensor):
+            hasher = hashlib.sha256()
+            _update_batch_tensor_digest(hasher, "sample", tensor)
+            return hasher.hexdigest()
+
+        flat = torch.tensor([1, 2], dtype=torch.int32)
+        reshaped = torch.tensor([[1, 2]], dtype=torch.int32)
+        other_dtype = torch.tensor([1, 2], dtype=torch.int64)
+        self.assertNotEqual(digest(flat), digest(reshaped))
+        self.assertNotEqual(digest(flat), digest(other_dtype))
+
     def test_lcsi_matching_schedule_is_unique_and_matches_raw_prefix_baseline(self):
         self.assertEqual(len({frozenset(m) for m in HELDOUT_BY_SEED}), 5)
         self.assertEqual(HELDOUT_BY_SEED, BASELINE_HELDOUT_BY_SEED)
@@ -62,6 +77,46 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         self.assertTrue(sample["teacher_forced_incremental_consistent"])
         self.assertTrue(sample["manual_incremental_matches_generate"])
         self.assertGreaterEqual(sample["teacher_forced_incremental_max_abs_diff"], 0.0)
+
+    def test_query_only_and_final_readout_share_initial_state_and_training_batches(self):
+        template = tiny_lcsi_model(output_readout=True)
+        shared_initial_state = {
+            name: tensor.detach().clone()
+            for name, tensor in template.state_dict().items()
+        }
+        shared_fingerprint = fingerprint(template)
+        query_model, query_training = train_seed(
+            1729, BASELINE_HELDOUT_BY_SEED[0], steps=3,
+            output_readout=False, initial_state_dict=shared_initial_state,
+        )
+        readout_model, readout_training = train_seed(
+            1729, BASELINE_HELDOUT_BY_SEED[0], steps=3,
+            output_readout=True, initial_state_dict=shared_initial_state,
+        )
+        self.assertEqual(query_training["initial_parameter_fingerprint"], shared_fingerprint)
+        self.assertEqual(readout_training["initial_parameter_fingerprint"], shared_fingerprint)
+        self.assertEqual(
+            query_training["training_batch_schedule_sha256"],
+            readout_training["training_batch_schedule_sha256"],
+        )
+        self.assertIs(query_training["final_readout_enabled"], False)
+        self.assertIs(readout_training["final_readout_enabled"], True)
+        self.assertEqual(
+            query_training["optimizer_initial_state_sha256"],
+            readout_training["optimizer_initial_state_sha256"],
+        )
+        self.assertEqual(parameter_counts(query_model), parameter_counts(readout_model))
+        for training in (query_training, readout_training):
+            self.assertTrue(training["all_four_shared_input_value_rows_pass"])
+            self.assertTrue(training["both_type_embedding_rows_pass"])
+            self.assertTrue(training["both_output_role_embedding_rows_pass"])
+            self.assertTrue(training["all_four_shared_output_rows_pass"])
+            self.assertTrue(training["record_encoder_parameters_pass"])
+            self.assertTrue(training["cross_attention_parameters_pass"])
+        self.assertFalse(query_model.config.enable_lcsi_role_output_readout)
+        self.assertTrue(readout_model.config.enable_lcsi_role_output_readout)
+        self.assertTrue(query_training["parameters_changed"])
+        self.assertTrue(readout_training["parameters_changed"])
 
     def test_lcsi_training_batch_and_row_diagnostics_cover_four_values(self):
         model, training = train_seed(1729, BASELINE_HELDOUT_BY_SEED[0], steps=3)

@@ -75,28 +75,104 @@ def _parameter_group_evidence(model, initial, predicate):
     return result
 
 
-def train_seed(seed, heldout, steps=STEPS):
+def _update_framed_digest(hasher, header, payload=b""):
+    """Hash a self-delimiting canonical record, including metadata and payload lengths."""
+    header_bytes = json.dumps(
+        header, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode("utf-8")
+    hasher.update(len(header_bytes).to_bytes(8, "little"))
+    hasher.update(header_bytes)
+    hasher.update(len(payload).to_bytes(8, "little"))
+    hasher.update(payload)
+
+
+def _update_batch_tensor_digest(hasher, name, tensor):
+    """Hash tensor bytes together with name, dtype, shape and explicit byte length."""
+    cpu_tensor = tensor.detach().cpu().contiguous()
+    raw = bytes(cpu_tensor.view(torch.uint8).reshape(-1).tolist())
+    _update_framed_digest(
+        hasher,
+        {
+            "kind": "training_tensor",
+            "name": name,
+            "dtype": str(cpu_tensor.dtype),
+            "shape": list(cpu_tensor.shape),
+            "byte_length": len(raw),
+        },
+        raw,
+    )
+
+
+def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state_dict=None):
     if steps <= 0:
         raise ValueError("steps must be positive")
     torch.manual_seed(seed)
     config = NativeTransformerConfig(
         vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
         d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
-        tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=True, enable_lcsi_role_output_readout=True,
+        tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=True, enable_lcsi_role_output_readout=output_readout,
     )
     model = build_model(config)
+    if initial_state_dict is not None:
+        model.load_state_dict(initial_state_dict, strict=True)
     initial_fingerprint = fingerprint(model)
     initial = {name: parameter.detach().clone() for name, parameter in model.named_parameters()}
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.006, weight_decay=0.0)
+    optimizer_state = optimizer.state_dict()
+    optimizer_initial_signature = {
+        "state": optimizer_state["state"],
+        "param_groups": [
+            {key: value for key, value in group.items() if key != "params"}
+            for group in optimizer_state["param_groups"]
+        ],
+        "parameter_counts": [len(group["params"]) for group in optimizer.param_groups],
+        "parameter_names": [name for name, parameter in model.named_parameters()],
+    }
+    optimizer_initial_state_sha256 = hashlib.sha256(
+        json.dumps(optimizer_initial_signature, sort_keys=True).encode("utf-8")
+    ).hexdigest()
     generator = torch.Generator().manual_seed(seed + 1)
-    last_gradient_evidence = None
+    accumulated_gradient_flags = None
     final_permutation_counts = {}
+    batch_schedule_digest = hashlib.sha256()
+    # The readout flag is the treatment variable, not part of the shared
+    # schedule identity. Excluding only that flag keeps the two arm digests
+    # comparable while recording the intended intervention explicitly.
+    shared_model_config = config.to_dict()
+    shared_model_config.pop("enable_lcsi_role_output_readout")
+    _update_framed_digest(batch_schedule_digest, {
+        "kind": "training_schedule_identity",
+        "seed": seed,
+        "heldout_matching": [list(pair) for pair in heldout],
+        "steps": steps,
+        "role_schedule": list(ROLE_SCHEDULE),
+        "shared_model_config": shared_model_config,
+        "treatment_variable": "enable_lcsi_role_output_readout",
+        "optimizer": {
+            "class": "AdamW",
+            "learning_rate": 0.006,
+            "weight_decay": 0.0,
+            "gradient_clip_norm": 1.0,
+        },
+    })
     train_combinations, heldout_combinations = split_factor_combinations(heldout)
 
     for _ in range(steps):
         (x, labels, context_ids, context_types), rows, permutations = make_training_batch(
             heldout, generator,
         )
+        for tensor_name, batch_tensor in (
+            ("input_ids", x),
+            ("labels", labels),
+            ("context_ids", context_ids),
+            ("context_types", context_types),
+        ):
+            _update_batch_tensor_digest(batch_schedule_digest, tensor_name, batch_tensor)
+        _update_framed_digest(batch_schedule_digest, {
+            "kind": "training_batch_order",
+            "rows": rows,
+            "permutations": permutations,
+        })
         optimizer.zero_grad(set_to_none=True)
         state_vectors, state_mask = encode_state(model, context_ids, context_types)
         model.train()
@@ -108,7 +184,7 @@ def train_seed(seed, heldout, steps=STEPS):
             ),
         )
         output["loss"].backward()
-        last_gradient_evidence = {
+        step_gradient_evidence = {
             "all_four_shared_input_value_rows": _row_evidence(
                 model.token_embedding.weight, initial["token_embedding.weight"], range(40, 44),
             ),
@@ -132,6 +208,25 @@ def train_seed(seed, heldout, steps=STEPS):
                 model, initial, lambda name: ".cognitive_state_cross_" in name,
             ),
         }
+        # A training contract must describe the whole run, not only its final
+        # minibatch. Accumulate whether each row/parameter ever received a
+        # nonzero gradient; parameter_changed is finalized against the initial
+        # weights after the last optimizer step below.
+        if accumulated_gradient_flags is None:
+            accumulated_gradient_flags = {
+                group: {
+                    name: bool(evidence["gradient_nonzero"])
+                    for name, evidence in values.items()
+                }
+                for group, values in step_gradient_evidence.items()
+            }
+        else:
+            for group, values in step_gradient_evidence.items():
+                for name, evidence in values.items():
+                    accumulated_gradient_flags[group][name] = (
+                        accumulated_gradient_flags[group][name]
+                        or bool(evidence["gradient_nonzero"])
+                    )
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
 
@@ -141,27 +236,79 @@ def train_seed(seed, heldout, steps=STEPS):
             counts = final_permutation_counts.setdefault(key, {"0": 0, "1": 0})
             counts[str(permutation)] += 1
 
+    named_parameters = dict(model.named_parameters())
+
+    def finalize_row_evidence(group, parameter_name, row_indices):
+        parameter = named_parameters[parameter_name]
+        return {
+            str(index): {
+                "gradient_nonzero": accumulated_gradient_flags[group][str(index)],
+                "parameter_changed": not torch.equal(
+                    initial[parameter_name][index], parameter.detach()[index],
+                ),
+            }
+            for index in row_indices
+        }
+
+    def finalize_parameter_group(group, predicate):
+        return {
+            name: {
+                "gradient_nonzero": accumulated_gradient_flags[group][name],
+                "parameter_changed": not torch.equal(initial[name], parameter.detach()),
+            }
+            for name, parameter in named_parameters.items()
+            if predicate(name)
+        }
+
+    gradient_and_update_evidence = {
+        "all_four_shared_input_value_rows": finalize_row_evidence(
+            "all_four_shared_input_value_rows", "token_embedding.weight", range(40, 44),
+        ),
+        "both_output_role_rows": finalize_row_evidence(
+            "both_output_role_rows", "cognitive_state_role_embedding.weight", (1, 2),
+        ),
+        "both_task_and_evidence_type_rows": finalize_row_evidence(
+            "both_task_and_evidence_type_rows", "context_type_embedding.weight",
+            (TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID),
+        ),
+        "all_four_shared_output_rows": finalize_row_evidence(
+            "all_four_shared_output_rows", "lm_head.weight", range(20, 24),
+        ),
+        "record_encoder_parameters": finalize_parameter_group(
+            "record_encoder_parameters",
+            lambda name: name.startswith("cognitive_state_record_norm.")
+            or name.startswith("cognitive_state_record_mlp."),
+        ),
+        "cross_attention_parameters": finalize_parameter_group(
+            "cross_attention_parameters", lambda name: ".cognitive_state_cross_" in name,
+        ),
+    }
+
     def rows_pass(group):
         return all(
             item["gradient_nonzero"] and item["parameter_changed"]
-            for item in last_gradient_evidence[group].values()
+            for item in gradient_and_update_evidence[group].values()
         )
 
-    record_encoder_pass = bool(last_gradient_evidence["record_encoder_parameters"]) and all(
+    record_encoder_pass = bool(gradient_and_update_evidence["record_encoder_parameters"]) and all(
         item["gradient_nonzero"] and item["parameter_changed"]
-        for item in last_gradient_evidence["record_encoder_parameters"].values()
+        for item in gradient_and_update_evidence["record_encoder_parameters"].values()
     )
-    cross_attention_pass = bool(last_gradient_evidence["cross_attention_parameters"]) and all(
+    cross_attention_pass = bool(gradient_and_update_evidence["cross_attention_parameters"]) and all(
         item["gradient_nonzero"] and item["parameter_changed"]
-        for item in last_gradient_evidence["cross_attention_parameters"].values()
+        for item in gradient_and_update_evidence["cross_attention_parameters"].values()
     )
     training_diagnostics = {
         "seed": seed,
+        "final_readout_enabled": output_readout,
+        "initial_parameter_fingerprint": initial_fingerprint,
+        "optimizer_initial_state_sha256": optimizer_initial_state_sha256,
+        "training_batch_schedule_sha256": batch_schedule_digest.hexdigest(),
         "heldout_combinations": [list(x) for x in heldout_combinations],
         "train_combinations": [list(x) for x in train_combinations],
         "steps": steps,
         "parameters_changed": initial_fingerprint != fingerprint(model),
-        "gradient_and_update_evidence": last_gradient_evidence,
+        "gradient_and_update_evidence": gradient_and_update_evidence,
         "all_four_shared_input_value_rows_pass": rows_pass("all_four_shared_input_value_rows"),
         "both_type_embedding_rows_pass": rows_pass("both_task_and_evidence_type_rows"),
         "both_output_role_embedding_rows_pass": rows_pass("both_output_role_rows"),
@@ -378,112 +525,178 @@ def main():
         torch.backends.mkldnn.enabled = False
 
     rows = []
+    paired_integrity = []
     for seed, heldout in zip(SEEDS, HELDOUT_BY_SEED):
-        model, training = train_seed(seed, heldout)
-        train_combinations, heldout_combinations = split_factor_combinations(heldout)
-        seen_per_pair = {
-            f"{content}{channel}": evaluate_pair(model, (content, channel))
-            for content, channel in train_combinations
+        # Both arms start from the exact same single initialization.
+        torch.manual_seed(seed)
+        template = build_model(NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
+            d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
+            tie_embeddings=False, enable_lcsi=True,
+            enable_lcsi_role_conditioning=True,
+            enable_lcsi_role_output_readout=True,
+        ))
+        initial_state = {
+            name: tensor.detach().clone()
+            for name, tensor in template.state_dict().items()
         }
-        heldout_per_pair = evaluate_matching(model, heldout_combinations)
-        seen_eval = summarize(flatten_pair_results(seen_per_pair))
-        heldout_eval = summarize(flatten_pair_results(heldout_per_pair))
+        shared_initial_fingerprint = fingerprint(template)
+        del template
+
+        query_model, query_training = train_seed(
+            seed, heldout, output_readout=False, initial_state_dict=initial_state,
+        )
+        readout_model, readout_training = train_seed(
+            seed, heldout, output_readout=True, initial_state_dict=initial_state,
+        )
+        train_combinations, heldout_combinations = split_factor_combinations(heldout)
+
+        def evaluate_arm(model):
+            seen_per_pair = {
+                f"{content}{channel}": evaluate_pair(model, (content, channel))
+                for content, channel in train_combinations
+            }
+            heldout_per_pair = evaluate_matching(model, heldout_combinations)
+            return {
+                "seen_per_pair_permutation_results": seen_per_pair,
+                "seen": summarize(flatten_pair_results(seen_per_pair)),
+                "heldout_pair_permutation_results": heldout_per_pair,
+                "heldout": summarize(flatten_pair_results(heldout_per_pair)),
+            }
+
+        query_eval = evaluate_arm(query_model)
+        readout_eval = evaluate_arm(readout_model)
+        query_counts = parameter_counts(query_model)
+        readout_counts = parameter_counts(readout_model)
+        initial_equal = (
+            query_training["initial_parameter_fingerprint"] == shared_initial_fingerprint
+            and readout_training["initial_parameter_fingerprint"] == shared_initial_fingerprint
+        )
+        batches_equal = (
+            query_training["training_batch_schedule_sha256"]
+            == readout_training["training_batch_schedule_sha256"]
+        )
+        optimizer_states_equal = (
+            query_training["optimizer_initial_state_sha256"]
+            == readout_training["optimizer_initial_state_sha256"]
+        )
+        counts_equal = query_counts == readout_counts
+        paired_integrity.append({
+            "seed": seed,
+            "initial_state_identical_to_shared_template": initial_equal,
+            "training_batch_schedule_identical": batches_equal,
+            "optimizer_initial_states_identical": optimizer_states_equal,
+            "parameter_counts_identical": counts_equal,
+            "initial_parameter_fingerprint": shared_initial_fingerprint,
+            "training_batch_schedule_sha256": query_training["training_batch_schedule_sha256"],
+            "query_only_parameter_counts": query_counts,
+            "final_readout_parameter_counts": readout_counts,
+        })
+        delta_metrics = (
+            "content_accuracy", "channel_accuracy", "joint_accuracy",
+            "second_given_gold_first_accuracy",
+            "second_given_predicted_first_accuracy",
+        )
         rows.append({
             "seed": seed,
             "heldout_combinations": [list(x) for x in heldout_combinations],
-            "training": training,
-            "seen_per_pair_permutation_results": seen_per_pair,
-            "seen": seen_eval,
-            "heldout_pair_permutation_results": heldout_per_pair,
-            "heldout": heldout_eval,
+            "query_only": {"training": query_training, **query_eval},
+            "final_readout": {"training": readout_training, **readout_eval},
+            "paired_delta_readout_minus_query_only": {
+                metric: readout_eval["heldout"][metric] - query_eval["heldout"][metric]
+                for metric in delta_metrics
+            },
         })
 
-    heldout_content = [row["heldout"]["content_accuracy"] for row in rows]
-    heldout_channel = [row["heldout"]["channel_accuracy"] for row in rows]
-    heldout_joint = [row["heldout"]["joint_accuracy"] for row in rows]
-    seen_joint = [row["seen"]["joint_accuracy"] for row in rows]
+    heldout_content = [row["final_readout"]["heldout"]["content_accuracy"] for row in rows]
+    heldout_channel = [row["final_readout"]["heldout"]["channel_accuracy"] for row in rows]
+    heldout_joint = [row["final_readout"]["heldout"]["joint_accuracy"] for row in rows]
+    seen_joint = [row["final_readout"]["seen"]["joint_accuracy"] for row in rows]
+    query_joint = [row["query_only"]["heldout"]["joint_accuracy"] for row in rows]
+    paired_joint_delta = [
+        row["paired_delta_readout_minus_query_only"]["joint_accuracy"] for row in rows
+    ]
     matching_schedule_unique = len({frozenset(matching) for matching in HELDOUT_BY_SEED}) == len(HELDOUT_BY_SEED)
     all_heldout_pairs = {pair for matching in HELDOUT_BY_SEED for pair in matching}
     all_training_disjoint = all(
-        set(map(tuple, row["training"]["train_combinations"])).isdisjoint(
+        set(map(tuple, row["final_readout"]["training"]["train_combinations"])).isdisjoint(
             set(map(tuple, row["heldout_combinations"]))
         )
         for row in rows
     )
+    def gradient_update_contract_pass(training):
+        return (
+            training["all_four_shared_input_value_rows_pass"]
+            and training["both_type_embedding_rows_pass"]
+            and training["both_output_role_embedding_rows_pass"]
+            and training["all_four_shared_output_rows_pass"]
+            and training["record_encoder_parameters_pass"]
+            and training["cross_attention_parameters_pass"]
+        )
+
     gradients_pass = all(
-        row["training"]["all_four_shared_input_value_rows_pass"]
-        and row["training"]["both_type_embedding_rows_pass"]
-        and row["training"]["both_output_role_embedding_rows_pass"]
-        and row["training"]["all_four_shared_output_rows_pass"]
-        and row["training"]["record_encoder_parameters_pass"]
-        and row["training"]["cross_attention_parameters_pass"]
+        gradient_update_contract_pass(row["query_only"]["training"])
+        and gradient_update_contract_pass(row["final_readout"]["training"])
         for row in rows
     )
     permutations_balanced = all(
         all(counts == {"0": REPEATS_PER_PAIR // 2, "1": REPEATS_PER_PAIR // 2}
-            for counts in row["training"]["training_permutation_counts"].values())
-        and len(row["training"]["training_permutation_counts"]) == 12
+            for counts in row["final_readout"]["training"]["training_permutation_counts"].values())
+        and len(row["final_readout"]["training"]["training_permutation_counts"]) == 12
         for row in rows
     )
+    paired_initial_equal = all(item["initial_state_identical_to_shared_template"] for item in paired_integrity)
+    paired_batches_equal = all(item["training_batch_schedule_identical"] for item in paired_integrity)
+    paired_optimizer_states_equal = all(item["optimizer_initial_states_identical"] for item in paired_integrity)
+    paired_counts_equal = all(item["parameter_counts_identical"] for item in paired_integrity)
     gates = {
         "actual_lcsi_record_encoder_enabled": True,
         "cross_attention_state_path_used": True,
         "raw_context_prefix_not_used": True,
+        "paired_arms_share_exact_initial_state": paired_initial_equal,
+        "paired_arms_use_identical_training_batches_and_order": paired_batches_equal,
+        "paired_arms_have_identical_optimizer_initial_states": paired_optimizer_states_equal,
+        "paired_arms_have_identical_parameter_counts": paired_counts_equal,
         "train_heldout_combinations_disjoint": all_training_disjoint,
         "five_matching_splits_are_unique": matching_schedule_unique,
         "all_sixteen_factor_pairs_held_out_across_seeds": all_heldout_pairs == set(COMBINATIONS),
         "each_seed_has_four_heldout_pairs": all(len(row["heldout_combinations"]) == 4 for row in rows),
-        "each_seed_has_eight_heldout_pair_permutation_probes": all(row["heldout"]["examples"] == 8 for row in rows),
+        "each_seed_has_eight_heldout_pair_permutation_probes": all(row["final_readout"]["heldout"]["examples"] == 8 for row in rows),
         "training_permutations_balanced_for_all_twelve_seen_pairs": permutations_balanced,
         "all_four_value_rows_type_rows_output_rows_role_rows_and_lcsi_modules_receive_gradients_and_update": gradients_pass,
-        "all_seed_parameters_updated": all(row["training"]["parameters_changed"] for row in rows),
+        "all_seed_parameters_updated": all(row["final_readout"]["training"]["parameters_changed"] for row in rows)
+            and all(row["query_only"]["training"]["parameters_changed"] for row in rows),
         "seen_joint_combinations_learned": min(seen_joint) >= MIN_ACCURACY,
         "heldout_content_generalizes": min(heldout_content) >= MIN_ACCURACY,
         "heldout_channel_generalizes": min(heldout_channel) >= MIN_ACCURACY,
         "heldout_joint_generation_generalizes": min(heldout_joint) >= MIN_ACCURACY,
-        "all_outputs_well_formed": all(row["heldout"]["format_accuracy"] == 1.0 for row in rows),
-        "teacher_forced_and_incremental_second_logits_match": all(row["heldout"]["teacher_forced_incremental_consistency"] for row in rows),
-        "manual_incremental_generation_matches_generate_api": all(row["heldout"]["manual_incremental_generation_matches"] for row in rows),
+        "final_readout_paired_joint_accuracy_delta_positive": statistics.mean(paired_joint_delta) > 0.0,
+        "all_outputs_well_formed": all(row["final_readout"]["heldout"]["format_accuracy"] == 1.0 for row in rows),
+        "teacher_forced_and_incremental_second_logits_match": all(row["final_readout"]["heldout"]["teacher_forced_incremental_consistency"] for row in rows),
+        "manual_incremental_generation_matches_generate_api": all(row["final_readout"]["heldout"]["manual_incremental_generation_matches"] for row in rows),
+        "query_only_all_outputs_well_formed": all(row["query_only"]["heldout"]["format_accuracy"] == 1.0 for row in rows),
+        "query_only_teacher_forced_and_incremental_second_logits_match": all(row["query_only"]["heldout"]["teacher_forced_incremental_consistency"] for row in rows),
+        "query_only_manual_incremental_generation_matches_generate_api": all(row["query_only"]["heldout"]["manual_incremental_generation_matches"] for row in rows),
     }
     report = {
-        "schema_version": "adgi-lcsi-four-value-heldout-role-query-and-output-readout-v3",
-        "experiment": "five_seed_four_value_shared_value_typed_records_lcsi_role_conditioned_query_and_final_readout",
+        "schema_version": "adgi-lcsi-four-value-heldout-role-query-and-output-readout-paired-v4",
+        "experiment": "five_seed_paired_query_only_vs_role_conditioned_query_plus_final_readout",
         "environment": runtime_metadata(),
         "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "model_config": {
             "vocab_size": 64, "d_model": 32, "n_layers": 1, "n_heads": 4,
             "n_kv_heads": 2, "d_ff": 64, "max_seq_len": 8,
             "dropout": 0.0, "context_types": 6, "tie_embeddings": False,
-            "enable_lcsi": True, "enable_lcsi_role_conditioning": True, "enable_lcsi_role_output_readout": True,
+            "enable_lcsi": True, "enable_lcsi_role_conditioning": True,
         },
-        "parameter_counts": parameter_counts(build_model(NativeTransformerConfig(
-            vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
-            d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
-            tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=True, enable_lcsi_role_output_readout=True,
-        ))),
-        "baseline_lcsi_parameter_counts": parameter_counts(build_model(NativeTransformerConfig(
-            vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
-            d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
-            tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=False,
-        ))),
-        "role_conditioning_added_parameter_count": (
-            parameter_counts(build_model(NativeTransformerConfig(
-                vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
-                d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
-                tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=True, enable_lcsi_role_output_readout=True,
-            )))["total"]
-            - parameter_counts(build_model(NativeTransformerConfig(
-                vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
-                d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
-                tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=False,
-            )))["total"]
-        ),
-        "parameter_count_scope": "role-conditioned query plus final output readout vs same one-layer LCSI config without role conditioning; raw-prefix baseline is not parameter-matched",
+        "parameter_counts": paired_integrity[0]["final_readout_parameter_counts"],
+        "query_only_parameter_counts": paired_integrity[0]["query_only_parameter_counts"],
+        "parameter_count_scope": "paired query-only and query-plus-final-readout arms have identical architecture and parameter count; only the final-readout execution flag differs",
         "optimizer_config": {"name": "AdamW", "learning_rate": 0.006, "weight_decay": 0.0, "gradient_clip_norm": 1.0},
         "seeds": list(SEEDS),
         "factor_values": [0, 1, 2, 3],
         "heldout_combinations": [[list(pair) for pair in matching] for matching in HELDOUT_BY_SEED],
-        "training_steps_per_seed": STEPS,
+        "training_steps_per_seed_per_arm": STEPS,
         "training_pairs_per_seed": 12,
         "training_examples_per_pair_per_step": REPEATS_PER_PAIR,
         "training_permutation_counts_per_pair": {"0": REPEATS_PER_PAIR // 2, "1": REPEATS_PER_PAIR // 2},
@@ -494,6 +707,7 @@ def main():
         "shared_output_value_token_ids": list(OUTPUT_VALUE_IDS),
         "output_schema": ["content", "channel"],
         "output_role_schedule": list(ROLE_SCHEDULE),
+        "query_only_control": True,
         "role_conditioned_final_lm_readout": True,
         "output_role_embedding": {"rows": 3, "neutral_row": 0, "content_row": 1, "channel_row": 2, "initialization": "all-zero"},
         "output_role_id_mapping": {"0": "neutral", "1": "content slot", "2": "channel slot"},
@@ -506,26 +720,33 @@ def main():
             "heldout_joint_accuracy_min": min(heldout_joint),
             "seen_joint_accuracy_mean": statistics.mean(seen_joint),
             "seen_joint_accuracy_min": min(seen_joint),
+            "query_only_heldout_joint_accuracy_mean": statistics.mean(query_joint),
+            "query_only_heldout_joint_accuracy_min": min(query_joint),
+            "paired_joint_accuracy_delta_mean": statistics.mean(paired_joint_delta),
+            "paired_joint_accuracy_delta_min": min(paired_joint_delta),
         },
         "acceptance_threshold": MIN_ACCURACY,
         "acceptance_gates": gates,
         "failed_acceptance_gates": [key for key, passed in gates.items() if not passed],
+        "paired_integrity": paired_integrity,
         "per_seed": rows,
         "per_pair_across_seeds": {
             f"{content}{channel}": [
                 {
                     "seed": row["seed"],
-                    "heldout": f"{content}{channel}" in row["heldout_pair_permutation_results"],
-                    "results": row["heldout_pair_permutation_results"].get(f"{content}{channel}", {}),
+                    "heldout": f"{content}{channel}" in row["final_readout"]["heldout_pair_permutation_results"],
+                    "query_only_results": row["query_only"]["heldout_pair_permutation_results"].get(f"{content}{channel}", {}),
+                    "final_readout_results": row["final_readout"]["heldout_pair_permutation_results"].get(f"{content}{channel}", {}),
                 }
                 for row in rows
             ]
             for content, channel in COMBINATIONS
         },
         "interpretation": (
-            "Synthetic typed-record mechanism evidence only. This experiment executes the actual ADGI LCSI "
-            "record encoder and cross-attention path under the same four-value held-out protocol as the raw-prefix "
-            "baseline. It does not establish natural-language generalization or production readiness."
+            "Paired synthetic typed-record mechanism experiment. Each seed uses one shared initial state and "
+            "identical deterministic training batches for query-only and query-plus-final-readout arms. "
+            "This isolates the final-readout execution flag under the stated training protocol; it does not "
+            "establish natural-language generalization or production readiness."
         ),
     }
     output = Path(args.output)
@@ -538,7 +759,6 @@ def main():
         "output": str(output),
     }, indent=2))
     return 0 if all(gates.values()) else 1
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
