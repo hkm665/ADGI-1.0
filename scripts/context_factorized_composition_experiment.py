@@ -178,8 +178,17 @@ def main(output_path="artifacts/context_factorized_composition_experiment.json",
     print(json.dumps({"failed_acceptance_gates":failed,"aggregate":result["aggregate"],"output":str(p)},indent=2))
     return result
 
+def acceptance_exit_code(result):
+    """Make scientific acceptance failures fail the CLI/CI step."""
+    if not isinstance(result, dict) or not isinstance(result.get("failed_acceptance_gates"), list):
+        raise ValueError("experiment result must contain failed_acceptance_gates")
+    return 1 if result["failed_acceptance_gates"] else 0
+
+
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--output",default="artifacts/context_factorized_composition_experiment.json")
     parser.add_argument("--steps",type=int,default=STEPS)
-    args=parser.parse_args(); main(args.output,args.steps)
+    args=parser.parse_args()
+    result=main(args.output,args.steps)
+    raise SystemExit(acceptance_exit_code(result))
