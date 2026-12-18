@@ -414,6 +414,9 @@ def run(output,steps):
                             v for x in evaluated for v in x["per_hop_other_rhs_attention_mass"]),
                         "mean_total_attention_mass":statistics.mean(
                             v for x in evaluated for v in x["per_hop_total_attention_mass"]),
+                        "max_abs_attention_mass_error":max(
+                            abs(v - 1.0) for x in evaluated
+                            for v in x["per_hop_total_attention_mass"]),
                         "same_rhs_distractor_hop_count":sum(
                             v > 0 for x in evaluated
                             for v in x["per_hop_same_rhs_distractor_record_count"]),
@@ -468,12 +471,11 @@ def run(output,steps):
         )
     )
     gates["address_mass_partitions_sum_to_one"] = all(
-        abs(value - 1.0) <= 1e-5
+        depth_row["max_abs_attention_mass_error"] <= 1e-5
         for seed_row in per_seed
         for initialization in seed_row["initializations"]
         for split in initialization["splits"]
         for depth_row in split["depths"]
-        for value in (depth_row["mean_total_attention_mass"],)
     )
     gates["duplicate_rhs_distractor_scenarios_reported"] = all(
         sum(
