@@ -223,6 +223,15 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_unseen_symbol_kv_address_ablation.py
+      - name: Verify required KV evidence files
+        if: always()
+        run: |
+          set -e
+          for f in artifacts/context_iterative_kv_variable_binding.json \
+                   artifacts/context_unseen_symbol_kv_binding.json \
+                   artifacts/context_unseen_symbol_kv_address_ablation.json; do
+            test -s "$f" || { echo "MISSING: $f"; exit 1; }
+          done
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -239,4 +248,4 @@ jobs:
             artifacts/context_iterative_kv_variable_binding.json
             artifacts/context_unseen_symbol_kv_binding.json
             artifacts/context_unseen_symbol_kv_address_ablation.json
-          if-no-files-found: warn
+          if-no-files-found: error
