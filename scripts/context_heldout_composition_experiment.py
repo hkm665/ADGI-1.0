@@ -195,6 +195,8 @@ def evaluate(model, combinations, seed):
         "joint_accuracy": joint_correct / len(pair_groups),
         "content_confusion_rows_gold_cols_predicted": confusion["content"],
         "channel_confusion_rows_gold_cols_predicted": confusion["channel"],
+        "invalid_content_prediction_count": content_total - sum(sum(row) for row in confusion["content"]),
+        "invalid_channel_prediction_count": channel_total - sum(sum(row) for row in confusion["channel"]),
         "per_combination": per_combo,
     }
 
