@@ -434,6 +434,8 @@ if torch is not None:
    This is the execution primitive for staged context algorithms such as PICE.
    It deliberately does not create/use KV cache or logits. Intermediate ranges
    return pre-final-norm states; a range ending at n_layers applies final_norm.
+   cognitive_state_role_ids, when supplied, align with hidden-state positions:
+   0=neutral, 1=content output slot, 2=channel output slot.
    """
    if hidden_states.ndim!=3 or hidden_states.shape[0]<=0 or hidden_states.shape[1]<=0:
     raise ValueError("hidden_states must be a non-empty [batch, sequence, d_model] tensor")
@@ -741,7 +743,11 @@ if torch is not None:
    cognitive_state_attention_mask=None,cognitive_state_mode="pooled",
    cognitive_state_role_ids=None,
   ):
-   """Greedy generation with a bounded KV cache and optional cognitive prefix."""
+   """Greedy generation with a bounded KV cache and optional cognitive prefix.
+
+   Role-conditioned LCSI accepts a complete role-ID schedule spanning the prompt
+   and all requested generated positions; the cache path slices it per step.
+   """
    if max_new_tokens<0: raise ValueError("max_new_tokens must be non-negative")
    if cognitive_state_mode not in ("pooled", "cross_attention"):
     raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
