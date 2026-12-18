@@ -82,7 +82,7 @@ def train_seed(seed, heldout, steps=STEPS):
     config = NativeTransformerConfig(
         vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
         d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
-        tie_embeddings=False, enable_lcsi=True,
+        tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=True,
     )
     model = build_model(config)
     initial_fingerprint = fingerprint(model)
@@ -366,12 +366,12 @@ def main():
             "vocab_size": 64, "d_model": 32, "n_layers": 1, "n_heads": 4,
             "n_kv_heads": 2, "d_ff": 64, "max_seq_len": 8,
             "dropout": 0.0, "context_types": 6, "tie_embeddings": False,
-            "enable_lcsi": True,
+            "enable_lcsi": True, "enable_lcsi_role_conditioning": True,
         },
         "parameter_counts": parameter_counts(build_model(NativeTransformerConfig(
             vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
             d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
-            tie_embeddings=False, enable_lcsi=True,
+            tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=True,
         ))),
         "parameter_count_scope": "actual one-layer NativeTransformer with LCSI enabled; not parameter-matched to the raw typed-prefix baseline",
         "optimizer_config": {"name": "AdamW", "learning_rate": 0.006, "weight_decay": 0.0, "gradient_clip_norm": 1.0},
