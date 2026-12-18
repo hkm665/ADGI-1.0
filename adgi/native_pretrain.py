@@ -15,7 +15,7 @@ from .native_data import (
     round_source_corpus_fingerprint,
 )
 from .native_tokenizer import ByteBPETokenizer
-from .halc import HALCTokenizer
+from .halc import HALCTokenizer, mine_ngram_entries
 from .multi_round_extraction import LEDGER_SCHEMA, ledger_digest
 from .native_training import _validated_multi_round_metadata
 from .native_training import (
@@ -53,6 +53,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--d-ff", type=int)
     parser.add_argument("--tokenizer-backend", choices=("byte_bpe", "halc"), default="byte_bpe", help="tokenizer used by Native training")
     parser.add_argument("--halc-dictionary", help="JSON file containing explicitly approved HALC dictionary entries; required for --tokenizer-backend halc")
+    parser.add_argument("--halc-mine-candidates", action="store_true", help="mine an unapproved HALC candidate report from the training split only, then exit")
+    parser.add_argument("--halc-candidate-output", help="new JSON report path; required with --halc-mine-candidates and never overwritten")
+    parser.add_argument("--halc-min-frequency", type=int, default=3)
+    parser.add_argument("--halc-max-chars", type=int, default=8)
+    parser.add_argument("--halc-max-entries", type=int, default=4096)
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
     parser.add_argument("--require-provenance", action="store_true", help="reject documents without explicit license status and license reference")
