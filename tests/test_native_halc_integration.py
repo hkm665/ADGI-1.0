@@ -124,8 +124,15 @@ class NativeHALCIntegrationTests(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(main(common), 0)
             self.assertTrue(checkpoint.is_file())
+            resume_args = [
+                value for index, value in enumerate(common)
+                if value != "--halc-dictionary"
+                and (index == 0 or common[index - 1] != "--halc-dictionary")
+            ] + ["--resume", str(checkpoint)]
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(main(common + ["--resume", str(checkpoint)]), 0)
+                self.assertEqual(main(resume_args), 0)
+            with self.assertRaisesRegex(ValueError, "cannot be combined with --resume"):
+                main(common + ["--resume", str(checkpoint)])
             provider = NativeTransformerLanguageProvider.from_checkpoint(checkpoint)
             self.assertIsInstance(provider.tokenizer, HALCTokenizer)
             probe = "经理审批 + 推理端未见字符🙂"
