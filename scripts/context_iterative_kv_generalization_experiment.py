@@ -27,9 +27,9 @@ from scripts.context_iterative_kv_variable_binding import IterativeKeyValueReade
 from scripts.context_multihop_variable_binding_experiment import build_model_for_seed
 
 SEEDS = (1729, 2718, 31415, 42424, 65537)
-TRAIN_VARIABLE_IDS = tuple(range(10, 30))
+TRAIN_VARIABLE_IDS = tuple(range(10, 40))
 HELDOUT_VARIABLE_IDS = tuple(range(40, 48))
-CONSTANT_IDS = tuple(range(30, 34))
+CONSTANT_IDS = tuple(range(50, 54))
 TRAIN_DEPTHS = (1, 2, 3, 4)
 EVAL_DEPTHS = tuple(range(1, 9))
 BATCH_SIZE = 8
@@ -430,6 +430,13 @@ def main(output_path="artifacts/context_iterative_kv_generalization_experiment.j
             r["training"]["identity"]["training_schedule_sha256"]
             == r["training"]["orthogonal"]["training_schedule_sha256"] for r in per_seed
         ),
+        "paired_eval_record_order_schedules_identical": all(
+            len({
+                r["evaluation"][pool][str(depth)]["conditions"][condition][arm]["record_order_schedule_sha256"]
+                for condition in CONDITIONS for arm in ARMS
+            }) == 1
+            for r in per_seed for pool in POOLS for depth in EVAL_DEPTHS
+        ),
         "all_arms_update_model_and_reader": all(
             r["training"][arm]["changed_model_parameter_count"] > 0
             and r["training"][arm]["changed_reader_parameter_count"] > 0
@@ -482,6 +489,12 @@ def main(output_path="artifacts/context_iterative_kv_generalization_experiment.j
             "github_run_id": os.environ.get("GITHUB_RUN_ID"),
             "github_sha": os.environ.get("GITHUB_SHA"), "github_ref": os.environ.get("GITHUB_REF"),
             "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            "kv_reader_source_sha256": hashlib.sha256(
+                Path(__file__).with_name("context_iterative_kv_variable_binding.py").read_bytes()
+            ).hexdigest(),
+            "base_generator_sha256": hashlib.sha256(
+                Path(__file__).with_name("context_multihop_variable_binding_experiment.py").read_bytes()
+            ).hexdigest(),
         },
     }
     output = Path(output_path)
