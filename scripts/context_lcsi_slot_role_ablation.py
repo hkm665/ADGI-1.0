@@ -126,6 +126,20 @@ def make_schedule(seed, steps=STEPS):
     return schedule, digest.hexdigest()
 
 
+def acceptance_exit_code(result):
+    if not isinstance(result, dict) or not isinstance(result.get("failed_acceptance_gates"), list):
+        raise ValueError("experiment result must contain failed_acceptance_gates")
+    return 1 if result["failed_acceptance_gates"] else 0
+
+
+def module_digest(module):
+    digest = hashlib.sha256()
+    for name, parameter in sorted(module.named_parameters()):
+        digest.update(name.encode("utf-8"))
+        digest.update(bytes(parameter.detach().cpu().contiguous().view(torch.uint8).reshape(-1).tolist()))
+    return digest.hexdigest()
+
+
 def parameter_digest(model, slots):
     digest = hashlib.sha256()
     for name, parameter in sorted(
@@ -143,6 +157,7 @@ def train_arm(seed, schedule, *, enabled):
     slots = nn.Embedding(SLOT_COUNT, D_MODEL)
     nn.init.normal_(slots.weight, mean=0.0, std=0.02)
     initial = parameter_digest(model, slots)
+    initial_model = module_digest(model)
     initial_slots = slots.weight.detach().clone()
     slot_gradient_nonzero_seen = False
     optimizer = torch.optim.AdamW(
@@ -175,6 +190,7 @@ def train_arm(seed, schedule, *, enabled):
         optimizer.step()
         losses.append(float(loss.detach()))
     final = parameter_digest(model, slots)
+    final_model = module_digest(model)
     slot_gradient = slots.weight.grad
     model.eval()
     return (model, slots), {
@@ -186,6 +202,7 @@ def train_arm(seed, schedule, *, enabled):
         "initial_parameter_sha256": initial,
         "final_parameter_sha256": final,
         "parameters_changed": initial != final,
+        "model_parameters_changed": initial_model != final_model,
         "slot_embedding_changed": not torch.equal(slots.weight.detach(), initial_slots),
         "slot_embedding_gradient_nonzero_seen": slot_gradient_nonzero_seen,
         "loss_first_20_mean": statistics.mean(losses[:min(20, len(losses))]),
@@ -359,6 +376,10 @@ def main(output_path="artifacts/context_lcsi_slot_role_ablation.json", steps=STE
         "control_slot_embedding_parameters_remain_frozen": all(
             not r["control"]["training"]["slot_embedding_changed"] for r in results
         ),
+        "all_control_and_candidate_model_parameters_update": all(
+            r[arm]["training"]["model_parameters_changed"]
+            for r in results for arm in ("control", "candidate")
+        ),
         "paired_eval_record_order_schedule_identical_across_conditions": all(
             row["paired_permutation_schedule_identical"]
             for result in results
@@ -419,4 +440,4 @@ if __name__ == "__main__":
     parser.add_argument("--steps", type=int, default=STEPS)
     args = parser.parse_args()
     result = main(args.output, args.steps)
-    raise SystemExit(0 if not result["failed_acceptance_gates"] else 1)
+    raise SystemExit(acceptance_exit_code(result))
