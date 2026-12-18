@@ -22,6 +22,20 @@ class RecurrentDepthVariableBindingTests(unittest.TestCase):
             counts.append(sum(parameter.numel() for parameter in model.parameters()))
         self.assertEqual(len(set(counts)), 1)
 
+    def test_initial_parameters_match_across_recurrent_depths(self):
+        shallow = build_recurrent_model(2718, 1)
+        deep = build_recurrent_model(2718, 8)
+        shallow_parameters = dict(shallow.named_parameters())
+        deep_parameters = dict(deep.named_parameters())
+        self.assertEqual(shallow_parameters.keys(), deep_parameters.keys())
+        for name in shallow_parameters:
+            self.assertTrue(
+                torch.equal(shallow_parameters[name], deep_parameters[name]),
+                msg=f"initial parameter differs across recurrent depths: {name}",
+            )
+        self.assertEqual(shallow.config.n_layers, 1)
+        self.assertEqual(deep.config.n_layers, 8)
+
     def test_variable_bijection_preserves_oracle_answer(self):
         for depth in EVAL_DEPTHS:
             program = make_program(random.Random(300 + depth), depth)
