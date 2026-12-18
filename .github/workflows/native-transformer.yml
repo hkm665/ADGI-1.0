@@ -227,4 +227,4 @@ jobs:
             artifacts/context_multihop_variable_binding.json
             artifacts/context_recurrent_depth_variable_binding.json
             artifacts/context_iterative_kv_variable_binding.json\n            artifacts/context_unseen_symbol_kv_binding.json
-          if-no-files-found: warn
+          if-no-files-found: error
