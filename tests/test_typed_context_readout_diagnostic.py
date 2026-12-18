@@ -56,8 +56,11 @@ class TypedContextReadoutDiagnosticTests(unittest.TestCase):
         records0 = make_records([(0, 3)], [0])
         records1 = make_records([(0, 3)], [1])
         with torch.no_grad():
+            logits0 = model(records0)["logits"]
+            logits1 = model(records1)["logits"]
             out0 = model.generate(records0)
             out1 = model.generate(records1)
+        self.assertTrue(torch.allclose(logits0, logits1, atol=1e-6, rtol=1e-6))
         self.assertTrue(torch.equal(out0, out1))
         self.assertEqual(out0.shape, (1, 2))
 
