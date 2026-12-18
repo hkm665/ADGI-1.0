@@ -9,7 +9,7 @@ from scripts.context_heldout_composition_experiment import (
     CONTENT_TARGET_IDS, HELDOUT_BY_SEED, OUTPUT_VALUE_IDS, PROMPT, VALUE_CONTEXT_IDS,
     decode_context_records, encode_context_records, encode_rows, evaluate,
     make_training_batch, score_generated_sequence, slice_generated_tokens,
-    split_factor_combinations, tensor_fingerprint, _has_both_pair_permutations,
+    split_factor_combinations, tensor_fingerprint, parameter_fingerprint, _has_both_pair_permutations,
 )
 
 
@@ -227,10 +227,30 @@ class HeldoutJointAutoregressiveTests(unittest.TestCase):
         self.assertFalse(short["length_ok"])
         self.assertFalse(short["joint_correct"])
 
-    def test_tensor_fingerprint_does_not_require_numpy(self):
-        value = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
-        self.assertEqual(tensor_fingerprint(value), tensor_fingerprint(value.clone()))
-        self.assertNotEqual(tensor_fingerprint(value), tensor_fingerprint(value + 1))
+    def test_tensor_fingerprint_handles_scalar_vector_and_matrix(self):
+        values = (
+            torch.tensor(1.25),
+            torch.tensor([1.0, 2.0]),
+            torch.tensor([[1.0, 2.0], [3.0, 4.0]]),
+        )
+        for value in values:
+            self.assertEqual(tensor_fingerprint(value), tensor_fingerprint(value.clone()))
+            self.assertNotEqual(tensor_fingerprint(value), tensor_fingerprint(value + 1))
+
+    def test_parameter_fingerprint_handles_scalar_vector_and_matrix_parameters(self):
+        class FingerprintFixture(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.matrix = torch.nn.Parameter(torch.tensor([[1.0, 2.0], [3.0, 4.0]]))
+                self.vector = torch.nn.Parameter(torch.tensor([5.0, 6.0]))
+                self.scalar = torch.nn.Parameter(torch.tensor(7.0))
+
+        first = FingerprintFixture()
+        second = FingerprintFixture()
+        self.assertEqual(parameter_fingerprint(first), parameter_fingerprint(second))
+        with torch.no_grad():
+            second.scalar.add_(1.0)
+        self.assertNotEqual(parameter_fingerprint(first), parameter_fingerprint(second))
 
 
 if __name__ == "__main__":
