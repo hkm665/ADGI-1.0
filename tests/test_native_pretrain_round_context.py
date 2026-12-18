@@ -23,7 +23,7 @@ class NativePretrainRoundContextTests(unittest.TestCase):
         source = TextDocument(
             "doc-1", "The source document states A causes B.",
             "corpus/doc-1.txt", (evidence,),
-            source_group_id="source-family-1",
+            split_family_id="source-family-1",
             source_corpus_id="corpus-v1",
         )
         digest = round_source_corpus_fingerprint([source])
