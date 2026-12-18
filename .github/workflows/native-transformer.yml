@@ -203,6 +203,16 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_iterative_kv_variable_binding.py
+      - name: Iterative KV held-out-symbol and initialization ablation
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_iterative_kv_generalization_experiment.py
+      - name: Iterative KV held-out-symbol and initialization contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_iterative_kv_generalization_experiment.py
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
