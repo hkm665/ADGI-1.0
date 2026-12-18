@@ -133,6 +133,12 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
     ).hexdigest()
     generator = torch.Generator().manual_seed(seed + 1)
     last_gradient_evidence = None
+    # A module parameter need not receive a non-zero gradient in every batch.
+    # Track whether it receives a gradient at least once across the full fit,
+    # then compare its final value with the initial snapshot after all steps.
+    gradient_seen_during_training = {
+        name: False for name, _ in model.named_parameters()
+    }
     final_permutation_counts = {}
     batch_schedule_digest = hashlib.sha256()
     # The readout flag is the treatment variable, not part of the shared
@@ -184,6 +190,9 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
             ),
         )
         output["loss"].backward()
+        for parameter_name, parameter in model.named_parameters():
+            if parameter.grad is not None and torch.count_nonzero(parameter.grad).item() > 0:
+                gradient_seen_during_training[parameter_name] = True
         last_gradient_evidence = {
             "all_four_shared_input_value_rows": _row_evidence(
                 model.token_embedding.weight, initial["token_embedding.weight"], range(40, 44),
@@ -223,6 +232,26 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
             for item in last_gradient_evidence[group].values()
         )
 
+    def accumulated_group_evidence(predicate):
+        return {
+            name: {
+                "gradient_nonzero": gradient_seen_during_training[name],
+                "parameter_changed": not torch.equal(initial[name], parameter.detach()),
+            }
+            for name, parameter in model.named_parameters()
+            if predicate(name)
+        }
+
+    # Replace the final-batch-only module evidence with whole-fit evidence.
+    # This avoids treating a sparse/zero gradient on the last minibatch as
+    # proof that a parameter never participated in training.
+    last_gradient_evidence["record_encoder_parameters"] = accumulated_group_evidence(
+        lambda name: name.startswith("cognitive_state_record_norm.")
+        or name.startswith("cognitive_state_record_mlp."),
+    )
+    last_gradient_evidence["cross_attention_parameters"] = accumulated_group_evidence(
+        lambda name: ".cognitive_state_cross_" in name,
+    )
     record_encoder_pass = bool(last_gradient_evidence["record_encoder_parameters"]) and all(
         item["gradient_nonzero"] and item["parameter_changed"]
         for item in last_gradient_evidence["record_encoder_parameters"].values()
@@ -242,6 +271,7 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
         "steps": steps,
         "parameters_changed": initial_fingerprint != fingerprint(model),
         "gradient_and_update_evidence": last_gradient_evidence,
+        "module_gradient_evidence_scope": "any_training_step; parameter_changed_at_end",
         "all_four_shared_input_value_rows_pass": rows_pass("all_four_shared_input_value_rows"),
         "both_type_embedding_rows_pass": rows_pass("both_task_and_evidence_type_rows"),
         "both_output_role_embedding_rows_pass": rows_pass("both_output_role_rows"),
