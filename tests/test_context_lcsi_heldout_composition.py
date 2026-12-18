@@ -285,18 +285,28 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
 
     def test_role_conditioned_lcsi_layer_range_execution(self):
         model = tiny_lcsi_model()
+        model.eval()
         ids = torch.tensor([[40, 41]], dtype=torch.long)
         types = torch.tensor([[TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID]], dtype=torch.long)
         vectors, mask = encode_state(model, ids, types)
         tokens = torch.tensor([[1, PROMPT[1], PROMPT[2], OUTPUT_VALUE_IDS[2], OUTPUT_VALUE_IDS[1]]])
+        roles = torch.tensor([ROLE_SCHEDULE], dtype=torch.long)
         hidden = model.token_embedding(tokens)
         result = model.forward_layer_range(
             hidden, layer_start=0, layer_end=1,
             cognitive_state_vectors=vectors, cognitive_state_mask=mask,
             cognitive_state_mode="cross_attention",
-            cognitive_state_role_ids=torch.tensor([ROLE_SCHEDULE], dtype=torch.long),
+            cognitive_state_role_ids=roles,
+        )
+        canonical = model(
+            tokens, cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+            cognitive_state_mode="cross_attention", cognitive_state_role_ids=roles,
+            return_hidden_states=True,
         )
         self.assertEqual(result["hidden_states"].shape, hidden.shape)
+        self.assertTrue(torch.allclose(
+            result["hidden_states"], canonical["hidden_states"], atol=1e-6, rtol=1e-6,
+        ))
         with self.assertRaises(ValueError):
             model.forward_layer_range(
                 hidden, layer_start=0, layer_end=1,
