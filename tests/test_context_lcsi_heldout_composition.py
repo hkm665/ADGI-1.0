@@ -127,6 +127,14 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         )
         self.assertEqual(output["logits"].shape, (1, 3, 64))
 
+    def test_role_conditioning_adds_only_three_role_embedding_rows(self):
+        role_model = tiny_lcsi_model(role_conditioning=True)
+        baseline_model = tiny_lcsi_model(role_conditioning=False)
+        role_counts = parameter_counts(role_model)
+        baseline_counts = parameter_counts(baseline_model)
+        self.assertEqual(role_counts["output_role_embedding"], 3 * 32)
+        self.assertEqual(role_counts["total"] - baseline_counts["total"], 3 * 32)
+
     def test_role_conditioned_lcsi_state_dict_round_trips(self):
         model = tiny_lcsi_model()
         restored = tiny_lcsi_model()
