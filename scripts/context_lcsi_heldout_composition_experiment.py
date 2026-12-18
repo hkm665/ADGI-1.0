@@ -90,6 +90,18 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
     initial_fingerprint = fingerprint(model)
     initial = {name: parameter.detach().clone() for name, parameter in model.named_parameters()}
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.006, weight_decay=0.0)
+    optimizer_state = optimizer.state_dict()
+    optimizer_initial_signature = {
+        "state": optimizer_state["state"],
+        "param_groups": [
+            {key: value for key, value in group.items() if key != "params"}
+            for group in optimizer_state["param_groups"]
+        ],
+        "parameter_counts": [len(group["params"]) for group in optimizer.param_groups],
+    }
+    optimizer_initial_state_sha256 = hashlib.sha256(
+        json.dumps(optimizer_initial_signature, sort_keys=True).encode("utf-8")
+    ).hexdigest()
     generator = torch.Generator().manual_seed(seed + 1)
     last_gradient_evidence = None
     final_permutation_counts = {}
@@ -168,6 +180,7 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
         "seed": seed,
         "final_readout_enabled": output_readout,
         "initial_parameter_fingerprint": initial_fingerprint,
+        "optimizer_initial_state_sha256": optimizer_initial_state_sha256,
         "training_batch_schedule_sha256": batch_schedule_digest.hexdigest(),
         "heldout_combinations": [list(x) for x in heldout_combinations],
         "train_combinations": [list(x) for x in train_combinations],
@@ -441,11 +454,16 @@ def main():
             query_training["training_batch_schedule_sha256"]
             == readout_training["training_batch_schedule_sha256"]
         )
+        optimizer_states_equal = (
+            query_training["optimizer_initial_state_sha256"]
+            == readout_training["optimizer_initial_state_sha256"]
+        )
         counts_equal = query_counts == readout_counts
         paired_integrity.append({
             "seed": seed,
             "initial_state_identical_to_shared_template": initial_equal,
             "training_batch_schedule_identical": batches_equal,
+            "optimizer_initial_states_identical": optimizer_states_equal,
             "parameter_counts_identical": counts_equal,
             "initial_parameter_fingerprint": shared_initial_fingerprint,
             "training_batch_schedule_sha256": query_training["training_batch_schedule_sha256"],
@@ -484,13 +502,19 @@ def main():
         )
         for row in rows
     )
+    def gradient_update_contract_pass(training):
+        return (
+            training["all_four_shared_input_value_rows_pass"]
+            and training["both_type_embedding_rows_pass"]
+            and training["both_output_role_embedding_rows_pass"]
+            and training["all_four_shared_output_rows_pass"]
+            and training["record_encoder_parameters_pass"]
+            and training["cross_attention_parameters_pass"]
+        )
+
     gradients_pass = all(
-        row["final_readout"]["training"]["all_four_shared_input_value_rows_pass"]
-        and row["final_readout"]["training"]["both_type_embedding_rows_pass"]
-        and row["final_readout"]["training"]["both_output_role_embedding_rows_pass"]
-        and row["final_readout"]["training"]["all_four_shared_output_rows_pass"]
-        and row["final_readout"]["training"]["record_encoder_parameters_pass"]
-        and row["final_readout"]["training"]["cross_attention_parameters_pass"]
+        gradient_update_contract_pass(row["query_only"]["training"])
+        and gradient_update_contract_pass(row["final_readout"]["training"])
         for row in rows
     )
     permutations_balanced = all(
@@ -501,6 +525,7 @@ def main():
     )
     paired_initial_equal = all(item["initial_state_identical_to_shared_template"] for item in paired_integrity)
     paired_batches_equal = all(item["training_batch_schedule_identical"] for item in paired_integrity)
+    paired_optimizer_states_equal = all(item["optimizer_initial_states_identical"] for item in paired_integrity)
     paired_counts_equal = all(item["parameter_counts_identical"] for item in paired_integrity)
     gates = {
         "actual_lcsi_record_encoder_enabled": True,
@@ -508,6 +533,7 @@ def main():
         "raw_context_prefix_not_used": True,
         "paired_arms_share_exact_initial_state": paired_initial_equal,
         "paired_arms_use_identical_training_batches_and_order": paired_batches_equal,
+        "paired_arms_have_identical_optimizer_initial_states": paired_optimizer_states_equal,
         "paired_arms_have_identical_parameter_counts": paired_counts_equal,
         "train_heldout_combinations_disjoint": all_training_disjoint,
         "five_matching_splits_are_unique": matching_schedule_unique,
