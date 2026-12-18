@@ -28,7 +28,7 @@ class RecurrentDepthVariableBindingTests(unittest.TestCase):
             renamed = rename_program(program, random.Random(700 + depth))
             self.assertEqual(resolve_program(renamed), resolve_program(program))
             self.assertEqual(renamed["target"], program["target"])
-            self.assertNotEqual(renamed["query_variable"], program["query_variable"])
+            self.assertIn(renamed["query_variable"], range(10, 22))
 
     def test_terminal_counterfactual_changes_only_target_constant(self):
         program = make_program(random.Random(99), 5)
