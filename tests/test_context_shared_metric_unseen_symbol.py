@@ -12,6 +12,16 @@ from scripts.context_unseen_symbol_kv_binding import build_model, query_state
 
 
 class SharedMetricUnseenSymbolTests(unittest.TestCase):
+    def test_module_digest_changes_after_one_ulp_parameter_mutation(self):
+        module = nn.Linear(2, 2, bias=False)
+        before = _module_digest(module)
+        with torch.no_grad():
+            value = module.weight.view(-1)[0]
+            module.weight.view(-1)[0] = torch.nextafter(
+                value, torch.full_like(value, float("inf"))
+            )
+        self.assertNotEqual(before, _module_digest(module))
+
     def test_module_digest_includes_registered_buffers(self):
         left = nn.Linear(3, 2, bias=False)
         right = nn.Linear(3, 2, bias=False)
@@ -20,7 +30,7 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
         right.register_buffer("running_state", torch.tensor([1.0, 3.0]))
         self.assertNotEqual(_module_digest(left), _module_digest(right))
 
-    def test_digest_does_not_require_numpy_for_tensor_edge_cases(self):
+    def test_digest_does_not_require_numpy_and_matches_expected_bytes(self):
         values = {
             "int64": torch.tensor([1, -2, 300], dtype=torch.int64),
             "float32": torch.tensor([0.25, -1.5], dtype=torch.float32),
@@ -29,13 +39,19 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
             "scalar": torch.tensor(7, dtype=torch.int64),
             "empty": torch.empty((0, 3), dtype=torch.float32),
         }
-        with mock.patch.object(torch.Tensor, "numpy", side_effect=AssertionError("NumPy must not be used")):
-            for name, value in values.items():
-                with self.subTest(name=name):
+        for name, value in values.items():
+            expected = bytes(
+                value.detach().to(device="cpu").contiguous().reshape(-1)
+                .view(torch.uint8).tolist()
+            )
+            with self.subTest(name=name):
+                with mock.patch.object(torch.Tensor, "numpy",
+                                       side_effect=AssertionError("NumPy must not be used")):
                     digest = _digest([(name, value)])
                     raw = _tensor_bytes(value)
-                    self.assertEqual(len(digest), 64)
-                    self.assertEqual(len(raw), value.numel() * value.element_size())
+                self.assertEqual(len(digest), 64)
+                self.assertEqual(raw, expected)
+                self.assertEqual(len(raw), value.numel() * value.element_size())
 
     def test_shared_learnable_projection_is_the_same_module_for_query_and_key(self):
         reader = AddressReader(32, "shared_learnable", 17)
@@ -114,6 +130,11 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
             _, ev, _ = train_one(31415, schedule, mode)
             evidence.append(ev["initial_model_sha256"])
         self.assertEqual(len(set(evidence)), 1)
+        rng_evidence = []
+        for mode in MODES:
+            _, ev, _ = train_one(31415, schedule, mode)
+            rng_evidence.append(ev["training_rng_state_sha256"])
+        self.assertEqual(len(set(rng_evidence)), 1)
 
 
 if __name__ == "__main__":
