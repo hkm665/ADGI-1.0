@@ -165,7 +165,7 @@ def train_seed(seed: int, heldout, steps: int = STEPS):
     torch.manual_seed(seed)
     random.seed(seed)
     model = FactorizedTypedReadout()
-    initial = {name: parameter.detach().clone() for name, parameter in model.named_parameters()}
+    initial = {id(parameter): parameter.detach().clone() for parameter in model.parameters()}
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.006, weight_decay=0.0)
     train_pairs, _ = split_for_seed(heldout)
     pairs, permutations = [], []
@@ -203,8 +203,7 @@ def train_seed(seed: int, heldout, steps: int = STEPS):
     }
     parameter_change_evidence = {
         name: any(
-            not torch.equal(initial[next(key for key, value in model.named_parameters() if value is parameter)],
-                            parameter.detach())
+            not torch.equal(initial[id(parameter)], parameter.detach())
             for parameter in parameters
         )
         for name, parameters in parameter_groups.items()
