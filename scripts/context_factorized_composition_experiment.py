@@ -93,11 +93,13 @@ def train_seed(seed,heldout,*,steps=STEPS,auxiliary_weight=0.0,initial_state_dic
             consistency=(F.kl_div(clp,tpv,reduction="batchmean")+F.kl_div(tlp,cp,reduction="batchmean")
                 +F.kl_div(chlp,epv,reduction="batchmean")+F.kl_div(elp,chp,reduction="batchmean"))/4
             loss=loss+auxiliary_weight*factor_loss+auxiliary_weight*CONSISTENCY_WEIGHT*consistency
-            head_grad=head_grad or (model.factorized_value_head.weight.grad is not None
-                and torch.count_nonzero(model.factorized_value_head.weight.grad).item()>0)
             last_losses={"language":float(out["loss"].detach()),"factor":float(factor_loss.detach()),
                          "consistency":float(consistency.detach()),"total":float(loss.detach())}
-        loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); opt.step()
+        loss.backward()
+        if auxiliary_weight:
+            head_grad=head_grad or (model.factorized_value_head.weight.grad is not None
+                and torch.count_nonzero(model.factorized_value_head.weight.grad).item()>0)
+        torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); opt.step()
     named=dict(model.named_parameters())
     head_changed=any(not torch.equal(initial[n],named[n].detach()) for n in
         ("factorized_value_head.weight","factorized_value_head.bias"))
