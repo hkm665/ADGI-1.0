@@ -6,7 +6,7 @@ checked bitwise. A copy distribution over RHS symbols permits unseen IDs to
 be emitted without training their LM-head rows. Synthetic mechanism evidence.
 """
 from __future__ import annotations
-import argparse, hashlib, json, math, os, platform, random, statistics
+import argparse, copy, hashlib, json, math, os, platform, random, statistics
 from pathlib import Path
 import torch
 from torch import nn
@@ -132,6 +132,10 @@ def train(seed, schedule, init_mode):
     torch.manual_seed(seed)
     model = build_model(seed)
     reader = CopyKVReader(model.config.d_model, init_mode, seed)
+    # Capture the exact untrained model/reader state to distinguish a useful
+    # identity prior from generalization learned during optimization.
+    initial_model_snapshot = copy.deepcopy(model).eval()
+    initial_reader_snapshot = copy.deepcopy(reader).eval()
     train_geometry_before = _embedding_geometry(model.token_embedding.weight[list(TRAIN_IDS)])
     heldout_before = model.token_embedding.weight[list(HELDOUT_IDS)].detach().clone()
     # Held-out symbol rows may be read, but never receive gradient updates.
@@ -177,7 +181,7 @@ def train(seed, schedule, init_mode):
         "train_embedding_geometry_after":train_geometry_after,
         "loss_first_20":statistics.mean(losses[:20]),"loss_last_20":statistics.mean(losses[-20:]),
         "schedule_sha256":None,
-    }
+    }, (initial_model_snapshot, initial_reader_snapshot)
 
 @torch.no_grad()
 def step(model,reader,current,records):
@@ -251,7 +255,7 @@ def run(output,steps):
         schedule,sched_hash=build_schedule(seed,steps)
         init_rows=[]
         for mode in ("identity","independent_orthogonal"):
-            (model,reader),train_ev=train(seed,schedule,mode)
+            (model,reader),train_ev,(initial_model,initial_reader)=train(seed,schedule,mode)
             train_ev["schedule_sha256"]=sched_hash
             split_results=[]
             for split,ids in (("seen",EVAL_SEEN_IDS),("unseen",HELDOUT_IDS)):
@@ -263,10 +267,15 @@ def run(output,steps):
                         answer,hops=resolve(p)
                         if answer!=p["target"] or hops!=depth: raise AssertionError("bad oracle sample")
                     expanded=paired_order_programs(programs,seed*13+depth)
+                    initial_evaluated=evaluate(initial_model,initial_reader,expanded)
                     evaluated=evaluate(model,reader,expanded)
                     acc=statistics.mean(x["correct"] for x in evaluated)
+                    initial_acc=statistics.mean(x["correct"] for x in initial_evaluated)
                     invariant=statistics.mean(evaluated[i]["prediction"]==evaluated[i+1]["prediction"]
                                               for i in range(0,len(evaluated),2))
+                    initial_invariant=statistics.mean(
+                        initial_evaluated[i]["prediction"]==initial_evaluated[i+1]["prediction"]
+                        for i in range(0,len(initial_evaluated),2))
                     per_hop_diagnostics=[]
                     for hop in range(depth):
                         hop_rows=[x for x in evaluated if hop<len(x["per_hop_query_identity"])]
@@ -285,7 +294,9 @@ def run(output,steps):
                                 x["per_hop_token_correct"][hop] for x in hop_rows
                                 if hop<len(x["per_hop_token_correct"])),
                         })
-                    depths.append({"depth":depth,"accuracy":acc,"order_invariance":invariant,
+                    depths.append({"depth":depth,"initial_accuracy":initial_acc,
+                        "initial_order_invariance":initial_invariant,
+                        "accuracy":acc,"order_invariance":invariant,
                         "examples":len(programs),"per_hop_diagnostics":per_hop_diagnostics,
                         "mean_hop_lhs_hit":statistics.mean(
                             v for x in evaluated for v in x["per_hop_lhs_hit"]),
