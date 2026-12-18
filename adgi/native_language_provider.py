@@ -100,6 +100,14 @@ class NativeTransformerLanguageProvider:
             model = build_model(config)
             metadata = load_native_checkpoint(checkpoint, model, map_location=device)
             tokenizer_metadata = metadata.get("tokenizer_metadata") or {}
+            if tokenizer_metadata.get("schema") == HALCTokenizer.tokenizer_id:
+                # HALC IDs are dictionary-position dependent. Unlike legacy
+                # byte tokenizers, they must never load without the checkpoint
+                # fingerprint that freezes the exact surface-to-ID mapping.
+                if not isinstance(metadata.get("base_fingerprint_manifest"), Mapping):
+                    raise NativeLanguageProviderError(
+                        "HALC checkpoint is missing its frozen base fingerprint manifest"
+                    )
             prompt_contract_version = tokenizer_metadata.get(
                 "prompt_contract_version", SEMANTIC_FRAME_PROMPT_V1
             )
