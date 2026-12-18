@@ -6,11 +6,20 @@ from scripts.context_heldout_composition_experiment import (
     HELDOUT_BY_SEED, TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID,
 )
 from scripts.context_factorized_composition_experiment import (
-    build_experiment_model, factorized_record_targets, train_seed,
+    acceptance_exit_code, build_experiment_model, factorized_record_targets, train_seed,
 )
 
 
 class FactorizedContextSupervisionTests(unittest.TestCase):
+    def test_cli_exit_code_fails_closed_on_scientific_gate_failure(self):
+        self.assertEqual(acceptance_exit_code({"failed_acceptance_gates": []}), 0)
+        self.assertEqual(
+            acceptance_exit_code({"failed_acceptance_gates": ["heldout_joint_min_at_least_threshold"]}),
+            1,
+        )
+        with self.assertRaises(ValueError):
+            acceptance_exit_code({"acceptance_gates": {"all_pass": False}})
+
     def test_factor_targets_are_keyed_by_type_not_record_position(self):
         ids = torch.tensor([[41, 40], [40, 41]], dtype=torch.long)
         types = torch.tensor([
