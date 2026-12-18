@@ -21,6 +21,7 @@ class RecurrentDepthVariableBindingTests(unittest.TestCase):
         failed = [passed[0], {"training": {"initialization_changed": False, "changed_parameter_count": 0}}]
         self.assertTrue(all_training_arms_updated(passed))
         self.assertFalse(all_training_arms_updated(failed))
+        self.assertFalse(all_training_arms_updated(passed[:1]))
 
     def test_artifact_provenance_contains_exact_source_hashes(self):
         provenance = github_provenance()
