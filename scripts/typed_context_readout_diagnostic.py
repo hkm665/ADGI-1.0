@@ -5,6 +5,7 @@ held-out protocol. The copy oracle consumes encoded (value,type) records only.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
@@ -189,36 +190,49 @@ def train_seed(seed: int, heldout, steps: int = STEPS):
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
-    parameter_groups = {
-        "value_embedding": list(model.value_embedding.parameters()),
-        "type_embedding": list(model.type_embedding.parameters()),
-        "role_embedding": list(model.role_embedding.parameters()),
-        "output_role_queries": [model.query],
-        "typed_cross_attention": list(model.attention.parameters()),
-        "shared_output_head": list(model.output.parameters()),
+
+    def row_evidence(parameter):
+        grad = parameter.grad
+        return {
+            "gradient_nonzero": [
+                grad is not None and torch.count_nonzero(grad[row]).item() > 0
+                for row in range(parameter.shape[0])
+            ],
+            "parameter_changed": [
+                not torch.equal(initial[id(parameter)][row], parameter.detach()[row])
+                for row in range(parameter.shape[0])
+            ],
+        }
+
+    row_diagnostics = {
+        "value_embedding": row_evidence(model.value_embedding.weight),
+        "type_embedding": row_evidence(model.type_embedding.weight),
+        "role_embedding": row_evidence(model.role_embedding.weight),
+        "output_role_queries": row_evidence(model.query),
+        "shared_output_head": row_evidence(model.output.weight),
     }
-    gradient_evidence = {
-        name: any(
-            parameter.grad is not None and torch.count_nonzero(parameter.grad).item() > 0
-            for parameter in parameters
-        )
-        for name, parameters in parameter_groups.items()
+    attention_gradient = {
+        name: parameter.grad is not None and torch.count_nonzero(parameter.grad).item() > 0
+        for name, parameter in model.attention.named_parameters()
     }
-    parameter_change_evidence = {
-        name: any(
-            not torch.equal(initial[id(parameter)], parameter.detach())
-            for parameter in parameters
-        )
-        for name, parameters in parameter_groups.items()
+    attention_changed = {
+        name: not torch.equal(initial[id(parameter)], parameter.detach())
+        for name, parameter in model.attention.named_parameters()
     }
+    required_rows_pass = all(
+        all(evidence["gradient_nonzero"]) and all(evidence["parameter_changed"])
+        for evidence in row_diagnostics.values()
+    )
+    attention_pass = all(attention_gradient.values()) and all(attention_changed.values())
     diagnostics = {
         "optimizer_steps": steps,
         "training_pairs": len(train_pairs),
         "training_examples_per_step": len(pairs),
-        "gradient_evidence_by_group": gradient_evidence,
-        "parameter_change_evidence_by_group": parameter_change_evidence,
-        "all_functional_groups_have_nonzero_gradient": all(gradient_evidence.values()),
-        "all_functional_groups_changed": all(parameter_change_evidence.values()),
+        "row_level_gradient_and_update_evidence": row_diagnostics,
+        "attention_gradient_by_parameter": attention_gradient,
+        "attention_parameter_change_by_parameter": attention_changed,
+        "all_value_type_role_query_and_output_rows_receive_gradients_and_update": required_rows_pass,
+        "all_attention_parameters_receive_gradients_and_update": attention_pass,
     }
     model.eval()
     return model, diagnostics
@@ -230,6 +244,12 @@ def evaluate_pairs(model, pairs):
     for pair in pairs:
         for permutation in (0, 1):
             records = make_records([pair], [permutation])
+            memory = model.encode(records)
+            first_logits = model.step_logits(memory, 0)
+            first_predicted = first_logits.argmax(dim=-1)
+            second_autoregressive_logits = model.step_logits(memory, 1, first_predicted)
+            gold_first = torch.tensor([pair[0]], dtype=torch.long)
+            second_gold_first_logits = model.step_logits(memory, 1, gold_first)
             predicted = model.generate(records)[0].tolist()
             rows.append({
                 "pair": list(pair),
@@ -239,8 +259,28 @@ def evaluate_pairs(model, pairs):
                 "content_correct": predicted[0] == pair[0],
                 "channel_correct": predicted[1] == pair[1],
                 "joint_correct": predicted == list(pair),
+                "second_correct_given_gold_first": second_gold_first_logits.argmax(dim=-1).item() == pair[1],
+                "second_correct_given_predicted_first": second_autoregressive_logits.argmax(dim=-1).item() == pair[1],
             })
     return rows
+
+
+def parameter_counts(model):
+    modules = {
+        "value_embedding": model.value_embedding,
+        "type_embedding": model.type_embedding,
+        "role_embedding": model.role_embedding,
+        "typed_cross_attention": model.attention,
+        "layer_norm": model.norm,
+        "shared_output_head": model.output,
+    }
+    counts = {
+        name: sum(parameter.numel() for parameter in module.parameters())
+        for name, module in modules.items()
+    }
+    counts["output_role_queries"] = model.query.numel()
+    counts["total"] = sum(parameter.numel() for parameter in model.parameters())
+    return counts
 
 
 def runtime_metadata():
@@ -283,6 +323,8 @@ def run_experiment(steps: int = STEPS):
                 "content_accuracy": sum(r["content_correct"] for r in seen_rows) / len(seen_rows),
                 "channel_accuracy": sum(r["channel_correct"] for r in seen_rows) / len(seen_rows),
                 "joint_accuracy": sum(r["joint_correct"] for r in seen_rows) / len(seen_rows),
+                "second_given_gold_first_accuracy": sum(r["second_correct_given_gold_first"] for r in seen_rows) / len(seen_rows),
+                "second_given_predicted_first_accuracy": sum(r["second_correct_given_predicted_first"] for r in seen_rows) / len(seen_rows),
                 "predictions": seen_rows,
             },
             "heldout": {
@@ -290,6 +332,8 @@ def run_experiment(steps: int = STEPS):
                 "content_accuracy": sum(r["content_correct"] for r in heldout_rows) / len(heldout_rows),
                 "channel_accuracy": sum(r["channel_correct"] for r in heldout_rows) / len(heldout_rows),
                 "joint_accuracy": sum(r["joint_correct"] for r in heldout_rows) / len(heldout_rows),
+                "second_given_gold_first_accuracy": sum(r["second_correct_given_gold_first"] for r in heldout_rows) / len(heldout_rows),
+                "second_given_predicted_first_accuracy": sum(r["second_correct_given_predicted_first"] for r in heldout_rows) / len(heldout_rows),
                 "predictions": heldout_rows,
             },
         })
@@ -303,11 +347,12 @@ def run_experiment(steps: int = STEPS):
     seen_pass = all(row["seen"]["joint_accuracy"] >= MIN_ACCURACY for row in results)
     heldout_pass = all(row["heldout"]["joint_accuracy"] >= MIN_ACCURACY for row in results)
     training_contract_pass = all(
-        row["training_diagnostics"]["all_functional_groups_have_nonzero_gradient"]
-        and row["training_diagnostics"]["all_functional_groups_changed"]
+        row["training_diagnostics"]["all_value_type_role_query_and_output_rows_receive_gradients_and_update"]
+        and row["training_diagnostics"]["all_attention_parameters_receive_gradients_and_update"]
         for row in results
     )
-    accepted = oracle_pass and seen_pass and heldout_pass and training_contract_pass
+    matching_schedule_unique = len({frozenset(matching) for matching in HELDOUT_BY_SEED}) == len(HELDOUT_BY_SEED)
+    accepted = oracle_pass and matching_schedule_unique and seen_pass and heldout_pass and training_contract_pass
     per_pair = {}
     for pair in COMBINATIONS:
         key = f"{pair[0]}{pair[1]}"
@@ -322,7 +367,8 @@ def run_experiment(steps: int = STEPS):
         ]
     return {
         "environment": runtime_metadata(),
-        "schema_version": "adgi-factorized-typed-readout-v2",
+        "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "schema_version": "adgi-factorized-typed-readout-v3",
         "experiment": "four_value_factorized_typed_context_readout",
         "scope": "synthetic typed-copy mechanism diagnostic; not natural-language generalization",
         "steps_per_seed": steps,
@@ -333,11 +379,15 @@ def run_experiment(steps: int = STEPS):
         "training_examples_per_pair_per_step": REPEATS_PER_PAIR,
         "training_permutation_counts_per_pair": {"0": REPEATS_PER_PAIR // 2, "1": REPEATS_PER_PAIR // 2},
         "model_config": {"d_model": 32, "n_heads": 4, "dropout": 0.0, "value_classes": 4, "type_classes": 2, "output_role_queries": 2},
+        "parameter_counts": parameter_counts(FactorizedTypedReadout()),
+        "parameter_count_scope": "lightweight standalone factorized readout; not parameter-matched to decoder-only NativeTransformer",
+        "scientific_scope": "tests whether explicit type-factorized readout solves this synthetic typed-copy split; not evidence of natural-language composition or production LCSI integration",
         "optimizer_config": {"name": "AdamW", "learning_rate": 0.006, "weight_decay": 0.0, "gradient_clip_norm": 1.0},
         "output_contract": {"order": ["content", "channel"], "shared_output_classes": list(OUTPUT_IDS), "generation_api_calls_per_pair_per_permutation": 1, "second_field_conditioning": "first predicted value"},
         "heldout_probes_per_seed": 8,
         "heldout_gate_interpretation": "0.95 over 8 deterministic probes requires 8/8 correct; not a confidence interval",
         "copy_oracle": {"all_16_pairs_both_permutations_pass": oracle_pass, "predictions": oracle_rows},
+        "matching_schedule_unique": matching_schedule_unique,
         "per_seed": results,
         "per_pair_across_seeds": per_pair,
         "mean_heldout_joint_accuracy": sum(r["heldout"]["joint_accuracy"] for r in results) / len(results),
@@ -345,6 +395,7 @@ def run_experiment(steps: int = STEPS):
         "acceptance_threshold": MIN_ACCURACY,
         "acceptance_gates": {
             "copy_oracle_all_pairs_both_orders": oracle_pass,
+            "heldout_matchings_are_unique": matching_schedule_unique,
             "seen_joint_accuracy_each_seed": seen_pass,
             "heldout_joint_accuracy_each_seed": heldout_pass,
             "all_parameters_receive_gradients_and_update_each_seed": training_contract_pass,
