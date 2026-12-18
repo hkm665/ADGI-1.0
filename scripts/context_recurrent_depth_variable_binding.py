@@ -260,6 +260,15 @@ def evaluate_depth(model, depth: int, *, seed: int):
     }
 
 
+def all_training_arms_updated(results):
+    """Return true only when every formal seed/depth arm changed parameters."""
+    return bool(results) and all(
+        row.get("training", {}).get("initialization_changed") is True
+        and row.get("training", {}).get("changed_parameter_count", 0) > 0
+        for row in results
+    )
+
+
 def main(output_path="artifacts/context_recurrent_depth_variable_binding.json", steps=STEPS):
     torch.set_num_threads(1)
     results = []
