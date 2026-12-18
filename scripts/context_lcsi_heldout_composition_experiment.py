@@ -27,7 +27,7 @@ def fingerprint(model):
     h = hashlib.sha256()
     for name, parameter in sorted(model.named_parameters()):
         h.update(name.encode())
-        h.update(bytes(parameter.detach().cpu().contiguous().view(torch.uint8).reshape(-1).tolist()))
+        h.update(bytes(parameter.detach().cpu().contiguous().reshape(-1).view(torch.uint8).tolist()))
     return h.hexdigest()
 
 def as_state_records(context_ids, context_types):
