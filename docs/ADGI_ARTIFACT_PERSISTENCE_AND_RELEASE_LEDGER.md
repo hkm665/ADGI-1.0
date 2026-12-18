@@ -7,10 +7,10 @@ commit and repository path can be fetched from GitHub.
 ## Current alpha.89 candidate evidence (2026-12-19)
 
 Current PR #133 branch: `chatgpt/release-candidate-alpha89-integration-20261217`.
-Current branch HEAD: `5ebe36e1c2d3bfbb1a5e351f738e373a628757b4`.
-The last code-bearing candidate snapshot was `dbe29b4818e6cf4957d558136aeba60821389398`; the commits from that snapshot to the current HEAD add and refresh the workspace index and engineering handoff, plus this evidence-ledger update.
+Current branch HEAD when this ledger was refreshed: `57ffddfb5069ce95860598a853f479a028a00b75`.
+The last code-bearing candidate snapshot remains `dbe29b4818e6cf4957d558136aeba60821389398`; intervening changes are documented as workspace, handoff, and evidence-ledger updates. Recheck the exact changed-file list before assuming no code has changed since that snapshot.
 
-At `dbe29b4`, Package Build `50384764225`, Native Transformer `50384764498`, and Test suite `50384764130` succeeded. On the current documentation HEAD, Package Build `50406565241` and Test suite `50406565120` are queued. The Native Transformer result is from the prior code-bearing SHA; do not describe it as a new run on the documentation HEAD. PR #133 remains Draft and unmerged.
+At `dbe29b4`, Package Build `50384764225`, Native Transformer `50384764498`, and Test suite `50384764130` succeeded. On exact HEAD `57ffddf`, Package Build `50406819881`, Test suite `50406819859`, and Native Transformer `50406819936` are pending. No current-HEAD success is claimed until these runs complete. PR #133 remains Draft and unmerged.
 
 | Work item | Durable location | State | Notes |
 |---|---|---|---|
