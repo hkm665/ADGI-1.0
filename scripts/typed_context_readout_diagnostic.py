@@ -254,8 +254,10 @@ def evaluate_pairs(model, pairs):
             rows.append({
                 "pair": list(pair),
                 "permutation": permutation,
-                "predicted": predicted,
-                "expected": list(pair),
+                "predicted_class_indices": predicted,
+                "expected_class_indices": list(pair),
+                "predicted_token_ids": [OUTPUT_IDS[index] for index in predicted],
+                "expected_token_ids": [OUTPUT_IDS[index] for index in pair],
                 "content_correct": predicted[0] == pair[0],
                 "channel_correct": predicted[1] == pair[1],
                 "joint_correct": predicted == list(pair),
@@ -339,11 +341,11 @@ def run_experiment(steps: int = STEPS):
         })
     oracle_rows = [
         {"pair": list(pair), "permutation": permutation,
-         "predicted_ids": copy_oracle(encode_records(*pair, permutation)),
-         "expected_ids": [OUTPUT_IDS[pair[0]], OUTPUT_IDS[pair[1]]]}
+         "predicted_token_ids": copy_oracle(encode_records(*pair, permutation)),
+         "expected_token_ids": [OUTPUT_IDS[pair[0]], OUTPUT_IDS[pair[1]]]}
         for pair in COMBINATIONS for permutation in (0, 1)
     ]
-    oracle_pass = all(r["predicted_ids"] == r["expected_ids"] for r in oracle_rows)
+    oracle_pass = all(r["predicted_token_ids"] == r["expected_token_ids"] for r in oracle_rows)
     seen_pass = all(row["seen"]["joint_accuracy"] >= MIN_ACCURACY for row in results)
     heldout_pass = all(row["heldout"]["joint_accuracy"] >= MIN_ACCURACY for row in results)
     training_contract_pass = all(
@@ -383,7 +385,16 @@ def run_experiment(steps: int = STEPS):
         "parameter_count_scope": "lightweight standalone factorized readout; not parameter-matched to decoder-only NativeTransformer",
         "scientific_scope": "tests whether explicit type-factorized readout solves this synthetic typed-copy split; not evidence of natural-language composition or production LCSI integration",
         "optimizer_config": {"name": "AdamW", "learning_rate": 0.006, "weight_decay": 0.0, "gradient_clip_norm": 1.0},
-        "output_contract": {"order": ["content", "channel"], "shared_output_classes": list(OUTPUT_IDS), "generation_api_calls_per_pair_per_permutation": 1, "second_field_conditioning": "first predicted value"},
+        "output_contract": {
+            "order": ["content", "channel"],
+            "neural_output_representation": "class indices 0..3; generate() does not return vocabulary token IDs",
+            "output_class_indices": list(FACTOR_VALUES),
+            "class_index_to_token_id": {str(index): OUTPUT_IDS[index] for index in FACTOR_VALUES},
+            "shared_output_token_ids": list(OUTPUT_IDS),
+            "copy_oracle_output_representation": "vocabulary token IDs",
+            "generation_api_calls_per_pair_per_permutation": 1,
+            "second_field_conditioning": "first predicted class index",
+        },
         "heldout_probes_per_seed": 8,
         "heldout_gate_interpretation": "0.95 over 8 deterministic probes requires 8/8 correct; not a confidence interval",
         "copy_oracle": {"all_16_pairs_both_permutations_pass": oracle_pass, "predictions": oracle_rows},
