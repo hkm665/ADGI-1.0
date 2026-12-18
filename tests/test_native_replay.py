@@ -63,8 +63,32 @@ class ApprovedReplayBufferTests(unittest.TestCase):
         buffer.add(self.example(12), provenance=self.provenance(task="code", source="c1"))
         one, two = buffer.sample(3, seed=13), buffer.sample(3, seed=13)
         self.assertEqual([x["provenance"] for x in one], [x["provenance"] for x in two])
-        self.assertEqual(one[0]["provenance"]["task_family"], "code")
-        self.assertEqual(one[1]["provenance"]["task_family"], "dialogue")
+        counts = {
+            family: sum(item["provenance"]["task_family"] == family for item in one)
+            for family in ("code", "dialogue")
+        }
+        self.assertEqual(counts, {"code": 1, "dialogue": 2})
+
+    def test_small_replay_budget_rotates_across_all_task_families(self):
+        buffer = ApprovedReplayBuffer()
+        families = ("code", "dialogue", "math", "planning", "structured-data")
+        for index, family in enumerate(families):
+            self.assertTrue(buffer.add(
+                self.example(4 + index * 10),
+                provenance=self.provenance(task=family, source=f"family-{index}"),
+            )["accepted"])
+        selected = {
+            buffer.sample(1, seed=seed)[0]["provenance"]["task_family"]
+            for seed in range(128)
+        }
+        self.assertSetEqual(selected, set(families))
+        for seed in range(16):
+            first = buffer.sample(2, seed=seed)
+            second = buffer.sample(2, seed=seed)
+            self.assertEqual(
+                [item["provenance"]["task_family"] for item in first],
+                [item["provenance"]["task_family"] for item in second],
+            )
 
     def test_restore_rejects_aggregate_over_capacity_without_truncating(self):
         buffer = ApprovedReplayBuffer(max_examples=4, max_tokens=4)
