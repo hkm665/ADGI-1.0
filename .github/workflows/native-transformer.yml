@@ -102,6 +102,10 @@ jobs:
         run: python -m pytest -q tests/test_multi_round_extraction.py tests/test_multi_round_training_metadata.py tests/test_mrke_source_corpus_fingerprint.py tests/test_native_pretrain_mrke.py
       - name: Native pretraining CLI contract
         run: python -m adgi.native_pretrain --help
+      - name: Native HALC tokenizer integration contracts
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests -p 'test_native_halc_integration.py' -v
       - name: Native training checkpoint lifecycle and resume
         run: python -m unittest discover -s tests -p 'test_native_training.py' -v
       - name: Native continual learning Fisher EWC and replay lifecycle
@@ -129,6 +133,16 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/context_compositional_experiment.py
+      - name: Leakage-safe held-out factor composition generalization
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_heldout_composition_experiment.py
+      - name: Held-out factor composition split and independent-target contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_heldout_composition.py
       - name: Development-seed optimizer sensitivity diagnostic
         if: always()
         env:

@@ -29,6 +29,7 @@ from .language_provider import (
 from .native_training import CHECKPOINT_SCHEMA, load_native_checkpoint
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from .native_tokenizer import ByteBPETokenizer
+from .halc import HALCTokenizer
 from .cmr_lcsi_adapter import build_cmr_cognitive_state
 from .native_semantic_prompt import (
     SEMANTIC_FRAME_PROMPT_V1,
@@ -99,6 +100,14 @@ class NativeTransformerLanguageProvider:
             model = build_model(config)
             metadata = load_native_checkpoint(checkpoint, model, map_location=device)
             tokenizer_metadata = metadata.get("tokenizer_metadata") or {}
+            if tokenizer_metadata.get("schema") == HALCTokenizer.tokenizer_id:
+                # HALC IDs are dictionary-position dependent. Unlike legacy
+                # byte tokenizers, they must never load without the checkpoint
+                # fingerprint that freezes the exact surface-to-ID mapping.
+                if not isinstance(metadata.get("base_fingerprint_manifest"), Mapping):
+                    raise NativeLanguageProviderError(
+                        "HALC checkpoint is missing its frozen base fingerprint manifest"
+                    )
             prompt_contract_version = tokenizer_metadata.get(
                 "prompt_contract_version", SEMANTIC_FRAME_PROMPT_V1
             )
@@ -107,18 +116,24 @@ class NativeTransformerLanguageProvider:
                     f"checkpoint prompt contract is incompatible: {prompt_contract_version}"
                 )
             tokenizer_name = tokenizer_metadata.get("tokenizer")
-            if tokenizer_name in (None, "utf8-byte-v1"):
+            if tokenizer_metadata.get("schema") == HALCTokenizer.tokenizer_id:
+                tokenizer = HALCTokenizer.from_metadata(tokenizer_metadata)
+            elif tokenizer_name in (None, "utf8-byte-v1"):
                 tokenizer = ByteTokenizer()
             elif tokenizer_name == ByteBPETokenizer.tokenizer_id:
                 tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
             else:
                 raise NativeLanguageProviderError(
-                    f"checkpoint tokenizer is incompatible: {tokenizer_name}"
+                    f"checkpoint tokenizer is incompatible: {tokenizer_name or tokenizer_metadata.get('schema')}"
                 )
             if config.vocab_size != tokenizer.vocab_size:
                 raise NativeLanguageProviderError(
                     "checkpoint model vocabulary does not match tokenizer metadata"
                 )
+        except NativeLanguageProviderError:
+            # Preserve deliberate fail-closed diagnostics (for example, a HALC
+            # checkpoint missing its frozen tokenizer fingerprint).
+            raise
         except Exception as exc:
             raise NativeLanguageProviderError(
                 f"native checkpoint could not be loaded: {type(exc).__name__}"

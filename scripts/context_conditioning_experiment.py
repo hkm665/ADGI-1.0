@@ -162,11 +162,15 @@ def train(mode, seed, *, learning_rate=LEARNING_RATE, steps=STEPS):
         x, y, raw_tokens, raw_types = make_batch(BATCH_SIZE, generator)
         tokens, types = encode_mode(mode, raw_tokens, raw_types)
         if mode == "robust_combined":
-            corrupt_content = torch.rand((BATCH_SIZE, 1), generator=generator) < 0.10
-            corrupt_channel = torch.rand((BATCH_SIZE, 1), generator=generator) < 0.10
-            tokens = torch.where(corrupt_content, torch.full_like(tokens, NEUTRAL_TOKEN), tokens)
-            types = torch.where(corrupt_channel,
-                torch.where(types == CHANNEL_A, CHANNEL_B, CHANNEL_A), types)
+            # Train explicit fallback paths: one third clean, one third with
+            # content absent, and one third with channel absent. Never remove
+            # both factors in the same example because the target is then
+            # information-theoretically ambiguous.
+            dropout_mode = torch.randint(0, 3, (BATCH_SIZE, 1), generator=generator)
+            drop_content = dropout_mode == 1
+            drop_channel = dropout_mode == 2
+            tokens = torch.where(drop_content, torch.full_like(tokens, NEUTRAL_TOKEN), tokens)
+            types = torch.where(drop_channel, torch.full_like(types, NEUTRAL_CHANNEL), types)
         labels = y.clone()
         labels[:, 0] = -100
         model.train()
@@ -245,9 +249,10 @@ def main():
             summary["combined"]["clean"]["accuracy"] >= 0.95
             and summary["combined"]["both_swap"]["accuracy"] <= 0.10
         ),
-        "noisy_context_training_is_robust": (
-            summary["robust_combined"]["clean"]["accuracy"] >= 0.90
-            and summary["robust_combined"]["both_swap"]["accuracy"] <= 0.15
+        "single_factor_dropout_fallback_is_robust": (
+            summary["robust_combined"]["clean"]["accuracy"] >= 0.95
+            and summary["robust_combined"]["neutral_content"]["accuracy"] >= 0.95
+            and summary["robust_combined"]["neutral_channel"]["accuracy"] >= 0.95
         ),
         "context_reduces_loss": context_loss_ratio < 0.65,
     }
@@ -259,6 +264,14 @@ def main():
     }
     gates["all_seed_clean_accuracy_passes"] = all(
         value == len(SEEDS) for value in per_seed_passes.values()
+    )
+    per_seed_dropout_fallback_passes = sum(
+        row["results"]["robust_combined"]["neutral_content"]["accuracy"] >= 0.95
+        and row["results"]["robust_combined"]["neutral_channel"]["accuracy"] >= 0.95
+        for row in rows
+    )
+    gates["all_seed_dropout_fallback_passes"] = (
+        per_seed_dropout_fallback_passes == len(SEEDS)
     )
     uncertainty = {
         mode: {
@@ -285,12 +298,15 @@ def main():
         "per_seed": rows, "aggregate": summary,
         "aggregate_context_to_baseline_loss_ratio": context_loss_ratio,
         "per_seed_clean_accuracy_pass_count": per_seed_passes,
+        "per_seed_dropout_fallback_pass_count": per_seed_dropout_fallback_passes,
         "acceptance_gates": gates, "failed_acceptance_gates": failed_gates,
         "uncertainty_across_seeds": uncertainty, "mechanism_acceptance": accepted,
         "interpretation": (
             "Synthetic causal-mechanism experiment only. It separately probes "
             "context token content, channel-type embeddings, their combination, "
-            "and robustness to 10% context corruption. It does not establish "
+            "and fallback when either one context factor is absent. The robust arm "
+            "trains clean, content-missing and channel-missing examples while never "
+            "removing both informative factors together. It does not establish "
             "natural-language understanding, factuality, memory, or production quality."
         )
     }

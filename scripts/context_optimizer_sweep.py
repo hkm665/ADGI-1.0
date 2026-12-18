@@ -46,7 +46,10 @@ def main() -> int:
                 "robust_combined", seed, learning_rate=learning_rate, steps=args.steps)
             robust_checks = {
                 name: robust_results[name]
-                for name in ("clean", "content_swap", "channel_swap", "both_swap")
+                for name in (
+                    "clean", "content_swap", "channel_swap", "both_swap",
+                    "neutral_content", "neutral_channel",
+                )
             }
             composition_model = composition.train(
                 "combined", seed, learning_rate=learning_rate, steps=args.steps)
@@ -81,6 +84,10 @@ def main() -> int:
                 row["conditioning_robust_combined"]["content_swap"]["accuracy"] for row in selected),
             "robust_combined_channel_swap_min_accuracy": min(
                 row["conditioning_robust_combined"]["channel_swap"]["accuracy"] for row in selected),
+            "robust_combined_neutral_content_min_accuracy": min(
+                row["conditioning_robust_combined"]["neutral_content"]["accuracy"] for row in selected),
+            "robust_combined_neutral_channel_min_accuracy": min(
+                row["conditioning_robust_combined"]["neutral_channel"]["accuracy"] for row in selected),
         })
     report = {
         "schema_version": "adgi-context-optimizer-sweep-v1",

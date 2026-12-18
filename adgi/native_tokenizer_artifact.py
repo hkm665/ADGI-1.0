@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from .native_tokenizer import ByteBPETokenizer
+from .halc import HALCTokenizer
 from .native_transformer import ByteTokenizer
 
 ARTIFACT_SCHEMA = "adgi-tokenizer-artifact-v1"
@@ -25,7 +26,7 @@ def _canonical(value: Any) -> bytes:
 
 
 def tokenizer_to_artifact_metadata(tokenizer: Any) -> dict:
-    if isinstance(tokenizer, ByteBPETokenizer):
+    if isinstance(tokenizer, (ByteBPETokenizer, HALCTokenizer)):
         return tokenizer.to_metadata()
     if isinstance(tokenizer, ByteTokenizer):
         return {
@@ -92,6 +93,8 @@ def load_tokenizer_artifact_bytes(
         raise ValueError("tokenizer artifact does not match expected SHA-256")
     if metadata.get("tokenizer") == ByteBPETokenizer.tokenizer_id:
         tokenizer = ByteBPETokenizer.from_metadata(metadata)
+    elif metadata.get("schema") == HALCTokenizer.tokenizer_id:
+        tokenizer = HALCTokenizer.from_metadata(metadata)
     elif metadata.get("tokenizer") == "adgi-utf8-byte-tokenizer-v1":
         tokenizer = ByteTokenizer()
         if metadata != tokenizer_to_artifact_metadata(tokenizer):

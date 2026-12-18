@@ -15,6 +15,7 @@ from .native_data import (
     round_source_corpus_fingerprint,
 )
 from .native_tokenizer import ByteBPETokenizer
+from .halc import HALCTokenizer, mine_ngram_entries
 from .multi_round_extraction import LEDGER_SCHEMA, ledger_digest
 from .native_training import _validated_multi_round_metadata
 from .native_training import (
@@ -50,6 +51,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--heads", type=int)
     parser.add_argument("--kv-heads", type=int)
     parser.add_argument("--d-ff", type=int)
+    parser.add_argument("--tokenizer-backend", choices=("byte_bpe", "halc"), default="byte_bpe", help="tokenizer used by Native training")
+    parser.add_argument("--halc-dictionary", help="JSON file containing explicitly approved HALC dictionary entries; required for --tokenizer-backend halc")
+    parser.add_argument("--halc-mine-candidates", action="store_true", help="mine an unapproved HALC candidate report from the training split only, then exit")
+    parser.add_argument("--halc-candidate-output", help="new JSON report path; required with --halc-mine-candidates and never overwritten")
+    parser.add_argument("--halc-min-frequency", type=int, default=3)
+    parser.add_argument("--halc-max-chars", type=int, default=8)
+    parser.add_argument("--halc-max-entries", type=int, default=4096)
+    parser.add_argument("--halc-review-report", help="candidate report to review against this exact training split")
+    parser.add_argument("--halc-review-decisions", help="JSON object mapping candidate surface to approved or rejected")
+    parser.add_argument("--halc-review-output", help="new approved dictionary JSON path; never overwritten")
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
     parser.add_argument("--require-provenance", action="store_true", help="reject documents without explicit license status and license reference")
@@ -80,6 +91,37 @@ def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int)
         raise ValueError("training partition contains no tokenizer training text")
     return samples
 
+
+
+def _load_halc_dictionary(path: str) -> HALCTokenizer:
+    if not path:
+        raise ValueError("--tokenizer-backend halc requires --halc-dictionary")
+    with open(path, "r", encoding="utf-8") as handle:
+        payload = json.load(handle)
+    if isinstance(payload, dict) and payload.get("schema") == HALCTokenizer.tokenizer_id:
+        return HALCTokenizer.from_metadata(payload)
+    entries = payload.get("entries") if isinstance(payload, dict) else payload
+    if not isinstance(entries, list):
+        raise ValueError("HALC dictionary JSON must be a list of approved entries or an HALC metadata object")
+    # Candidates are deliberately not auto-promoted: production vocabulary
+    # entries must carry admission_status="approved".
+    return HALCTokenizer(entries)
+
+
+def _validate_halc_dictionary_corpus(tokenizer: HALCTokenizer, documents, *, include_context: bool = False) -> None:
+    """Reject HALC entries absent from the actual training partition."""
+    training_texts = []
+    for document in documents:
+        training_texts.append(document.text)
+        if include_context:
+            training_texts.extend(item.text for item in document.context)
+    missing = [entry.surface for entry in tokenizer.entries
+               if not any(entry.surface in text for text in training_texts)]
+    if missing:
+        preview = ", ".join(repr(value) for value in missing[:10])
+        raise ValueError(
+            f"HALC dictionary contains {len(missing)} entry/entries absent from the training partition: {preview}"
+        )
 
 
 def _canonical_json_sha256(value) -> str:
@@ -209,6 +251,11 @@ def _validate_round_context(documents, round_metadata):
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if args.resume and args.halc_dictionary:
+        raise ValueError(
+            "--halc-dictionary cannot be combined with --resume; "
+            "resume restores the frozen tokenizer from the checkpoint"
+        )
     if args.max_seq_len is None:
         args.max_seq_len = 768 if args.profile == "smoke" else 4096
     random.seed(args.seed)
@@ -234,6 +281,161 @@ def main(argv=None) -> int:
         validation_fraction=args.validation_fraction,
         seed=args.seed,
     )
+    if args.halc_review_report or args.halc_review_decisions or args.halc_review_output:
+        if args.resume or args.halc_dictionary or args.halc_mine_candidates:
+            raise ValueError("HALC review export cannot be combined with resume, training dictionary, or candidate mining")
+        if not (args.halc_review_report and args.halc_review_decisions and args.halc_review_output):
+            raise ValueError("HALC review export requires --halc-review-report, --halc-review-decisions and --halc-review-output")
+        training_records = []
+        for document in train_documents:
+            record = {
+                "document_id": document.document_id,
+                "text_sha256": hashlib.sha256(document.text.encode("utf-8")).hexdigest(),
+            }
+            if args.use_cognitive_context:
+                record["context"] = [
+                    {
+                        "channel": item.channel,
+                        "text_sha256": hashlib.sha256(item.text.encode("utf-8")).hexdigest(),
+                    }
+                    for item in document.context
+                ]
+            training_records.append(record)
+        with open(args.halc_review_report, "r", encoding="utf-8") as handle:
+            report = json.load(handle)
+        with open(args.halc_review_decisions, "r", encoding="utf-8") as handle:
+            decisions = json.load(handle)
+        if not isinstance(report, dict) or report.get("schema") != "adgi-halc-candidate-review-report-v1":
+            raise ValueError("unsupported HALC candidate review report")
+        if report.get("admission_status") != "candidate_only" or report.get("model_training_allowed") is not False:
+            raise ValueError("HALC review report is not an unapproved candidate-only report")
+        if report.get("source_split") != "train_only" or report.get("training_partition_sha256") != _canonical_json_sha256(training_records):
+            raise ValueError("HALC review report training partition does not match this run")
+        if not isinstance(decisions, dict) or not decisions:
+            raise ValueError("HALC review decisions must be a non-empty surface-to-decision object")
+        candidates = report.get("candidates")
+        if not isinstance(candidates, list):
+            raise ValueError("HALC candidate report entries are malformed")
+        by_surface = {row.get("surface"): row for row in candidates if isinstance(row, dict)}
+        if len(by_surface) != len(candidates):
+            raise ValueError("HALC candidate report contains malformed or duplicate surfaces")
+        unknown = set(decisions) - set(by_surface)
+        invalid = {
+            surface: value for surface, value in decisions.items()
+            if not isinstance(value, str) or value not in {"approved", "rejected"}
+        }
+        if unknown or invalid:
+            raise ValueError(f"invalid HALC review decisions; unknown={sorted(unknown)}, invalid={sorted(invalid)}")
+        approved = []
+        for surface, decision in decisions.items():
+            row = by_surface[surface]
+            if row.get("admission_status") != "candidate":
+                raise ValueError(f"HALC review source is not a candidate: {surface!r}")
+            if decision == "approved":
+                approved.append({key: row[key] for key in ("surface", "kind", "frequency", "language", "entry_class", "variable_policy")} | {"admission_status": "approved"})
+        if not approved:
+            raise ValueError("HALC review produced no approved dictionary entries")
+        approved_tokenizer = HALCTokenizer(approved)
+        with open(args.halc_review_report, "rb") as handle:
+            source_report_sha256 = hashlib.sha256(handle.read()).hexdigest()
+        export = {
+            "schema": "adgi-halc-reviewed-dictionary-v1",
+            "source_report_sha256": source_report_sha256,
+            "training_partition_sha256": report["training_partition_sha256"],
+            "reviewed_candidate_count": len(decisions),
+            "approved_entry_count": len(approved),
+            "rejected_entry_count": sum(value == "rejected" for value in decisions.values()),
+            "entries": [entry.to_dict() for entry in approved_tokenizer.entries],
+        }
+        with open(args.halc_review_output, "x", encoding="utf-8") as handle:
+            json.dump(export, handle, ensure_ascii=False, indent=2, allow_nan=False)
+            handle.write("\n")
+        print(json.dumps({"status": "halc_reviewed_dictionary_created", "output": args.halc_review_output, "approved_entry_count": len(approved), "training_partition_sha256": report["training_partition_sha256"]}, ensure_ascii=False, indent=2))
+        return 0
+    if args.halc_mine_candidates:
+        if args.resume or args.halc_dictionary:
+            raise ValueError("--halc-mine-candidates cannot be combined with --resume or --halc-dictionary")
+        if not args.halc_candidate_output:
+            raise ValueError("--halc-mine-candidates requires --halc-candidate-output")
+        if args.halc_min_frequency < 2 or args.halc_max_chars < 2 or args.halc_max_entries < 0:
+            raise ValueError("HALC candidate mining requires min-frequency>=2, max-chars>=2 and max-entries>=0")
+        training_records = []
+        training_texts = []
+        for document in train_documents:
+            record = {
+                "document_id": document.document_id,
+                "text_sha256": hashlib.sha256(document.text.encode("utf-8")).hexdigest(),
+            }
+            training_texts.append(document.text)
+            if args.use_cognitive_context:
+                context_records = []
+                for item in document.context:
+                    context_records.append({
+                        "channel": item.channel,
+                        "text_sha256": hashlib.sha256(item.text.encode("utf-8")).hexdigest(),
+                    })
+                    training_texts.append(item.text)
+                record["context"] = context_records
+            training_records.append(record)
+        candidates = mine_ngram_entries(
+            training_texts,
+            min_frequency=args.halc_min_frequency,
+            max_chars=args.halc_max_chars,
+            max_entries=args.halc_max_entries,
+        )
+        diagnostic_tokenizer = HALCTokenizer(candidates, allow_unreviewed=True)
+        training_byte_tokens = sum(len(text.encode("utf-8")) for text in training_texts)
+        training_halc_tokens = sum(
+            len(diagnostic_tokenizer.encode(text, add_bos=False, add_eos=False))
+            for text in training_texts
+        )
+        candidate_rows = []
+        for entry in candidates:
+            surface_bytes = len(entry.surface.encode("utf-8"))
+            candidate_rows.append({
+                **entry.to_dict(),
+                "utf8_bytes": surface_bytes,
+                "standalone_gross_token_savings_upper_bound": entry.frequency * (surface_bytes - 1),
+                "embedding_rows_required_if_approved": 1,
+                "review_required": True,
+            })
+        candidate_report = {
+            "schema": "adgi-halc-candidate-review-report-v1",
+            "admission_status": "candidate_only",
+            "model_training_allowed": False,
+            "source_split": "train_only",
+            "validation_fraction": args.validation_fraction,
+            "seed": args.seed,
+            "training_document_count": len(training_records),
+            "training_document_ids": [record["document_id"] for record in training_records],
+            "training_partition_sha256": _canonical_json_sha256(training_records),
+            "training_utf8_bytes": training_byte_tokens,
+            "candidate_count": len(candidate_rows),
+            "diagnostic_candidate_vocab_size": diagnostic_tokenizer.vocab_size,
+            "diagnostic_train_byte_fallback_token_count": training_byte_tokens,
+            "diagnostic_train_halc_token_count": training_halc_tokens,
+            "diagnostic_train_token_reduction_fraction": (
+                1.0 - training_halc_tokens / training_byte_tokens if training_byte_tokens else 0.0
+            ),
+            "candidate_metrics_note": (
+                "Frequency is a per-document non-overlapping occurrence count. "
+                "Savings are standalone upper bounds against UTF-8 byte fallback, not additive or measured DP savings; "
+                "overlapping candidates compete. No candidate is approved automatically."
+            ),
+            "candidates": candidate_rows,
+        }
+        with open(args.halc_candidate_output, "x", encoding="utf-8") as handle:
+            json.dump(candidate_report, handle, ensure_ascii=False, indent=2, allow_nan=False)
+            handle.write("\n")
+        print(json.dumps({
+            "status": "halc_candidate_report_created",
+            "report": args.halc_candidate_output,
+            "candidate_count": len(candidate_rows),
+            "training_partition_sha256": candidate_report["training_partition_sha256"],
+            "admission_status": "candidate_only",
+            "model_training_allowed": False,
+        }, ensure_ascii=False, indent=2))
+        return 0
     resume_payload = None
     if args.resume:
         resume_payload = torch.load(args.resume, map_location=args.device, weights_only=True)
@@ -241,22 +443,33 @@ def main(argv=None) -> int:
             raise ValueError("resume checkpoint has an unsupported schema")
         saved_metadata = resume_payload.get("tokenizer_metadata") or {}
         tokenizer_name = saved_metadata.get("tokenizer")
-        if tokenizer_name == ByteBPETokenizer.tokenizer_id:
+        if saved_metadata.get("schema") == HALCTokenizer.tokenizer_id:
+            tokenizer = HALCTokenizer.from_metadata(saved_metadata)
+        elif tokenizer_name == ByteBPETokenizer.tokenizer_id:
             tokenizer = ByteBPETokenizer.from_metadata(saved_metadata)
         elif saved_metadata.get("kind") == "byte-utf8-v1":
             tokenizer = ByteTokenizer()
         else:
             raise ValueError("resume checkpoint has unsupported tokenizer metadata")
     else:
-        samples = _build_tokenizer_corpus(
-            train_documents,
-            include_context=args.use_cognitive_context,
-            max_bytes=args.tokenizer_sample_bytes,
-        )
-        tokenizer = ByteBPETokenizer.train(
-            samples,
-            vocab_size=args.tokenizer_vocab_size,
-        )
+        if args.tokenizer_backend == "halc":
+            tokenizer = _load_halc_dictionary(args.halc_dictionary)
+            _validate_halc_dictionary_corpus(
+                tokenizer, train_documents,
+                include_context=args.use_cognitive_context,
+            )
+        else:
+            if args.halc_dictionary:
+                raise ValueError("--halc-dictionary is only valid with --tokenizer-backend halc")
+            samples = _build_tokenizer_corpus(
+                train_documents,
+                include_context=args.use_cognitive_context,
+                max_bytes=args.tokenizer_sample_bytes,
+            )
+            tokenizer = ByteBPETokenizer.train(
+                samples,
+                vocab_size=args.tokenizer_vocab_size,
+            )
     train_loader, validation_loader, manifest = build_text_dataloaders(
         args.data,
         batch_size=args.batch_size,
