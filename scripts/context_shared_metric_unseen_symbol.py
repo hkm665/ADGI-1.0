@@ -29,7 +29,8 @@ class AddressReader(nn.Module):
     def __init__(self, d_model: int, mode: str, seed: int):
         super().__init__()
         self.mode = mode
-        self.log_temperature = nn.Parameter(torch.tensor(2.5))
+        # Keep score scale identical across arms; only the address geometry differs.
+        self.log_temperature = nn.Parameter(torch.tensor(2.5), requires_grad=False)
         if mode in ("fixed_identity", "shared_learnable"):
             self.shared_projection = nn.Linear(d_model, d_model, bias=False)
             nn.init.eye_(self.shared_projection.weight)
@@ -37,7 +38,6 @@ class AddressReader(nn.Module):
             self.key_projection = self.shared_projection
             if mode == "fixed_identity":
                 self.shared_projection.weight.requires_grad_(False)
-                self.log_temperature.requires_grad_(False)
         elif mode == "independent_orthogonal":
             self.query_projection = nn.Linear(d_model, d_model, bias=False)
             self.key_projection = nn.Linear(d_model, d_model, bias=False)
