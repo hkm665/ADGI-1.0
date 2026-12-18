@@ -16,7 +16,7 @@ from adgi.native_pretrain import (
     _load_halc_dictionary, _validate_halc_dictionary_corpus, build_parser, main,
 )
 from adgi.native_tokenizer_artifact import load_tokenizer_artifact, save_tokenizer_artifact
-from adgi.native_language_provider import NativeTransformerLanguageProvider
+from adgi.native_language_provider import NativeLanguageProviderError, NativeTransformerLanguageProvider
 
 
 class NativeHALCIntegrationTests(unittest.TestCase):
@@ -136,7 +136,7 @@ class NativeHALCIntegrationTests(unittest.TestCase):
             payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
             payload["tokenizer_metadata"]["entries"][0]["surface"] = "篡改后的词条"
             torch.save(payload, tampered)
-            with self.assertRaisesRegex(Exception, "could not be loaded"):
+            with self.assertRaisesRegex(NativeLanguageProviderError, "could not be loaded"):
                 NativeTransformerLanguageProvider.from_checkpoint(tampered)
 
     def test_candidate_report_uses_training_split_only_and_never_auto_approves(self):
