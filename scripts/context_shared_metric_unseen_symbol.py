@@ -61,11 +61,26 @@ class AddressReader(nn.Module):
         return logits, weights
 
 
+def _tensor_bytes(value):
+    """Return canonical CPU tensor bytes without requiring NumPy."""
+    raw = (
+        value.detach()
+        .to(device="cpu")
+        .contiguous()
+        .reshape(-1)
+        .view(torch.uint8)
+        .clone()
+    )
+    return bytes(raw.untyped_storage())
+
+
 def _digest(parameters):
     h = hashlib.sha256()
     for name, value in parameters:
         h.update(name.encode())
-        h.update(value.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes())
+        h.update(str(value.dtype).encode())
+        h.update(str(tuple(value.shape)).encode())
+        h.update(_tensor_bytes(value))
     return h.hexdigest()
 
 
