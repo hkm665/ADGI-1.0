@@ -173,6 +173,16 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/context_uncertainty_experiment.py
+      - name: Multi-hop variable binding with distractor chains
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_multihop_variable_binding_experiment.py
+      - name: Multi-hop variable binding regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_multihop_variable_binding.py
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -184,4 +194,5 @@ jobs:
             artifacts/long_context_runtime_smoke.json
             artifacts/context_optimizer_sweep.json
             artifacts/context_uncertainty_experiment.json
+            artifacts/context_multihop_variable_binding.json
           if-no-files-found: warn
