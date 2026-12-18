@@ -6,7 +6,7 @@ import hashlib
 import math
 import os
 import tempfile
-from itertools import chain
+from itertools import chain, islice
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
@@ -779,6 +779,43 @@ def configure_native_lcsi_trainability(
         "shared_state_embeddings_trainable": int(train_shared_state_embeddings),
     }
 
+def _count_valid_next_token_targets(prepared: Mapping[str, Any]) -> int:
+    """Count exactly the labels scored by ADGINativeTransformer.forward()."""
+    labels = prepared["labels"]
+    attention_mask = prepared.get("attention_mask")
+    context_ids = prepared.get("context_input_ids")
+    if context_ids is not None:
+        context_labels = torch.full(
+            context_ids.shape, -100, device=labels.device, dtype=labels.dtype,
+        )
+        labels = torch.cat((context_labels, labels), dim=1)
+        context_mask = prepared.get("context_attention_mask")
+        if context_mask is None:
+            context_mask = torch.ones(
+                context_ids.shape, device=labels.device,
+                dtype=(attention_mask.dtype if attention_mask is not None else torch.long),
+            )
+        if attention_mask is not None:
+            attention_mask = torch.cat(
+                (context_mask.to(attention_mask.dtype), attention_mask), dim=1,
+            )
+        elif prepared.get("context_attention_mask") is not None:
+            attention_mask = torch.cat((
+                context_mask.to(torch.long),
+                torch.ones(
+                    prepared["input_ids"].shape,
+                    device=labels.device, dtype=torch.long,
+                ),
+            ), dim=1)
+    if attention_mask is not None:
+        if attention_mask.shape != labels.shape:
+            raise ValueError("effective attention mask must match labels when counting targets")
+        labels = labels.masked_fill(~attention_mask.bool(), -100)
+    if labels.ndim != 2 or labels.shape[1] < 2:
+        raise ValueError("labels must contain at least two sequence positions")
+    return int((labels[:, 1:] != -100).sum().item())
+
+
 def evaluate_native_transformer(
     model: Any,
     batches: Iterable[Mapping[str, Any]],
@@ -786,7 +823,7 @@ def evaluate_native_transformer(
     device: Any = None,
     cognitive_state_mode: Optional[str] = None,
 ) -> dict[str, float | int]:
-    """Evaluate mean next-token loss without changing the caller's train/eval mode."""
+    """Evaluate token-weighted LM NLL and separately averaged batch-level MoE loss."""
     _require_torch()
     if device is None:
         device = next(model.parameters()).device
@@ -794,8 +831,10 @@ def evaluate_native_transformer(
         raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
     was_training = model.training
     model.eval()
-    total_loss = 0.0
-    count = 0
+    total_lm_loss = 0.0
+    total_target_tokens = 0
+    total_moe_aux_loss = 0.0
+    batch_count = 0
     try:
         with torch.no_grad():
             for batch in batches:
@@ -808,18 +847,34 @@ def evaluate_native_transformer(
                     if batch_mode != cognitive_state_mode:
                         raise ValueError("evaluation batch LCSI mode does not match requested mode")
                     prepared["cognitive_state_mode"] = cognitive_state_mode
+                target_count = _count_valid_next_token_targets(prepared)
+                if target_count <= 0:
+                    raise ValueError("evaluation batch must contain at least one valid next-token target")
                 output = model(**prepared)
-                loss = output.get("loss")
-                if loss is None or not torch.isfinite(loss).item():
-                    raise FloatingPointError("evaluation produced a missing or non-finite loss")
-                total_loss += float(loss.item())
-                count += 1
+                lm_loss = output.get("language_model_loss")
+                if lm_loss is None or not torch.isfinite(lm_loss).item():
+                    raise FloatingPointError("evaluation produced a missing or non-finite language-model loss")
+                moe_loss = output.get("moe_aux_loss")
+                if moe_loss is not None:
+                    if not torch.isfinite(moe_loss).item():
+                        raise FloatingPointError("evaluation produced a non-finite MoE auxiliary loss")
+                    total_moe_aux_loss += float(moe_loss.item())
+                total_lm_loss += float(lm_loss.item()) * target_count
+                total_target_tokens += target_count
+                batch_count += 1
     finally:
         model.train(was_training)
-    if count == 0:
+    if batch_count == 0 or total_target_tokens == 0:
         raise ValueError("evaluation batches must not be empty")
-    return {"loss": total_loss / count, "batch_count": count}
-
+    lm_mean = total_lm_loss / total_target_tokens
+    moe_mean = total_moe_aux_loss / batch_count
+    return {
+        "loss": lm_mean + moe_mean,
+        "language_model_loss": lm_mean,
+        "moe_aux_loss": moe_mean,
+        "target_tokens": total_target_tokens,
+        "batch_count": batch_count,
+    }
 
 def train_native_transformer(
     model: Any,
@@ -954,14 +1009,16 @@ def train_native_transformer(
     model.train()
     stop = False
     for epoch_index in range(start_epoch, start_epoch + config.epochs):
+        if config.max_steps is not None and global_step >= config.max_steps:
+            stop = True
+            break
         if callable(sampler_set_epoch):
             sampler_set_epoch(epoch_index)
         optimizer.zero_grad(set_to_none=True)
-        pending = 0
-        epoch_loss = 0.0
-        epoch_language_model_loss = 0.0
-        epoch_moe_aux_loss = 0.0
-        epoch_ewc_penalty = 0.0
+        epoch_language_model_loss_numerator = 0.0
+        epoch_target_tokens = 0
+        epoch_moe_aux_loss_sum = 0.0
+        epoch_ewc_penalty_sum = 0.0
         batch_count = 0
         current_batch_count = 0
         replay_batches = []
@@ -975,60 +1032,80 @@ def train_native_transformer(
                     for key, value in sample["example"].items()
                 })
         replay_batch_count = 0
-        for is_replay_batch, batch in chain(
+        optimizer_update_count = 0
+        batch_stream = iter(chain(
             ((False, item) for item in train_batches),
             ((True, item) for item in replay_batches),
-        ):
-            prepared = _prepare_batch(batch, device)
-            has_state = any(key in prepared for key in (
-                "cognitive_state_vectors", "cognitive_state_input_ids",
-            ))
-            if has_state:
-                batch_mode = prepared.get("cognitive_state_mode", config.cognitive_state_mode)
-                if batch_mode != config.cognitive_state_mode:
-                    raise ValueError("training batch LCSI mode does not match NativeTrainingConfig")
-                prepared["cognitive_state_mode"] = config.cognitive_state_mode
-            output = model(**prepared)
-            loss = output.get("loss")
-            if loss is None or not torch.isfinite(loss).item():
-                raise FloatingPointError("training produced a missing or non-finite loss")
-            language_model_loss = output.get("language_model_loss", loss)
-            moe_aux_loss = output.get("moe_aux_loss")
-            penalty = torch.zeros((), device=loss.device, dtype=loss.dtype)
+        ))
+        while True:
+            raw_group = list(islice(batch_stream, config.gradient_accumulation_steps))
+            if not raw_group:
+                break
+            prepared_group = []
+            target_counts = []
+            for is_replay_batch, batch in raw_group:
+                prepared = _prepare_batch(batch, device)
+                has_state = any(key in prepared for key in (
+                    "cognitive_state_vectors", "cognitive_state_input_ids",
+                ))
+                if has_state:
+                    batch_mode = prepared.get("cognitive_state_mode", config.cognitive_state_mode)
+                    if batch_mode != config.cognitive_state_mode:
+                        raise ValueError("training batch LCSI mode does not match NativeTrainingConfig")
+                    prepared["cognitive_state_mode"] = config.cognitive_state_mode
+                target_count = _count_valid_next_token_targets(prepared)
+                if target_count <= 0:
+                    raise ValueError("training batch must contain at least one valid next-token target")
+                prepared_group.append((is_replay_batch, prepared))
+                target_counts.append(target_count)
+            group_target_tokens = sum(target_counts)
+            if group_target_tokens <= 0:
+                raise RuntimeError("gradient accumulation group has no valid next-token targets")
+
+            for (is_replay_batch, prepared), target_count in zip(prepared_group, target_counts):
+                output = model(**prepared)
+                language_model_loss = output.get("language_model_loss")
+                if language_model_loss is None or not torch.isfinite(language_model_loss).item():
+                    raise FloatingPointError("training produced a missing or non-finite language-model loss")
+                moe_aux_loss = output.get("moe_aux_loss")
+                objective = language_model_loss * (target_count / group_target_tokens)
+                if moe_aux_loss is not None:
+                    if not torch.isfinite(moe_aux_loss).item():
+                        raise FloatingPointError("training produced a non-finite MoE auxiliary loss")
+                    # Router balance is a batch-level objective, not a per-target
+                    # token loss. Average it over microbatches in this update.
+                    objective = objective + moe_aux_loss / len(prepared_group)
+                    epoch_moe_aux_loss_sum += float(moe_aux_loss.detach().item())
+                if not torch.isfinite(objective).item():
+                    raise FloatingPointError("training produced a non-finite accumulation objective")
+                objective.backward()
+                batch_count += 1
+                if is_replay_batch:
+                    replay_batch_count += 1
+                else:
+                    current_batch_count += 1
+                epoch_language_model_loss_numerator += (
+                    float(language_model_loss.detach().item()) * target_count
+                )
+                epoch_target_tokens += target_count
+
+            penalty = torch.zeros((), device=device, dtype=torch.float32)
             if ewc_strength > 0:
                 from .native_continual_learning import ewc_penalty
                 penalty = ewc_penalty(model, ewc_state, strength=ewc_strength)
-                loss = loss + penalty
-            (loss / config.gradient_accumulation_steps).backward()
-            pending += 1
-            batch_count += 1
-            if is_replay_batch:
-                replay_batch_count += 1
-            else:
-                current_batch_count += 1
-            epoch_loss += float(loss.detach().item())
-            epoch_language_model_loss += float(language_model_loss.detach().item())
-            if moe_aux_loss is not None:
-                epoch_moe_aux_loss += float(moe_aux_loss.detach().item())
-            epoch_ewc_penalty += float(penalty.detach().item())
-            if pending == config.gradient_accumulation_steps:
-                torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
-                optimizer.step()
-                optimizer.zero_grad(set_to_none=True)
-                global_step += 1
-                pending = 0
-                if config.max_steps is not None and global_step >= config.max_steps:
-                    stop = True
-                    break
-        if pending:
-            correction = config.gradient_accumulation_steps / pending
-            for parameter in model.parameters():
-                if parameter.grad is not None:
-                    parameter.grad.mul_(correction)
+                if not torch.isfinite(penalty).item():
+                    raise FloatingPointError("training produced a non-finite EWC penalty")
+                # EWC is defined once per optimizer update, not once per microbatch.
+                penalty.backward()
+            epoch_ewc_penalty_sum += float(penalty.detach().item())
             torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
             optimizer.step()
             optimizer.zero_grad(set_to_none=True)
             global_step += 1
+            optimizer_update_count += 1
+            if config.max_steps is not None and global_step >= config.max_steps:
+                stop = True
+                break
         if batch_count == 0:
             raise ValueError("training batches must not be empty")
         # A max_steps stop can interrupt the epoch and replay stream. Do not
@@ -1036,13 +1113,18 @@ def train_native_transformer(
         # falsely claim the partial epoch was completed.
         if stop:
             break
+        language_model_mean = epoch_language_model_loss_numerator / epoch_target_tokens
+        moe_aux_mean = epoch_moe_aux_loss_sum / batch_count
+        ewc_penalty_mean = epoch_ewc_penalty_sum / optimizer_update_count
         record: dict[str, Any] = {
             "epoch": epoch_index + 1,
-            "train_loss": epoch_loss / batch_count,
-            "language_model_loss": epoch_language_model_loss / batch_count,
-            "moe_aux_loss": epoch_moe_aux_loss / batch_count,
-            "ewc_penalty": epoch_ewc_penalty / batch_count,
+            "train_loss": language_model_mean + moe_aux_mean + ewc_penalty_mean,
+            "language_model_loss": language_model_mean,
+            "moe_aux_loss": moe_aux_mean,
+            "ewc_penalty": ewc_penalty_mean,
+            "target_tokens": epoch_target_tokens,
             "batch_count": batch_count,
+            "optimizer_update_count": optimizer_update_count,
             "current_batch_count": current_batch_count,
             "replay_batch_count": replay_batch_count,
             "global_step": global_step,
