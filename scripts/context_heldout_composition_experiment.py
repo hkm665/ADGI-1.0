@@ -140,15 +140,21 @@ def train_one_seed(seed, heldout):
     }
 
 
-def select_target_prediction_logits(logits):
-    """Select logits immediately before the supervised target after causal shift.
+def select_target_prediction_logits(logits, *, context_length, target_position):
+    """Select the causal predictor for a target in the text portion.
 
-    NativeTransformer shifts labels left by one for next-token prediction:
-    labels[:, 2] is predicted by logits[:, 1], not logits[:, 2].
+    NativeTransformer prepends cognitive context to the text input, and shifts
+    labels left by one. Therefore the predictor index in combined logits is
+    context_length + target_position - 1.
     """
-    if logits.ndim != 3 or logits.shape[1] < 2:
-        raise ValueError("logits must be [batch, sequence>=2, vocab]")
-    return logits[:, 1, :]
+    if logits.ndim != 3:
+        raise ValueError("logits must be [batch, sequence, vocab]")
+    if context_length < 0 or target_position < 1:
+        raise ValueError("context_length must be >=0 and target_position must be >=1")
+    predictor_position = context_length + target_position - 1
+    if predictor_position >= logits.shape[1] - 1:
+        raise ValueError("target position has no causal predictor in logits")
+    return logits[:, predictor_position, :]
 
 
 def evaluate(model, combinations, seed):
@@ -169,7 +175,9 @@ def evaluate(model, combinations, seed):
             context_input_ids=context_ids,
             context_type_ids=context_types,
         )
-        predictions = select_target_prediction_logits(output["logits"]).argmax(dim=-1)
+        predictions = select_target_prediction_logits(
+            output["logits"], context_length=context_ids.shape[1], target_position=2,
+        ).argmax(dim=-1)
     content_correct = channel_correct = content_total = channel_total = 0
     confusion = {"content": [[0, 0], [0, 0]], "channel": [[0, 0], [0, 0]]}
     correct_flags = []
