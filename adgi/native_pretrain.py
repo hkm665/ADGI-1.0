@@ -315,7 +315,10 @@ def main(argv=None) -> int:
         if len(by_surface) != len(candidates):
             raise ValueError("HALC candidate report contains malformed or duplicate surfaces")
         unknown = set(decisions) - set(by_surface)
-        invalid = {surface: value for surface, value in decisions.items() if value not in {"approved", "rejected"}}
+        invalid = {
+            surface: value for surface, value in decisions.items()
+            if not isinstance(value, str) or value not in {"approved", "rejected"}
+        }
         if unknown or invalid:
             raise ValueError(f"invalid HALC review decisions; unknown={sorted(unknown)}, invalid={sorted(invalid)}")
         approved = []
@@ -328,11 +331,11 @@ def main(argv=None) -> int:
         if not approved:
             raise ValueError("HALC review produced no approved dictionary entries")
         approved_tokenizer = HALCTokenizer(approved)
+        with open(args.halc_review_report, "rb") as handle:
+            source_report_sha256 = hashlib.sha256(handle.read()).hexdigest()
         export = {
             "schema": "adgi-halc-reviewed-dictionary-v1",
-            "source_report_sha256": hashlib.sha256(
-                open(args.halc_review_report, "rb").read()
-            ).hexdigest(),
+            "source_report_sha256": source_report_sha256,
             "training_partition_sha256": report["training_partition_sha256"],
             "reviewed_candidate_count": len(decisions),
             "approved_entry_count": len(approved),
