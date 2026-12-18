@@ -17,12 +17,13 @@ from scripts.context_heldout_composition_experiment import (
 )
 
 
-def tiny_lcsi_model(role_conditioning=True):
+def tiny_lcsi_model(role_conditioning=True, activation_checkpointing=False):
     return build_model(NativeTransformerConfig(
         vocab_size=64, d_model=32, n_layers=1, n_heads=4,
         n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0,
         context_types=6, tie_embeddings=False, enable_lcsi=True,
         enable_lcsi_role_conditioning=role_conditioning,
+        activation_checkpointing=activation_checkpointing,
     ))
 
 
@@ -135,7 +136,7 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
             ).validate()
 
     def test_role_embedding_rows_receive_gradients_and_updates(self):
-        model = tiny_lcsi_model()
+        model = tiny_lcsi_model(activation_checkpointing=True)
         with torch.no_grad():
             model.layers[0].cognitive_state_cross_gate.fill_(0.25)
         ids = torch.tensor([[40, 41]], dtype=torch.long)
@@ -154,10 +155,12 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         grad = model.cognitive_state_role_embedding.weight.grad
         self.assertGreater(torch.count_nonzero(grad[1]).item(), 0)
         self.assertGreater(torch.count_nonzero(grad[2]).item(), 0)
+        self.assertEqual(torch.count_nonzero(grad[0]).item(), 0)
         optimizer = torch.optim.SGD([model.cognitive_state_role_embedding.weight], lr=0.1)
         optimizer.step()
         self.assertFalse(torch.equal(before[1], model.cognitive_state_role_embedding.weight[1]))
         self.assertFalse(torch.equal(before[2], model.cognitive_state_role_embedding.weight[2]))
+        self.assertTrue(torch.equal(before[0], model.cognitive_state_role_embedding.weight[0]))
 
     def test_role_conditioned_teacher_forcing_matches_incremental_generation(self):
         model = tiny_lcsi_model()
