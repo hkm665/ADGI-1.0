@@ -210,17 +210,23 @@ def evaluate(model,reader,programs):
         # Inference API receives only query and records. Oracle path is used
         # afterwards by the evaluator to align the diagnostic trace.
         pred,trace=predict(model,reader,p["query_variable"],p["records"])
-        correct_lhs=[]; hop_token=[]
-        table={l:r for l,_,r in p["records"]}
+        correct_lhs=[]; query_identity=[]; retrieval_given_correct_query=[]; hop_token=[]
         for h,diag in enumerate(trace):
             expected_query=p["path"][h] if h<len(p["path"]) else None
             expected_next=(p["path"][h+1] if h+1<len(p["path"]) else p["target"])
-            correct_lhs.append(diag["top1_lhs"]==expected_query)
+            query_ok=diag["query"]==expected_query
+            retrieval_ok=diag["top1_lhs"]==expected_query
+            query_identity.append(query_ok)
+            retrieval_given_correct_query.append(retrieval_ok if query_ok else None)
+            correct_lhs.append(query_ok and retrieval_ok)
             hop_token.append(diag["predicted_next"]==expected_next)
+        first_error=next((h+1 for h in range(len(p["path"]))
+            if h>=len(trace) or not query_identity[h] or not correct_lhs[h] or not hop_token[h]),None)
         rows.append({"gold":p["target"],"prediction":pred,"correct":pred==p["target"],
-            "order_trace":trace,"per_hop_lhs_hit":correct_lhs,"per_hop_token_correct":hop_token,
-            "first_error_hop":next((i+1 for i,(a,b) in enumerate(zip(correct_lhs,hop_token))
-                                    if not (a and b)),None)})
+            "order_trace":trace,"per_hop_query_identity":query_identity,
+            "per_hop_lhs_hit":correct_lhs,
+            "per_hop_retrieval_given_correct_query":retrieval_given_correct_query,
+            "per_hop_token_correct":hop_token,"first_error_hop":first_error})
     return rows
 
 def paired_order_programs(programs,seed):
@@ -254,9 +260,33 @@ def run(output,steps):
                     acc=statistics.mean(x["correct"] for x in evaluated)
                     invariant=statistics.mean(evaluated[i]["prediction"]==evaluated[i+1]["prediction"]
                                               for i in range(0,len(evaluated),2))
+                    per_hop_diagnostics=[]
+                    for hop in range(depth):
+                        hop_rows=[x for x in evaluated if hop<len(x["per_hop_query_identity"])]
+                        conditional=[x["per_hop_retrieval_given_correct_query"][hop]
+                                     for x in hop_rows
+                                     if x["per_hop_retrieval_given_correct_query"][hop] is not None]
+                        per_hop_diagnostics.append({
+                            "hop":hop+1,
+                            "query_identity_accuracy":statistics.mean(
+                                x["per_hop_query_identity"][hop] for x in hop_rows),
+                            "retrieval_end_to_end_accuracy":statistics.mean(
+                                x["per_hop_lhs_hit"][hop] for x in hop_rows),
+                            "retrieval_given_correct_query_accuracy":(
+                                statistics.mean(conditional) if conditional else None),
+                            "next_hop_token_accuracy":statistics.mean(
+                                x["per_hop_token_correct"][hop] for x in hop_rows
+                                if hop<len(x["per_hop_token_correct"])),
+                        })
                     depths.append({"depth":depth,"accuracy":acc,"order_invariance":invariant,
-                        "examples":len(programs),"mean_hop_lhs_hit":statistics.mean(
+                        "examples":len(programs),"per_hop_diagnostics":per_hop_diagnostics,
+                        "mean_hop_lhs_hit":statistics.mean(
                             v for x in evaluated for v in x["per_hop_lhs_hit"]),
+                        "mean_hop_query_identity_accuracy":statistics.mean(
+                            v for x in evaluated for v in x["per_hop_query_identity"]),
+                        "mean_hop_retrieval_given_correct_query":statistics.mean(
+                            v for x in evaluated for v in x["per_hop_retrieval_given_correct_query"]
+                            if v is not None),
                         "mean_hop_token_accuracy":statistics.mean(
                             v for x in evaluated for v in x["per_hop_token_correct"]),
                         "mean_attention_entropy":statistics.mean(
@@ -276,6 +306,15 @@ def run(output,steps):
                 d["accuracy"]>=MIN_ACCURACY for seed_depths in values for d in seed_depths)
             gates[f"{mode}_{split}_order_invariant"]=all(
                 d["order_invariance"]==1.0 for seed_depths in values for d in seed_depths)
+            gates[f"{mode}_{split}_per_hop_query_identity"]=all(
+                h["query_identity_accuracy"]>=MIN_ACCURACY
+                for seed_depths in values for d in seed_depths for h in d["per_hop_diagnostics"])
+            gates[f"{mode}_{split}_per_hop_retrieval_end_to_end"]=all(
+                h["retrieval_end_to_end_accuracy"]>=MIN_ACCURACY
+                for seed_depths in values for d in seed_depths for h in d["per_hop_diagnostics"])
+            gates[f"{mode}_{split}_per_hop_next_token"]=all(
+                h["next_hop_token_accuracy"]>=MIN_ACCURACY
+                for seed_depths in values for d in seed_depths for h in d["per_hop_diagnostics"])
         gates[f"{mode}_all_training_updates"]=all(
             s["initializations"][mode_index]["training"]["changed_parameter_count"]>0 for s in per_seed)
         gates[f"{mode}_train_embedding_basis_full_rank_before_training"]=all(
