@@ -298,8 +298,10 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
             cognitive_state_mode="cross_attention",
             cognitive_state_role_ids=torch.tensor([[2]], dtype=torch.long), use_cache=True,
         )
+        second_output_logit_position = context_ids.shape[1] + len(PROMPT)
+        self.assertEqual(full_roles[0, -1].item(), 2)  # gold_first input position has channel role
         self.assertTrue(torch.allclose(
-            teacher_forced["logits"][:, context_ids.shape[1] + len(PROMPT) - 1, :],
+            teacher_forced["logits"][:, second_output_logit_position, :],
             incremental_gold["logits"][:, -1, :], atol=1e-5, rtol=1e-5,
         ))
 
