@@ -14,6 +14,7 @@ def _small_checkpoint_profile():
         n_kv_heads=2,
         d_ff=64,
         max_seq_len=128,
+        max_position_embeddings=2048,
         enable_lcsi=True,
         dropout=0.0,
     )
