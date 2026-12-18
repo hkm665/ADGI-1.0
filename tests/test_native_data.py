@@ -141,6 +141,17 @@ class NativeTextCorpusTests(unittest.TestCase):
         second = [TextDocument("doc", "same text", "source-b")]
         self.assertNotEqual(corpus_fingerprint(first), corpus_fingerprint(second))
 
+    def test_corpus_fingerprint_includes_source_corpus_identity(self):
+        first = [TextDocument(
+            "doc", "same text", "source",
+            source_corpus_id="corpus-a",
+        )]
+        second = [TextDocument(
+            "doc", "same text", "source",
+            source_corpus_id="corpus-b",
+        )]
+        self.assertNotEqual(corpus_fingerprint(first), corpus_fingerprint(second))
+
     def test_pretraining_can_fail_closed_without_license_evidence(self):
         from adgi.native_pretrain import main as pretrain_main
 
