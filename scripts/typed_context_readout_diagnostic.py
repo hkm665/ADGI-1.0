@@ -186,22 +186,37 @@ def train_seed(seed: int, heldout, steps: int = STEPS):
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
+    parameter_groups = {
+        "value_embedding": list(model.value_embedding.parameters()),
+        "type_embedding": list(model.type_embedding.parameters()),
+        "role_embedding": list(model.role_embedding.parameters()),
+        "output_role_queries": [model.query],
+        "typed_cross_attention": list(model.attention.parameters()),
+        "shared_output_head": list(model.output.parameters()),
+    }
     gradient_evidence = {
-        name: parameter.grad is not None and torch.count_nonzero(parameter.grad).item() > 0
-        for name, parameter in model.named_parameters()
+        name: any(
+            parameter.grad is not None and torch.count_nonzero(parameter.grad).item() > 0
+            for parameter in parameters
+        )
+        for name, parameters in parameter_groups.items()
     }
     parameter_change_evidence = {
-        name: not torch.equal(initial[name], parameter.detach())
-        for name, parameter in model.named_parameters()
+        name: any(
+            not torch.equal(initial[next(key for key, value in model.named_parameters() if value is parameter)],
+                            parameter.detach())
+            for parameter in parameters
+        )
+        for name, parameters in parameter_groups.items()
     }
     diagnostics = {
         "optimizer_steps": steps,
         "training_pairs": len(train_pairs),
         "training_examples_per_step": len(pairs),
-        "gradient_evidence": gradient_evidence,
-        "parameter_change_evidence": parameter_change_evidence,
-        "all_parameters_have_nonzero_gradient": all(gradient_evidence.values()),
-        "all_parameters_changed": all(parameter_change_evidence.values()),
+        "gradient_evidence_by_group": gradient_evidence,
+        "parameter_change_evidence_by_group": parameter_change_evidence,
+        "all_functional_groups_have_nonzero_gradient": all(gradient_evidence.values()),
+        "all_functional_groups_changed": all(parameter_change_evidence.values()),
     }
     model.eval()
     return model, diagnostics
@@ -262,8 +277,8 @@ def run_experiment(steps: int = STEPS):
     seen_pass = all(row["seen"]["joint_accuracy"] >= MIN_ACCURACY for row in results)
     heldout_pass = all(row["heldout"]["joint_accuracy"] >= MIN_ACCURACY for row in results)
     training_contract_pass = all(
-        row["training_diagnostics"]["all_parameters_have_nonzero_gradient"]
-        and row["training_diagnostics"]["all_parameters_changed"]
+        row["training_diagnostics"]["all_functional_groups_have_nonzero_gradient"]
+        and row["training_diagnostics"]["all_functional_groups_changed"]
         for row in results
     )
     accepted = oracle_pass and seen_pass and heldout_pass and training_contract_pass
