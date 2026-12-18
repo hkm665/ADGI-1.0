@@ -111,6 +111,8 @@ def train_arm(seed, schedule, *, enabled):
     slots = nn.Embedding(SLOT_COUNT, D_MODEL)
     nn.init.normal_(slots.weight, mean=0.0, std=0.02)
     initial = parameter_digest(model, slots)
+    initial_slots = slots.weight.detach().clone()
+    slot_gradient_nonzero_seen = False
     optimizer = torch.optim.AdamW(
         list(model.parameters()) + list(slots.parameters()),
         lr=0.004, weight_decay=0.0,
@@ -133,6 +135,8 @@ def train_arm(seed, schedule, *, enabled):
         if not torch.isfinite(loss):
             raise RuntimeError("non-finite slot-role ablation loss")
         loss.backward()
+        if slots.weight.grad is not None and torch.count_nonzero(slots.weight.grad).item():
+            slot_gradient_nonzero_seen = True
         torch.nn.utils.clip_grad_norm_(
             list(model.parameters()) + list(slots.parameters()), 1.0,
         )
@@ -150,12 +154,8 @@ def train_arm(seed, schedule, *, enabled):
         "initial_parameter_sha256": initial,
         "final_parameter_sha256": final,
         "parameters_changed": initial != final,
-        "slot_embedding_changed": not torch.equal(
-            slots.weight.detach(), torch.zeros_like(slots.weight.detach())
-        ) if enabled else bool(torch.count_nonzero(slots.weight.detach()).item()),
-        "slot_embedding_gradient_nonzero": bool(
-            slot_gradient is not None and torch.count_nonzero(slot_gradient).item()
-        ),
+        "slot_embedding_changed": not torch.equal(slots.weight.detach(), initial_slots),
+        "slot_embedding_gradient_nonzero_seen": slot_gradient_nonzero_seen,
         "loss_first_20_mean": statistics.mean(losses[:min(20, len(losses))]),
         "loss_last_20_mean": statistics.mean(losses[-min(20, len(losses)):]),
     }
@@ -316,10 +316,10 @@ def main(output_path="artifacts/context_lcsi_slot_role_ablation.json", steps=STE
             r["training_schedule_sha256"] for r in results
         }) == len(SEEDS),
         "candidate_slot_embedding_receives_gradient": all(
-            r["candidate"]["training"]["slot_embedding_gradient_nonzero"] for r in results
+            r["candidate"]["training"]["slot_embedding_gradient_nonzero_seen"] for r in results
         ),
         "control_slot_embedding_receives_no_gradient": all(
-            not r["control"]["training"]["slot_embedding_gradient_nonzero"] for r in results
+            not r["control"]["training"]["slot_embedding_gradient_nonzero_seen"] for r in results
         ),
         "candidate_all_original_depths_accuracy": all(
             summary[str(d)]["original"]["candidate_min_seed"] >= MIN_ACCURACY for d in EVAL_DEPTHS
