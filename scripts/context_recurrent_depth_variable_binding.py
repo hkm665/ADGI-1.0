@@ -10,6 +10,8 @@ import argparse
 import hashlib
 from dataclasses import replace
 import json
+import os
+import platform
 import random
 import statistics
 from pathlib import Path
@@ -27,6 +29,32 @@ from scripts.context_multihop_variable_binding_experiment import (
 RECURRENT_DEPTHS = (1, 2, 4, 8)
 STEPS = 600
 
+
+
+def github_provenance():
+    event = {}
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if event_path and Path(event_path).is_file():
+        try:
+            event = json.loads(Path(event_path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            event = {}
+    pull_request = event.get("pull_request", {}) if isinstance(event, dict) else {}
+    return {
+        "python_version": platform.python_version(),
+        "torch_version": str(torch.__version__),
+        "github_run_id": os.environ.get("GITHUB_RUN_ID"),
+        "github_sha": os.environ.get("GITHUB_SHA"),
+        "github_ref": os.environ.get("GITHUB_REF"),
+        "github_event_name": os.environ.get("GITHUB_EVENT_NAME"),
+        "github_event_pull_request_number": event.get("number") if isinstance(event, dict) else None,
+        "github_event_pull_request_head_sha": pull_request.get("head", {}).get("sha"),
+        "github_event_pull_request_base_sha": pull_request.get("base", {}).get("sha"),
+        "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "base_generator_sha256": hashlib.sha256(
+            Path(__file__).with_name("context_multihop_variable_binding_experiment.py").read_bytes()
+        ).hexdigest(),
+    }
 
 def build_recurrent_model(seed: int, depth: int):
     if depth not in RECURRENT_DEPTHS:
@@ -268,6 +296,12 @@ def main(output_path="artifacts/context_recurrent_depth_variable_binding.json", 
                     "min_seed_order_invariance": min(
                         r["depth_results"][eval_depth - 1]["original"]["record_order_invariant_rate"] for r in rows
                     ),
+                    "min_seed_renaming_order_invariance": min(
+                        r["depth_results"][eval_depth - 1]["variable_renaming"]["record_order_invariant_rate"] for r in rows
+                    ),
+                    "min_seed_counterfactual_order_invariance": min(
+                        r["depth_results"][eval_depth - 1]["terminal_value_counterfactual"]["record_order_invariant_rate"] for r in rows
+                    ),
                     "min_seed_counterfactual_changed_rate": min(
                         r["depth_results"][eval_depth - 1]["counterfactual_changed_prediction_rate"] for r in rows
                     ),
@@ -290,6 +324,12 @@ def main(output_path="artifacts/context_recurrent_depth_variable_binding.json", 
         )
         gates[f"r{recurrent_depth}_all_depths_order_invariant"] = all(
             summary[str(d)]["min_seed_order_invariance"] == 1.0 for d in EVAL_DEPTHS
+        )
+        gates[f"r{recurrent_depth}_all_renaming_depths_order_invariant"] = all(
+            summary[str(d)]["min_seed_renaming_order_invariance"] == 1.0 for d in EVAL_DEPTHS
+        )
+        gates[f"r{recurrent_depth}_all_counterfactual_depths_order_invariant"] = all(
+            summary[str(d)]["min_seed_counterfactual_order_invariance"] == 1.0 for d in EVAL_DEPTHS
         )
         gates[f"r{recurrent_depth}_all_depths_counterfactual_sensitive"] = all(
             summary[str(d)]["min_seed_counterfactual_changed_rate"] >= MIN_ACCURACY
@@ -314,6 +354,7 @@ def main(output_path="artifacts/context_recurrent_depth_variable_binding.json", 
         "experiment": "ADGI LCSI shared-weight recurrent-depth variable binding",
         "scope": "synthetic mechanism evidence only; not natural-language or production evidence",
         "architecture": "one TransformerBlock object reused at every recurrent depth",
+        "environment": github_provenance(),
         "recurrent_depths": list(RECURRENT_DEPTHS),
         "train_depths": list(TRAIN_DEPTHS),
         "evaluation_depths": list(EVAL_DEPTHS),
