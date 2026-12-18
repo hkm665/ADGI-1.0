@@ -24,10 +24,13 @@ FACTOR_VALUES = (0, 1, 2, 3)
 COMBINATIONS = tuple((content, channel) for content in FACTOR_VALUES for channel in FACTOR_VALUES)
 # Each seed holds out a perfect matching: every factor value remains paired
 # with three distinct values of the other factor during training.
-HELDOUT_BY_SEED = tuple(
-    tuple((value, (value + offset) % len(FACTOR_VALUES)) for value in FACTOR_VALUES)
-    for offset in range(len(FACTOR_VALUES))
-) + (tuple((value, value) for value in FACTOR_VALUES),)
+HELDOUT_BY_SEED = (
+    ((0, 0), (1, 1), (2, 2), (3, 3)),
+    ((0, 1), (1, 2), (2, 3), (3, 0)),
+    ((0, 2), (1, 3), (2, 0), (3, 1)),
+    ((0, 3), (1, 0), (2, 1), (3, 2)),
+    ((0, 0), (1, 2), (2, 3), (3, 1)),
+)
 STEPS = 1200
 REPEATS_PER_PAIR = 10
 EVAL_REPEATS = 1
@@ -232,7 +235,7 @@ def train_one_seed(seed, heldout):
     changes = {name: initial[name] != final[name] for name in initial}
     return model, {
         "seed": seed,
-        "heldout_combination": list(heldout),
+        "heldout_factor_pairs": [list(pair) for pair in heldout],
         "train_combinations": [list(pair) for pair in split_factor_combinations(heldout)[0]],
         "optimizer_steps": STEPS,
         "initial_parameter_sha256": initial["parameters"],
@@ -476,6 +479,14 @@ def main():
         ),
         "each_factor_value_seen_during_training": all(
             row["training_factor_values"] == {"content": list(FACTOR_VALUES), "channel": list(FACTOR_VALUES)}
+            for row in results
+        ),
+        "each_factor_value_has_three_distinct_training_partners": all(
+            all(
+                len({channel for content, channel in map(tuple, row["train_factor_combinations"]) if content == value}) == 3
+                and len({content for content, channel in map(tuple, row["train_factor_combinations"]) if channel == value}) == 3
+                for value in FACTOR_VALUES
+            )
             for row in results
         ),
         "shared_input_value_ids_across_fields": CONTENT_CONTEXT_IDS == CHANNEL_CONTEXT_IDS,
