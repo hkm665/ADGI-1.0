@@ -383,8 +383,9 @@ def run(args) -> dict:
                     })
                     if memory_state_layout is None:
                         memory_state_layout = observed_layout
-                        memory_state_layout["memory_count_min"] = observed_layout.get("memory_count", 0)
-                        memory_state_layout["memory_count_max"] = observed_layout.get("memory_count", 0)
+                        if observed_layout["kind"] == "CausalMemoryState":
+                            memory_state_layout["memory_count_min"] = observed_layout["memory_count"]
+                            memory_state_layout["memory_count_max"] = observed_layout["memory_count"]
                     else:
                         if memory_state_layout["signature"] != observed_layout["signature"]:
                             raise RuntimeError("CMR memory-state structural layout changed across documents")
