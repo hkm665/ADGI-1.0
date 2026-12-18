@@ -101,6 +101,34 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         self.assertTrue(query_training["parameters_changed"])
         self.assertTrue(readout_training["parameters_changed"])
 
+    def test_batch_schedule_digest_frames_tensor_dtype_shape_and_role_config(self):
+        import hashlib
+        import torch
+
+        from scripts.context_lcsi_heldout_composition_experiment import (
+            _update_batch_schedule_digest,
+        )
+
+        def digest(tensor):
+            value = hashlib.sha256()
+            _update_batch_schedule_digest(
+                value,
+                step=0,
+                tensors=(("input_ids", tensor),),
+                rows=[],
+                permutations=[],
+                seed=1729,
+                heldout=((0, 0), (1, 1), (2, 2), (3, 3)),
+            )
+            return value.hexdigest()
+
+        flat = torch.tensor([1, 2, 3, 4], dtype=torch.int64)
+        reshaped = torch.tensor([[1, 2], [3, 4]], dtype=torch.int64)
+        different_dtype = torch.tensor([1, 2, 3, 4], dtype=torch.int32)
+        self.assertNotEqual(digest(flat), digest(reshaped))
+        self.assertNotEqual(digest(flat), digest(different_dtype))
+        self.assertEqual(digest(flat), digest(flat.clone()))
+
     def test_lcsi_training_batch_and_row_diagnostics_cover_four_values(self):
         model, training = train_seed(1729, BASELINE_HELDOUT_BY_SEED[0], steps=3)
         self.assertEqual(len(training["train_combinations"]), 12)
