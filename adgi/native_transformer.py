@@ -29,6 +29,7 @@ class NativeTransformerConfig:
  tie_embeddings:bool=True
  context_types:int=6
  enable_lcsi:bool=False
+ enable_lcsi_role_conditioning:bool=False
  activation_checkpointing:bool=False
  ffn_type:str="swiglu"
  moe_num_experts:int=4
@@ -50,6 +51,8 @@ class NativeTransformerConfig:
   if self.n_kv_heads<=0 or self.n_heads%self.n_kv_heads: raise ValueError("n_heads must be divisible by n_kv_heads")
   if (self.d_model//self.n_heads)%2: raise ValueError("head_dim must be even for RoPE")
   if self.context_types<6: raise ValueError("context_types must cover all ADGI context channels")
+  if not isinstance(self.enable_lcsi_role_conditioning,bool): raise ValueError("enable_lcsi_role_conditioning must be boolean")
+  if self.enable_lcsi_role_conditioning and not self.enable_lcsi: raise ValueError("LCSI role conditioning requires enable_lcsi=True")
   if self.d_ff<=0 or self.max_seq_len<=0 or self.rope_theta<=0: raise ValueError("invalid sequence or FFN configuration")
   if self.max_position_embeddings is not None and (isinstance(self.max_position_embeddings,bool) or not isinstance(self.max_position_embeddings,int) or self.max_position_embeddings<=0): raise ValueError("max_position_embeddings must be a positive integer when set")
   if self.max_position_embeddings is not None and self.max_position_embeddings<self.max_seq_len: raise ValueError("max_position_embeddings must be >= max_seq_len")
@@ -235,7 +238,8 @@ if torch is not None:
     self.cognitive_state_cross_gate=nn.Parameter(torch.zeros(()))
     self.cognitive_state_heads=c.n_heads
   def forward(self,x,attention_mask=None,*,segment_ids=None,past_key_value=None,position_offset=0,position_ids=None,position_ids_validated=False,use_cache=False,
-              cognitive_state_vectors=None,cognitive_state_mask=None,cognitive_state_mode="pooled"): 
+              cognitive_state_vectors=None,cognitive_state_mask=None,cognitive_state_mode="pooled",
+              cognitive_state_role_embeddings=None): 
    attention_result=self.attention(
     self.attn_norm(x),attention_mask=attention_mask,segment_ids=segment_ids,past_key_value=past_key_value,
     position_offset=position_offset,position_ids=position_ids,
@@ -260,6 +264,11 @@ if torch is not None:
    else:
     ffn_output=self.feed_forward(normalized)
    x=x+self.dropout(ffn_output)
+   if cognitive_state_role_embeddings is not None:
+    if cognitive_state_role_embeddings.shape!=x.shape:
+     raise ValueError("cognitive_state_role_embeddings must match current hidden states")
+    if cognitive_state_role_embeddings.device!=x.device or cognitive_state_role_embeddings.dtype!=x.dtype:
+     raise ValueError("cognitive_state_role_embeddings must match hidden-state device and dtype")
    if cognitive_state_vectors is not None:
     if not hasattr(self,"cognitive_state_proj"):
      raise ValueError("cognitive state vectors require enable_lcsi=True")
@@ -295,7 +304,8 @@ if torch is not None:
      else:
       heads=self.cognitive_state_heads
       head_dim=d//heads
-      q=self.cognitive_state_cross_q(x).view(b,t,heads,head_dim).transpose(1,2)
+      query_hidden=x if cognitive_state_role_embeddings is None else x+cognitive_state_role_embeddings
+      q=self.cognitive_state_cross_q(query_hidden).view(b,t,heads,head_dim).transpose(1,2)
       k=self.cognitive_state_cross_k(cognitive_state_vectors).view(b,state_len,heads,head_dim).transpose(1,2)
       v=self.cognitive_state_cross_v(cognitive_state_vectors).view(b,state_len,heads,head_dim).transpose(1,2)
       empty=~state_mask.any(dim=1)
@@ -313,6 +323,8 @@ if torch is not None:
      raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
    elif cognitive_state_mask is not None:
     raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
+   elif cognitive_state_role_embeddings is not None:
+    raise ValueError("cognitive_state_role_embeddings requires cognitive_state_vectors")
    if use_cache:
     return x,present,moe_aux_loss,moe_router_stats
    return x,moe_aux_loss,moe_router_stats
@@ -335,12 +347,16 @@ if torch is not None:
      nn.GELU(),
      nn.Linear(config.d_model*2,config.d_model),
     )
+    if config.enable_lcsi_role_conditioning:
+     self.cognitive_state_role_embedding=nn.Embedding(3,config.d_model,padding_idx=0)
    self.apply(self._init_weights)
    # A zero-initialized residual output preserves the pre-encoder behavior for
    # existing LCSI checkpoints while allowing the typed record encoder to learn.
    if config.enable_lcsi:
     nn.init.zeros_(self.cognitive_state_record_mlp[2].weight)
     nn.init.zeros_(self.cognitive_state_record_mlp[2].bias)
+    if config.enable_lcsi_role_conditioning:
+     nn.init.zeros_(self.cognitive_state_role_embedding.weight)
    if config.tie_embeddings: self.lm_head.weight=self.token_embedding.weight
   def _reject_reserved_input_ids(self,input_ids,field_name):
    if self._reserved_token_id_tensor.numel() and input_ids.numel():
@@ -411,13 +427,15 @@ if torch is not None:
   def forward_layer_range(
    self,hidden_states,*,layer_start,layer_end,attention_mask=None,
    cognitive_state_vectors=None,cognitive_state_mask=None,
-   cognitive_state_mode="pooled",position_ids=None,
+   cognitive_state_mode="pooled",cognitive_state_role_ids=None,position_ids=None,
   ):
    """Run an explicit half-open layer range over already embedded hidden states.
 
    This is the execution primitive for staged context algorithms such as PICE.
    It deliberately does not create/use KV cache or logits. Intermediate ranges
    return pre-final-norm states; a range ending at n_layers applies final_norm.
+   cognitive_state_role_ids, when supplied, align with hidden-state positions:
+   0=neutral, 1=content output slot, 2=channel output slot.
    """
    if hidden_states.ndim!=3 or hidden_states.shape[0]<=0 or hidden_states.shape[1]<=0:
     raise ValueError("hidden_states must be a non-empty [batch, sequence, d_model] tensor")
@@ -466,6 +484,19 @@ if torch is not None:
       raise ValueError("cognitive_state_mask must match cognitive states and device")
    elif cognitive_state_mask is not None:
     raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
+   cognitive_state_role_embeddings=None
+   if cognitive_state_role_ids is not None:
+    if not self.config.enable_lcsi_role_conditioning or cognitive_state_vectors is None:
+     raise ValueError("cognitive_state_role_ids require role-conditioned LCSI state inputs")
+    if cognitive_state_mode!="cross_attention":
+     raise ValueError("cognitive_state_role_ids require cross_attention mode")
+    if cognitive_state_role_ids.shape!=hidden_states.shape[:2] or cognitive_state_role_ids.device!=hidden_states.device:
+     raise ValueError("cognitive_state_role_ids must match hidden-state batch/sequence and device")
+    if cognitive_state_role_ids.is_floating_point() or cognitive_state_role_ids.is_complex() or cognitive_state_role_ids.dtype==torch.bool:
+     raise ValueError("cognitive_state_role_ids must use an integer dtype")
+    if cognitive_state_role_ids.numel() and (cognitive_state_role_ids.min()<0 or cognitive_state_role_ids.max()>=3):
+     raise ValueError("cognitive_state_role_ids must be 0 (neutral), 1 (content), or 2 (channel)")
+    cognitive_state_role_embeddings=self.cognitive_state_role_embedding(cognitive_state_role_ids.long())
    presents=[]
    aux_losses=[]
    router_stats=[]
@@ -475,8 +506,9 @@ if torch is not None:
      x,attention_mask=attention_mask,
      cognitive_state_vectors=cognitive_state_vectors,
      cognitive_state_mask=cognitive_state_mask,
-     cognitive_state_mode=cognitive_state_mode,position_ids=position_ids,
-     position_ids_validated=True,
+     cognitive_state_mode=cognitive_state_mode,
+     cognitive_state_role_embeddings=cognitive_state_role_embeddings,
+     position_ids=position_ids,position_ids_validated=True,
     )
     if aux_loss is not None: aux_losses.append(aux_loss)
     if stats is not None: router_stats.append(stats)
@@ -497,7 +529,8 @@ if torch is not None:
    context_type_ids=None,context_attention_mask=None,past_key_values=None,use_cache=False,
    return_hidden_states=False,compute_logits=True,cognitive_state_vectors=None,cognitive_state_mask=None,
    cognitive_state_input_ids=None,cognitive_state_type_ids=None,
-   cognitive_state_attention_mask=None,cognitive_state_mode="pooled",position_ids=None,segment_ids=None,
+   cognitive_state_attention_mask=None,cognitive_state_mode="pooled",cognitive_state_role_ids=None,
+   position_ids=None,segment_ids=None,
   ):
    if cognitive_state_mode not in ("pooled","cross_attention"):
     raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
@@ -510,6 +543,19 @@ if torch is not None:
     cognitive_state_vectors,cognitive_state_mask=self.encode_cognitive_state_records(*record_fields)
    if cognitive_state_vectors is None and cognitive_state_mode != "pooled":
     raise ValueError("non-default cognitive state mode requires state inputs")
+   cognitive_state_role_embeddings=None
+   if cognitive_state_role_ids is not None:
+    if not self.config.enable_lcsi_role_conditioning or cognitive_state_vectors is None:
+     raise ValueError("cognitive_state_role_ids require enable_lcsi_role_conditioning and LCSI state inputs")
+    if cognitive_state_mode!="cross_attention":
+     raise ValueError("cognitive_state_role_ids require cross_attention mode")
+    if cognitive_state_role_ids.shape!=input_ids.shape or cognitive_state_role_ids.device!=input_ids.device:
+     raise ValueError("cognitive_state_role_ids must match input_ids shape and device")
+    if cognitive_state_role_ids.is_floating_point() or cognitive_state_role_ids.is_complex() or cognitive_state_role_ids.dtype==torch.bool:
+     raise ValueError("cognitive_state_role_ids must use an integer dtype")
+    if cognitive_state_role_ids.numel() and (cognitive_state_role_ids.min()<0 or cognitive_state_role_ids.max()>=3):
+     raise ValueError("cognitive_state_role_ids must be 0 (neutral), 1 (content), or 2 (channel)")
+    cognitive_state_role_embeddings=self.cognitive_state_role_embedding(cognitive_state_role_ids.long())
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
    if segment_ids is not None:
     if segment_ids.shape!=input_ids.shape or segment_ids.device!=input_ids.device:
@@ -561,6 +607,12 @@ if torch is not None:
      if context_attention_mask.device!=input_ids.device: raise ValueError("context_attention_mask must be on the input device")
     context=self.token_embedding(context_input_ids)+self.context_type_embedding(context_type_ids)
     x=torch.cat((context,x),dim=1)
+    if cognitive_state_role_embeddings is not None:
+     neutral_prefix=torch.zeros(
+      (input_ids.shape[0],context_input_ids.shape[1],self.config.d_model),
+      device=input_ids.device,dtype=x.dtype,
+     )
+     cognitive_state_role_embeddings=torch.cat((neutral_prefix,cognitive_state_role_embeddings),dim=1)
     if attention_mask is not None:
      if attention_mask.shape!=(input_ids.shape[0],input_ids.shape[1]):
       raise ValueError("attention_mask must match input_ids")
@@ -612,15 +664,20 @@ if torch is not None:
      # Bind each block at the call site and pass recurrent state explicitly so
      # gradients flow through both hidden states and LCSI state inputs.
      from torch.utils.checkpoint import checkpoint
-     def run_dense_block(hidden,state_vectors,block=layer):
+     def run_dense_block(hidden,state_vectors,role_embeddings,block=layer):
       result=block(
        hidden,attention_mask=attention_mask,segment_ids=segment_ids,past_key_value=None,
        position_offset=past_len,position_ids=position_ids,use_cache=False,
        cognitive_state_vectors=state_vectors,cognitive_state_mask=cognitive_state_mask,
-       cognitive_state_mode=cognitive_state_mode,position_ids_validated=True,
+       cognitive_state_mode=cognitive_state_mode,
+       cognitive_state_role_embeddings=role_embeddings,
+       position_ids_validated=True,
       )
       return result[0]
-     x=checkpoint(run_dense_block,x,cognitive_state_vectors,use_reentrant=False,preserve_rng_state=True)
+     x=checkpoint(
+      run_dense_block,x,cognitive_state_vectors,cognitive_state_role_embeddings,
+      use_reentrant=False,preserve_rng_state=True,
+     )
      aux_loss=router_stats=None
     else:
      layer_result=layer(
@@ -628,7 +685,9 @@ if torch is not None:
       position_offset=past_len,position_ids=position_ids,use_cache=use_cache,
       cognitive_state_vectors=cognitive_state_vectors,
       cognitive_state_mask=cognitive_state_mask,
-      cognitive_state_mode=cognitive_state_mode,position_ids_validated=True,
+      cognitive_state_mode=cognitive_state_mode,
+      cognitive_state_role_embeddings=cognitive_state_role_embeddings,
+      position_ids_validated=True,
      )
      if use_cache:
       x,present,aux_loss,router_stats=layer_result
@@ -682,8 +741,13 @@ if torch is not None:
    cognitive_state_vectors=None,cognitive_state_mask=None,
    cognitive_state_input_ids=None,cognitive_state_type_ids=None,
    cognitive_state_attention_mask=None,cognitive_state_mode="pooled",
+   cognitive_state_role_ids=None,
   ):
-   """Greedy generation with a bounded KV cache and optional cognitive prefix."""
+   """Greedy generation with a bounded KV cache and optional cognitive prefix.
+
+   Role-conditioned LCSI accepts a complete role-ID schedule spanning the prompt
+   and all requested generated positions; the cache path slices it per step.
+   """
    if max_new_tokens<0: raise ValueError("max_new_tokens must be non-negative")
    if cognitive_state_mode not in ("pooled", "cross_attention"):
     raise ValueError("cognitive_state_mode must be 'pooled' or 'cross_attention'")
@@ -697,6 +761,21 @@ if torch is not None:
    if cognitive_state_vectors is None and cognitive_state_mode != "pooled":
     raise ValueError("non-default cognitive state mode requires state inputs")
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
+   if cognitive_state_role_ids is not None:
+    if not self.config.enable_lcsi or cognitive_state_vectors is None:
+     raise ValueError("cognitive_state_role_ids require LCSI state inputs")
+    if cognitive_state_mode!="cross_attention":
+     raise ValueError("cognitive_state_role_ids require cross_attention mode")
+    if cognitive_state_role_ids.ndim!=2 or cognitive_state_role_ids.shape[0]!=input_ids.shape[0]:
+     raise ValueError("cognitive_state_role_ids must be [batch, prompt+generation sequence]")
+    if cognitive_state_role_ids.shape[1]!=input_ids.shape[1]+max_new_tokens:
+     raise ValueError("generate cognitive_state_role_ids must cover prompt plus max_new_tokens")
+    if cognitive_state_role_ids.device!=input_ids.device:
+     raise ValueError("cognitive_state_role_ids must be on the input device")
+    if cognitive_state_role_ids.is_floating_point() or cognitive_state_role_ids.is_complex() or cognitive_state_role_ids.dtype==torch.bool:
+     raise ValueError("cognitive_state_role_ids must use an integer dtype")
+    if cognitive_state_role_ids.numel() and (cognitive_state_role_ids.min()<0 or cognitive_state_role_ids.max()>=3):
+     raise ValueError("cognitive_state_role_ids must be 0 (neutral), 1 (content), or 2 (channel)")
    context_length=0
    if context_input_ids is not None:
     if context_input_ids.ndim!=2 or context_input_ids.shape[0]!=input_ids.shape[0]:
@@ -719,11 +798,16 @@ if torch is not None:
     while generated<max_new_tokens:
      if cache is None:
       text_window_ids=result[:,-text_window:]
+      role_window=None
+      if cognitive_state_role_ids is not None:
+       role_start=result.shape[1]-text_window_ids.shape[1]
+       role_window=cognitive_state_role_ids[:,role_start:result.shape[1]]
       output=self(
        text_window_ids,context_input_ids=context_input_ids,
        context_type_ids=context_type_ids,context_attention_mask=context_attention_mask,
        cognitive_state_vectors=cognitive_state_vectors,cognitive_state_mask=cognitive_state_mask,
-       cognitive_state_mode=cognitive_state_mode,use_cache=True,
+       cognitive_state_mode=cognitive_state_mode,
+       cognitive_state_role_ids=role_window,use_cache=True,
       )
       cache=output["past_key_values"]
       if context_length:
@@ -749,10 +833,15 @@ if torch is not None:
       cache_mask=torch.cat((
        cache_mask,torch.ones((input_ids.shape[0],1),device=input_ids.device,dtype=cache_mask.dtype)
       ),dim=1)
+      role_window=None
+      if cognitive_state_role_ids is not None:
+       role_index=result.shape[1]-1
+       role_window=cognitive_state_role_ids[:,role_index:role_index+1]
       output=self(
        new_token,past_key_values=cache,attention_mask=cache_mask,use_cache=True,
        cognitive_state_vectors=cognitive_state_vectors,cognitive_state_mask=cognitive_state_mask,
        cognitive_state_mode=cognitive_state_mode,
+       cognitive_state_role_ids=role_window,
       )
       cache=output["past_key_values"]
      logits=output["logits"][:,-1,:]

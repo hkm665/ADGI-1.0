@@ -27,6 +27,10 @@ from scripts.context_heldout_composition_experiment import (
     score_generated_sequence,
 )
 
+# Roles align with causal next-token prediction positions in
+# [BOS, QUERY, SEP, content_target, channel_target].
+ROLE_SCHEDULE = (0, 0, 1, 2, 0)  # 0=neutral, 1=content slot, 2=channel slot
+
 def fingerprint(model):
     h = hashlib.sha256()
     for name, parameter in sorted(model.named_parameters()):
@@ -78,7 +82,7 @@ def train_seed(seed, heldout, steps=STEPS):
     config = NativeTransformerConfig(
         vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
         d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
-        tie_embeddings=False, enable_lcsi=True,
+        tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=True,
     )
     model = build_model(config)
     initial_fingerprint = fingerprint(model)
@@ -99,11 +103,18 @@ def train_seed(seed, heldout, steps=STEPS):
         output = model(
             x, labels=labels, cognitive_state_vectors=state_vectors,
             cognitive_state_mask=state_mask, cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=torch.tensor(
+                [ROLE_SCHEDULE] * x.shape[0], dtype=torch.long, device=x.device,
+            ),
         )
         output["loss"].backward()
         last_gradient_evidence = {
             "all_four_shared_input_value_rows": _row_evidence(
                 model.token_embedding.weight, initial["token_embedding.weight"], range(40, 44),
+            ),
+            "both_output_role_rows": _row_evidence(
+                model.cognitive_state_role_embedding.weight,
+                initial["cognitive_state_role_embedding.weight"], (1, 2),
             ),
             "both_task_and_evidence_type_rows": _row_evidence(
                 model.context_type_embedding.weight, initial["context_type_embedding.weight"],
@@ -153,6 +164,7 @@ def train_seed(seed, heldout, steps=STEPS):
         "gradient_and_update_evidence": last_gradient_evidence,
         "all_four_shared_input_value_rows_pass": rows_pass("all_four_shared_input_value_rows"),
         "both_type_embedding_rows_pass": rows_pass("both_task_and_evidence_type_rows"),
+        "both_output_role_embedding_rows_pass": rows_pass("both_output_role_rows"),
         "all_four_shared_output_rows_pass": rows_pass("all_four_shared_output_rows"),
         "record_encoder_parameters_pass": record_encoder_pass,
         "cross_attention_parameters_pass": cross_attention_pass,
@@ -178,6 +190,7 @@ def evaluate_pair(model, pair):
             cognitive_state_type_ids=state_types,
             cognitive_state_attention_mask=state_mask,
             cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=torch.tensor([ROLE_SCHEDULE], dtype=torch.long),
         )
         tokens = generated[0, len(PROMPT):].tolist()
         scored = score_generated_sequence(tokens, content, channel)
@@ -226,6 +239,7 @@ def parameter_counts(model):
     prefixes = {
         "token_embedding": ("token_embedding.",),
         "type_embedding": ("context_type_embedding.",),
+        "output_role_embedding": ("cognitive_state_role_embedding.",),
         "record_encoder_norm": ("cognitive_state_record_norm.",),
         "record_encoder_mlp": ("cognitive_state_record_mlp.",),
         "transformer_layers": ("layers.",),
@@ -313,6 +327,7 @@ def main():
     gradients_pass = all(
         row["training"]["all_four_shared_input_value_rows_pass"]
         and row["training"]["both_type_embedding_rows_pass"]
+        and row["training"]["both_output_role_embedding_rows_pass"]
         and row["training"]["all_four_shared_output_rows_pass"]
         and row["training"]["record_encoder_parameters_pass"]
         and row["training"]["cross_attention_parameters_pass"]
@@ -334,7 +349,7 @@ def main():
         "each_seed_has_four_heldout_pairs": all(len(row["heldout_combinations"]) == 4 for row in rows),
         "each_seed_has_eight_heldout_pair_permutation_probes": all(row["heldout"]["examples"] == 8 for row in rows),
         "training_permutations_balanced_for_all_twelve_seen_pairs": permutations_balanced,
-        "all_four_value_rows_type_rows_output_rows_and_lcsi_modules_receive_gradients_and_update": gradients_pass,
+        "all_four_value_rows_type_rows_output_rows_role_rows_and_lcsi_modules_receive_gradients_and_update": gradients_pass,
         "all_seed_parameters_updated": all(row["training"]["parameters_changed"] for row in rows),
         "seen_joint_combinations_learned": min(seen_joint) >= MIN_ACCURACY,
         "heldout_content_generalizes": min(heldout_content) >= MIN_ACCURACY,
@@ -351,14 +366,31 @@ def main():
             "vocab_size": 64, "d_model": 32, "n_layers": 1, "n_heads": 4,
             "n_kv_heads": 2, "d_ff": 64, "max_seq_len": 8,
             "dropout": 0.0, "context_types": 6, "tie_embeddings": False,
-            "enable_lcsi": True,
+            "enable_lcsi": True, "enable_lcsi_role_conditioning": True,
         },
         "parameter_counts": parameter_counts(build_model(NativeTransformerConfig(
             vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
             d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
-            tie_embeddings=False, enable_lcsi=True,
+            tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=True,
         ))),
-        "parameter_count_scope": "actual one-layer NativeTransformer with LCSI enabled; not parameter-matched to the raw typed-prefix baseline",
+        "baseline_lcsi_parameter_counts": parameter_counts(build_model(NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
+            d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
+            tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=False,
+        ))),
+        "role_conditioning_added_parameter_count": (
+            parameter_counts(build_model(NativeTransformerConfig(
+                vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
+                d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
+                tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=True,
+            )))["total"]
+            - parameter_counts(build_model(NativeTransformerConfig(
+                vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
+                d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
+                tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=False,
+            )))["total"]
+        ),
+        "parameter_count_scope": "role-conditioned LCSI vs same one-layer LCSI config without role conditioning; raw-prefix baseline is not parameter-matched",
         "optimizer_config": {"name": "AdamW", "learning_rate": 0.006, "weight_decay": 0.0, "gradient_clip_norm": 1.0},
         "seeds": list(SEEDS),
         "factor_values": [0, 1, 2, 3],
@@ -373,6 +405,9 @@ def main():
         "shared_input_value_token_ids": list(VALUE_CONTEXT_IDS),
         "shared_output_value_token_ids": list(OUTPUT_VALUE_IDS),
         "output_schema": ["content", "channel"],
+        "output_role_schedule": list(ROLE_SCHEDULE),
+        "output_role_embedding": {"rows": 3, "neutral_row": 0, "content_row": 1, "channel_row": 2, "initialization": "all-zero"},
+        "output_role_id_mapping": {"0": "neutral", "1": "content slot", "2": "channel slot"},
         "aggregate": {
             "heldout_content_accuracy_mean": statistics.mean(heldout_content),
             "heldout_content_accuracy_min": min(heldout_content),
