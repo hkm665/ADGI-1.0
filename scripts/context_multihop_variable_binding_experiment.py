@@ -279,4 +279,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", default="artifacts/context_multihop_variable_binding.json")
     parser.add_argument("--steps", type=int, default=STEPS)
     args = parser.parse_args()
-    main(args.output, args.steps)
+    result = main(args.output, args.steps)
+    # A completed experiment is not an accepted experiment: propagate failed
+    # scientific gates to the process exit code so CI cannot report a false pass.
+    raise SystemExit(0 if not result["failed_acceptance_gates"] else 1)
