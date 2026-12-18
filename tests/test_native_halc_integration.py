@@ -169,6 +169,32 @@ class NativeHALCIntegrationTests(unittest.TestCase):
             )
             self.assertTrue(all(row["admission_status"] == "candidate" for row in payload["candidates"]))
             self.assertTrue(all(row["review_required"] for row in payload["candidates"]))
+            decisions_path = root / "decisions.json"
+            reviewed_path = root / "approved-dictionary.json"
+            selected_surface = payload["candidates"][0]["surface"]
+            decisions_path.write_text(
+                json.dumps({
+                    row["surface"]: ("approved" if row["surface"] == selected_surface else "rejected")
+                    for row in payload["candidates"]
+                }, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            review_args = [
+                "--data", str(corpus), "--output", str(root / "unused.pt"),
+                "--validation-fraction", "0.25", "--seed", "31",
+                "--halc-review-report", str(report),
+                "--halc-review-decisions", str(decisions_path),
+                "--halc-review-output", str(reviewed_path),
+            ]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(review_args), 0)
+            reviewed = json.loads(reviewed_path.read_text(encoding="utf-8"))
+            self.assertEqual(reviewed["approved_entry_count"], 1)
+            self.assertEqual(reviewed["rejected_entry_count"], payload["candidate_count"] - 1)
+            self.assertEqual(reviewed["entries"][0]["surface"], selected_surface)
+            self.assertEqual(reviewed["entries"][0]["admission_status"], "approved")
+            loaded = _load_halc_dictionary(str(reviewed_path))
+            self.assertEqual([entry.surface for entry in loaded.entries], [selected_surface])
             with self.assertRaises(FileExistsError):
                 with contextlib.redirect_stdout(io.StringIO()):
                     main(args)
