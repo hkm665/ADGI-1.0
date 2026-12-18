@@ -51,7 +51,9 @@ class UnseenSymbolKVBindingTests(unittest.TestCase):
 
     def test_heldout_embedding_rows_remain_bitwise_frozen(self):
         schedule, _ = build_schedule(1729, 2)
-        (_, _), evidence = train(1729, schedule, "identity")
+        (_, _), evidence, (initial_model, initial_reader) = train(1729, schedule, "identity")
+        self.assertFalse(initial_model.training)
+        self.assertFalse(initial_reader.training)
         self.assertTrue(evidence["heldout_embedding_rows_unchanged"])
         self.assertGreater(evidence["changed_parameter_count"], 0)
         self.assertEqual(evidence["train_embedding_geometry_before"]["rank"], len(TRAIN_IDS))
