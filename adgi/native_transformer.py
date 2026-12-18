@@ -535,21 +535,6 @@ if torch is not None:
      raise ValueError("cognitive_state_role_ids must be 0 (neutral), 1 (content), or 2 (channel)")
     cognitive_state_role_embeddings=self.cognitive_state_role_embedding(cognitive_state_role_ids.long())
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
-   if cognitive_state_role_ids is not None:
-    if not self.config.enable_lcsi or cognitive_state_vectors is None:
-     raise ValueError("cognitive_state_role_ids require LCSI state inputs")
-    if cognitive_state_mode!="cross_attention":
-     raise ValueError("cognitive_state_role_ids require cross_attention mode")
-    if cognitive_state_role_ids.ndim!=2 or cognitive_state_role_ids.shape[0]!=input_ids.shape[0]:
-     raise ValueError("cognitive_state_role_ids must be [batch, prompt+generation sequence]")
-    if cognitive_state_role_ids.shape[1]!=input_ids.shape[1]+max_new_tokens:
-     raise ValueError("generate cognitive_state_role_ids must cover prompt plus max_new_tokens")
-    if cognitive_state_role_ids.device!=input_ids.device:
-     raise ValueError("cognitive_state_role_ids must be on the input device")
-    if cognitive_state_role_ids.is_floating_point() or cognitive_state_role_ids.is_complex() or cognitive_state_role_ids.dtype==torch.bool:
-     raise ValueError("cognitive_state_role_ids must use an integer dtype")
-    if cognitive_state_role_ids.numel() and (cognitive_state_role_ids.min()<0 or cognitive_state_role_ids.max()>=3):
-     raise ValueError("cognitive_state_role_ids must be 0 (neutral), 1 (content), or 2 (channel)")
    if segment_ids is not None:
     if segment_ids.shape!=input_ids.shape or segment_ids.device!=input_ids.device:
      raise ValueError("segment_ids must match input_ids shape and device")
@@ -657,13 +642,13 @@ if torch is not None:
      # Bind each block at the call site and pass recurrent state explicitly so
      # gradients flow through both hidden states and LCSI state inputs.
      from torch.utils.checkpoint import checkpoint
-     def run_dense_block(hidden,state_vectors,block=layer):
+     def run_dense_block(hidden,state_vectors,role_embeddings,block=layer):
       result=block(
        hidden,attention_mask=attention_mask,segment_ids=segment_ids,past_key_value=None,
        position_offset=past_len,position_ids=position_ids,use_cache=False,
        cognitive_state_vectors=state_vectors,cognitive_state_mask=cognitive_state_mask,
        cognitive_state_mode=cognitive_state_mode,
-       cognitive_state_role_embeddings=cognitive_state_role_embeddings,
+       cognitive_state_role_embeddings=role_embeddings,
        position_ids_validated=True,
       )
       return result[0]
@@ -750,6 +735,21 @@ if torch is not None:
    if cognitive_state_vectors is None and cognitive_state_mode != "pooled":
     raise ValueError("non-default cognitive state mode requires state inputs")
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
+   if cognitive_state_role_ids is not None:
+    if not self.config.enable_lcsi or cognitive_state_vectors is None:
+     raise ValueError("cognitive_state_role_ids require LCSI state inputs")
+    if cognitive_state_mode!="cross_attention":
+     raise ValueError("cognitive_state_role_ids require cross_attention mode")
+    if cognitive_state_role_ids.ndim!=2 or cognitive_state_role_ids.shape[0]!=input_ids.shape[0]:
+     raise ValueError("cognitive_state_role_ids must be [batch, prompt+generation sequence]")
+    if cognitive_state_role_ids.shape[1]!=input_ids.shape[1]+max_new_tokens:
+     raise ValueError("generate cognitive_state_role_ids must cover prompt plus max_new_tokens")
+    if cognitive_state_role_ids.device!=input_ids.device:
+     raise ValueError("cognitive_state_role_ids must be on the input device")
+    if cognitive_state_role_ids.is_floating_point() or cognitive_state_role_ids.is_complex() or cognitive_state_role_ids.dtype==torch.bool:
+     raise ValueError("cognitive_state_role_ids must use an integer dtype")
+    if cognitive_state_role_ids.numel() and (cognitive_state_role_ids.min()<0 or cognitive_state_role_ids.max()>=3):
+     raise ValueError("cognitive_state_role_ids must be 0 (neutral), 1 (content), or 2 (channel)")
    context_length=0
    if context_input_ids is not None:
     if context_input_ids.ndim!=2 or context_input_ids.shape[0]!=input_ids.shape[0]:
