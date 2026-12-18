@@ -127,6 +127,17 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         )
         self.assertEqual(output["logits"].shape, (1, 3, 64))
 
+    def test_role_conditioned_lcsi_state_dict_round_trips(self):
+        model = tiny_lcsi_model()
+        restored = tiny_lcsi_model()
+        result = restored.load_state_dict(model.state_dict(), strict=True)
+        self.assertEqual(result.missing_keys, [])
+        self.assertEqual(result.unexpected_keys, [])
+        self.assertTrue(torch.equal(
+            model.cognitive_state_role_embedding.weight,
+            restored.cognitive_state_role_embedding.weight,
+        ))
+
     def test_role_conditioning_requires_lcsi(self):
         with self.assertRaises(ValueError):
             NativeTransformerConfig(
