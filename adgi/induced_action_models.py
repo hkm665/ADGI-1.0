@@ -161,10 +161,11 @@ def train_action_models(dataset: dict[str,Any], language_model: dict[str,Any]) -
     return model
 
 
-def predict_action(utterance: str, state: dict[str,Any], language_model: dict[str,Any], action_model: dict[str,Any]) -> dict[str,Any]:
-    if not isinstance(utterance,str) or not utterance: raise ActionInductionError("utterance must be non-empty")
-    roles=_extract_roles(utterance,language_model)
-    if roles is None: return {"status":"unknown","reason":"no unambiguous learned actor/action/object structure","proposed_delta":[],"state_mutated":False}
+def predict_action_from_roles(roles: dict[str, str], state: dict[str,Any], action_model: dict[str,Any]) -> dict[str,Any]:
+    """Predict from a previously grounded semantic frame; never mutate state."""
+    if not isinstance(roles,dict) or any(not isinstance(roles.get(k),str) or not roles[k].strip()
+                                         for k in ("actor","action","object")):
+        raise ActionInductionError("roles must contain non-empty actor, action, and object strings")
     schema=action_model.get("schemas",{}).get(roles["action"])
     matched_action=roles["action"]
     identity_basis="surface_form_match"
@@ -175,7 +176,8 @@ def predict_action(utterance: str, state: dict[str,Any], language_model: dict[st
                 matched_action=sorted(cluster["members"])[0]
                 schema=action_model.get("schemas",{}).get(matched_action)
             break
-    if not schema or schema.get("status")!="conditional": return {"status":"unknown","roles":roles,"reason":"no supported induced action schema","proposed_delta":[],"state_mutated":False}
+    if not schema or schema.get("status")!="conditional":
+        return {"status":"unknown","roles":roles,"reason":"no supported induced action schema","proposed_delta":[],"state_mutated":False}
     if schema.get("precondition_status") == "insufficient_contrast":
         return {"status":"unknown","roles":roles,"matched_action":matched_action,"reason":"precondition evidence has fewer than five blocked contrasts; applicability is not inferred","proposed_delta":[],"state_mutated":False,"precondition_status":"insufficient_contrast"}
     before=_facts(state,"state")
@@ -188,3 +190,11 @@ def predict_action(utterance: str, state: dict[str,Any], language_model: dict[st
     add=[_render(tuple(x),roles) for x in schema["add_effects"]]
     delete=[_render(tuple(x),roles) for x in schema["delete_effects"]]
     return {"status":"conditional_prediction","roles":roles,"matched_action":matched_action,"action_identity_basis":identity_basis,"preconditions_checked":len(schema["preconditions"]),"precondition_status":schema.get("precondition_status","no_contrast_data"),"proposed_delta":{"add":add,"delete":delete},"state_mutated":False,"assurance":"Predicted from induced examples; requires independent observation or verifier before committing."}
+
+
+def predict_action(utterance: str, state: dict[str,Any], language_model: dict[str,Any], action_model: dict[str,Any]) -> dict[str,Any]:
+    if not isinstance(utterance,str) or not utterance: raise ActionInductionError("utterance must be non-empty")
+    roles=_extract_roles(utterance,language_model)
+    if roles is None:
+        return {"status":"unknown","reason":"no unambiguous learned actor/action/object structure","proposed_delta":[],"state_mutated":False}
+    return predict_action_from_roles(roles,state,action_model)

@@ -47,6 +47,34 @@ class StructureRevisionTests(unittest.TestCase):
         with self.assertRaises(RelationReasoningError):
             revise_model_structure(dataset, observations)
 
+    def test_prior_free_affine_candidate_cap_is_reported(self):
+        dataset = {"variables": ["x"], "models": []}
+        observations = [
+            {"id": "a", "state": {"x": 0}, "value": 2, "source": "train"},
+            {"id": "b", "state": {"x": 1}, "value": 2, "source": "train"},
+            {"id": "c", "state": {"x": 2}, "value": 2, "source": "train"},
+        ]
+        result = revise_model_structure(dataset, observations, max_candidates=1,
+                                        prior_free_max_features=1, include_piecewise=False)
+        self.assertFalse(result["search_complete"])
+        self.assertIn("PRIOR_FREE_AFFINE_CANDIDATE_CAP", result["search_truncation_reasons"])
+        self.assertEqual(result["search_space"]["prior_free_search"]["subsets_tested"], 1)
+
+    def test_piecewise_candidate_cap_is_reported(self):
+        dataset = {"variables": ["x"], "models": [
+            {"id": "seed", "coefficients": {"x": 1}, "constant": 0}]}
+        observations = [
+            {"id": "a", "state": {"x": 0}, "value": 0, "source": "train"},
+            {"id": "b", "state": {"x": 1}, "value": 1, "source": "train"},
+            {"id": "c", "state": {"x": 2}, "value": 4, "source": "train"},
+            {"id": "d", "state": {"x": 3}, "value": 6, "source": "train"},
+        ]
+        result = revise_model_structure(dataset, observations, edit_deltas=[1, 2],
+                                        max_joint_edits=1, max_candidates=20,
+                                        max_piecewise_candidates=1)
+        self.assertEqual(result["search_space"]["piecewise_search_status"], "TRUNCATED")
+        self.assertFalse(result["search_complete"])
+        self.assertIn("PIECEWISE_CANDIDATE_CAP", result["search_truncation_reasons"])
     def test_candidate_caps_and_edit_bounds_rejected(self):
         dataset = {"variables": ["x"], "models": [
             {"id": "seed", "coefficients": {"x": 1}}]}

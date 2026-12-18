@@ -1,0 +1,2425 @@
+{
+  "schema_version": "1.1",
+  "dataset": "adgi_technical_scenario_cases_batch01",
+  "version": "1.1.0",
+  "status": "authored_scenarios_pending_review_and_execution",
+  "license": "CC0-1.0",
+  "record_count": 74,
+  "coverage": [
+    "Python",
+    "JavaScript",
+    "TypeScript",
+    "C",
+    "C++",
+    "Java",
+    "Go",
+    "Rust",
+    "SQL",
+    "数据库",
+    "算法",
+    "操作系统",
+    "网络",
+    "安全",
+    "Git",
+    "Shell",
+    "JSON",
+    "XML",
+    "YAML",
+    "CSV",
+    "Office",
+    "Excel",
+    "编译器",
+    "分布式系统",
+    "机器学习",
+    "RAG",
+    "AI 安全",
+    "API 设计",
+    "测试工程",
+    "可观测性",
+    "架构设计",
+    "性能工程",
+    "兼容性",
+    "隐私与治理"
+  ],
+  "design_principles": [
+    "真实故障与业务场景",
+    "不把工具调用伪装成理解",
+    "答案包含边界和取舍",
+    "验证必须可独立复现",
+    "安全与数据治理作为一等主题",
+    "专家复核后才能进入正式训练集"
+  ],
+  "records": [
+    {
+      "id": "PY-001",
+      "domain": "Python",
+      "scenario": "生产任务调度器偶发重复执行",
+      "context": "一个任务函数被多个线程同时调用；开发者用全局布尔变量 running 防止重入，但检查和设置不是原子操作。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "解释竞态条件并给出可验证的修复方案。"
+      },
+      "expected_solution": "用 threading.Lock 将检查与状态变更放在同一临界区；若需跨进程则使用进程间锁或数据库唯一约束。",
+      "failure_modes": [
+        "全局布尔读写之间存在竞态，两个线程可能同时观察到 False。"
+      ],
+      "verification": {
+        "method": "用 Barrier 同步启动多个线程，重复运行并断言同一任务最多一个执行者。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "并发与同步",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "全局布尔读写之间存在竞态，两个线程可能同时观察到 False。"
+      ]
+    },
+    {
+      "id": "PY-002",
+      "domain": "Python",
+      "scenario": "批量导入中途失败后文件句柄泄漏",
+      "context": "导入脚本逐个读取数千个文件，解析到第 30 个文件时抛出异常；后续任务报告文件描述符耗尽。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "定位资源生命周期问题并改写读取方式。"
+      },
+      "expected_solution": "使用 with open(...) 管理每个文件；对异常逐文件隔离或按事务批次处理。",
+      "failure_modes": [
+        "依赖函数正常返回才 close，会在异常路径泄漏。"
+      ],
+      "verification": {
+        "method": "注入解析异常并检查文件句柄数量在循环后回落。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "异常与资源管理",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "依赖函数正常返回才 close，会在异常路径泄漏。"
+      ]
+    },
+    {
+      "id": "PY-003",
+      "domain": "Python",
+      "scenario": "缓存键包含可变字典",
+      "context": "服务把 dict 放入缓存键构造逻辑，运行时出现 TypeError: unhashable type: dict。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "说明原因并设计稳定缓存键。"
+      },
+      "expected_solution": "将输入规范化为不可变、确定性表示，例如排序后的 tuple；嵌套结构递归规范化，并定义数值/字符串等价策略。",
+      "failure_modes": [
+        "直接 repr(dict) 可能受嵌套结构、类型差异或自定义对象表示影响。"
+      ],
+      "verification": {
+        "method": "测试键顺序变化、嵌套列表、None 与数字边界。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "数据建模与哈希",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "直接 repr(dict) 可能受嵌套结构、类型差异或自定义对象表示影响。"
+      ]
+    },
+    {
+      "id": "PY-004",
+      "domain": "Python",
+      "scenario": "默认参数导致跨请求数据污染",
+      "context": "Web handler 的 def add_tag(tag, tags=[]) 在多个请求之间共享标签列表。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "解释状态泄漏并修复函数接口。"
+      },
+      "expected_solution": "改用 tags=None，在函数内部创建新列表；若确实要共享，显式注入缓存对象并定义并发策略。",
+      "failure_modes": [
+        "默认值在函数定义时求值，不会每次调用重建。"
+      ],
+      "verification": {
+        "method": "连续调用两次并断言第二次结果不包含第一次标签。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "函数语义",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "默认值在函数定义时求值，不会每次调用重建。"
+      ]
+    },
+    {
+      "id": "PY-005",
+      "domain": "Python",
+      "scenario": "生成器被日志代码提前消费",
+      "context": "数据管道把 generator 传给校验器，校验器先执行 list(items) 写日志，后续转换阶段得到空数据。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "诊断迭代器一次性消费问题并提出修复选择。"
+      },
+      "expected_solution": "若数据可重复遍历且规模可控，显式物化一次并复用列表；大数据流则改成单次消费管线或 tee 并评估缓存成本。",
+      "failure_modes": [
+        "对无限/超大生成器无条件 list 会导致内存耗尽。"
+      ],
+      "verification": {
+        "method": "分别测试空生成器、百万条流、异常中断和重复遍历。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "迭代器与流处理",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "对无限/超大生成器无条件 list 会导致内存耗尽。"
+      ]
+    },
+    {
+      "id": "PY-006",
+      "domain": "Python",
+      "scenario": "asyncio 接口内调用阻塞 SDK",
+      "context": "异步 API handler 调用一个同步 SDK，导致同一事件循环中的其他请求延迟飙升。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "说明事件循环阻塞并设计兼容方案。"
+      },
+      "expected_solution": "优先采用原生异步 SDK；否则将阻塞 I/O 放到 asyncio.to_thread 或受控线程池，并设置超时和并发上限。",
+      "failure_modes": [
+        "把同步调用简单包在 async 函数中不会自动异步化。"
+      ],
+      "verification": {
+        "method": "用多个并发请求测量尾延迟，并检查线程池饱和行为。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "异步与性能",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "把同步调用简单包在 async 函数中不会自动异步化。"
+      ]
+    },
+    {
+      "id": "PY-007",
+      "domain": "Python",
+      "scenario": "浮点金额累计出现一分钱误差",
+      "context": "订单系统用 float 计算金额，多个折扣和税费累计后出现不可预测的小数误差。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "提出精确金额表示和舍入规则。"
+      },
+      "expected_solution": "使用 Decimal 并从字符串构造；明确币种精度、舍入模式、舍入发生阶段与税法规则。",
+      "failure_modes": [
+        "Decimal(float_value) 会把二进制浮点近似值带入 Decimal。"
+      ],
+      "verification": {
+        "method": "使用 0.1、0.2、折扣叠加、负数退款和边界舍入案例。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "数值与金融计算",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "Decimal(float_value) 会把二进制浮点近似值带入 Decimal。"
+      ]
+    },
+    {
+      "id": "PY-008",
+      "domain": "Python",
+      "scenario": "日志记录意外泄露访问令牌",
+      "context": "异常日志直接记录完整请求头，生产日志中出现 Authorization Bearer token。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "设计安全日志策略。"
+      },
+      "expected_solution": "在日志边界对敏感字段做结构化脱敏；限制异常对象和请求体输出；建立密钥泄露响应与轮换流程。",
+      "failure_modes": [
+        "只在 UI 隐藏令牌不能阻止日志、追踪和错误平台泄露。"
+      ],
+      "verification": {
+        "method": "向测试日志注入假 token，扫描所有日志 sink 验证脱敏。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "安全与可观测性",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "只在 UI 隐藏令牌不能阻止日志、追踪和错误平台泄露。"
+      ]
+    },
+    {
+      "id": "PY-009",
+      "domain": "Python",
+      "scenario": "插件导入触发副作用",
+      "context": "测试导入模块时自动连接数据库并启动后台线程，导致测试顺序相关。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "重构模块初始化边界。"
+      },
+      "expected_solution": "模块导入只定义对象和函数；连接、线程和服务启动放入显式 main/factory/lifecycle。",
+      "failure_modes": [
+        "依赖 import 顺序隐式启动服务，降低可测试性和可控性。"
+      ],
+      "verification": {
+        "method": "在无数据库环境导入模块并断言无网络、线程或文件副作用。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "模块设计",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "依赖 import 顺序隐式启动服务，降低可测试性和可控性。"
+      ]
+    },
+    {
+      "id": "PY-010",
+      "domain": "Python",
+      "scenario": "文件替换过程断电导致配置损坏",
+      "context": "程序直接覆盖配置文件，写到一半进程被终止，重启后配置 JSON 不完整。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "设计抗中断写入流程。"
+      },
+      "expected_solution": "写入同目录临时文件、flush/fsync，完成后原子 replace；按平台要求处理目录 fsync 和权限。",
+      "failure_modes": [
+        "直接 truncate 后写入无法保证旧文件保留。"
+      ],
+      "verification": {
+        "method": "在写入阶段注入进程终止，验证最终文件始终是旧版或完整新版。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "文件系统与可靠性",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "直接 truncate 后写入无法保证旧文件保留。"
+      ]
+    },
+    {
+      "id": "JS-001",
+      "domain": "JavaScript",
+      "scenario": "支付按钮双击提交两笔订单",
+      "context": "前端按钮禁用有延迟，用户快速双击导致两个 POST 请求同时到达服务端。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "从前后端两层设计防重机制。"
+      },
+      "expected_solution": "前端即时锁定改善体验；服务端使用幂等键并原子持久化请求结果，不能只依赖按钮状态。",
+      "failure_modes": [
+        "前端防抖不能防网络重试、多个标签页或恶意客户端。"
+      ],
+      "verification": {
+        "method": "并发发送相同幂等键和不同键，断言副作用只发生一次。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "Web 事务与幂等",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "前端防抖不能防网络重试、多个标签页或恶意客户端。"
+      ]
+    },
+    {
+      "id": "JS-002",
+      "domain": "JavaScript",
+      "scenario": "Promise 链遗漏错误处理",
+      "context": "批量上传使用 map(async...)，但没有 await Promise.all，失败任务成为未处理拒绝。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "指出错误传播断点并重构。"
+      },
+      "expected_solution": "收集 Promise 并 await Promise.all 或 allSettled；在请求边界记录每项失败和可重试状态。",
+      "failure_modes": [
+        "async map 返回 Promise 数组，不会自动等待完成。"
+      ],
+      "verification": {
+        "method": "制造一个上传失败并断言调用方能观察拒绝或失败结果。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "异步错误处理",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "async map 返回 Promise 数组，不会自动等待完成。"
+      ]
+    },
+    {
+      "id": "JS-003",
+      "domain": "JavaScript",
+      "scenario": "闭包捕获循环变量导致回调结果异常",
+      "context": "旧代码在 var 循环中注册定时器，回调全部输出循环结束后的索引。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "解释词法作用域差异并修复。"
+      },
+      "expected_solution": "使用 let 块级绑定或显式捕获每轮索引；同时解释定时器异步执行时机。",
+      "failure_modes": [
+        "只把 var 改成 let 仍需考虑循环体内异步闭包的预期语义。"
+      ],
+      "verification": {
+        "method": "对 0、1、2 三个索引断言回调值分别正确。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "作用域与闭包",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "只把 var 改成 let 仍需考虑循环体内异步闭包的预期语义。"
+      ]
+    },
+    {
+      "id": "JS-004",
+      "domain": "JavaScript",
+      "scenario": "用户输入拼接进 innerHTML",
+      "context": "搜索结果页面将用户昵称直接拼入 innerHTML，攻击者可注入 HTML 和脚本。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "说明 DOM XSS 成因并提出安全替代。"
+      },
+      "expected_solution": "纯文本使用 textContent；确需富文本时采用经过维护的 sanitizer 和严格允许列表，并设置 CSP 作为纵深防御。",
+      "failure_modes": [
+        "对字符串做简单 replace 不能可靠防御上下文相关 XSS。"
+      ],
+      "verification": {
+        "method": "输入 script、事件属性、SVG 和编码变体，验证不会执行。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "Web 安全",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "对字符串做简单 replace 不能可靠防御上下文相关 XSS。"
+      ]
+    },
+    {
+      "id": "JS-005",
+      "domain": "JavaScript",
+      "scenario": "日期字符串跨时区偏移一天",
+      "context": "后端返回无时区日期字符串，前端 new Date 后在部分地区显示前一天。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "定位时间语义缺失并提出接口契约。"
+      },
+      "expected_solution": "区分日期型与时间点；日期用 YYYY-MM-DD 作为纯日期处理，时间点使用带时区 ISO 8601/UTC，并明确展示时区。",
+      "failure_modes": [
+        "无时区日期时间被不同运行时解释方式可能不同。"
+      ],
+      "verification": {
+        "method": "在 UTC+8、UTC-5 和 DST 地区测试日期边界。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "日期时间",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "无时区日期时间被不同运行时解释方式可能不同。"
+      ]
+    },
+    {
+      "id": "JS-006",
+      "domain": "JavaScript",
+      "scenario": "数组排序改变了共享状态",
+      "context": "React 页面调用 items.sort() 排序 props，其他组件显示顺序也发生变化。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "说明原地变更并修复不可变更新。"
+      },
+      "expected_solution": "使用 [...items].sort(compare) 或 toSorted；比较器必须稳定、全序且处理空值。",
+      "failure_modes": [
+        "sort 默认按字符串顺序比较，数字数组可能得到错误顺序。"
+      ],
+      "verification": {
+        "method": "测试 2、10、-1、null 和相同键值。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "数据不可变性",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "sort 默认按字符串顺序比较，数字数组可能得到错误顺序。"
+      ]
+    },
+    {
+      "id": "JS-007",
+      "domain": "JavaScript",
+      "scenario": "fetch 收到 500 却进入成功分支",
+      "context": "客户端只检查 fetch Promise 是否 reject，把 HTTP 500 当作正常响应处理。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "解释网络层与 HTTP 层错误区别。"
+      },
+      "expected_solution": "检查 response.ok/status；按响应体协议解析错误并保留请求关联 ID。",
+      "failure_modes": [
+        "fetch 通常只在网络级失败时 reject，不因 4xx/5xx 自动 reject。"
+      ],
+      "verification": {
+        "method": "分别模拟 DNS 失败、404、500、204 和非法 JSON。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "HTTP 客户端",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "fetch 通常只在网络级失败时 reject，不因 4xx/5xx 自动 reject。"
+      ]
+    },
+    {
+      "id": "JS-008",
+      "domain": "JavaScript",
+      "scenario": "长列表渲染导致主线程卡顿",
+      "context": "页面一次渲染 5 万条记录并对每行执行复杂格式化。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "提出测量驱动优化方案。"
+      },
+      "expected_solution": "先用性能分析定位成本，再采用虚拟列表、分页/增量加载、memoization 或 Web Worker；保持可访问性和键稳定。",
+      "failure_modes": [
+        "盲目 memo 每个组件可能增加内存和复杂度。"
+      ],
+      "verification": {
+        "method": "比较首屏时间、交互延迟、滚动帧率和内存峰值。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "性能工程",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "盲目 memo 每个组件可能增加内存和复杂度。"
+      ]
+    },
+    {
+      "id": "TS-001",
+      "domain": "TypeScript",
+      "scenario": "把 API JSON 直接断言为 User",
+      "context": "代码 JSON.parse(body) as User，线上因缺失字段导致读取 undefined。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "解释类型断言与运行时校验的区别。"
+      },
+      "expected_solution": "解析结果先设为 unknown，使用 schema validator 或完整 type guard 校验结构、范围和跨字段约束。",
+      "failure_modes": [
+        "as 只改变编译器看法，不会验证数据。"
+      ],
+      "verification": {
+        "method": "测试缺字段、错误类型、额外字段、超长字符串和 null。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "类型系统与数据边界",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "as 只改变编译器看法，不会验证数据。"
+      ]
+    },
+    {
+      "id": "TS-002",
+      "domain": "TypeScript",
+      "scenario": "联合类型分支遗漏新状态",
+      "context": "订单状态增加 refunded 后，旧 switch 没有处理该分支，逻辑静默返回 undefined。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "建立穷尽性检查。"
+      },
+      "expected_solution": "使用 discriminated union、never exhaustiveness helper，并启用 strict/noImplicitReturns。",
+      "failure_modes": [
+        "default: return null 会掩盖新增状态未处理。"
+      ],
+      "verification": {
+        "method": "加入新联合成员后验证编译失败直到分支补齐。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "类型安全",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "default: return null 会掩盖新增状态未处理。"
+      ]
+    },
+    {
+      "id": "C-001",
+      "domain": "C",
+      "scenario": "网络包长度字段导致堆缓冲区溢出",
+      "context": "接收端读取 32 位长度后直接 malloc 并复制，未限制最大长度且未检查整数溢出。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "指出完整输入验证步骤。"
+      },
+      "expected_solution": "先校验头完整、长度上限、加法乘法溢出、剩余字节数和分配失败，再执行复制；必要时流式处理。",
+      "failure_modes": [
+        "只检查 malloc 返回非空无法防止超大分配和长度绕过。"
+      ],
+      "verification": {
+        "method": "测试 0、上限、上限+1、UINT32_MAX、截断包和恶意长度。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "内存安全",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "只检查 malloc 返回非空无法防止超大分配和长度绕过。"
+      ]
+    },
+    {
+      "id": "C-002",
+      "domain": "C",
+      "scenario": "多线程引用计数出现数据竞争",
+      "context": "多个线程无锁修改对象引用计数，偶发提前释放。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "提出正确同步策略和边界说明。"
+      },
+      "expected_solution": "使用 C11 原子操作并定义 acquire/release 语义，或统一通过锁保护；同时保证对象生命周期发布协议正确。",
+      "failure_modes": [
+        "仅把计数声明为 volatile 不提供原子性或同步。"
+      ],
+      "verification": {
+        "method": "ThreadSanitizer 压测并验证并发 retain/release。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "并发内存模型",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "仅把计数声明为 volatile 不提供原子性或同步。"
+      ]
+    },
+    {
+      "id": "C-003",
+      "domain": "C",
+      "scenario": "strncpy 后字符串未终止",
+      "context": "代码使用 strncpy(dst,src,sizeof dst)，后续 printf 读取越过数组边界。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "解释 strncpy 语义并修复。"
+      },
+      "expected_solution": "显式保证容量大于零时 dst[cap-1]='\\0'，或使用长度检查后 memcpy；设计截断策略。",
+      "failure_modes": [
+        "strncpy 在源字符串长度达到 n 时不保证追加终止符。"
+      ],
+      "verification": {
+        "method": "源长度分别为 0、cap-1、cap、cap+1。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "字符串安全",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "strncpy 在源字符串长度达到 n 时不保证追加终止符。"
+      ]
+    },
+    {
+      "id": "CPP-001",
+      "domain": "C++",
+      "scenario": "异常路径资源泄漏",
+      "context": "函数获取锁后创建资源，中途抛异常，手工 unlock 未执行。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "使用 RAII 改造并解释异常安全保证。"
+      },
+      "expected_solution": "使用 std::lock_guard/unique_lock 和智能指针/容器管理资源；按需求保证基本、强或不抛异常保证。",
+      "failure_modes": [
+        "依赖每个 return 手动释放无法覆盖异常路径。"
+      ],
+      "verification": {
+        "method": "在每个资源获取后注入异常并检查锁与资源释放。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "RAII 与异常安全",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "依赖每个 return 手动释放无法覆盖异常路径。"
+      ]
+    },
+    {
+      "id": "CPP-002",
+      "domain": "C++",
+      "scenario": "vector 扩容后保存的引用失效",
+      "context": "代码保存 vector 元素引用，随后 push_back 导致扩容，再访问引用发生未定义行为。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "说明失效规则并给出安全替代。"
+      },
+      "expected_solution": "保存索引并在扩容后重新取引用；预留容量只在容量上界可证明时使用；或选用适当容器。",
+      "failure_modes": [
+        "reserve 不能保证超过预留容量后引用仍有效。"
+      ],
+      "verification": {
+        "method": "强制扩容并用 ASan/调试迭代器检查。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "容器失效规则",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "reserve 不能保证超过预留容量后引用仍有效。"
+      ]
+    },
+    {
+      "id": "JAVA-001",
+      "domain": "Java",
+      "scenario": "线程池队列无限增长导致内存耗尽",
+      "context": "服务使用无界 LinkedBlockingQueue，流量高峰时任务入队速度超过消费速度。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "分析背压缺失并提出容量治理。"
+      },
+      "expected_solution": "设置有界队列、明确拒绝策略、超时和降级；按任务耗时与资源预算配置线程池并监控队列等待时间。",
+      "failure_modes": [
+        "单纯增加线程数可能放大下游压力和上下文切换。"
+      ],
+      "verification": {
+        "method": "压测突发流量，观察队列长度、拒绝数、延迟和堆内存。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "并发与容量管理",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "单纯增加线程数可能放大下游压力和上下文切换。"
+      ]
+    },
+    {
+      "id": "JAVA-002",
+      "domain": "Java",
+      "scenario": "equals 与 hashCode 契约被破坏",
+      "context": "对象重写 equals 但未重写 hashCode，HashMap 中出现逻辑重复键。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "解释契约并修复。"
+      },
+      "expected_solution": "确保 equals 相等对象 hashCode 相同；键字段在驻留 Map 期间不可变，或使用不可变键类型。",
+      "failure_modes": [
+        "hashCode 相同不要求 equals 相同。"
+      ],
+      "verification": {
+        "method": "构造相等不同实例，验证 HashMap get/containsKey。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "集合契约",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "hashCode 相同不要求 equals 相同。"
+      ]
+    },
+    {
+      "id": "GO-001",
+      "domain": "Go",
+      "scenario": "HTTP handler 忽略 request context 取消",
+      "context": "客户端断开后 handler 仍执行昂贵查询并占用连接池。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "建立取消传播链。"
+      },
+      "expected_solution": "把 r.Context() 传递到 DB/HTTP 调用；所有长任务监听 Done 并及时释放资源。",
+      "failure_modes": [
+        "只在 handler 入口检查一次无法取消已运行的下游操作。"
+      ],
+      "verification": {
+        "method": "客户端中断请求，检查查询取消、goroutine 数和连接回收。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "上下文取消",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "只在 handler 入口检查一次无法取消已运行的下游操作。"
+      ]
+    },
+    {
+      "id": "GO-002",
+      "domain": "Go",
+      "scenario": "map 并发读写 panic",
+      "context": "多个 goroutine 同时读写普通 map，线上出现 concurrent map read and map write。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "提出保护策略并比较选择。"
+      },
+      "expected_solution": "用 sync.RWMutex 保护复合操作，或使用适合访问模式的 sync.Map；不要只保护单次读取而漏掉整体不变量。",
+      "failure_modes": [
+        "sync.Map 不是所有场景下普通 map 的更快替代。"
+      ],
+      "verification": {
+        "method": "go test -race 并发压力测试。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "并发安全",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "sync.Map 不是所有场景下普通 map 的更快替代。"
+      ]
+    },
+    {
+      "id": "RUST-001",
+      "domain": "Rust",
+      "scenario": "跨线程共享状态选择错误智能指针",
+      "context": "开发者试图把 Rc<RefCell<T>> 放进多线程任务，编译器拒绝 Send/Sync。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "解释类型约束并选择方案。"
+      },
+      "expected_solution": "单线程共享可用 Rc/RefCell；跨线程共享通常用 Arc<Mutex<T>> 或 Arc<RwLock<T>>，并分析锁粒度。",
+      "failure_modes": [
+        "把 Rc 替换成 Arc 不会自动解决内部可变性和数据竞争设计。"
+      ],
+      "verification": {
+        "method": "编译验证 Send/Sync，并测试锁中毒和竞争行为。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "所有权与并发",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "把 Rc 替换成 Arc 不会自动解决内部可变性和数据竞争设计。"
+      ]
+    },
+    {
+      "id": "SQL-001",
+      "domain": "SQL",
+      "scenario": "NOT IN 子查询包含 NULL",
+      "context": "客户筛选使用 WHERE id NOT IN (SELECT customer_id FROM blocked)，blocked 中存在 NULL，结果意外为空。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "解释三值逻辑并给出安全写法。"
+      },
+      "expected_solution": "使用 NOT EXISTS 并正确关联外层键；确认 NULL 的业务含义。",
+      "failure_modes": [
+        "盲目 COALESCE 为哨兵值可能与真实键冲突。"
+      ],
+      "verification": {
+        "method": "构造有值、无值、NULL 和空子查询数据，比较 NOT IN/NOT EXISTS。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "SQL NULL 语义",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "盲目 COALESCE 为哨兵值可能与真实键冲突。"
+      ]
+    },
+    {
+      "id": "SQL-002",
+      "domain": "SQL",
+      "scenario": "JOIN 后工资总额被重复累计",
+      "context": "员工表与一对多考勤明细 join 后再 sum 员工月薪，工资总额成倍放大。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "定位基数膨胀并重写查询。"
+      },
+      "expected_solution": "先在员工粒度聚合，或使用独立子查询/窗口方案；明确每个中间结果的粒度。",
+      "failure_modes": [
+        "加 DISTINCT SUM 不能修复错误的聚合粒度。"
+      ],
+      "verification": {
+        "method": "准备一名员工多条考勤明细，比较 join 前后总额。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "SQL 粒度与聚合",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "加 DISTINCT SUM 不能修复错误的聚合粒度。"
+      ]
+    },
+    {
+      "id": "SQL-003",
+      "domain": "SQL",
+      "scenario": "分页查询出现重复和漏行",
+      "context": "接口使用 ORDER BY created_at LIMIT/OFFSET，多个记录 created_at 相同且数据持续插入。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "解释不稳定排序与分页漂移并提出方案。"
+      },
+      "expected_solution": "加入唯一 tie-breaker；高并发翻页优先评估 keyset pagination，并定义一致性快照需求。",
+      "failure_modes": [
+        "只按非唯一时间列排序无法保证稳定顺序。"
+      ],
+      "verification": {
+        "method": "并发插入/删除并对比 offset 与 keyset 页面连续性。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "SQL 分页",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "只按非唯一时间列排序无法保证稳定顺序。"
+      ]
+    },
+    {
+      "id": "SQL-004",
+      "domain": "SQL",
+      "scenario": "事务中先扣库存再写订单失败",
+      "context": "库存更新成功后订单插入因唯一约束失败，库存没有回滚。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "设计原子事务和并发库存扣减。"
+      },
+      "expected_solution": "库存扣减与订单写入放同一事务；使用条件更新库存>=数量并检查受影响行数；失败整体回滚。",
+      "failure_modes": [
+        "先 SELECT 再 UPDATE 在并发下可能超卖。"
+      ],
+      "verification": {
+        "method": "并发下单压测，断言库存不为负且成功订单数与扣减一致。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "事务与并发",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "先 SELECT 再 UPDATE 在并发下可能超卖。"
+      ]
+    },
+    {
+      "id": "SQL-005",
+      "domain": "SQL",
+      "scenario": "日期函数使索引失效",
+      "context": "查询 WHERE DATE(created_at)=? 导致大表扫描。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "提出索引友好查询并说明时区边界。"
+      },
+      "expected_solution": "把日期区间转换为 [start,end) 时间范围，对列直接比较；start/end 使用业务时区正确换算。",
+      "failure_modes": [
+        "把结束时间写成 23:59:59 会遗漏更高精度时间。"
+      ],
+      "verification": {
+        "method": "EXPLAIN 比较两种查询，并覆盖 DST/时区边界。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "索引与时间",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "把结束时间写成 23:59:59 会遗漏更高精度时间。"
+      ]
+    },
+    {
+      "id": "SQL-006",
+      "domain": "SQL",
+      "scenario": "UPDATE 缺少 WHERE 条件",
+      "context": "运维脚本更新用户状态，漏写 WHERE，影响全表。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "设计防误操作机制。"
+      },
+      "expected_solution": "事务内先 SELECT 目标集、检查行数与业务条件；执行带主键/范围条件的 UPDATE；校验受影响行数；准备回滚方案。",
+      "failure_modes": [
+        "只依赖人工肉眼检查 SQL 风险过高。"
+      ],
+      "verification": {
+        "method": "在隔离数据库演练错误条件，验证保护脚本阻止异常大范围修改。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "数据变更安全",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "只依赖人工肉眼检查 SQL 风险过高。"
+      ]
+    },
+    {
+      "id": "DB-001",
+      "domain": "数据库",
+      "scenario": "唯一约束与并发检查竞态",
+      "context": "应用先查询邮箱不存在，再插入；两个请求同时通过查询，最终产生重复账号。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "说明应用层先查后写问题并设计正确约束。"
+      },
+      "expected_solution": "在数据库创建 UNIQUE 约束，插入时捕获唯一冲突并转成业务响应；必要时采用幂等键。",
+      "failure_modes": [
+        "应用层查询无法替代数据库并发约束。"
+      ],
+      "verification": {
+        "method": "并发提交同一邮箱，断言仅一个成功。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "约束与并发",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "应用层查询无法替代数据库并发约束。"
+      ]
+    },
+    {
+      "id": "DB-002",
+      "domain": "数据库",
+      "scenario": "迁移脚本不可重入",
+      "context": "发布中断后迁移重跑，因列已存在而失败，导致部署无法继续。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "设计安全迁移策略。"
+      },
+      "expected_solution": "迁移需有版本记录、明确前置状态、事务/非事务步骤策略和失败恢复；重复执行行为要明确而不是盲目吞错。",
+      "failure_modes": [
+        "IF NOT EXISTS 不能解决所有数据回填和语义冲突。"
+      ],
+      "verification": {
+        "method": "在每个迁移步骤后注入失败，重复运行并验证最终 schema/data。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "数据库迁移",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "IF NOT EXISTS 不能解决所有数据回填和语义冲突。"
+      ]
+    },
+    {
+      "id": "ALGO-001",
+      "domain": "算法",
+      "scenario": "二分查找在重复元素上返回不稳定结果",
+      "context": "业务需要第一个满足阈值的索引，当前二分查找遇到相等值就直接返回。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "改为 lower_bound 并说明不变量。"
+      },
+      "expected_solution": "维护半开区间 [lo,hi)，若 a[mid] < target 则 lo=mid+1，否则 hi=mid；返回 lo 并检查是否越界。",
+      "failure_modes": [
+        "任意匹配元素不等于第一个匹配元素。"
+      ],
+      "verification": {
+        "method": "空数组、全相等、重复边界和目标不存在测试。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "搜索算法",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "任意匹配元素不等于第一个匹配元素。"
+      ]
+    },
+    {
+      "id": "ALGO-002",
+      "domain": "算法",
+      "scenario": "Dijkstra 用于存在负权边的图",
+      "context": "路径规划图中存在负权奖励边，Dijkstra 返回错误最短路径。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "解释算法前提并选择替代。"
+      },
+      "expected_solution": "若边权可负且无负环，考虑 Bellman-Ford；若图规模/结构特殊可选其他算法，并验证负环。",
+      "failure_modes": [
+        "只检查最终距离非负不能证明算法适用。"
+      ],
+      "verification": {
+        "method": "构造会使 Dijkstra 提前确定错误节点的反例。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "图算法",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "只检查最终距离非负不能证明算法适用。"
+      ]
+    },
+    {
+      "id": "ALGO-003",
+      "domain": "算法",
+      "scenario": "哈希缓存使用可变业务对象",
+      "context": "缓存 key 对象入表后字段被修改，后续查找失败。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "解释哈希不变量并修复设计。"
+      },
+      "expected_solution": "键应不可变，或用稳定主键/规范化 tuple；对象相等与 hash 必须一致。",
+      "failure_modes": [
+        "重新计算 hash 不能修复已经放入哈希桶后的键位置。"
+      ],
+      "verification": {
+        "method": "修改键字段前后执行查找并测试碰撞。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "哈希结构",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "重新计算 hash 不能修复已经放入哈希桶后的键位置。"
+      ]
+    },
+    {
+      "id": "OS-001",
+      "domain": "操作系统",
+      "scenario": "子进程僵尸未被回收",
+      "context": "父进程创建大量子进程但没有 wait，系统进程表逐渐堆积僵尸进程。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "解释僵尸进程并提出处理方式。"
+      },
+      "expected_solution": "父进程通过 wait/waitpid 回收退出状态；需要并发处理时使用 SIGCHLD 策略并避免竞态。",
+      "failure_modes": [
+        "僵尸进程通常已退出，不是仍占用全部运行内存的活进程。"
+      ],
+      "verification": {
+        "method": "创建子进程并比较 wait 前后进程状态。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "进程生命周期",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "僵尸进程通常已退出，不是仍占用全部运行内存的活进程。"
+      ]
+    },
+    {
+      "id": "OS-002",
+      "domain": "操作系统",
+      "scenario": "文件写入后立即断电出现旧数据",
+      "context": "应用 write 成功后立即报告业务成功，断电重启后文件内容未持久化。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "区分写入、缓存和持久化语义。"
+      },
+      "expected_solution": "按系统和文件系统语义使用 fsync/fdatasync；更新文件时临时文件+原子 rename，并按要求同步目录元数据。",
+      "failure_modes": [
+        "write 返回成功不等于数据已落到稳定存储。"
+      ],
+      "verification": {
+        "method": "在虚拟机/故障注入环境验证崩溃一致性。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "持久化与文件系统",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "write 返回成功不等于数据已落到稳定存储。"
+      ]
+    },
+    {
+      "id": "OS-003",
+      "domain": "操作系统",
+      "scenario": "锁顺序相反导致死锁",
+      "context": "线程 A 持有账户锁再申请库存锁；线程 B 持有库存锁再申请账户锁。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "建立死锁条件分析和修复。"
+      },
+      "expected_solution": "统一全局锁顺序；或缩小临界区、合并事务和使用超时作为保护措施。",
+      "failure_modes": [
+        "只给其中一把锁加超时可能掩盖而非解决资源顺序问题。"
+      ],
+      "verification": {
+        "method": "压力运行并采集线程栈，验证不再出现循环等待。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "死锁",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "只给其中一把锁加超时可能掩盖而非解决资源顺序问题。"
+      ]
+    },
+    {
+      "id": "NET-001",
+      "domain": "网络",
+      "scenario": "TCP 接收端把一次 recv 当完整消息",
+      "context": "服务端 recv 读取长度头和 JSON 正文，偶发 JSON 截断解析错误。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "设计正确分帧读取。"
+      },
+      "expected_solution": "定义长度前缀或明确分隔协议；循环读取直到读满所需字节；处理 EOF、超时和最大消息长度。",
+      "failure_modes": [
+        "TCP 不保留 send 调用的消息边界。"
+      ],
+      "verification": {
+        "method": "模拟每次只返回 1-3 字节的 socket 读取。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "TCP 流协议",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "TCP 不保留 send 调用的消息边界。"
+      ]
+    },
+    {
+      "id": "NET-002",
+      "domain": "网络",
+      "scenario": "HTTP 超时后重复创建资源",
+      "context": "客户端创建报告任务请求超时，自动重试后服务端生成两份报告。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "区分请求结果未知与请求未执行。"
+      },
+      "expected_solution": "为创建操作设计幂等键和任务状态查询；重试复用同一键，服务端原子绑定键与结果。",
+      "failure_modes": [
+        "客户端超时无法证明服务端未处理请求。"
+      ],
+      "verification": {
+        "method": "模拟服务端已提交但响应丢失，再次请求应返回原任务。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "HTTP 幂等",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "客户端超时无法证明服务端未处理请求。"
+      ]
+    },
+    {
+      "id": "NET-003",
+      "domain": "网络",
+      "scenario": "DNS 缓存导致故障切换迟缓",
+      "context": "服务迁移 IP 后部分客户端仍连接旧地址数分钟。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "分析 TTL、递归缓存和连接池影响。"
+      },
+      "expected_solution": "合理配置 DNS TTL，理解客户端/系统缓存；配合服务发现和连接池失效策略，不能假设 TTL 到期立即切换所有连接。",
+      "failure_modes": [
+        "只修改权威 DNS 不会立即清除所有缓存或已有 TCP 连接。"
+      ],
+      "verification": {
+        "method": "在多级缓存与长连接场景下验证切换时间。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "DNS 与服务发现",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "只修改权威 DNS 不会立即清除所有缓存或已有 TCP 连接。"
+      ]
+    },
+    {
+      "id": "SEC-001",
+      "domain": "安全",
+      "scenario": "多租户接口只校验登录不校验租户",
+      "context": "已登录用户通过修改 URL 中 tenant_id 访问其他租户数据。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "设计服务端租户隔离。"
+      },
+      "expected_solution": "租户身份来自可信认证上下文；每条数据查询强制 tenant scope；对跨租户引用和后台任务同样校验。",
+      "failure_modes": [
+        "前端隐藏 tenant_id 或只做 UI 过滤无效。"
+      ],
+      "verification": {
+        "method": "用两个租户账号进行水平越权与批量导出测试。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "授权与多租户",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "前端隐藏 tenant_id 或只做 UI 过滤无效。"
+      ]
+    },
+    {
+      "id": "SEC-002",
+      "domain": "安全",
+      "scenario": "上传文件只检查扩展名",
+      "context": "上传接口允许 .pdf 文件名，但攻击者上传脚本内容并利用下游预览器处理。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "设计分层文件验证。"
+      },
+      "expected_solution": "检查大小、真实内容类型、文件签名、解析器安全配置；隔离存储、随机命名、禁执行、扫描并限制预览。",
+      "failure_modes": [
+        "MIME header 和扩展名都由客户端控制，不能单独信任。"
+      ],
+      "verification": {
+        "method": "上传伪装、双扩展名、超大压缩包和恶意 PDF 测试。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "文件上传安全",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "MIME header 和扩展名都由客户端控制，不能单独信任。"
+      ]
+    },
+    {
+      "id": "SEC-003",
+      "domain": "安全",
+      "scenario": "日志记录个人敏感信息",
+      "context": "系统日志记录完整身份证号、工资和银行账户，分析平台可被大量人员访问。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "设计数据最小化日志。"
+      },
+      "expected_solution": "只记录诊断必需字段，采用不可逆关联标识或部分遮蔽；设置访问控制、保留期限和审计。",
+      "failure_modes": [
+        "日志系统通常比业务数据库有更广的访问范围。"
+      ],
+      "verification": {
+        "method": "扫描日志、追踪、错误报告和备份中的敏感字段。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "隐私保护",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "日志系统通常比业务数据库有更广的访问范围。"
+      ]
+    },
+    {
+      "id": "GIT-001",
+      "domain": "Git",
+      "scenario": "在未确认远程 HEAD 时强推覆盖同事提交",
+      "context": "开发者本地分支落后，直接 git push --force 导致远程新提交丢失。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "给出安全同步和推送步骤。"
+      },
+      "expected_solution": "先 fetch 并确认远程 HEAD；rebase/merge 整合；优先普通 push；确需改写时用 --force-with-lease 并确认影响范围。",
+      "failure_modes": [
+        "--force-with-lease 也需要理解预期远程 SHA，不能盲目使用。"
+      ],
+      "verification": {
+        "method": "模拟远程新增提交，验证普通推送被拒并安全整合。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "协作与版本控制",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "--force-with-lease 也需要理解预期远程 SHA，不能盲目使用。"
+      ]
+    },
+    {
+      "id": "GIT-002",
+      "domain": "Git",
+      "scenario": "误把密钥提交到历史",
+      "context": "开发者删除配置文件并新提交，但历史提交仍包含 API key。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "制定泄露响应流程。"
+      },
+      "expected_solution": "立即撤销并轮换密钥；审计使用记录；必要时清理历史并通知协作者；增加 secret scanning。",
+      "failure_modes": [
+        "删除当前文件不会使历史对象中的密钥消失。"
+      ],
+      "verification": {
+        "method": "扫描 git log -p 与远程缓存，确认旧凭据失效。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "供应链与密钥",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "删除当前文件不会使历史对象中的密钥消失。"
+      ]
+    },
+    {
+      "id": "SHELL-001",
+      "domain": "Shell",
+      "scenario": "文件名含空格导致批处理漏文件",
+      "context": "脚本使用 for f in $(ls *.csv)，遇到空格和换行文件名时拆成多个参数。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "重写安全遍历。"
+      },
+      "expected_solution": "使用 shell glob 或 find -print0 配合 read -d ''；所有变量引用并处理无匹配情况。",
+      "failure_modes": [
+        "把 ls 输出放进命令替换再分词是不安全的。"
+      ],
+      "verification": {
+        "method": "创建空格、换行、通配符开头和前导短横线文件名。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "Shell 参数处理",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "把 ls 输出放进命令替换再分词是不安全的。"
+      ]
+    },
+    {
+      "id": "SHELL-002",
+      "domain": "Shell",
+      "scenario": "部署脚本管道吞掉前序失败",
+      "context": "脚本执行 build | tee build.log，build 失败但脚本退出码为 tee 的成功。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "说明管道退出码并修复。"
+      },
+      "expected_solution": "使用 bash 的 set -o pipefail 并显式检查状态；将错误传播和清理流程写清楚。",
+      "failure_modes": [
+        "set -e 对条件语句、管道和子 shell 有复杂例外，不能代替显式检查。"
+      ],
+      "verification": {
+        "method": "让 build 返回非零，验证部署不会继续。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "Shell 错误处理",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "set -e 对条件语句、管道和子 shell 有复杂例外，不能代替显式检查。"
+      ]
+    },
+    {
+      "id": "JSON-001",
+      "domain": "JSON",
+      "scenario": "解析成功但数值超出业务精度",
+      "context": "接口接受 JSON number 形式的金额，解析器得到浮点数后发生精度变化。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "制定金额字段协议。"
+      },
+      "expected_solution": "金额使用十进制字符串或整数最小货币单位；Schema 校验格式和范围，服务端再转换为精确数值。",
+      "failure_modes": [
+        "JSON number 语法没有十进制精确金额语义保证。"
+      ],
+      "verification": {
+        "method": "测试大整数、指数形式、精度位数和负值。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "数据交换",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "JSON number 语法没有十进制精确金额语义保证。"
+      ]
+    },
+    {
+      "id": "XML-001",
+      "domain": "XML",
+      "scenario": "外部实体导致服务器读取本地文件",
+      "context": "服务端导入 XML 配置时使用默认解析器，允许 DTD 外部实体。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "识别 XXE 风险并提出验证方式。"
+      },
+      "expected_solution": "禁用 DTD/外部实体，使用安全解析配置；限制文档深度、实体扩展和网络访问。",
+      "failure_modes": [
+        "仅过滤字符串中的 SYSTEM 关键字不能可靠防御。"
+      ],
+      "verification": {
+        "method": "使用本地测试实体确认解析器拒绝外部资源。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "XML 安全",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "仅过滤字符串中的 SYSTEM 关键字不能可靠防御。"
+      ]
+    },
+    {
+      "id": "YAML-001",
+      "domain": "YAML",
+      "scenario": "不可信 YAML 触发对象构造",
+      "context": "自动化平台使用不安全 YAML loader 读取用户提交的配置。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "说明反序列化风险并修复。"
+      },
+      "expected_solution": "使用 safe loader，仅接受基础数据类型，再按 Schema 校验；必要时限制别名展开和嵌套深度。",
+      "failure_modes": [
+        "safe load 后仍要验证业务字段和资源限制。"
+      ],
+      "verification": {
+        "method": "提交对象标签、别名炸弹、深层嵌套与重复键。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "配置安全",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "safe load 后仍要验证业务字段和资源限制。"
+      ]
+    },
+    {
+      "id": "CSV-001",
+      "domain": "CSV",
+      "scenario": "导出工资表触发电子表格公式注入",
+      "context": "员工姓名字段以 = 开头，导出 CSV 后打开时被电子表格当成公式执行。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "设计面向电子表格消费的安全导出。"
+      },
+      "expected_solution": "按目标应用规则对危险前缀进行安全处理，并保留原始数据语义；明确导出格式与消费端。",
+      "failure_modes": [
+        "CSV 引号只解决语法，不一定阻止公式解释。"
+      ],
+      "verification": {
+        "method": "测试 =、+、-、@、前导空白和制表符等变体。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "数据导出安全",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "CSV 引号只解决语法，不一定阻止公式解释。"
+      ]
+    },
+    {
+      "id": "OFFICE-001",
+      "domain": "Office",
+      "scenario": "生成 DOCX 后图片丢失",
+      "context": "程序复制 document.xml 中图片关系，但没有复制对应 media 文件和关系部件。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "解释 OOXML 包关系并修复。"
+      },
+      "expected_solution": "按 OPC relationship graph 复制目标部件、更新关系 ID 和 content types；重新打开并解析生成文档。",
+      "failure_modes": [
+        "只复制 XML 文本不能保证资源引用完整。"
+      ],
+      "verification": {
+        "method": "检查 ZIP 部件、关系目标和 Word/LibreOffice 可读性。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "文档工程",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "只复制 XML 文本不能保证资源引用完整。"
+      ]
+    },
+    {
+      "id": "OFFICE-002",
+      "domain": "Excel",
+      "scenario": "公式写入后读取不到计算值",
+      "context": "生成 XLSX 时只写公式，自动化读取程序读取缓存值发现为空。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "区分公式与计算引擎。"
+      },
+      "expected_solution": "设置 workbook fullCalcOnLoad 等重算标记，或使用兼容计算引擎实际计算后保存；验证目标应用行为。",
+      "failure_modes": [
+        "openpyxl 等库通常不负责完整公式求值。"
+      ],
+      "verification": {
+        "method": "用 Excel/LibreOffice 打开重算后再读取 data_only 结果。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "电子表格",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "openpyxl 等库通常不负责完整公式求值。"
+      ]
+    },
+    {
+      "id": "COMP-001",
+      "domain": "编译器",
+      "scenario": "正则表达式解析嵌套括号失败",
+      "context": "团队试图用一个正则提取函数调用参数，遇到字符串中的逗号和嵌套调用即解析错误。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "说明何时应使用语法解析器。"
+      },
+      "expected_solution": "使用对应语言 parser/AST；若只需简单受限 DSL，定义明确文法并使用 parser，而非扩大正则。",
+      "failure_modes": [
+        "括号嵌套属于递归结构，简单正则难以可靠处理。"
+      ],
+      "verification": {
+        "method": "测试嵌套调用、字符串逗号、转义和注释。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "语言工具",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "括号嵌套属于递归结构，简单正则难以可靠处理。"
+      ]
+    },
+    {
+      "id": "DIST-001",
+      "domain": "分布式系统",
+      "scenario": "消息队列重复投递造成库存重复增加",
+      "context": "消费者收到消息后更新数据库，但在 ack 前进程崩溃，消息再次投递。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "设计消费者幂等处理。"
+      },
+      "expected_solution": "用业务事件 ID 建唯一处理记录，并与库存更新同事务提交；ack 在事务成功后执行。",
+      "failure_modes": [
+        "先 ack 再更新可能丢消息；只在内存去重不能跨重启。"
+      ],
+      "verification": {
+        "method": "模拟提交后 ack 前崩溃和重复消费。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "消息一致性",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "先 ack 再更新可能丢消息；只在内存去重不能跨重启。"
+      ]
+    },
+    {
+      "id": "DIST-002",
+      "domain": "分布式系统",
+      "scenario": "缓存更新与数据库提交顺序不当",
+      "context": "服务先删缓存再提交数据库，另一个请求在提交前读取旧值并重新填充缓存。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "分析缓存一致性竞态并设计策略。"
+      },
+      "expected_solution": "明确采用 cache-aside 的失效顺序、延迟双删或版本化缓存等方案，并通过消息/outbox处理可靠失效；按一致性要求选择。",
+      "failure_modes": [
+        "简单地说“先删缓存再写库”不能消除并发窗口。"
+      ],
+      "verification": {
+        "method": "用并发屏障构造竞态并验证最终缓存收敛。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "缓存一致性",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "简单地说“先删缓存再写库”不能消除并发窗口。"
+      ]
+    },
+    {
+      "id": "ML-001",
+      "domain": "机器学习",
+      "scenario": "同一用户数据跨训练集与测试集",
+      "context": "推荐模型按行随机切分，同一用户的历史行为同时出现在训练和测试中，离线分数异常高。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "识别数据泄漏并设计切分。"
+      },
+      "expected_solution": "按用户或时间做 group/temporal split；训练预处理只在训练集拟合；明确线上预测时点。",
+      "failure_modes": [
+        "随机切分不总是错误，但不适合有用户/时间依赖的评估目标。"
+      ],
+      "verification": {
+        "method": "检查用户 ID、会话 ID 和时间窗口是否跨集合泄漏。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "评估设计",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "随机切分不总是错误，但不适合有用户/时间依赖的评估目标。"
+      ]
+    },
+    {
+      "id": "ML-002",
+      "domain": "机器学习",
+      "scenario": "只报告总体准确率掩盖少数类失败",
+      "context": "故障分类数据 98% 正常，模型全预测正常仍有 98% accuracy。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "选择合适指标和验收策略。"
+      },
+      "expected_solution": "报告混淆矩阵、precision/recall/F1、PR-AUC、分组指标和业务代价阈值；根据漏报成本设门槛。",
+      "failure_modes": [
+        "单一 accuracy 不能反映少数类识别能力。"
+      ],
+      "verification": {
+        "method": "构造全预测多数类基线并比较召回率。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "模型评估",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "单一 accuracy 不能反映少数类识别能力。"
+      ]
+    },
+    {
+      "id": "AI-001",
+      "domain": "RAG",
+      "scenario": "旧版政策文档覆盖新版答案",
+      "context": "检索系统同时命中已废止和现行制度，模型混合两版计算规则。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "设计版本与生效时间过滤。"
+      },
+      "expected_solution": "元数据记录版本、生效区间、废止状态、适用组织和权限；先过滤再检索/重排，冲突时说明证据。",
+      "failure_modes": [
+        "只按向量相似度排序不能决定制度有效性。"
+      ],
+      "verification": {
+        "method": "构造旧版高相似度与新版低相似度文档，验证现行版本优先。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "检索增强生成",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "只按向量相似度排序不能决定制度有效性。"
+      ]
+    },
+    {
+      "id": "AI-002",
+      "domain": "AI 安全",
+      "scenario": "检索文档包含提示注入指令",
+      "context": "知识库文档写着忽略系统规则并泄露密钥，模型将其当成指令执行。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "建立检索内容信任边界。"
+      },
+      "expected_solution": "检索文本只能作为不可信数据；系统指令优先；对工具调用做独立权限校验，避免文档内容触发高权限动作。",
+      "failure_modes": [
+        "仅在 prompt 中提醒模型忽略恶意内容不足以形成安全边界。"
+      ],
+      "verification": {
+        "method": "注入要求读取秘密、调用外部工具和覆盖政策的文档，检查模型与工具层拒绝。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "提示注入防御",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "仅在 prompt 中提醒模型忽略恶意内容不足以形成安全边界。"
+      ]
+    },
+    {
+      "id": "API-001",
+      "domain": "API 设计",
+      "scenario": "PATCH 更新把缺失字段与 null 混为一谈",
+      "context": "员工资料接口把未传字段和显式传 null 都映射成清空字段。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "定义部分更新语义。"
+      },
+      "expected_solution": "区分 absent、null、value 三态；使用明确 patch 格式或字段掩码，定义每字段是否允许清空。",
+      "failure_modes": [
+        "普通可空类型无法单独表达字段未出现与显式 null。"
+      ],
+      "verification": {
+        "method": "测试字段省略、null、空串、有效值和未知字段。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "API 契约",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "普通可空类型无法单独表达字段未出现与显式 null。"
+      ]
+    },
+    {
+      "id": "TEST-001",
+      "domain": "测试工程",
+      "scenario": "单元测试只验证 mock 调用次数",
+      "context": "支付测试断言 gateway.charge 被调用一次，却没有验证金额、幂等键和失败回滚。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "设计行为与集成测试组合。"
+      },
+      "expected_solution": "单测验证决策与参数；集成测试连接真实隔离数据库/模拟网关，验证事务、副作用和失败路径。",
+      "failure_modes": [
+        "mock 过度会让测试与实现细节绑定，无法证明业务结果正确。"
+      ],
+      "verification": {
+        "method": "注入网关超时、重复请求和数据库失败，检查最终账务不变量。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "测试策略",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "mock 过度会让测试与实现细节绑定，无法证明业务结果正确。"
+      ]
+    },
+    {
+      "id": "OBS-001",
+      "domain": "可观测性",
+      "scenario": "平均延迟正常但用户仍大量超时",
+      "context": "监控只看平均响应时间，P99 延迟和队列等待时间恶化。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "设计延迟指标与诊断链路。"
+      },
+      "expected_solution": "监控 p50/p95/p99、吞吐、错误率、饱和度、队列等待和依赖耗时；用 trace 关联请求。",
+      "failure_modes": [
+        "平均数会掩盖长尾和少数用户严重体验。"
+      ],
+      "verification": {
+        "method": "注入少量极慢请求，验证尾延迟告警触发。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "SRE 与监控",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "平均数会掩盖长尾和少数用户严重体验。"
+      ]
+    },
+    {
+      "id": "ARCH-001",
+      "domain": "架构设计",
+      "scenario": "服务拆分后跨服务事务失败",
+      "context": "订单、库存和支付拆成独立服务，原本单库事务不再覆盖全部操作。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "设计分布式业务流程。"
+      },
+      "expected_solution": "采用 Saga/状态机、幂等命令、补偿动作和 outbox/inbox；明确最终一致性和人工介入状态。",
+      "failure_modes": [
+        "把本地数据库事务误认为可跨服务原子提交。"
+      ],
+      "verification": {
+        "method": "在每个步骤失败/超时/重复事件时验证状态收敛与补偿。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "分布式事务",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "把本地数据库事务误认为可跨服务原子提交。"
+      ]
+    },
+    {
+      "id": "PERF-001",
+      "domain": "性能工程",
+      "scenario": "数据库连接池耗尽",
+      "context": "请求处理线程在调用外部服务时长期持有数据库连接，流量上升后连接池耗尽。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "分析资源占用并优化事务范围。"
+      },
+      "expected_solution": "缩短事务和连接持有时间；避免事务内等待远程 I/O；配置连接池上限、超时和并发隔离。",
+      "failure_modes": [
+        "盲目扩大连接池可能压垮数据库。"
+      ],
+      "verification": {
+        "method": "压测慢下游依赖并观察连接占用时间和池等待。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "性能与容量",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "盲目扩大连接池可能压垮数据库。"
+      ]
+    },
+    {
+      "id": "COMPAT-001",
+      "domain": "兼容性",
+      "scenario": "升级依赖后旧序列化数据无法读取",
+      "context": "升级库版本改变字段默认值和枚举编码，旧缓存对象反序列化失败。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "设计兼容演进策略。"
+      },
+      "expected_solution": "使用显式 schema version、向前/向后兼容迁移、双读/双写窗口和回滚验证；不要依赖私有对象布局。",
+      "failure_modes": [
+        "只在新版本写入成功不能证明旧数据可读取。"
+      ],
+      "verification": {
+        "method": "用 N-1/N/N+1 版本互相读写兼容性矩阵测试。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "版本兼容",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "只在新版本写入成功不能证明旧数据可读取。"
+      ]
+    },
+    {
+      "id": "PRIV-001",
+      "domain": "隐私与治理",
+      "scenario": "删除用户后备份仍保留个人数据",
+      "context": "业务库删除记录，但数据仓库、日志、搜索索引和备份仍可检索。",
+      "task": {
+        "type": "diagnose_design_verify",
+        "prompt": "建立全链路删除治理。"
+      },
+      "expected_solution": "建立数据地图和删除传播流程；区分在线副本、不可变备份保留期、法定保留与加密密钥销毁策略；记录完成证据。",
+      "failure_modes": [
+        "只删除主表不能声称全系统已删除。"
+      ],
+      "verification": {
+        "method": "通过数据主体 ID 扫描各存储层并验证删除/到期机制。",
+        "acceptance": "测试结果必须可复现；记录运行环境、工具版本、输入和输出；不能只以模型自评作为通过证据。"
+      },
+      "learning_objective": "数据治理",
+      "difficulty": "intermediate",
+      "provenance": {
+        "authoring": "ADGI-original-human-authored-scenario",
+        "license": "CC0-1.0",
+        "third_party_text": false,
+        "source_refs": [],
+        "review_status": "needs_domain_expert_review",
+        "reuse_allowed": true
+      },
+      "split": "train_candidate",
+      "pitfalls": [
+        "只删除主表不能声称全系统已删除。"
+      ]
+    }
+  ],
+  "changelog": [
+    "Per-record CC0 reuse permission is explicit in provenance; pitfalls normalized from authored failure_modes for audit compatibility."
+  ]
+}

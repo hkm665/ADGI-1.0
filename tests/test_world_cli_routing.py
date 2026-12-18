@@ -13,8 +13,9 @@ class WorldCliRoutingTests(unittest.TestCase):
             self.assertEqual(code,0)
             result=json.loads(out.read_text(encoding='utf-8'))
             self.assertEqual(result['status'],'unknown')
-            self.assertEqual(result['proposed_delta'],[])
+            self.assertEqual(result['event_predictions'], [])
+            self.assertEqual(result['proposed_deltas'], [])
             self.assertFalse(result['state_mutated'])
-            self.assertIn('legacy regex frames are not used by default',result['reason'])
+            self.assertEqual(result['reason'], 'trained language and action models are required')
 
 if __name__=='__main__': unittest.main()
