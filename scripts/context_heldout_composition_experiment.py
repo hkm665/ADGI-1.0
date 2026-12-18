@@ -176,7 +176,7 @@ def evaluate(model, combinations):
     }
     confusion = {"content": [[0, 0], [0, 0]], "channel": [[0, 0], [0, 0]]}
     per_combo = {}
-    prompt = torch.tensor([PROMPT], dtype=torch.long)
+    generation_api_calls = 0
     with torch.no_grad():
         for content_bit, channel_bit in combinations:
             slot = per_combo.setdefault(f"{content_bit}{channel_bit}", {
@@ -186,24 +186,26 @@ def evaluate(model, combinations):
                 "invalid_first_token_count": 0, "invalid_second_token_count": 0,
                 "invalid_length_count": 0,
             })
+            # Batch independent examples for throughput, but every row follows
+            # the same real two-step autoregressive generate() path.
+            prompt = torch.tensor([PROMPT] * EVAL_REPEATS, dtype=torch.long)
             context_ids = torch.tensor([[
                 CONTENT_CONTEXT_IDS[content_bit], CHANNEL_CONTEXT_IDS[channel_bit],
-            ]], dtype=torch.long)
+            ]] * EVAL_REPEATS, dtype=torch.long)
             context_types = torch.tensor([[
                 CONTENT_FIELD_TYPE_ID, CHANNEL_FIELD_TYPE_ID,
-            ]], dtype=torch.long)
-            for _ in range(EVAL_REPEATS):
-                # One true autoregressive call per example. The second token is
-                # generated conditioned on the first generated token, never gold.
-                generated = model.generate(
-                    prompt, max_new_tokens=2,
-                    context_input_ids=context_ids,
-                    context_type_ids=context_types,
-                )
-                new_tokens = generated[:, prompt.shape[1]:]
-                length_ok = new_tokens.shape[1] == 2
-                first = int(new_tokens[0, 0].item()) if new_tokens.shape[1] >= 1 else None
-                second = int(new_tokens[0, 1].item()) if new_tokens.shape[1] >= 2 else None
+            ]] * EVAL_REPEATS, dtype=torch.long)
+            generated = model.generate(
+                prompt, max_new_tokens=2,
+                context_input_ids=context_ids,
+                context_type_ids=context_types,
+            )
+            generation_api_calls += 1
+            new_tokens = generated[:, prompt.shape[1]:]
+            length_ok = new_tokens.shape[1] == 2
+            for row_index in range(EVAL_REPEATS):
+                first = int(new_tokens[row_index, 0].item()) if new_tokens.shape[1] >= 1 else None
+                second = int(new_tokens[row_index, 1].item()) if new_tokens.shape[1] >= 2 else None
                 first_valid = first in CONTENT_TARGET_IDS
                 second_valid = second in CHANNEL_TARGET_IDS
                 first_ok = first_valid and first == CONTENT_TARGET_IDS[content_bit]
@@ -247,7 +249,8 @@ def evaluate(model, combinations):
         "joint_accuracy": totals["joint_correct"] / max(totals["joint_total"], 1),
         "generated_token_count_per_example": 2,
         "prompt_token_count": len(PROMPT),
-        "generation_api_calls": sum(totals[key] for key in ("joint_total",)),
+        "generation_api_calls": generation_api_calls,
+        "evaluated_examples": totals["joint_total"],
         "invalid_first_token_count": totals["invalid_first_token_count"],
         "invalid_second_token_count": totals["invalid_second_token_count"],
         "invalid_length_count": totals["invalid_length_count"],
@@ -259,7 +262,6 @@ def evaluate(model, combinations):
         "channel_confusion_rows_gold_cols_predicted": confusion["channel"],
         "per_combination": per_combo,
     }
-
 
 def runtime_metadata():
     event_payload = {}
