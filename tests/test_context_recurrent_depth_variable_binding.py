@@ -4,7 +4,7 @@ import unittest
 import torch
 
 from scripts.context_multihop_variable_binding_experiment import (
-    EVAL_DEPTHS, SEEDS, make_program, resolve_program,
+    CONSTANT_IDS, EVAL_DEPTHS, SEEDS, make_program, resolve_program,
 )
 from scripts.context_recurrent_depth_variable_binding import (
     build_recurrent_model, counterfactual_program, rename_program,
