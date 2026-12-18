@@ -45,17 +45,22 @@ These states are not interchangeable.
 - The trainer places the Transformer and neural memory module in one trainable module, supports TBPTT, and saves/restores memory and optimizer state.
 - Tests cover short-sequence joint training, nonzero memory-parameter gradients, and checkpoint lifecycle.
 
-### Multi-document runner integration gap
+### Multi-document runner integration — wired; exact-HEAD verification pending
 
-`scripts/run_multidocument_cmr_pretrain.py` is not yet a complete entry point for the joint `causal_retrieval` backend:
+The multi-document runner now exposes both `latent_reducer` and `causal_retrieval` backends:
 
-1. It constructs the trainer with the default `latent_reducer` backend and does not expose backend selection.
-2. Its state digest/layout and document loop assume a single Tensor state; a structured `CausalMemoryState` is rejected.
-3. Its reset audit hashes `None` rather than the concrete empty state produced by the causal-retrieval backend.
-4. The report/checkpoint identity does not yet include all causal-retrieval configuration fields, including backend, retrieval slots, and temporal decay.
-5. The end-to-end multi-document runner tests do not yet prove causal-retrieval backend training, structured-state audit, reset isolation, and checkpoint resume together.
+1. CLI configuration includes `memory_backend`, `causal_retrieval_slots`, and `causal_temporal_decay`.
+2. State digest/layout handles both tensor state and structured `CausalMemoryState`; byte hashing uses pure PyTorch and does not require NumPy.
+3. Each document receives an explicit fresh empty state for its selected backend. The reset audit hashes that concrete state and verifies no prior document state is injected.
+4. The run report records backend, slots, temporal decay, structured field layouts and per-document observations. The existing checkpoint v4 identity already pins backend, memory slots, causal retrieval slots, temporal decay, chunk size, gradient horizon and objective settings.
+5. New end-to-end smoke coverage exercises both backends, structured-state layout/digest, document reset isolation, checkpoint creation and backend identity fields.
 
-The gap is therefore runner/state-contract/report integration, not absence of a joint trainer. A CLI flag alone is insufficient; the structured state lifecycle and evidence contract must be completed together.
+Remaining qualification:
+- Exact-current-HEAD test and Native Transformer workflows have not yet completed.
+- The runner test asserts saved checkpoint identity, while the trainer's existing test suite covers checkpoint restore; a full runner-level causal-retrieval resume round-trip remains a useful additional integration test.
+- No multi-seed real-corpus held-out result yet establishes that causal retrieval improves over the matched memory-off or latent-reducer baselines.
+
+The former runner wiring gap is now implemented. This is an integration milestone, not evidence that the causal-retrieval backend improves long-context semantic generalization.
 
 ## Long-context execution and actual capability
 
