@@ -31,6 +31,7 @@ class NativeTransformerConfig:
  enable_lcsi:bool=False
  enable_lcsi_role_conditioning:bool=False
  enable_lcsi_role_output_readout:bool=False
+ enable_lcsi_role_only_queries:bool=False
  activation_checkpointing:bool=False
  ffn_type:str="swiglu"
  moe_num_experts:int=4
@@ -56,6 +57,8 @@ class NativeTransformerConfig:
   if self.enable_lcsi_role_conditioning and not self.enable_lcsi: raise ValueError("LCSI role conditioning requires enable_lcsi=True")
   if not isinstance(self.enable_lcsi_role_output_readout,bool): raise ValueError("enable_lcsi_role_output_readout must be boolean")
   if self.enable_lcsi_role_output_readout and not self.enable_lcsi_role_conditioning: raise ValueError("LCSI role output readout requires enable_lcsi_role_conditioning=True")
+  if not isinstance(self.enable_lcsi_role_only_queries,bool): raise ValueError("enable_lcsi_role_only_queries must be boolean")
+  if self.enable_lcsi_role_only_queries and not self.enable_lcsi_role_conditioning: raise ValueError("LCSI role-only queries require enable_lcsi_role_conditioning=True")
   if self.d_ff<=0 or self.max_seq_len<=0 or self.rope_theta<=0: raise ValueError("invalid sequence or FFN configuration")
   if self.max_position_embeddings is not None and (isinstance(self.max_position_embeddings,bool) or not isinstance(self.max_position_embeddings,int) or self.max_position_embeddings<=0): raise ValueError("max_position_embeddings must be a positive integer when set")
   if self.max_position_embeddings is not None and self.max_position_embeddings<self.max_seq_len: raise ValueError("max_position_embeddings must be >= max_seq_len")
@@ -228,6 +231,7 @@ if torch is not None:
     )
     self.uses_moe=True
    self.dropout=nn.Dropout(c.dropout)
+   self.cognitive_state_role_only_queries=c.enable_lcsi_role_only_queries
    # LCSI parameters exist only in explicitly enabled experimental models.
    if c.enable_lcsi:
     self.cognitive_state_proj=nn.Linear(c.d_model,c.d_model,bias=False)
@@ -307,7 +311,12 @@ if torch is not None:
      else:
       heads=self.cognitive_state_heads
       head_dim=d//heads
-      query_hidden=x if cognitive_state_role_embeddings is None else x+cognitive_state_role_embeddings
+      if cognitive_state_role_embeddings is None:
+       query_hidden=x
+      elif self.cognitive_state_role_only_queries:
+       query_hidden=cognitive_state_role_embeddings
+      else:
+       query_hidden=x+cognitive_state_role_embeddings
       q=self.cognitive_state_cross_q(query_hidden).view(b,t,heads,head_dim).transpose(1,2)
       k=self.cognitive_state_cross_k(cognitive_state_vectors).view(b,state_len,heads,head_dim).transpose(1,2)
       v=self.cognitive_state_cross_v(cognitive_state_vectors).view(b,state_len,heads,head_dim).transpose(1,2)
@@ -487,10 +496,10 @@ if torch is not None:
       raise ValueError("cognitive_state_mask must match cognitive states and device")
    elif cognitive_state_mask is not None:
     raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
-   if self.config.enable_lcsi_role_output_readout and cognitive_state_vectors is None:
-    raise ValueError("LCSI role output readout requires cognitive_state_vectors")
-   if self.config.enable_lcsi_role_output_readout and cognitive_state_role_ids is None:
-    raise ValueError("LCSI role output readout requires cognitive_state_role_ids")
+   if (self.config.enable_lcsi_role_output_readout or self.config.enable_lcsi_role_only_queries) and cognitive_state_vectors is None:
+    raise ValueError("LCSI role output readout/role-only queries require cognitive_state_vectors")
+   if (self.config.enable_lcsi_role_output_readout or self.config.enable_lcsi_role_only_queries) and cognitive_state_role_ids is None:
+    raise ValueError("LCSI role output readout/role-only queries require cognitive_state_role_ids")
    cognitive_state_role_embeddings=None
    if cognitive_state_role_ids is not None:
     if not self.config.enable_lcsi_role_conditioning or cognitive_state_vectors is None:
