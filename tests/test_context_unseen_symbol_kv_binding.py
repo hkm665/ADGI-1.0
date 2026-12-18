@@ -9,14 +9,23 @@ from scripts.context_unseen_symbol_kv_binding import (
 )
 
 class UnseenSymbolKVBindingTests(unittest.TestCase):
-    def test_address_mass_audit_separates_gold_record_from_same_rhs_distractors(self):
+    def test_address_mass_audit_partitions_gold_duplicate_rhs_and_other_rhs(self):
         records = [(10, 6, 11), (11, 6, 60), (12, 6, 60), (13, 6, 61)]
         distribution = {"10": 0.1, "11": 0.2, "12": 0.6, "13": 0.1}
         audit = _address_mass_audit(records, expected_lhs=11, expected_rhs=60,
                                     distribution=distribution)
         self.assertAlmostEqual(audit["gold_record_attention_mass"], 0.2)
         self.assertAlmostEqual(audit["same_rhs_distractor_attention_mass"], 0.6)
+        self.assertAlmostEqual(audit["other_rhs_attention_mass"], 0.2)
+        self.assertAlmostEqual(audit["total_attention_mass"], 1.0)
         self.assertEqual(audit["same_rhs_distractor_record_count"], 1)
+
+    def test_address_mass_audit_rejects_missing_or_wrong_gold_record(self):
+        distribution = {"11": 1.0}
+        with self.assertRaises(ValueError):
+            _address_mass_audit([(12, 6, 60)], 11, 60, distribution)
+        with self.assertRaises(ValueError):
+            _address_mass_audit([(11, 6, 61)], 11, 60, distribution)
 
     def test_paired_training_records_identical_initial_transformer_digest(self):
         schedule, _ = build_schedule(31415, 2)
