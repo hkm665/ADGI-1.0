@@ -262,7 +262,7 @@ def evaluate_depth(model, depth: int, *, seed: int):
 
 def all_training_arms_updated(results):
     """Return true only when every formal seed/depth arm changed parameters."""
-    return bool(results) and all(
+    return len(results) == len(SEEDS) * len(RECURRENT_DEPTHS) and all(
         row.get("training", {}).get("initialization_changed") is True
         and row.get("training", {}).get("changed_parameter_count", 0) > 0
         for row in results
@@ -347,11 +347,7 @@ def main(output_path="artifacts/context_recurrent_depth_variable_binding.json", 
     # Every formal seed × recurrent-depth arm must have changed parameters.
     # The per-arm evidence is already recorded in each training row; make it
     # part of scientific acceptance rather than merely descriptive metadata.
-    gates["all_seed_recurrent_depth_training_arms_updated"] = all(
-        row["training"]["initialization_changed"]
-        and row["training"]["changed_parameter_count"] > 0
-        for row in results
-    )
+    gates["all_seed_recurrent_depth_training_arms_updated"] = all_training_arms_updated(results)
     schedule_matches = all(
         len({r["training"]["training_batch_schedule_sha256"] for r in results if r["seed"] == seed}) == 1
         for seed in SEEDS
