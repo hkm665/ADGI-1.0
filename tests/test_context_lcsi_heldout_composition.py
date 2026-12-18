@@ -86,11 +86,11 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         }
         shared_fingerprint = fingerprint(template)
         query_model, query_training = train_seed(
-            1729, BASELINE_HELDOUT_BY_SEED[0], steps=3,
+            1729, BASELINE_HELDOUT_BY_SEED[0], steps=12,
             output_readout=False, initial_state_dict=shared_initial_state,
         )
         readout_model, readout_training = train_seed(
-            1729, BASELINE_HELDOUT_BY_SEED[0], steps=3,
+            1729, BASELINE_HELDOUT_BY_SEED[0], steps=12,
             output_readout=True, initial_state_dict=shared_initial_state,
         )
         self.assertEqual(query_training["initial_parameter_fingerprint"], shared_fingerprint)
