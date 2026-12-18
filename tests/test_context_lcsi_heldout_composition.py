@@ -1,10 +1,11 @@
 import unittest
 
 import torch
+from torch import nn
 
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from scripts.context_lcsi_heldout_composition_experiment import (
-    as_state_records, encode_state, evaluate_pair,
+    as_state_records, encode_state, evaluate_pair, fingerprint,
 )
 from scripts.context_heldout_composition_experiment import (
     TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID,
@@ -19,7 +20,23 @@ def tiny_lcsi_model():
     ))
 
 
+class FingerprintFixture(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.matrix = nn.Parameter(torch.tensor([[1.0, 2.0], [3.0, 4.0]]))
+        self.vector = nn.Parameter(torch.tensor([5.0, 6.0]))
+        self.scalar = nn.Parameter(torch.tensor(7.0))
+
+
 class LCSIHeldoutCompositionTests(unittest.TestCase):
+    def test_parameter_fingerprint_handles_matrix_vector_and_scalar_parameters(self):
+        first = FingerprintFixture()
+        second = FingerprintFixture()
+        self.assertEqual(fingerprint(first), fingerprint(second))
+        with torch.no_grad():
+            second.scalar.add_(1.0)
+        self.assertNotEqual(fingerprint(first), fingerprint(second))
+
     def test_typed_records_are_encoded_as_two_records_not_one_sequence(self):
         ids = torch.tensor([[40, 41], [41, 40]], dtype=torch.long)
         types = torch.tensor([
