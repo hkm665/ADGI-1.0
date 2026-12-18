@@ -3,7 +3,7 @@ import unittest
 import torch
 
 from scripts.context_heldout_composition_experiment import (
-    COMBINATIONS, HELDOUT_BY_SEED, encode_rows, make_training_batch, split_factor_combinations,
+    COMBINATIONS, HELDOUT_BY_SEED, encode_rows, make_training_batch, split_factor_combinations, tensor_fingerprint,
 )
 
 
@@ -40,6 +40,11 @@ class HeldoutFactorCompositionSplitTests(unittest.TestCase):
             channel_bit = int(channel_bit)
             expected = 20 + content_bit if tasks[index] == "content" else 22 + channel_bit
             self.assertEqual(int(labels[index, 2].item()), expected)
+
+    def test_tensor_fingerprint_does_not_require_numpy(self):
+        value = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
+        self.assertEqual(tensor_fingerprint(value), tensor_fingerprint(value.clone()))
+        self.assertNotEqual(tensor_fingerprint(value), tensor_fingerprint(value + 1))
 
     def test_content_and_channel_are_separately_supervised_queries(self):
         rows = [(0, 1, "content"), (0, 1, "channel")]
