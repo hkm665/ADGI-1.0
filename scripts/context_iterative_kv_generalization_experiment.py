@@ -27,8 +27,9 @@ from scripts.context_iterative_kv_variable_binding import IterativeKeyValueReade
 from scripts.context_multihop_variable_binding_experiment import build_model_for_seed
 
 SEEDS = (1729, 2718, 31415, 42424, 65537)
-TRAIN_VARIABLE_IDS = tuple(range(10, 40))
-HELDOUT_VARIABLE_IDS = tuple(range(40, 48))
+TRAIN_VARIABLE_IDS = tuple(range(10, 42))
+EVAL_SEEN_VARIABLE_IDS = tuple(range(10, 18))
+HELDOUT_VARIABLE_IDS = tuple(range(42, 50))
 CONSTANT_IDS = tuple(range(50, 54))
 TRAIN_DEPTHS = (1, 2, 3, 4)
 EVAL_DEPTHS = tuple(range(1, 9))
@@ -253,7 +254,8 @@ def evaluate_condition(model, reader, programs, *, permutation_seed):
 
     hop_rows = []
     for hop in range(MAX_HOPS):
-        retrieval_hits, next_hits, ranks, correct_weights, entropies, top1_weights = [], [], [], [], [], []
+        query_hits, retrieval_hits, retrieval_conditional_hits = [], [], []
+        next_hits, ranks, correct_weights, entropies, top1_weights = [], [], [], [], []
         for expanded_index, p in enumerate(expanded):
             if hop >= len(p["path"]):
                 continue
@@ -262,15 +264,21 @@ def evaluate_condition(model, reader, programs, *, permutation_seed):
             record_index = next(i for i, row in enumerate(p["records"]) if row[0] == expected_query)
             trace = traces[expanded_index]
             if hop >= len(trace):
+                query_hits.append(0)
                 retrieval_hits.append(0)
                 next_hits.append(0)
                 ranks.append(len(p["records"]))
                 correct_weights.append(0.0)
                 continue
+            query_ok = trace[hop]["query"] == expected_query
+            query_hits.append(int(query_ok))
             weights = trace[hop]["weights"]
             order = sorted(range(len(weights)), key=lambda i: weights[i], reverse=True)
             rank = order.index(record_index) + 1
-            retrieval_hits.append(int(order[0] == record_index))
+            retrieval_ok = order[0] == record_index
+            retrieval_hits.append(int(query_ok and retrieval_ok))
+            if query_ok:
+                retrieval_conditional_hits.append(int(retrieval_ok))
             next_hits.append(int(trace[hop]["prediction"] == expected_next))
             ranks.append(rank)
             correct_weights.append(float(weights[record_index]))
@@ -278,7 +286,10 @@ def evaluate_condition(model, reader, programs, *, permutation_seed):
             entropies.append(float(-sum(w * math.log(max(w, 1e-12)) for w in weights)))
         hop_rows.append({
             "hop": hop + 1,
+            "query_identity_accuracy": statistics.mean(query_hits) if query_hits else None,
             "retrieval_accuracy": statistics.mean(retrieval_hits) if retrieval_hits else None,
+            "retrieval_given_correct_query_accuracy": (
+                statistics.mean(retrieval_conditional_hits) if retrieval_conditional_hits else 0.0),
             "next_hop_token_accuracy": statistics.mean(next_hits) if next_hits else None,
             "mean_correct_key_rank": statistics.mean(ranks) if ranks else None,
             "mean_correct_key_attention": statistics.mean(correct_weights) if correct_weights else None,
@@ -336,7 +347,7 @@ def main(output_path="artifacts/context_iterative_kv_generalization_experiment.j
 
         pool_results = {}
         for pool_index, pool in enumerate(POOLS):
-            variable_ids = TRAIN_VARIABLE_IDS if pool == "seen" else HELDOUT_VARIABLE_IDS
+            variable_ids = EVAL_SEEN_VARIABLE_IDS if pool == "seen" else HELDOUT_VARIABLE_IDS
             pool_results[pool] = {}
             for depth in EVAL_DEPTHS:
                 rng = random.Random(seed * 1009 + depth + pool_index * 100003)
@@ -477,6 +488,7 @@ def main(output_path="artifacts/context_iterative_kv_generalization_experiment.j
         "scope": "synthetic unique-LHS assignment tables only; not natural-language or production evidence; no duplicate-key conflict/version semantics",
         "seeds": list(SEEDS), "train_steps_per_arm": steps, "batch_size": BATCH_SIZE,
         "training_variable_ids": list(TRAIN_VARIABLE_IDS),
+        "eval_seen_variable_ids": list(EVAL_SEEN_VARIABLE_IDS),
         "heldout_variable_ids": list(HELDOUT_VARIABLE_IDS),
         "constant_ids": list(CONSTANT_IDS), "train_depths": list(TRAIN_DEPTHS),
         "evaluation_depths": list(EVAL_DEPTHS), "minimum_accuracy": MIN_ACCURACY,
