@@ -58,6 +58,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--halc-min-frequency", type=int, default=3)
     parser.add_argument("--halc-max-chars", type=int, default=8)
     parser.add_argument("--halc-max-entries", type=int, default=4096)
+    parser.add_argument("--halc-review-report", help="candidate report to review against this exact training split")
+    parser.add_argument("--halc-review-decisions", help="JSON object mapping candidate surface to approved or rejected")
+    parser.add_argument("--halc-review-output", help="new approved dictionary JSON path; never overwritten")
     parser.add_argument("--tokenizer-vocab-size", type=int, default=512)
     parser.add_argument("--tokenizer-sample-bytes", type=int, default=200000)
     parser.add_argument("--require-provenance", action="store_true", help="reject documents without explicit license status and license reference")
@@ -273,6 +276,74 @@ def main(argv=None) -> int:
         validation_fraction=args.validation_fraction,
         seed=args.seed,
     )
+    if args.halc_review_report or args.halc_review_decisions or args.halc_review_output:
+        if args.resume or args.halc_dictionary or args.halc_mine_candidates:
+            raise ValueError("HALC review export cannot be combined with resume, training dictionary, or candidate mining")
+        if not (args.halc_review_report and args.halc_review_decisions and args.halc_review_output):
+            raise ValueError("HALC review export requires --halc-review-report, --halc-review-decisions and --halc-review-output")
+        training_records = []
+        for document in train_documents:
+            record = {
+                "document_id": document.document_id,
+                "text_sha256": hashlib.sha256(document.text.encode("utf-8")).hexdigest(),
+            }
+            if args.use_cognitive_context:
+                record["context"] = [
+                    {
+                        "channel": item.channel,
+                        "text_sha256": hashlib.sha256(item.text.encode("utf-8")).hexdigest(),
+                    }
+                    for item in document.context
+                ]
+            training_records.append(record)
+        with open(args.halc_review_report, "r", encoding="utf-8") as handle:
+            report = json.load(handle)
+        with open(args.halc_review_decisions, "r", encoding="utf-8") as handle:
+            decisions = json.load(handle)
+        if not isinstance(report, dict) or report.get("schema") != "adgi-halc-candidate-review-report-v1":
+            raise ValueError("unsupported HALC candidate review report")
+        if report.get("admission_status") != "candidate_only" or report.get("model_training_allowed") is not False:
+            raise ValueError("HALC review report is not an unapproved candidate-only report")
+        if report.get("source_split") != "train_only" or report.get("training_partition_sha256") != _canonical_json_sha256(training_records):
+            raise ValueError("HALC review report training partition does not match this run")
+        if not isinstance(decisions, dict) or not decisions:
+            raise ValueError("HALC review decisions must be a non-empty surface-to-decision object")
+        candidates = report.get("candidates")
+        if not isinstance(candidates, list):
+            raise ValueError("HALC candidate report entries are malformed")
+        by_surface = {row.get("surface"): row for row in candidates if isinstance(row, dict)}
+        if len(by_surface) != len(candidates):
+            raise ValueError("HALC candidate report contains malformed or duplicate surfaces")
+        unknown = set(decisions) - set(by_surface)
+        invalid = {surface: value for surface, value in decisions.items() if value not in {"approved", "rejected"}}
+        if unknown or invalid:
+            raise ValueError(f"invalid HALC review decisions; unknown={sorted(unknown)}, invalid={sorted(invalid)}")
+        approved = []
+        for surface, decision in decisions.items():
+            row = by_surface[surface]
+            if row.get("admission_status") != "candidate":
+                raise ValueError(f"HALC review source is not a candidate: {surface!r}")
+            if decision == "approved":
+                approved.append({key: row[key] for key in ("surface", "kind", "frequency", "language", "entry_class", "variable_policy")} | {"admission_status": "approved"})
+        if not approved:
+            raise ValueError("HALC review produced no approved dictionary entries")
+        approved_tokenizer = HALCTokenizer(approved)
+        export = {
+            "schema": "adgi-halc-reviewed-dictionary-v1",
+            "source_report_sha256": hashlib.sha256(
+                open(args.halc_review_report, "rb").read()
+            ).hexdigest(),
+            "training_partition_sha256": report["training_partition_sha256"],
+            "reviewed_candidate_count": len(decisions),
+            "approved_entry_count": len(approved),
+            "rejected_entry_count": sum(value == "rejected" for value in decisions.values()),
+            "entries": [entry.to_dict() for entry in approved_tokenizer.entries],
+        }
+        with open(args.halc_review_output, "x", encoding="utf-8") as handle:
+            json.dump(export, handle, ensure_ascii=False, indent=2, allow_nan=False)
+            handle.write("\n")
+        print(json.dumps({"status": "halc_reviewed_dictionary_created", "output": args.halc_review_output, "approved_entry_count": len(approved), "training_partition_sha256": report["training_partition_sha256"]}, ensure_ascii=False, indent=2))
+        return 0
     if args.halc_mine_candidates:
         if args.resume or args.halc_dictionary:
             raise ValueError("--halc-mine-candidates cannot be combined with --resume or --halc-dictionary")
