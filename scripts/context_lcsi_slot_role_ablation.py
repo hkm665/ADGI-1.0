@@ -12,6 +12,8 @@ import hashlib
 import json
 import random
 import statistics
+import os
+import platform
 from pathlib import Path
 
 import torch
@@ -29,6 +31,36 @@ from scripts.context_recurrent_depth_variable_binding import (
 STEPS = 600
 SLOT_COUNT = 3
 D_MODEL = 32
+
+
+def provenance():
+    event = {}
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if event_path and Path(event_path).is_file():
+        try:
+            event = json.loads(Path(event_path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            event = {}
+    pull_request = event.get("pull_request", {}) if isinstance(event, dict) else {}
+    here = Path(__file__).resolve().parent
+    return {
+        "python_version": platform.python_version(),
+        "torch_version": str(torch.__version__),
+        "github_run_id": os.environ.get("GITHUB_RUN_ID"),
+        "github_sha": os.environ.get("GITHUB_SHA"),
+        "github_ref": os.environ.get("GITHUB_REF"),
+        "github_event_name": os.environ.get("GITHUB_EVENT_NAME"),
+        "pull_request_number": event.get("number") if isinstance(event, dict) else None,
+        "pull_request_head_sha": pull_request.get("head", {}).get("sha"),
+        "pull_request_base_sha": pull_request.get("base", {}).get("sha"),
+        "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "recurrent_model_script_sha256": hashlib.sha256(
+            (here / "context_recurrent_depth_variable_binding.py").read_bytes()
+        ).hexdigest(),
+        "base_generator_sha256": hashlib.sha256(
+            (here / "context_multihop_variable_binding_experiment.py").read_bytes()
+        ).hexdigest(),
+    }
 
 
 def build_paired_models(seed):
@@ -359,6 +391,7 @@ def main(output_path="artifacts/context_lcsi_slot_role_ablation.json", steps=STE
     result = {
         "schema_version": 1,
         "experiment": "LCSI explicit record-slot role embedding paired ablation",
+        "environment": provenance(),
         "scope": "synthetic mechanism evidence only; not natural-language or production evidence",
         "slot_mapping": {"0": "subject/LHS variable", "1": "assignment operator", "2": "object/RHS variable or constant"},
         "seeds": list(SEEDS), "train_depths": list(TRAIN_DEPTHS),
