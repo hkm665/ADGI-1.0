@@ -327,7 +327,10 @@ class ApprovedReplayBuffer:
         rng = random.Random(seed)
         for values in groups.values():
             rng.shuffle(values)
+        # Randomize the family round-robin start/order as well as examples.
+        # A fixed lexical order starves later families whenever count < family_count.
         names = sorted(groups)
+        rng.shuffle(names)
         result = []
         while len(result) < min(count, len(self._items)):
             progressed = False
