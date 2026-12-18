@@ -2,15 +2,24 @@ import random
 import unittest
 from unittest import mock
 import torch
+from torch import nn
 
 from scripts.context_shared_metric_unseen_symbol import (
     AddressReader, MODES, train_one, build_schedule, HELDOUT_IDS,
-    _record_batch, _paired_address_equivariance, _digest, _tensor_bytes,
+    _record_batch, _paired_address_equivariance, _digest, _tensor_bytes, _module_digest,
 )
 from scripts.context_unseen_symbol_kv_binding import build_model, query_state
 
 
 class SharedMetricUnseenSymbolTests(unittest.TestCase):
+    def test_module_digest_includes_registered_buffers(self):
+        left = nn.Linear(3, 2, bias=False)
+        right = nn.Linear(3, 2, bias=False)
+        right.load_state_dict(left.state_dict())
+        left.register_buffer("running_state", torch.tensor([1.0, 2.0]))
+        right.register_buffer("running_state", torch.tensor([1.0, 3.0]))
+        self.assertNotEqual(_module_digest(left), _module_digest(right))
+
     def test_digest_does_not_require_numpy_for_tensor_edge_cases(self):
         values = {
             "int64": torch.tensor([1, -2, 300], dtype=torch.int64),
