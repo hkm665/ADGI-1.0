@@ -84,7 +84,18 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
             query_training["training_batch_schedule_sha256"],
             readout_training["training_batch_schedule_sha256"],
         )
+        self.assertEqual(
+            query_training["optimizer_initial_state_sha256"],
+            readout_training["optimizer_initial_state_sha256"],
+        )
         self.assertEqual(parameter_counts(query_model), parameter_counts(readout_model))
+        for training in (query_training, readout_training):
+            self.assertTrue(training["all_four_shared_input_value_rows_pass"])
+            self.assertTrue(training["both_type_embedding_rows_pass"])
+            self.assertTrue(training["both_output_role_embedding_rows_pass"])
+            self.assertTrue(training["all_four_shared_output_rows_pass"])
+            self.assertTrue(training["record_encoder_parameters_pass"])
+            self.assertTrue(training["cross_attention_parameters_pass"])
         self.assertFalse(query_model.config.enable_lcsi_role_output_readout)
         self.assertTrue(readout_model.config.enable_lcsi_role_output_readout)
         self.assertTrue(query_training["parameters_changed"])
