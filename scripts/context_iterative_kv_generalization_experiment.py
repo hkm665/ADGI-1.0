@@ -411,6 +411,16 @@ def main(output_path="artifacts/context_iterative_kv_generalization_experiment.j
                             "min_seed_order_invariance": min(
                                 row["conditions"][condition][arm]["order_invariant_rate"] for row in rows
                             ),
+                            "min_seed_query_identity_accuracy": min(
+                                min(h["query_identity_accuracy"] for h in row["conditions"][condition][arm]["per_hop"]
+                                    if h["query_identity_accuracy"] is not None)
+                                for row in rows
+                            ),
+                            "min_seed_retrieval_given_correct_query_accuracy": min(
+                                min(h["retrieval_given_correct_query_accuracy"]
+                                    for h in row["conditions"][condition][arm]["per_hop"])
+                                for row in rows
+                            ),
                             "min_seed_retrieval_accuracy": min(
                                 min(h["retrieval_accuracy"] for h in row["conditions"][condition][arm]["per_hop"]
                                     if h["retrieval_accuracy"] is not None)
@@ -467,8 +477,14 @@ def main(output_path="artifacts/context_iterative_kv_generalization_experiment.j
             for pool in POOLS for depth in EVAL_DEPTHS
             for condition in CONDITIONS for arm in ARMS
         ),
+        "all_eval_conditions_meet_per_hop_query_identity_gate": all(
+            summary[pool][str(depth)]["conditions"][condition][arm]["min_seed_query_identity_accuracy"] >= MIN_ACCURACY
+            for pool in POOLS for depth in EVAL_DEPTHS
+            for condition in CONDITIONS for arm in ARMS
+        ),
         "all_eval_conditions_meet_per_hop_retrieval_gate": all(
             summary[pool][str(depth)]["conditions"][condition][arm]["min_seed_retrieval_accuracy"] >= MIN_ACCURACY
+            and summary[pool][str(depth)]["conditions"][condition][arm]["min_seed_retrieval_given_correct_query_accuracy"] >= MIN_ACCURACY
             for pool in POOLS for depth in EVAL_DEPTHS
             for condition in CONDITIONS for arm in ARMS
         ),
