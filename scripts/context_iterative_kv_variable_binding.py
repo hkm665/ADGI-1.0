@@ -115,7 +115,7 @@ def _digest_modules(model, reader):
     for prefix, module in (("model", model), ("reader", reader)):
         for name, parameter in sorted(module.named_parameters()):
             digest.update(f"{prefix}.{name}".encode())
-            digest.update(parameter.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes())
+            digest.update(bytes(parameter.detach().cpu().contiguous().reshape(-1).view(torch.uint8).tolist()))
     return digest.hexdigest()
 
 
@@ -139,15 +139,15 @@ def train_arm(seed, schedule, *, candidate: bool):
             hop_losses = []
             max_depth = max(len(p["path"]) for p in programs)
             for hop in range(max_depth):
-                active = [p for p in programs if len(p["path"]) > hop]
-                if not active:
+                indices = [i for i, p in enumerate(programs) if len(p["path"]) > hop]
+                if not indices:
                     continue
+                active = [programs[i] for i in indices]
                 qids = torch.tensor([p["path"][hop] for p in active], dtype=torch.long)
                 targets = torch.tensor([
                     p["path"][hop + 1] if hop + 1 < len(p["path"]) else p["target"]
                     for p in active
                 ], dtype=torch.long)
-                indices = [programs.index(p) for p in active]
                 q = _query_hidden(model, qids)
                 read, _ = reader(q, lhs_emb[indices], rhs_emb[indices], mask[indices])
                 logits = model.lm_head(model.final_norm(read))
@@ -269,6 +269,12 @@ def _paired_predictions(model, reader, programs, *, seed, candidate):
 
 def evaluate_condition(model, reader, programs, *, seed, candidate):
     return _paired_predictions(model, reader, programs, seed=seed, candidate=candidate)
+
+
+def acceptance_exit_code(result):
+    if not isinstance(result, dict) or not isinstance(result.get("failed_acceptance_gates"), list):
+        raise ValueError("experiment result must contain failed_acceptance_gates")
+    return 1 if result["failed_acceptance_gates"] else 0
 
 
 def main(output_path="artifacts/context_iterative_kv_variable_binding.json", steps=STEPS):
@@ -402,4 +408,4 @@ if __name__ == "__main__":
     parser.add_argument("--steps", type=int, default=STEPS)
     args = parser.parse_args()
     result = main(args.output, args.steps)
-    raise SystemExit(0 if not result["failed_acceptance_gates"] else 1)
+    raise SystemExit(acceptance_exit_code(result))
