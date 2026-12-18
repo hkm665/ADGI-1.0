@@ -64,7 +64,7 @@ def train_seed(seed,heldout,*,steps=STEPS,auxiliary_weight=0.0,initial_state_dic
     gen=torch.Generator().manual_seed(seed+1); schedule=hashlib.sha256()
     _update_framed_digest(schedule,{"kind":"factorized_schedule","seed":seed,"heldout":[list(p) for p in heldout],
         "steps":steps,"role_schedule":list(ROLE_SCHEDULE),"learning_rate":LEARNING_RATE,
-        "auxiliary_weight":auxiliary_weight,"consistency_weight":CONSISTENCY_WEIGHT if auxiliary_weight else 0.0})
+        "treatment_variable":"factorized_auxiliary_loss_weight"})
     head_grad=False; last_losses={}
     train_pairs,heldout_pairs=split_factor_combinations(heldout)
     for _ in range(steps):
