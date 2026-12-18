@@ -17,12 +17,15 @@ from scripts.context_heldout_composition_experiment import (
 )
 
 
-def tiny_lcsi_model(role_conditioning=True, activation_checkpointing=False):
+def tiny_lcsi_model(role_conditioning=True, output_readout=True, activation_checkpointing=False):
+    if not role_conditioning:
+        output_readout = False
     return build_model(NativeTransformerConfig(
         vocab_size=64, d_model=32, n_layers=1, n_heads=4,
         n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0,
         context_types=6, tie_embeddings=False, enable_lcsi=True,
         enable_lcsi_role_conditioning=role_conditioning,
+        enable_lcsi_role_output_readout=output_readout,
         activation_checkpointing=activation_checkpointing,
     ))
 
@@ -104,6 +107,7 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         model = tiny_lcsi_model()
         self.assertTrue(model.config.enable_lcsi)
         self.assertTrue(model.config.enable_lcsi_role_conditioning)
+        self.assertTrue(model.config.enable_lcsi_role_output_readout)
         self.assertTrue(hasattr(model, "cognitive_state_record_mlp"))
         self.assertTrue(hasattr(model, "cognitive_state_role_embedding"))
         self.assertTrue(torch.equal(
@@ -152,6 +156,12 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
                 vocab_size=64, d_model=32, n_layers=1, n_heads=4,
                 n_kv_heads=2, d_ff=64, max_seq_len=8,
                 enable_lcsi_role_conditioning=True,
+            ).validate()
+        with self.assertRaises(ValueError):
+            NativeTransformerConfig(
+                vocab_size=64, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=8, enable_lcsi=True,
+                enable_lcsi_role_output_readout=True,
             ).validate()
 
     def test_role_ids_are_validated_for_forward_and_generate(self):
