@@ -26,7 +26,7 @@ COMBINATIONS = ((0, 0), (0, 1), (1, 0), (1, 1))
 HELDOUT_BY_SEED = tuple(COMBINATIONS[index % len(COMBINATIONS)] for index in range(len(SEEDS)))
 STEPS = 1200
 REPEATS_PER_PAIR = 10
-EVAL_REPEATS = 256
+EVAL_REPEATS = 1
 CONTENT_CONTEXT_IDS = (40, 41)
 CHANNEL_CONTEXT_IDS = (42, 43)
 CONTENT_TARGET_IDS = (20, 21)
@@ -220,8 +220,8 @@ def evaluate(model, combinations):
                 "invalid_first_token_count": 0, "invalid_second_token_count": 0,
                 "invalid_length_count": 0,
             })
-            # Batch independent examples for throughput, but every row follows
-            # the same real two-step autoregressive generate() path.
+            # Greedy decoding is deterministic, so evaluate each factor pair once
+            # rather than inflating support with duplicate identical prompts.
             prompt = torch.tensor([PROMPT] * EVAL_REPEATS, dtype=torch.long)
             context_ids = torch.tensor([[
                 CONTENT_CONTEXT_IDS[content_bit], CHANNEL_CONTEXT_IDS[channel_bit],
@@ -422,7 +422,7 @@ def main():
         "heldout_combination_by_seed": [list(pair) for pair in HELDOUT_BY_SEED],
         "training_steps_per_seed": STEPS,
         "repeats_per_seen_factor_pair": REPEATS_PER_PAIR,
-        "evaluation_repeats_per_factor_pair": EVAL_REPEATS,
+        "evaluation_examples_per_factor_pair": EVAL_REPEATS,
         "acceptance_threshold": MIN_ACCURACY,
         "task_design": {
             "prompt_token_ids": list(PROMPT),
@@ -441,7 +441,7 @@ def main():
             },
             "training_input_suffix": "full two-token target suffix is teacher-forced; causal shift predicts first from separator and second from first target",
             "training_labels": "[-100, -100, -100, content_target, channel_target]",
-            "evaluation": "one batched generate(max_new_tokens=2) call per factor pair; each row is an example and the returned prompt prefix is sliced by prompt length",
+            "evaluation": "one real greedy generate(max_new_tokens=2) call per factor-pair example; returned prompt prefix is sliced by prompt length",
             "gold_output_in_evaluation_input": False,
             "joint_metric": "both positions correct in the same actual generated two-token sequence",
             "token_embedding_and_lm_head_tied": True,
