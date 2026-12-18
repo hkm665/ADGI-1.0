@@ -138,7 +138,7 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/context_heldout_composition_experiment.py
-      - name: Held-out factor composition split and independent-target contracts
+      - name: Held-out joint autoregressive generation and typed-context contracts
         if: always()
         env:
           PYTHONPATH: .
