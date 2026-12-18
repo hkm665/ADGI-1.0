@@ -8,7 +8,7 @@ from adgi.native_tokenizer_artifact import save_tokenizer_artifact
 from adgi.native_transformer import ByteTokenizer
 from adgi.causal_memory_runtime import CausalMemoryState
 from scripts.run_multidocument_cmr_pretrain import (
-    run, _memory_state_digest, _memory_state_layout,
+    run, _memory_state_digest, _memory_state_layout, _tensor_payload_bytes,
 )
 
 
@@ -126,8 +126,16 @@ def test_multidocument_causal_retrieval_backend_supports_structured_state_and_ch
     assert result["cmr_updated_parameter_count"] > 0
     assert result["memory_state_layout"]["kind"] == "CausalMemoryState"
     assert result["memory_state_layout"]["fields"]["keys"]["shape"][0] == 1
+    assert result["memory_state_layout"]["fields"]["keys"]["device"] == "cpu"
     assert result["memory_state_layout"]["memory_count_max"] <= args.memory_slots
     assert result["memory_state_layout_observations"]
+    # Aggregate memory-count range must not mutate the first document snapshot.
+    first_layout = result["memory_state_layout_observations"][0]["layout"]
+    assert "memory_count_min" not in first_layout
+    assert "memory_count_max" not in first_layout
+    observed_counts = [item["layout"]["memory_count"] for item in result["memory_state_layout_observations"]]
+    assert result["memory_state_layout"]["memory_count_min"] == min(observed_counts)
+    assert result["memory_state_layout"]["memory_count_max"] == max(observed_counts)
     assert result["memory_reset_audit_verified"]
     assert all(event["reset_verified"] for event in result["memory_reset_audit"])
     assert all(not event["cross_document_state_injected"] for event in result["memory_reset_audit"])
@@ -157,3 +165,12 @@ def test_structured_causal_memory_digest_is_numpy_free_and_layout_is_stable():
     assert layout["kind"] == "CausalMemoryState"
     assert layout["memory_count"] == 0
     assert layout["signature"]["fields"]["keys"]["shape"] == [1, "MEMORY_COUNT", 8]
+
+
+def test_tensor_payload_digest_is_exact_for_views_and_storage_offsets():
+    base = torch.arange(24, dtype=torch.float32).reshape(4, 6)
+    for tensor in (base, base[:, ::2], base[1:3, 2:5], torch.tensor(3.5), torch.empty(0)):
+        payload = _tensor_payload_bytes(tensor)
+        expected = tensor.detach().cpu().contiguous().reshape(-1).view(torch.uint8)
+        assert len(payload) == expected.numel()
+        assert payload == bytes(expected.clone().untyped_storage())

@@ -8,6 +8,7 @@ documents. Recurrent state is never shared across document boundaries.
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import math
@@ -40,7 +41,10 @@ def _tensor_payload_bytes(value: torch.Tensor) -> bytes:
         value.detach().to(device="cpu").contiguous().reshape(-1)
         .view(torch.uint8).clone()
     )
-    return bytes(raw.untyped_storage())
+    payload = bytes(raw.untyped_storage())
+    if len(payload) != raw.numel():
+        raise RuntimeError("canonical tensor payload length does not match logical uint8 element count")
+    return payload
 
 
 def _tensor_layout(value: torch.Tensor) -> dict:
@@ -48,6 +52,7 @@ def _tensor_layout(value: torch.Tensor) -> dict:
     return {
         "shape": list(tensor.shape),
         "dtype": str(tensor.dtype),
+        "device": str(tensor.device),
         "numel": tensor.numel(),
         "element_size_bytes": tensor.element_size(),
         "storage_bytes": tensor.numel() * tensor.element_size(),
@@ -382,7 +387,9 @@ def run(args) -> dict:
                         "layout": observed_layout,
                     })
                     if memory_state_layout is None:
-                        memory_state_layout = observed_layout
+                        # Keep the aggregate summary independent from the per-document
+                        # observation; aggregate min/max fields must not mutate history.
+                        memory_state_layout = copy.deepcopy(observed_layout)
                         if observed_layout["kind"] == "CausalMemoryState":
                             memory_state_layout["memory_count_min"] = observed_layout["memory_count"]
                             memory_state_layout["memory_count_max"] = observed_layout["memory_count"]
