@@ -74,15 +74,25 @@ class TypedContextReadoutDiagnosticTests(unittest.TestCase):
         model = FactorizedTypedReadout(ReadoutConfig(d_model=16, n_heads=4))
         model.eval()
         records = make_records([(0, 3), (2, 1)], [0, 1])
+        targets = torch.tensor([[0, 3], [2, 1]], dtype=torch.long)
         with torch.no_grad():
             memory = model.encode(records)
             first_logits = model.step_logits(memory, 0)
             first_generated = first_logits.argmax(dim=-1)
             second_incremental = model.step_logits(memory, 1, first_generated)
-            all_logits = model(records)["logits"]
-        self.assertTrue(torch.allclose(all_logits[:, 0], first_logits, atol=1e-7, rtol=1e-6))
-        self.assertTrue(torch.allclose(all_logits[:, 1], second_incremental, atol=1e-7, rtol=1e-6))
-        self.assertTrue(torch.equal(model.generate(records), all_logits.argmax(dim=-1)))
+            second_teacher_forced = model.step_logits(memory, 1, targets[:, 0])
+            teacher_forced_logits = model(records, targets)["logits"]
+            inference_logits = model(records)["logits"]
+        self.assertTrue(torch.allclose(
+            teacher_forced_logits[:, 0], first_logits, atol=1e-7, rtol=1e-6,
+        ))
+        self.assertTrue(torch.allclose(
+            teacher_forced_logits[:, 1], second_teacher_forced, atol=1e-7, rtol=1e-6,
+        ))
+        self.assertTrue(torch.allclose(
+            inference_logits[:, 1], second_incremental, atol=1e-7, rtol=1e-6,
+        ))
+        self.assertTrue(torch.equal(model.generate(records), inference_logits.argmax(dim=-1)))
 
     def test_shared_four_value_inventory_and_gradient_flow(self):
         torch.manual_seed(9)
@@ -104,7 +114,11 @@ class TypedContextReadoutDiagnosticTests(unittest.TestCase):
         rows = evaluate_pairs(model, ((0, 0), (1, 2), (3, 3), (2, 1)))
         self.assertEqual(len(rows), 8)
         self.assertEqual({r["permutation"] for r in rows}, {0, 1})
-        self.assertTrue(all(len(r["predicted"]) == 2 for r in rows))
+        self.assertTrue(all(len(r["predicted_class_indices"]) == 2 for r in rows))
+        self.assertTrue(all(len(r["predicted_token_ids"]) == 2 for r in rows))
+        self.assertTrue(all(r["predicted_token_ids"] == [
+            OUTPUT_IDS[index] for index in r["predicted_class_indices"]
+        ] for r in rows))
         self.assertTrue(all("second_correct_given_gold_first" in r for r in rows))
         self.assertTrue(all("second_correct_given_predicted_first" in r for r in rows))
 
