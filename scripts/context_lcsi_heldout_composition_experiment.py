@@ -446,8 +446,8 @@ def main():
         "manual_incremental_generation_matches_generate_api": all(row["heldout"]["manual_incremental_generation_matches"] for row in rows),
     }
     report = {
-        "schema_version": "adgi-lcsi-four-value-heldout-composition-v2",
-        "experiment": "five_seed_four_value_shared_value_typed_records_lcsi_cross_attention_autoregressive",
+        "schema_version": "adgi-lcsi-four-value-heldout-role-query-and-output-readout-v3",
+        "experiment": "five_seed_four_value_shared_value_typed_records_lcsi_role_conditioned_query_and_final_readout",
         "environment": runtime_metadata(),
         "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "model_config": {
