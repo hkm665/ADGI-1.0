@@ -84,6 +84,12 @@ def _digest(parameters):
     return h.hexdigest()
 
 
+def _module_digest(module):
+    state = list(module.named_parameters())
+    state.extend((f"buffer:{name}", value) for name, value in module.named_buffers())
+    return _digest(state)
+
+
 @torch.no_grad()
 def step(model, reader, current, records):
     lhs_ids = torch.tensor([[r[0] for r in records]], dtype=torch.long)
@@ -180,8 +186,8 @@ def train_one(seed, schedule, mode):
     reader = AddressReader(model.config.d_model, mode, seed)
     initial_model = copy.deepcopy(model).eval()
     initial_reader = copy.deepcopy(reader).eval()
-    initial_model_sha = _digest(model.named_parameters())
-    initial_reader_sha = _digest(reader.named_parameters())
+    initial_model_sha = _module_digest(model)
+    initial_reader_sha = _module_digest(reader)
     train_geometry_before = _embedding_geometry(model.token_embedding.weight[list(TRAIN_IDS)])
     heldout_before = model.token_embedding.weight[list(HELDOUT_IDS)].detach().clone()
 
