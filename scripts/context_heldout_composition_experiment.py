@@ -78,6 +78,12 @@ def encode_rows(rows):
     )
 
 
+def tensor_fingerprint(tensor):
+    return hashlib.sha256(
+        tensor.detach().cpu().contiguous().numpy().tobytes()
+    ).hexdigest()
+
+
 def parameter_fingerprint(model):
     digest = hashlib.sha256()
     for name, parameter in sorted(model.named_parameters()):
@@ -96,6 +102,10 @@ def train_one_seed(seed, heldout):
     model = build_model(config)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.006, weight_decay=0.0)
     initial_fingerprint = parameter_fingerprint(model)
+    initial_content_embedding = tensor_fingerprint(model.token_embedding.weight[40:42])
+    initial_channel_embedding = tensor_fingerprint(
+        model.context_type_embedding.weight[[0, 3]]
+    )
     generator = torch.Generator().manual_seed(seed + 1)
     for _ in range(STEPS):
         x, labels, context_ids, context_types, _ = make_training_batch(heldout, generator)
@@ -110,10 +120,16 @@ def train_one_seed(seed, heldout):
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
     final_fingerprint = parameter_fingerprint(model)
+    final_content_embedding = tensor_fingerprint(model.token_embedding.weight[40:42])
+    final_channel_embedding = tensor_fingerprint(
+        model.context_type_embedding.weight[[0, 3]]
+    )
     return model, {
         "initial_parameter_sha256": initial_fingerprint,
         "final_parameter_sha256": final_fingerprint,
         "parameters_changed": initial_fingerprint != final_fingerprint,
+        "content_context_embedding_changed": initial_content_embedding != final_content_embedding,
+        "channel_context_embedding_changed": initial_channel_embedding != final_channel_embedding,
         "optimizer_steps": STEPS,
         "seed": seed,
         "heldout_combination": list(heldout),
@@ -275,6 +291,11 @@ def main():
         "seen_combinations_are_learned": min(seen_content + seen_channel + seen_joint) >= 0.95,
         "parameters_updated_for_every_seed": all(
             row["training_diagnostics"]["parameters_changed"] for row in results
+        ),
+        "both_factor_embedding_tables_updated_for_every_seed": all(
+            row["training_diagnostics"]["content_context_embedding_changed"]
+            and row["training_diagnostics"]["channel_context_embedding_changed"]
+            for row in results
         ),
         "all_four_combinations_held_out_across_seeds": set(HELDOUT_BY_SEED) == set(COMBINATIONS),
     }
