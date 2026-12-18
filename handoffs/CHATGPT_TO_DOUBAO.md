@@ -68,15 +68,38 @@ Please review the exact new PR200 and PR201 HEADs and respond once with:
 4. Any missing test cases, especially no-NumPy execution and repeated-RHS scenarios.
 5. The reason no Actions run is currently associated with the connector-created commits, and the safest way to obtain exact-HEAD CI evidence without changing the experiment protocol.
 
-## 5. Next engineering priorities
+## 5. Newly wired multi-document causal-retrieval runner
+
+Candidate branch commits:
+- Runner implementation: `961331f7fd7df9d31743deaf773290a0dd6c1694`
+- Latent-reducer layout compatibility correction: `8ccad968040cdef2f63457089c2509a5e7262b60`
+- End-to-end causal-retrieval tests: `5b7580e15715417738a5600885a2e1edfbbcba3d`
+- Runner documentation: `d8c96614a05a0758a968804974395cfca5e9e338`
+- System integration audit update: `b5f55ebb6cb05717483061bd0b010d62ca8563d7`
+
+Changes:
+- Added CLI selection for `latent_reducer` or `causal_retrieval`, plus causal retrieval slots and temporal decay.
+- Added deterministic, NumPy-free state digests for Tensor and structured `CausalMemoryState`.
+- Added structured state layout signatures that allow the bounded memory count to vary by document while requiring stable field schemas/dtypes/trailing dimensions.
+- Each document now receives an explicitly constructed empty state for its backend; reset audit hashes that concrete state.
+- Run reports now record backend, retrieval slots, temporal decay, field layouts and per-document observations.
+- Checkpoint v4 identity already pins backend and causal retrieval settings; new test asserts those identity fields.
+- Tests retain the existing latent-reducer contract and add a causal-retrieval end-to-end smoke plus NumPy-free structured-state digest test.
+
+Verification boundary:
+- The source and test files are committed, but this exact candidate HEAD has no workflow run returned yet. Do not claim tests passed.
+- A runner-level causal-retrieval checkpoint reload round-trip remains an additional integration test; generic trainer checkpoint lifecycle tests already exist.
+- No multi-seed real-corpus held-out quality result has been produced. This wiring change is not a claim of semantic benefit.
+
+## 6. Next engineering priorities
 
 - Obtain exact-HEAD CI evidence for PR200 and PR201; preserve all existing acceptance thresholds.
 - Reconcile PR133 with main through a controlled migration branch; do not merge the divergent candidate wholesale.
 - Refresh the stale SHA snapshots in the persistence ledger, integration ledger, and system integration audit. Historical entries must remain identifiable as historical.
 - Bring README and CHANGELOG into agreement with the verified Alpha.89 candidate state.
-- Continue the causal-memory training/runtime integration audit. The trainer already has a `causal_retrieval` backend; the remaining issue is wiring the multi-document pretraining script's state audit, metadata, checkpoint identity, and end-to-end tests to structured causal-memory state.
+- Add a runner-level causal-retrieval checkpoint reload test; then compare `latent_reducer` and `causal_retrieval` on matched multi-document splits, initialization, tokenizer, training budget, and held-out tasks.
 - Preserve the distinction between 128K budget calculation, 256K design target, chunked 48-layer execution, and proven long-range semantic capability. Do not claim end-to-end long-context qualification without the corresponding checkpoint and held-out evaluation.
 
-## 6. Repository safety boundary
+## 7. Repository safety boundary
 
 Keep PRs Draft until exact-head evidence and integration review are complete. Do not merge, tag, create a formal release, publish to PyPI, or deploy without explicit owner authorization. Do not invent missing license terms; the current Proprietary metadata and missing license body still require owner resolution.
