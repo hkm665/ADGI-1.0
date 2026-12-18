@@ -8,11 +8,20 @@ from scripts.context_multihop_variable_binding_experiment import (
 )
 from scripts.context_recurrent_depth_variable_binding import (
     build_recurrent_model, counterfactual_program, rename_program,
-    github_provenance, predict_pairs, train_seed,
+    github_provenance, predict_pairs, train_seed, all_training_arms_updated,
 )
 
 
 class RecurrentDepthVariableBindingTests(unittest.TestCase):
+    def test_all_seed_depth_arms_must_update_parameters(self):
+        passed = [
+            {"training": {"initialization_changed": True, "changed_parameter_count": 3}},
+            {"training": {"initialization_changed": True, "changed_parameter_count": 1}},
+        ]
+        failed = [passed[0], {"training": {"initialization_changed": False, "changed_parameter_count": 0}}]
+        self.assertTrue(all_training_arms_updated(passed))
+        self.assertFalse(all_training_arms_updated(failed))
+
     def test_artifact_provenance_contains_exact_source_hashes(self):
         provenance = github_provenance()
         self.assertEqual(len(provenance["source_sha256"]), 64)
