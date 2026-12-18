@@ -546,7 +546,7 @@ def main():
         hidden_role_model, hidden_role_training = train_seed(
             seed, heldout, slot_query=False, initial_state_dict=initial_state,
         )
-        slot_hidden_role_model, slot_hidden_role_training = train_seed(
+        role_only_slot_query_model, role_only_slot_query_training = train_seed(
             seed, heldout, slot_query=True, initial_state_dict=initial_state,
         )
         train_combinations, heldout_combinations = split_factor_combinations(heldout)
@@ -565,9 +565,9 @@ def main():
             }
 
         hidden_role_eval = evaluate_arm(hidden_role_model)
-        slot_hidden_role_eval = evaluate_arm(slot_hidden_role_model)
+        role_only_slot_query_eval = evaluate_arm(slot_hidden_role_model)
         hidden_role_counts = parameter_counts(hidden_role_model)
-        slot_hidden_role_counts = parameter_counts(slot_hidden_role_model)
+        role_only_slot_query_counts = parameter_counts(slot_hidden_role_model)
         initial_equal = (
             hidden_role_training["initial_parameter_fingerprint"] == shared_initial_fingerprint
             and slot_hidden_role_training["initial_parameter_fingerprint"] == shared_initial_fingerprint
@@ -589,6 +589,10 @@ def main():
             "parameter_counts_identical": counts_equal,
             "initial_parameter_fingerprint": shared_initial_fingerprint,
             "training_batch_schedule_sha256": hidden_role_training["training_batch_schedule_sha256"],
+            "hidden_plus_role_query_training_batch_schedule_sha256": hidden_role_training["training_batch_schedule_sha256"],
+            "role_only_slot_query_training_batch_schedule_sha256": role_only_slot_query_training["training_batch_schedule_sha256"],
+            "hidden_plus_role_query_enabled": False,
+            "role_only_slot_query_enabled": True,
             "hidden_plus_role_query_parameter_counts": hidden_role_counts,
             "role_only_slot_query_parameter_counts": slot_hidden_role_counts,
         })
@@ -680,7 +684,7 @@ def main():
     }
     report = {
         "schema_version": "adgi-lcsi-four-value-heldout-hidden-plus-role-vs-role-only-slot-query-paired-v1",
-        "experiment": "five_seed_paired_hidden_plus_role_query_vs_role_conditioned_query_plus_role_only_slot_query",
+        "experiment": "five_seed_paired_hidden_plus_role_query_vs_role_only_slot_query",
         "environment": runtime_metadata(),
         "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "model_config": {
@@ -692,7 +696,7 @@ def main():
         },
         "parameter_counts": paired_integrity[0]["role_only_slot_query_parameter_counts"],
         "hidden_plus_role_query_parameter_counts": paired_integrity[0]["hidden_plus_role_query_parameter_counts"],
-        "parameter_count_scope": "paired hidden-plus-role-query and role-only-slot-query arms have identical architecture and parameter count; only the final-readout execution flag differs",
+        "parameter_count_scope": "paired hidden-plus-role-query and role-only-slot-query arms have identical architecture and parameter count; only output-role positions replace hidden-state queries with role-only queries",
         "optimizer_config": {"name": "AdamW", "learning_rate": 0.006, "weight_decay": 0.0, "gradient_clip_norm": 1.0},
         "seeds": list(SEEDS),
         "factor_values": [0, 1, 2, 3],
@@ -746,7 +750,7 @@ def main():
         "interpretation": (
             "Paired synthetic typed-record mechanism experiment. Each seed uses one shared initial state and "
             "identical deterministic training batches for hidden-plus-role-query and role-only-slot-query arms. "
-            "This isolates the final-readout execution flag under the stated training protocol; it does not "
+            "This isolates role-only evidence retrieval at content/channel output positions under the stated training protocol; it does not "
             "establish natural-language generalization or production readiness."
         ),
     }
