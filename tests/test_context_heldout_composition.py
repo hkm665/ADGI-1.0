@@ -42,14 +42,26 @@ class HeldoutFactorCompositionSplitTests(unittest.TestCase):
             expected = 20 + content_bit if tasks[index] == "content" else 22 + channel_bit
             self.assertEqual(int(labels[index, 2].item()), expected)
 
-    def test_target_logits_follow_native_causal_label_shift(self):
-        # The target is stored at labels[:, 2]. NativeTransformer shifts labels
-        # left, so it must be predicted from logits[:, 1], not logits[:, 2].
+    def test_target_logits_follow_causal_shift_and_context_prefix(self):
+        # Without a context prefix, text target position 2 is predicted at 1.
         logits = torch.zeros((1, 3, 5))
         logits[0, 1, 3] = 9.0
         logits[0, 2, 4] = 10.0
-        selected = select_target_prediction_logits(logits)
+        selected = select_target_prediction_logits(
+            logits, context_length=0, target_position=2,
+        )
         self.assertEqual(selected.argmax(dim=-1).tolist(), [3])
+
+        # With one prepended cognitive-context token, all text positions move
+        # right by one; the same target is now predicted at combined position 2.
+        prefixed_logits = torch.zeros((1, 4, 5))
+        prefixed_logits[0, 1, 3] = 8.0
+        prefixed_logits[0, 2, 4] = 9.0
+        prefixed_logits[0, 3, 2] = 10.0
+        selected = select_target_prediction_logits(
+            prefixed_logits, context_length=1, target_position=2,
+        )
+        self.assertEqual(selected.argmax(dim=-1).tolist(), [4])
 
     def test_tensor_fingerprint_does_not_require_numpy(self):
         value = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
