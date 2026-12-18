@@ -8,7 +8,7 @@ from scripts.context_multihop_variable_binding_experiment import (
 )
 from scripts.context_iterative_kv_variable_binding import (
     IterativeKeyValueReader, acceptance_exit_code, build_pair, make_schedule,
-    _paired_record_orders, predict_candidate, train_arm,
+    _paired_predictions, _paired_record_orders, predict_candidate, train_arm,
 )
 
 
@@ -79,8 +79,20 @@ class IterativeKVVariableBindingTests(unittest.TestCase):
     def test_candidate_inference_returns_a_token_without_oracle(self):
         (_, _), (model, reader) = build_pair(SEEDS[0])
         program = make_program(random.Random(99), 3)
+        # Inference must not need the oracle path labels at all.
+        program.pop("path")
         prediction = predict_candidate(model, reader, program)
         self.assertIsInstance(prediction, int)
+
+    def test_paired_evaluation_emits_real_permutation_digest(self):
+        (model, reader), _ = build_pair(SEEDS[0])
+        rng = random.Random(1001)
+        programs = [make_program(rng, 2), make_program(rng, 3)]
+        result = _paired_predictions(
+            model, reader, programs, seed=73, candidate=True,
+        )
+        self.assertEqual(len(result["predictions"]), 2 * len(programs))
+        self.assertEqual(len(result["record_order_schedule_sha256"]), 64)
 
     def test_scientific_gate_exit_code_fails_closed(self):
         self.assertEqual(acceptance_exit_code({"failed_acceptance_gates": []}), 0)
