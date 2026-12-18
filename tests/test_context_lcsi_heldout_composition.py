@@ -8,6 +8,7 @@ from scripts.context_lcsi_heldout_composition_experiment import (
     as_state_records, encode_state, evaluate_pair, evaluate_matching,
     train_seed, parameter_counts, fingerprint, HELDOUT_BY_SEED,
     PROMPT, OUTPUT_VALUE_IDS, ROLE_SCHEDULE,
+    _update_batch_tensor_digest,
 )
 from scripts.context_heldout_composition_experiment import (
     HELDOUT_BY_SEED as BASELINE_HELDOUT_BY_SEED,
@@ -46,6 +47,20 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         with torch.no_grad():
             second.scalar.add_(1.0)
         self.assertNotEqual(fingerprint(first), fingerprint(second))
+
+    def test_batch_tensor_digest_frames_shape_and_dtype(self):
+        import hashlib
+
+        def digest(tensor):
+            hasher = hashlib.sha256()
+            _update_batch_tensor_digest(hasher, "sample", tensor)
+            return hasher.hexdigest()
+
+        flat = torch.tensor([1, 2], dtype=torch.int32)
+        reshaped = torch.tensor([[1, 2]], dtype=torch.int32)
+        other_dtype = torch.tensor([1, 2], dtype=torch.int64)
+        self.assertNotEqual(digest(flat), digest(reshaped))
+        self.assertNotEqual(digest(flat), digest(other_dtype))
 
     def test_lcsi_matching_schedule_is_unique_and_matches_raw_prefix_baseline(self):
         self.assertEqual(len({frozenset(m) for m in HELDOUT_BY_SEED}), 5)
