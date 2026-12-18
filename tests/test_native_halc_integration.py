@@ -106,7 +106,7 @@ class NativeHALCIntegrationTests(unittest.TestCase):
                 {"id": "doc-4", "text": "经理审批 丁"},
             ]
             corpus.write_text(
-                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                 encoding="utf-8",
             )
             dictionary.write_text(json.dumps([
@@ -135,7 +135,7 @@ class NativeHALCIntegrationTests(unittest.TestCase):
                 for index in range(12)
             ]
             corpus.write_text(
-                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                 encoding="utf-8",
             )
             args = [
