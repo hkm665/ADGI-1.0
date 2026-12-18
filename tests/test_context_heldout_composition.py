@@ -4,20 +4,10 @@ import torch
 
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from scripts.context_heldout_composition_experiment import (
-    BOS_ID,
-    COMBINATIONS,
-    EVIDENCE_RECORD_CHANNEL_ID,
-    HELDOUT_BY_SEED,
-    INPUT_VALUE_IDS,
-    OUTPUT_VALUE_IDS,
-    PROMPT,
-    TASK_RECORD_CHANNEL_ID,
-    encode_context_records,
-    encode_rows,
-    make_training_batch,
-    score_generated_sequence,
-    slice_generated_tokens,
-    split_factor_combinations,
+    BOS_ID, COMBINATIONS, EVIDENCE_RECORD_CHANNEL_ID, HELDOUT_BY_SEED,
+    INPUT_VALUE_IDS, OUTPUT_VALUE_IDS, PROMPT, TASK_RECORD_CHANNEL_ID,
+    encode_context_records, encode_rows, evaluate, make_training_batch,
+    score_generated_sequence, slice_generated_tokens, split_factor_combinations,
     tensor_fingerprint,
 )
 
@@ -145,6 +135,29 @@ class SharedValueHeldoutTests(unittest.TestCase):
         self.assertTrue(good["joint_correct"])
         wrong = score_generated_sequence([OUTPUT_VALUE_IDS[1], OUTPUT_VALUE_IDS[1]], 1, 0)
         self.assertFalse(wrong["joint_correct"])
+
+    def test_evaluation_calls_generate_for_both_context_permutations(self):
+        class DeterministicTypedModel:
+            def eval(self):
+                return self
+
+            def generate(self, input_ids, *, max_new_tokens, context_input_ids, context_type_ids):
+                self.assert_two_tokens = max_new_tokens == 2
+                outputs = []
+                for values, types in zip(context_input_ids.tolist(), context_type_ids.tolist()):
+                    by_type = dict(zip(types, values))
+                    content_bit = INPUT_VALUE_IDS.index(by_type[TASK_RECORD_CHANNEL_ID])
+                    channel_bit = INPUT_VALUE_IDS.index(by_type[EVIDENCE_RECORD_CHANNEL_ID])
+                    outputs.append(input_ids[0].tolist() + [
+                        OUTPUT_VALUE_IDS[content_bit], OUTPUT_VALUE_IDS[channel_bit]
+                    ])
+                return torch.tensor(outputs, dtype=torch.long)
+
+        result = evaluate(DeterministicTypedModel(), ((0, 1),))
+        self.assertEqual(result["generation_api_calls"], 2)
+        self.assertEqual(result["evaluated_examples"], 2)
+        self.assertEqual(set(result["per_combination"]["01"]["permutation"]), {"0", "1"})
+        self.assertEqual(result["joint_accuracy"], 1.0)
 
     def test_generate_prefix_slice_and_same_sequence_joint_metric(self):
         model = build_model(NativeTransformerConfig(
