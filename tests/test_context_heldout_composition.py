@@ -29,7 +29,7 @@ class HeldoutJointAutoregressiveTests(unittest.TestCase):
         (x, labels, context_ids, context_types), rows = make_training_batch(
             heldout, torch.Generator().manual_seed(7),
         )
-        self.assertEqual(x.shape[1], 4)
+        self.assertEqual(x.shape[1], 5)
         self.assertEqual(context_ids.shape[1], 2)
         self.assertEqual(context_types.shape[1], 2)
         self.assertEqual(context_types.tolist()[0], [
@@ -50,10 +50,10 @@ class HeldoutJointAutoregressiveTests(unittest.TestCase):
         for index, (content_bit, channel_bit) in enumerate(rows):
             self.assertEqual(
                 labels[index].tolist(),
-                [-100, -100, CONTENT_TARGET_IDS[content_bit], CHANNEL_TARGET_IDS[channel_bit]],
+                [-100, -100, -100, CONTENT_TARGET_IDS[content_bit], CHANNEL_TARGET_IDS[channel_bit]],
             )
             self.assertEqual(x[index].tolist(), [
-                BOS_ID, PROMPT[1], PROMPT[2], CONTENT_TARGET_IDS[content_bit],
+                BOS_ID, PROMPT[1], PROMPT[2], CONTENT_TARGET_IDS[content_bit], CHANNEL_TARGET_IDS[channel_bit],
             ])
 
     def test_teacher_forcing_targets_are_causally_aligned_after_two_record_prefix(self):
@@ -70,9 +70,9 @@ class HeldoutJointAutoregressiveTests(unittest.TestCase):
             x, labels=labels, context_input_ids=context_ids,
             context_type_ids=context_types,
         )
-        # Two context records are prepended. Text target positions 2 and 3
-        # are therefore predicted by combined logits positions 3 and 4.
-        self.assertEqual(output["logits"].shape[1], 6)
+        # Two context records are prepended. The separator predicts the first
+        # output at combined logit 4; the first output predicts the second at 5.
+        self.assertEqual(output["logits"].shape[1], 7)
         combined_labels = torch.cat((
             torch.full((len(rows), 2), -100, dtype=torch.long), labels,
         ), dim=1)
