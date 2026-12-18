@@ -174,6 +174,17 @@ def train_seed(seed, heldout, steps=STEPS):
     return model, training_diagnostics
 
 
+def _top_two_output_candidates(logits):
+    candidate_ids = torch.tensor(OUTPUT_VALUE_IDS, dtype=torch.long, device=logits.device)
+    candidate_logits = logits.index_select(-1, candidate_ids).squeeze(0)
+    values, indices = torch.topk(candidate_logits, k=2)
+    return {
+        "token_ids": [OUTPUT_VALUE_IDS[int(index)] for index in indices.tolist()],
+        "logits": [float(value) for value in values.tolist()],
+        "margin": float((values[0] - values[1]).item()),
+    }
+
+
 @torch.no_grad()
 def evaluate_pair(model, pair):
     content, channel = pair
@@ -181,22 +192,92 @@ def evaluate_pair(model, pair):
     model.eval()
     for permutation in (0, 1):
         ids, types = encode_context_records(content, channel, permutation)
-        state_ids = torch.tensor(ids, dtype=torch.long).view(1, 2, 1)
-        state_types = torch.tensor(types, dtype=torch.long).view(1, 2, 1)
-        state_mask = torch.ones_like(state_ids)
+        context_ids = torch.tensor([ids], dtype=torch.long)
+        context_types = torch.tensor([types], dtype=torch.long)
+        state_vectors, state_mask = encode_state(model, context_ids, context_types)
+        prompt = torch.tensor([PROMPT], dtype=torch.long)
+        prompt_roles = torch.tensor([ROLE_SCHEDULE[:len(PROMPT)]], dtype=torch.long)
+        channel_role = torch.tensor([[ROLE_SCHEDULE[len(PROMPT)]]], dtype=torch.long)
+
+        # Predicted-first path: this is the actual autoregressive second-step
+        # condition, not a teacher-forced substitute.
+        predicted_prefill = model(
+            prompt, cognitive_state_vectors=state_vectors,
+            cognitive_state_mask=state_mask, cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=prompt_roles, use_cache=True,
+        )
+        first_logits = predicted_prefill["logits"][:, -1, :]
+        first_predicted = first_logits.argmax(dim=-1, keepdim=True)
+        predicted_second = model(
+            first_predicted, past_key_values=predicted_prefill["past_key_values"],
+            cognitive_state_vectors=state_vectors, cognitive_state_mask=state_mask,
+            cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=channel_role, use_cache=True,
+        )["logits"][:, -1, :]
+
+        # Gold-first path uses a fresh prefill cache so cache mutation from the
+        # predicted path cannot contaminate the teacher-forced comparison.
+        gold_prefill = model(
+            prompt, cognitive_state_vectors=state_vectors,
+            cognitive_state_mask=state_mask, cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=prompt_roles, use_cache=True,
+        )
+        gold_first = torch.tensor([[OUTPUT_VALUE_IDS[content]]], dtype=torch.long)
+        gold_second = model(
+            gold_first, past_key_values=gold_prefill["past_key_values"],
+            cognitive_state_vectors=state_vectors, cognitive_state_mask=state_mask,
+            cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=channel_role, use_cache=True,
+        )["logits"][:, -1, :]
+        teacher_forced = model(
+            torch.cat((prompt, gold_first), dim=1),
+            cognitive_state_vectors=state_vectors, cognitive_state_mask=state_mask,
+            cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=torch.tensor(
+                [ROLE_SCHEDULE[:len(PROMPT) + 1]], dtype=torch.long,
+            ),
+        )["logits"][:, -1, :]
+        teacher_forced_incremental_max_abs_diff = float(
+            (teacher_forced - gold_second).abs().max().item()
+        )
+
+        # The public generate() route still encodes typed records itself.
+        state_ids = context_ids.unsqueeze(-1)
+        state_type_ids = context_types.unsqueeze(-1)
+        state_attention_mask = torch.ones_like(state_ids)
         generated = model.generate(
-            torch.tensor([PROMPT], dtype=torch.long), max_new_tokens=2,
+            prompt, max_new_tokens=2,
             cognitive_state_input_ids=state_ids,
-            cognitive_state_type_ids=state_types,
-            cognitive_state_attention_mask=state_mask,
+            cognitive_state_type_ids=state_type_ids,
+            cognitive_state_attention_mask=state_attention_mask,
             cognitive_state_mode="cross_attention",
             cognitive_state_role_ids=torch.tensor([ROLE_SCHEDULE], dtype=torch.long),
         )
         tokens = generated[0, len(PROMPT):].tolist()
         scored = score_generated_sequence(tokens, content, channel)
-        result[str(permutation)] = {"tokens": tokens, **scored}
+        predicted_second_token_id = int(predicted_second.argmax(dim=-1).item())
+        gold_second_token_id = int(gold_second.argmax(dim=-1).item())
+        manual_tokens = [
+            int(first_predicted.item()), predicted_second_token_id,
+        ]
+        result[str(permutation)] = {
+            "tokens": tokens,
+            **scored,
+            "first_step_predicted_token_id": int(first_predicted.item()),
+            "first_step_expected_token_id": OUTPUT_VALUE_IDS[content],
+            "second_given_predicted_first_token_id": predicted_second_token_id,
+            "second_given_predicted_first_correct": predicted_second_token_id == OUTPUT_VALUE_IDS[channel],
+            "second_given_gold_first_token_id": gold_second_token_id,
+            "second_given_gold_first_correct": gold_second_token_id == OUTPUT_VALUE_IDS[channel],
+            "teacher_forced_incremental_max_abs_diff": teacher_forced_incremental_max_abs_diff,
+            "teacher_forced_incremental_consistent": teacher_forced_incremental_max_abs_diff <= 1e-5,
+            "manual_incremental_tokens": manual_tokens,
+            "manual_incremental_matches_generate": tokens == manual_tokens,
+            "first_step_output_candidate_top2": _top_two_output_candidates(first_logits),
+            "second_gold_first_output_candidate_top2": _top_two_output_candidates(gold_second),
+            "second_predicted_first_output_candidate_top2": _top_two_output_candidates(predicted_second),
+        }
     return result
-
 
 def evaluate_matching(model, matching):
     matching = tuple(tuple(pair) for pair in matching)
@@ -232,6 +313,11 @@ def summarize(permutations):
         "joint_accuracy": joint_correct / n,
         "format_accuracy": 1.0 - invalid / n,
         "invalid_output_count": invalid,
+        "second_given_gold_first_accuracy": sum(int(x["second_given_gold_first_correct"]) for x in flat) / n,
+        "second_given_predicted_first_accuracy": sum(int(x["second_given_predicted_first_correct"]) for x in flat) / n,
+        "teacher_forced_incremental_consistency": all(x["teacher_forced_incremental_consistent"] for x in flat),
+        "teacher_forced_incremental_max_abs_diff": max(x["teacher_forced_incremental_max_abs_diff"] for x in flat),
+        "manual_incremental_generation_matches": all(x["manual_incremental_matches_generate"] for x in flat),
     }
 
 
@@ -356,6 +442,8 @@ def main():
         "heldout_channel_generalizes": min(heldout_channel) >= MIN_ACCURACY,
         "heldout_joint_generation_generalizes": min(heldout_joint) >= MIN_ACCURACY,
         "all_outputs_well_formed": all(row["heldout"]["format_accuracy"] == 1.0 for row in rows),
+        "teacher_forced_and_incremental_second_logits_match": all(row["heldout"]["teacher_forced_incremental_consistency"] for row in rows),
+        "manual_incremental_generation_matches_generate_api": all(row["heldout"]["manual_incremental_generation_matches"] for row in rows),
     }
     report = {
         "schema_version": "adgi-lcsi-four-value-heldout-composition-v2",
