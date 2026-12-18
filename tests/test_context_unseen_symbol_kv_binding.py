@@ -72,5 +72,15 @@ class UnseenSymbolKVBindingTests(unittest.TestCase):
         self.assertIsInstance(prediction, int)
         self.assertLessEqual(len(trace), 8)
 
+    def test_evaluator_separates_query_error_from_record_lookup_error(self):
+        from scripts.context_unseen_symbol_kv_binding import build_model, evaluate
+        model = build_model(2718).eval()
+        reader = CopyKVReader(model.config.d_model, "identity", 2718).eval()
+        p = make_program(random.Random(1001), 3, HELDOUT_IDS)
+        row = evaluate(model, reader, [p])[0]
+        self.assertEqual(len(row["per_hop_query_identity"]), len(row["per_hop_lhs_hit"]))
+        self.assertIn("per_hop_retrieval_given_correct_query", row)
+        self.assertIsInstance(row["first_error_hop"], (int, type(None)))
+
 if __name__ == "__main__":
     unittest.main()
