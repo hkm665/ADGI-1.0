@@ -135,13 +135,19 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
     last_gradient_evidence = None
     final_permutation_counts = {}
     batch_schedule_digest = hashlib.sha256()
+    # The readout flag is the treatment variable, not part of the shared
+    # schedule identity. Excluding only that flag keeps the two arm digests
+    # comparable while recording the intended intervention explicitly.
+    shared_model_config = config.to_dict()
+    shared_model_config.pop("enable_lcsi_role_output_readout")
     _update_framed_digest(batch_schedule_digest, {
         "kind": "training_schedule_identity",
         "seed": seed,
         "heldout_matching": [list(pair) for pair in heldout],
         "steps": steps,
         "role_schedule": list(ROLE_SCHEDULE),
-        "model_config": config.to_dict(),
+        "shared_model_config": shared_model_config,
+        "treatment_variable": "enable_lcsi_role_output_readout",
         "optimizer": {
             "class": "AdamW",
             "learning_rate": 0.006,
