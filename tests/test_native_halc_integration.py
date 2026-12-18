@@ -117,7 +117,7 @@ class NativeHALCIntegrationTests(unittest.TestCase):
             common = [
                 "--data", str(corpus), "--output", str(checkpoint),
                 "--profile", "smoke", "--max-seq-len", "32",
-                "--batch-size", "2", "--epochs", "1", "--max-steps", "1",
+                "--batch-size", "2", "--epochs", "1", "--max-steps", "100",
                 "--tokenizer-backend", "halc", "--halc-dictionary", str(dictionary),
                 "--validation-fraction", "0.25", "--seed", "23", "--device", "cpu",
             ]
@@ -176,7 +176,7 @@ class NativeHALCIntegrationTests(unittest.TestCase):
             corpus = root / "corpus.jsonl"
             report = root / "candidates.json"
             rows = [
-                {"id": f"doc-{index}", "text": "经理审批 经理审批 固定搭配"}
+                {"id": f"doc-{index}", "text": f"经理审批 经理审批 固定搭配 文档编号{index}"}
                 for index in range(12)
             ]
             corpus.write_text(
