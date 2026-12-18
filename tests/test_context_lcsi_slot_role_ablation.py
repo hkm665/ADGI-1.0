@@ -11,11 +11,18 @@ from scripts.context_recurrent_depth_variable_binding import (
     build_recurrent_model, counterfactual_program, rename_program,
 )
 from scripts.context_lcsi_slot_role_ablation import (
-    acceptance_exit_code, encode_slot_records, make_schedule, predict_pairs, provenance, train_arm,
+    acceptance_exit_code, encode_slot_records, make_schedule, predict_pairs, provenance, train_arm, module_digest,
 )
 
 
 class LCSISlotRoleAblationTests(unittest.TestCase):
+    def test_parameter_digest_supports_zero_dimensional_scalar_parameters(self):
+        class ScalarModule(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.scale = nn.Parameter(torch.tensor(1.25))
+        self.assertEqual(len(module_digest(ScalarModule())), 64)
+
     def test_scientific_gate_exit_code_fails_closed(self):
         self.assertEqual(acceptance_exit_code({"failed_acceptance_gates": []}), 0)
         self.assertEqual(
