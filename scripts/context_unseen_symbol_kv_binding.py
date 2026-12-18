@@ -16,8 +16,8 @@ from scripts.context_multihop_variable_binding_experiment import (
     BATCH_SIZE, EVAL_PROGRAMS_PER_DEPTH, MIN_ACCURACY, build_model_for_seed,
 )
 
-TRAIN_IDS = tuple(range(10, 22))
-HELDOUT_IDS = tuple(range(22, 34))
+TRAIN_IDS = tuple(range(10, 42))
+HELDOUT_IDS = tuple(range(42, 54))
 CONSTANT_IDS = tuple(range(60, 64))
 STEPS = 600
 MAX_HOPS = max(EVAL_DEPTHS)
