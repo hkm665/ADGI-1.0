@@ -99,6 +99,8 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
             query_training["training_batch_schedule_sha256"],
             readout_training["training_batch_schedule_sha256"],
         )
+        self.assertIs(query_training["final_readout_enabled"], False)
+        self.assertIs(readout_training["final_readout_enabled"], True)
         self.assertEqual(
             query_training["optimizer_initial_state_sha256"],
             readout_training["optimizer_initial_state_sha256"],
