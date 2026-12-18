@@ -334,7 +334,7 @@ def main(argv=None) -> int:
         }
         with open(args.halc_candidate_output, "x", encoding="utf-8") as handle:
             json.dump(candidate_report, handle, ensure_ascii=False, indent=2, allow_nan=False)
-            handle.write("\\n")
+            handle.write("\n")
         print(json.dumps({
             "status": "halc_candidate_report_created",
             "report": args.halc_candidate_output,
