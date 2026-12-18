@@ -138,11 +138,21 @@ jobs:
         env:
           PYTHONPATH: .
         run: python scripts/context_heldout_composition_experiment.py
-      - name: Held-out factor composition split and independent-target contracts
+      - name: Held-out joint autoregressive generation and typed-context contracts
         if: always()
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_heldout_composition.py
+      - name: LCSI record-path held-out composition experiment
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_lcsi_heldout_composition_experiment.py
+      - name: LCSI record-path typed-context contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_lcsi_heldout_composition.py
       - name: Development-seed optimizer sensitivity diagnostic
         if: always()
         env:

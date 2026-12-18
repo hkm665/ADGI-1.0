@@ -1,0 +1,420 @@
+"""Four-value held-out composition through ADGI's actual LCSI record path.
+
+This experiment exercises the native typed-record encoder and cross-attention,
+using the same five-seed 4x4 perfect-matching split as the raw-prefix baseline.
+Synthetic mechanism evidence only; it is not evidence of natural-language
+composition or production readiness.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import platform
+import statistics
+import sys
+from pathlib import Path
+
+import torch
+
+from adgi.native_transformer import NativeTransformerConfig, build_model
+from scripts.context_heldout_composition_experiment import (
+    BOS_ID, PROMPT, SEEDS, HELDOUT_BY_SEED, STEPS, REPEATS_PER_PAIR,
+    MIN_ACCURACY, TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID,
+    VALUE_CONTEXT_IDS, OUTPUT_VALUE_IDS, COMBINATIONS,
+    split_factor_combinations, make_training_batch, encode_context_records,
+    score_generated_sequence,
+)
+
+def fingerprint(model):
+    h = hashlib.sha256()
+    for name, parameter in sorted(model.named_parameters()):
+        h.update(name.encode("utf-8"))
+        h.update(bytes(parameter.detach().cpu().contiguous().reshape(-1).view(torch.uint8).tolist()))
+    return h.hexdigest()
+
+
+def as_state_records(context_ids, context_types):
+    if context_ids.ndim != 2 or context_types.shape != context_ids.shape:
+        raise ValueError("context IDs and types must both be [batch, records]")
+    ids = context_ids.unsqueeze(-1)
+    types = context_types.unsqueeze(-1)
+    mask = torch.ones_like(ids, dtype=torch.long)
+    return ids, types, mask
+
+
+def encode_state(model, context_ids, context_types):
+    ids, types, mask = as_state_records(context_ids, context_types)
+    return model.encode_cognitive_state_records(ids, types, mask)
+
+
+def _row_evidence(parameter, initial, row_indices):
+    gradient = parameter.grad
+    return {
+        str(index): {
+            "gradient_nonzero": gradient is not None and torch.count_nonzero(gradient[index]).item() > 0,
+            "parameter_changed": not torch.equal(initial[index], parameter.detach()[index]),
+        }
+        for index in row_indices
+    }
+
+
+def _parameter_group_evidence(model, initial, predicate):
+    result = {}
+    for name, parameter in model.named_parameters():
+        if predicate(name):
+            result[name] = {
+                "gradient_nonzero": parameter.grad is not None and torch.count_nonzero(parameter.grad).item() > 0,
+                "parameter_changed": not torch.equal(initial[name], parameter.detach()),
+            }
+    return result
+
+
+def train_seed(seed, heldout, steps=STEPS):
+    if steps <= 0:
+        raise ValueError("steps must be positive")
+    torch.manual_seed(seed)
+    config = NativeTransformerConfig(
+        vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
+        d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
+        tie_embeddings=False, enable_lcsi=True,
+    )
+    model = build_model(config)
+    initial_fingerprint = fingerprint(model)
+    initial = {name: parameter.detach().clone() for name, parameter in model.named_parameters()}
+    optimizer = torch.optim.AdamW(model.parameters(), lr=0.006, weight_decay=0.0)
+    generator = torch.Generator().manual_seed(seed + 1)
+    last_gradient_evidence = None
+    final_permutation_counts = {}
+    train_combinations, heldout_combinations = split_factor_combinations(heldout)
+
+    for _ in range(steps):
+        (x, labels, context_ids, context_types), rows, permutations = make_training_batch(
+            heldout, generator,
+        )
+        optimizer.zero_grad(set_to_none=True)
+        state_vectors, state_mask = encode_state(model, context_ids, context_types)
+        model.train()
+        output = model(
+            x, labels=labels, cognitive_state_vectors=state_vectors,
+            cognitive_state_mask=state_mask, cognitive_state_mode="cross_attention",
+        )
+        output["loss"].backward()
+        last_gradient_evidence = {
+            "all_four_shared_input_value_rows": _row_evidence(
+                model.token_embedding.weight, initial["token_embedding.weight"], range(40, 44),
+            ),
+            "both_task_and_evidence_type_rows": _row_evidence(
+                model.context_type_embedding.weight, initial["context_type_embedding.weight"],
+                (TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID),
+            ),
+            "all_four_shared_output_rows": _row_evidence(
+                model.lm_head.weight, initial["lm_head.weight"], range(20, 24),
+            ),
+            "record_encoder_parameters": _parameter_group_evidence(
+                model, initial,
+                lambda name: name.startswith("cognitive_state_record_norm.")
+                or name.startswith("cognitive_state_record_mlp."),
+            ),
+            "cross_attention_parameters": _parameter_group_evidence(
+                model, initial, lambda name: ".cognitive_state_cross_" in name,
+            ),
+        }
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        optimizer.step()
+
+        final_permutation_counts = {}
+        for pair, permutation in zip(rows, permutations):
+            key = f"{pair[0]}{pair[1]}"
+            counts = final_permutation_counts.setdefault(key, {"0": 0, "1": 0})
+            counts[str(permutation)] += 1
+
+    def rows_pass(group):
+        return all(
+            item["gradient_nonzero"] and item["parameter_changed"]
+            for item in last_gradient_evidence[group].values()
+        )
+
+    record_encoder_pass = bool(last_gradient_evidence["record_encoder_parameters"]) and all(
+        item["gradient_nonzero"] and item["parameter_changed"]
+        for item in last_gradient_evidence["record_encoder_parameters"].values()
+    )
+    cross_attention_pass = bool(last_gradient_evidence["cross_attention_parameters"]) and all(
+        item["gradient_nonzero"] and item["parameter_changed"]
+        for item in last_gradient_evidence["cross_attention_parameters"].values()
+    )
+    training_diagnostics = {
+        "seed": seed,
+        "heldout_combinations": [list(x) for x in heldout_combinations],
+        "train_combinations": [list(x) for x in train_combinations],
+        "steps": steps,
+        "parameters_changed": initial_fingerprint != fingerprint(model),
+        "gradient_and_update_evidence": last_gradient_evidence,
+        "all_four_shared_input_value_rows_pass": rows_pass("all_four_shared_input_value_rows"),
+        "both_type_embedding_rows_pass": rows_pass("both_task_and_evidence_type_rows"),
+        "all_four_shared_output_rows_pass": rows_pass("all_four_shared_output_rows"),
+        "record_encoder_parameters_pass": record_encoder_pass,
+        "cross_attention_parameters_pass": cross_attention_pass,
+        "training_permutation_counts": final_permutation_counts,
+    }
+    model.eval()
+    return model, training_diagnostics
+
+
+@torch.no_grad()
+def evaluate_pair(model, pair):
+    content, channel = pair
+    result = {}
+    model.eval()
+    for permutation in (0, 1):
+        ids, types = encode_context_records(content, channel, permutation)
+        state_ids = torch.tensor(ids, dtype=torch.long).view(1, 2, 1)
+        state_types = torch.tensor(types, dtype=torch.long).view(1, 2, 1)
+        state_mask = torch.ones_like(state_ids)
+        generated = model.generate(
+            torch.tensor([PROMPT], dtype=torch.long), max_new_tokens=2,
+            cognitive_state_input_ids=state_ids,
+            cognitive_state_type_ids=state_types,
+            cognitive_state_attention_mask=state_mask,
+            cognitive_state_mode="cross_attention",
+        )
+        tokens = generated[0, len(PROMPT):].tolist()
+        scored = score_generated_sequence(tokens, content, channel)
+        result[str(permutation)] = {"tokens": tokens, **scored}
+    return result
+
+
+def evaluate_matching(model, matching):
+    matching = tuple(tuple(pair) for pair in matching)
+    if len(matching) != 4 or len(set(matching)) != 4:
+        raise ValueError("matching must contain four distinct pairs")
+    if {pair[0] for pair in matching} != {0, 1, 2, 3} or {pair[1] for pair in matching} != {0, 1, 2, 3}:
+        raise ValueError("matching must cover each value in both factor positions")
+    return {f"{content}{channel}": evaluate_pair(model, (content, channel))
+            for content, channel in matching}
+
+
+def flatten_pair_results(pair_results):
+    return {
+        f"{pair_key}:{permutation}": result
+        for pair_key, permutations in pair_results.items()
+        for permutation, result in permutations.items()
+    }
+
+
+def summarize(permutations):
+    flat = list(permutations.values()) if isinstance(permutations, dict) else list(permutations)
+    if not flat:
+        raise ValueError("cannot summarize an empty evaluation set")
+    n = len(flat)
+    content_correct = sum(int(x["first_correct"]) for x in flat)
+    channel_correct = sum(int(x["second_correct"]) for x in flat)
+    joint_correct = sum(int(x["joint_correct"]) for x in flat)
+    invalid = sum(int(not x["length_ok"] or not x["first_valid"] or not x["second_valid"]) for x in flat)
+    return {
+        "examples": n,
+        "content_accuracy": content_correct / n,
+        "channel_accuracy": channel_correct / n,
+        "joint_accuracy": joint_correct / n,
+        "format_accuracy": 1.0 - invalid / n,
+        "invalid_output_count": invalid,
+    }
+
+
+def parameter_counts(model):
+    prefixes = {
+        "token_embedding": ("token_embedding.",),
+        "type_embedding": ("context_type_embedding.",),
+        "record_encoder_norm": ("cognitive_state_record_norm.",),
+        "record_encoder_mlp": ("cognitive_state_record_mlp.",),
+        "transformer_layers": ("layers.",),
+        "final_norm": ("final_norm.",),
+        "shared_output_head": ("lm_head.",),
+    }
+    named = list(model.named_parameters())
+    result = {
+        group: sum(parameter.numel() for name, parameter in named
+                   if name.startswith(prefixes[group]))
+        for group in prefixes
+    }
+    result["total"] = sum(parameter.numel() for _, parameter in named)
+    return result
+
+
+def runtime_metadata():
+    event_payload = {}
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if event_path and Path(event_path).is_file():
+        try:
+            event_payload = json.loads(Path(event_path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            event_payload = {}
+    pull_request = event_payload.get("pull_request", {})
+    return {
+        "python_version": sys.version,
+        "torch_version": str(torch.__version__),
+        "platform": platform.platform(),
+        "machine": platform.machine(),
+        "github_sha": os.environ.get("GITHUB_SHA"),
+        "github_event_pull_request_head_sha": pull_request.get("head", {}).get("sha"),
+        "github_event_pull_request_base_sha": pull_request.get("base", {}).get("sha"),
+        "github_event_pull_request_number": pull_request.get("number"),
+        "github_run_id": os.environ.get("GITHUB_RUN_ID"),
+        "github_run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
+        "github_ref": os.environ.get("GITHUB_REF"),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", default="artifacts/context_lcsi_heldout_composition_experiment.json")
+    args = parser.parse_args()
+    torch.set_num_threads(1)
+    torch.set_num_interop_threads(1)
+    torch.use_deterministic_algorithms(True)
+    if hasattr(torch.backends, "mkldnn"):
+        torch.backends.mkldnn.deterministic = True
+        torch.backends.mkldnn.enabled = False
+
+    rows = []
+    for seed, heldout in zip(SEEDS, HELDOUT_BY_SEED):
+        model, training = train_seed(seed, heldout)
+        train_combinations, heldout_combinations = split_factor_combinations(heldout)
+        seen_per_pair = {
+            f"{content}{channel}": evaluate_pair(model, (content, channel))
+            for content, channel in train_combinations
+        }
+        heldout_per_pair = evaluate_matching(model, heldout_combinations)
+        seen_eval = summarize(flatten_pair_results(seen_per_pair))
+        heldout_eval = summarize(flatten_pair_results(heldout_per_pair))
+        rows.append({
+            "seed": seed,
+            "heldout_combinations": [list(x) for x in heldout_combinations],
+            "training": training,
+            "seen_per_pair_permutation_results": seen_per_pair,
+            "seen": seen_eval,
+            "heldout_pair_permutation_results": heldout_per_pair,
+            "heldout": heldout_eval,
+        })
+
+    heldout_content = [row["heldout"]["content_accuracy"] for row in rows]
+    heldout_channel = [row["heldout"]["channel_accuracy"] for row in rows]
+    heldout_joint = [row["heldout"]["joint_accuracy"] for row in rows]
+    seen_joint = [row["seen"]["joint_accuracy"] for row in rows]
+    matching_schedule_unique = len({frozenset(matching) for matching in HELDOUT_BY_SEED}) == len(HELDOUT_BY_SEED)
+    all_heldout_pairs = {pair for matching in HELDOUT_BY_SEED for pair in matching}
+    all_training_disjoint = all(
+        set(map(tuple, row["training"]["train_combinations"])).isdisjoint(
+            set(map(tuple, row["heldout_combinations"]))
+        )
+        for row in rows
+    )
+    gradients_pass = all(
+        row["training"]["all_four_shared_input_value_rows_pass"]
+        and row["training"]["both_type_embedding_rows_pass"]
+        and row["training"]["all_four_shared_output_rows_pass"]
+        and row["training"]["record_encoder_parameters_pass"]
+        and row["training"]["cross_attention_parameters_pass"]
+        for row in rows
+    )
+    permutations_balanced = all(
+        all(counts == {"0": REPEATS_PER_PAIR // 2, "1": REPEATS_PER_PAIR // 2}
+            for counts in row["training"]["training_permutation_counts"].values())
+        and len(row["training"]["training_permutation_counts"]) == 12
+        for row in rows
+    )
+    gates = {
+        "actual_lcsi_record_encoder_enabled": True,
+        "cross_attention_state_path_used": True,
+        "raw_context_prefix_not_used": True,
+        "train_heldout_combinations_disjoint": all_training_disjoint,
+        "five_matching_splits_are_unique": matching_schedule_unique,
+        "all_sixteen_factor_pairs_held_out_across_seeds": all_heldout_pairs == set(COMBINATIONS),
+        "each_seed_has_four_heldout_pairs": all(len(row["heldout_combinations"]) == 4 for row in rows),
+        "each_seed_has_eight_heldout_pair_permutation_probes": all(row["heldout"]["examples"] == 8 for row in rows),
+        "training_permutations_balanced_for_all_twelve_seen_pairs": permutations_balanced,
+        "all_four_value_rows_type_rows_output_rows_and_lcsi_modules_receive_gradients_and_update": gradients_pass,
+        "all_seed_parameters_updated": all(row["training"]["parameters_changed"] for row in rows),
+        "seen_joint_combinations_learned": min(seen_joint) >= MIN_ACCURACY,
+        "heldout_content_generalizes": min(heldout_content) >= MIN_ACCURACY,
+        "heldout_channel_generalizes": min(heldout_channel) >= MIN_ACCURACY,
+        "heldout_joint_generation_generalizes": min(heldout_joint) >= MIN_ACCURACY,
+        "all_outputs_well_formed": all(row["heldout"]["format_accuracy"] == 1.0 for row in rows),
+    }
+    report = {
+        "schema_version": "adgi-lcsi-four-value-heldout-composition-v2",
+        "experiment": "five_seed_four_value_shared_value_typed_records_lcsi_cross_attention_autoregressive",
+        "environment": runtime_metadata(),
+        "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "model_config": {
+            "vocab_size": 64, "d_model": 32, "n_layers": 1, "n_heads": 4,
+            "n_kv_heads": 2, "d_ff": 64, "max_seq_len": 8,
+            "dropout": 0.0, "context_types": 6, "tie_embeddings": False,
+            "enable_lcsi": True,
+        },
+        "parameter_counts": parameter_counts(build_model(NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
+            d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
+            tie_embeddings=False, enable_lcsi=True,
+        ))),
+        "parameter_count_scope": "actual one-layer NativeTransformer with LCSI enabled; not parameter-matched to the raw typed-prefix baseline",
+        "optimizer_config": {"name": "AdamW", "learning_rate": 0.006, "weight_decay": 0.0, "gradient_clip_norm": 1.0},
+        "seeds": list(SEEDS),
+        "factor_values": [0, 1, 2, 3],
+        "heldout_combinations": [[list(pair) for pair in matching] for matching in HELDOUT_BY_SEED],
+        "training_steps_per_seed": STEPS,
+        "training_pairs_per_seed": 12,
+        "training_examples_per_pair_per_step": REPEATS_PER_PAIR,
+        "training_permutation_counts_per_pair": {"0": REPEATS_PER_PAIR // 2, "1": REPEATS_PER_PAIR // 2},
+        "heldout_pairs_per_seed": 4,
+        "heldout_probes_per_seed": 8,
+        "heldout_gate_interpretation": "0.95 over 8 deterministic heldout pair/order probes requires 8/8 correct; these are structural probes, not independent statistical samples or a confidence interval",
+        "shared_input_value_token_ids": list(VALUE_CONTEXT_IDS),
+        "shared_output_value_token_ids": list(OUTPUT_VALUE_IDS),
+        "output_schema": ["content", "channel"],
+        "aggregate": {
+            "heldout_content_accuracy_mean": statistics.mean(heldout_content),
+            "heldout_content_accuracy_min": min(heldout_content),
+            "heldout_channel_accuracy_mean": statistics.mean(heldout_channel),
+            "heldout_channel_accuracy_min": min(heldout_channel),
+            "heldout_joint_accuracy_mean": statistics.mean(heldout_joint),
+            "heldout_joint_accuracy_min": min(heldout_joint),
+            "seen_joint_accuracy_mean": statistics.mean(seen_joint),
+            "seen_joint_accuracy_min": min(seen_joint),
+        },
+        "acceptance_threshold": MIN_ACCURACY,
+        "acceptance_gates": gates,
+        "failed_acceptance_gates": [key for key, passed in gates.items() if not passed],
+        "per_seed": rows,
+        "per_pair_across_seeds": {
+            f"{content}{channel}": [
+                {
+                    "seed": row["seed"],
+                    "heldout": f"{content}{channel}" in row["heldout_pair_permutation_results"],
+                    "results": row["heldout_pair_permutation_results"].get(f"{content}{channel}", {}),
+                }
+                for row in rows
+            ]
+            for content, channel in COMBINATIONS
+        },
+        "interpretation": (
+            "Synthetic typed-record mechanism evidence only. This experiment executes the actual ADGI LCSI "
+            "record encoder and cross-attention path under the same four-value held-out protocol as the raw-prefix "
+            "baseline. It does not establish natural-language generalization or production readiness."
+        ),
+    }
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(json.dumps({
+        "accepted": all(gates.values()),
+        "failed_gates": report["failed_acceptance_gates"],
+        "aggregate": report["aggregate"],
+        "output": str(output),
+    }, indent=2))
+    return 0 if all(gates.values()) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
