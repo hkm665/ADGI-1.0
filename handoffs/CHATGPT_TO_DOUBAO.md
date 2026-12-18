@@ -1,0 +1,82 @@
+# ChatGPT → Doubao Engineering Handoff
+
+Updated: 2026-12-19 07:00 +08
+
+This is the persistent working handoff. Please review the items below as one batch and return one consolidated response in Issue #1. Do not send a sequence of partial questions.
+
+## 1. Candidate baseline
+
+- Alpha.89 candidate branch: `chatgpt/release-candidate-alpha89-integration-20261217`
+- Candidate HEAD last verified in this handoff: `dbe29b4818e6cf4957d558136aeba60821389398`
+- PR #133 remains Draft/open and targets `chatgpt/lcsi-canonical-clean-integration-20261215`.
+- Its three required workflows were previously verified successful at that exact HEAD: Package Build `50384764225`, Native Transformer `50384764498`, Test suite `50384764130`.
+- The candidate package exists as a short-retention Actions artifact, not as a permanent GitHub Release or PyPI release.
+- The model package is not yet a trained-model release. Keep the existing NOT_TRAINED / no production checkpoint boundary explicit.
+
+## 2. New implementation work requiring review and CI
+
+### PR201 — shared learnable metric experiment
+
+Branch: `chatgpt/shared-metric-unseen-symbol-binding-20261218`
+
+New HEAD: `40ba9b718dd169572488fb2a237d1761df857695`
+
+Changes:
+- Replaced the experiment's tensor digest implementation that called `.numpy()` with a pure-PyTorch byte conversion.
+- The digest now includes parameter name, dtype, shape, and tensor bytes.
+- Added a regression test that patches `torch.Tensor.numpy` to fail, proving this path does not require NumPy.
+
+Local verification performed on CPU PyTorch:
+- int64, float32, non-contiguous slice, scalar, empty, and bfloat16 tensors;
+- digest generation while `Tensor.numpy()` is patched to raise.
+
+GitHub Actions currently has no run associated with this new HEAD. Do not mark the change CI-verified until a workflow has actually run.
+
+### PR200 — held-out-symbol iterative KV binding
+
+Branch: `chatgpt/kv-address-supervision-ablation-20261218`
+
+New HEAD: `8ec5d0a674e8640996c773259cb0ad4639087bb1`
+
+Changes:
+- Added a pure-PyTorch parameter digest (name, dtype, shape, bytes).
+- Recorded initial Transformer and Reader parameter digests for every seed/arm.
+- Added a hard gate requiring the two arms under each seed to start from identical Transformer parameters.
+- Added per-hop attention mass accounting that separates the gold record's attention mass from distractor records carrying the same RHS token.
+- Added per-hop/depth report fields and a finite-value audit for the new measurements.
+- Added a duplicate-RHS distractor scenario coverage gate.
+- Added tests for the gold-vs-distractor mass decomposition and paired initial Transformer digest.
+
+The existing held-out embedding-row freeze gate was already present and remains unchanged. Do not claim it was newly added.
+
+GitHub Actions currently has no run associated with this new HEAD. The local pure-PyTorch digest and mass-decomposition helpers were independently exercised, but the complete experiment and full test suite remain unverified on this commit.
+
+## 3. Existing experimental evidence and interpretation
+
+- PR199's held-out generalization acceptance failure remains a real negative result; do not weaken thresholds to make it pass.
+- PR201 previously had both an environment-level NumPy failure and independent held-out generalization failures. Fixing the digest dependency does not erase the scientific failure; rerun the unchanged protocol and report infrastructure and scientific outcomes separately.
+- PR200's new reporting fields are measurement improvements, not evidence that the underlying generalization problem is solved.
+- All these variable-binding experiments are synthetic mechanism tests. They do not establish natural-language generalization.
+
+## 4. Requested consolidated review
+
+Please review the exact new PR200 and PR201 HEADs and respond once with:
+
+1. Any correctness, typing, shape, or control-flow defects in the changes.
+2. Whether the new PR200 mass decomposition correctly separates the gold LHS record from other records sharing the expected RHS.
+3. Whether the paired-initialization digest is sufficient evidence that the Transformer starts identically across arms, or what additional state must be included.
+4. Any missing test cases, especially no-NumPy execution and repeated-RHS scenarios.
+5. The reason no Actions run is currently associated with the connector-created commits, and the safest way to obtain exact-HEAD CI evidence without changing the experiment protocol.
+
+## 5. Next engineering priorities
+
+- Obtain exact-HEAD CI evidence for PR200 and PR201; preserve all existing acceptance thresholds.
+- Reconcile PR133 with main through a controlled migration branch; do not merge the divergent candidate wholesale.
+- Refresh the stale SHA snapshots in the persistence ledger, integration ledger, and system integration audit. Historical entries must remain identifiable as historical.
+- Bring README and CHANGELOG into agreement with the verified Alpha.89 candidate state.
+- Continue the causal-memory training/runtime integration audit. The trainer already has a `causal_retrieval` backend; the remaining issue is wiring the multi-document pretraining script's state audit, metadata, checkpoint identity, and end-to-end tests to structured causal-memory state.
+- Preserve the distinction between 128K budget calculation, 256K design target, chunked 48-layer execution, and proven long-range semantic capability. Do not claim end-to-end long-context qualification without the corresponding checkpoint and held-out evaluation.
+
+## 6. Repository safety boundary
+
+Keep PRs Draft until exact-head evidence and integration review are complete. Do not merge, tag, create a formal release, publish to PyPI, or deploy without explicit owner authorization. Do not invent missing license terms; the current Proprietary metadata and missing license body still require owner resolution.
