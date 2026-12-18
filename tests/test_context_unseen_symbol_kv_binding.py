@@ -48,6 +48,9 @@ class UnseenSymbolKVBindingTests(unittest.TestCase):
         (_, _), evidence = train(1729, schedule, "identity")
         self.assertTrue(evidence["heldout_embedding_rows_unchanged"])
         self.assertGreater(evidence["changed_parameter_count"], 0)
+        self.assertEqual(evidence["train_embedding_geometry_before"]["rank"], len(TRAIN_IDS))
+        self.assertEqual(len(evidence["train_embedding_geometry_before"]["singular_values"]), len(TRAIN_IDS))
+        self.assertGreater(evidence["train_embedding_geometry_before"]["condition_number"], 0)
 
     def test_inference_api_has_no_oracle_path_argument(self):
         import inspect
