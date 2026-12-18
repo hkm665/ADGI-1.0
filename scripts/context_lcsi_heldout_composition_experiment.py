@@ -169,7 +169,7 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
         "final_readout_enabled": output_readout,
         "initial_parameter_fingerprint": initial_fingerprint,
         "training_batch_schedule_sha256": batch_schedule_digest.hexdigest(),
-        "heldout_combinations: [list(x) for x in heldout_combinations],
+        "heldout_combinations": [list(x) for x in heldout_combinations],
         "train_combinations": [list(x) for x in train_combinations],
         "steps": steps,
         "parameters_changed": initial_fingerprint != fingerprint(model),
