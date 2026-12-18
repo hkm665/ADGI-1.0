@@ -459,7 +459,7 @@ def main():
         "parameter_counts": parameter_counts(build_model(NativeTransformerConfig(
             vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
             d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
-            tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=True,
+            tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=True, enable_lcsi_role_output_readout=True,
         ))),
         "baseline_lcsi_parameter_counts": parameter_counts(build_model(NativeTransformerConfig(
             vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
@@ -470,7 +470,7 @@ def main():
             parameter_counts(build_model(NativeTransformerConfig(
                 vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
                 d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
-                tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=True,
+                tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=True, enable_lcsi_role_output_readout=True,
             )))["total"]
             - parameter_counts(build_model(NativeTransformerConfig(
                 vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
@@ -478,7 +478,7 @@ def main():
                 tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=False,
             )))["total"]
         ),
-        "parameter_count_scope": "role-conditioned LCSI vs same one-layer LCSI config without role conditioning; raw-prefix baseline is not parameter-matched",
+        "parameter_count_scope": "role-conditioned query plus final output readout vs same one-layer LCSI config without role conditioning; raw-prefix baseline is not parameter-matched",
         "optimizer_config": {"name": "AdamW", "learning_rate": 0.006, "weight_decay": 0.0, "gradient_clip_norm": 1.0},
         "seeds": list(SEEDS),
         "factor_values": [0, 1, 2, 3],
