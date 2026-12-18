@@ -234,17 +234,25 @@ def predict_candidate(model, reader, program):
     return current
 
 
-def _paired_predictions(model, reader, programs, *, seed, candidate):
+def _paired_record_orders(programs, seed):
+    """Build deterministic per-program permutations and strict reversals."""
     expanded = []
-    for p in programs:
-        order_rng = random.Random(seed)
+    permutation_rows = []
+    for program_index, p in enumerate(programs):
+        order_rng = random.Random(seed + program_index * 17)
         order = list(range(len(p["records"])))
         order_rng.shuffle(order)
+        permutation_rows.append(order)
         sampled = dict(p)
         sampled["records"] = [p["records"][i] for i in order]
         reverse = dict(p)
         reverse["records"] = list(reversed(sampled["records"]))
         expanded.extend((sampled, reverse))
+    return expanded, permutation_rows
+
+
+def _paired_predictions(model, reader, programs, *, seed, candidate):
+    expanded, permutation_rows = _paired_record_orders(programs, seed)
     if candidate:
         predictions = [predict_candidate(model, reader, p) for p in expanded]
     else:
