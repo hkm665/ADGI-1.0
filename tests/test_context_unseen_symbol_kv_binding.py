@@ -1,14 +1,23 @@
 import random
 import unittest
 import torch
+from torch import nn
 
 from scripts.context_unseen_symbol_kv_binding import (
     TRAIN_IDS, EVAL_SEEN_IDS, HELDOUT_IDS, CONSTANT_IDS, CopyKVReader, build_schedule,
     make_program, resolve, train, predict, step, copy_distribution_logits,
-    _address_mass_audit,
+    _address_mass_audit, _module_state_digest,
 )
 
 class UnseenSymbolKVBindingTests(unittest.TestCase):
+    def test_paired_initialization_digest_includes_registered_buffers(self):
+        left = nn.Linear(3, 2, bias=False)
+        right = nn.Linear(3, 2, bias=False)
+        right.load_state_dict(left.state_dict())
+        left.register_buffer("running_state", torch.tensor([1.0, 2.0]))
+        right.register_buffer("running_state", torch.tensor([1.0, 3.0]))
+        self.assertNotEqual(_module_state_digest(left), _module_state_digest(right))
+
     def test_address_mass_audit_partitions_gold_duplicate_rhs_and_other_rhs(self):
         records = [(10, 6, 11), (11, 6, 60), (12, 6, 60), (13, 6, 61)]
         distribution = {"10": 0.1, "11": 0.2, "12": 0.6, "13": 0.1}
