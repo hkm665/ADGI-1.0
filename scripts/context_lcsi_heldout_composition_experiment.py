@@ -13,6 +13,7 @@ import json
 import os
 import platform
 import statistics
+import struct
 import sys
 from pathlib import Path
 
@@ -30,6 +31,54 @@ from scripts.context_heldout_composition_experiment import (
 # Roles align with causal next-token prediction positions in
 # [BOS, QUERY, SEP, content_target, channel_target].
 ROLE_SCHEDULE = (0, 0, 1, 2, 0)  # 0=neutral, 1=content slot, 2=channel slot
+
+
+_DIGEST_MODEL_CONFIG = {
+    "vocab_size": 64, "d_model": 32, "n_layers": 1, "n_heads": 4,
+    "n_kv_heads": 2, "d_ff": 64, "max_seq_len": 8, "dropout": 0.0,
+    "context_types": 6, "tie_embeddings": False, "enable_lcsi": True,
+    "enable_lcsi_role_conditioning": True,
+}
+
+
+def _update_digest_frame(digest, payload: bytes) -> None:
+    digest.update(struct.pack(">Q", len(payload)))
+    digest.update(payload)
+
+
+def _update_batch_schedule_digest(
+    digest, *, step, tensors, rows, permutations, seed, heldout,
+) -> None:
+    """Hash a self-describing, framed representation of one training batch."""
+    identity = {
+        "schema": "adgi-lcsi-batch-schedule-v2",
+        "step": int(step),
+        "seed": int(seed),
+        "heldout_pairs": [list(pair) for pair in heldout],
+        "role_schedule": list(ROLE_SCHEDULE),
+        "model_config": _DIGEST_MODEL_CONFIG,
+    }
+    _update_digest_frame(
+        digest, json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8"),
+    )
+    for ordinal, (name, tensor) in enumerate(tensors):
+        cpu_tensor = tensor.detach().cpu().contiguous()
+        raw = bytes(cpu_tensor.view(torch.uint8).reshape(-1).tolist())
+        header = {
+            "ordinal": ordinal,
+            "name": name,
+            "dtype": str(cpu_tensor.dtype),
+            "shape": list(cpu_tensor.shape),
+            "byte_length": len(raw),
+        }
+        _update_digest_frame(
+            digest, json.dumps(header, sort_keys=True, separators=(",", ":")).encode("utf-8"),
+        )
+        _update_digest_frame(digest, raw)
+    schedule = {"rows": rows, "permutations": permutations}
+    _update_digest_frame(
+        digest, json.dumps(schedule, sort_keys=True, separators=(",", ":")).encode("utf-8"),
+    )
 
 def fingerprint(model):
     h = hashlib.sha256()
@@ -113,12 +162,20 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
         (x, labels, context_ids, context_types), rows, permutations = make_training_batch(
             heldout, generator,
         )
-        for batch_tensor in (x, labels, context_ids, context_types):
-            raw = batch_tensor.detach().cpu().contiguous().view(torch.uint8).tolist()
-            batch_schedule_digest.update(bytes(raw))
-        batch_schedule_digest.update(json.dumps(
-            {"rows": rows, "permutations": permutations}, sort_keys=True,
-        ).encode("utf-8"))
+        _update_batch_schedule_digest(
+            batch_schedule_digest,
+            step=len(final_permutation_counts),
+            tensors=(
+                ("input_ids", x),
+                ("labels", labels),
+                ("context_record_ids", context_ids),
+                ("context_record_types", context_types),
+            ),
+            rows=rows,
+            permutations=permutations,
+            seed=seed,
+            heldout=heldout,
+        )
         optimizer.zero_grad(set_to_none=True)
         state_vectors, state_mask = encode_state(model, context_ids, context_types)
         model.train()
@@ -550,9 +607,18 @@ def main():
         "heldout_channel_generalizes": min(heldout_channel) >= MIN_ACCURACY,
         "heldout_joint_generation_generalizes": min(heldout_joint) >= MIN_ACCURACY,
         "final_readout_paired_joint_accuracy_delta_positive": statistics.mean(paired_joint_delta) > 0.0,
-        "all_outputs_well_formed": all(row["final_readout"]["heldout"]["format_accuracy"] == 1.0 for row in rows),
-        "teacher_forced_and_incremental_second_logits_match": all(row["final_readout"]["heldout"]["teacher_forced_incremental_consistency"] for row in rows),
-        "manual_incremental_generation_matches_generate_api": all(row["final_readout"]["heldout"]["manual_incremental_generation_matches"] for row in rows),
+        "both_arms_all_outputs_well_formed": all(
+            row[arm]["heldout"]["format_accuracy"] == 1.0
+            for row in rows for arm in ("query_only", "final_readout")
+        ),
+        "both_arms_teacher_forced_and_incremental_second_logits_match": all(
+            row[arm]["heldout"]["teacher_forced_incremental_consistency"]
+            for row in rows for arm in ("query_only", "final_readout")
+        ),
+        "both_arms_manual_incremental_generation_matches_generate_api": all(
+            row[arm]["heldout"]["manual_incremental_generation_matches"]
+            for row in rows for arm in ("query_only", "final_readout")
+        ),
     }
     report = {
         "schema_version": "adgi-lcsi-four-value-heldout-role-query-and-output-readout-paired-v4",
