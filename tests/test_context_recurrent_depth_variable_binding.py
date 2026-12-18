@@ -122,8 +122,38 @@ class RecurrentDepthVariableBindingTests(unittest.TestCase):
             cognitive_state_mode="cross_attention",
         )
         self.assertEqual(generated.shape, (1, 6))
+        self.assertTrue(torch.equal(generated[:, :4], prompt))
         self.assertIn(int(generated[0, 4]), range(64))
         self.assertIn(int(generated[0, 5]), range(64))
+
+        # Independently execute prefill plus one cached decode step. This
+        # specifically verifies that tied ModuleList entries keep distinct
+        # per-layer KV-cache slots despite sharing the same block parameters.
+        model.eval()
+        with torch.no_grad():
+            state_vectors, state_mask = model.encode_cognitive_state_records(
+                records, types, mask,
+            )
+            prefill = model(
+                prompt, use_cache=True,
+                cognitive_state_vectors=state_vectors,
+                cognitive_state_mask=state_mask,
+                cognitive_state_mode="cross_attention",
+            )
+            self.assertEqual(len(prefill["past_key_values"]), 2)
+            self.assertTrue(all(cache[0].shape[2] == 4 for cache in prefill["past_key_values"]))
+            first = prefill["logits"][:, -1, :].argmax(dim=-1, keepdim=True)
+            cache_mask = torch.ones((1, 5), dtype=torch.long)
+            incremental = model(
+                first, past_key_values=prefill["past_key_values"],
+                attention_mask=cache_mask, use_cache=True,
+                cognitive_state_vectors=state_vectors,
+                cognitive_state_mask=state_mask,
+                cognitive_state_mode="cross_attention",
+            )
+            second = incremental["logits"][:, -1, :].argmax(dim=-1, keepdim=True)
+            manual = torch.cat((prompt, first, second), dim=1)
+        self.assertTrue(torch.equal(generated, manual))
 
 
 if __name__ == "__main__":
