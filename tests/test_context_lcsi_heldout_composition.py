@@ -56,6 +56,12 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         result = evaluate_matching(model, ((0, 0), (1, 1), (2, 2), (3, 3)))
         self.assertEqual(set(result), {"00", "11", "22", "33"})
         self.assertTrue(all(set(permutations) == {"0", "1"} for permutations in result.values()))
+        sample = result["00"]["0"]
+        self.assertIn("second_given_gold_first_correct", sample)
+        self.assertIn("second_given_predicted_first_correct", sample)
+        self.assertTrue(sample["teacher_forced_incremental_consistent"])
+        self.assertTrue(sample["manual_incremental_matches_generate"])
+        self.assertGreaterEqual(sample["teacher_forced_incremental_max_abs_diff"], 0.0)
 
     def test_lcsi_training_batch_and_row_diagnostics_cover_four_values(self):
         model, training = train_seed(1729, BASELINE_HELDOUT_BY_SEED[0], steps=3)
