@@ -4,7 +4,7 @@ import torch
 
 from scripts.context_unseen_symbol_kv_binding import (
     TRAIN_IDS, EVAL_SEEN_IDS, HELDOUT_IDS, CONSTANT_IDS, CopyKVReader, build_schedule,
-    make_program, resolve, train, predict, step,
+    make_program, resolve, train, predict, step, copy_distribution_logits,
 )
 
 class UnseenSymbolKVBindingTests(unittest.TestCase):
@@ -37,6 +37,54 @@ class UnseenSymbolKVBindingTests(unittest.TestCase):
         self.assertEqual(logits.shape, (1, 64))
         self.assertTrue(torch.isfinite(logits[0, 22]))
         self.assertTrue(torch.isfinite(weights).all())
+
+
+    def test_copy_distribution_aggregates_duplicate_rhs_mass_exactly(self):
+        weights = torch.tensor([[0.10, 0.20, 0.30, 0.40]], dtype=torch.float64)
+        rhs = torch.tensor([[22, 23, 22, 60]], dtype=torch.long)
+        logits, probs = copy_distribution_logits(weights, rhs, vocab_size=64)
+        expected = torch.zeros((1, 64), dtype=torch.float64)
+        expected[0, 22] = 0.40
+        expected[0, 23] = 0.20
+        expected[0, 60] = 0.40
+        self.assertTrue(torch.allclose(probs, expected, atol=1e-12, rtol=0))
+        self.assertTrue(torch.allclose(logits.softmax(-1), expected, atol=1e-12, rtol=0))
+        self.assertTrue(torch.isneginf(logits[0, 24]))
+        self.assertAlmostEqual(float(probs.sum()), 1.0, places=12)
+
+    def test_copy_distribution_preserves_query_key_and_temperature_gradients(self):
+        torch.manual_seed(711)
+        reader = CopyKVReader(32, "independent_orthogonal", 711)
+        query = torch.randn(1, 32)
+        lhs = torch.randn(1, 4, 32)
+        rhs = torch.tensor([[22, 23, 22, 60]], dtype=torch.long)
+        mask = torch.ones((1, 4), dtype=torch.bool)
+        logits, _ = reader(query, lhs, rhs, mask)
+        loss = torch.nn.functional.nll_loss(
+            torch.log_softmax(logits, dim=-1), torch.tensor([23])
+        )
+        loss.backward()
+        for parameter in (reader.query.weight, reader.key.weight, reader.log_temperature):
+            self.assertIsNotNone(parameter.grad)
+            self.assertTrue(torch.isfinite(parameter.grad).all())
+            self.assertGreater(float(parameter.grad.abs().sum()), 0.0)
+
+    def test_initial_snapshots_do_not_alias_trained_parameters(self):
+        schedule, _ = build_schedule(2718, 2)
+        (model, reader), _, (initial_model, initial_reader) = train(
+            2718, schedule, "independent_orthogonal"
+        )
+        initial_values = {
+            "model": [p.detach().clone() for p in initial_model.parameters()],
+            "reader": [p.detach().clone() for p in initial_reader.parameters()],
+        }
+        for trained, initial in ((model, initial_model), (reader, initial_reader)):
+            for trained_parameter, initial_parameter in zip(trained.parameters(), initial.parameters()):
+                self.assertNotEqual(trained_parameter.data_ptr(), initial_parameter.data_ptr())
+        for before, after in zip(initial_values["model"], initial_model.parameters()):
+            self.assertTrue(torch.equal(before, after.detach()))
+        for before, after in zip(initial_values["reader"], initial_reader.parameters()):
+            self.assertTrue(torch.equal(before, after.detach()))
 
     def test_orthogonal_initialization_is_not_identity(self):
         reader = CopyKVReader(32, "independent_orthogonal", 17)
