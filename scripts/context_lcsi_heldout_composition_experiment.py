@@ -98,6 +98,7 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
             for group in optimizer_state["param_groups"]
         ],
         "parameter_counts": [len(group["params"]) for group in optimizer.param_groups],
+        "parameter_names": [name for name, parameter in model.named_parameters()],
     }
     optimizer_initial_state_sha256 = hashlib.sha256(
         json.dumps(optimizer_initial_signature, sort_keys=True).encode("utf-8")
