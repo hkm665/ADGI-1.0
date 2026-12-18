@@ -69,7 +69,7 @@ class NativePretrainRoundContextTests(unittest.TestCase):
 
     def test_round_preflight_rejects_missing_documents_and_wrong_corpus_id(self):
         spec, document = self.make_round()
-        with self.assertRaisesRegex(ValueError, "source_digest"):
+        with self.assertRaisesRegex(ValueError, "cannot be empty"):
             _validate_round_context([], spec.to_dict())
         wrong_id = replace(document, source_corpus_id="another-corpus")
         with self.assertRaisesRegex(ValueError, "source_digest|source_corpus_id"):
