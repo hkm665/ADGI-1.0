@@ -1,12 +1,27 @@
 # ADGI 1.0-alpha.89 Release Candidate Integration Ledger
 
-Status: integration branch initialized; no release or deployment.
+Status: Draft integration candidate; no formal release or deployment.
 Created: 2026-12-17
 Integration branch: `chatgpt/release-candidate-alpha89-integration-20261217`
 Exact parent SHA: `17d7db3598a6b19df8f131a676fe8ac77c87ba28`
 Parent branch at creation: `chatgpt/lcsi-canonical-clean-integration-20261215`
 
-## Non-negotiable release contract
+## Current authoritative snapshot — 2026-12-19
+
+- PR #133 is open, Draft, and unmerged. Current branch HEAD at this snapshot: `368f4e5aa5e9a6d31ef3aca63f565e95c800966d`; PR base remains `chatgpt/lcsi-canonical-clean-integration-20261215`.
+- Current-HEAD workflows are pending: Package Build `50406665509`, Test suite `50406665491`, Native Transformer `50406665569`. No current-HEAD success is claimed until these exact runs complete.
+- The last code-bearing candidate snapshot `dbe29b4818e6cf4957d558136aeba60821389398` previously passed Package Build `50384764225`, Native Transformer `50384764498`, and Test suite `50384764130`. The commits since then on PR #133 are documentation and evidence-ledger updates.
+- An installable wheel/sdist artifact exists from the earlier code-bearing snapshot: artifact `17265272036`, SHA-256 `58073f6db31aefc5505385f8e34598755ec57faecb46610a8e75487e0cfd11cd`. It is a temporary Actions artifact, not a permanent GitHub Release or PyPI publication. The current-HEAD package build is pending.
+- Canonical Transformer baseline: 48 physical layers. 80-layer work remains research-only.
+- Context targets: 128K tokens is the first stable end-to-end acceptance milestone; 256K tokens is the formal first-generation design target; 512K is subsequent research and 1M is the long-term research ceiling. The current runtime uses bounded 4,096-token active windows. Budget accounting and windowed execution exist, but end-to-end 128K capability and 256K semantic qualification are not yet established.
+- The native model implementation, tokenizer, training paths, LCSI and causal-memory components exist. No production-quality trained model checkpoint is currently qualified or included in the candidate package; do not claim general language understanding from architecture or synthetic experiments.
+- LCSI typed cognitive-state inputs are connected to Native Transformer training and have small-scale training/checkpoint tests. `LongContextCausalTrainer` supports joint Transformer + causal-retrieval memory optimization. The multi-document CMR pretraining runner still needs structured-state support, backend identity metadata, checkpoint/report integration, and end-to-end causal-retrieval tests.
+- Mainline reconciliation remains open: main `9ad8e7def7a88aa7c8a7fadafeb9a94055be4e8d` and the candidate have diverged (candidate 1,944 commits ahead / 24 behind at the last compare). PR #133 being mergeable against its selected integration base does not mean it is safe to merge into main.
+- `pyproject.toml` declares a Proprietary license, but the candidate tree has no license body. Owner resolution is required; do not invent license terms.
+
+The remainder of this file is retained as historical integration chronology. Any older byte-based context limits or capacity requirements appearing below are obsolete historical constraints and do not participate in current model-context specifications, acceptance gates, or release decisions. Use this snapshot and the current technical-direction document as authoritative.
+
+## Historical release contract snapshot (superseded)
 
 - This is one unified source tree, not a package made from an isolated PR snapshot.
 - Canonical Transformer base: 48 layers. 80-layer configurations remain research-only.
