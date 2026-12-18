@@ -4,7 +4,7 @@ import torch
 
 from scripts.context_shared_metric_unseen_symbol import (
     AddressReader, MODES, train_one, build_schedule, HELDOUT_IDS,
-    _record_batch,
+    _record_batch, _paired_address_equivariance,
 )
 from scripts.context_unseen_symbol_kv_binding import build_model, query_state
 
@@ -41,6 +41,24 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
             restored = torch.empty_like(weights_b)
             restored[:, order] = weights_b
             self.assertTrue(torch.allclose(weights_a, restored, atol=1e-6, rtol=0))
+
+    def test_logical_address_distribution_is_compared_across_permuted_record_orders(self):
+        rows = [
+            {"order_trace": [{"address_distribution_by_lhs": {"10": 0.7, "11": 0.3}}]},
+            {"order_trace": [{"address_distribution_by_lhs": {"11": 0.3, "10": 0.7}}]},
+        ]
+        rate, maximum_delta = _paired_address_equivariance(rows)
+        self.assertEqual(rate, 1.0)
+        self.assertEqual(maximum_delta, 0.0)
+
+    def test_logical_address_distribution_equivariance_detects_position_shortcut(self):
+        rows = [
+            {"order_trace": [{"address_distribution_by_lhs": {"10": 0.7, "11": 0.3}}]},
+            {"order_trace": [{"address_distribution_by_lhs": {"11": 0.7, "10": 0.3}}]},
+        ]
+        rate, maximum_delta = _paired_address_equivariance(rows)
+        self.assertEqual(rate, 0.0)
+        self.assertAlmostEqual(maximum_delta, 0.4)
 
     def test_training_preserves_heldout_embedding_rows_and_updates_shared_projection(self):
         schedule, _ = build_schedule(2718, 4)
