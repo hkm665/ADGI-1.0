@@ -1,0 +1,68 @@
+import random
+import unittest
+import torch
+
+from scripts.context_shared_metric_unseen_symbol import (
+    AddressReader, MODES, train_one, build_schedule, HELDOUT_IDS,
+    _record_batch,
+)
+from scripts.context_unseen_symbol_kv_binding import build_model, query_state
+
+
+class SharedMetricUnseenSymbolTests(unittest.TestCase):
+    def test_shared_learnable_projection_is_the_same_module_for_query_and_key(self):
+        reader = AddressReader(32, "shared_learnable", 17)
+        self.assertIs(reader.query_projection, reader.key_projection)
+        self.assertIs(reader.shared_projection, reader.query_projection)
+
+    def test_fixed_identity_reader_is_fully_frozen(self):
+        reader = AddressReader(32, "fixed_identity", 17)
+        self.assertFalse(reader.shared_projection.weight.requires_grad)
+        self.assertFalse(reader.log_temperature.requires_grad)
+        self.assertEqual(list(reader.parameters()), [reader.shared_projection.weight, reader.log_temperature])
+
+    def test_independent_arm_has_distinct_query_and_key_projections(self):
+        reader = AddressReader(32, "independent_orthogonal", 17)
+        self.assertIsNot(reader.query_projection, reader.key_projection)
+
+    def test_shared_reader_is_permutation_equivariant_and_copy_invariant(self):
+        torch.manual_seed(19)
+        query = torch.randn(1, 32)
+        lhs = torch.randn(1, 4, 32)
+        rhs = torch.tensor([[22, 23, 24, 60]])
+        mask = torch.ones((1, 4), dtype=torch.bool)
+        order = torch.tensor([2, 0, 3, 1])
+        for mode in MODES:
+            reader = AddressReader(32, mode, 19).eval()
+            logits_a, weights_a = reader(query, lhs, rhs, mask)
+            logits_b, weights_b = reader(query, lhs[:, order], rhs[:, order], mask[:, order])
+            self.assertTrue(torch.allclose(logits_a, logits_b, atol=1e-6, rtol=0))
+            restored = torch.empty_like(weights_b)
+            restored[:, order] = weights_b
+            self.assertTrue(torch.allclose(weights_a, restored, atol=1e-6, rtol=0))
+
+    def test_training_preserves_heldout_embedding_rows_and_updates_shared_projection(self):
+        schedule, _ = build_schedule(2718, 4)
+        (_, reader), evidence, _ = train_one(2718, schedule, "shared_learnable")
+        self.assertTrue(evidence["heldout_embedding_rows_unchanged"])
+        self.assertGreater(evidence["changed_parameter_count"], 0)
+        self.assertGreater(evidence["reader_changed_parameter_count"], 0)
+        self.assertGreater(float(reader.shared_projection.weight.grad.abs().sum()) if reader.shared_projection.weight.grad is not None else 0.0, 0.0)
+
+    def test_fixed_identity_reader_does_not_update(self):
+        schedule, _ = build_schedule(1729, 3)
+        (_, reader), evidence, _ = train_one(1729, schedule, "fixed_identity")
+        self.assertEqual(evidence["reader_changed_parameter_count"], 0)
+        self.assertFalse(reader.shared_projection.weight.requires_grad)
+
+    def test_same_seed_arms_start_from_same_transformer_parameters(self):
+        schedule, _ = build_schedule(31415, 2)
+        evidence = []
+        for mode in MODES:
+            _, ev, _ = train_one(31415, schedule, mode)
+            evidence.append(ev["initial_model_sha256"])
+        self.assertEqual(len(set(evidence)), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
