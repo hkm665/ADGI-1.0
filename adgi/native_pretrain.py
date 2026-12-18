@@ -273,6 +273,77 @@ def main(argv=None) -> int:
         validation_fraction=args.validation_fraction,
         seed=args.seed,
     )
+    if args.halc_mine_candidates:
+        if args.resume or args.halc_dictionary:
+            raise ValueError("--halc-mine-candidates cannot be combined with --resume or --halc-dictionary")
+        if not args.halc_candidate_output:
+            raise ValueError("--halc-mine-candidates requires --halc-candidate-output")
+        if args.halc_min_frequency < 2 or args.halc_max_chars < 2 or args.halc_max_entries < 0:
+            raise ValueError("HALC candidate mining requires min-frequency>=2, max-chars>=2 and max-entries>=0")
+        training_records = []
+        training_texts = []
+        for document in train_documents:
+            record = {
+                "document_id": document.document_id,
+                "text_sha256": hashlib.sha256(document.text.encode("utf-8")).hexdigest(),
+            }
+            training_texts.append(document.text)
+            if args.use_cognitive_context:
+                context_records = []
+                for item in document.context:
+                    context_records.append({
+                        "channel": item.channel,
+                        "text_sha256": hashlib.sha256(item.text.encode("utf-8")).hexdigest(),
+                    })
+                    training_texts.append(item.text)
+                record["context"] = context_records
+            training_records.append(record)
+        candidates = mine_ngram_entries(
+            training_texts,
+            min_frequency=args.halc_min_frequency,
+            max_chars=args.halc_max_chars,
+            max_entries=args.halc_max_entries,
+        )
+        candidate_rows = []
+        for entry in candidates:
+            surface_bytes = len(entry.surface.encode("utf-8"))
+            candidate_rows.append({
+                **entry.to_dict(),
+                "utf8_bytes": surface_bytes,
+                "standalone_gross_token_savings_upper_bound": entry.frequency * (surface_bytes - 1),
+                "embedding_rows_required_if_approved": 1,
+                "review_required": True,
+            })
+        candidate_report = {
+            "schema": "adgi-halc-candidate-review-report-v1",
+            "admission_status": "candidate_only",
+            "model_training_allowed": False,
+            "source_split": "train_only",
+            "validation_fraction": args.validation_fraction,
+            "seed": args.seed,
+            "training_document_count": len(training_records),
+            "training_partition_sha256": _canonical_json_sha256(training_records),
+            "training_utf8_bytes": sum(len(text.encode("utf-8")) for text in training_texts),
+            "candidate_count": len(candidate_rows),
+            "candidate_metrics_note": (
+                "Frequency is a per-document non-overlapping occurrence count. "
+                "Savings are standalone upper bounds against UTF-8 byte fallback, not additive or measured DP savings; "
+                "overlapping candidates compete. No candidate is approved automatically."
+            ),
+            "candidates": candidate_rows,
+        }
+        with open(args.halc_candidate_output, "x", encoding="utf-8") as handle:
+            json.dump(candidate_report, handle, ensure_ascii=False, indent=2, allow_nan=False)
+            handle.write("\\n")
+        print(json.dumps({
+            "status": "halc_candidate_report_created",
+            "report": args.halc_candidate_output,
+            "candidate_count": len(candidate_rows),
+            "training_partition_sha256": candidate_report["training_partition_sha256"],
+            "admission_status": "candidate_only",
+            "model_training_allowed": False,
+        }, ensure_ascii=False, indent=2))
+        return 0
     resume_payload = None
     if args.resume:
         resume_payload = torch.load(args.resume, map_location=args.device, weights_only=True)
