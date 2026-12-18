@@ -18,7 +18,7 @@ from scripts.context_heldout_composition_experiment import (
 )
 
 
-def tiny_lcsi_model(role_conditioning=True, output_readout=True, activation_checkpointing=False):
+def tiny_lcsi_model(role_conditioning=True, output_readout=True, activation_checkpointing=False, role_only_queries=False):
     if not role_conditioning:
         output_readout = False
     return build_model(NativeTransformerConfig(
@@ -27,6 +27,7 @@ def tiny_lcsi_model(role_conditioning=True, output_readout=True, activation_chec
         context_types=6, tie_embeddings=False, enable_lcsi=True,
         enable_lcsi_role_conditioning=role_conditioning,
         enable_lcsi_role_output_readout=output_readout,
+        enable_lcsi_role_only_queries=role_only_queries,
         activation_checkpointing=activation_checkpointing,
     ))
 
@@ -315,7 +316,7 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         self.assertTrue(torch.equal(before[0], model.cognitive_state_role_embedding.weight[0]))
 
     def test_role_ids_align_with_text_positions_when_context_prefix_is_prepended(self):
-        model = tiny_lcsi_model()
+        model = tiny_lcsi_model(role_only_queries=True)
         model.eval()
         prompt = torch.tensor([[1, PROMPT[1], PROMPT[2]]], dtype=torch.long)
         context_ids = torch.tensor([[40, 41]], dtype=torch.long)
