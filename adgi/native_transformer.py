@@ -29,6 +29,7 @@ class NativeTransformerConfig:
  tie_embeddings:bool=True
  context_types:int=6
  enable_lcsi:bool=False
+ enable_lcsi_role_conditioning:bool=False
  activation_checkpointing:bool=False
  ffn_type:str="swiglu"
  moe_num_experts:int=4
@@ -50,6 +51,8 @@ class NativeTransformerConfig:
   if self.n_kv_heads<=0 or self.n_heads%self.n_kv_heads: raise ValueError("n_heads must be divisible by n_kv_heads")
   if (self.d_model//self.n_heads)%2: raise ValueError("head_dim must be even for RoPE")
   if self.context_types<6: raise ValueError("context_types must cover all ADGI context channels")
+  if not isinstance(self.enable_lcsi_role_conditioning,bool): raise ValueError("enable_lcsi_role_conditioning must be boolean")
+  if self.enable_lcsi_role_conditioning and not self.enable_lcsi: raise ValueError("LCSI role conditioning requires enable_lcsi=True")
   if self.d_ff<=0 or self.max_seq_len<=0 or self.rope_theta<=0: raise ValueError("invalid sequence or FFN configuration")
   if self.max_position_embeddings is not None and (isinstance(self.max_position_embeddings,bool) or not isinstance(self.max_position_embeddings,int) or self.max_position_embeddings<=0): raise ValueError("max_position_embeddings must be a positive integer when set")
   if self.max_position_embeddings is not None and self.max_position_embeddings<self.max_seq_len: raise ValueError("max_position_embeddings must be >= max_seq_len")
@@ -344,14 +347,16 @@ if torch is not None:
      nn.GELU(),
      nn.Linear(config.d_model*2,config.d_model),
     )
-    self.cognitive_state_role_embedding=nn.Embedding(3,config.d_model)
+    if config.enable_lcsi_role_conditioning:
+     self.cognitive_state_role_embedding=nn.Embedding(3,config.d_model)
    self.apply(self._init_weights)
    # A zero-initialized residual output preserves the pre-encoder behavior for
    # existing LCSI checkpoints while allowing the typed record encoder to learn.
    if config.enable_lcsi:
     nn.init.zeros_(self.cognitive_state_record_mlp[2].weight)
     nn.init.zeros_(self.cognitive_state_record_mlp[2].bias)
-    nn.init.zeros_(self.cognitive_state_role_embedding.weight)
+    if config.enable_lcsi_role_conditioning:
+     nn.init.zeros_(self.cognitive_state_role_embedding.weight)
    if config.tie_embeddings: self.lm_head.weight=self.token_embedding.weight
   def _reject_reserved_input_ids(self,input_ids,field_name):
    if self._reserved_token_id_tensor.numel() and input_ids.numel():
@@ -524,8 +529,8 @@ if torch is not None:
     raise ValueError("non-default cognitive state mode requires state inputs")
    cognitive_state_role_embeddings=None
    if cognitive_state_role_ids is not None:
-    if not self.config.enable_lcsi or cognitive_state_vectors is None:
-     raise ValueError("cognitive_state_role_ids require LCSI state inputs")
+    if not self.config.enable_lcsi_role_conditioning or cognitive_state_vectors is None:
+     raise ValueError("cognitive_state_role_ids require enable_lcsi_role_conditioning and LCSI state inputs")
     if cognitive_state_mode!="cross_attention":
      raise ValueError("cognitive_state_role_ids require cross_attention mode")
     if cognitive_state_role_ids.shape!=input_ids.shape or cognitive_state_role_ids.device!=input_ids.device:
