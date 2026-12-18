@@ -2,6 +2,7 @@ import unittest
 
 import torch
 
+from scripts.context_heldout_composition_experiment import HELDOUT_BY_SEED as BASELINE_HELDOUT_BY_SEED
 from scripts.typed_context_readout_diagnostic import (
     COMBINATIONS, FACTOR_VALUES, HELDOUT_BY_SEED, OUTPUT_IDS,
     FactorizedTypedReadout, ReadoutConfig, copy_oracle, decode_records,
@@ -48,6 +49,10 @@ class TypedContextReadoutDiagnosticTests(unittest.TestCase):
                 self.assertEqual(len({c for c, h in train if h == value}), 3)
             covered.update(test)
         self.assertEqual(covered, set(COMBINATIONS))
+
+    def test_matching_schedule_is_unique_and_exactly_matches_baseline(self):
+        self.assertEqual(len({frozenset(m) for m in HELDOUT_BY_SEED}), len(HELDOUT_BY_SEED))
+        self.assertEqual(HELDOUT_BY_SEED, BASELINE_HELDOUT_BY_SEED)
 
     def test_neural_readout_generation_is_permutation_invariant(self):
         torch.manual_seed(7)
@@ -100,6 +105,8 @@ class TypedContextReadoutDiagnosticTests(unittest.TestCase):
         self.assertEqual(len(rows), 8)
         self.assertEqual({r["permutation"] for r in rows}, {0, 1})
         self.assertTrue(all(len(r["predicted"]) == 2 for r in rows))
+        self.assertTrue(all("second_correct_given_gold_first" in r for r in rows))
+        self.assertTrue(all("second_correct_given_predicted_first" in r for r in rows))
 
 
 if __name__ == "__main__":
