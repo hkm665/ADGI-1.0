@@ -261,19 +261,48 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
 
     def test_role_ids_align_with_text_positions_when_context_prefix_is_prepended(self):
         model = tiny_lcsi_model()
+        model.eval()
         prompt = torch.tensor([[1, PROMPT[1], PROMPT[2]]], dtype=torch.long)
         context_ids = torch.tensor([[40, 41]], dtype=torch.long)
         context_types = torch.tensor([[
             TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID,
         ]], dtype=torch.long)
         state_vectors, state_mask = encode_state(model, context_ids, context_types)
+        prompt_roles = torch.tensor([[0, 0, 1]], dtype=torch.long)
+        full_roles = torch.tensor([[0, 0, 1, 2]], dtype=torch.long)
+        gold_first = torch.tensor([[OUTPUT_VALUE_IDS[2]]], dtype=torch.long)
+
         output = model(
             prompt, context_input_ids=context_ids, context_type_ids=context_types,
             cognitive_state_vectors=state_vectors, cognitive_state_mask=state_mask,
             cognitive_state_mode="cross_attention",
-            cognitive_state_role_ids=torch.tensor([[0, 0, 1]], dtype=torch.long),
+            cognitive_state_role_ids=prompt_roles,
         )
         self.assertEqual(output["logits"].shape, (1, 5, 64))
+
+        teacher_forced = model(
+            torch.cat((prompt, gold_first), dim=1),
+            context_input_ids=context_ids, context_type_ids=context_types,
+            cognitive_state_vectors=state_vectors, cognitive_state_mask=state_mask,
+            cognitive_state_mode="cross_attention", cognitive_state_role_ids=full_roles,
+        )
+        prefill = model(
+            prompt, context_input_ids=context_ids, context_type_ids=context_types,
+            cognitive_state_vectors=state_vectors, cognitive_state_mask=state_mask,
+            cognitive_state_mode="cross_attention", cognitive_state_role_ids=prompt_roles,
+            use_cache=True,
+        )
+        incremental_gold = model(
+            gold_first, past_key_values=prefill["past_key_values"],
+            cognitive_state_vectors=state_vectors, cognitive_state_mask=state_mask,
+            cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=torch.tensor([[2]], dtype=torch.long), use_cache=True,
+        )
+        self.assertTrue(torch.allclose(
+            teacher_forced["logits"][:, context_ids.shape[1] + len(PROMPT) - 1, :],
+            incremental_gold["logits"][:, -1, :], atol=1e-5, rtol=1e-5,
+        ))
+
         generated = model.generate(
             prompt, max_new_tokens=2,
             context_input_ids=context_ids, context_type_ids=context_types,
@@ -281,6 +310,16 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
             cognitive_state_mode="cross_attention",
             cognitive_state_role_ids=torch.tensor([ROLE_SCHEDULE], dtype=torch.long),
         )
+        first = prefill["logits"][:, -1, :].argmax(dim=-1, keepdim=True)
+        incremental_predicted = model(
+            first, past_key_values=prefill["past_key_values"],
+            cognitive_state_vectors=state_vectors, cognitive_state_mask=state_mask,
+            cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=torch.tensor([[2]], dtype=torch.long), use_cache=True,
+        )
+        second = incremental_predicted["logits"][:, -1, :].argmax(dim=-1, keepdim=True)
+        expected = torch.cat((prompt, first, second), dim=1)
+        self.assertTrue(torch.equal(generated, expected))
         self.assertEqual(generated.shape, (1, 5))
 
     def test_role_conditioned_lcsi_layer_range_execution(self):
