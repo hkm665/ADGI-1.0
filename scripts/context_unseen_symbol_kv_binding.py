@@ -17,6 +17,7 @@ from scripts.context_multihop_variable_binding_experiment import (
 )
 
 TRAIN_IDS = tuple(range(10, 42))
+EVAL_SEEN_IDS = tuple(range(10, 22))
 HELDOUT_IDS = tuple(range(42, 54))
 CONSTANT_IDS = tuple(range(60, 64))
 STEPS = 600
@@ -240,7 +241,7 @@ def run(output,steps):
             (model,reader),train_ev=train(seed,schedule,mode)
             train_ev["schedule_sha256"]=sched_hash
             split_results=[]
-            for split,ids in (("seen",TRAIN_IDS),("unseen",HELDOUT_IDS)):
+            for split,ids in (("seen",EVAL_SEEN_IDS),("unseen",HELDOUT_IDS)):
                 depths=[]
                 for depth in EVAL_DEPTHS:
                     rng=random.Random(seed*1009+depth+(0 if split=="seen" else 90001))
@@ -284,7 +285,7 @@ def run(output,steps):
             s["initializations"][mode_index]["training"]["heldout_embedding_rows_unchanged"] for s in per_seed)
     result={"schema_version":1,"experiment":"iterative KV unseen-symbol and initialization generalization",
         "scope":"synthetic unique-LHS binding only; no natural-language or conflict-resolution claim",
-        "train_variable_ids":list(TRAIN_IDS),"heldout_variable_ids":list(HELDOUT_IDS),
+        "train_variable_ids":list(TRAIN_IDS),"eval_seen_variable_ids":list(EVAL_SEEN_IDS),\n        "heldout_variable_ids":list(HELDOUT_IDS),
         "constant_ids":list(CONSTANT_IDS),"train_depths":list(TRAIN_DEPTHS),
         "evaluation_depths":list(EVAL_DEPTHS),"steps_per_seed":steps,"minimum_accuracy":MIN_ACCURACY,
         "per_seed":per_seed,"acceptance_gates":gates,
