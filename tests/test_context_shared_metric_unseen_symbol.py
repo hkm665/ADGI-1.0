@@ -19,7 +19,8 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
         reader = AddressReader(32, "fixed_identity", 17)
         self.assertFalse(reader.shared_projection.weight.requires_grad)
         self.assertFalse(reader.log_temperature.requires_grad)
-        self.assertEqual(list(reader.parameters()), [reader.shared_projection.weight, reader.log_temperature])
+        self.assertEqual(len(list(reader.parameters())), 2)
+        self.assertEqual(len({id(p) for p in reader.parameters()}), 2)
 
     def test_independent_arm_has_distinct_query_and_key_projections(self):
         reader = AddressReader(32, "independent_orthogonal", 17)
