@@ -321,6 +321,18 @@ def main(output_path="artifacts/context_lcsi_slot_role_ablation.json", steps=STE
         "control_slot_embedding_receives_no_gradient": all(
             not r["control"]["training"]["slot_embedding_gradient_nonzero_seen"] for r in results
         ),
+        "candidate_slot_embedding_parameters_update": all(
+            r["candidate"]["training"]["slot_embedding_changed"] for r in results
+        ),
+        "control_slot_embedding_parameters_remain_frozen": all(
+            not r["control"]["training"]["slot_embedding_changed"] for r in results
+        ),
+        "paired_eval_record_order_schedule_identical_across_conditions": all(
+            row["paired_permutation_schedule_identical"]
+            for result in results
+            for arm in ("control", "candidate")
+            for row in result[arm]["depth_results"]
+        ),
         "candidate_all_original_depths_accuracy": all(
             summary[str(d)]["original"]["candidate_min_seed"] >= MIN_ACCURACY for d in EVAL_DEPTHS
         ),
