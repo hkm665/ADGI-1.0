@@ -136,7 +136,7 @@ def module_digest(module):
     digest = hashlib.sha256()
     for name, parameter in sorted(module.named_parameters()):
         digest.update(name.encode("utf-8"))
-        digest.update(bytes(parameter.detach().cpu().contiguous().reshape(1).view(torch.uint8).reshape(-1).tolist()))
+        digest.update(bytes(parameter.detach().cpu().contiguous().reshape(-1).view(torch.uint8).reshape(-1).tolist()))
     return digest.hexdigest()
 
 
@@ -147,7 +147,7 @@ def parameter_digest(model, slots):
         + [(f"slots.{n}", p) for n, p in slots.named_parameters()]
     ):
         digest.update(name.encode("utf-8"))
-        digest.update(bytes(parameter.detach().cpu().contiguous().reshape(1).view(torch.uint8).reshape(-1).tolist()))
+        digest.update(bytes(parameter.detach().cpu().contiguous().reshape(-1).view(torch.uint8).reshape(-1).tolist()))
     return digest.hexdigest()
 
 
