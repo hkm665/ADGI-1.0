@@ -221,6 +221,7 @@ def train(seed, schedule, init_mode):
     initial_reader_snapshot = copy.deepcopy(reader).eval()
     initial_model_sha256 = _module_state_digest(model)
     initial_reader_sha256 = _module_state_digest(reader)
+    post_construction_rng_state_sha256 = hashlib.sha256(_tensor_bytes(torch.get_rng_state())).hexdigest()
     torch.manual_seed(seed + 500003)
     training_rng_state_sha256 = hashlib.sha256(_tensor_bytes(torch.get_rng_state())).hexdigest()
     train_geometry_before = _embedding_geometry(model.token_embedding.weight[list(TRAIN_IDS)])
@@ -267,6 +268,7 @@ def train(seed, schedule, init_mode):
         "initial_model_sha256":initial_model_sha256,
         "initial_reader_sha256":initial_reader_sha256,
         "training_rng_state_sha256":training_rng_state_sha256,
+        "post_construction_rng_state_sha256":post_construction_rng_state_sha256,
         "train_embedding_geometry_before":train_geometry_before,
         "train_embedding_geometry_after":train_geometry_after,
         "loss_first_20":statistics.mean(losses[:20]),"loss_last_20":statistics.mean(losses[-20:]),
@@ -561,6 +563,7 @@ def run(output,steps):
     )
     result={"schema_version":1,"experiment":"iterative KV unseen-symbol and initialization generalization",
         "scope":"synthetic unique-LHS binding only; no natural-language or conflict-resolution claim",
+        "paired_control_note":"Transformer module state and post-construction training RNG are matched across arms; reader initialization is mode-specific and intentionally differs.",
         "train_variable_ids":list(TRAIN_IDS),"eval_seen_variable_ids":list(EVAL_SEEN_IDS),
         "heldout_variable_ids":list(HELDOUT_IDS),
         "constant_ids":list(CONSTANT_IDS),"train_depths":list(TRAIN_DEPTHS),
