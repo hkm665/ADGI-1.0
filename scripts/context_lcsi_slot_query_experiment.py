@@ -565,22 +565,22 @@ def main():
             }
 
         hidden_role_eval = evaluate_arm(hidden_role_model)
-        role_only_slot_query_eval = evaluate_arm(slot_hidden_role_model)
+        role_only_slot_query_eval = evaluate_arm(role_only_slot_query_model)
         hidden_role_counts = parameter_counts(hidden_role_model)
-        role_only_slot_query_counts = parameter_counts(slot_hidden_role_model)
+        role_only_slot_query_counts = parameter_counts(role_only_slot_query_model)
         initial_equal = (
             hidden_role_training["initial_parameter_fingerprint"] == shared_initial_fingerprint
-            and slot_hidden_role_training["initial_parameter_fingerprint"] == shared_initial_fingerprint
+            and role_only_slot_query_training["initial_parameter_fingerprint"] == shared_initial_fingerprint
         )
         batches_equal = (
             hidden_role_training["training_batch_schedule_sha256"]
-            == slot_hidden_role_training["training_batch_schedule_sha256"]
+            == role_only_slot_query_training["training_batch_schedule_sha256"]
         )
         optimizer_states_equal = (
             hidden_role_training["optimizer_initial_state_sha256"]
-            == slot_hidden_role_training["optimizer_initial_state_sha256"]
+            == role_only_slot_query_training["optimizer_initial_state_sha256"]
         )
-        counts_equal = hidden_role_counts == slot_hidden_role_counts
+        counts_equal = hidden_role_counts == role_only_slot_query_counts
         paired_integrity.append({
             "seed": seed,
             "initial_state_identical_to_shared_template": initial_equal,
@@ -594,7 +594,7 @@ def main():
             "hidden_plus_role_query_enabled": False,
             "role_only_slot_query_enabled": True,
             "hidden_plus_role_query_parameter_counts": hidden_role_counts,
-            "role_only_slot_query_parameter_counts": slot_hidden_role_counts,
+            "role_only_slot_query_parameter_counts": role_only_slot_query_counts,
         })
         delta_metrics = (
             "content_accuracy", "channel_accuracy", "joint_accuracy",
@@ -605,9 +605,9 @@ def main():
             "seed": seed,
             "heldout_combinations": [list(x) for x in heldout_combinations],
             "hidden_plus_role_query": {"training": hidden_role_training, **hidden_role_eval},
-            "role_only_slot_query": {"training": slot_hidden_role_training, **slot_hidden_role_eval},
+            "role_only_slot_query": {"training": role_only_slot_query_training, **role_only_slot_query_eval},
             "paired_delta_slot_query_minus_hidden_role_query": {
-                metric: slot_hidden_role_eval["heldout"][metric] - hidden_role_eval["heldout"][metric]
+                metric: role_only_slot_query_eval["heldout"][metric] - hidden_role_eval["heldout"][metric]
                 for metric in delta_metrics
             },
         })
