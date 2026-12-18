@@ -143,6 +143,74 @@ def _embedding_geometry(rows):
         "condition_number": largest / max(smallest, 1e-12),
     }
 
+
+def _tensor_bytes(value):
+    raw = (
+        value.detach().to(device="cpu").contiguous().reshape(-1)
+        .view(torch.uint8).clone()
+    )
+    payload = bytes(raw.untyped_storage())
+    if len(payload) != raw.numel():
+        raise RuntimeError("tensor byte payload length does not match uint8 view")
+    return payload
+
+
+def _parameter_digest(parameters):
+    digest = hashlib.sha256()
+    for name, value in parameters:
+        digest.update(name.encode())
+        digest.update(str(value.dtype).encode())
+        digest.update(str(tuple(value.shape)).encode())
+        digest.update(_tensor_bytes(value))
+    return digest.hexdigest()
+
+
+def _module_state_digest(module):
+    state = list(module.named_parameters())
+    state.extend((f"buffer:{name}", value) for name, value in module.named_buffers())
+    return _parameter_digest(state)
+
+
+def _address_mass_audit(records, expected_lhs, expected_rhs, distribution):
+    lhs_ids = [int(lhs) for lhs, _relation, _rhs in records]
+    if len(set(lhs_ids)) != len(lhs_ids):
+        raise ValueError("record LHS addresses must be unique")
+    expected_keys = {str(lhs) for lhs in lhs_ids}
+    if set(distribution) != expected_keys:
+        raise ValueError("attention distribution must contain each LHS address exactly once")
+    probabilities = [float(distribution[key]) for key in expected_keys]
+    if any(not math.isfinite(value) or value < 0.0 for value in probabilities):
+        raise ValueError("attention distribution must contain finite non-negative mass")
+    if not math.isclose(sum(probabilities), 1.0, rel_tol=0.0, abs_tol=1e-5):
+        raise ValueError("attention distribution must sum to one")
+    gold_records = [row for row in records if row[0] == expected_lhs]
+    if len(gold_records) != 1 or gold_records[0][2] != expected_rhs:
+        raise ValueError("expected query must identify exactly one gold record with the expected RHS")
+    gold_mass = float(distribution[str(expected_lhs)])
+    distractors = [
+        lhs for lhs, _relation, rhs in records
+        if lhs != expected_lhs and rhs == expected_rhs
+    ]
+    other_rhs = [
+        lhs for lhs, _relation, rhs in records
+        if lhs != expected_lhs and rhs != expected_rhs
+    ]
+    distractor_mass = sum(float(distribution[str(lhs)]) for lhs in distractors)
+    other_rhs_mass = sum(float(distribution[str(lhs)]) for lhs in other_rhs)
+    total_mass = gold_mass + distractor_mass + other_rhs_mass
+    return {
+        "gold_record_attention_mass": gold_mass,
+        "same_rhs_distractor_attention_mass": distractor_mass,
+        "other_rhs_attention_mass": other_rhs_mass,
+        "total_attention_mass": total_mass,
+        "same_rhs_distractor_record_count": len(distractors),
+    }
+
+
+def _mean_present(values):
+    present = [value for value in values if value is not None]
+    return statistics.mean(present) if present else None
+
 def train(seed, schedule, init_mode):
     torch.manual_seed(seed)
     model = build_model(seed)
@@ -151,6 +219,11 @@ def train(seed, schedule, init_mode):
     # identity prior from generalization learned during optimization.
     initial_model_snapshot = copy.deepcopy(model).eval()
     initial_reader_snapshot = copy.deepcopy(reader).eval()
+    initial_model_sha256 = _module_state_digest(model)
+    initial_reader_sha256 = _module_state_digest(reader)
+    post_construction_rng_state_sha256 = hashlib.sha256(_tensor_bytes(torch.get_rng_state())).hexdigest()
+    torch.manual_seed(seed + 500003)
+    training_rng_state_sha256 = hashlib.sha256(_tensor_bytes(torch.get_rng_state())).hexdigest()
     train_geometry_before = _embedding_geometry(model.token_embedding.weight[list(TRAIN_IDS)])
     heldout_before = model.token_embedding.weight[list(HELDOUT_IDS)].detach().clone()
     # Held-out symbol rows may be read, but never receive gradient updates.
@@ -192,6 +265,10 @@ def train(seed, schedule, init_mode):
     return (model.eval(),reader.eval()), {
         "seed":seed,"init_mode":init_mode,"steps":len(schedule),
         "changed_parameter_count":changed,"heldout_embedding_rows_unchanged":heldout_unchanged,
+        "initial_model_sha256":initial_model_sha256,
+        "initial_reader_sha256":initial_reader_sha256,
+        "training_rng_state_sha256":training_rng_state_sha256,
+        "post_construction_rng_state_sha256":post_construction_rng_state_sha256,
         "train_embedding_geometry_before":train_geometry_before,
         "train_embedding_geometry_after":train_geometry_after,
         "loss_first_20":statistics.mean(losses[:20]),"loss_last_20":statistics.mean(losses[-20:]),
@@ -209,8 +286,20 @@ def step(model,reader,current,records):
     pred=int(probs.argmax(-1).item())
     entropy=float((-(weights*weights.clamp_min(1e-12).log()).sum(-1)).item())
     order=int(weights.argmax(-1).item())
+    lhs_values = [int(value) for value in lhs[0].tolist()]
+    if len(set(lhs_values)) != len(lhs_values):
+        raise ValueError("record LHS addresses must be unique")
+    address_distribution = {
+        str(lhs_values[index]): float(weights[0, index].item())
+        for index in range(lhs.shape[1])
+    }
+    if len(address_distribution) != len(records) or not math.isclose(
+        sum(address_distribution.values()), 1.0, rel_tol=0.0, abs_tol=1e-5
+    ):
+        raise RuntimeError("logical address attention distribution is incomplete or unnormalized")
     return pred, {"query":current,"top1_lhs":records[order][0],
         "top1_weight":float(weights[0,order].item()),"attention_entropy":entropy,
+        "address_distribution_by_lhs":address_distribution,
         "predicted_next":pred}
 
 @torch.no_grad()
@@ -230,29 +319,62 @@ def evaluate(model,reader,programs):
         # afterwards by the evaluator to align the diagnostic trace.
         pred,trace=predict(model,reader,p["query_variable"],p["records"])
         correct_lhs=[]; query_identity=[]; retrieval_given_correct_query=[]; hop_token=[]
+        per_hop_executed=[]
+        gold_record_mass=[]; same_rhs_distractor_mass=[]; other_rhs_mass=[]; total_attention_mass=[]; same_rhs_distractor_count=[]
         for h in range(len(p["path"])):
             expected_query=p["path"][h]
             expected_next=(p["path"][h+1] if h+1<len(p["path"]) else p["target"])
             if h>=len(trace):
+                per_hop_executed.append(False)
                 query_identity.append(False)
                 retrieval_given_correct_query.append(None)
                 correct_lhs.append(False)
                 hop_token.append(False)
+                gold_record_mass.append(None)
+                same_rhs_distractor_mass.append(None)
+                other_rhs_mass.append(None)
+                total_attention_mass.append(None)
+                same_rhs_distractor_count.append(None)
                 continue
             diag=trace[h]
+            per_hop_executed.append(True)
             query_ok=diag["query"]==expected_query
             retrieval_ok=diag["top1_lhs"]==expected_query
             query_identity.append(query_ok)
             retrieval_given_correct_query.append(retrieval_ok if query_ok else None)
             correct_lhs.append(query_ok and retrieval_ok)
             hop_token.append(diag["predicted_next"]==expected_next)
+            if query_ok:
+                mass_audit = _address_mass_audit(
+                    p["records"], expected_query, expected_next,
+                    diag["address_distribution_by_lhs"],
+                )
+                gold_record_mass.append(mass_audit["gold_record_attention_mass"])
+                same_rhs_distractor_mass.append(mass_audit["same_rhs_distractor_attention_mass"])
+                other_rhs_mass.append(mass_audit["other_rhs_attention_mass"])
+                total_attention_mass.append(mass_audit["total_attention_mass"])
+                same_rhs_distractor_count.append(mass_audit["same_rhs_distractor_record_count"])
+            else:
+                gold_record_mass.append(None)
+                same_rhs_distractor_mass.append(None)
+                other_rhs_mass.append(None)
+                total_attention_mass.append(None)
+                same_rhs_distractor_count.append(None)
         first_error=next((h+1 for h in range(len(p["path"]))
             if h>=len(trace) or not query_identity[h] or not correct_lhs[h] or not hop_token[h]),None)
         rows.append({"gold":p["target"],"prediction":pred,"correct":pred==p["target"],
             "order_trace":trace,"per_hop_query_identity":query_identity,
             "per_hop_lhs_hit":correct_lhs,
             "per_hop_retrieval_given_correct_query":retrieval_given_correct_query,
-            "per_hop_token_correct":hop_token,"first_error_hop":first_error})
+            "per_hop_token_correct":hop_token,
+            "per_hop_executed":per_hop_executed,
+            "hops_reached":len(trace),
+            "per_hop_gold_record_attention_mass":gold_record_mass,
+            "per_hop_same_rhs_distractor_attention_mass":same_rhs_distractor_mass,
+            "per_hop_other_rhs_attention_mass":other_rhs_mass,
+            "per_hop_total_attention_mass":total_attention_mass,
+            "per_hop_same_rhs_distractor_record_count":same_rhs_distractor_count,
+            "first_error_hop":first_error})
     return rows
 
 def paired_order_programs(programs,seed):
@@ -308,6 +430,24 @@ def run(output,steps):
                             "next_hop_token_accuracy":statistics.mean(
                                 x["per_hop_token_correct"][hop] for x in hop_rows
                                 if hop<len(x["per_hop_token_correct"])),
+                            "hops_reached":sum(x["per_hop_executed"][hop] for x in hop_rows),
+                            "hop_execution_rate":statistics.mean(
+                                x["per_hop_executed"][hop] for x in hop_rows),
+                            "mass_audit_examples":sum(
+                                x["per_hop_gold_record_attention_mass"][hop] is not None
+                                for x in hop_rows),
+                            "mean_gold_record_attention_mass":_mean_present(
+                                x["per_hop_gold_record_attention_mass"][hop] for x in hop_rows),
+                            "mean_same_rhs_distractor_attention_mass":_mean_present(
+                                x["per_hop_same_rhs_distractor_attention_mass"][hop] for x in hop_rows),
+                            "mean_other_rhs_attention_mass":_mean_present(
+                                x["per_hop_other_rhs_attention_mass"][hop] for x in hop_rows),
+                            "mean_total_attention_mass":_mean_present(
+                                x["per_hop_total_attention_mass"][hop] for x in hop_rows),
+                            "same_rhs_distractor_example_count":sum(
+                                x["per_hop_same_rhs_distractor_record_count"][hop] is not None
+                                and x["per_hop_same_rhs_distractor_record_count"][hop] > 0
+                                for x in hop_rows),
                         })
                     depths.append({"depth":depth,"initial_accuracy":initial_acc,
                         "initial_order_invariance":initial_invariant,
@@ -322,6 +462,26 @@ def run(output,steps):
                             if v is not None),
                         "mean_hop_token_accuracy":statistics.mean(
                             v for x in evaluated for v in x["per_hop_token_correct"]),
+                        "mean_gold_record_attention_mass":_mean_present(
+                            v for x in evaluated for v in x["per_hop_gold_record_attention_mass"]),
+                        "mean_same_rhs_distractor_attention_mass":_mean_present(
+                            v for x in evaluated for v in x["per_hop_same_rhs_distractor_attention_mass"]),
+                        "mean_other_rhs_attention_mass":_mean_present(
+                            v for x in evaluated for v in x["per_hop_other_rhs_attention_mass"]),
+                        "mean_total_attention_mass":_mean_present(
+                            v for x in evaluated for v in x["per_hop_total_attention_mass"]),
+                        "max_abs_attention_mass_error":max(
+                            (abs(v - 1.0) for x in evaluated
+                             for v in x["per_hop_total_attention_mass"] if v is not None),
+                            default=None),
+                        "mass_audit_examples":sum(
+                            v is not None for x in evaluated
+                            for v in x["per_hop_gold_record_attention_mass"]),
+                        "hops_reached_total":sum(x["hops_reached"] for x in evaluated),
+                        "mean_hops_reached":statistics.mean(x["hops_reached"] for x in evaluated),
+                        "same_rhs_distractor_hop_count":sum(
+                            v is not None and v > 0 for x in evaluated
+                            for v in x["per_hop_same_rhs_distractor_record_count"]),
                         "mean_attention_entropy":statistics.mean(
                             d["attention_entropy"] for x in evaluated for d in x["order_trace"]),
                         "mean_top1_weight":statistics.mean(
@@ -355,8 +515,55 @@ def run(output,steps):
             for s in per_seed)
         gates[f"{mode}_heldout_embedding_rows_frozen"]=all(
             s["initializations"][mode_index]["training"]["heldout_embedding_rows_unchanged"] for s in per_seed)
+    gates["all_arms_share_paired_initial_model_per_seed"] = all(
+        len({row["training"]["initial_model_sha256"] for row in seed_row["initializations"]}) == 1
+        for seed_row in per_seed
+    )
+    gates["all_arms_share_training_rng_state_per_seed"] = all(
+        len({row["training"]["training_rng_state_sha256"] for row in seed_row["initializations"]}) == 1
+        for seed_row in per_seed
+    )
+    gates["address_mass_audit_has_correct_query_coverage"] = all(
+        depth_row["mass_audit_examples"] > 0
+        for seed_row in per_seed
+        for initialization in seed_row["initializations"]
+        for split in initialization["splits"]
+        for depth_row in split["depths"]
+    )
+    gates["address_mass_audit_is_finite"] = all(
+        math.isfinite(value)
+        for seed_row in per_seed
+        for initialization in seed_row["initializations"]
+        for split in initialization["splits"]
+        for depth_row in split["depths"]
+        for value in (
+            depth_row["mean_gold_record_attention_mass"],
+            depth_row["mean_same_rhs_distractor_attention_mass"],
+            depth_row["mean_other_rhs_attention_mass"],
+            depth_row["mean_total_attention_mass"],
+        )
+        if value is not None
+    )
+    gates["address_mass_partitions_sum_to_one"] = all(
+        depth_row["max_abs_attention_mass_error"] is not None
+        and depth_row["max_abs_attention_mass_error"] <= 1e-5
+        for seed_row in per_seed
+        for initialization in seed_row["initializations"]
+        for split in initialization["splits"]
+        for depth_row in split["depths"]
+    )
+    gates["duplicate_rhs_distractor_scenarios_reported"] = all(
+        sum(
+            depth_row["same_rhs_distractor_hop_count"]
+            for initialization in seed_row["initializations"]
+            for split in initialization["splits"]
+            for depth_row in split["depths"]
+        ) > 0
+        for seed_row in per_seed
+    )
     result={"schema_version":1,"experiment":"iterative KV unseen-symbol and initialization generalization",
         "scope":"synthetic unique-LHS binding only; no natural-language or conflict-resolution claim",
+        "paired_control_note":"Transformer module state and post-construction training RNG are matched across arms; reader initialization is mode-specific and intentionally differs.",
         "train_variable_ids":list(TRAIN_IDS),"eval_seen_variable_ids":list(EVAL_SEEN_IDS),
         "heldout_variable_ids":list(HELDOUT_IDS),
         "constant_ids":list(CONSTANT_IDS),"train_depths":list(TRAIN_DEPTHS),
