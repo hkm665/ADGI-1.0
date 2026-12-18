@@ -203,6 +203,7 @@ def evaluate(model, combinations):
         "content_correct": 0, "content_total": 0,
         "channel_correct": 0, "channel_total": 0,
         "joint_correct": 0, "joint_total": 0,
+        "format_correct": 0, "format_total": 0, "invalid_output_count": 0,
         "invalid_first_token_count": 0, "invalid_second_token_count": 0,
         "invalid_length_count": 0,
     }
@@ -215,6 +216,7 @@ def evaluate(model, combinations):
                 "content_correct": 0, "content_total": 0,
                 "channel_correct": 0, "channel_total": 0,
                 "joint_correct": 0, "joint_total": 0,
+                "format_correct": 0, "format_total": 0, "invalid_output_count": 0,
                 "invalid_first_token_count": 0, "invalid_second_token_count": 0,
                 "invalid_length_count": 0,
             })
@@ -246,10 +248,18 @@ def evaluate(model, combinations):
                 first_ok = scored["first_correct"]
                 second_ok = scored["second_correct"]
                 joint_ok = length_ok and scored["joint_correct"]
+                format_ok = length_ok and first_valid and second_valid
+                invalid_output = not format_ok
 
                 totals["content_total"] += 1
                 totals["channel_total"] += 1
                 totals["joint_total"] += 1
+                totals["format_total"] += 1
+                totals["format_correct"] += int(format_ok)
+                totals["invalid_output_count"] += int(invalid_output)
+                slot["format_total"] += 1
+                slot["format_correct"] += int(format_ok)
+                slot["invalid_output_count"] += int(invalid_output)
                 slot["content_total"] += 1
                 slot["channel_total"] += 1
                 slot["joint_total"] += 1
@@ -276,12 +286,13 @@ def evaluate(model, combinations):
                 slot["joint_correct"] += int(joint_ok)
 
     for slot in per_combo.values():
-        for metric in ("content", "channel", "joint"):
+        for metric in ("content", "channel", "joint", "format"):
             slot[f"{metric}_accuracy"] = slot[f"{metric}_correct"] / max(slot[f"{metric}_total"], 1)
     return {
         "content_accuracy": totals["content_correct"] / max(totals["content_total"], 1),
         "channel_accuracy": totals["channel_correct"] / max(totals["channel_total"], 1),
         "joint_accuracy": totals["joint_correct"] / max(totals["joint_total"], 1),
+        "format_accuracy": totals["format_correct"] / max(totals["format_total"], 1),
         "generated_token_count_per_example": 2,
         "prompt_token_count": len(PROMPT),
         "generation_api_calls": generation_api_calls,
@@ -289,10 +300,7 @@ def evaluate(model, combinations):
         "invalid_first_token_count": totals["invalid_first_token_count"],
         "invalid_second_token_count": totals["invalid_second_token_count"],
         "invalid_length_count": totals["invalid_length_count"],
-        "invalid_output_count": (
-            totals["invalid_first_token_count"] + totals["invalid_second_token_count"]
-            + totals["invalid_length_count"]
-        ),
+        "invalid_output_count": totals["invalid_output_count"],
         "content_confusion_rows_gold_cols_predicted": confusion["content"],
         "channel_confusion_rows_gold_cols_predicted": confusion["channel"],
         "per_combination": per_combo,
