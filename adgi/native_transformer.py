@@ -246,7 +246,7 @@ if torch is not None:
     self.cognitive_state_heads=c.n_heads
   def forward(self,x,attention_mask=None,*,segment_ids=None,past_key_value=None,position_offset=0,position_ids=None,position_ids_validated=False,use_cache=False,
               cognitive_state_vectors=None,cognitive_state_mask=None,cognitive_state_mode="pooled",
-              cognitive_state_role_embeddings=None): 
+              cognitive_state_role_embeddings=None,cognitive_state_role_query_mask=None): 
    attention_result=self.attention(
     self.attn_norm(x),attention_mask=attention_mask,segment_ids=segment_ids,past_key_value=past_key_value,
     position_offset=position_offset,position_ids=position_ids,
@@ -276,6 +276,13 @@ if torch is not None:
      raise ValueError("cognitive_state_role_embeddings must match current hidden states")
     if cognitive_state_role_embeddings.device!=x.device or cognitive_state_role_embeddings.dtype!=x.dtype:
      raise ValueError("cognitive_state_role_embeddings must match hidden-state device and dtype")
+   if cognitive_state_role_query_mask is not None:
+    if cognitive_state_role_query_mask.shape!=x.shape[:2] or cognitive_state_role_query_mask.device!=x.device:
+     raise ValueError("cognitive_state_role_query_mask must match current hidden-state positions and device")
+    if cognitive_state_role_query_mask.dtype!=torch.bool:
+     raise ValueError("cognitive_state_role_query_mask must be boolean")
+   elif self.cognitive_state_role_only_queries and cognitive_state_role_embeddings is not None:
+    raise ValueError("role-only queries require an output-role query mask")
    if cognitive_state_vectors is not None:
     if not hasattr(self,"cognitive_state_proj"):
      raise ValueError("cognitive state vectors require enable_lcsi=True")
@@ -314,7 +321,9 @@ if torch is not None:
       if cognitive_state_role_embeddings is None:
        query_hidden=x
       elif self.cognitive_state_role_only_queries:
-       query_hidden=cognitive_state_role_embeddings
+       if cognitive_state_role_query_mask is None:
+        raise ValueError("role-only queries require an output-role query mask")
+       query_hidden=torch.where(cognitive_state_role_query_mask.unsqueeze(-1),cognitive_state_role_embeddings,x)
       else:
        query_hidden=x+cognitive_state_role_embeddings
       q=self.cognitive_state_cross_q(query_hidden).view(b,t,heads,head_dim).transpose(1,2)
@@ -501,6 +510,7 @@ if torch is not None:
    if (self.config.enable_lcsi_role_output_readout or self.config.enable_lcsi_role_only_queries) and cognitive_state_role_ids is None:
     raise ValueError("LCSI role output readout/role-only queries require cognitive_state_role_ids")
    cognitive_state_role_embeddings=None
+   cognitive_state_role_query_mask=None
    if cognitive_state_role_ids is not None:
     if not self.config.enable_lcsi_role_conditioning or cognitive_state_vectors is None:
      raise ValueError("cognitive_state_role_ids require role-conditioned LCSI state inputs")
@@ -513,6 +523,7 @@ if torch is not None:
     if cognitive_state_role_ids.numel() and (cognitive_state_role_ids.min()<0 or cognitive_state_role_ids.max()>=3):
      raise ValueError("cognitive_state_role_ids must be 0 (neutral), 1 (content), or 2 (channel)")
     cognitive_state_role_embeddings=self.cognitive_state_role_embedding(cognitive_state_role_ids.long())
+    cognitive_state_role_query_mask=cognitive_state_role_ids.ne(0)
    presents=[]
    aux_losses=[]
    router_stats=[]
@@ -524,6 +535,7 @@ if torch is not None:
      cognitive_state_mask=cognitive_state_mask,
      cognitive_state_mode=cognitive_state_mode,
      cognitive_state_role_embeddings=cognitive_state_role_embeddings,
+     cognitive_state_role_query_mask=cognitive_state_role_query_mask,
      position_ids=position_ids,position_ids_validated=True,
     )
     if aux_loss is not None: aux_losses.append(aux_loss)
@@ -562,6 +574,12 @@ if torch is not None:
    if cognitive_state_vectors is None and cognitive_state_mode != "pooled":
     raise ValueError("non-default cognitive state mode requires state inputs")
    cognitive_state_role_embeddings=None
+   cognitive_state_role_query_mask=None
+   if self.config.enable_lcsi_role_only_queries:
+    if cognitive_state_vectors is None:
+     raise ValueError("LCSI role-only queries require cognitive_state_vectors")
+    if cognitive_state_role_ids is None:
+     raise ValueError("LCSI role-only queries require cognitive_state_role_ids")
    if cognitive_state_role_ids is not None:
     if not self.config.enable_lcsi_role_conditioning or cognitive_state_vectors is None:
      raise ValueError("cognitive_state_role_ids require enable_lcsi_role_conditioning and LCSI state inputs")
@@ -574,6 +592,7 @@ if torch is not None:
     if cognitive_state_role_ids.numel() and (cognitive_state_role_ids.min()<0 or cognitive_state_role_ids.max()>=3):
      raise ValueError("cognitive_state_role_ids must be 0 (neutral), 1 (content), or 2 (channel)")
     cognitive_state_role_embeddings=self.cognitive_state_role_embedding(cognitive_state_role_ids.long())
+    cognitive_state_role_query_mask=cognitive_state_role_ids.ne(0)
    if input_ids.ndim!=2: raise ValueError("input_ids must be [batch, sequence]")
    if segment_ids is not None:
     if segment_ids.shape!=input_ids.shape or segment_ids.device!=input_ids.device:
@@ -682,18 +701,19 @@ if torch is not None:
      # Bind each block at the call site and pass recurrent state explicitly so
      # gradients flow through both hidden states and LCSI state inputs.
      from torch.utils.checkpoint import checkpoint
-     def run_dense_block(hidden,state_vectors,role_embeddings,block=layer):
+     def run_dense_block(hidden,state_vectors,role_embeddings,role_query_mask,block=layer):
       result=block(
        hidden,attention_mask=attention_mask,segment_ids=segment_ids,past_key_value=None,
        position_offset=past_len,position_ids=position_ids,use_cache=False,
        cognitive_state_vectors=state_vectors,cognitive_state_mask=cognitive_state_mask,
        cognitive_state_mode=cognitive_state_mode,
        cognitive_state_role_embeddings=role_embeddings,
+       cognitive_state_role_query_mask=role_query_mask,
        position_ids_validated=True,
       )
       return result[0]
      x=checkpoint(
-      run_dense_block,x,cognitive_state_vectors,cognitive_state_role_embeddings,
+      run_dense_block,x,cognitive_state_vectors,cognitive_state_role_embeddings,cognitive_state_role_query_mask,
       use_reentrant=False,preserve_rng_state=True,
      )
      aux_loss=router_stats=None
@@ -705,6 +725,7 @@ if torch is not None:
       cognitive_state_mask=cognitive_state_mask,
       cognitive_state_mode=cognitive_state_mode,
       cognitive_state_role_embeddings=cognitive_state_role_embeddings,
+      cognitive_state_role_query_mask=cognitive_state_role_query_mask,
       position_ids_validated=True,
      )
      if use_cache:
