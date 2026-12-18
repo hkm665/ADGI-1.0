@@ -17,8 +17,9 @@ def tiny_model(role_only_queries=False):
 class LCSISlotQueryTests(unittest.TestCase):
     def _capture(self,model,roles):
         captured={}
-        handle=model.layers[0].cognitive_state_cross_q.register_forward_pre_hook(
-            lambda module,args: captured.setdefault("query",args[0].detach().clone()))
+        def capture_query(module,args):
+            captured["query"]=args[0].detach().clone()
+        handle=model.layers[0].cognitive_state_cross_q.register_forward_pre_hook(capture_query)
         ids=torch.tensor([[40,41]],dtype=torch.long)
         types=torch.tensor([[TASK_RECORD_CHANNEL_ID,EVIDENCE_RECORD_CHANNEL_ID]],dtype=torch.long)
         vectors,mask=encode_state(model,ids,types)
@@ -42,8 +43,10 @@ class LCSISlotQueryTests(unittest.TestCase):
         roles=[0,0,1,2,0]
         captured=self._capture(model,roles)
         expected=model.cognitive_state_role_embedding(torch.tensor([roles])).detach()
-        self.assertTrue(torch.equal(captured,expected))
-        self.assertFalse(torch.equal(captured[:,2],captured[:,3]))
+        self.assertTrue(torch.equal(captured[:,2],expected[:,2]))
+        self.assertTrue(torch.equal(captured[:,3],expected[:,3]))
+        self.assertFalse(torch.equal(captured[:,0],expected[:,0]))
+        self.assertFalse(torch.equal(captured[:,1],expected[:,1]))
 
     def test_default_role_query_still_uses_hidden_plus_role(self):
         model=tiny_model(False)
@@ -84,8 +87,8 @@ class LCSISlotQueryTests(unittest.TestCase):
         self.assertEqual(treatment_train["initial_parameter_fingerprint"],initial_fp)
         self.assertEqual(control_train["training_batch_schedule_sha256"],treatment_train["training_batch_schedule_sha256"])
         self.assertEqual(control_train["optimizer_initial_state_sha256"],treatment_train["optimizer_initial_state_sha256"])
-        self.assertIs(control_train["slot_query_enabled"],False)
-        self.assertIs(treatment_train["slot_query_enabled"],True)
+        self.assertIs(control_train["role_only_slot_query_enabled"],False)
+        self.assertIs(treatment_train["role_only_slot_query_enabled"],True)
         self.assertEqual(parameter_counts(control),parameter_counts(treatment))
         for training in (control_train,treatment_train):
             self.assertTrue(training["all_four_shared_input_value_rows_pass"])
