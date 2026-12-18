@@ -8,9 +8,9 @@ Parent branch at creation: `chatgpt/lcsi-canonical-clean-integration-20261215`
 
 ## Current authoritative snapshot — 2026-12-19
 
-- PR #133 is open, Draft, and unmerged. Current branch HEAD when this snapshot was refreshed: `57ffddfb5069ce95860598a853f479a028a00b75`; PR base remains `chatgpt/lcsi-canonical-clean-integration-20261215`.
-- Exact-current-HEAD workflows are pending: Package Build `50406819881`, Test suite `50406819859`, Native Transformer `50406819936`. No current-HEAD success is claimed until these exact runs complete.
-- The last code-bearing candidate snapshot `dbe29b4818e6cf4957d558136aeba60821389398` previously passed Package Build `50384764225`, Native Transformer `50384764498`, and Test suite `50384764130`. Subsequent PR #133 commits have been documentation and evidence-ledger updates; the exact file list must be checked before treating this as a code freeze.
+- PR #133 is open, Draft, and unmerged. Branch HEAD when this snapshot was refreshed: `960938f29d445e0f48cbad06b3cb1ea87ff8b93f`; PR base remains `chatgpt/lcsi-canonical-clean-integration-20261215`.
+- Exact-HEAD workflow status at `960938f`: Native Transformer `50407022437` is in progress; Package Build `50407022803` and Test suite `50407022501` are pending. No current-HEAD success is claimed until all required runs complete.
+- The last code-bearing candidate snapshot `dbe29b4818e6cf4957d558136aeba60821389398` previously passed Package Build `50384764225`, Native Transformer `50384764498`, and Test suite `50384764130`. Later PR #133 commits are documentation/evidence updates; verify changed files before treating this as a code freeze.
 - An installable wheel/sdist artifact exists from the earlier code-bearing snapshot: artifact `17265272036`, SHA-256 `58073f6db31aefc5505385f8e34598755ec57faecb46610a8e75487e0cfd11cd`. It is a temporary Actions artifact, not a permanent GitHub Release or PyPI publication. The current-HEAD package build is pending.
 - Canonical Transformer baseline: 48 physical layers. 80-layer work remains research-only.
 - Context targets: 128K tokens is the first stable end-to-end acceptance milestone; 256K tokens is the formal first-generation design target; 512K is subsequent research and 1M is the long-term research ceiling. The current runtime uses bounded 4,096-token active windows. Budget accounting and windowed execution exist, but end-to-end 128K capability and 256K semantic qualification are not yet established.
