@@ -132,6 +132,12 @@ class NativeHALCIntegrationTests(unittest.TestCase):
                 provider.tokenizer.decode(provider.tokenizer.encode(probe)),
                 probe,
             )
+            tampered = root / "tampered-halc.pt"
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            payload["tokenizer_metadata"]["entries"][0]["surface"] = "篡改后的词条"
+            torch.save(payload, tampered)
+            with self.assertRaisesRegex(Exception, "could not be loaded"):
+                NativeTransformerLanguageProvider.from_checkpoint(tampered)
 
     def test_candidate_report_uses_training_split_only_and_never_auto_approves(self):
         with tempfile.TemporaryDirectory() as directory:
