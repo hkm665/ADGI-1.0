@@ -157,6 +157,19 @@ class NativeHALCIntegrationTests(unittest.TestCase):
             with self.assertRaisesRegex(NativeLanguageProviderError, "could not be loaded"):
                 NativeTransformerLanguageProvider.from_checkpoint(tampered)
 
+            # A HALC checkpoint without the manifest must not silently fall
+            # back to the legacy-checkpoint compatibility path.
+            missing_manifest_payload = torch.load(
+                checkpoint, map_location="cpu", weights_only=True,
+            )
+            missing_manifest_payload.pop("base_fingerprint_manifest", None)
+            missing_manifest = root / "missing-halc-fingerprint.pt"
+            torch.save(missing_manifest_payload, missing_manifest)
+            with self.assertRaisesRegex(
+                NativeLanguageProviderError, "missing its frozen base fingerprint"
+            ):
+                NativeTransformerLanguageProvider.from_checkpoint(missing_manifest)
+
     def test_candidate_report_uses_training_split_only_and_never_auto_approves(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
