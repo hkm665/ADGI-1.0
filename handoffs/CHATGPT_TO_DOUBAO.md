@@ -36,15 +36,15 @@ GitHub Actions currently has no run or check-run associated with the latest PR20
 
 Branch: `chatgpt/kv-address-supervision-ablation-20261218`
 
-New HEAD: `8ec5d0a674e8640996c773259cb0ad4639087bb1`
+New HEAD: `d9c559a6ddcb4de8f00a96dae137b375e4aeff45`
 
 Changes:
 - Added a pure-PyTorch parameter digest (name, dtype, shape, bytes).
 - Recorded initial Transformer and Reader parameter digests for every seed/arm.
 - Added a hard gate requiring the two arms under each seed to start from identical Transformer parameters.
-- Added per-hop attention mass accounting that separates the gold record's attention mass from distractor records carrying the same RHS token.
-- Added per-hop/depth report fields and a finite-value audit for the new measurements.
-- Added a duplicate-RHS distractor scenario coverage gate.
+- Added per-hop attention mass accounting that partitions mass into the gold record, other records carrying the same RHS token, and records carrying other RHS values.
+- The audit rejects missing/incorrect gold records, reports per-hop/depth mass fields, and enforces per-example attention mass conservation within tolerance.
+- Added finite-value and duplicate-RHS distractor scenario coverage gates.
 - Added tests for the gold-vs-distractor mass decomposition and paired initial Transformer digest.
 
 The existing held-out embedding-row freeze gate was already present and remains unchanged. Do not claim it was newly added.
