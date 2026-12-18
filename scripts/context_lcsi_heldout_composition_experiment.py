@@ -75,6 +75,34 @@ def _parameter_group_evidence(model, initial, predicate):
     return result
 
 
+def _update_framed_digest(hasher, header, payload=b""):
+    """Hash a self-delimiting canonical record, including metadata and payload lengths."""
+    header_bytes = json.dumps(
+        header, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode("utf-8")
+    hasher.update(len(header_bytes).to_bytes(8, "little"))
+    hasher.update(header_bytes)
+    hasher.update(len(payload).to_bytes(8, "little"))
+    hasher.update(payload)
+
+
+def _update_batch_tensor_digest(hasher, name, tensor):
+    """Hash tensor bytes together with name, dtype, shape and explicit byte length."""
+    cpu_tensor = tensor.detach().cpu().contiguous()
+    raw = bytes(cpu_tensor.view(torch.uint8).reshape(-1).tolist())
+    _update_framed_digest(
+        hasher,
+        {
+            "kind": "training_tensor",
+            "name": name,
+            "dtype": str(cpu_tensor.dtype),
+            "shape": list(cpu_tensor.shape),
+            "byte_length": len(raw),
+        },
+        raw,
+    )
+
+
 def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state_dict=None):
     if steps <= 0:
         raise ValueError("steps must be positive")
@@ -107,18 +135,38 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
     last_gradient_evidence = None
     final_permutation_counts = {}
     batch_schedule_digest = hashlib.sha256()
+    _update_framed_digest(batch_schedule_digest, {
+        "kind": "training_schedule_identity",
+        "seed": seed,
+        "heldout_matching": [list(pair) for pair in heldout],
+        "steps": steps,
+        "role_schedule": list(ROLE_SCHEDULE),
+        "model_config": config.to_dict(),
+        "optimizer": {
+            "class": "AdamW",
+            "learning_rate": 0.006,
+            "weight_decay": 0.0,
+            "gradient_clip_norm": 1.0,
+        },
+    })
     train_combinations, heldout_combinations = split_factor_combinations(heldout)
 
     for _ in range(steps):
         (x, labels, context_ids, context_types), rows, permutations = make_training_batch(
             heldout, generator,
         )
-        for batch_tensor in (x, labels, context_ids, context_types):
-            raw = batch_tensor.detach().cpu().contiguous().view(torch.uint8).tolist()
-            batch_schedule_digest.update(bytes(raw))
-        batch_schedule_digest.update(json.dumps(
-            {"rows": rows, "permutations": permutations}, sort_keys=True,
-        ).encode("utf-8"))
+        for tensor_name, batch_tensor in (
+            ("input_ids", x),
+            ("labels", labels),
+            ("context_ids", context_ids),
+            ("context_types", context_types),
+        ):
+            _update_batch_tensor_digest(batch_schedule_digest, tensor_name, batch_tensor)
+        _update_framed_digest(batch_schedule_digest, {
+            "kind": "training_batch_order",
+            "rows": rows,
+            "permutations": permutations,
+        })
         optimizer.zero_grad(set_to_none=True)
         state_vectors, state_mask = encode_state(model, context_ids, context_types)
         model.train()
@@ -553,6 +601,9 @@ def main():
         "all_outputs_well_formed": all(row["final_readout"]["heldout"]["format_accuracy"] == 1.0 for row in rows),
         "teacher_forced_and_incremental_second_logits_match": all(row["final_readout"]["heldout"]["teacher_forced_incremental_consistency"] for row in rows),
         "manual_incremental_generation_matches_generate_api": all(row["final_readout"]["heldout"]["manual_incremental_generation_matches"] for row in rows),
+        "query_only_all_outputs_well_formed": all(row["query_only"]["heldout"]["format_accuracy"] == 1.0 for row in rows),
+        "query_only_teacher_forced_and_incremental_second_logits_match": all(row["query_only"]["heldout"]["teacher_forced_incremental_consistency"] for row in rows),
+        "query_only_manual_incremental_generation_matches_generate_api": all(row["query_only"]["heldout"]["manual_incremental_generation_matches"] for row in rows),
     }
     report = {
         "schema_version": "adgi-lcsi-four-value-heldout-role-query-and-output-readout-paired-v4",
