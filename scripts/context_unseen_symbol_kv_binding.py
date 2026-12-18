@@ -1,7 +1,7 @@
 """Held-out symbol generalization for iterative key-value variable binding.
 
-Train only on variable IDs 10..21. Evaluate both seen IDs and disjoint,
-never-trained IDs 22..33. Held-out embedding rows are gradient-masked and
+Train on variable IDs 10..41. Evaluate matched seen IDs 10..21 and disjoint,
+never-trained IDs 42..53. Held-out embedding rows are gradient-masked and
 checked bitwise. A copy distribution over RHS symbols permits unseen IDs to
 be emitted without training their LM-head rows. Synthetic mechanism evidence.
 """
@@ -56,6 +56,25 @@ def resolve(program):
         if hops > len(program["records"]): raise ValueError("cycle")
     return current, hops
 
+def copy_distribution_logits(weights, rhs_ids, vocab_size=VOCAB_SIZE):
+    """Aggregate attention mass by RHS token and return exact log probabilities."""
+    if weights.ndim != 2 or rhs_ids.shape != weights.shape:
+        raise ValueError("weights and rhs_ids must have matching [batch, records] shapes")
+    if rhs_ids.numel() and (int(rhs_ids.min()) < 0 or int(rhs_ids.max()) >= vocab_size):
+        raise ValueError("RHS token ID outside vocabulary")
+    probs = torch.zeros((weights.shape[0], vocab_size),
+                        dtype=weights.dtype, device=weights.device)
+    probs.scatter_add_(1, rhs_ids, weights)
+    # Absent symbols have exactly zero probability (logit -inf), rather than
+    # an artificial epsilon mass that changes the normalized copy distribution.
+    logits = torch.where(
+        probs > 0,
+        probs.clamp_min(torch.finfo(probs.dtype).tiny).log(),
+        torch.full_like(probs, float("-inf")),
+    )
+    return logits, probs
+
+
 class CopyKVReader(nn.Module):
     def __init__(self, d_model, init_mode, seed):
         super().__init__()
@@ -81,11 +100,7 @@ class CopyKVReader(nn.Module):
         weights = torch.softmax(scores, dim=-1)
         # Exact differentiable copy distribution: no LM-head row is needed
         # for a symbol that never appeared in training.
-        logits = torch.full((query.shape[0], VOCAB_SIZE), -30.0,
-                            dtype=weights.dtype, device=weights.device)
-        probs = torch.zeros_like(logits)
-        probs.scatter_add_(1, rhs_ids, weights)
-        logits = torch.where(probs > 0, probs.clamp_min(1e-12).log(), logits)
+        logits, _ = copy_distribution_logits(weights, rhs_ids, VOCAB_SIZE)
         return logits, weights
 
 def build_model(seed):
@@ -342,7 +357,8 @@ def run(output,steps):
             s["initializations"][mode_index]["training"]["heldout_embedding_rows_unchanged"] for s in per_seed)
     result={"schema_version":1,"experiment":"iterative KV unseen-symbol and initialization generalization",
         "scope":"synthetic unique-LHS binding only; no natural-language or conflict-resolution claim",
-        "train_variable_ids":list(TRAIN_IDS),"eval_seen_variable_ids":list(EVAL_SEEN_IDS),\n        "heldout_variable_ids":list(HELDOUT_IDS),
+        "train_variable_ids":list(TRAIN_IDS),"eval_seen_variable_ids":list(EVAL_SEEN_IDS),
+        "heldout_variable_ids":list(HELDOUT_IDS),
         "constant_ids":list(CONSTANT_IDS),"train_depths":list(TRAIN_DEPTHS),
         "evaluation_depths":list(EVAL_DEPTHS),"steps_per_seed":steps,"minimum_accuracy":MIN_ACCURACY,
         "per_seed":per_seed,"acceptance_gates":gates,
