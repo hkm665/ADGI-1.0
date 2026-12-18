@@ -40,6 +40,17 @@ class HeldoutJointAutoregressiveTests(unittest.TestCase):
         heldout_pairs = {pair for heldout in HELDOUT_BY_SEED for pair in heldout}
         self.assertEqual(heldout_pairs, set(COMBINATIONS))
 
+    def test_seed_schedule_uses_five_distinct_balanced_matchings(self):
+        self.assertEqual(len(HELDOUT_BY_SEED), 5)
+        self.assertEqual(len({frozenset(heldout) for heldout in HELDOUT_BY_SEED}), 5)
+        for heldout in HELDOUT_BY_SEED:
+            self.assertEqual({content for content, _ in heldout}, set(FACTOR_VALUES))
+            self.assertEqual({channel for _, channel in heldout}, set(FACTOR_VALUES))
+
+    def test_split_rejects_nonmatching_or_undersupported_holdouts(self):
+        with self.assertRaises(ValueError):
+            split_factor_combinations(((0, 0), (1, 1), (2, 2), (3, 0)))
+
     def test_input_value_ids_are_shared_between_fields(self):
         self.assertEqual(CONTENT_CONTEXT_IDS, CHANNEL_CONTEXT_IDS)
         self.assertEqual(CONTENT_CONTEXT_IDS, VALUE_CONTEXT_IDS)
