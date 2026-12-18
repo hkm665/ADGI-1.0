@@ -1,6 +1,6 @@
 """Held-out two-factor *joint autoregressive generation* experiment.
 
-Each example carries two typed context records and one fixed query. The model
+Each example carries two typed context records (task/evidence channels) and one fixed query. The model
 is trained to emit [content_output, channel_output] in one causal sequence.
 Evaluation calls the real generate() path once per example; no gold output is
 fed during evaluation. Synthetic mechanism evidence only.
@@ -30,8 +30,8 @@ CONTENT_CONTEXT_IDS = (40, 41)
 CHANNEL_CONTEXT_IDS = (42, 43)
 CONTENT_TARGET_IDS = (20, 21)
 CHANNEL_TARGET_IDS = (22, 23)
-CONTENT_FIELD_TYPE_ID = 1
-CHANNEL_FIELD_TYPE_ID = 2
+CONTENT_RECORD_CHANNEL_ID = 0
+CHANNEL_RECORD_CHANNEL_ID = 3
 QUERY_ID = 10
 BOS_ID = 1
 SEP_ID = 2
@@ -65,7 +65,7 @@ def encode_rows(rows):
             CONTENT_CONTEXT_IDS[content_bit],
             CHANNEL_CONTEXT_IDS[channel_bit],
         ])
-        context_types.append([CONTENT_FIELD_TYPE_ID, CHANNEL_FIELD_TYPE_ID])
+        context_types.append([CONTENT_RECORD_CHANNEL_ID, CHANNEL_RECORD_CHANNEL_ID])
     return tuple(torch.tensor(value, dtype=torch.long) for value in (x, labels, context_ids, context_types))
 
 
@@ -97,14 +97,14 @@ def _embedding_gradient_evidence(model):
         return {
             "content_value_embedding_gradient_nonzero": False,
             "channel_value_embedding_gradient_nonzero": False,
-            "content_field_type_gradient_nonzero": False,
-            "channel_field_type_gradient_nonzero": False,
+            "task_record_channel_gradient_nonzero": False,
+            "evidence_record_channel_gradient_nonzero": False,
         }
     return {
         "content_value_embedding_gradient_nonzero": bool(torch.count_nonzero(grad[40:42]).item()),
         "channel_value_embedding_gradient_nonzero": bool(torch.count_nonzero(grad[42:44]).item()),
-        "content_field_type_gradient_nonzero": bool(torch.count_nonzero(type_grad[CONTENT_FIELD_TYPE_ID]).item()),
-        "channel_field_type_gradient_nonzero": bool(torch.count_nonzero(type_grad[CHANNEL_FIELD_TYPE_ID]).item()),
+        "task_record_channel_gradient_nonzero": bool(torch.count_nonzero(type_grad[CONTENT_RECORD_CHANNEL_ID]).item()),
+        "evidence_record_channel_gradient_nonzero": bool(torch.count_nonzero(type_grad[CHANNEL_RECORD_CHANNEL_ID]).item()),
     }
 
 
@@ -122,8 +122,8 @@ def train_one_seed(seed, heldout):
         "parameters": parameter_fingerprint(model),
         "content_values": tensor_fingerprint(model.token_embedding.weight[40:42]),
         "channel_values": tensor_fingerprint(model.token_embedding.weight[42:44]),
-        "content_type": tensor_fingerprint(model.context_type_embedding.weight[CONTENT_FIELD_TYPE_ID]),
-        "channel_type": tensor_fingerprint(model.context_type_embedding.weight[CHANNEL_FIELD_TYPE_ID]),
+        "content_type": tensor_fingerprint(model.context_type_embedding.weight[CONTENT_RECORD_CHANNEL_ID]),
+        "channel_type": tensor_fingerprint(model.context_type_embedding.weight[CHANNEL_RECORD_CHANNEL_ID]),
     }
     generator = torch.Generator().manual_seed(seed + 1)
     last_gradients = {}
@@ -144,8 +144,8 @@ def train_one_seed(seed, heldout):
         "parameters": parameter_fingerprint(model),
         "content_values": tensor_fingerprint(model.token_embedding.weight[40:42]),
         "channel_values": tensor_fingerprint(model.token_embedding.weight[42:44]),
-        "content_type": tensor_fingerprint(model.context_type_embedding.weight[CONTENT_FIELD_TYPE_ID]),
-        "channel_type": tensor_fingerprint(model.context_type_embedding.weight[CHANNEL_FIELD_TYPE_ID]),
+        "content_type": tensor_fingerprint(model.context_type_embedding.weight[CONTENT_RECORD_CHANNEL_ID]),
+        "channel_type": tensor_fingerprint(model.context_type_embedding.weight[CHANNEL_RECORD_CHANNEL_ID]),
     }
     changes = {name: initial[name] != final[name] for name in initial}
     return model, {
@@ -158,8 +158,8 @@ def train_one_seed(seed, heldout):
         "parameters_changed": changes["parameters"],
         "content_value_embedding_changed": changes["content_values"],
         "channel_value_embedding_changed": changes["channel_values"],
-        "content_field_type_embedding_changed": changes["content_type"],
-        "channel_field_type_embedding_changed": changes["channel_type"],
+        "content_record_channel_embedding_changed": changes["content_type"],
+        "evidence_record_channel_embedding_changed": changes["channel_type"],
         "embedding_gradient_evidence": last_gradients,
         "token_embedding_and_lm_head_tied": model.token_embedding.weight.data_ptr() == model.lm_head.weight.data_ptr(),
     }
@@ -223,7 +223,7 @@ def evaluate(model, combinations):
                 CONTENT_CONTEXT_IDS[content_bit], CHANNEL_CONTEXT_IDS[channel_bit],
             ]] * EVAL_REPEATS, dtype=torch.long)
             context_types = torch.tensor([[
-                CONTENT_FIELD_TYPE_ID, CHANNEL_FIELD_TYPE_ID,
+                CONTENT_RECORD_CHANNEL_ID, CHANNEL_RECORD_CHANNEL_ID,
             ]] * EVAL_REPEATS, dtype=torch.long)
             generated = model.generate(
                 prompt, max_new_tokens=2,
@@ -359,7 +359,7 @@ def main():
         for row in results
         for key in (
             "content_value_embedding_changed", "channel_value_embedding_changed",
-            "content_field_type_embedding_changed", "channel_field_type_embedding_changed",
+            "content_record_channel_embedding_changed", "evidence_record_channel_embedding_changed",
         )
     )
     all_gradient_paths = all(
@@ -383,7 +383,7 @@ def main():
         "heldout_joint_composition_generalizes": min(heldout_joint) >= MIN_ACCURACY,
         "seen_combinations_are_learned": min(seen_content + seen_channel + seen_joint) >= MIN_ACCURACY,
         "parameters_updated_for_every_seed": all(row["training_diagnostics"]["parameters_changed"] for row in results),
-        "all_value_and_field_type_embeddings_updated": all_embedding_changes,
+        "all_value_and_record_channel_embeddings_updated": all_embedding_changes,
         "all_value_and_field_type_embeddings_receive_gradients": all_gradient_paths,
         "all_four_combinations_held_out_across_seeds": set(HELDOUT_BY_SEED) == set(COMBINATIONS),
         "invalid_outputs_absent_on_seen_and_heldout": all(
@@ -421,8 +421,8 @@ def main():
                 "channel": list(CHANNEL_CONTEXT_IDS),
             },
             "context_field_type_ids": {
-                "content": CONTENT_FIELD_TYPE_ID,
-                "channel": CHANNEL_FIELD_TYPE_ID,
+                "content": CONTENT_RECORD_CHANNEL_ID,
+                "channel": CHANNEL_RECORD_CHANNEL_ID,
             },
             "output_token_ids": {
                 "content_first": list(CONTENT_TARGET_IDS),
