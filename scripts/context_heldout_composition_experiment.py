@@ -19,6 +19,7 @@ from pathlib import Path
 import torch
 
 from adgi.native_transformer import NativeTransformerConfig, build_model
+from adgi.cognitive_context import CHANNELS
 
 SEEDS = (1729, 2718, 31415, 42424, 65537)
 COMBINATIONS = ((0, 0), (0, 1), (1, 0), (1, 1))
@@ -30,8 +31,8 @@ CONTENT_CONTEXT_IDS = (40, 41)
 CHANNEL_CONTEXT_IDS = (42, 43)
 CONTENT_TARGET_IDS = (20, 21)
 CHANNEL_TARGET_IDS = (22, 23)
-CONTENT_RECORD_CHANNEL_ID = 0
-CHANNEL_RECORD_CHANNEL_ID = 3
+TASK_RECORD_CHANNEL_ID = CHANNELS["task"]
+EVIDENCE_RECORD_CHANNEL_ID = CHANNELS["evidence"]
 QUERY_ID = 10
 BOS_ID = 1
 SEP_ID = 2
@@ -65,7 +66,7 @@ def encode_rows(rows):
             CONTENT_CONTEXT_IDS[content_bit],
             CHANNEL_CONTEXT_IDS[channel_bit],
         ])
-        context_types.append([CONTENT_RECORD_CHANNEL_ID, CHANNEL_RECORD_CHANNEL_ID])
+        context_types.append([TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID])
     return tuple(torch.tensor(value, dtype=torch.long) for value in (x, labels, context_ids, context_types))
 
 
@@ -103,8 +104,8 @@ def _embedding_gradient_evidence(model):
     return {
         "content_value_embedding_gradient_nonzero": bool(torch.count_nonzero(grad[40:42]).item()),
         "channel_value_embedding_gradient_nonzero": bool(torch.count_nonzero(grad[42:44]).item()),
-        "task_channel_gradient_nonzero": bool(torch.count_nonzero(type_grad[CONTENT_RECORD_CHANNEL_ID]).item()),
-        "evidence_channel_gradient_nonzero": bool(torch.count_nonzero(type_grad[CHANNEL_RECORD_CHANNEL_ID]).item()),
+        "task_channel_gradient_nonzero": bool(torch.count_nonzero(type_grad[TASK_RECORD_CHANNEL_ID]).item()),
+        "evidence_channel_gradient_nonzero": bool(torch.count_nonzero(type_grad[EVIDENCE_RECORD_CHANNEL_ID]).item()),
     }
 
 
@@ -122,8 +123,8 @@ def train_one_seed(seed, heldout):
         "parameters": parameter_fingerprint(model),
         "content_values": tensor_fingerprint(model.token_embedding.weight[40:42]),
         "channel_values": tensor_fingerprint(model.token_embedding.weight[42:44]),
-        "content_type": tensor_fingerprint(model.context_type_embedding.weight[CONTENT_RECORD_CHANNEL_ID]),
-        "channel_type": tensor_fingerprint(model.context_type_embedding.weight[CHANNEL_RECORD_CHANNEL_ID]),
+        "content_type": tensor_fingerprint(model.context_type_embedding.weight[TASK_RECORD_CHANNEL_ID]),
+        "channel_type": tensor_fingerprint(model.context_type_embedding.weight[EVIDENCE_RECORD_CHANNEL_ID]),
     }
     generator = torch.Generator().manual_seed(seed + 1)
     last_gradients = {}
@@ -144,8 +145,8 @@ def train_one_seed(seed, heldout):
         "parameters": parameter_fingerprint(model),
         "content_values": tensor_fingerprint(model.token_embedding.weight[40:42]),
         "channel_values": tensor_fingerprint(model.token_embedding.weight[42:44]),
-        "content_type": tensor_fingerprint(model.context_type_embedding.weight[CONTENT_RECORD_CHANNEL_ID]),
-        "channel_type": tensor_fingerprint(model.context_type_embedding.weight[CHANNEL_RECORD_CHANNEL_ID]),
+        "content_type": tensor_fingerprint(model.context_type_embedding.weight[TASK_RECORD_CHANNEL_ID]),
+        "channel_type": tensor_fingerprint(model.context_type_embedding.weight[EVIDENCE_RECORD_CHANNEL_ID]),
     }
     changes = {name: initial[name] != final[name] for name in initial}
     return model, {
@@ -223,7 +224,7 @@ def evaluate(model, combinations):
                 CONTENT_CONTEXT_IDS[content_bit], CHANNEL_CONTEXT_IDS[channel_bit],
             ]] * EVAL_REPEATS, dtype=torch.long)
             context_types = torch.tensor([[
-                CONTENT_RECORD_CHANNEL_ID, CHANNEL_RECORD_CHANNEL_ID,
+                TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID,
             ]] * EVAL_REPEATS, dtype=torch.long)
             generated = model.generate(
                 prompt, max_new_tokens=2,
@@ -421,8 +422,8 @@ def main():
                 "channel": list(CHANNEL_CONTEXT_IDS),
             },
             "context_cognitive_channel_ids": {
-                "content": CONTENT_RECORD_CHANNEL_ID,
-                "channel": CHANNEL_RECORD_CHANNEL_ID,
+                "content": TASK_RECORD_CHANNEL_ID,
+                "channel": EVIDENCE_RECORD_CHANNEL_ID,
             },
             "output_token_ids": {
                 "content_first": list(CONTENT_TARGET_IDS),
@@ -430,10 +431,11 @@ def main():
             },
             "training_input_suffix": "first target token is teacher-forced only to predict second target",
             "training_labels": "[-100, -100, content_target, channel_target]",
-            "evaluation": "one generate(max_new_tokens=2) call per example; slice returned prefix using prompt length",
+            "evaluation": "one batched generate(max_new_tokens=2) call per factor pair; each row is an example and the returned prompt prefix is sliced by prompt length",
             "gold_output_in_evaluation_input": False,
             "joint_metric": "both positions correct in the same actual generated two-token sequence",
             "token_embedding_and_lm_head_tied": True,
+            "cognitive_channel_mapping": {"task": TASK_RECORD_CHANNEL_ID, "evidence": EVIDENCE_RECORD_CHANNEL_ID},
         },
         "per_seed": results,
         "aggregate": aggregate,
