@@ -8,11 +8,18 @@ from scripts.context_multihop_variable_binding_experiment import (
 )
 from scripts.context_recurrent_depth_variable_binding import (
     build_recurrent_model, counterfactual_program, rename_program,
-    predict_pairs, train_seed,
+    github_provenance, predict_pairs, train_seed,
 )
 
 
 class RecurrentDepthVariableBindingTests(unittest.TestCase):
+    def test_artifact_provenance_contains_exact_source_hashes(self):
+        provenance = github_provenance()
+        self.assertEqual(len(provenance["source_sha256"]), 64)
+        self.assertEqual(len(provenance["base_generator_sha256"]), 64)
+        self.assertTrue(all(c in "0123456789abcdef" for c in provenance["source_sha256"]))
+        self.assertTrue(all(c in "0123456789abcdef" for c in provenance["base_generator_sha256"]))
+
     def test_recurrent_depth_reuses_one_block_and_constant_parameter_count(self):
         counts = []
         for depth in (1, 2, 4, 8):
