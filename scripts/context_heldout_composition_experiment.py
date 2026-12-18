@@ -58,10 +58,11 @@ def encode_rows(rows):
     for content_bit, channel_bit in rows:
         first = CONTENT_TARGET_IDS[content_bit]
         second = CHANNEL_TARGET_IDS[channel_bit]
-        x.append([BOS_ID, QUERY_ID, SEP_ID, first])
-        # NativeTransformer prepends -100 labels for context records and shifts
-        # labels left internally: SEP predicts first; first predicts second.
-        labels.append([-100, -100, first, second])
+        # Standard causal-LM teacher forcing: the input contains the full
+        # target suffix, while shifted labels make SEP predict the first target
+        # and the first target position predict the second target.
+        x.append([BOS_ID, QUERY_ID, SEP_ID, first, second])
+        labels.append([-100, -100, -100, first, second])
         context_ids.append([
             CONTENT_CONTEXT_IDS[content_bit],
             CHANNEL_CONTEXT_IDS[channel_bit],
@@ -430,8 +431,8 @@ def main():
                 "content_first": list(CONTENT_TARGET_IDS),
                 "channel_second": list(CHANNEL_TARGET_IDS),
             },
-            "training_input_suffix": "first target token is teacher-forced only to predict second target",
-            "training_labels": "[-100, -100, content_target, channel_target]",
+            "training_input_suffix": "full two-token target suffix is teacher-forced; causal shift predicts first from separator and second from first target",
+            "training_labels": "[-100, -100, -100, content_target, channel_target]",
             "evaluation": "one batched generate(max_new_tokens=2) call per factor pair; each row is an example and the returned prompt prefix is sliced by prompt length",
             "gold_output_in_evaluation_input": False,
             "joint_metric": "both positions correct in the same actual generated two-token sequence",
