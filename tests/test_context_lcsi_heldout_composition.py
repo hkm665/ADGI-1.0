@@ -198,6 +198,28 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         self.assertFalse(torch.equal(before[2], model.cognitive_state_role_embedding.weight[2]))
         self.assertTrue(torch.equal(before[0], model.cognitive_state_role_embedding.weight[0]))
 
+    def test_role_conditioned_lcsi_layer_range_execution(self):
+        model = tiny_lcsi_model()
+        ids = torch.tensor([[40, 41]], dtype=torch.long)
+        types = torch.tensor([[TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID]], dtype=torch.long)
+        vectors, mask = encode_state(model, ids, types)
+        tokens = torch.tensor([[1, PROMPT[1], PROMPT[2], OUTPUT_VALUE_IDS[2], OUTPUT_VALUE_IDS[1]]])
+        hidden = model.token_embedding(tokens)
+        result = model.forward_layer_range(
+            hidden, layer_start=0, layer_end=1,
+            cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+            cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=torch.tensor([ROLE_SCHEDULE], dtype=torch.long),
+        )
+        self.assertEqual(result["hidden_states"].shape, hidden.shape)
+        with self.assertRaises(ValueError):
+            model.forward_layer_range(
+                hidden, layer_start=0, layer_end=1,
+                cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+                cognitive_state_mode="cross_attention",
+                cognitive_state_role_ids=torch.tensor([[0, 0, 1, 3, 0]], dtype=torch.long),
+            )
+
     def test_role_conditioned_teacher_forcing_matches_incremental_generation(self):
         model = tiny_lcsi_model()
         model.eval()
