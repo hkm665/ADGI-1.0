@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import tempfile
@@ -134,7 +135,17 @@ class NativeHALCIntegrationTests(unittest.TestCase):
             )
             tampered = root / "tampered-halc.pt"
             payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            # Keep the vocabulary size unchanged and recompute the tokenizer's
+            # own digest. This forces the checkpoint-level frozen fingerprint
+            # (not merely HALC's self-integrity check) to reject the remapping.
             payload["tokenizer_metadata"]["entries"][0]["surface"] = "篡改后的词条"
+            payload["tokenizer_metadata"]["dictionary_sha256"] = hashlib.sha256(
+                json.dumps(
+                    payload["tokenizer_metadata"]["entries"],
+                    ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                    allow_nan=False,
+                ).encode("utf-8")
+            ).hexdigest()
             torch.save(payload, tampered)
             with self.assertRaisesRegex(NativeLanguageProviderError, "could not be loaded"):
                 NativeTransformerLanguageProvider.from_checkpoint(tampered)
