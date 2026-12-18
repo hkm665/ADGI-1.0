@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+from dataclasses import replace
 import json
 import random
 import statistics
@@ -32,7 +33,7 @@ def build_recurrent_model(seed: int, depth: int):
         raise ValueError(f"depth must be one of {RECURRENT_DEPTHS}")
     torch.manual_seed(seed)
     config = NativeTransformerConfig(
-        vocab_size=64, d_model=32, n_layers=depth, n_heads=4, n_kv_heads=2,
+        vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
         d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
         tie_embeddings=False, enable_lcsi=True,
         enable_lcsi_role_conditioning=False,
@@ -44,6 +45,10 @@ def build_recurrent_model(seed: int, depth: int):
     # optimizers deduplicate shared Parameter objects.
     shared_block = model.layers[0]
     model.layers = nn.ModuleList([shared_block for _ in range(depth)])
+    # Keep every non-recurrent parameter (embeddings, final norm, LM head and
+    # LCSI record encoder) initialized from the same RNG trajectory at all
+    # depths; only after construction update the immutable config metadata.
+    model.config = replace(config, n_layers=depth)
     if not all(layer is shared_block for layer in model.layers):
         raise AssertionError("recurrent blocks are not tied by object identity")
     return model
