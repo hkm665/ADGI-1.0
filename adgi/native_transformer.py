@@ -650,6 +650,10 @@ if torch is not None:
       device=input_ids.device,dtype=x.dtype,
      )
      cognitive_state_role_embeddings=torch.cat((neutral_prefix,cognitive_state_role_embeddings),dim=1)
+     cognitive_state_role_query_mask=torch.cat((
+      torch.zeros((input_ids.shape[0],context_input_ids.shape[1]),device=input_ids.device,dtype=torch.bool),
+      cognitive_state_role_query_mask,
+     ),dim=1)
     if attention_mask is not None:
      if attention_mask.shape!=(input_ids.shape[0],input_ids.shape[1]):
       raise ValueError("attention_mask must match input_ids")
