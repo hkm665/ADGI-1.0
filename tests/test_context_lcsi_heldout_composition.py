@@ -55,7 +55,7 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         self.assertTrue(all(set(permutations) == {"0", "1"} for permutations in result.values()))
 
     def test_lcsi_training_batch_and_row_diagnostics_cover_four_values(self):
-        model, training = train_seed(1729, BASELINE_HELDOUT_BY_SEED[0], steps=2)
+        model, training = train_seed(1729, BASELINE_HELDOUT_BY_SEED[0], steps=3)
         self.assertEqual(len(training["train_combinations"]), 12)
         self.assertEqual(len(training["training_permutation_counts"]), 12)
         self.assertTrue(all(counts == {"0": 5, "1": 5}
