@@ -43,6 +43,14 @@ class RecurrentDepthVariableBindingTests(unittest.TestCase):
         self.assertEqual(resolve_program(changed)[0], changed["target"])
         self.assertEqual(resolve_program(changed)[1], program["depth"])
 
+    def test_training_schedule_is_paired_across_recurrent_depths(self):
+        _, shallow = train_seed(SEEDS[0], 1, steps=1)
+        _, deep = train_seed(SEEDS[0], 4, steps=1)
+        self.assertEqual(
+            shallow["training_batch_schedule_sha256"],
+            deep["training_batch_schedule_sha256"],
+        )
+
     def test_short_recurrent_fit_and_generation(self):
         model, evidence = train_seed(SEEDS[0], 2, steps=2)
         self.assertTrue(evidence["initialization_changed"])
