@@ -19,7 +19,7 @@ from scripts.context_unseen_symbol_kv_binding import (
     CONSTANT_IDS, STEPS, MAX_HOPS, MIN_ACCURACY, BATCH_SIZE,
     EVAL_PROGRAMS_PER_DEPTH, VOCAB_SIZE, make_program, resolve,
     copy_distribution_logits, build_model, query_state, build_schedule,
-    _record_batch, _embedding_geometry, evaluate, paired_order_programs,
+    _record_batch, _embedding_geometry, paired_order_programs,
 )
 
 MODES = ("fixed_identity", "shared_learnable", "independent_orthogonal")
@@ -67,6 +67,96 @@ def _digest(parameters):
         h.update(name.encode())
         h.update(value.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes())
     return h.hexdigest()
+
+
+@torch.no_grad()
+def step(model, reader, current, records):
+    lhs_ids = torch.tensor([[r[0] for r in records]], dtype=torch.long)
+    rhs_ids = torch.tensor([[r[2] for r in records]], dtype=torch.long)
+    mask = torch.ones_like(lhs_ids, dtype=torch.bool)
+    query = query_state(model, torch.tensor([current], dtype=torch.long))
+    logits, weights = reader(query, model.token_embedding(lhs_ids), rhs_ids, mask)
+    pred = int(logits.argmax(-1).item())
+    distribution = {str(int(lhs_ids[0, i])): float(weights[0, i]) for i in range(len(records))}
+    top_index = int(weights.argmax(-1).item())
+    return pred, {
+        "query": int(current), "top1_lhs": int(lhs_ids[0, top_index]),
+        "top1_weight": float(weights[0, top_index]),
+        "address_distribution_by_lhs": distribution,
+        "predicted_next": pred,
+    }
+
+
+@torch.no_grad()
+def predict(model, reader, query, records):
+    current = int(query)
+    trace = []
+    for _ in range(MAX_HOPS):
+        current, diagnostic = step(model, reader, current, records)
+        trace.append(diagnostic)
+        if current in CONSTANT_IDS:
+            break
+        if current not in TRAIN_IDS and current not in HELDOUT_IDS:
+            break
+    return current, trace
+
+
+@torch.no_grad()
+def evaluate(model, reader, programs):
+    rows = []
+    for program in programs:
+        prediction, trace = predict(
+            model, reader, program["query_variable"], program["records"])
+        query_identity = []
+        lhs_hits = []
+        next_token = []
+        for hop in range(len(program["path"])):
+            if hop >= len(trace):
+                query_identity.append(False)
+                lhs_hits.append(False)
+                next_token.append(False)
+                continue
+            expected_query = program["path"][hop]
+            expected_next = (program["path"][hop+1]
+                             if hop+1 < len(program["path"]) else program["target"])
+            diagnostic = trace[hop]
+            query_ok = diagnostic["query"] == expected_query
+            lhs_ok = diagnostic["top1_lhs"] == expected_query
+            query_identity.append(query_ok)
+            lhs_hits.append(query_ok and lhs_ok)
+            next_token.append(diagnostic["predicted_next"] == expected_next)
+        first_error = next((h+1 for h in range(len(program["path"]))
+            if h >= len(trace) or not query_identity[h] or not lhs_hits[h] or not next_token[h]), None)
+        rows.append({
+            "gold": program["target"], "prediction": prediction,
+            "correct": prediction == program["target"], "order_trace": trace,
+            "per_hop_query_identity": query_identity,
+            "per_hop_lhs_hit": lhs_hits,
+            "per_hop_token_correct": next_token,
+            "first_error_hop": first_error,
+        })
+    return rows
+
+
+def _paired_address_equivariance(rows):
+    pair_results = []
+    max_delta = 0.0
+    for i in range(0, len(rows), 2):
+        left = rows[i]["order_trace"]
+        right = rows[i+1]["order_trace"]
+        pair_ok = len(left) == len(right)
+        for hop in range(min(len(left), len(right))):
+            a = left[hop]["address_distribution_by_lhs"]
+            b = right[hop]["address_distribution_by_lhs"]
+            if set(a) != set(b):
+                pair_ok = False
+                continue
+            delta = max(abs(a[key] - b[key]) for key in a) if a else 0.0
+            max_delta = max(max_delta, delta)
+            if delta > 1e-6:
+                pair_ok = False
+        pair_results.append(pair_ok)
+    return statistics.mean(pair_results), max_delta
 
 
 def train_one(seed, schedule, mode):
@@ -165,6 +255,7 @@ def run(output, steps):
                     order_invariance = statistics.mean(
                         trained_rows[i]["prediction"] == trained_rows[i+1]["prediction"]
                         for i in range(0, len(trained_rows), 2))
+                    address_equivariance, max_address_delta = _paired_address_equivariance(trained_rows)
                     per_hop = []
                     for hop in range(depth):
                         per_hop.append({
@@ -179,7 +270,10 @@ def run(output, steps):
                     depths.append({
                         "depth": depth, "examples": len(programs),
                         "initial_accuracy": initial_accuracy, "accuracy": accuracy,
-                        "order_invariance": order_invariance, "per_hop": per_hop,
+                        "order_invariance": order_invariance,
+                        "address_distribution_equivariance": address_equivariance,
+                        "max_address_probability_delta": max_address_delta,
+                        "per_hop": per_hop,
                         "first_error_hop_counts": {
                             str(h): sum(x["first_error_hop"] == h for x in trained_rows)
                             for h in range(1, MAX_HOPS+1)
@@ -197,6 +291,10 @@ def run(output, steps):
                 d["accuracy"] >= MIN_ACCURACY for seed_rows in depth_rows for d in seed_rows)
             gates[f"{mode}_{split}_order_invariance"] = all(
                 d["order_invariance"] == 1.0 for seed_rows in depth_rows for d in seed_rows)
+            gates[f"{mode}_{split}_address_distribution_equivariance"] = all(
+                d["address_distribution_equivariance"] == 1.0 and
+                d["max_address_probability_delta"] <= 1e-6
+                for seed_rows in depth_rows for d in seed_rows)
             gates[f"{mode}_{split}_per_hop_query_identity"] = all(
                 h["query_identity_accuracy"] >= MIN_ACCURACY
                 for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
