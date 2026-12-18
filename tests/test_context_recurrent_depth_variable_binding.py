@@ -77,7 +77,7 @@ class RecurrentDepthVariableBindingTests(unittest.TestCase):
         types = torch.full_like(records, 2)
         mask = torch.ones_like(records)
         generated = model.generate(
-            prompt, max_new_tokens=1,
+            prompt, max_new_tokens=2,
             cognitive_state_input_ids=records,
             cognitive_state_type_ids=types,
             cognitive_state_attention_mask=mask,
