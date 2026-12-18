@@ -22,6 +22,7 @@ from adgi.long_context_causal import (
     LongContextCausalTrainer,
     save_long_context_causal_checkpoint,
 )
+from adgi.causal_memory_runtime import CausalMemoryState
 from adgi.native_data import load_text_documents, split_text_documents
 from adgi.native_tokenizer_artifact import load_tokenizer_artifact
 from adgi.native_transformer import NativeTransformerConfig, build_model
@@ -33,20 +34,97 @@ def _sha256(value) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def _memory_state_digest(state) -> str:
-    """Hash the exact recurrent state payload, or a canonical empty-state marker."""
-    if state is None:
-        return _sha256({"schema": "adgi-cmr-memory-state-v1", "state": "EMPTY"})
-    if not isinstance(state, torch.Tensor):
-        raise TypeError("latent_reducer memory state must be a tensor or None")
-    tensor = state.detach().cpu().contiguous()
-    metadata = json.dumps({
-        "schema": "adgi-cmr-memory-state-v1",
+def _tensor_payload_bytes(value: torch.Tensor) -> bytes:
+    """Canonical tensor bytes without a NumPy dependency or shared storage tail."""
+    raw = (
+        value.detach().to(device="cpu").contiguous().reshape(-1)
+        .view(torch.uint8).clone()
+    )
+    return bytes(raw.untyped_storage())
+
+
+def _tensor_layout(value: torch.Tensor) -> dict:
+    tensor = value.detach()
+    return {
         "shape": list(tensor.shape),
         "dtype": str(tensor.dtype),
-    }, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    payload = tensor.view(torch.uint8).numpy().tobytes()
-    return hashlib.sha256(metadata + b"\\0" + payload).hexdigest()
+        "numel": tensor.numel(),
+        "element_size_bytes": tensor.element_size(),
+        "storage_bytes": tensor.numel() * tensor.element_size(),
+    }
+
+
+def _memory_state_layout(state) -> dict:
+    if isinstance(state, torch.Tensor):
+        return {"kind": "tensor", **_tensor_layout(state),
+                "signature": {"kind": "tensor", "shape": list(state.shape),
+                              "dtype": str(state.dtype)}}
+    if isinstance(state, CausalMemoryState):
+        names = ("keys", "values", "importance", "timestamps",
+                 "memory_ids", "parent_memory_ids", "next_memory_id")
+        fields = {name: _tensor_layout(getattr(state, name)) for name in names}
+        signature_fields = {}
+        for name in names:
+            tensor = getattr(state, name)
+            shape = list(tensor.shape)
+            if name in {"keys", "values", "importance", "timestamps",
+                        "memory_ids", "parent_memory_ids"} and len(shape) >= 2:
+                shape[1] = "MEMORY_COUNT"
+            signature_fields[name] = {"shape": shape, "dtype": str(tensor.dtype)}
+        count = int(state.keys.shape[1])
+        return {
+            "kind": "CausalMemoryState",
+            "memory_count": count,
+            "fields": fields,
+            "signature": {"kind": "CausalMemoryState", "fields": signature_fields},
+        }
+    if state is None:
+        return {"kind": "empty", "signature": {"kind": "empty"}}
+    raise TypeError(f"unsupported CMR memory state type: {type(state).__name__}")
+
+
+def _memory_state_digest(state) -> str:
+    """Hash tensors or structured causal memory with deterministic field identity."""
+    if state is None:
+        return _sha256({"schema": "adgi-cmr-memory-state-v2", "state": "EMPTY"})
+    digest = hashlib.sha256()
+    if isinstance(state, torch.Tensor):
+        layout = _memory_state_layout(state)
+        digest.update(json.dumps(
+            {"schema": "adgi-cmr-memory-state-v2", "layout": layout["signature"]},
+            sort_keys=True, separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8"))
+        digest.update(b"\\0")
+        digest.update(_tensor_payload_bytes(state))
+        return digest.hexdigest()
+    if isinstance(state, CausalMemoryState):
+        layout = _memory_state_layout(state)
+        digest.update(json.dumps(
+            {"schema": "adgi-cmr-memory-state-v2", "layout": layout["signature"]},
+            sort_keys=True, separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8"))
+        for name in ("keys", "values", "importance", "timestamps",
+                     "memory_ids", "parent_memory_ids", "next_memory_id"):
+            tensor = getattr(state, name)
+            digest.update(name.encode("utf-8"))
+            digest.update(json.dumps(
+                {"shape": list(tensor.shape), "dtype": str(tensor.dtype)},
+                sort_keys=True, separators=(",", ":"), allow_nan=False,
+            ).encode("utf-8"))
+            digest.update(b"\\0")
+            digest.update(_tensor_payload_bytes(tensor))
+        return digest.hexdigest()
+    raise TypeError(f"unsupported CMR memory state type: {type(state).__name__}")
+
+
+def _fresh_memory_state(trainer, batch_size: int, device):
+    if trainer.memory_backend == "causal_retrieval":
+        return trainer.causal_memory_runtime.empty_state(
+            batch_size,
+            device=device,
+            dtype=trainer.model.token_embedding.weight.dtype,
+        )
+    return None
 
 
 def _encode(tokenizer, text: str) -> list[int]:
@@ -114,6 +192,10 @@ def build_parser():
     p.add_argument("--profile", choices=("smoke", "adgi_48l"), default="adgi_48l")
     p.add_argument("--chunk-size", type=int, default=256)
     p.add_argument("--memory-slots", type=int, default=64)
+    p.add_argument("--memory-backend", choices=("latent_reducer", "causal_retrieval"),
+                   default="latent_reducer")
+    p.add_argument("--causal-retrieval-slots", type=int, default=8)
+    p.add_argument("--causal-temporal-decay", type=float, default=1e-4)
     p.add_argument("--chunk-latents", type=int, default=4)
     p.add_argument("--gradient-horizon-chunks", type=int, default=4)
     p.add_argument("--memory-aux-loss-coefficient", type=float, default=0.05)
@@ -132,6 +214,10 @@ def run(args) -> dict:
         raise ValueError("epochs/documents-per-step must be positive and chunk-size > 1")
     if args.memory_slots <= 0 or args.gradient_horizon_chunks <= 0:
         raise ValueError("memory slots and gradient horizon must be positive")
+    if args.causal_retrieval_slots <= 0:
+        raise ValueError("causal retrieval slots must be positive")
+    if not math.isfinite(args.causal_temporal_decay) or args.causal_temporal_decay < 0:
+        raise ValueError("causal temporal decay must be finite and non-negative")
     if not math.isfinite(args.memory_aux_loss_coefficient) or args.memory_aux_loss_coefficient < 0:
         raise ValueError("memory auxiliary coefficient must be finite and non-negative")
     random.seed(args.seed)
@@ -178,7 +264,9 @@ def run(args) -> dict:
     model = build_model(config).to(device)
     trainer = LongContextCausalTrainer(
         model, chunk_size=args.chunk_size, memory_slots=args.memory_slots,
-        chunk_latent_count=args.chunk_latents, memory_backend="latent_reducer",
+        chunk_latent_count=args.chunk_latents, memory_backend=args.memory_backend,
+        causal_retrieval_slots=args.causal_retrieval_slots,
+        causal_temporal_decay=args.causal_temporal_decay,
         gradient_horizon_chunks=args.gradient_horizon_chunks,
         memory_aux_loss_coefficient=args.memory_aux_loss_coefficient).to(device)
     optimizer_config = {"name": "AdamW", "learning_rate": args.learning_rate,
@@ -216,7 +304,10 @@ def run(args) -> dict:
     history = []
     total_train_writes = 0
     memory_state_layout = None
-    empty_memory_state_digest = _memory_state_digest(None)
+    memory_state_layout_observations = []
+    initial_empty_state = _fresh_memory_state(trainer, 1, device)
+    empty_memory_state_digest = _memory_state_digest(initial_empty_state)
+    del initial_empty_state
     previous_document_state_digest = empty_memory_state_digest
     memory_reset_audit = []
     memory_reset_count = 0
@@ -256,7 +347,7 @@ def run(args) -> dict:
                 # Every source document receives an explicit fresh initial state.
                 # The previous document's final state is retained only as an audit digest.
                 state_digest_before = previous_document_state_digest
-                fresh_initial_state = None
+                fresh_initial_state = _fresh_memory_state(trainer, 1, device)
                 state_digest_after = _memory_state_digest(fresh_initial_state)
                 if state_digest_after != empty_memory_state_digest:
                     raise RuntimeError("CMR document reset did not produce the canonical empty state")
@@ -285,19 +376,25 @@ def run(args) -> dict:
                 })
                 previous_document_state_digest = final_state_digest
                 if state is not None:
-                    if not isinstance(state, torch.Tensor):
-                        raise TypeError("latent_reducer CMR must return a tensor memory state")
-                    observed_layout = {
-                        "shape": list(state.shape),
-                        "dtype": str(state.dtype),
-                        "numel": state.numel(),
-                        "element_size_bytes": state.element_size(),
-                        "storage_bytes": state.numel() * state.element_size(),
-                    }
+                    observed_layout = _memory_state_layout(state)
+                    memory_state_layout_observations.append({
+                        "document_id": document_id,
+                        "layout": observed_layout,
+                    })
                     if memory_state_layout is None:
                         memory_state_layout = observed_layout
-                    elif memory_state_layout != observed_layout:
-                        raise RuntimeError("CMR memory-state layout changed across documents")
+                        memory_state_layout["memory_count_min"] = observed_layout.get("memory_count", 0)
+                        memory_state_layout["memory_count_max"] = observed_layout.get("memory_count", 0)
+                    else:
+                        if memory_state_layout["signature"] != observed_layout["signature"]:
+                            raise RuntimeError("CMR memory-state structural layout changed across documents")
+                        if observed_layout["kind"] == "CausalMemoryState":
+                            memory_state_layout["memory_count_min"] = min(
+                                memory_state_layout["memory_count_min"], observed_layout["memory_count"])
+                            memory_state_layout["memory_count_max"] = max(
+                                memory_state_layout["memory_count_max"], observed_layout["memory_count"])
+                        elif memory_state_layout != observed_layout:
+                            raise RuntimeError("CMR memory-state layout changed across documents")
                 epoch_stats["documents"] += 1
                 epoch_stats["target_tokens"] += int(result["target_tokens"])
                 epoch_stats["memory_writes_consumed"] += int(result["memory_updates"])
@@ -407,12 +504,16 @@ def run(args) -> dict:
         "tokenizer_sha256": tokenizer_info["tokenizer_sha256"],
         "data_manifest_sha256": manifest_sha, "documents": encoded_manifest,
         "chunk_size_tokens": args.chunk_size, "memory_slots": args.memory_slots,
+        "memory_backend": args.memory_backend,
+        "causal_retrieval_slots": args.causal_retrieval_slots,
+        "causal_temporal_decay": args.causal_temporal_decay,
         "gradient_horizon_chunks": args.gradient_horizon_chunks,
         "memory_aux_loss_coefficient": args.memory_aux_loss_coefficient,
         "optimizer_config": optimizer_config, "precision_config": precision_config,
         "optimizer_steps": optimizer_steps,
         "training_memory_writes_consumed": total_train_writes,
         "memory_state_layout": memory_state_layout,
+        "memory_state_layout_observations": memory_state_layout_observations,
         "memory_reset_count": memory_reset_count,
         "memory_reset_audit": memory_reset_audit,
         "memory_reset_audit_verified": (
