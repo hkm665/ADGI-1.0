@@ -1278,5 +1278,72 @@ class NativeTrainingTests(unittest.TestCase):
             self.assertTrue(all(torch.equal(value, target.state_dict()[name])
                                 for name, value in before.items()))
 
+    def test_native_training_and_evaluation_are_target_token_weighted_across_batch_splits(self):
+        torch.manual_seed(20261219)
+        config = self.config()
+        short = torch.tensor([[1, 10, 11, 12]])
+        long = torch.tensor([[1, 20, 21, 22, 23, 24]])
+        padded = torch.tensor([[1, 10, 11, 12, 0, 0],
+                               [1, 20, 21, 22, 23, 24]])
+        mask = torch.tensor([[1, 1, 1, 1, 0, 0],
+                             [1, 1, 1, 1, 1, 1]])
+
+        evaluation_model = build_model(config)
+        split_report = evaluate_native_transformer(
+            evaluation_model,
+            [{"input_ids": short}, {"input_ids": long}],
+        )
+        padded_report = evaluate_native_transformer(
+            evaluation_model,
+            [{"input_ids": padded, "attention_mask": mask}],
+        )
+        self.assertEqual(split_report["target_tokens"], 8)
+        self.assertEqual(padded_report["target_tokens"], 8)
+        self.assertAlmostEqual(
+            split_report["language_model_loss"],
+            padded_report["language_model_loss"],
+            places=6,
+        )
+
+        initial_state = {
+            name: value.detach().clone()
+            for name, value in evaluation_model.state_dict().items()
+        }
+        split_model = build_model(config)
+        padded_model = build_model(config)
+        split_model.load_state_dict(initial_state)
+        padded_model.load_state_dict(initial_state)
+        split_optimizer = torch.optim.SGD(split_model.parameters(), lr=1e-2)
+        padded_optimizer = torch.optim.SGD(padded_model.parameters(), lr=1e-2)
+        training_config = NativeTrainingConfig(
+            epochs=1,
+            learning_rate=1e-2,
+            weight_decay=0.0,
+            grad_clip_norm=1e6,
+            gradient_accumulation_steps=2,
+            seed=20261219,
+        )
+        split_result = train_native_transformer(
+            split_model,
+            [{"input_ids": short}, {"input_ids": long}],
+            config=training_config,
+            optimizer=split_optimizer,
+        )
+        padded_result = train_native_transformer(
+            padded_model,
+            [{"input_ids": padded, "attention_mask": mask}],
+            config=training_config,
+            optimizer=padded_optimizer,
+        )
+        self.assertEqual(split_result["history"][0]["target_tokens"], 8)
+        self.assertEqual(padded_result["history"][0]["target_tokens"], 8)
+        self.assertEqual(split_result["global_step"], 1)
+        self.assertEqual(padded_result["global_step"], 1)
+        for name, value in split_model.state_dict().items():
+            self.assertTrue(
+                torch.allclose(value, padded_model.state_dict()[name], atol=2e-6, rtol=2e-5),
+                name,
+            )
+
 if __name__ == "__main__":
     unittest.main()
