@@ -193,6 +193,16 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_recurrent_depth_variable_binding.py
+      - name: LCSI explicit record-slot role embedding paired ablation
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_lcsi_slot_role_ablation.py
+      - name: LCSI record-slot role ablation regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_lcsi_slot_role_ablation.py
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -206,4 +216,5 @@ jobs:
             artifacts/context_uncertainty_experiment.json
             artifacts/context_multihop_variable_binding.json
             artifacts/context_recurrent_depth_variable_binding.json
+            artifacts/context_lcsi_slot_role_ablation.json
           if-no-files-found: warn
