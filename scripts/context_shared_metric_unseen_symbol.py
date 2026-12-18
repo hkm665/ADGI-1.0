@@ -37,6 +37,7 @@ class AddressReader(nn.Module):
             self.key_projection = self.shared_projection
             if mode == "fixed_identity":
                 self.shared_projection.weight.requires_grad_(False)
+                self.log_temperature.requires_grad_(False)
         elif mode == "independent_orthogonal":
             self.query_projection = nn.Linear(d_model, d_model, bias=False)
             self.key_projection = nn.Linear(d_model, d_model, bias=False)
