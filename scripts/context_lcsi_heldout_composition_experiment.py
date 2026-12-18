@@ -27,6 +27,10 @@ from scripts.context_heldout_composition_experiment import (
     score_generated_sequence,
 )
 
+# Roles align with causal next-token prediction positions in
+# [BOS, QUERY, SEP, content_target, channel_target].
+ROLE_SCHEDULE = (0, 0, 1, 2, 0)  # 0=neutral, 1=content slot, 2=channel slot
+
 def fingerprint(model):
     h = hashlib.sha256()
     for name, parameter in sorted(model.named_parameters()):
@@ -99,11 +103,18 @@ def train_seed(seed, heldout, steps=STEPS):
         output = model(
             x, labels=labels, cognitive_state_vectors=state_vectors,
             cognitive_state_mask=state_mask, cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=torch.tensor(
+                [ROLE_SCHEDULE] * x.shape[0], dtype=torch.long, device=x.device,
+            ),
         )
         output["loss"].backward()
         last_gradient_evidence = {
             "all_four_shared_input_value_rows": _row_evidence(
                 model.token_embedding.weight, initial["token_embedding.weight"], range(40, 44),
+            ),
+            "both_output_role_rows": _row_evidence(
+                model.cognitive_state_role_embedding.weight,
+                initial["cognitive_state_role_embedding.weight"], (1, 2),
             ),
             "both_task_and_evidence_type_rows": _row_evidence(
                 model.context_type_embedding.weight, initial["context_type_embedding.weight"],
@@ -178,6 +189,7 @@ def evaluate_pair(model, pair):
             cognitive_state_type_ids=state_types,
             cognitive_state_attention_mask=state_mask,
             cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=torch.tensor([ROLE_SCHEDULE], dtype=torch.long),
         )
         tokens = generated[0, len(PROMPT):].tolist()
         scored = score_generated_sequence(tokens, content, channel)
@@ -313,6 +325,7 @@ def main():
     gradients_pass = all(
         row["training"]["all_four_shared_input_value_rows_pass"]
         and row["training"]["both_type_embedding_rows_pass"]
+        and row["training"]["both_output_role_embedding_rows_pass"]
         and row["training"]["all_four_shared_output_rows_pass"]
         and row["training"]["record_encoder_parameters_pass"]
         and row["training"]["cross_attention_parameters_pass"]
@@ -334,7 +347,7 @@ def main():
         "each_seed_has_four_heldout_pairs": all(len(row["heldout_combinations"]) == 4 for row in rows),
         "each_seed_has_eight_heldout_pair_permutation_probes": all(row["heldout"]["examples"] == 8 for row in rows),
         "training_permutations_balanced_for_all_twelve_seen_pairs": permutations_balanced,
-        "all_four_value_rows_type_rows_output_rows_and_lcsi_modules_receive_gradients_and_update": gradients_pass,
+        "all_four_value_rows_type_rows_output_rows_role_rows_and_lcsi_modules_receive_gradients_and_update": gradients_pass,
         "all_seed_parameters_updated": all(row["training"]["parameters_changed"] for row in rows),
         "seen_joint_combinations_learned": min(seen_joint) >= MIN_ACCURACY,
         "heldout_content_generalizes": min(heldout_content) >= MIN_ACCURACY,
@@ -373,6 +386,8 @@ def main():
         "shared_input_value_token_ids": list(VALUE_CONTEXT_IDS),
         "shared_output_value_token_ids": list(OUTPUT_VALUE_IDS),
         "output_schema": ["content", "channel"],
+        "output_role_schedule": list(ROLE_SCHEDULE),
+        "output_role_id_mapping": {"0": "neutral", "1": "content slot", "2": "channel slot"},
         "aggregate": {
             "heldout_content_accuracy_mean": statistics.mean(heldout_content),
             "heldout_content_accuracy_min": min(heldout_content),
