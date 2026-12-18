@@ -348,7 +348,7 @@ if torch is not None:
      nn.Linear(config.d_model*2,config.d_model),
     )
     if config.enable_lcsi_role_conditioning:
-     self.cognitive_state_role_embedding=nn.Embedding(3,config.d_model)
+     self.cognitive_state_role_embedding=nn.Embedding(3,config.d_model,padding_idx=0)
    self.apply(self._init_weights)
    # A zero-initialized residual output preserves the pre-encoder behavior for
    # existing LCSI checkpoints while allowing the typed record encoder to learn.
