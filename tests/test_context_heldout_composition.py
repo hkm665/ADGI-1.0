@@ -83,6 +83,31 @@ class HeldoutJointAutoregressiveTests(unittest.TestCase):
         )
         self.assertTrue(torch.allclose(output["loss"], manual, atol=1e-7, rtol=1e-6))
 
+    def test_second_gold_token_cannot_leak_into_its_own_predictor(self):
+        rows = [(1, 0)]
+        x, labels, context_ids, context_types = encode_rows(rows)
+        alternate = x.clone()
+        alternate[0, -1] = 31 if int(x[0, -1].item()) != 31 else 32
+        model = build_model(NativeTransformerConfig(
+            vocab_size=64, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0,
+            context_types=6, tie_embeddings=True,
+        ))
+        model.eval()
+        with torch.no_grad():
+            original_logits = model(
+                x, context_input_ids=context_ids, context_type_ids=context_types,
+            )["logits"]
+            alternate_logits = model(
+                alternate, context_input_ids=context_ids, context_type_ids=context_types,
+            )["logits"]
+        # The second gold token sits at combined input position 6. The logit
+        # at position 5 predicts it and must not depend on that future input.
+        self.assertTrue(torch.allclose(
+            original_logits[:, :6, :], alternate_logits[:, :6, :],
+            atol=1e-6, rtol=1e-6,
+        ))
+
     def test_value_and_cognitive_channel_embeddings_receive_gradients(self):
         rows = [(0, 1), (1, 0), (1, 1)]
         x, labels, context_ids, context_types = encode_rows(rows)
