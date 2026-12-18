@@ -264,6 +264,7 @@ def _paired_predictions(model, reader, programs, *, seed, candidate):
         "accuracy": sum(correct) / len(correct),
         "order_invariant_rate": sum(predictions[i] == predictions[i + 1] for i in range(0, len(predictions), 2)) / len(programs),
         "predictions": predictions,
+        "record_order_schedule_sha256": hashlib.sha256(json.dumps(permutation_rows, separators=(",", ":")).encode()).hexdigest(),
     }
 
 
@@ -367,6 +368,19 @@ def main(output_path="artifacts/context_iterative_kv_variable_binding.json", ste
         "paired_training_schedules_identical": all(
             r["control_training"]["training_schedule_sha256"] == r["candidate_training"]["training_schedule_sha256"]
             for r in rows
+        ),
+        "paired_initialization_identical": all(
+            r["control_training"]["initial_parameter_sha256"] == r["candidate_training"]["initial_parameter_sha256"]
+            for r in rows
+        ),
+        "control_reader_remains_unused": all(r["control_training"]["changed_reader_parameter_count"] == 0 for r in rows),
+        "paired_eval_record_order_schedule_identical": all(
+            len({
+                depth_row["metrics"][condition][arm]["record_order_schedule_sha256"]
+                for condition in ("original", "renaming", "counterfactual")
+                for arm in ("control", "candidate")
+            }) == 1
+            for r in rows for depth_row in r["depth_results"]
         ),
         "candidate_all_original_depths_accuracy": all(summary[str(d)]["original"]["candidate"]["min_seed_accuracy"] >= MIN_ACCURACY for d in EVAL_DEPTHS),
         "candidate_all_renaming_depths_accuracy": all(summary[str(d)]["renaming"]["candidate"]["min_seed_accuracy"] >= MIN_ACCURACY for d in EVAL_DEPTHS),
