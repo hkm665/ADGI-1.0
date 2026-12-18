@@ -487,6 +487,10 @@ if torch is not None:
       raise ValueError("cognitive_state_mask must match cognitive states and device")
    elif cognitive_state_mask is not None:
     raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
+   if self.config.enable_lcsi_role_output_readout and cognitive_state_vectors is None:
+    raise ValueError("LCSI role output readout requires cognitive_state_vectors")
+   if self.config.enable_lcsi_role_output_readout and cognitive_state_vectors is None:
+    raise ValueError("LCSI role output readout requires cognitive_state_vectors")
    cognitive_state_role_embeddings=None
    if cognitive_state_role_ids is not None:
     if not self.config.enable_lcsi_role_conditioning or cognitive_state_vectors is None:
