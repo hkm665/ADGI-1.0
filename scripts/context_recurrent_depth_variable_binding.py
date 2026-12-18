@@ -143,13 +143,19 @@ def counterfactual_program(program):
 def predict_pairs(model, programs, *, seed: int):
     rng = random.Random(seed)
     expanded = []
+    permutation_rows = []
     for program in programs:
+        permutation = list(range(len(program["records"])))
+        rng.shuffle(permutation)
+        permutation_rows.append(permutation)
         sampled = dict(program)
-        sampled["records"] = list(program["records"])
-        rng.shuffle(sampled["records"])
+        sampled["records"] = [program["records"][index] for index in permutation]
         reverse = dict(program)
         reverse["records"] = list(reversed(sampled["records"]))
         expanded.extend((sampled, reverse))
+    permutation_digest = hashlib.sha256(
+        json.dumps(permutation_rows, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
     x, _, record_ids, record_types, record_masks = encode_batch(
         expanded, [0] * len(expanded),
     )
@@ -172,6 +178,7 @@ def predict_pairs(model, programs, *, seed: int):
             predictions[i] == predictions[i + 1]
             for i in range(0, len(predictions), 2)
         ) / pairs,
+        "record_order_schedule_sha256": permutation_digest,
         "predictions": predictions,
         "targets": targets,
     }
@@ -190,9 +197,17 @@ def evaluate_depth(model, depth: int, *, seed: int):
     renamed = [rename_program(p, renamed_rng) for p in programs]
     counterfactuals = [counterfactual_program(p) for p in programs]
 
-    original_result = predict_pairs(model, programs, seed=seed * 13 + depth)
-    renamed_result = predict_pairs(model, renamed, seed=seed * 17 + depth)
-    counterfactual_result = predict_pairs(model, counterfactuals, seed=seed * 19 + depth)
+    # Keep the exact record permutation schedule paired across all three
+    # counterfactual conditions; only variable identities or terminal values vary.
+    permutation_seed = seed * 13 + depth
+    original_result = predict_pairs(model, programs, seed=permutation_seed)
+    renamed_result = predict_pairs(model, renamed, seed=permutation_seed)
+    counterfactual_result = predict_pairs(model, counterfactuals, seed=permutation_seed)
+    paired_order_schedule_identical = (
+        original_result["record_order_schedule_sha256"]
+        == renamed_result["record_order_schedule_sha256"]
+        == counterfactual_result["record_order_schedule_sha256"]
+    )
     return {
         "depth": depth,
         "programs": len(programs),
@@ -207,6 +222,8 @@ def evaluate_depth(model, depth: int, *, seed: int):
                 counterfactual_result["predictions"][0::2],
             )
         ) / len(programs),
+        "record_order_schedule_identical_across_conditions": paired_order_schedule_identical,
+        "record_order_schedule_sha256": original_result["record_order_schedule_sha256"],
     }
 
 
@@ -277,11 +294,16 @@ def main(output_path="artifacts/context_recurrent_depth_variable_binding.json", 
         len({r["training"]["training_batch_schedule_sha256"] for r in results if r["seed"] == seed}) == 1
         for seed in SEEDS
     )
+    counterfactual_order_schedules_match = all(
+        depth_row["record_order_schedule_identical_across_conditions"]
+        for row in results for depth_row in row["depth_results"]
+    )
     parameter_counts = [
         by_depth[str(d)]["unique_parameter_count_min"] for d in RECURRENT_DEPTHS
     ]
     gates["parameter_count_constant_across_recurrent_depths"] = len(set(parameter_counts)) == 1
     gates["paired_training_schedule_identical_across_recurrent_depths"] = schedule_matches
+    gates["paired_eval_record_order_schedule_identical_across_counterfactuals"] = counterfactual_order_schedules_match
     result = {
         "schema_version": 1,
         "experiment": "ADGI LCSI shared-weight recurrent-depth variable binding",
