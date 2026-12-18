@@ -72,6 +72,8 @@ def _parameter_group_evidence(model, initial, predicate):
 
 
 def train_seed(seed, heldout, steps=STEPS):
+    if steps <= 0:
+        raise ValueError("steps must be positive")
     torch.manual_seed(seed)
     config = NativeTransformerConfig(
         vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
