@@ -37,7 +37,9 @@ def make_program(rng: random.Random, depth: int, *, distractors: bool = True):
         raise ValueError("depth must be an integer from 1 through 8")
     if depth + 1 > len(VARIABLE_IDS):
         raise ValueError("variable inventory is too small for requested depth")
-    path = rng.sample(VARIABLE_IDS, depth + 1)
+    # Referential depth counts assignment steps, including the final
+    # variable-to-constant assignment (matching the published task definition).
+    path = rng.sample(VARIABLE_IDS, depth)
     target = rng.choice(CONSTANT_IDS)
     assignments = {}
     for left, right in zip(path[:-1], path[1:]):
@@ -80,8 +82,7 @@ def resolve_program(program):
             raise ValueError("cyclic or unresolved variable reference")
         visited.add(current)
         current = table[current]
-        if current in VARIABLE_IDS:
-            hops += 1
+        hops += 1
         if hops > len(VARIABLE_IDS):
             raise ValueError("reference chain exceeded variable inventory")
     return current, hops
@@ -181,8 +182,10 @@ def evaluate_depth(model, depth, *, seed):
         sampled = dict(program)
         sampled["records"] = list(program["records"])
         rng.shuffle(sampled["records"])
-        expanded.extend((sampled, program))
-        permutations.extend((0, 1))
+        reversed_sampled = dict(program)
+        reversed_sampled["records"] = list(reversed(sampled["records"]))
+        expanded.extend((sampled, reversed_sampled))
+        permutations.extend((0, 0))
     x, _, record_ids, record_types, record_masks = encode_batch(expanded, permutations)
     generated = model.generate(
         x[:, :4], max_new_tokens=1,
