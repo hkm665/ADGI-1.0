@@ -189,6 +189,43 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
                 cognitive_state_role_ids=torch.tensor([[0, 0, 1, 2]], dtype=torch.long),
             )
 
+    def test_final_role_readout_is_an_independent_opt_in_ablation(self):
+        query_only = tiny_lcsi_model(output_readout=False)
+        query_plus_readout = tiny_lcsi_model(output_readout=True)
+        with torch.no_grad():
+            query_only.cognitive_state_role_embedding.weight[1].fill_(0.1)
+            query_only.cognitive_state_role_embedding.weight[2].fill_(0.2)
+        query_plus_readout.load_state_dict(query_only.state_dict(), strict=True)
+        query_only.eval()
+        query_plus_readout.eval()
+        ids = torch.tensor([[40, 41]], dtype=torch.long)
+        types = torch.tensor([[TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID]], dtype=torch.long)
+        vectors, mask = encode_state(query_only, ids, types)
+        input_ids = torch.tensor([[1, PROMPT[1], PROMPT[2], OUTPUT_VALUE_IDS[2]]])
+        role_ids = torch.tensor([[0, 0, 1, 2]], dtype=torch.long)
+        with torch.no_grad():
+            query_logits = query_only(
+                input_ids, cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+                cognitive_state_mode="cross_attention", cognitive_state_role_ids=role_ids,
+            )["logits"]
+            readout_logits = query_plus_readout(
+                input_ids, cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+                cognitive_state_mode="cross_attention", cognitive_state_role_ids=role_ids,
+            )["logits"]
+        self.assertFalse(torch.allclose(query_logits, readout_logits))
+
+    def test_final_role_readout_requires_explicit_role_ids(self):
+        model = tiny_lcsi_model(output_readout=True)
+        ids = torch.tensor([[40, 41]], dtype=torch.long)
+        types = torch.tensor([[TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID]], dtype=torch.long)
+        vectors, mask = encode_state(model, ids, types)
+        with self.assertRaises(ValueError):
+            model(
+                torch.tensor([[1, PROMPT[1], PROMPT[2]]]),
+                cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+                cognitive_state_mode="cross_attention",
+            )
+
     def test_role_embedding_rows_receive_gradients_and_updates(self):
         model = tiny_lcsi_model(activation_checkpointing=True)
         with torch.no_grad():
