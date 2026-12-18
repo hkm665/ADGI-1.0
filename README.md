@@ -2,7 +2,13 @@
 
 ## 架构能力边界：A + P1
 
-ADGI 当前采用符号化控制/验证/权限/执行/审计内核，语言理解与生成通过可插拔外部 LLM Provider 提供。ADGI 不自建通用稠密 embedding 表示空间，不声称已训练通用神经模型；Provider 输出只是 intent draft。内部 FoundationSkill 是从有来源哈希的示例中合成的有界声明式规则，不是参数训练或模型 checkpoint。当前参数训练状态为 NOT_TRAINED，model_checkpoint 为 null。
+ADGI 是一个混合式研究系统：包含符号化控制、验证、权限、执行与审计内核，也包含原生 48 层 Transformer、Tokenizer、训练流程、认知状态接口（LCSI）和因果记忆组件；语言服务还可通过可插拔外部 LLM Provider 提供。外部 Provider 的输出仍是待验证的 intent/answer candidate，不自动获得事实、权限或执行资格。
+
+**模型能力边界：** 原生 Transformer 和训练代码已经实现，但当前没有经过独立留出评测合格的生产模型 checkpoint 随 Alpha.89 包交付。模型发布状态仍为 NOT_TRAINED，`model_checkpoint = null`。这不等于训练基础设施不存在，也不代表已经具备通用自然语言理解能力。内部 FoundationSkill 是从带来源哈希的示例中构造的有界声明式规则，不是神经参数训练的替代品。
+
+**上下文目标：** 128K tokens 是首个稳定端到端验收里程碑；256K tokens 是第一代正式设计目标；512K 和 1M 分别属于后续研究规模与长期研究上限。当前 48 层模型以 4,096-token 有界窗口执行，并可通过记忆机制传递部分跨窗口信息。预算计算和窗口执行代码不等于已经证明 128K/256K 长程语义能力；相应能力仍需真实 checkpoint、生产 Tokenizer 和独立留出评测。
+
+**Alpha.89 发布状态：** PR #133 仍为 Draft，未合并、未正式发布。已有可安装 wheel/sdist 的短期 GitHub Actions artifact，但它不是永久 GitHub Release 或 PyPI 发布。当前也没有随软件包交付的合格训练模型权重。
 
 现有中文字符级 BIO 感知机仅是一个窄任务跨度标注器；它不是通用语义理解器。因果/结构模型是可检验假设，不应与神经模型混称。
 
