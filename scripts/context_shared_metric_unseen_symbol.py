@@ -71,7 +71,10 @@ def _tensor_bytes(value):
         .view(torch.uint8)
         .clone()
     )
-    return bytes(raw.untyped_storage())
+    payload = bytes(raw.untyped_storage())
+    if len(payload) != raw.numel():
+        raise RuntimeError("tensor byte payload length does not match uint8 view")
+    return payload
 
 
 def _digest(parameters):
@@ -188,6 +191,8 @@ def train_one(seed, schedule, mode):
     initial_reader = copy.deepcopy(reader).eval()
     initial_model_sha = _module_digest(model)
     initial_reader_sha = _module_digest(reader)
+    torch.manual_seed(seed + 500003)
+    training_rng_state_sha256 = hashlib.sha256(_tensor_bytes(torch.get_rng_state())).hexdigest()
     train_geometry_before = _embedding_geometry(model.token_embedding.weight[list(TRAIN_IDS)])
     heldout_before = model.token_embedding.weight[list(HELDOUT_IDS)].detach().clone()
 
@@ -243,6 +248,7 @@ def train_one(seed, schedule, mode):
         "train_embedding_geometry_after": _embedding_geometry(model.token_embedding.weight[list(TRAIN_IDS)]),
         "initial_model_sha256": initial_model_sha,
         "initial_reader_sha256": initial_reader_sha,
+        "training_rng_state_sha256": training_rng_state_sha256,
         "loss_first_20": statistics.mean(losses[:20]),
         "loss_last_20": statistics.mean(losses[-20:]),
     }
@@ -341,6 +347,10 @@ def run(output, steps):
     )
     gates["all_arms_share_paired_schedule_per_seed"] = all(
         len({mode_row["training"]["schedule_sha256"] for mode_row in s["modes"]}) == 1
+        for s in per_seed
+    )
+    gates["all_arms_share_training_rng_state_per_seed"] = all(
+        len({mode_row["training"]["training_rng_state_sha256"] for mode_row in s["modes"]}) == 1
         for s in per_seed
     )
     gates["fixed_and_shared_reader_start_identically"] = all(
