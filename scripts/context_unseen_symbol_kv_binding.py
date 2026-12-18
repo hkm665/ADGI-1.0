@@ -211,9 +211,16 @@ def evaluate(model,reader,programs):
         # afterwards by the evaluator to align the diagnostic trace.
         pred,trace=predict(model,reader,p["query_variable"],p["records"])
         correct_lhs=[]; query_identity=[]; retrieval_given_correct_query=[]; hop_token=[]
-        for h,diag in enumerate(trace):
-            expected_query=p["path"][h] if h<len(p["path"]) else None
+        for h in range(len(p["path"])):
+            expected_query=p["path"][h]
             expected_next=(p["path"][h+1] if h+1<len(p["path"]) else p["target"])
+            if h>=len(trace):
+                query_identity.append(False)
+                retrieval_given_correct_query.append(None)
+                correct_lhs.append(False)
+                hop_token.append(False)
+                continue
+            diag=trace[h]
             query_ok=diag["query"]==expected_query
             retrieval_ok=diag["top1_lhs"]==expected_query
             query_identity.append(query_ok)
@@ -273,7 +280,7 @@ def run(output,steps):
                             "retrieval_end_to_end_accuracy":statistics.mean(
                                 x["per_hop_lhs_hit"][hop] for x in hop_rows),
                             "retrieval_given_correct_query_accuracy":(
-                                statistics.mean(conditional) if conditional else None),
+                                statistics.mean(conditional) if conditional else 0.0),
                             "next_hop_token_accuracy":statistics.mean(
                                 x["per_hop_token_correct"][hop] for x in hop_rows
                                 if hop<len(x["per_hop_token_correct"])),
