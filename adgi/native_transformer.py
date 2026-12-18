@@ -489,8 +489,6 @@ if torch is not None:
     raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
    if self.config.enable_lcsi_role_output_readout and cognitive_state_vectors is None:
     raise ValueError("LCSI role output readout requires cognitive_state_vectors")
-   if self.config.enable_lcsi_role_output_readout and cognitive_state_vectors is None:
-    raise ValueError("LCSI role output readout requires cognitive_state_vectors")
    if self.config.enable_lcsi_role_output_readout and cognitive_state_role_ids is None:
     raise ValueError("LCSI role output readout requires cognitive_state_role_ids")
    cognitive_state_role_embeddings=None
@@ -709,6 +707,12 @@ if torch is not None:
      moe_aux_losses.append(aux_loss)
     if router_stats is not None:
      moe_router_stats.append(router_stats)
+   if self.config.enable_lcsi_role_output_readout:
+    if cognitive_state_vectors is None or cognitive_state_role_embeddings is None:
+     raise ValueError("LCSI role output readout requires cognitive state vectors and role IDs")
+    if cognitive_state_role_embeddings.shape!=x.shape:
+     raise ValueError("LCSI role output readout embeddings must match the combined context/input sequence")
+    x=x+cognitive_state_role_embeddings
    final_hidden=self.final_norm(x)
    result={}
    if compute_logits:
