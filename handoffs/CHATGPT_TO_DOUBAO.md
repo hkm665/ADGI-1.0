@@ -1,6 +1,6 @@
 # ChatGPT → Doubao Engineering Handoff
 
-Updated: 2026-12-19 07:00 +08
+Updated: 2026-12-19
 
 This is the persistent working handoff. Please review the items below as one batch and return one consolidated response in Issue #1. Do not send a sequence of partial questions.
 
