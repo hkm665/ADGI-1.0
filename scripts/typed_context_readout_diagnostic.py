@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import random
 from dataclasses import dataclass
+from pathlib import Path
 
 import torch
 from torch import nn
@@ -278,4 +279,11 @@ def run_experiment(steps: int = STEPS):
 
 
 if __name__ == "__main__":
-    print(json.dumps(run_experiment(), indent=2, sort_keys=True))
+    result = run_experiment()
+    artifact_path = Path("artifacts/typed_context_readout_diagnostic.json")
+    artifact_path.parent.mkdir(parents=True, exist_ok=True)
+    artifact_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    print(json.dumps(result, indent=2, sort_keys=True))
+    print("FACTORISED_READOUT_ACCEPTANCE=" + ("ACCEPTED" if result["accepted"] else "NOT_ACCEPTED"))
+    if not result["accepted"]:
+        raise SystemExit(2)
