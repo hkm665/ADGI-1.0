@@ -97,14 +97,14 @@ def _embedding_gradient_evidence(model):
         return {
             "content_value_embedding_gradient_nonzero": False,
             "channel_value_embedding_gradient_nonzero": False,
-            "task_record_channel_gradient_nonzero": False,
-            "evidence_record_channel_gradient_nonzero": False,
+            "task_channel_gradient_nonzero": False,
+            "evidence_channel_gradient_nonzero": False,
         }
     return {
         "content_value_embedding_gradient_nonzero": bool(torch.count_nonzero(grad[40:42]).item()),
         "channel_value_embedding_gradient_nonzero": bool(torch.count_nonzero(grad[42:44]).item()),
-        "task_record_channel_gradient_nonzero": bool(torch.count_nonzero(type_grad[CONTENT_RECORD_CHANNEL_ID]).item()),
-        "evidence_record_channel_gradient_nonzero": bool(torch.count_nonzero(type_grad[CHANNEL_RECORD_CHANNEL_ID]).item()),
+        "task_channel_gradient_nonzero": bool(torch.count_nonzero(type_grad[CONTENT_RECORD_CHANNEL_ID]).item()),
+        "evidence_channel_gradient_nonzero": bool(torch.count_nonzero(type_grad[CHANNEL_RECORD_CHANNEL_ID]).item()),
     }
 
 
@@ -158,8 +158,8 @@ def train_one_seed(seed, heldout):
         "parameters_changed": changes["parameters"],
         "content_value_embedding_changed": changes["content_values"],
         "channel_value_embedding_changed": changes["channel_values"],
-        "content_record_channel_embedding_changed": changes["content_type"],
-        "evidence_record_channel_embedding_changed": changes["channel_type"],
+        "task_channel_embedding_changed": changes["content_type"],
+        "evidence_channel_embedding_changed": changes["channel_type"],
         "embedding_gradient_evidence": last_gradients,
         "token_embedding_and_lm_head_tied": model.token_embedding.weight.data_ptr() == model.lm_head.weight.data_ptr(),
     }
@@ -359,7 +359,7 @@ def main():
         for row in results
         for key in (
             "content_value_embedding_changed", "channel_value_embedding_changed",
-            "content_record_channel_embedding_changed", "evidence_record_channel_embedding_changed",
+            "task_channel_embedding_changed", "evidence_channel_embedding_changed",
         )
     )
     all_gradient_paths = all(
@@ -383,8 +383,8 @@ def main():
         "heldout_joint_composition_generalizes": min(heldout_joint) >= MIN_ACCURACY,
         "seen_combinations_are_learned": min(seen_content + seen_channel + seen_joint) >= MIN_ACCURACY,
         "parameters_updated_for_every_seed": all(row["training_diagnostics"]["parameters_changed"] for row in results),
-        "all_value_and_record_channel_embeddings_updated": all_embedding_changes,
-        "all_value_and_field_type_embeddings_receive_gradients": all_gradient_paths,
+        "all_value_and_cognitive_channel_embeddings_updated": all_embedding_changes,
+        "all_value_and_cognitive_channel_embeddings_receive_gradients": all_gradient_paths,
         "all_four_combinations_held_out_across_seeds": set(HELDOUT_BY_SEED) == set(COMBINATIONS),
         "invalid_outputs_absent_on_seen_and_heldout": all(
             row[phase]["invalid_output_count"] == 0
@@ -420,7 +420,7 @@ def main():
                 "content": list(CONTENT_CONTEXT_IDS),
                 "channel": list(CHANNEL_CONTEXT_IDS),
             },
-            "context_field_type_ids": {
+            "context_cognitive_channel_ids": {
                 "content": CONTENT_RECORD_CHANNEL_ID,
                 "channel": CHANNEL_RECORD_CHANNEL_ID,
             },
