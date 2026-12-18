@@ -335,6 +335,14 @@ def main(output_path="artifacts/context_recurrent_depth_variable_binding.json", 
             summary[str(d)]["min_seed_counterfactual_changed_rate"] >= MIN_ACCURACY
             for d in EVAL_DEPTHS
         )
+    # Every formal seed × recurrent-depth arm must have changed parameters.
+    # The per-arm evidence is already recorded in each training row; make it
+    # part of scientific acceptance rather than merely descriptive metadata.
+    gates["all_seed_recurrent_depth_training_arms_updated"] = all(
+        row["training"]["initialization_changed"]
+        and row["training"]["changed_parameter_count"] > 0
+        for row in results
+    )
     schedule_matches = all(
         len({r["training"]["training_batch_schedule_sha256"] for r in results if r["seed"] == seed}) == 1
         for seed in SEEDS
