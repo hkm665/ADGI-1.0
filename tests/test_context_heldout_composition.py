@@ -1,5 +1,7 @@
 import unittest
 
+import torch
+
 from scripts.context_heldout_composition_experiment import (
     COMBINATIONS, HELDOUT_BY_SEED, encode_rows, make_training_batch, split_factor_combinations,
 )
@@ -20,7 +22,7 @@ class HeldoutFactorCompositionSplitTests(unittest.TestCase):
 
     def test_training_batch_excludes_heldout_pair_and_preserves_each_task(self):
         heldout = (0, 0)
-        batch = make_training_batch(heldout, __import__("torch").Generator().manual_seed(7))
+        batch = make_training_batch(heldout, torch.Generator().manual_seed(7))
         _, labels, context_ids, context_types, tasks = batch
         observed = {
             (int(context_ids[index, 0].item()) - 40,
