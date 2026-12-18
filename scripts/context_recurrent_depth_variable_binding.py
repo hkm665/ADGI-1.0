@@ -7,6 +7,7 @@ Synthetic mechanism evidence only.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 import statistics
@@ -57,8 +58,14 @@ def train_seed(seed: int, depth: int, *, steps: int = STEPS):
     initial = {name: p.detach().clone() for name, p in model.named_parameters()}
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.004, weight_decay=0.0)
     losses = []
+    schedule_digest = hashlib.sha256()
     for _ in range(steps):
         programs = [make_program(rng, rng.choice(TRAIN_DEPTHS)) for _ in range(BATCH_SIZE)]
+        schedule_row = [{
+            "depth": p["depth"], "query_variable": p["query_variable"],
+            "target": p["target"], "records": p["records"],
+        } for p in programs]
+        schedule_digest.update(json.dumps(schedule_row, sort_keys=True).encode("utf-8") + b"\\n")
         for program in programs:
             rng.shuffle(program["records"])
         x, labels, record_ids, record_types, record_masks = encode_batch(
@@ -90,6 +97,7 @@ def train_seed(seed: int, depth: int, *, steps: int = STEPS):
         "recurrent_depth": depth,
         "steps": steps,
         "unique_parameter_count": sum(p.numel() for p in model.parameters()),
+        "training_batch_schedule_sha256": schedule_digest.hexdigest(),
         "state_dict_tensor_count": len(model.state_dict()),
         "initialization_changed": any(changed.values()),
         "changed_parameter_count": sum(changed.values()),
@@ -258,10 +266,15 @@ def main(output_path="artifacts/context_recurrent_depth_variable_binding.json", 
             summary[str(d)]["min_seed_counterfactual_changed_rate"] >= MIN_ACCURACY
             for d in EVAL_DEPTHS
         )
+    schedule_matches = all(
+        len({r["training"]["training_batch_schedule_sha256"] for r in results if r["seed"] == seed}) == 1
+        for seed in SEEDS
+    )
     parameter_counts = [
         by_depth[str(d)]["unique_parameter_count_min"] for d in RECURRENT_DEPTHS
     ]
     gates["parameter_count_constant_across_recurrent_depths"] = len(set(parameter_counts)) == 1
+    gates["paired_training_schedule_identical_across_recurrent_depths"] = schedule_matches
     result = {
         "schema_version": 1,
         "experiment": "ADGI LCSI shared-weight recurrent-depth variable binding",
