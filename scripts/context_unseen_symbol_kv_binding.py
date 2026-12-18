@@ -163,15 +163,26 @@ def _parameter_digest(parameters):
 
 
 def _address_mass_audit(records, expected_lhs, expected_rhs, distribution):
+    gold_records = [row for row in records if row[0] == expected_lhs]
+    if len(gold_records) != 1 or gold_records[0][2] != expected_rhs:
+        raise ValueError("expected query must identify exactly one gold record with the expected RHS")
     gold_mass = float(distribution.get(str(expected_lhs), 0.0))
     distractors = [
         lhs for lhs, _relation, rhs in records
         if lhs != expected_lhs and rhs == expected_rhs
     ]
+    other_rhs = [
+        lhs for lhs, _relation, rhs in records
+        if lhs != expected_lhs and rhs != expected_rhs
+    ]
     distractor_mass = sum(float(distribution.get(str(lhs), 0.0)) for lhs in distractors)
+    other_rhs_mass = sum(float(distribution.get(str(lhs), 0.0)) for lhs in other_rhs)
+    total_mass = gold_mass + distractor_mass + other_rhs_mass
     return {
         "gold_record_attention_mass": gold_mass,
         "same_rhs_distractor_attention_mass": distractor_mass,
+        "other_rhs_attention_mass": other_rhs_mass,
+        "total_attention_mass": total_mass,
         "same_rhs_distractor_record_count": len(distractors),
     }
 
@@ -271,7 +282,7 @@ def evaluate(model,reader,programs):
         # afterwards by the evaluator to align the diagnostic trace.
         pred,trace=predict(model,reader,p["query_variable"],p["records"])
         correct_lhs=[]; query_identity=[]; retrieval_given_correct_query=[]; hop_token=[]
-        gold_record_mass=[]; same_rhs_distractor_mass=[]; same_rhs_distractor_count=[]
+        gold_record_mass=[]; same_rhs_distractor_mass=[]; other_rhs_mass=[]; total_attention_mass=[]; same_rhs_distractor_count=[]
         for h in range(len(p["path"])):
             expected_query=p["path"][h]
             expected_next=(p["path"][h+1] if h+1<len(p["path"]) else p["target"])
@@ -282,6 +293,8 @@ def evaluate(model,reader,programs):
                 hop_token.append(False)
                 gold_record_mass.append(0.0)
                 same_rhs_distractor_mass.append(0.0)
+                other_rhs_mass.append(0.0)
+                total_attention_mass.append(0.0)
                 same_rhs_distractor_count.append(0)
                 continue
             diag=trace[h]
@@ -297,6 +310,8 @@ def evaluate(model,reader,programs):
             )
             gold_record_mass.append(mass_audit["gold_record_attention_mass"])
             same_rhs_distractor_mass.append(mass_audit["same_rhs_distractor_attention_mass"])
+            other_rhs_mass.append(mass_audit["other_rhs_attention_mass"])
+            total_attention_mass.append(mass_audit["total_attention_mass"])
             same_rhs_distractor_count.append(mass_audit["same_rhs_distractor_record_count"])
         first_error=next((h+1 for h in range(len(p["path"]))
             if h>=len(trace) or not query_identity[h] or not correct_lhs[h] or not hop_token[h]),None)
@@ -307,6 +322,8 @@ def evaluate(model,reader,programs):
             "per_hop_token_correct":hop_token,
             "per_hop_gold_record_attention_mass":gold_record_mass,
             "per_hop_same_rhs_distractor_attention_mass":same_rhs_distractor_mass,
+            "per_hop_other_rhs_attention_mass":other_rhs_mass,
+            "per_hop_total_attention_mass":total_attention_mass,
             "per_hop_same_rhs_distractor_record_count":same_rhs_distractor_count,
             "first_error_hop":first_error})
     return rows
@@ -368,6 +385,10 @@ def run(output,steps):
                                 x["per_hop_gold_record_attention_mass"][hop] for x in hop_rows),
                             "mean_same_rhs_distractor_attention_mass":statistics.mean(
                                 x["per_hop_same_rhs_distractor_attention_mass"][hop] for x in hop_rows),
+                            "mean_other_rhs_attention_mass":statistics.mean(
+                                x["per_hop_other_rhs_attention_mass"][hop] for x in hop_rows),
+                            "mean_total_attention_mass":statistics.mean(
+                                x["per_hop_total_attention_mass"][hop] for x in hop_rows),
                             "same_rhs_distractor_example_count":sum(
                                 x["per_hop_same_rhs_distractor_record_count"][hop] > 0
                                 for x in hop_rows),
@@ -389,6 +410,10 @@ def run(output,steps):
                             v for x in evaluated for v in x["per_hop_gold_record_attention_mass"]),
                         "mean_same_rhs_distractor_attention_mass":statistics.mean(
                             v for x in evaluated for v in x["per_hop_same_rhs_distractor_attention_mass"]),
+                        "mean_other_rhs_attention_mass":statistics.mean(
+                            v for x in evaluated for v in x["per_hop_other_rhs_attention_mass"]),
+                        "mean_total_attention_mass":statistics.mean(
+                            v for x in evaluated for v in x["per_hop_total_attention_mass"]),
                         "same_rhs_distractor_hop_count":sum(
                             v > 0 for x in evaluated
                             for v in x["per_hop_same_rhs_distractor_record_count"]),
@@ -438,7 +463,17 @@ def run(output,steps):
         for value in (
             depth_row["mean_gold_record_attention_mass"],
             depth_row["mean_same_rhs_distractor_attention_mass"],
+            depth_row["mean_other_rhs_attention_mass"],
+            depth_row["mean_total_attention_mass"],
         )
+    )
+    gates["address_mass_partitions_sum_to_one"] = all(
+        abs(value - 1.0) <= 1e-5
+        for seed_row in per_seed
+        for initialization in seed_row["initializations"]
+        for split in initialization["splits"]
+        for depth_row in split["depths"]
+        for value in (depth_row["mean_total_attention_mass"],)
     )
     gates["duplicate_rhs_distractor_scenarios_reported"] = all(
         sum(
