@@ -11,13 +11,22 @@ from scripts.context_unseen_symbol_kv_binding import build_model, query_state
 
 
 class SharedMetricUnseenSymbolTests(unittest.TestCase):
-    def test_digest_does_not_require_numpy(self):
-        value = torch.tensor([1, -2, 300], dtype=torch.int64)
+    def test_digest_does_not_require_numpy_for_tensor_edge_cases(self):
+        values = {
+            "int64": torch.tensor([1, -2, 300], dtype=torch.int64),
+            "float32": torch.tensor([0.25, -1.5], dtype=torch.float32),
+            "bfloat16": torch.tensor([0.25, -1.5], dtype=torch.bfloat16),
+            "noncontiguous": torch.arange(12, dtype=torch.float32).reshape(3, 4)[:, ::2],
+            "scalar": torch.tensor(7, dtype=torch.int64),
+            "empty": torch.empty((0, 3), dtype=torch.float32),
+        }
         with mock.patch.object(torch.Tensor, "numpy", side_effect=AssertionError("NumPy must not be used")):
-            digest = _digest([("weight", value)])
-            raw = _tensor_bytes(value)
-        self.assertEqual(len(digest), 64)
-        self.assertEqual(len(raw), value.numel() * value.element_size())
+            for name, value in values.items():
+                with self.subTest(name=name):
+                    digest = _digest([(name, value)])
+                    raw = _tensor_bytes(value)
+                    self.assertEqual(len(digest), 64)
+                    self.assertEqual(len(raw), value.numel() * value.element_size())
 
     def test_shared_learnable_projection_is_the_same_module_for_query_and_key(self):
         reader = AddressReader(32, "shared_learnable", 17)
