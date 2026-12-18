@@ -35,7 +35,7 @@ TASK_RECORD_CHANNEL_ID = CHANNELS["task"]
 EVIDENCE_RECORD_CHANNEL_ID = CHANNELS["evidence"]
 QUERY_ID = 10
 BOS_ID = 1
-SEP_ID = 2
+SEP_ID = 12
 PROMPT = (BOS_ID, QUERY_ID, SEP_ID)
 MIN_ACCURACY = 0.95
 
@@ -417,13 +417,14 @@ def main():
         "acceptance_threshold": MIN_ACCURACY,
         "task_design": {
             "prompt_token_ids": list(PROMPT),
+            "separator_token_id": SEP_ID,
             "context_value_token_ids": {
                 "content": list(CONTENT_CONTEXT_IDS),
                 "channel": list(CHANNEL_CONTEXT_IDS),
             },
             "context_cognitive_channel_ids": {
-                "content": TASK_RECORD_CHANNEL_ID,
-                "channel": EVIDENCE_RECORD_CHANNEL_ID,
+                "content_value_record_uses_task_channel": TASK_RECORD_CHANNEL_ID,
+                "channel_value_record_uses_evidence_channel": EVIDENCE_RECORD_CHANNEL_ID,
             },
             "output_token_ids": {
                 "content_first": list(CONTENT_TARGET_IDS),
