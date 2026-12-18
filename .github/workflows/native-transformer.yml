@@ -213,6 +213,16 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_unseen_symbol_kv_binding.py
+      - name: Held-out symbol KV address-supervision ablation
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_unseen_symbol_kv_address_ablation.py
+      - name: Held-out symbol KV address-supervision regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_unseen_symbol_kv_address_ablation.py
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -226,5 +236,7 @@ jobs:
             artifacts/context_uncertainty_experiment.json
             artifacts/context_multihop_variable_binding.json
             artifacts/context_recurrent_depth_variable_binding.json
-            artifacts/context_iterative_kv_variable_binding.json\n            artifacts/context_unseen_symbol_kv_binding.json
+            artifacts/context_iterative_kv_variable_binding.json
+            artifacts/context_unseen_symbol_kv_binding.json
+            artifacts/context_unseen_symbol_kv_address_ablation.json
           if-no-files-found: warn
