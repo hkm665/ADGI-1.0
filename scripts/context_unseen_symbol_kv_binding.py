@@ -117,10 +117,21 @@ def _record_batch(programs):
     rhs = torch.tensor([[r[2] for r in p["records"]] for p in programs], dtype=torch.long)
     return lhs, rhs, torch.ones_like(lhs, dtype=torch.bool)
 
+def _embedding_geometry(rows):
+    singular = torch.linalg.svdvals(rows.detach().float())
+    smallest = float(singular.min().item())
+    largest = float(singular.max().item())
+    return {
+        "rank": int(torch.linalg.matrix_rank(rows.detach().float()).item()),
+        "singular_values": [float(x) for x in singular.tolist()],
+        "condition_number": largest / max(smallest, 1e-12),
+    }
+
 def train(seed, schedule, init_mode):
     torch.manual_seed(seed)
     model = build_model(seed)
     reader = CopyKVReader(model.config.d_model, init_mode, seed)
+    train_geometry_before = _embedding_geometry(model.token_embedding.weight[list(TRAIN_IDS)])
     heldout_before = model.token_embedding.weight[list(HELDOUT_IDS)].detach().clone()
     # Held-out symbol rows may be read, but never receive gradient updates.
     def mask_heldout_rows(grad):
@@ -157,9 +168,12 @@ def train(seed, schedule, init_mode):
                 list(model.named_parameters())+[("reader."+n,p) for n,p in reader.named_parameters()])
     heldout_after=model.token_embedding.weight[list(HELDOUT_IDS)].detach()
     heldout_unchanged=torch.equal(heldout_before,heldout_after)
+    train_geometry_after = _embedding_geometry(model.token_embedding.weight[list(TRAIN_IDS)])
     return (model.eval(),reader.eval()), {
         "seed":seed,"init_mode":init_mode,"steps":len(schedule),
         "changed_parameter_count":changed,"heldout_embedding_rows_unchanged":heldout_unchanged,
+        "train_embedding_geometry_before":train_geometry_before,
+        "train_embedding_geometry_after":train_geometry_after,
         "loss_first_20":statistics.mean(losses[:20]),"loss_last_20":statistics.mean(losses[-20:]),
         "schedule_sha256":None,
     }
@@ -263,6 +277,9 @@ def run(output,steps):
                 d["order_invariance"]==1.0 for seed_depths in values for d in seed_depths)
         gates[f"{mode}_all_training_updates"]=all(
             s["initializations"][mode_index]["training"]["changed_parameter_count"]>0 for s in per_seed)
+        gates[f"{mode}_train_embedding_basis_full_rank_before_training"]=all(
+            s["initializations"][mode_index]["training"]["train_embedding_geometry_before"]["rank"]==len(TRAIN_IDS)
+            for s in per_seed)
         gates[f"{mode}_heldout_embedding_rows_frozen"]=all(
             s["initializations"][mode_index]["training"]["heldout_embedding_rows_unchanged"] for s in per_seed)
     result={"schema_version":1,"experiment":"iterative KV unseen-symbol and initialization generalization",
