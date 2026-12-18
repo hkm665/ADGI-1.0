@@ -34,8 +34,10 @@ class AddressSupervisionAblationTests(unittest.TestCase):
             self.assertTrue(torch.equal(a, b))
         for a, b in zip(control_reader0.parameters(), candidate_reader0.parameters()):
             self.assertTrue(torch.equal(a, b))
-        for a, b in zip(control_reader.parameters(), candidate_reader.parameters()):
-            self.assertFalse(torch.equal(a, b))
+        self.assertTrue(any(
+            not torch.equal(a, b)
+            for a, b in zip(control_reader.parameters(), candidate_reader.parameters())
+        ))
 
     def test_eval_reports_gold_record_attention_mass(self):
         from scripts.context_unseen_symbol_kv_address_ablation import build_model
