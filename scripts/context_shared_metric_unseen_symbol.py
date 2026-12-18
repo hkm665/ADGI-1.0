@@ -216,10 +216,19 @@ def run(output, steps):
         s["modes"][1]["training"]["reader_changed_parameter_count"] > 0 for s in per_seed)
     gates["independent_reader_learns"] = all(
         s["modes"][2]["training"]["reader_changed_parameter_count"] > 0 for s in per_seed)
-    for mi in range(len(MODES)):
-        gates[f"{MODES[mi]}_paired_initial_model"] = len({
-            s["modes"][mi]["training"]["initial_model_sha256"] for s in per_seed
-        }) == len(SEEDS)
+    gates["all_arms_share_paired_initial_model_per_seed"] = all(
+        len({mode_row["training"]["initial_model_sha256"] for mode_row in s["modes"]}) == 1
+        for s in per_seed
+    )
+    gates["all_arms_share_paired_schedule_per_seed"] = all(
+        len({mode_row["training"]["schedule_sha256"] for mode_row in s["modes"]}) == 1
+        for s in per_seed
+    )
+    gates["fixed_and_shared_reader_start_identically"] = all(
+        s["modes"][0]["training"]["initial_reader_sha256"] ==
+        s["modes"][1]["training"]["initial_reader_sha256"]
+        for s in per_seed
+    )
     result = {
         "schema_version": 1,
         "experiment": "fixed identity vs shared learnable metric vs independent QK",
