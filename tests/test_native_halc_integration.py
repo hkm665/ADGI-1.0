@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import tempfile
 import unittest
@@ -11,7 +13,7 @@ except ImportError:
 from adgi.halc import DictionaryEntry, HALCTokenizer
 from adgi.native_data import build_text_dataloaders
 from adgi.native_pretrain import (
-    _load_halc_dictionary, _validate_halc_dictionary_corpus, build_parser,
+    _load_halc_dictionary, _validate_halc_dictionary_corpus, build_parser, main,
 )
 from adgi.native_tokenizer_artifact import load_tokenizer_artifact, save_tokenizer_artifact
 
@@ -90,6 +92,38 @@ class NativeHALCIntegrationTests(unittest.TestCase):
         ])
         with self.assertRaisesRegex(ValueError, "absent from the training partition"):
             _validate_halc_dictionary_corpus(missing, documents)
+
+    def test_native_halc_pretrain_checkpoint_resume_end_to_end(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            corpus = root / "corpus.jsonl"
+            dictionary = root / "dictionary.json"
+            checkpoint = root / "native-halc.pt"
+            rows = [
+                {"id": "doc-1", "text": "经理审批 甲"},
+                {"id": "doc-2", "text": "经理审批 乙"},
+                {"id": "doc-3", "text": "经理审批 丙"},
+                {"id": "doc-4", "text": "经理审批 丁"},
+            ]
+            corpus.write_text(
+                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                encoding="utf-8",
+            )
+            dictionary.write_text(json.dumps([
+                {"surface": "经理审批", "frequency": 4, "admission_status": "approved"}
+            ], ensure_ascii=False), encoding="utf-8")
+            common = [
+                "--data", str(corpus), "--output", str(checkpoint),
+                "--profile", "smoke", "--max-seq-len", "32",
+                "--batch-size", "2", "--epochs", "1", "--max-steps", "1",
+                "--tokenizer-backend", "halc", "--halc-dictionary", str(dictionary),
+                "--validation-fraction", "0.25", "--seed", "23", "--device", "cpu",
+            ]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(common), 0)
+            self.assertTrue(checkpoint.is_file())
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(common + ["--resume", str(checkpoint)]), 0)
 
     def test_cli_exposes_explicit_halc_backend(self):
         args = build_parser().parse_args([
