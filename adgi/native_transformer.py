@@ -427,7 +427,7 @@ if torch is not None:
   def forward_layer_range(
    self,hidden_states,*,layer_start,layer_end,attention_mask=None,
    cognitive_state_vectors=None,cognitive_state_mask=None,
-   cognitive_state_mode="pooled",position_ids=None,
+   cognitive_state_mode="pooled",cognitive_state_role_ids=None,position_ids=None,
   ):
    """Run an explicit half-open layer range over already embedded hidden states.
 
@@ -482,6 +482,19 @@ if torch is not None:
       raise ValueError("cognitive_state_mask must match cognitive states and device")
    elif cognitive_state_mask is not None:
     raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
+   cognitive_state_role_embeddings=None
+   if cognitive_state_role_ids is not None:
+    if not self.config.enable_lcsi_role_conditioning or cognitive_state_vectors is None:
+     raise ValueError("cognitive_state_role_ids require role-conditioned LCSI state inputs")
+    if cognitive_state_mode!="cross_attention":
+     raise ValueError("cognitive_state_role_ids require cross_attention mode")
+    if cognitive_state_role_ids.shape!=hidden_states.shape[:2] or cognitive_state_role_ids.device!=hidden_states.device:
+     raise ValueError("cognitive_state_role_ids must match hidden-state batch/sequence and device")
+    if cognitive_state_role_ids.is_floating_point() or cognitive_state_role_ids.is_complex() or cognitive_state_role_ids.dtype==torch.bool:
+     raise ValueError("cognitive_state_role_ids must use an integer dtype")
+    if cognitive_state_role_ids.numel() and (cognitive_state_role_ids.min()<0 or cognitive_state_role_ids.max()>=3):
+     raise ValueError("cognitive_state_role_ids must be 0 (neutral), 1 (content), or 2 (channel)")
+    cognitive_state_role_embeddings=self.cognitive_state_role_embedding(cognitive_state_role_ids.long())
    presents=[]
    aux_losses=[]
    router_stats=[]
@@ -491,8 +504,9 @@ if torch is not None:
      x,attention_mask=attention_mask,
      cognitive_state_vectors=cognitive_state_vectors,
      cognitive_state_mask=cognitive_state_mask,
-     cognitive_state_mode=cognitive_state_mode,position_ids=position_ids,
-     position_ids_validated=True,
+     cognitive_state_mode=cognitive_state_mode,
+     cognitive_state_role_embeddings=cognitive_state_role_embeddings,
+     position_ids=position_ids,position_ids_validated=True,
     )
     if aux_loss is not None: aux_losses.append(aux_loss)
     if stats is not None: router_stats.append(stats)
