@@ -135,6 +135,31 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
                 enable_lcsi_role_conditioning=True,
             ).validate()
 
+    def test_role_ids_are_validated_for_forward_and_generate(self):
+        model = tiny_lcsi_model()
+        ids = torch.tensor([[40, 41]], dtype=torch.long)
+        types = torch.tensor([[TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID]], dtype=torch.long)
+        vectors, mask = encode_state(model, ids, types)
+        input_ids = torch.tensor([[1, PROMPT[1], PROMPT[2]]], dtype=torch.long)
+        with self.assertRaises(ValueError):
+            model(
+                input_ids, cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+                cognitive_state_mode="cross_attention",
+                cognitive_state_role_ids=torch.tensor([[0, 1]], dtype=torch.long),
+            )
+        with self.assertRaises(ValueError):
+            model(
+                input_ids, cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+                cognitive_state_mode="cross_attention",
+                cognitive_state_role_ids=torch.tensor([[0, 1, 3]], dtype=torch.long),
+            )
+        with self.assertRaises(ValueError):
+            model.generate(
+                input_ids, max_new_tokens=2, cognitive_state_vectors=vectors,
+                cognitive_state_mask=mask, cognitive_state_mode="cross_attention",
+                cognitive_state_role_ids=torch.tensor([[0, 0, 1, 2]], dtype=torch.long),
+            )
+
     def test_role_embedding_rows_receive_gradients_and_updates(self):
         model = tiny_lcsi_model(activation_checkpointing=True)
         with torch.no_grad():
