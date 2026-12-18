@@ -282,7 +282,7 @@ if __name__ == "__main__":
     result = run_experiment()
     artifact_path = Path("artifacts/typed_context_readout_diagnostic.json")
     artifact_path.parent.mkdir(parents=True, exist_ok=True)
-    artifact_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    artifact_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2, sort_keys=True))
     print("FACTORISED_READOUT_ACCEPTANCE=" + ("ACCEPTED" if result["accepted"] else "NOT_ACCEPTED"))
     if not result["accepted"]:
