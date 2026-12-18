@@ -82,7 +82,7 @@ def train_seed(seed, heldout, steps=STEPS):
     config = NativeTransformerConfig(
         vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
         d_ff=64, max_seq_len=8, dropout=0.0, context_types=6,
-        tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=True,
+        tie_embeddings=False, enable_lcsi=True, enable_lcsi_role_conditioning=True, enable_lcsi_role_output_readout=True,
     )
     model = build_model(config)
     initial_fingerprint = fingerprint(model)
@@ -366,7 +366,7 @@ def main():
             "vocab_size": 64, "d_model": 32, "n_layers": 1, "n_heads": 4,
             "n_kv_heads": 2, "d_ff": 64, "max_seq_len": 8,
             "dropout": 0.0, "context_types": 6, "tie_embeddings": False,
-            "enable_lcsi": True, "enable_lcsi_role_conditioning": True,
+            "enable_lcsi": True, "enable_lcsi_role_conditioning": True, "enable_lcsi_role_output_readout": True,
         },
         "parameter_counts": parameter_counts(build_model(NativeTransformerConfig(
             vocab_size=64, d_model=32, n_layers=1, n_heads=4, n_kv_heads=2,
@@ -406,6 +406,7 @@ def main():
         "shared_output_value_token_ids": list(OUTPUT_VALUE_IDS),
         "output_schema": ["content", "channel"],
         "output_role_schedule": list(ROLE_SCHEDULE),
+        "role_conditioned_final_lm_readout": True,
         "output_role_embedding": {"rows": 3, "neutral_row": 0, "content_row": 1, "channel_row": 2, "initialization": "all-zero"},
         "output_role_id_mapping": {"0": "neutral", "1": "content slot", "2": "channel slot"},
         "aggregate": {
