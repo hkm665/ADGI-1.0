@@ -18,8 +18,9 @@ import torch
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from scripts.context_heldout_composition_experiment import (
     BOS_ID, PROMPT, SEEDS, HELDOUT_BY_SEED, STEPS, REPEATS_PER_PAIR,
-    MIN_ACCURACY, split_factor_combinations, make_training_batch,
-    encode_context_records, score_generated_sequence,
+    MIN_ACCURACY, TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID,
+    split_factor_combinations, make_training_batch, encode_context_records,
+    score_generated_sequence,
 )
 
 def fingerprint(model):
@@ -68,8 +69,8 @@ def train_seed(seed, heldout):
         output["loss"].backward()
         last_grad = {
             "shared_value_embedding": bool(torch.count_nonzero(model.token_embedding.weight.grad[40:42]).item()),
-            "task_type_embedding": bool(torch.count_nonzero(model.context_type_embedding.weight.grad[0]).item()),
-            "evidence_type_embedding": bool(torch.count_nonzero(model.context_type_embedding.weight.grad[3]).item()),
+            "task_type_embedding": bool(torch.count_nonzero(model.context_type_embedding.weight.grad[TASK_RECORD_CHANNEL_ID]).item()),
+            "evidence_type_embedding": bool(torch.count_nonzero(model.context_type_embedding.weight.grad[EVIDENCE_RECORD_CHANNEL_ID]).item()),
             "lcsi_record_encoder": bool(torch.count_nonzero(model.cognitive_state_record_mlp[2].weight.grad).item()),
             "cross_attention_gate": bool(model.layers[0].cognitive_state_cross_gate.grad is not None
                                           and torch.count_nonzero(model.layers[0].cognitive_state_cross_gate.grad).item()),
@@ -95,8 +96,8 @@ def evaluate_pair(model, pair):
     model.eval()
     for permutation in (0, 1):
         ids, types = encode_context_records(content, channel, permutation)
-        state_ids = torch.tensor([[ids]], dtype=torch.long)
-        state_types = torch.tensor([[types]], dtype=torch.long)
+        state_ids = torch.tensor(ids, dtype=torch.long).view(1, 2, 1)
+        state_types = torch.tensor(types, dtype=torch.long).view(1, 2, 1)
         state_mask = torch.ones_like(state_ids)
         generated = model.generate(
             torch.tensor([PROMPT], dtype=torch.long), max_new_tokens=2,
@@ -145,11 +146,12 @@ def main():
             key = f"{pair[0]}{pair[1]}"
             seen[key] = summarize(evaluate_pair(model, pair))
         heldout_key = f"{heldout[0]}{heldout[1]}"
-        heldout_eval = summarize(evaluate_pair(model, heldout))
+        heldout_permutations = evaluate_pair(model, heldout)
+        heldout_eval = summarize(heldout_permutations)
         rows.append({
             "seed": seed, "heldout_combination": list(heldout),
             "training": training, "seen": seen,
-            "heldout_permutation_results": evaluate_pair(model, heldout),
+            "heldout_permutation_results": heldout_permutations,
             "heldout": heldout_eval,
         })
     content = [r["heldout"]["content_accuracy"] for r in rows]
