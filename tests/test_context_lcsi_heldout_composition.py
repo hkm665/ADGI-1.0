@@ -5,7 +5,11 @@ from torch import nn
 
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from scripts.context_lcsi_heldout_composition_experiment import (
-    as_state_records, encode_state, evaluate_pair, fingerprint,
+    as_state_records, encode_state, evaluate_pair, evaluate_matching,
+    train_seed, parameter_counts, fingerprint, HELDOUT_BY_SEED,
+)
+from scripts.context_heldout_composition_experiment import (
+    HELDOUT_BY_SEED as BASELINE_HELDOUT_BY_SEED,
 )
 from scripts.context_heldout_composition_experiment import (
     TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID,
@@ -36,6 +40,30 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         with torch.no_grad():
             second.scalar.add_(1.0)
         self.assertNotEqual(fingerprint(first), fingerprint(second))
+
+    def test_lcsi_matching_schedule_is_unique_and_matches_raw_prefix_baseline(self):
+        self.assertEqual(len({frozenset(m) for m in HELDOUT_BY_SEED}), 5)
+        self.assertEqual(HELDOUT_BY_SEED, BASELINE_HELDOUT_BY_SEED)
+
+    def test_evaluate_matching_covers_four_pairs_and_both_record_orders(self):
+        model = tiny_lcsi_model()
+        result = evaluate_matching(model, ((0, 0), (1, 1), (2, 2), (3, 3)))
+        self.assertEqual(set(result), {"00", "11", "22", "33"})
+        self.assertTrue(all(set(permutations) == {"0", "1"} for permutations in result.values()))
+
+    def test_lcsi_training_batch_and_row_diagnostics_cover_four_values(self):
+        model, training = train_seed(1729, BASELINE_HELDOUT_BY_SEED[0], steps=2)
+        self.assertEqual(len(training["train_combinations"]), 12)
+        self.assertEqual(len(training["training_permutation_counts"]), 12)
+        self.assertTrue(all(counts == {"0": 5, "1": 5}
+                            for counts in training["training_permutation_counts"].values()))
+        evidence = training["gradient_and_update_evidence"]
+        self.assertEqual(len(evidence["all_four_shared_input_value_rows"]), 4)
+        self.assertEqual(len(evidence["both_task_and_evidence_type_rows"]), 2)
+        self.assertEqual(len(evidence["all_four_shared_output_rows"]), 4)
+        counts = parameter_counts(model)
+        self.assertGreater(counts["total"], 0)
+        self.assertGreater(counts["record_encoder_mlp"], 0)
 
     def test_typed_records_are_encoded_as_two_records_not_one_sequence(self):
         ids = torch.tensor([[40, 41], [41, 40]], dtype=torch.long)
