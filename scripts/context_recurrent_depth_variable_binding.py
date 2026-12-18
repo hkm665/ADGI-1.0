@@ -61,13 +61,15 @@ def train_seed(seed: int, depth: int, *, steps: int = STEPS):
     schedule_digest = hashlib.sha256()
     for _ in range(steps):
         programs = [make_program(rng, rng.choice(TRAIN_DEPTHS)) for _ in range(BATCH_SIZE)]
+        for program in programs:
+            rng.shuffle(program["records"])
+        # Hash the exact ordered record tensors presented to the model, not
+        # merely the pre-shuffle logical programs.
         schedule_row = [{
             "depth": p["depth"], "query_variable": p["query_variable"],
             "target": p["target"], "records": p["records"],
         } for p in programs]
-        schedule_digest.update(json.dumps(schedule_row, sort_keys=True).encode("utf-8") + b"\\n")
-        for program in programs:
-            rng.shuffle(program["records"])
+        schedule_digest.update(json.dumps(schedule_row, sort_keys=True).encode("utf-8") + b"\n")
         x, labels, record_ids, record_types, record_masks = encode_batch(
             programs, [0] * len(programs),
         )
