@@ -194,4 +194,5 @@ jobs:
             artifacts/long_context_runtime_smoke.json
             artifacts/context_optimizer_sweep.json
             artifacts/context_uncertainty_experiment.json
+            artifacts/context_multihop_variable_binding.json
           if-no-files-found: warn
