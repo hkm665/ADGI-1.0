@@ -5,9 +5,26 @@ import torch
 from scripts.context_unseen_symbol_kv_binding import (
     TRAIN_IDS, EVAL_SEEN_IDS, HELDOUT_IDS, CONSTANT_IDS, CopyKVReader, build_schedule,
     make_program, resolve, train, predict, step, copy_distribution_logits,
+    _address_mass_audit,
 )
 
 class UnseenSymbolKVBindingTests(unittest.TestCase):
+    def test_address_mass_audit_separates_gold_record_from_same_rhs_distractors(self):
+        records = [(10, 6, 11), (11, 6, 60), (12, 6, 60), (13, 6, 61)]
+        distribution = {"10": 0.1, "11": 0.2, "12": 0.6, "13": 0.1}
+        audit = _address_mass_audit(records, expected_lhs=11, expected_rhs=60,
+                                    distribution=distribution)
+        self.assertAlmostEqual(audit["gold_record_attention_mass"], 0.2)
+        self.assertAlmostEqual(audit["same_rhs_distractor_attention_mass"], 0.6)
+        self.assertEqual(audit["same_rhs_distractor_record_count"], 1)
+
+    def test_paired_training_records_identical_initial_transformer_digest(self):
+        schedule, _ = build_schedule(31415, 2)
+        _, identity_evidence, _ = train(31415, schedule, "identity")
+        _, orthogonal_evidence, _ = train(31415, schedule, "independent_orthogonal")
+        self.assertEqual(identity_evidence["initial_model_sha256"],
+                         orthogonal_evidence["initial_model_sha256"])
+
     def test_train_and_heldout_symbol_inventories_are_disjoint(self):
         self.assertFalse(set(TRAIN_IDS) & set(HELDOUT_IDS))
         self.assertFalse(set(TRAIN_IDS) & set(CONSTANT_IDS))
