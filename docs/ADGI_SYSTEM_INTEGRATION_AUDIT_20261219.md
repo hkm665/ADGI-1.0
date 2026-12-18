@@ -3,9 +3,9 @@
 ## Audit identity and evidence boundary
 
 - Code-bearing candidate reviewed: `dbe29b4818e6cf4957d558136aeba60821389398`.
-- Current PR #133 branch at the time this audit was added: `c06032fe4df0277d767ec6742be1f07cd4ebfe19`; commits after the code-bearing SHA are documentation/evidence-ledger updates.
+- Current PR #133 branch when this audit was refreshed: `57ffddfb5069ce95860598a853f479a028a00b75`; the last code-bearing snapshot reviewed below remains `dbe29b4818e6cf4957d558136aeba60821389398`.
 - PR #133 remains Draft/open and unmerged.
-- At the code-bearing SHA, Package Build `50384764225`, Native Transformer `50384764498`, and Test suite `50384764130` succeeded. The newer documentation HEAD has its own pending exact-HEAD workflows; see the integration ledger.
+- At the code-bearing SHA, Package Build `50384764225`, Native Transformer `50384764498`, and Test suite `50384764130` succeeded. Exact-current-HEAD workflows are pending: Package Build `50406819881`, Test suite `50406819859`, Native Transformer `50406819936`. See the integration ledger for the latest evidence status.
 - This is a source and test-coverage audit, not a claim that the model has been trained or that long-context semantic capability has been qualified.
 
 ## Status vocabulary
