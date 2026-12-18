@@ -3,7 +3,8 @@ import unittest
 import torch
 
 from scripts.context_heldout_composition_experiment import (
-    COMBINATIONS, HELDOUT_BY_SEED, encode_rows, make_training_batch, split_factor_combinations, tensor_fingerprint,
+    COMBINATIONS, HELDOUT_BY_SEED, encode_rows, make_training_batch, split_factor_combinations,
+    select_target_prediction_logits, tensor_fingerprint,
 )
 
 
@@ -40,6 +41,15 @@ class HeldoutFactorCompositionSplitTests(unittest.TestCase):
             channel_bit = int(channel_bit)
             expected = 20 + content_bit if tasks[index] == "content" else 22 + channel_bit
             self.assertEqual(int(labels[index, 2].item()), expected)
+
+    def test_target_logits_follow_native_causal_label_shift(self):
+        # The target is stored at labels[:, 2]. NativeTransformer shifts labels
+        # left, so it must be predicted from logits[:, 1], not logits[:, 2].
+        logits = torch.zeros((1, 3, 5))
+        logits[0, 1, 3] = 9.0
+        logits[0, 2, 4] = 10.0
+        selected = select_target_prediction_logits(logits)
+        self.assertEqual(selected.argmax(dim=-1).tolist(), [3])
 
     def test_tensor_fingerprint_does_not_require_numpy(self):
         value = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
