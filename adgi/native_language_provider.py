@@ -130,6 +130,10 @@ class NativeTransformerLanguageProvider:
                 raise NativeLanguageProviderError(
                     "checkpoint model vocabulary does not match tokenizer metadata"
                 )
+        except NativeLanguageProviderError:
+            # Preserve deliberate fail-closed diagnostics (for example, a HALC
+            # checkpoint missing its frozen tokenizer fingerprint).
+            raise
         except Exception as exc:
             raise NativeLanguageProviderError(
                 f"native checkpoint could not be loaded: {type(exc).__name__}"
