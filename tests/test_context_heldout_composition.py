@@ -4,8 +4,8 @@ import torch
 
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from scripts.context_heldout_composition_experiment import (
-    BOS_ID, CHANNEL_CONTEXT_IDS, CHANNEL_FIELD_TYPE_ID, CHANNEL_TARGET_IDS,
-    COMBINATIONS, CONTENT_CONTEXT_IDS, CONTENT_FIELD_TYPE_ID, CONTENT_TARGET_IDS,
+    BOS_ID, CHANNEL_CONTEXT_IDS, CHANNEL_RECORD_CHANNEL_ID, CHANNEL_TARGET_IDS,
+    COMBINATIONS, CONTENT_CONTEXT_IDS, CONTENT_RECORD_CHANNEL_ID, CONTENT_TARGET_IDS,
     HELDOUT_BY_SEED, PROMPT, encode_rows, make_training_batch, score_generated_sequence,
     slice_generated_tokens, split_factor_combinations, tensor_fingerprint,
 )
@@ -33,7 +33,7 @@ class HeldoutJointAutoregressiveTests(unittest.TestCase):
         self.assertEqual(context_ids.shape[1], 2)
         self.assertEqual(context_types.shape[1], 2)
         self.assertEqual(context_types.tolist()[0], [
-            CONTENT_FIELD_TYPE_ID, CHANNEL_FIELD_TYPE_ID,
+            CONTENT_RECORD_CHANNEL_ID, CHANNEL_RECORD_CHANNEL_ID,
         ])
         observed = set()
         for content_id, channel_id in context_ids.tolist():
@@ -97,8 +97,8 @@ class HeldoutJointAutoregressiveTests(unittest.TestCase):
         type_grad = model.context_type_embedding.weight.grad
         self.assertGreater(torch.count_nonzero(token_grad[40:42]).item(), 0)
         self.assertGreater(torch.count_nonzero(token_grad[42:44]).item(), 0)
-        self.assertGreater(torch.count_nonzero(type_grad[CONTENT_FIELD_TYPE_ID]).item(), 0)
-        self.assertGreater(torch.count_nonzero(type_grad[CHANNEL_FIELD_TYPE_ID]).item(), 0)
+        self.assertGreater(torch.count_nonzero(type_grad[CONTENT_RECORD_CHANNEL_ID]).item(), 0)
+        self.assertGreater(torch.count_nonzero(type_grad[CHANNEL_RECORD_CHANNEL_ID]).item(), 0)
 
     def test_generate_returns_prompt_plus_two_tokens_and_slice_excludes_prompt(self):
         model = build_model(NativeTransformerConfig(
@@ -112,8 +112,8 @@ class HeldoutJointAutoregressiveTests(unittest.TestCase):
             [CONTENT_CONTEXT_IDS[1], CHANNEL_CONTEXT_IDS[0]],
         ], dtype=torch.long)
         context_types = torch.tensor([
-            [CONTENT_FIELD_TYPE_ID, CHANNEL_FIELD_TYPE_ID],
-            [CONTENT_FIELD_TYPE_ID, CHANNEL_FIELD_TYPE_ID],
+            [CONTENT_RECORD_CHANNEL_ID, CHANNEL_RECORD_CHANNEL_ID],
+            [CONTENT_RECORD_CHANNEL_ID, CHANNEL_RECORD_CHANNEL_ID],
         ], dtype=torch.long)
         generated = model.generate(
             prompt, max_new_tokens=2,
