@@ -1,0 +1,69 @@
+import random
+import unittest
+
+import torch
+
+from scripts.context_multihop_variable_binding_experiment import (
+    EVAL_DEPTHS, SEEDS, make_program, resolve_program,
+)
+from scripts.context_recurrent_depth_variable_binding import (
+    build_recurrent_model, counterfactual_program, rename_program,
+    train_seed,
+)
+
+
+class RecurrentDepthVariableBindingTests(unittest.TestCase):
+    def test_recurrent_depth_reuses_one_block_and_constant_parameter_count(self):
+        counts = []
+        for depth in (1, 2, 4):
+            model = build_recurrent_model(1729, depth)
+            self.assertEqual(len(model.layers), depth)
+            self.assertTrue(all(layer is model.layers[0] for layer in model.layers))
+            counts.append(sum(parameter.numel() for parameter in model.parameters()))
+        self.assertEqual(len(set(counts)), 1)
+
+    def test_variable_bijection_preserves_oracle_answer(self):
+        for depth in EVAL_DEPTHS:
+            program = make_program(random.Random(300 + depth), depth)
+            renamed = rename_program(program, random.Random(700 + depth))
+            self.assertEqual(resolve_program(renamed), resolve_program(program))
+            self.assertEqual(renamed["target"], program["target"])
+            self.assertNotEqual(renamed["query_variable"], program["query_variable"])
+
+    def test_terminal_counterfactual_changes_only_target_constant(self):
+        program = make_program(random.Random(99), 5)
+        changed = counterfactual_program(program)
+        self.assertNotEqual(changed["target"], program["target"])
+        self.assertEqual(changed["query_variable"], program["query_variable"])
+        self.assertEqual(changed["depth"], program["depth"])
+        self.assertEqual(
+            [row[0] for row in changed["records"]],
+            [row[0] for row in program["records"]],
+        )
+        self.assertEqual(resolve_program(changed)[0], changed["target"])
+        self.assertEqual(resolve_program(changed)[1], program["depth"])
+
+    def test_short_recurrent_fit_and_generation(self):
+        model, evidence = train_seed(SEEDS[0], 2, steps=2)
+        self.assertTrue(evidence["initialization_changed"])
+        self.assertEqual(evidence["unique_parameter_count"], sum(
+            parameter.numel() for parameter in model.parameters()
+        ))
+        self.assertTrue(all(layer is model.layers[0] for layer in model.layers))
+        prompt = torch.tensor([[1, 2, 10, 3]], dtype=torch.long)
+        records = torch.tensor([[[10, 6, 30], [11, 6, 31]]], dtype=torch.long)
+        types = torch.full_like(records, 2)
+        mask = torch.ones_like(records)
+        generated = model.generate(
+            prompt, max_new_tokens=1,
+            cognitive_state_input_ids=records,
+            cognitive_state_type_ids=types,
+            cognitive_state_attention_mask=mask,
+            cognitive_state_mode="cross_attention",
+        )
+        self.assertEqual(generated.shape, (1, 5))
+        self.assertIn(int(generated[0, 4]), range(64))
+
+
+if __name__ == "__main__":
+    unittest.main()
