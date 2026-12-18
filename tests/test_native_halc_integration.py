@@ -16,6 +16,7 @@ from adgi.native_pretrain import (
     _load_halc_dictionary, _validate_halc_dictionary_corpus, build_parser, main,
 )
 from adgi.native_tokenizer_artifact import load_tokenizer_artifact, save_tokenizer_artifact
+from adgi.native_language_provider import NativeTransformerLanguageProvider
 
 
 class NativeHALCIntegrationTests(unittest.TestCase):
@@ -124,6 +125,13 @@ class NativeHALCIntegrationTests(unittest.TestCase):
             self.assertTrue(checkpoint.is_file())
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(main(common + ["--resume", str(checkpoint)]), 0)
+            provider = NativeTransformerLanguageProvider.from_checkpoint(checkpoint)
+            self.assertIsInstance(provider.tokenizer, HALCTokenizer)
+            probe = "经理审批 + 推理端未见字符🙂"
+            self.assertEqual(
+                provider.tokenizer.decode(provider.tokenizer.encode(probe)),
+                probe,
+            )
 
     def test_candidate_report_uses_training_split_only_and_never_auto_approves(self):
         with tempfile.TemporaryDirectory() as directory:
