@@ -1,4 +1,6 @@
-# ADGI system integration audit — 2026-12-17
+# Historical ADGI system integration audit — 2026-12-17
+
+**Historical snapshot only.** This audit describes candidate SHA `ac6ce7c724eb403e4d5394f0b17b5305b7efd0b1` and is not the current integration assessment. Use [the 2026-12-19 system integration audit](ADGI_SYSTEM_INTEGRATION_AUDIT_20261219.md) for the current code-bearing candidate review. Historical statuses and pending-test notes below must not be read as current-head status.
 
 Reviewed candidate: `ac6ce7c724eb403e4d5394f0b17b5305b7efd0b1`
 PR: #133 (Draft; not merged or released)
