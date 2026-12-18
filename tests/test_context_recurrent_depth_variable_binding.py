@@ -15,13 +15,17 @@ from scripts.context_recurrent_depth_variable_binding import (
 class RecurrentDepthVariableBindingTests(unittest.TestCase):
     def test_all_seed_depth_arms_must_update_parameters(self):
         passed = [
-            {"training": {"initialization_changed": True, "changed_parameter_count": 3}},
-            {"training": {"initialization_changed": True, "changed_parameter_count": 1}},
+            {"training": {"initialization_changed": True, "changed_parameter_count": 3}}
+            for _ in range(20)
         ]
-        failed = [passed[0], {"training": {"initialization_changed": False, "changed_parameter_count": 0}}]
+        failed_update = list(passed)
+        failed_update[7] = {
+            "training": {"initialization_changed": False, "changed_parameter_count": 0}
+        }
         self.assertTrue(all_training_arms_updated(passed))
-        self.assertFalse(all_training_arms_updated(failed))
-        self.assertFalse(all_training_arms_updated(passed[:1]))
+        self.assertFalse(all_training_arms_updated(failed_update))
+        self.assertFalse(all_training_arms_updated(passed[:19]))
+
 
     def test_artifact_provenance_contains_exact_source_hashes(self):
         provenance = github_provenance()
