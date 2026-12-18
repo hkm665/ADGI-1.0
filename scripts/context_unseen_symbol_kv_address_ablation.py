@@ -318,6 +318,31 @@ def run(output,steps):
                     initial_invariant=statistics.mean(
                         initial_eval[i]["prediction"]==initial_eval[i+1]["prediction"]
                         for i in range(0,len(initial_eval),2))
+                    initial_per_hop=[]
+                    for hop in range(depth):
+                        initial_rows=[x for x in initial_eval
+                                      if hop<len(x["per_hop_query_identity"])]
+                        initial_cond=[x["per_hop_retrieval_given_correct_query"][hop]
+                                      for x in initial_rows
+                                      if x["per_hop_retrieval_given_correct_query"][hop] is not None]
+                        initial_masses=[x["per_hop_gold_record_attention_mass"][hop]
+                                        for x in initial_rows
+                                        if x["per_hop_gold_record_attention_mass"][hop] is not None]
+                        initial_per_hop.append({
+                            "hop":hop+1,
+                            "query_identity_accuracy":statistics.mean(
+                                x["per_hop_query_identity"][hop] for x in initial_rows),
+                            "retrieval_end_to_end_accuracy":statistics.mean(
+                                x["per_hop_lhs_hit"][hop] for x in initial_rows),
+                            "retrieval_given_correct_query_accuracy":(
+                                statistics.mean(initial_cond) if initial_cond else None),
+                            "next_hop_token_accuracy":statistics.mean(
+                                x["per_hop_token_correct"][hop] for x in initial_rows),
+                            "gold_record_attention_mass":(
+                                statistics.mean(initial_masses) if initial_masses else None),
+                            "conditional_retrieval_n":len(initial_cond),
+                            "gold_attention_mass_n":len(initial_masses),
+                        })
                     per_hop=[]
                     for hop in range(depth):
                         rows=[x for x in evaluated if hop<len(x["per_hop_query_identity"])]
@@ -340,6 +365,7 @@ def run(output,steps):
                     depths.append({
                         "depth":depth,"initial_accuracy":initial_acc,
                         "initial_order_invariance":initial_invariant,
+                        "initial_per_hop_diagnostics":initial_per_hop,
                         "accuracy":acc,"order_invariance":invariant,
                         "examples":len(programs),"per_hop_diagnostics":per_hop,
                     })
