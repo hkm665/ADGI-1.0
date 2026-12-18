@@ -1,0 +1,256 @@
+"""Paired shared-metric test for held-out-symbol iterative KV addressing.
+
+Arms:
+  fixed_identity: frozen identity map shared by query and key;
+  shared_learnable: one trainable projection applied to both query and key;
+  independent_orthogonal: separate orthogonal query/key projections.
+
+All arms share model initialization, schedules, symbol pools, and evaluation orders.
+Synthetic mechanism evidence only; not a natural-language generalization claim.
+"""
+from __future__ import annotations
+import argparse, copy, hashlib, json, os, platform, random, statistics
+from pathlib import Path
+import torch
+from torch import nn
+from torch.nn import functional as F
+from scripts.context_unseen_symbol_kv_binding import (
+    SEEDS, TRAIN_DEPTHS, EVAL_DEPTHS, TRAIN_IDS, EVAL_SEEN_IDS, HELDOUT_IDS,
+    CONSTANT_IDS, STEPS, MAX_HOPS, MIN_ACCURACY, BATCH_SIZE,
+    EVAL_PROGRAMS_PER_DEPTH, VOCAB_SIZE, make_program, resolve,
+    copy_distribution_logits, build_model, query_state, build_schedule,
+    _record_batch, _embedding_geometry, evaluate, paired_order_programs,
+)
+
+MODES = ("fixed_identity", "shared_learnable", "independent_orthogonal")
+
+
+class AddressReader(nn.Module):
+    def __init__(self, d_model: int, mode: str, seed: int):
+        super().__init__()
+        self.mode = mode
+        self.log_temperature = nn.Parameter(torch.tensor(2.5))
+        if mode in ("fixed_identity", "shared_learnable"):
+            self.shared_projection = nn.Linear(d_model, d_model, bias=False)
+            nn.init.eye_(self.shared_projection.weight)
+            self.query_projection = self.shared_projection
+            self.key_projection = self.shared_projection
+            if mode == "fixed_identity":
+                self.shared_projection.weight.requires_grad_(False)
+        elif mode == "independent_orthogonal":
+            self.query_projection = nn.Linear(d_model, d_model, bias=False)
+            self.key_projection = nn.Linear(d_model, d_model, bias=False)
+            g = torch.Generator().manual_seed(seed + 8107)
+            q = torch.randn(d_model, d_model, generator=g)
+            k = torch.randn(d_model, d_model, generator=g)
+            with torch.no_grad():
+                self.query_projection.weight.copy_(torch.linalg.qr(q).Q)
+                self.key_projection.weight.copy_(torch.linalg.qr(k).Q)
+        else:
+            raise ValueError(f"unknown reader mode: {mode}")
+
+    def forward(self, query, lhs_embeddings, rhs_ids, record_mask):
+        q = F.normalize(self.query_projection(query), dim=-1)
+        k = F.normalize(self.key_projection(lhs_embeddings), dim=-1)
+        scores = torch.einsum("bd,brd->br", q, k)
+        scores = scores * self.log_temperature.exp().clamp(max=100)
+        scores = scores.masked_fill(~record_mask.bool(), torch.finfo(scores.dtype).min)
+        weights = torch.softmax(scores, dim=-1)
+        logits, _ = copy_distribution_logits(weights, rhs_ids, VOCAB_SIZE)
+        return logits, weights
+
+
+def _digest(parameters):
+    h = hashlib.sha256()
+    for name, value in parameters:
+        h.update(name.encode())
+        h.update(value.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes())
+    return h.hexdigest()
+
+
+def train_one(seed, schedule, mode):
+    torch.manual_seed(seed)
+    model = build_model(seed)
+    reader = AddressReader(model.config.d_model, mode, seed)
+    initial_model = copy.deepcopy(model).eval()
+    initial_reader = copy.deepcopy(reader).eval()
+    initial_model_sha = _digest(model.named_parameters())
+    initial_reader_sha = _digest(reader.named_parameters())
+    train_geometry_before = _embedding_geometry(model.token_embedding.weight[list(TRAIN_IDS)])
+    heldout_before = model.token_embedding.weight[list(HELDOUT_IDS)].detach().clone()
+
+    def mask_heldout_rows(grad):
+        grad = grad.clone()
+        grad[list(HELDOUT_IDS)] = 0
+        return grad
+
+    hook = model.token_embedding.weight.register_hook(mask_heldout_rows)
+    initial = {n:p.detach().clone() for n,p in
+               list(model.named_parameters()) + [("reader."+n,p) for n,p in reader.named_parameters()]}
+    trainable = [p for p in list(model.parameters()) + list(reader.parameters()) if p.requires_grad]
+    optimizer = torch.optim.AdamW(trainable, lr=0.004, weight_decay=0.0)
+    losses = []
+    for batch in schedule:
+        model.train()
+        optimizer.zero_grad(set_to_none=True)
+        lhs, rhs, mask = _record_batch(batch)
+        lhs_emb = model.token_embedding(lhs)
+        hop_losses = []
+        for hop in range(max(len(p["path"]) for p in batch)):
+            ids = [i for i,p in enumerate(batch) if len(p["path"]) > hop]
+            active = [batch[i] for i in ids]
+            qids = torch.tensor([p["path"][hop] for p in active], dtype=torch.long)
+            targets = torch.tensor([
+                p["path"][hop+1] if hop+1 < len(p["path"]) else p["target"]
+                for p in active
+            ], dtype=torch.long)
+            q = query_state(model, qids)
+            logits, _ = reader(q, lhs_emb[ids], rhs[ids], mask[ids])
+            hop_losses.append(F.nll_loss(F.log_softmax(logits, dim=-1), targets))
+        loss = torch.stack(hop_losses).mean()
+        if not torch.isfinite(loss):
+            raise RuntimeError("non-finite loss")
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+        optimizer.step()
+        losses.append(float(loss.detach()))
+    hook.remove()
+    model.eval()
+    reader.eval()
+    changed = sum(not torch.equal(initial[n], p.detach()) for n,p in
+                  list(model.named_parameters()) + [("reader."+n,p) for n,p in reader.named_parameters()])
+    reader_changed = sum(not torch.equal(initial["reader."+n], p.detach())
+                         for n,p in reader.named_parameters())
+    heldout_unchanged = torch.equal(heldout_before, model.token_embedding.weight[list(HELDOUT_IDS)].detach())
+    evidence = {
+        "seed": seed, "mode": mode, "steps": len(schedule),
+        "changed_parameter_count": changed,
+        "reader_changed_parameter_count": reader_changed,
+        "heldout_embedding_rows_unchanged": heldout_unchanged,
+        "train_embedding_geometry_before": train_geometry_before,
+        "train_embedding_geometry_after": _embedding_geometry(model.token_embedding.weight[list(TRAIN_IDS)]),
+        "initial_model_sha256": initial_model_sha,
+        "initial_reader_sha256": initial_reader_sha,
+        "loss_first_20": statistics.mean(losses[:20]),
+        "loss_last_20": statistics.mean(losses[-20:]),
+    }
+    return (model, reader), evidence, (initial_model, initial_reader)
+
+
+def run(output, steps):
+    torch.set_num_threads(1)
+    per_seed = []
+    for seed in SEEDS:
+        schedule, schedule_sha = build_schedule(seed, steps)
+        mode_rows = []
+        for mode in MODES:
+            (model, reader), evidence, (initial_model, initial_reader) = train_one(seed, schedule, mode)
+            evidence["schedule_sha256"] = schedule_sha
+            splits = []
+            for split, ids in (("seen", EVAL_SEEN_IDS), ("unseen", HELDOUT_IDS)):
+                depths = []
+                for depth in EVAL_DEPTHS:
+                    rng = random.Random(seed*1009 + depth + (0 if split == "seen" else 90001))
+                    programs = [make_program(rng, depth, ids) for _ in range(EVAL_PROGRAMS_PER_DEPTH)]
+                    for p in programs:
+                        answer, hops = resolve(p)
+                        if answer != p["target"] or hops != depth:
+                            raise AssertionError("invalid oracle evaluation program")
+                    expanded = paired_order_programs(programs, seed*13 + depth)
+                    initial_rows = evaluate(initial_model, initial_reader, expanded)
+                    trained_rows = evaluate(model, reader, expanded)
+                    accuracy = statistics.mean(x["correct"] for x in trained_rows)
+                    initial_accuracy = statistics.mean(x["correct"] for x in initial_rows)
+                    order_invariance = statistics.mean(
+                        trained_rows[i]["prediction"] == trained_rows[i+1]["prediction"]
+                        for i in range(0, len(trained_rows), 2))
+                    per_hop = []
+                    for hop in range(depth):
+                        per_hop.append({
+                            "hop": hop+1,
+                            "query_identity_accuracy": statistics.mean(
+                                x["per_hop_query_identity"][hop] for x in trained_rows),
+                            "retrieval_end_to_end_accuracy": statistics.mean(
+                                x["per_hop_lhs_hit"][hop] for x in trained_rows),
+                            "next_hop_token_accuracy": statistics.mean(
+                                x["per_hop_token_correct"][hop] for x in trained_rows),
+                        })
+                    depths.append({
+                        "depth": depth, "examples": len(programs),
+                        "initial_accuracy": initial_accuracy, "accuracy": accuracy,
+                        "order_invariance": order_invariance, "per_hop": per_hop,
+                        "first_error_hop_counts": {
+                            str(h): sum(x["first_error_hop"] == h for x in trained_rows)
+                            for h in range(1, MAX_HOPS+1)
+                        },
+                    })
+                splits.append({"split": split, "depths": depths})
+            mode_rows.append({"training": evidence, "splits": splits})
+        per_seed.append({"seed": seed, "modes": mode_rows})
+
+    gates = {}
+    for mi, mode in enumerate(MODES):
+        for split_i, split in enumerate(("seen", "unseen")):
+            depth_rows = [s["modes"][mi]["splits"][split_i]["depths"] for s in per_seed]
+            gates[f"{mode}_{split}_accuracy_all_seed_depths"] = all(
+                d["accuracy"] >= MIN_ACCURACY for seed_rows in depth_rows for d in seed_rows)
+            gates[f"{mode}_{split}_order_invariance"] = all(
+                d["order_invariance"] == 1.0 for seed_rows in depth_rows for d in seed_rows)
+            gates[f"{mode}_{split}_per_hop_query_identity"] = all(
+                h["query_identity_accuracy"] >= MIN_ACCURACY
+                for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
+            gates[f"{mode}_{split}_per_hop_lhs_retrieval"] = all(
+                h["retrieval_end_to_end_accuracy"] >= MIN_ACCURACY
+                for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
+            gates[f"{mode}_{split}_per_hop_next_token"] = all(
+                h["next_hop_token_accuracy"] >= MIN_ACCURACY
+                for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
+        gates[f"{mode}_model_updates"] = all(
+            s["modes"][mi]["training"]["changed_parameter_count"] > 0 for s in per_seed)
+        gates[f"{mode}_heldout_embedding_rows_frozen"] = all(
+            s["modes"][mi]["training"]["heldout_embedding_rows_unchanged"] for s in per_seed)
+    gates["fixed_identity_reader_frozen"] = all(
+        s["modes"][0]["training"]["reader_changed_parameter_count"] == 0 for s in per_seed)
+    gates["shared_projection_learns"] = all(
+        s["modes"][1]["training"]["reader_changed_parameter_count"] > 0 for s in per_seed)
+    gates["independent_reader_learns"] = all(
+        s["modes"][2]["training"]["reader_changed_parameter_count"] > 0 for s in per_seed)
+    for mi in range(len(MODES)):
+        gates[f"{MODES[mi]}_paired_initial_model"] = len({
+            s["modes"][mi]["training"]["initial_model_sha256"] for s in per_seed
+        }) == len(SEEDS)
+    result = {
+        "schema_version": 1,
+        "experiment": "fixed identity vs shared learnable metric vs independent QK",
+        "scope": "synthetic unique-LHS binding; not natural-language generalization",
+        "modes": list(MODES), "train_variable_ids": list(TRAIN_IDS),
+        "seen_variable_ids": list(EVAL_SEEN_IDS), "heldout_variable_ids": list(HELDOUT_IDS),
+        "train_depths": list(TRAIN_DEPTHS), "evaluation_depths": list(EVAL_DEPTHS),
+        "steps_per_seed": steps, "minimum_accuracy": MIN_ACCURACY,
+        "per_seed": per_seed, "acceptance_gates": gates,
+        "failed_acceptance_gates": [k for k,v in gates.items() if not v],
+        "provenance": {
+            "python": platform.python_version(), "torch": str(torch.__version__),
+            "github_run_id": os.getenv("GITHUB_RUN_ID"), "github_sha": os.getenv("GITHUB_SHA"),
+            "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        },
+    }
+    path = Path(output)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(result, indent=2, sort_keys=True), encoding="utf-8")
+    print(json.dumps({"failed_acceptance_gates": result["failed_acceptance_gates"],
+                      "output": str(path)}, indent=2))
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", default="artifacts/context_shared_metric_unseen_symbol.json")
+    parser.add_argument("--steps", type=int, default=STEPS)
+    args = parser.parse_args()
+    result = run(args.output, args.steps)
+    raise SystemExit(1 if result["failed_acceptance_gates"] else 0)
+
+
+if __name__ == "__main__":
+    main()
