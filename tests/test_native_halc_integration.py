@@ -186,6 +186,10 @@ class NativeHALCIntegrationTests(unittest.TestCase):
                 "--halc-review-decisions", str(decisions_path),
                 "--halc-review-output", str(reviewed_path),
             ]
+            mismatched_review_args = list(review_args)
+            mismatched_review_args[mismatched_review_args.index("--seed") + 1] = "32"
+            with self.assertRaisesRegex(ValueError, "training partition does not match"):
+                main(mismatched_review_args)
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(main(review_args), 0)
             reviewed = json.loads(reviewed_path.read_text(encoding="utf-8"))
