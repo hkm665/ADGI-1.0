@@ -11,11 +11,17 @@ from scripts.context_recurrent_depth_variable_binding import (
     build_recurrent_model, counterfactual_program, rename_program,
 )
 from scripts.context_lcsi_slot_role_ablation import (
-    encode_slot_records, make_schedule, predict_pairs, train_arm,
+    encode_slot_records, make_schedule, predict_pairs, provenance, train_arm,
 )
 
 
 class LCSISlotRoleAblationTests(unittest.TestCase):
+    def test_artifact_provenance_contains_exact_source_hashes(self):
+        details = provenance()
+        for key in ("source_sha256", "recurrent_model_script_sha256", "base_generator_sha256"):
+            self.assertEqual(len(details[key]), 64)
+            self.assertTrue(all(char in "0123456789abcdef" for char in details[key]))
+
     def setUp(self):
         torch.manual_seed(123)
         self.model = build_recurrent_model(SEEDS[0], 1)
