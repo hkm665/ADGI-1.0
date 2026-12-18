@@ -129,7 +129,12 @@ def rename_program(program, rng: random.Random):
 
 def counterfactual_program(program):
     changed = dict(program)
-    alternative = next(value for value in CONSTANT_IDS if value != program["target"])
+    if program["target"] not in CONSTANT_IDS:
+        raise ValueError("program target must be one of CONSTANT_IDS")
+    target_index = CONSTANT_IDS.index(program["target"])
+    # A cyclic successor is a bijection over the constant inventory, avoiding
+    # the strong class imbalance caused by always choosing the first alternative.
+    alternative = CONSTANT_IDS[(target_index + 1) % len(CONSTANT_IDS)]
     terminal_variable = program["path"][-1]
     changed["records"] = [
         (left, op, alternative if left == terminal_variable else right)
@@ -312,6 +317,10 @@ def main(output_path="artifacts/context_recurrent_depth_variable_binding.json", 
         "recurrent_depths": list(RECURRENT_DEPTHS),
         "train_depths": list(TRAIN_DEPTHS),
         "evaluation_depths": list(EVAL_DEPTHS),
+        "terminal_counterfactual_mapping": {
+            str(value): CONSTANT_IDS[(index + 1) % len(CONSTANT_IDS)]
+            for index, value in enumerate(CONSTANT_IDS)
+        },
         "seeds": list(SEEDS),
         "steps_per_seed": steps,
         "batch_size": BATCH_SIZE,
