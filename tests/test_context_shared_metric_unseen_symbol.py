@@ -1,15 +1,24 @@
 import random
 import unittest
+from unittest import mock
 import torch
 
 from scripts.context_shared_metric_unseen_symbol import (
     AddressReader, MODES, train_one, build_schedule, HELDOUT_IDS,
-    _record_batch, _paired_address_equivariance,
+    _record_batch, _paired_address_equivariance, _digest, _tensor_bytes,
 )
 from scripts.context_unseen_symbol_kv_binding import build_model, query_state
 
 
 class SharedMetricUnseenSymbolTests(unittest.TestCase):
+    def test_digest_does_not_require_numpy(self):
+        value = torch.tensor([1, -2, 300], dtype=torch.int64)
+        with mock.patch.object(torch.Tensor, "numpy", side_effect=AssertionError("NumPy must not be used")):
+            digest = _digest([("weight", value)])
+            raw = _tensor_bytes(value)
+        self.assertEqual(len(digest), 64)
+        self.assertEqual(len(raw), value.numel() * value.element_size())
+
     def test_shared_learnable_projection_is_the_same_module_for_query_and_key(self):
         reader = AddressReader(32, "shared_learnable", 17)
         self.assertIs(reader.query_projection, reader.key_projection)
