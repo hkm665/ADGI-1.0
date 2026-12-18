@@ -201,6 +201,14 @@ def evaluate(model, combinations, seed):
     }
 
 def runtime_metadata():
+    event_payload = {}
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if event_path and Path(event_path).is_file():
+        try:
+            event_payload = json.loads(Path(event_path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            event_payload = {}
+    pull_request = event_payload.get("pull_request", {})
     return {
         "python_version": sys.version,
         "torch_version": str(torch.__version__),
@@ -210,6 +218,9 @@ def runtime_metadata():
         "torch_num_threads": torch.get_num_threads(),
         "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
         "github_sha": os.environ.get("GITHUB_SHA"),
+        "github_event_pull_request_head_sha": pull_request.get("head", {}).get("sha"),
+        "github_event_pull_request_base_sha": pull_request.get("base", {}).get("sha"),
+        "github_event_pull_request_merge_sha": pull_request.get("merge_commit_sha"),
         "github_run_id": os.environ.get("GITHUB_RUN_ID"),
         "github_ref": os.environ.get("GITHUB_REF"),
     }
