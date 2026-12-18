@@ -1,7 +1,7 @@
 import unittest
 
 from scripts.context_heldout_composition_experiment import (
-    COMBINATIONS, HELDOUT_BY_SEED, encode_rows, split_factor_combinations,
+    COMBINATIONS, HELDOUT_BY_SEED, encode_rows, make_training_batch, split_factor_combinations,
 )
 
 
@@ -17,6 +17,27 @@ class HeldoutFactorCompositionSplitTests(unittest.TestCase):
 
     def test_seed_schedule_covers_all_four_heldout_combinations(self):
         self.assertEqual(set(HELDOUT_BY_SEED), set(COMBINATIONS))
+
+    def test_training_batch_excludes_heldout_pair_and_preserves_each_task(self):
+        heldout = (0, 0)
+        batch = make_training_batch(heldout, __import__("torch").Generator().manual_seed(7))
+        _, labels, context_ids, context_types, tasks = batch
+        observed = {
+            (int(context_ids[index, 0].item()) - 40,
+             int(context_types[index, 0].item()) == 3)
+            for index in range(len(tasks))
+        }
+        observed = {(content, int(channel)) for content, channel in observed}
+        expected_train, _ = split_factor_combinations(heldout)
+        self.assertEqual(observed, set(expected_train))
+        self.assertNotIn(heldout, observed)
+        for index, (content_bit, channel_bit) in enumerate(
+            ( (int(context_ids[i, 0].item()) - 40,
+               int(context_types[i, 0].item()) == 3) for i in range(len(tasks)) )
+        ):
+            channel_bit = int(channel_bit)
+            expected = 20 + content_bit if tasks[index] == "content" else 22 + channel_bit
+            self.assertEqual(int(labels[index, 2].item()), expected)
 
     def test_content_and_channel_are_separately_supervised_queries(self):
         rows = [(0, 1, "content"), (0, 1, "channel")]
