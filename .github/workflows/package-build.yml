@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - chatgpt/lcsi-canonical-clean-integration-20261215
       - chatgpt/release-candidate-alpha89-integration-20261217
   push:
     branches:
