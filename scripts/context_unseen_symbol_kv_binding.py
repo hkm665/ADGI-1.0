@@ -162,6 +162,12 @@ def _parameter_digest(parameters):
     return digest.hexdigest()
 
 
+def _module_state_digest(module):
+    state = list(module.named_parameters())
+    state.extend((f"buffer:{name}", value) for name, value in module.named_buffers())
+    return _parameter_digest(state)
+
+
 def _address_mass_audit(records, expected_lhs, expected_rhs, distribution):
     gold_records = [row for row in records if row[0] == expected_lhs]
     if len(gold_records) != 1 or gold_records[0][2] != expected_rhs:
@@ -194,8 +200,8 @@ def train(seed, schedule, init_mode):
     # identity prior from generalization learned during optimization.
     initial_model_snapshot = copy.deepcopy(model).eval()
     initial_reader_snapshot = copy.deepcopy(reader).eval()
-    initial_model_sha256 = _parameter_digest(model.named_parameters())
-    initial_reader_sha256 = _parameter_digest(reader.named_parameters())
+    initial_model_sha256 = _module_state_digest(model)
+    initial_reader_sha256 = _module_state_digest(reader)
     train_geometry_before = _embedding_geometry(model.token_embedding.weight[list(TRAIN_IDS)])
     heldout_before = model.token_embedding.weight[list(HELDOUT_IDS)].detach().clone()
     # Held-out symbol rows may be read, but never receive gradient updates.
