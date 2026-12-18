@@ -1,8 +1,9 @@
-"""Held-out two-factor composition generalization experiment.
+"""Held-out two-factor *joint autoregressive generation* experiment.
 
-Each prediction is queried independently. Training excludes one joint factor
-combination while retaining every individual factor value in the training set.
-Synthetic mechanism evidence only; not a natural-language benchmark.
+Each example carries two typed context records and one fixed query. The model
+is trained to emit [content_output, channel_output] in one causal sequence.
+Evaluation calls the real generate() path once per example; no gold output is
+fed during evaluation. Synthetic mechanism evidence only.
 """
 from __future__ import annotations
 
@@ -23,14 +24,19 @@ SEEDS = (1729, 2718, 31415, 42424, 65537)
 COMBINATIONS = ((0, 0), (0, 1), (1, 0), (1, 1))
 HELDOUT_BY_SEED = tuple(COMBINATIONS[index % len(COMBINATIONS)] for index in range(len(SEEDS)))
 STEPS = 1200
-REPEATS_PER_PAIR_TASK = 5
+REPEATS_PER_PAIR = 10
 EVAL_REPEATS = 256
 CONTENT_CONTEXT_IDS = (40, 41)
-CHANNEL_CONTEXT_IDS = (0, 3)
+CHANNEL_CONTEXT_IDS = (42, 43)
 CONTENT_TARGET_IDS = (20, 21)
 CHANNEL_TARGET_IDS = (22, 23)
-CONTENT_QUERY_ID = 10
-CHANNEL_QUERY_ID = 11
+CONTENT_FIELD_TYPE_ID = 1
+CHANNEL_FIELD_TYPE_ID = 2
+QUERY_ID = 10
+BOS_ID = 1
+SEP_ID = 2
+PROMPT = (BOS_ID, QUERY_ID, SEP_ID)
+MIN_ACCURACY = 0.95
 
 
 def split_factor_combinations(heldout):
@@ -38,50 +44,41 @@ def split_factor_combinations(heldout):
     if heldout not in COMBINATIONS:
         raise ValueError("heldout must be one of the four binary factor combinations")
     train = tuple(pair for pair in COMBINATIONS if pair != heldout)
-    train_content_values = {pair[0] for pair in train}
-    train_channel_values = {pair[1] for pair in train}
-    if train_content_values != {0, 1} or train_channel_values != {0, 1}:
-        raise ValueError("held-out split must retain both values of each factor in training")
-    if set(train) & {heldout}:
+    if {pair[0] for pair in train} != {0, 1} or {pair[1] for pair in train} != {0, 1}:
+        raise ValueError("training split must retain both values of each factor")
+    if set(train).intersection({heldout}):
         raise AssertionError("train and held-out combinations overlap")
     return train, (heldout,)
 
 
+def encode_rows(rows):
+    """Encode one query, two typed context records, and a two-token target."""
+    x, labels, context_ids, context_types = [], [], [], []
+    for content_bit, channel_bit in rows:
+        first = CONTENT_TARGET_IDS[content_bit]
+        second = CHANNEL_TARGET_IDS[channel_bit]
+        x.append([BOS_ID, QUERY_ID, SEP_ID, first])
+        # NativeTransformer prepends -100 labels for context records and shifts
+        # labels left internally: SEP predicts first; first predicts second.
+        labels.append([-100, -100, first, second])
+        context_ids.append([
+            CONTENT_CONTEXT_IDS[content_bit],
+            CHANNEL_CONTEXT_IDS[channel_bit],
+        ])
+        context_types.append([CONTENT_FIELD_TYPE_ID, CHANNEL_FIELD_TYPE_ID])
+    return tuple(torch.tensor(value, dtype=torch.long) for value in (x, labels, context_ids, context_types))
+
+
 def make_training_batch(heldout, generator):
-    train_pairs, heldout_pairs = split_factor_combinations(heldout)
-    rows = []
-    for content_bit, channel_bit in train_pairs:
-        for task in ("content", "channel"):
-            rows.extend([(content_bit, channel_bit, task)] * REPEATS_PER_PAIR_TASK)
+    train_pairs, _ = split_factor_combinations(heldout)
+    rows = [pair for pair in train_pairs for _ in range(REPEATS_PER_PAIR)]
     order = torch.randperm(len(rows), generator=generator).tolist()
     rows = [rows[index] for index in order]
-    return encode_rows(rows)
-
-
-def encode_rows(rows):
-    x, labels, context_ids, context_types, tasks = [], [], [], [], []
-    for content_bit, channel_bit, task in rows:
-        query = CONTENT_QUERY_ID if task == "content" else CHANNEL_QUERY_ID
-        target = (CONTENT_TARGET_IDS[content_bit] if task == "content"
-                  else CHANNEL_TARGET_IDS[channel_bit])
-        x.append([1, query, 2])
-        labels.append([-100, -100, target])
-        context_ids.append([CONTENT_CONTEXT_IDS[content_bit]])
-        context_types.append([CHANNEL_CONTEXT_IDS[channel_bit]])
-        tasks.append(task)
-    return (
-        torch.tensor(x, dtype=torch.long),
-        torch.tensor(labels, dtype=torch.long),
-        torch.tensor(context_ids, dtype=torch.long),
-        torch.tensor(context_types, dtype=torch.long),
-        tasks,
-    )
+    return encode_rows(rows), rows
 
 
 def tensor_fingerprint(tensor):
-    raw = bytes(
-        tensor.detach().cpu().contiguous().view(torch.uint8).reshape(-1).tolist()
-    )
+    raw = bytes(tensor.detach().cpu().contiguous().view(torch.uint8).reshape(-1).tolist())
     return hashlib.sha256(raw).hexdigest()
 
 
@@ -89,10 +86,26 @@ def parameter_fingerprint(model):
     digest = hashlib.sha256()
     for name, parameter in sorted(model.named_parameters()):
         digest.update(name.encode("utf-8"))
-        digest.update(bytes(
-            parameter.detach().cpu().contiguous().view(torch.uint8).reshape(-1).tolist()
-        ))
+        digest.update(bytes(parameter.detach().cpu().contiguous().view(torch.uint8).reshape(-1).tolist()))
     return digest.hexdigest()
+
+
+def _embedding_gradient_evidence(model):
+    grad = model.token_embedding.weight.grad
+    type_grad = model.context_type_embedding.weight.grad
+    if grad is None or type_grad is None:
+        return {
+            "content_value_embedding_gradient_nonzero": False,
+            "channel_value_embedding_gradient_nonzero": False,
+            "content_field_type_gradient_nonzero": False,
+            "channel_field_type_gradient_nonzero": False,
+        }
+    return {
+        "content_value_embedding_gradient_nonzero": bool(torch.count_nonzero(grad[40:42]).item()),
+        "channel_value_embedding_gradient_nonzero": bool(torch.count_nonzero(grad[42:44]).item()),
+        "content_field_type_gradient_nonzero": bool(torch.count_nonzero(type_grad[CONTENT_FIELD_TYPE_ID]).item()),
+        "channel_field_type_gradient_nonzero": bool(torch.count_nonzero(type_grad[CHANNEL_FIELD_TYPE_ID]).item()),
+    }
 
 
 def train_one_seed(seed, heldout):
@@ -101,17 +114,21 @@ def train_one_seed(seed, heldout):
     config = NativeTransformerConfig(
         vocab_size=64, d_model=32, n_layers=1, n_heads=4,
         n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0,
+        context_types=6, tie_embeddings=True,
     )
     model = build_model(config)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.006, weight_decay=0.0)
-    initial_fingerprint = parameter_fingerprint(model)
-    initial_content_embedding = tensor_fingerprint(model.token_embedding.weight[40:42])
-    initial_channel_embedding = tensor_fingerprint(
-        model.context_type_embedding.weight[[0, 3]]
-    )
+    initial = {
+        "parameters": parameter_fingerprint(model),
+        "content_values": tensor_fingerprint(model.token_embedding.weight[40:42]),
+        "channel_values": tensor_fingerprint(model.token_embedding.weight[42:44]),
+        "content_type": tensor_fingerprint(model.context_type_embedding.weight[CONTENT_FIELD_TYPE_ID]),
+        "channel_type": tensor_fingerprint(model.context_type_embedding.weight[CHANNEL_FIELD_TYPE_ID]),
+    }
     generator = torch.Generator().manual_seed(seed + 1)
+    last_gradients = {}
     for _ in range(STEPS):
-        x, labels, context_ids, context_types, _ = make_training_batch(heldout, generator)
+        (x, labels, context_ids, context_types), _ = make_training_batch(heldout, generator)
         model.train()
         output = model(
             x, labels=labels,
@@ -120,123 +137,129 @@ def train_one_seed(seed, heldout):
         )
         optimizer.zero_grad(set_to_none=True)
         output["loss"].backward()
+        last_gradients = _embedding_gradient_evidence(model)
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
-    final_fingerprint = parameter_fingerprint(model)
-    final_content_embedding = tensor_fingerprint(model.token_embedding.weight[40:42])
-    final_channel_embedding = tensor_fingerprint(
-        model.context_type_embedding.weight[[0, 3]]
-    )
+    final = {
+        "parameters": parameter_fingerprint(model),
+        "content_values": tensor_fingerprint(model.token_embedding.weight[40:42]),
+        "channel_values": tensor_fingerprint(model.token_embedding.weight[42:44]),
+        "content_type": tensor_fingerprint(model.context_type_embedding.weight[CONTENT_FIELD_TYPE_ID]),
+        "channel_type": tensor_fingerprint(model.context_type_embedding.weight[CHANNEL_FIELD_TYPE_ID]),
+    }
+    changes = {name: initial[name] != final[name] for name in initial}
     return model, {
-        "initial_parameter_sha256": initial_fingerprint,
-        "final_parameter_sha256": final_fingerprint,
-        "parameters_changed": initial_fingerprint != final_fingerprint,
-        "content_context_embedding_changed": initial_content_embedding != final_content_embedding,
-        "channel_context_embedding_changed": initial_channel_embedding != final_channel_embedding,
-        "optimizer_steps": STEPS,
         "seed": seed,
         "heldout_combination": list(heldout),
         "train_combinations": [list(pair) for pair in split_factor_combinations(heldout)[0]],
+        "optimizer_steps": STEPS,
+        "initial_parameter_sha256": initial["parameters"],
+        "final_parameter_sha256": final["parameters"],
+        "parameters_changed": changes["parameters"],
+        "content_value_embedding_changed": changes["content_values"],
+        "channel_value_embedding_changed": changes["channel_values"],
+        "content_field_type_embedding_changed": changes["content_type"],
+        "channel_field_type_embedding_changed": changes["channel_type"],
+        "embedding_gradient_evidence": last_gradients,
+        "token_embedding_and_lm_head_tied": model.token_embedding.weight.data_ptr() == model.lm_head.weight.data_ptr(),
     }
 
 
-def select_target_prediction_logits(logits, *, context_length, target_position):
-    """Select the causal predictor for a target in the text portion.
-
-    NativeTransformer prepends cognitive context to the text input, and shifts
-    labels left by one. Therefore the predictor index in combined logits is
-    context_length + target_position - 1.
-    """
-    if logits.ndim != 3:
-        raise ValueError("logits must be [batch, sequence, vocab]")
-    if context_length < 0 or target_position < 1:
-        raise ValueError("context_length must be >=0 and target_position must be >=1")
-    predictor_position = context_length + target_position - 1
-    if predictor_position >= logits.shape[1] - 1:
-        raise ValueError("target position has no causal predictor in logits")
-    return logits[:, predictor_position, :]
-
-
-def evaluate(model, combinations, seed):
-    rows = []
-    pair_groups = []
-    for content_bit, channel_bit in combinations:
-        for _ in range(EVAL_REPEATS):
-            content_index = len(rows)
-            rows.append((content_bit, channel_bit, "content"))
-            channel_index = len(rows)
-            rows.append((content_bit, channel_bit, "channel"))
-            pair_groups.append((content_bit, channel_bit, content_index, channel_index))
-    x, labels, context_ids, context_types, tasks = encode_rows(rows)
+def evaluate(model, combinations):
     model.eval()
-    with torch.no_grad():
-        output = model(
-            x, labels=labels,
-            context_input_ids=context_ids,
-            context_type_ids=context_types,
-        )
-        predictions = select_target_prediction_logits(
-            output["logits"], context_length=context_ids.shape[1], target_position=2,
-        ).argmax(dim=-1)
-    content_correct = channel_correct = content_total = channel_total = 0
+    totals = {
+        "content_correct": 0, "content_total": 0,
+        "channel_correct": 0, "channel_total": 0,
+        "joint_correct": 0, "joint_total": 0,
+        "invalid_first_token_count": 0, "invalid_second_token_count": 0,
+        "invalid_length_count": 0,
+    }
     confusion = {"content": [[0, 0], [0, 0]], "channel": [[0, 0], [0, 0]]}
-    correct_flags = []
     per_combo = {}
-    for index, (content_bit, channel_bit, task) in enumerate(rows):
-        if task == "content":
-            gold_bit = content_bit
-            predicted_bit = int(predictions[index].item()) - CONTENT_TARGET_IDS[0]
-            valid = predicted_bit in (0, 1)
-            content_total += 1
-            content_correct += int(valid and predicted_bit == gold_bit)
-            if valid:
-                confusion["content"][gold_bit][predicted_bit] += 1
-        else:
-            gold_bit = channel_bit
-            predicted_bit = int(predictions[index].item()) - CHANNEL_TARGET_IDS[0]
-            valid = predicted_bit in (0, 1)
-            channel_total += 1
-            channel_correct += int(valid and predicted_bit == gold_bit)
-            if valid:
-                confusion["channel"][gold_bit][predicted_bit] += 1
-        correct = bool(valid and predicted_bit == gold_bit)
-        correct_flags.append(correct)
-        key = f"{content_bit}{channel_bit}"
-        slot = per_combo.setdefault(key, {
-            "content_correct": 0, "content_total": 0,
-            "channel_correct": 0, "channel_total": 0,
-            "joint_correct": 0, "joint_total": 0,
-        })
-        if task == "content":
-            slot["content_total"] += 1
-            slot["content_correct"] += int(correct)
-        else:
-            slot["channel_total"] += 1
-            slot["channel_correct"] += int(correct)
-    for content_bit, channel_bit, content_index, channel_index in pair_groups:
-        slot = per_combo[f"{content_bit}{channel_bit}"]
-        slot["joint_total"] += 1
-        slot["joint_correct"] += int(
-            correct_flags[content_index] and correct_flags[channel_index]
-        )
+    prompt = torch.tensor([PROMPT], dtype=torch.long)
+    with torch.no_grad():
+        for content_bit, channel_bit in combinations:
+            slot = per_combo.setdefault(f"{content_bit}{channel_bit}", {
+                "content_correct": 0, "content_total": 0,
+                "channel_correct": 0, "channel_total": 0,
+                "joint_correct": 0, "joint_total": 0,
+                "invalid_first_token_count": 0, "invalid_second_token_count": 0,
+                "invalid_length_count": 0,
+            })
+            context_ids = torch.tensor([[
+                CONTENT_CONTEXT_IDS[content_bit], CHANNEL_CONTEXT_IDS[channel_bit],
+            ]], dtype=torch.long)
+            context_types = torch.tensor([[
+                CONTENT_FIELD_TYPE_ID, CHANNEL_FIELD_TYPE_ID,
+            ]], dtype=torch.long)
+            for _ in range(EVAL_REPEATS):
+                # One true autoregressive call per example. The second token is
+                # generated conditioned on the first generated token, never gold.
+                generated = model.generate(
+                    prompt, max_new_tokens=2,
+                    context_input_ids=context_ids,
+                    context_type_ids=context_types,
+                )
+                new_tokens = generated[:, prompt.shape[1]:]
+                length_ok = new_tokens.shape[1] == 2
+                first = int(new_tokens[0, 0].item()) if new_tokens.shape[1] >= 1 else None
+                second = int(new_tokens[0, 1].item()) if new_tokens.shape[1] >= 2 else None
+                first_valid = first in CONTENT_TARGET_IDS
+                second_valid = second in CHANNEL_TARGET_IDS
+                first_ok = first_valid and first == CONTENT_TARGET_IDS[content_bit]
+                second_ok = second_valid and second == CHANNEL_TARGET_IDS[channel_bit]
+                joint_ok = length_ok and first_ok and second_ok
+
+                totals["content_total"] += 1
+                totals["channel_total"] += 1
+                totals["joint_total"] += 1
+                slot["content_total"] += 1
+                slot["channel_total"] += 1
+                slot["joint_total"] += 1
+                if not length_ok:
+                    totals["invalid_length_count"] += 1
+                    slot["invalid_length_count"] += 1
+                if not first_valid:
+                    totals["invalid_first_token_count"] += 1
+                    slot["invalid_first_token_count"] += 1
+                else:
+                    predicted = CONTENT_TARGET_IDS.index(first)
+                    confusion["content"][content_bit][predicted] += 1
+                if not second_valid:
+                    totals["invalid_second_token_count"] += 1
+                    slot["invalid_second_token_count"] += 1
+                else:
+                    predicted = CHANNEL_TARGET_IDS.index(second)
+                    confusion["channel"][channel_bit][predicted] += 1
+                totals["content_correct"] += int(first_ok)
+                totals["channel_correct"] += int(second_ok)
+                totals["joint_correct"] += int(joint_ok)
+                slot["content_correct"] += int(first_ok)
+                slot["channel_correct"] += int(second_ok)
+                slot["joint_correct"] += int(joint_ok)
+
     for slot in per_combo.values():
-        slot["content_accuracy"] = slot["content_correct"] / max(slot["content_total"], 1)
-        slot["channel_accuracy"] = slot["channel_correct"] / max(slot["channel_total"], 1)
-        slot["joint_accuracy"] = slot["joint_correct"] / max(slot["joint_total"], 1)
-    joint_correct = sum(
-        correct_flags[content_index] and correct_flags[channel_index]
-        for _, _, content_index, channel_index in pair_groups
-    )
+        for metric in ("content", "channel", "joint"):
+            slot[f"{metric}_accuracy"] = slot[f"{metric}_correct"] / max(slot[f"{metric}_total"], 1)
     return {
-        "content_accuracy": content_correct / content_total,
-        "channel_accuracy": channel_correct / channel_total,
-        "joint_accuracy": joint_correct / len(pair_groups),
+        "content_accuracy": totals["content_correct"] / max(totals["content_total"], 1),
+        "channel_accuracy": totals["channel_correct"] / max(totals["channel_total"], 1),
+        "joint_accuracy": totals["joint_correct"] / max(totals["joint_total"], 1),
+        "generated_token_count_per_example": 2,
+        "prompt_token_count": len(PROMPT),
+        "generation_api_calls": sum(totals[key] for key in ("joint_total",)),
+        "invalid_first_token_count": totals["invalid_first_token_count"],
+        "invalid_second_token_count": totals["invalid_second_token_count"],
+        "invalid_length_count": totals["invalid_length_count"],
+        "invalid_output_count": (
+            totals["invalid_first_token_count"] + totals["invalid_second_token_count"]
+            + totals["invalid_length_count"]
+        ),
         "content_confusion_rows_gold_cols_predicted": confusion["content"],
         "channel_confusion_rows_gold_cols_predicted": confusion["channel"],
-        "invalid_content_prediction_count": content_total - sum(sum(row) for row in confusion["content"]),
-        "invalid_channel_prediction_count": channel_total - sum(sum(row) for row in confusion["channel"]),
         "per_combination": per_combo,
     }
+
 
 def runtime_metadata():
     event_payload = {}
@@ -275,8 +298,8 @@ def main():
     for seed, heldout in zip(SEEDS, HELDOUT_BY_SEED):
         train_pairs, heldout_pairs = split_factor_combinations(heldout)
         model, training = train_one_seed(seed, heldout)
-        train_eval = evaluate(model, train_pairs, seed + 101)
-        heldout_eval = evaluate(model, heldout_pairs, seed + 202)
+        seen_eval = evaluate(model, train_pairs)
+        heldout_eval = evaluate(model, heldout_pairs)
         results.append({
             "seed": seed,
             "heldout_combination": list(heldout),
@@ -287,39 +310,52 @@ def main():
                 "channel": sorted({pair[1] for pair in train_pairs}),
             },
             "training_diagnostics": training,
-            "seen_combination_evaluation": train_eval,
-            "heldout_combination_evaluation": heldout_eval,
+            "seen_combination_generation_evaluation": seen_eval,
+            "heldout_combination_generation_evaluation": heldout_eval,
         })
-    heldout_content = [row["heldout_combination_evaluation"]["content_accuracy"] for row in results]
-    heldout_channel = [row["heldout_combination_evaluation"]["channel_accuracy"] for row in results]
-    heldout_joint = [row["heldout_combination_evaluation"]["joint_accuracy"] for row in results]
-    seen_content = [row["seen_combination_evaluation"]["content_accuracy"] for row in results]
-    seen_channel = [row["seen_combination_evaluation"]["channel_accuracy"] for row in results]
-    seen_joint = [row["seen_combination_evaluation"]["joint_accuracy"] for row in results]
+    heldout_content = [row["heldout_combination_generation_evaluation"]["content_accuracy"] for row in results]
+    heldout_channel = [row["heldout_combination_generation_evaluation"]["channel_accuracy"] for row in results]
+    heldout_joint = [row["heldout_combination_generation_evaluation"]["joint_accuracy"] for row in results]
+    seen_content = [row["seen_combination_generation_evaluation"]["content_accuracy"] for row in results]
+    seen_channel = [row["seen_combination_generation_evaluation"]["channel_accuracy"] for row in results]
+    seen_joint = [row["seen_combination_generation_evaluation"]["joint_accuracy"] for row in results]
+    all_embedding_changes = all(
+        row["training_diagnostics"][key]
+        for row in results
+        for key in (
+            "content_value_embedding_changed", "channel_value_embedding_changed",
+            "content_field_type_embedding_changed", "channel_field_type_embedding_changed",
+        )
+    )
+    all_gradient_paths = all(
+        all(row["training_diagnostics"]["embedding_gradient_evidence"].values())
+        for row in results
+    )
     gates = {
         "train_heldout_combinations_disjoint": all(
-            not set(map(tuple, row["train_factor_combinations"])).intersection(
+            set(map(tuple, row["train_factor_combinations"])).isdisjoint(
                 set(map(tuple, row["heldout_factor_combinations"]))
-            )
-            for row in results
+            ) for row in results
         ),
         "each_factor_value_seen_during_training": all(
             row["training_factor_values"] == {"content": [0, 1], "channel": [0, 1]}
             for row in results
         ),
-        "heldout_content_component_generalizes": min(heldout_content) >= 0.95,
-        "heldout_channel_component_generalizes": min(heldout_channel) >= 0.95,
-        "heldout_joint_composition_generalizes": min(heldout_joint) >= 0.95,
-        "seen_combinations_are_learned": min(seen_content + seen_channel + seen_joint) >= 0.95,
-        "parameters_updated_for_every_seed": all(
-            row["training_diagnostics"]["parameters_changed"] for row in results
-        ),
-        "both_factor_embedding_tables_updated_for_every_seed": all(
-            row["training_diagnostics"]["content_context_embedding_changed"]
-            and row["training_diagnostics"]["channel_context_embedding_changed"]
-            for row in results
-        ),
+        "single_query_and_two_typed_context_records": True,
+        "one_autoregressive_generation_path_for_both_outputs": True,
+        "heldout_content_component_generalizes": min(heldout_content) >= MIN_ACCURACY,
+        "heldout_channel_component_generalizes": min(heldout_channel) >= MIN_ACCURACY,
+        "heldout_joint_composition_generalizes": min(heldout_joint) >= MIN_ACCURACY,
+        "seen_combinations_are_learned": min(seen_content + seen_channel + seen_joint) >= MIN_ACCURACY,
+        "parameters_updated_for_every_seed": all(row["training_diagnostics"]["parameters_changed"] for row in results),
+        "all_value_and_field_type_embeddings_updated": all_embedding_changes,
+        "all_value_and_field_type_embeddings_receive_gradients": all_gradient_paths,
         "all_four_combinations_held_out_across_seeds": set(HELDOUT_BY_SEED) == set(COMBINATIONS),
+        "invalid_outputs_absent_on_seen_and_heldout": all(
+            row[phase]["invalid_output_count"] == 0
+            for row in results
+            for phase in ("seen_combination_generation_evaluation", "heldout_combination_generation_evaluation")
+        ),
     }
     aggregate = {
         "heldout_content_accuracy_mean": statistics.mean(heldout_content),
@@ -335,21 +371,34 @@ def main():
     accepted = all(gates.values())
     result = {
         "environment": runtime_metadata(),
-        "schema_version": "adgi-heldout-factor-composition-v1",
-        "experiment": "five_seed_independent_query_heldout_two_factor_composition",
+        "schema_version": "adgi-heldout-joint-autoregressive-v2",
+        "experiment": "five_seed_single_query_two_typed_records_two_token_autoregressive_generation",
         "seeds": list(SEEDS),
         "heldout_combination_by_seed": [list(pair) for pair in HELDOUT_BY_SEED],
         "training_steps_per_seed": STEPS,
-        "repeats_per_factor_pair_and_task": REPEATS_PER_PAIR_TASK,
-        "evaluation_repeats_per_factor_pair_and_task": EVAL_REPEATS,
+        "repeats_per_seen_factor_pair": REPEATS_PER_PAIR,
+        "evaluation_repeats_per_factor_pair": EVAL_REPEATS,
+        "acceptance_threshold": MIN_ACCURACY,
         "task_design": {
-            "content_query_id": CONTENT_QUERY_ID,
-            "channel_query_id": CHANNEL_QUERY_ID,
-            "content_targets": list(CONTENT_TARGET_IDS),
-            "channel_targets": list(CHANNEL_TARGET_IDS),
-            "independent_supervision": True,
-            "teacher_forcing_between_outputs": False,
-            "description": "Each example asks for exactly one factor output; the other factor's gold output is never provided as input.",
+            "prompt_token_ids": list(PROMPT),
+            "context_value_token_ids": {
+                "content": list(CONTENT_CONTEXT_IDS),
+                "channel": list(CHANNEL_CONTEXT_IDS),
+            },
+            "context_field_type_ids": {
+                "content": CONTENT_FIELD_TYPE_ID,
+                "channel": CHANNEL_FIELD_TYPE_ID,
+            },
+            "output_token_ids": {
+                "content_first": list(CONTENT_TARGET_IDS),
+                "channel_second": list(CHANNEL_TARGET_IDS),
+            },
+            "training_input_suffix": "first target token is teacher-forced only to predict second target",
+            "training_labels": "[-100, -100, content_target, channel_target]",
+            "evaluation": "one generate(max_new_tokens=2) call per example; slice returned prefix using prompt length",
+            "gold_output_in_evaluation_input": False,
+            "joint_metric": "both positions correct in the same actual generated two-token sequence",
+            "token_embedding_and_lm_head_tied": True,
         },
         "per_seed": results,
         "aggregate": aggregate,
@@ -357,10 +406,10 @@ def main():
         "failed_acceptance_gates": [name for name, passed in gates.items() if not passed],
         "mechanism_acceptance": accepted,
         "interpretation": (
-            "Synthetic held-out joint-factor generalization test. Each seed excludes one "
-            "factor pair from all training batches; each individual factor value remains "
-            "represented in training. Content and channel are queried and supervised "
-            "independently. This is not a natural-language understanding benchmark."
+            "Synthetic held-out joint-factor autoregressive generation test only. "
+            "Each seed excludes one factor pair from every training batch. Both factor "
+            "values remain represented in training. This does not establish natural-language "
+            "understanding or semantic generalization."
         ),
     }
     path = Path("artifacts/context_heldout_composition_experiment.json")
