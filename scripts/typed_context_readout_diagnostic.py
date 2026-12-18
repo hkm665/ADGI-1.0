@@ -6,7 +6,10 @@ held-out protocol. The copy oracle consumes encoded (value,type) records only.
 from __future__ import annotations
 
 import json
+import os
+import platform
 import random
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -240,6 +243,30 @@ def evaluate_pairs(model, pairs):
     return rows
 
 
+def runtime_metadata():
+    event_payload = {}
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if event_path and Path(event_path).is_file():
+        try:
+            event_payload = json.loads(Path(event_path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            event_payload = {}
+    pull_request = event_payload.get("pull_request", {})
+    return {
+        "python_version": sys.version,
+        "torch_version": str(torch.__version__),
+        "platform": platform.platform(),
+        "machine": platform.machine(),
+        "github_sha": os.environ.get("GITHUB_SHA"),
+        "github_event_pull_request_head_sha": pull_request.get("head", {}).get("sha"),
+        "github_event_pull_request_base_sha": pull_request.get("base", {}).get("sha"),
+        "github_event_pull_request_number": pull_request.get("number"),
+        "github_run_id": os.environ.get("GITHUB_RUN_ID"),
+        "github_run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
+        "github_ref": os.environ.get("GITHUB_REF"),
+    }
+
+
 def run_experiment(steps: int = STEPS):
     results = []
     for seed, heldout in zip(SEEDS, HELDOUT_BY_SEED):
@@ -294,6 +321,7 @@ def run_experiment(steps: int = STEPS):
             for row in results
         ]
     return {
+        "environment": runtime_metadata(),
         "schema_version": "adgi-factorized-typed-readout-v2",
         "experiment": "four_value_factorized_typed_context_readout",
         "scope": "synthetic typed-copy mechanism diagnostic; not natural-language generalization",
@@ -304,6 +332,9 @@ def run_experiment(steps: int = STEPS):
         "training_pairs_per_seed": 12,
         "training_examples_per_pair_per_step": REPEATS_PER_PAIR,
         "training_permutation_counts_per_pair": {"0": REPEATS_PER_PAIR // 2, "1": REPEATS_PER_PAIR // 2},
+        "model_config": {"d_model": 32, "n_heads": 4, "dropout": 0.0, "value_classes": 4, "type_classes": 2, "output_role_queries": 2},
+        "optimizer_config": {"name": "AdamW", "learning_rate": 0.006, "weight_decay": 0.0, "gradient_clip_norm": 1.0},
+        "output_contract": {"order": ["content", "channel"], "shared_output_classes": list(OUTPUT_IDS), "generation_api_calls_per_pair_per_permutation": 1, "second_field_conditioning": "first predicted value"},
         "heldout_probes_per_seed": 8,
         "heldout_gate_interpretation": "0.95 over 8 deterministic probes requires 8/8 correct; not a confidence interval",
         "copy_oracle": {"all_16_pairs_both_permutations_pass": oracle_pass, "predictions": oracle_rows},
