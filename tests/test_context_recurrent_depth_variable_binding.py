@@ -57,6 +57,20 @@ class RecurrentDepthVariableBindingTests(unittest.TestCase):
         self.assertEqual(resolve_program(changed)[0], changed["target"])
         self.assertEqual(resolve_program(changed)[1], program["depth"])
 
+    def test_terminal_counterfactual_rotates_all_constant_classes_without_bias(self):
+        for index, constant in enumerate(CONSTANT_IDS):
+            program = make_program(random.Random(150 + index), 4)
+            terminal = program["path"][-1]
+            program["records"] = [
+                (left, op, constant if left == terminal else right)
+                for left, op, right in program["records"]
+            ]
+            program["target"] = constant
+            changed = counterfactual_program(program)
+            expected = CONSTANT_IDS[(index + 1) % len(CONSTANT_IDS)]
+            self.assertEqual(changed["target"], expected)
+            self.assertEqual(resolve_program(changed)[0], expected)
+
     def test_training_schedule_is_paired_across_recurrent_depths(self):
         _, shallow = train_seed(SEEDS[0], 1, steps=1)
         _, deep = train_seed(SEEDS[0], 4, steps=1)
