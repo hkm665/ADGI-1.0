@@ -17,6 +17,13 @@ class IterativeKVGeneralizationTests(unittest.TestCase):
         self.assertEqual(len({r[0] for r in p["records"]}), len(HELDOUT_VARIABLE_IDS))
         self.assertEqual(len(p["path"]), 8)
 
+    def test_seen_and_heldout_evaluation_pools_have_equal_record_counts(self):
+        from scripts.context_iterative_kv_generalization_experiment import EVAL_SEEN_VARIABLE_IDS
+        self.assertEqual(len(EVAL_SEEN_VARIABLE_IDS), len(HELDOUT_VARIABLE_IDS))
+        seen = make_program(random.Random(11), 4, EVAL_SEEN_VARIABLE_IDS)
+        heldout = make_program(random.Random(12), 4, HELDOUT_VARIABLE_IDS)
+        self.assertEqual(len(seen["records"]), len(heldout["records"]))
+
     def test_schedule_is_reproducible(self):
         a, sha_a = make_schedule(1729, steps=2)
         b, sha_b = make_schedule(1729, steps=2)
@@ -66,7 +73,9 @@ class IterativeKVGeneralizationTests(unittest.TestCase):
         result = evaluate_condition(model, reader, programs, permutation_seed=73)
         self.assertEqual(len(result["record_order_schedule_sha256"]), 64)
         self.assertEqual(len(result["per_hop"]), 8)
+        self.assertIn("query_identity_accuracy", result["per_hop"][0])
         self.assertIn("retrieval_accuracy", result["per_hop"][0])
+        self.assertIn("retrieval_given_correct_query_accuracy", result["per_hop"][0])
         self.assertIn("next_hop_token_accuracy", result["per_hop"][0])
         self.assertIn("first_error_hop_counts", result)
 
