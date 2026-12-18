@@ -226,8 +226,10 @@ jobs:
       - name: Verify required iterative KV evidence files
         if: always()
         run: |
+          set -e
           test -s artifacts/context_iterative_kv_variable_binding.json
           test -s artifacts/context_unseen_symbol_kv_binding.json
+          test -s artifacts/context_shared_metric_unseen_symbol.json
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
