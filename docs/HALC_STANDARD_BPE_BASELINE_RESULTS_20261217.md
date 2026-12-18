@@ -264,13 +264,26 @@ The diagnostic trains a second-stage BPE over the first-layer HALC dense integer
 | Exact expansion / round trip | true |
 
 Interpretation:
-- BPE_c reduces the first-layer HALC holdout Token count by 336 Tokens (about **4.12%**).
-- BPE_c still uses 2,020 more Tokens than raw-text ByteLevel BPE (about **34.86%** more).
-- The raw-text ByteLevel BPE arm did not reach its requested 32,000 entries; its actual vocabulary was only 2,351. This is not a matched-vocabulary comparison.
-- The second-stage merge table, first-layer dictionary, framing, indexes and checksums are not included in the Token count comparison as physical bytes. No end-to-end wire-storage ratio is established.
+- The actual CI workflow explicitly passed --first-layer-vocab-size 2048, --total-vocab-size 2064 and --max-merges 16. Therefore the second-stage merge budget for this run was intentionally capped at **16**, and all 16 were used (100% of this smoke-test cap). The script defaults (total vocabulary 4096, no explicit max-merges cap) were not the parameters used by this workflow.
+- BPE_c reduced the first-layer HALC holdout Token count by 336 Tokens (about **4.12%**) in this capped diagnostic run.
+- BPE_c used 7,815 holdout Tokens versus 5,795 for raw-text ByteLevel BPE, a descriptive difference of 2,020 Tokens (34.86%). This is **not a fair tokenizer-efficiency comparison**: the BPE_c arm was explicitly capped at 16 merges (2,064 total IDs), while the raw-text ByteLevel BPE arm reached 2,351 actual IDs. The 34.86% figure must not be interpreted as the full-budget BPE_c disadvantage.
+- The current run establishes only that the capped 16-merge second-stage pipeline executes and round-trips exactly. It does not reveal how many additional merges would be available under a larger budget, how the curve changes as first-layer vocabulary changes, or whether full-budget BPE_c can compete.
+- The second-layer merge table, first-layer dictionary, framing, indexes and checksums are not included in the Token count comparison as physical bytes. No end-to-end wire-storage ratio is established.
 - The 118,044-byte training partition is synthetic alpha66 diagnostic data, far below the required 100-MB provenance-qualified corpus gate. The measured 0.02005-second time is not a scale benchmark.
 
-**Decision:** retain BPE_c as a research prototype because it is lossless and its optimized implementation now has a randomized differential correctness test. Do not select it as a production tokenizer or claim a compression advantage. Its current measured Token efficiency remains behind raw-text BPE on this diagnostic corpus.
+**Decision:** retain BPE_c only as a lossless research prototype and pipeline proof. Full-budget BPE_c token efficiency remains **unmeasured / undetermined**. Do not select it as a production tokenizer or claim a compression advantage or disadvantage from this capped, non-matched comparison.
+
+### Minimum-data notes for a future, separately authorized study
+
+A rough occurrence-volume planning estimate for 1,788 first-layer entries, assuming about 100 occurrences per entry, average span 4 Chinese characters and 3 UTF-8 bytes per character, is:
+1,788 × 100 × 4 × 3 = 2,145,600 bytes (about 2.05 MB).
+This is **not a strict lower bound on unique source bytes**: n-gram occurrences overlap, so summing their spans can count the same source bytes repeatedly. It is only a rough material-planning heuristic under the stated assumptions. Actual sufficiency must be determined by measuring each first-layer entry's frequency, the post-encoding adjacent-pair frequency distribution, attainable merge counts, first-layer coverage and held-out token changes.
+
+Keep the thresholds distinct:
+- **~2.05 MB heuristic occurrence-volume estimate:** a rough planning calculation for the stated entry/frequency/span assumptions; not a benchmark threshold or statistical guarantee.
+- **100 MB qualified corpus gate:** minimum precondition for formal tokenizer superiority comparisons. It remains the governing gate; below it, run only correctness/pipeline diagnostics and make no superiority claim.
+
+A future scan may examine first-layer sizes 512/1,024/2,048/4,096 across 118 KB / 2.4 MB / 10 MB diagnostic corpora, recording first-layer coverage, actual second-layer merges, adjacent-pair frequency distributions, held-out Token count and a properly matched baseline. A cell with merge-budget utilization below 50% is marked **insufficient merge activity / no conclusion**. This is a proposed design only; no scan was run during the current freeze window.
 
 ## 12. Compositionality probe artifacts — data-construction validation only
 
