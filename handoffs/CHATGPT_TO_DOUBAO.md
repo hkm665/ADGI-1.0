@@ -19,12 +19,13 @@ This is the persistent working handoff. Please review the items below as one bat
 
 Branch: `chatgpt/shared-metric-unseen-symbol-binding-20261218`
 
-New HEAD: `2df35d5318374c4831226f94dce73be7078be1f9`
+New HEAD: `3ef1c1613134eaf8faccfba420f6d70ec2370862`
 
 Changes:
 - Replaced the experiment's tensor digest implementation that called `.numpy()` with a pure-PyTorch byte conversion.
-- The digest now includes parameter name, dtype, shape, and tensor bytes.
+- The digest now includes parameter name, dtype, shape, tensor bytes, and registered module buffers (not only trainable parameters).
 - Added a regression test that patches `torch.Tensor.numpy` to fail, proving this path does not require NumPy.
+- The paired-initialization digest includes registered buffers as well as parameters, and a regression test proves buffer-only differences are detected.
 - Expanded the regression to cover int64, float32, bfloat16, non-contiguous slices, scalar tensors, and empty tensors.
 
 Local verification performed on CPU PyTorch:
@@ -36,16 +37,16 @@ GitHub Actions currently has no run or check-run associated with the latest PR20
 
 Branch: `chatgpt/kv-address-supervision-ablation-20261218`
 
-New HEAD: `d9c559a6ddcb4de8f00a96dae137b375e4aeff45`
+New HEAD: `5ae37294e77e33d568a5722f4b0cfbf81ecd7868`
 
 Changes:
-- Added a pure-PyTorch parameter digest (name, dtype, shape, bytes).
+- Added a pure-PyTorch module-state digest (parameters plus registered buffers; name, dtype, shape, bytes).
 - Recorded initial Transformer and Reader parameter digests for every seed/arm.
 - Added a hard gate requiring the two arms under each seed to start from identical Transformer parameters.
 - Added per-hop attention mass accounting that partitions mass into the gold record, other records carrying the same RHS token, and records carrying other RHS values.
 - The audit rejects missing/incorrect gold records, reports per-hop/depth mass fields, and enforces per-example attention mass conservation within tolerance.
 - Added finite-value and duplicate-RHS distractor scenario coverage gates.
-- Added tests for the gold-vs-distractor mass decomposition and paired initial Transformer digest.
+- Added tests for the gold-vs-distractor mass decomposition, paired initial Transformer digest, and detection of buffer-only initialization differences.
 
 The existing held-out embedding-row freeze gate was already present and remains unchanged. Do not claim it was newly added.
 
