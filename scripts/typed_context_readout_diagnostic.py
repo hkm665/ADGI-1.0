@@ -1,39 +1,47 @@
-"""Factorized typed-context readout diagnostic.
+"""Four-value factorized typed-context readout diagnostic.
 
-This is an isolated mechanism probe, not a replacement for the PR #184 baseline.
-It tests whether explicit output-slot queries can learn to copy shared value IDs
-from records selected by type, while preserving one-call two-token generation.
+Independent synthetic mechanism probe aligned to PR #184's 4x4 perfect-matching
+held-out protocol. The copy oracle consumes encoded (value,type) records only.
 """
 from __future__ import annotations
 
 import json
 import random
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
 import torch
 from torch import nn
 from torch.nn import functional as F
 
+FACTOR_VALUES = (0, 1, 2, 3)
+COMBINATIONS = tuple((c, h) for c in FACTOR_VALUES for h in FACTOR_VALUES)
+HELDOUT_BY_SEED = (
+    ((0, 0), (1, 1), (2, 2), (3, 3)),
+    ((0, 1), (1, 2), (2, 3), (3, 0)),
+    ((0, 2), (1, 3), (2, 0), (3, 1)),
+    ((0, 3), (1, 0), (2, 1), (3, 2)),
+    ((0, 0), (1, 2), (2, 3), (3, 1)),
+)
 SEEDS = (1729, 2718, 31415, 42424, 65537)
-PAIRS = ((0, 0), (0, 1), (1, 0), (1, 1))
-HELDOUT = tuple(PAIRS[i % 4] for i in range(len(SEEDS)))
-VALUE_IDS = (40, 41)
-OUTPUT_IDS = (20, 21)
+VALUE_IDS = (40, 41, 42, 43)
+OUTPUT_IDS = (20, 21, 22, 23)
 TYPE_TASK, TYPE_EVIDENCE = 1, 2
 MIN_ACCURACY = 0.95
 STEPS = 1200
+REPEATS_PER_PAIR = 10
 
 
 def encode_records(content: int, channel: int, permutation: int):
-    records = [(VALUE_IDS[content], TYPE_TASK), (VALUE_IDS[channel], TYPE_EVIDENCE)]
+    if content not in FACTOR_VALUES or channel not in FACTOR_VALUES:
+        raise ValueError("factor value outside four-value inventory")
     if permutation not in (0, 1):
         raise ValueError("permutation must be 0 or 1")
-    if permutation:
-        records.reverse()
-    return records
+    records = [(VALUE_IDS[content], TYPE_TASK), (VALUE_IDS[channel], TYPE_EVIDENCE)]
+    return list(reversed(records)) if permutation else records
 
 
 def decode_records(records):
+    """Decode field identity from each intact type-tagged value record."""
     if len(records) != 2:
         raise ValueError("exactly two records required")
     result = {}
@@ -50,7 +58,7 @@ def decode_records(records):
 
 
 def copy_oracle(records):
-    """Strictly decode only the encoded (value,type) records."""
+    """Strict oracle: no gold pair/field variables enter this function."""
     content, channel = decode_records(records)
     return [OUTPUT_IDS[content], OUTPUT_IDS[channel]]
 
@@ -69,17 +77,12 @@ class ReadoutConfig:
 
 
 class FactorizedTypedReadout(nn.Module):
-    """Two role queries cross-attend to shared-value, typed records.
-
-    Both output positions share one binary output head. The second query also
-    receives the first generated value embedding, so inference is autoregressive.
-    """
+    """Two role queries cross-attend to shared-value, typed records."""
 
     def __init__(self, config: ReadoutConfig = ReadoutConfig()):
         super().__init__()
         config.validate()
-        self.config = config
-        self.value_embedding = nn.Embedding(2, config.d_model)
+        self.value_embedding = nn.Embedding(len(FACTOR_VALUES), config.d_model)
         self.type_embedding = nn.Embedding(2, config.d_model)
         self.role_embedding = nn.Embedding(2, config.d_model)
         self.query = nn.Parameter(torch.empty(2, config.d_model))
@@ -87,16 +90,17 @@ class FactorizedTypedReadout(nn.Module):
             config.d_model, config.n_heads, dropout=config.dropout, batch_first=True
         )
         self.norm = nn.LayerNorm(config.d_model)
-        self.output = nn.Linear(config.d_model, 2, bias=False)
+        self.output = nn.Linear(config.d_model, len(FACTOR_VALUES), bias=False)
         nn.init.normal_(self.query, std=0.02)
 
     def encode(self, records: torch.Tensor):
         if records.ndim != 3 or records.shape[1:] != (2, 2):
-            raise ValueError("records must have shape [batch, 2, (value_bit,type_bit)]")
-        values = records[:, :, 0]
-        types = records[:, :, 1]
-        if torch.any((values < 0) | (values > 1)) or torch.any((types < 0) | (types > 1)):
-            raise ValueError("record bits must be binary")
+            raise ValueError("records must have shape [batch, 2, (value_index,type_index)]")
+        values, types = records[:, :, 0], records[:, :, 1]
+        if torch.any((values < 0) | (values >= len(FACTOR_VALUES))):
+            raise ValueError("value indices outside four-value inventory")
+        if torch.any((types < 0) | (types >= 2)):
+            raise ValueError("type indices must be 0 or 1")
         return self.value_embedding(values) + self.type_embedding(types)
 
     def step_logits(self, memory: torch.Tensor, role: int, previous: torch.Tensor | None = None):
@@ -111,20 +115,16 @@ class FactorizedTypedReadout(nn.Module):
     def forward(self, records: torch.Tensor, targets: torch.Tensor | None = None):
         memory = self.encode(records)
         first = self.step_logits(memory, 0)
-        if targets is None:
-            first_bit = first.argmax(dim=-1)
-        else:
-            first_bit = targets[:, 0]
-        second = self.step_logits(memory, 1, first_bit)
+        first_value = first.argmax(dim=-1) if targets is None else targets[:, 0]
+        second = self.step_logits(memory, 1, first_value)
         logits = torch.stack((first, second), dim=1)
         loss = None if targets is None else F.cross_entropy(
-            logits.reshape(-1, 2), targets.reshape(-1)
+            logits.reshape(-1, len(FACTOR_VALUES)), targets.reshape(-1)
         )
         return {"logits": logits, "loss": loss}
 
     @torch.no_grad()
     def generate(self, records: torch.Tensor):
-        """One API call returns both fields; second step consumes first prediction."""
         memory = self.encode(records)
         first = self.step_logits(memory, 0).argmax(dim=-1)
         second = self.step_logits(memory, 1, first).argmax(dim=-1)
@@ -133,32 +133,52 @@ class FactorizedTypedReadout(nn.Module):
 
 def make_records(pairs, permutations):
     rows = []
-    for (content, channel), permutation in zip(pairs, permutations):
+    for pair, permutation in zip(pairs, permutations):
         rows.append([
-            [VALUE_IDS.index(value), 0 if type_id == TYPE_TASK else 1]
-            for value, type_id in encode_records(content, channel, permutation)
+            [VALUE_IDS.index(value_id), 0 if type_id == TYPE_TASK else 1]
+            for value_id, type_id in encode_records(*pair, permutation)
         ])
     return torch.tensor(rows, dtype=torch.long)
 
 
+def split_for_seed(heldout):
+    heldout = tuple(tuple(p) for p in heldout)
+    if len(heldout) != 4 or len(set(heldout)) != 4:
+        raise ValueError("heldout must contain four distinct pairs")
+    if {p[0] for p in heldout} != set(FACTOR_VALUES) or {p[1] for p in heldout} != set(FACTOR_VALUES):
+        raise ValueError("heldout must be a perfect matching")
+    if any(p not in COMBINATIONS for p in heldout):
+        raise ValueError("unknown heldout pair")
+    train = tuple(p for p in COMBINATIONS if p not in set(heldout))
+    for value in FACTOR_VALUES:
+        if len({h for c, h in train if c == value}) != 3:
+            raise AssertionError("content factor does not retain three distinct partners")
+        if len({c for c, h in train if h == value}) != 3:
+            raise AssertionError("channel factor does not retain three distinct partners")
+    return train, heldout
+
+
 def train_seed(seed: int, heldout, steps: int = STEPS):
+    if steps <= 0:
+        raise ValueError("steps must be positive")
     torch.manual_seed(seed)
     random.seed(seed)
     model = FactorizedTypedReadout()
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.006, weight_decay=0.0)
-    train_pairs = [pair for pair in PAIRS if pair != heldout]
+    train_pairs, _ = split_for_seed(heldout)
+    pairs, permutations = [], []
+    for pair in train_pairs:
+        pairs.extend([pair] * REPEATS_PER_PAIR)
+        permutations.extend([0] * (REPEATS_PER_PAIR // 2))
+        permutations.extend([1] * (REPEATS_PER_PAIR // 2))
     rng = torch.Generator().manual_seed(seed + 11)
     model.train()
     for _ in range(steps):
-        pairs, perms = [], []
-        for pair in train_pairs:
-            pairs.extend([pair] * 10)
-            perms.extend([0] * 5 + [1] * 5)
         order = torch.randperm(len(pairs), generator=rng).tolist()
-        pairs = [pairs[i] for i in order]
-        perms = [perms[i] for i in order]
-        records = make_records(pairs, perms)
-        targets = torch.tensor(pairs, dtype=torch.long)
+        batch_pairs = [pairs[i] for i in order]
+        batch_perms = [permutations[i] for i in order]
+        records = make_records(batch_pairs, batch_perms)
+        targets = torch.tensor(batch_pairs, dtype=torch.long)
         optimizer.zero_grad(set_to_none=True)
         loss = model(records, targets)["loss"]
         loss.backward()
@@ -169,50 +189,91 @@ def train_seed(seed: int, heldout, steps: int = STEPS):
 
 
 @torch.no_grad()
-def evaluate_seed(model, pair):
+def evaluate_pairs(model, pairs):
     rows = []
-    for permutation in (0, 1):
-        records = make_records([pair], [permutation])
-        predicted = model.generate(records)[0].tolist()
-        expected = list(pair)
-        rows.append({
-            "permutation": permutation,
-            "predicted_bits": predicted,
-            "expected_bits": expected,
-            "content_correct": predicted[0] == expected[0],
-            "channel_correct": predicted[1] == expected[1],
-            "joint_correct": predicted == expected,
-        })
+    for pair in pairs:
+        for permutation in (0, 1):
+            records = make_records([pair], [permutation])
+            predicted = model.generate(records)[0].tolist()
+            rows.append({
+                "pair": list(pair),
+                "permutation": permutation,
+                "predicted": predicted,
+                "expected": list(pair),
+                "content_correct": predicted[0] == pair[0],
+                "channel_correct": predicted[1] == pair[1],
+                "joint_correct": predicted == list(pair),
+            })
     return rows
 
 
 def run_experiment(steps: int = STEPS):
     results = []
-    for seed, heldout in zip(SEEDS, HELDOUT):
+    for seed, heldout in zip(SEEDS, HELDOUT_BY_SEED):
+        train_pairs, heldout_pairs = split_for_seed(heldout)
         model = train_seed(seed, heldout, steps)
-        rows = evaluate_seed(model, heldout)
+        seen_rows = evaluate_pairs(model, train_pairs)
+        heldout_rows = evaluate_pairs(model, heldout_pairs)
         results.append({
             "seed": seed,
-            "heldout": list(heldout),
-            "heldout_permutations": rows,
-            "heldout_joint_accuracy": sum(r["joint_correct"] for r in rows) / 2,
+            "heldout_pairs": [list(p) for p in heldout_pairs],
+            "seen": {
+                "examples": len(seen_rows),
+                "content_accuracy": sum(r["content_correct"] for r in seen_rows) / len(seen_rows),
+                "channel_accuracy": sum(r["channel_correct"] for r in seen_rows) / len(seen_rows),
+                "joint_accuracy": sum(r["joint_correct"] for r in seen_rows) / len(seen_rows),
+                "predictions": seen_rows,
+            },
+            "heldout": {
+                "examples": len(heldout_rows),
+                "content_accuracy": sum(r["content_correct"] for r in heldout_rows) / len(heldout_rows),
+                "channel_accuracy": sum(r["channel_correct"] for r in heldout_rows) / len(heldout_rows),
+                "joint_accuracy": sum(r["joint_correct"] for r in heldout_rows) / len(heldout_rows),
+                "predictions": heldout_rows,
+            },
         })
+    oracle_rows = [
+        {"pair": list(pair), "permutation": permutation,
+         "predicted_ids": copy_oracle(encode_records(*pair, permutation)),
+         "expected_ids": [OUTPUT_IDS[pair[0]], OUTPUT_IDS[pair[1]]]}
+        for pair in COMBINATIONS for permutation in (0, 1)
+    ]
+    oracle_pass = all(r["predicted_ids"] == r["expected_ids"] for r in oracle_rows)
+    accepted = oracle_pass and all(
+        row["heldout"]["joint_accuracy"] >= MIN_ACCURACY for row in results
+    )
+    per_pair = {}
+    for pair in COMBINATIONS:
+        key = f"{pair[0]}{pair[1]}"
+        per_pair[key] = [
+            {"seed": row["seed"], "heldout": key in {
+                f"{p[0]}{p[1]}" for p in row["heldout_pairs"]
+            }, "joint_correct": [
+                p["joint_correct"] for p in row["heldout"]["predictions"]
+                if p["pair"] == list(pair)
+            ]}
+            for row in results
+        ]
     return {
-        "experiment": "factorized_typed_context_readout_diagnostic",
-        "scope": "synthetic mechanism diagnostic; not natural-language generalization",
-        "steps": steps,
+        "schema_version": "adgi-factorized-typed-readout-v2",
+        "experiment": "four_value_factorized_typed_context_readout",
+        "scope": "synthetic typed-copy mechanism diagnostic; not natural-language generalization",
+        "steps_per_seed": steps,
         "seeds": list(SEEDS),
-        "heldout_schedule": [list(x) for x in HELDOUT],
-        "copy_oracle": {
-            "all_pairs_both_permutations_pass": all(
-                copy_oracle(encode_records(*pair, permutation)) == [OUTPUT_IDS[pair[0]], OUTPUT_IDS[pair[1]]]
-                for pair in PAIRS for permutation in (0, 1)
-            )
-        },
-        "results": results,
-        "mean_heldout_joint_accuracy": sum(x["heldout_joint_accuracy"] for x in results) / len(results),
-        "min_accuracy_gate": MIN_ACCURACY,
-        "accepted": all(x["heldout_joint_accuracy"] >= MIN_ACCURACY for x in results),
+        "factor_values": list(FACTOR_VALUES),
+        "heldout_schedule": [[list(p) for p in h] for h in HELDOUT_BY_SEED],
+        "training_pairs_per_seed": 12,
+        "training_examples_per_pair_per_step": REPEATS_PER_PAIR,
+        "training_permutation_counts_per_pair": {"0": REPEATS_PER_PAIR // 2, "1": REPEATS_PER_PAIR // 2},
+        "heldout_probes_per_seed": 8,
+        "heldout_gate_interpretation": "0.95 over 8 deterministic probes requires 8/8 correct; not a confidence interval",
+        "copy_oracle": {"all_16_pairs_both_permutations_pass": oracle_pass, "predictions": oracle_rows},
+        "per_seed": results,
+        "per_pair_across_seeds": per_pair,
+        "mean_heldout_joint_accuracy": sum(r["heldout"]["joint_accuracy"] for r in results) / len(results),
+        "minimum_per_seed_heldout_joint_accuracy": min(r["heldout"]["joint_accuracy"] for r in results),
+        "acceptance_threshold": MIN_ACCURACY,
+        "accepted": accepted,
     }
 
 
