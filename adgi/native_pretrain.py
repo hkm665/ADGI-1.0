@@ -251,6 +251,11 @@ def _validate_round_context(documents, round_metadata):
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if args.resume and args.halc_dictionary:
+        raise ValueError(
+            "--halc-dictionary cannot be combined with --resume; "
+            "resume restores the frozen tokenizer from the checkpoint"
+        )
     if args.max_seq_len is None:
         args.max_seq_len = 768 if args.profile == "smoke" else 4096
     random.seed(args.seed)
