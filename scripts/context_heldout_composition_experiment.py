@@ -140,6 +140,17 @@ def train_one_seed(seed, heldout):
     }
 
 
+def select_target_prediction_logits(logits):
+    """Select logits immediately before the supervised target after causal shift.
+
+    NativeTransformer shifts labels left by one for next-token prediction:
+    labels[:, 2] is predicted by logits[:, 1], not logits[:, 2].
+    """
+    if logits.ndim != 3 or logits.shape[1] < 2:
+        raise ValueError("logits must be [batch, sequence>=2, vocab]")
+    return logits[:, 1, :]
+
+
 def evaluate(model, combinations, seed):
     rows = []
     pair_groups = []
@@ -158,7 +169,7 @@ def evaluate(model, combinations, seed):
             context_input_ids=context_ids,
             context_type_ids=context_types,
         )
-        predictions = output["logits"][:, 2, :].argmax(dim=-1)
+        predictions = select_target_prediction_logits(output["logits"]).argmax(dim=-1)
     content_correct = channel_correct = content_total = channel_total = 0
     confusion = {"content": [[0, 0], [0, 0]], "channel": [[0, 0], [0, 0]]}
     correct_flags = []
