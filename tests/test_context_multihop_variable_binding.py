@@ -24,8 +24,13 @@ class MultiHopVariableBindingTests(unittest.TestCase):
         program = make_program(random.Random(77), 4, distractors=True)
         expected = resolve_program(program)
         reversed_program = dict(program)
-        reversed_program["records"] = list(reversed(program["records"]))
+        shuffled = dict(program)
+        shuffled["records"] = list(program["records"])
+        random.Random(901).shuffle(shuffled["records"])
+        reversed_program = dict(program)
+        reversed_program["records"] = list(reversed(shuffled["records"]))
         self.assertEqual(resolve_program(reversed_program), expected)
+        self.assertEqual(reversed_program["records"], list(reversed(shuffled["records"])))
         self.assertEqual(expected[0], program["target"])
 
     def test_encoder_keeps_record_tokens_and_types_aligned(self):
