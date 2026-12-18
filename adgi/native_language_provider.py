@@ -29,6 +29,7 @@ from .language_provider import (
 from .native_training import CHECKPOINT_SCHEMA, load_native_checkpoint
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 from .native_tokenizer import ByteBPETokenizer
+from .halc import HALCTokenizer
 from .cmr_lcsi_adapter import build_cmr_cognitive_state
 from .native_semantic_prompt import (
     SEMANTIC_FRAME_PROMPT_V1,
@@ -107,13 +108,15 @@ class NativeTransformerLanguageProvider:
                     f"checkpoint prompt contract is incompatible: {prompt_contract_version}"
                 )
             tokenizer_name = tokenizer_metadata.get("tokenizer")
-            if tokenizer_name in (None, "utf8-byte-v1"):
+            if tokenizer_metadata.get("schema") == HALCTokenizer.tokenizer_id:
+                tokenizer = HALCTokenizer.from_metadata(tokenizer_metadata)
+            elif tokenizer_name in (None, "utf8-byte-v1"):
                 tokenizer = ByteTokenizer()
             elif tokenizer_name == ByteBPETokenizer.tokenizer_id:
                 tokenizer = ByteBPETokenizer.from_metadata(tokenizer_metadata)
             else:
                 raise NativeLanguageProviderError(
-                    f"checkpoint tokenizer is incompatible: {tokenizer_name}"
+                    f"checkpoint tokenizer is incompatible: {tokenizer_name or tokenizer_metadata.get('schema')}"
                 )
             if config.vocab_size != tokenizer.vocab_size:
                 raise NativeLanguageProviderError(
