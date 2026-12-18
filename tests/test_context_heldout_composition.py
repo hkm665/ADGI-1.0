@@ -3,6 +3,7 @@ import unittest
 import torch
 
 from adgi.native_transformer import NativeTransformerConfig, build_model
+from scripts.context_compositional_experiment import parameter_fingerprint as compositional_parameter_fingerprint
 from scripts.context_heldout_composition_experiment import (
     BOS_ID, CHANNEL_CONTEXT_IDS, EVIDENCE_RECORD_CHANNEL_ID, CHANNEL_TARGET_IDS,
     COMBINATIONS, CONTENT_CONTEXT_IDS, FACTOR_VALUES, TASK_RECORD_CHANNEL_ID,
@@ -236,6 +237,21 @@ class HeldoutJointAutoregressiveTests(unittest.TestCase):
         for value in values:
             self.assertEqual(tensor_fingerprint(value), tensor_fingerprint(value.clone()))
             self.assertNotEqual(tensor_fingerprint(value), tensor_fingerprint(value + 1))
+
+    def test_compositional_experiment_fingerprint_handles_scalar_parameters(self):
+        class FingerprintFixture(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.matrix = torch.nn.Parameter(torch.tensor([[1.0, 2.0], [3.0, 4.0]]))
+                self.vector = torch.nn.Parameter(torch.tensor([5.0, 6.0]))
+                self.scalar = torch.nn.Parameter(torch.tensor(7.0))
+
+        first = FingerprintFixture()
+        second = FingerprintFixture()
+        self.assertEqual(compositional_parameter_fingerprint(first), compositional_parameter_fingerprint(second))
+        with torch.no_grad():
+            second.scalar.add_(1.0)
+        self.assertNotEqual(compositional_parameter_fingerprint(first), compositional_parameter_fingerprint(second))
 
     def test_parameter_fingerprint_handles_scalar_vector_and_matrix_parameters(self):
         class FingerprintFixture(torch.nn.Module):
