@@ -191,6 +191,7 @@ def train_one(seed, schedule, mode):
     initial_reader = copy.deepcopy(reader).eval()
     initial_model_sha = _module_digest(model)
     initial_reader_sha = _module_digest(reader)
+    post_construction_rng_state_sha256 = hashlib.sha256(_tensor_bytes(torch.get_rng_state())).hexdigest()
     torch.manual_seed(seed + 500003)
     training_rng_state_sha256 = hashlib.sha256(_tensor_bytes(torch.get_rng_state())).hexdigest()
     train_geometry_before = _embedding_geometry(model.token_embedding.weight[list(TRAIN_IDS)])
@@ -249,6 +250,7 @@ def train_one(seed, schedule, mode):
         "initial_model_sha256": initial_model_sha,
         "initial_reader_sha256": initial_reader_sha,
         "training_rng_state_sha256": training_rng_state_sha256,
+        "post_construction_rng_state_sha256": post_construction_rng_state_sha256,
         "loss_first_20": statistics.mean(losses[:20]),
         "loss_last_20": statistics.mean(losses[-20:]),
     }
@@ -361,6 +363,7 @@ def run(output, steps):
     result = {
         "schema_version": 1,
         "experiment": "fixed identity vs shared learnable metric vs independent QK",
+        "paired_control_note": "Transformer module state and post-construction training RNG are matched across arms; reader initialization is mode-specific, with fixed_identity and shared_learnable both starting from identity.",
         "scope": "synthetic unique-LHS binding; not natural-language generalization",
         "modes": list(MODES), "train_variable_ids": list(TRAIN_IDS),
         "seen_variable_ids": list(EVAL_SEEN_IDS), "heldout_variable_ids": list(HELDOUT_IDS),
