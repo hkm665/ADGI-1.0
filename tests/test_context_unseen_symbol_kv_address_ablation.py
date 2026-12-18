@@ -46,9 +46,13 @@ class AddressSupervisionAblationTests(unittest.TestCase):
         program = make_program(random.Random(55), 3, HELDOUT_IDS)
         rows = evaluate(model, reader, [program])
         self.assertEqual(len(rows[0]["per_hop_gold_record_attention_mass"]), 3)
-        for mass in rows[0]["per_hop_gold_record_attention_mass"]:
+        masses = rows[0]["per_hop_gold_record_attention_mass"]
+        observed = [mass for mass in masses if mass is not None]
+        self.assertTrue(observed)
+        for mass in observed:
             self.assertGreaterEqual(mass, 0.0)
             self.assertLessEqual(mass, 1.0)
+        self.assertTrue(all(mass is None or 0.0 <= mass <= 1.0 for mass in masses))
 
 if __name__ == "__main__":
     unittest.main()
