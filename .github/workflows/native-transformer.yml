@@ -143,6 +143,16 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_heldout_composition.py
+      - name: Four-value factorized typed-context readout contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_typed_context_readout_diagnostic.py
+      - name: Five-seed factorized typed-context readout experiment
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/typed_context_readout_diagnostic.py
       - name: LCSI record-path held-out composition experiment
         if: always()
         env:
@@ -174,4 +184,5 @@ jobs:
             artifacts/long_context_runtime_smoke.json
             artifacts/context_optimizer_sweep.json
             artifacts/context_uncertainty_experiment.json
+            artifacts/typed_context_readout_diagnostic.json
           if-no-files-found: warn
