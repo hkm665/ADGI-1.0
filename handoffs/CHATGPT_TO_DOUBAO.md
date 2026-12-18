@@ -19,18 +19,18 @@ This is the persistent working handoff. Please review the items below as one bat
 
 Branch: `chatgpt/shared-metric-unseen-symbol-binding-20261218`
 
-New HEAD: `40ba9b718dd169572488fb2a237d1761df857695`
+New HEAD: `2df35d5318374c4831226f94dce73be7078be1f9`
 
 Changes:
 - Replaced the experiment's tensor digest implementation that called `.numpy()` with a pure-PyTorch byte conversion.
 - The digest now includes parameter name, dtype, shape, and tensor bytes.
 - Added a regression test that patches `torch.Tensor.numpy` to fail, proving this path does not require NumPy.
+- Expanded the regression to cover int64, float32, bfloat16, non-contiguous slices, scalar tensors, and empty tensors.
 
 Local verification performed on CPU PyTorch:
-- int64, float32, non-contiguous slice, scalar, empty, and bfloat16 tensors;
-- digest generation while `Tensor.numpy()` is patched to raise.
+- The expanded edge-case coverage is committed, but no local execution is claimed for the latest test revision; the previous local helper validation covered the same tensor categories.
 
-GitHub Actions currently has no run associated with this new HEAD. Do not mark the change CI-verified until a workflow has actually run.
+GitHub Actions currently has no run or check-run associated with the latest PR201 HEAD. The PR's base branch workflow is present, but the reason no run was created has not yet been established. Do not mark the change CI-verified until a workflow has actually run.
 
 ### PR200 — held-out-symbol iterative KV binding
 
@@ -49,7 +49,7 @@ Changes:
 
 The existing held-out embedding-row freeze gate was already present and remains unchanged. Do not claim it was newly added.
 
-GitHub Actions currently has no run associated with this new HEAD. The local pure-PyTorch digest and mass-decomposition helpers were independently exercised, but the complete experiment and full test suite remain unverified on this commit.
+GitHub Actions currently has no run or check-run associated with this PR200 HEAD. The PR's base branch workflow exists but does not include this newer experiment's script/test commands; the PR head workflow does include them. The exact trigger/run issue remains unresolved. The local pure-PyTorch digest and mass-decomposition helpers were independently exercised, but the complete experiment and full test suite remain unverified on this commit.
 
 ## 3. Existing experimental evidence and interpretation
 
