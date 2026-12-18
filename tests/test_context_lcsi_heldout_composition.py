@@ -213,6 +213,14 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
             cognitive_state_role_ids=torch.tensor([[0, 0, 1]], dtype=torch.long),
         )
         self.assertEqual(output["logits"].shape, (1, 5, 64))
+        generated = model.generate(
+            prompt, max_new_tokens=2,
+            context_input_ids=context_ids, context_type_ids=context_types,
+            cognitive_state_vectors=state_vectors, cognitive_state_mask=state_mask,
+            cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=torch.tensor([ROLE_SCHEDULE], dtype=torch.long),
+        )
+        self.assertEqual(generated.shape, (1, 5))
 
     def test_role_conditioned_lcsi_layer_range_execution(self):
         model = tiny_lcsi_model()
