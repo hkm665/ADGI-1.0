@@ -198,6 +198,22 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         self.assertFalse(torch.equal(before[2], model.cognitive_state_role_embedding.weight[2]))
         self.assertTrue(torch.equal(before[0], model.cognitive_state_role_embedding.weight[0]))
 
+    def test_role_ids_align_with_text_positions_when_context_prefix_is_prepended(self):
+        model = tiny_lcsi_model()
+        prompt = torch.tensor([[1, PROMPT[1], PROMPT[2]]], dtype=torch.long)
+        context_ids = torch.tensor([[40, 41]], dtype=torch.long)
+        context_types = torch.tensor([[
+            TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID,
+        ]], dtype=torch.long)
+        state_vectors, state_mask = encode_state(model, context_ids, context_types)
+        output = model(
+            prompt, context_input_ids=context_ids, context_type_ids=context_types,
+            cognitive_state_vectors=state_vectors, cognitive_state_mask=state_mask,
+            cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=torch.tensor([[0, 0, 1]], dtype=torch.long),
+        )
+        self.assertEqual(output["logits"].shape, (1, 5, 64))
+
     def test_role_conditioned_lcsi_layer_range_execution(self):
         model = tiny_lcsi_model()
         ids = torch.tensor([[40, 41]], dtype=torch.long)
