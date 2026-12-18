@@ -165,6 +165,7 @@ def train_seed(seed: int, heldout, steps: int = STEPS):
     torch.manual_seed(seed)
     random.seed(seed)
     model = FactorizedTypedReadout()
+    initial = {name: parameter.detach().clone() for name, parameter in model.named_parameters()}
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.006, weight_decay=0.0)
     train_pairs, _ = split_for_seed(heldout)
     pairs, permutations = [], []
@@ -185,8 +186,25 @@ def train_seed(seed: int, heldout, steps: int = STEPS):
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
+    gradient_evidence = {
+        name: parameter.grad is not None and torch.count_nonzero(parameter.grad).item() > 0
+        for name, parameter in model.named_parameters()
+    }
+    parameter_change_evidence = {
+        name: not torch.equal(initial[name], parameter.detach())
+        for name, parameter in model.named_parameters()
+    }
+    diagnostics = {
+        "optimizer_steps": steps,
+        "training_pairs": len(train_pairs),
+        "training_examples_per_step": len(pairs),
+        "gradient_evidence": gradient_evidence,
+        "parameter_change_evidence": parameter_change_evidence,
+        "all_parameters_have_nonzero_gradient": all(gradient_evidence.values()),
+        "all_parameters_changed": all(parameter_change_evidence.values()),
+    }
     model.eval()
-    return model
+    return model, diagnostics
 
 
 @torch.no_grad()
@@ -212,12 +230,13 @@ def run_experiment(steps: int = STEPS):
     results = []
     for seed, heldout in zip(SEEDS, HELDOUT_BY_SEED):
         train_pairs, heldout_pairs = split_for_seed(heldout)
-        model = train_seed(seed, heldout, steps)
+        model, training_diagnostics = train_seed(seed, heldout, steps)
         seen_rows = evaluate_pairs(model, train_pairs)
         heldout_rows = evaluate_pairs(model, heldout_pairs)
         results.append({
             "seed": seed,
             "heldout_pairs": [list(p) for p in heldout_pairs],
+            "training_diagnostics": training_diagnostics,
             "seen": {
                 "examples": len(seen_rows),
                 "content_accuracy": sum(r["content_correct"] for r in seen_rows) / len(seen_rows),
@@ -240,9 +259,14 @@ def run_experiment(steps: int = STEPS):
         for pair in COMBINATIONS for permutation in (0, 1)
     ]
     oracle_pass = all(r["predicted_ids"] == r["expected_ids"] for r in oracle_rows)
-    accepted = oracle_pass and all(
-        row["heldout"]["joint_accuracy"] >= MIN_ACCURACY for row in results
+    seen_pass = all(row["seen"]["joint_accuracy"] >= MIN_ACCURACY for row in results)
+    heldout_pass = all(row["heldout"]["joint_accuracy"] >= MIN_ACCURACY for row in results)
+    training_contract_pass = all(
+        row["training_diagnostics"]["all_parameters_have_nonzero_gradient"]
+        and row["training_diagnostics"]["all_parameters_changed"]
+        for row in results
     )
+    accepted = oracle_pass and seen_pass and heldout_pass and training_contract_pass
     per_pair = {}
     for pair in COMBINATIONS:
         key = f"{pair[0]}{pair[1]}"
@@ -274,6 +298,12 @@ def run_experiment(steps: int = STEPS):
         "mean_heldout_joint_accuracy": sum(r["heldout"]["joint_accuracy"] for r in results) / len(results),
         "minimum_per_seed_heldout_joint_accuracy": min(r["heldout"]["joint_accuracy"] for r in results),
         "acceptance_threshold": MIN_ACCURACY,
+        "acceptance_gates": {
+            "copy_oracle_all_pairs_both_orders": oracle_pass,
+            "seen_joint_accuracy_each_seed": seen_pass,
+            "heldout_joint_accuracy_each_seed": heldout_pass,
+            "all_parameters_receive_gradients_and_update_each_seed": training_contract_pass,
+        },
         "accepted": accepted,
     }
 
