@@ -304,6 +304,12 @@ def main(argv=None) -> int:
             max_chars=args.halc_max_chars,
             max_entries=args.halc_max_entries,
         )
+        diagnostic_tokenizer = HALCTokenizer(candidates, allow_unreviewed=True)
+        training_byte_tokens = sum(len(text.encode("utf-8")) for text in training_texts)
+        training_halc_tokens = sum(
+            len(diagnostic_tokenizer.encode(text, add_bos=False, add_eos=False))
+            for text in training_texts
+        )
         candidate_rows = []
         for entry in candidates:
             surface_bytes = len(entry.surface.encode("utf-8"))
@@ -322,9 +328,16 @@ def main(argv=None) -> int:
             "validation_fraction": args.validation_fraction,
             "seed": args.seed,
             "training_document_count": len(training_records),
+            "training_document_ids": [record["document_id"] for record in training_records],
             "training_partition_sha256": _canonical_json_sha256(training_records),
-            "training_utf8_bytes": sum(len(text.encode("utf-8")) for text in training_texts),
+            "training_utf8_bytes": training_byte_tokens,
             "candidate_count": len(candidate_rows),
+            "diagnostic_candidate_vocab_size": diagnostic_tokenizer.vocab_size,
+            "diagnostic_train_byte_fallback_token_count": training_byte_tokens,
+            "diagnostic_train_halc_token_count": training_halc_tokens,
+            "diagnostic_train_token_reduction_fraction": (
+                1.0 - training_halc_tokens / training_byte_tokens if training_byte_tokens else 0.0
+            ),
             "candidate_metrics_note": (
                 "Frequency is a per-document non-overlapping occurrence count. "
                 "Savings are standalone upper bounds against UTF-8 byte fallback, not additive or measured DP savings; "
