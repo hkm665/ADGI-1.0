@@ -9,7 +9,7 @@ from scripts.context_heldout_composition_experiment import (
     HELDOUT_BY_SEED, OUTPUT_VALUE_IDS, PROMPT, VALUE_CONTEXT_IDS,
     decode_context_records, encode_context_records, encode_rows, evaluate,
     make_training_batch, score_generated_sequence, slice_generated_tokens,
-    split_factor_combinations, tensor_fingerprint,
+    split_factor_combinations, tensor_fingerprint, _has_both_pair_permutations,
 )
 
 
@@ -154,6 +154,35 @@ class HeldoutJointAutoregressiveTests(unittest.TestCase):
         self.assertEqual(
             result["per_combination"]["01"]["joint_total"], 2,
         )
+        self.assertEqual(
+            result["per_combination_permutation"]["01"]["0"]["joint_total"], 1,
+        )
+        self.assertEqual(
+            result["per_combination_permutation"]["01"]["1"]["joint_total"], 1,
+        )
+        self.assertIn(
+            "content_confusion_matrix_rows_gold_cols_predicted",
+            result["per_combination_permutation"]["01"]["0"],
+        )
+        self.assertIn(
+            "channel_confusion_matrix_rows_gold_cols_predicted",
+            result["per_combination_permutation"]["01"]["1"],
+        )
+
+    def test_permutation_coverage_gate_does_not_require_correct_predictions(self):
+        evaluation = {
+            "per_combination_permutation": {
+                "00": {
+                    "0": {"joint_total": 1, "joint_accuracy": 0.0},
+                    "1": {"joint_total": 1, "joint_accuracy": 0.0},
+                },
+            },
+        }
+        self.assertTrue(_has_both_pair_permutations(evaluation))
+        evaluation["per_combination_permutation"]["00"].pop("1")
+        self.assertFalse(_has_both_pair_permutations(evaluation))
+        evaluation["per_combination_permutation"]["00"]["1"] = {"joint_total": 0}
+        self.assertFalse(_has_both_pair_permutations(evaluation))
 
     def test_generate_returns_prompt_plus_two_tokens_and_slice_excludes_prompt(self):
         model = tiny_model()
