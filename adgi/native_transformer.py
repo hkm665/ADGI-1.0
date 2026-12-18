@@ -30,6 +30,7 @@ class NativeTransformerConfig:
  context_types:int=6
  enable_lcsi:bool=False
  enable_lcsi_role_conditioning:bool=False
+ enable_lcsi_role_output_readout:bool=False
  activation_checkpointing:bool=False
  ffn_type:str="swiglu"
  moe_num_experts:int=4
@@ -53,6 +54,8 @@ class NativeTransformerConfig:
   if self.context_types<6: raise ValueError("context_types must cover all ADGI context channels")
   if not isinstance(self.enable_lcsi_role_conditioning,bool): raise ValueError("enable_lcsi_role_conditioning must be boolean")
   if self.enable_lcsi_role_conditioning and not self.enable_lcsi: raise ValueError("LCSI role conditioning requires enable_lcsi=True")
+  if not isinstance(self.enable_lcsi_role_output_readout,bool): raise ValueError("enable_lcsi_role_output_readout must be boolean")
+  if self.enable_lcsi_role_output_readout and not self.enable_lcsi_role_conditioning: raise ValueError("LCSI role output readout requires enable_lcsi_role_conditioning=True")
   if self.d_ff<=0 or self.max_seq_len<=0 or self.rope_theta<=0: raise ValueError("invalid sequence or FFN configuration")
   if self.max_position_embeddings is not None and (isinstance(self.max_position_embeddings,bool) or not isinstance(self.max_position_embeddings,int) or self.max_position_embeddings<=0): raise ValueError("max_position_embeddings must be a positive integer when set")
   if self.max_position_embeddings is not None and self.max_position_embeddings<self.max_seq_len: raise ValueError("max_position_embeddings must be >= max_seq_len")
@@ -484,6 +487,10 @@ if torch is not None:
       raise ValueError("cognitive_state_mask must match cognitive states and device")
    elif cognitive_state_mask is not None:
     raise ValueError("cognitive_state_mask requires cognitive_state_vectors")
+   if self.config.enable_lcsi_role_output_readout and cognitive_state_vectors is None:
+    raise ValueError("LCSI role output readout requires cognitive_state_vectors")
+   if self.config.enable_lcsi_role_output_readout and cognitive_state_role_ids is None:
+    raise ValueError("LCSI role output readout requires cognitive_state_role_ids")
    cognitive_state_role_embeddings=None
    if cognitive_state_role_ids is not None:
     if not self.config.enable_lcsi_role_conditioning or cognitive_state_vectors is None:
@@ -513,6 +520,8 @@ if torch is not None:
     if aux_loss is not None: aux_losses.append(aux_loss)
     if stats is not None: router_stats.append(stats)
    if layer_end==self.config.n_layers:
+    if self.config.enable_lcsi_role_output_readout and cognitive_state_role_embeddings is not None:
+     x=x+cognitive_state_role_embeddings
     x=self.final_norm(x)
    result={
     "hidden_states":x,
@@ -698,6 +707,12 @@ if torch is not None:
      moe_aux_losses.append(aux_loss)
     if router_stats is not None:
      moe_router_stats.append(router_stats)
+   if self.config.enable_lcsi_role_output_readout:
+    if cognitive_state_vectors is None or cognitive_state_role_embeddings is None:
+     raise ValueError("LCSI role output readout requires cognitive state vectors and role IDs")
+    if cognitive_state_role_embeddings.shape!=x.shape:
+     raise ValueError("LCSI role output readout embeddings must match the combined context/input sequence")
+    x=x+cognitive_state_role_embeddings
    final_hidden=self.final_norm(x)
    result={}
    if compute_logits:

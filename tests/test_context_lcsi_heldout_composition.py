@@ -17,12 +17,15 @@ from scripts.context_heldout_composition_experiment import (
 )
 
 
-def tiny_lcsi_model(role_conditioning=True, activation_checkpointing=False):
+def tiny_lcsi_model(role_conditioning=True, output_readout=True, activation_checkpointing=False):
+    if not role_conditioning:
+        output_readout = False
     return build_model(NativeTransformerConfig(
         vocab_size=64, d_model=32, n_layers=1, n_heads=4,
         n_kv_heads=2, d_ff=64, max_seq_len=8, dropout=0.0,
         context_types=6, tie_embeddings=False, enable_lcsi=True,
         enable_lcsi_role_conditioning=role_conditioning,
+        enable_lcsi_role_output_readout=output_readout,
         activation_checkpointing=activation_checkpointing,
     ))
 
@@ -53,6 +56,12 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         result = evaluate_matching(model, ((0, 0), (1, 1), (2, 2), (3, 3)))
         self.assertEqual(set(result), {"00", "11", "22", "33"})
         self.assertTrue(all(set(permutations) == {"0", "1"} for permutations in result.values()))
+        sample = result["00"]["0"]
+        self.assertIn("second_given_gold_first_correct", sample)
+        self.assertIn("second_given_predicted_first_correct", sample)
+        self.assertTrue(sample["teacher_forced_incremental_consistent"])
+        self.assertTrue(sample["manual_incremental_matches_generate"])
+        self.assertGreaterEqual(sample["teacher_forced_incremental_max_abs_diff"], 0.0)
 
     def test_lcsi_training_batch_and_row_diagnostics_cover_four_values(self):
         model, training = train_seed(1729, BASELINE_HELDOUT_BY_SEED[0], steps=3)
@@ -104,6 +113,7 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         model = tiny_lcsi_model()
         self.assertTrue(model.config.enable_lcsi)
         self.assertTrue(model.config.enable_lcsi_role_conditioning)
+        self.assertTrue(model.config.enable_lcsi_role_output_readout)
         self.assertTrue(hasattr(model, "cognitive_state_record_mlp"))
         self.assertTrue(hasattr(model, "cognitive_state_role_embedding"))
         self.assertTrue(torch.equal(
@@ -153,6 +163,12 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
                 n_kv_heads=2, d_ff=64, max_seq_len=8,
                 enable_lcsi_role_conditioning=True,
             ).validate()
+        with self.assertRaises(ValueError):
+            NativeTransformerConfig(
+                vocab_size=64, d_model=32, n_layers=1, n_heads=4,
+                n_kv_heads=2, d_ff=64, max_seq_len=8, enable_lcsi=True,
+                enable_lcsi_role_output_readout=True,
+            ).validate()
 
     def test_role_ids_are_validated_for_forward_and_generate(self):
         model = tiny_lcsi_model()
@@ -177,6 +193,43 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
                 input_ids, max_new_tokens=2, cognitive_state_vectors=vectors,
                 cognitive_state_mask=mask, cognitive_state_mode="cross_attention",
                 cognitive_state_role_ids=torch.tensor([[0, 0, 1, 2]], dtype=torch.long),
+            )
+
+    def test_final_role_readout_is_an_independent_opt_in_ablation(self):
+        query_only = tiny_lcsi_model(output_readout=False)
+        query_plus_readout = tiny_lcsi_model(output_readout=True)
+        with torch.no_grad():
+            query_only.cognitive_state_role_embedding.weight[1].fill_(0.1)
+            query_only.cognitive_state_role_embedding.weight[2].fill_(0.2)
+        query_plus_readout.load_state_dict(query_only.state_dict(), strict=True)
+        query_only.eval()
+        query_plus_readout.eval()
+        ids = torch.tensor([[40, 41]], dtype=torch.long)
+        types = torch.tensor([[TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID]], dtype=torch.long)
+        vectors, mask = encode_state(query_only, ids, types)
+        input_ids = torch.tensor([[1, PROMPT[1], PROMPT[2], OUTPUT_VALUE_IDS[2]]])
+        role_ids = torch.tensor([[0, 0, 1, 2]], dtype=torch.long)
+        with torch.no_grad():
+            query_logits = query_only(
+                input_ids, cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+                cognitive_state_mode="cross_attention", cognitive_state_role_ids=role_ids,
+            )["logits"]
+            readout_logits = query_plus_readout(
+                input_ids, cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+                cognitive_state_mode="cross_attention", cognitive_state_role_ids=role_ids,
+            )["logits"]
+        self.assertFalse(torch.allclose(query_logits, readout_logits))
+
+    def test_final_role_readout_requires_explicit_role_ids(self):
+        model = tiny_lcsi_model(output_readout=True)
+        ids = torch.tensor([[40, 41]], dtype=torch.long)
+        types = torch.tensor([[TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID]], dtype=torch.long)
+        vectors, mask = encode_state(model, ids, types)
+        with self.assertRaises(ValueError):
+            model(
+                torch.tensor([[1, PROMPT[1], PROMPT[2]]]),
+                cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+                cognitive_state_mode="cross_attention",
             )
 
     def test_role_embedding_rows_receive_gradients_and_updates(self):
@@ -208,19 +261,50 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
 
     def test_role_ids_align_with_text_positions_when_context_prefix_is_prepended(self):
         model = tiny_lcsi_model()
+        model.eval()
         prompt = torch.tensor([[1, PROMPT[1], PROMPT[2]]], dtype=torch.long)
         context_ids = torch.tensor([[40, 41]], dtype=torch.long)
         context_types = torch.tensor([[
             TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID,
         ]], dtype=torch.long)
         state_vectors, state_mask = encode_state(model, context_ids, context_types)
+        prompt_roles = torch.tensor([[0, 0, 1]], dtype=torch.long)
+        full_roles = torch.tensor([[0, 0, 1, 2]], dtype=torch.long)
+        gold_first = torch.tensor([[OUTPUT_VALUE_IDS[2]]], dtype=torch.long)
+
         output = model(
             prompt, context_input_ids=context_ids, context_type_ids=context_types,
             cognitive_state_vectors=state_vectors, cognitive_state_mask=state_mask,
             cognitive_state_mode="cross_attention",
-            cognitive_state_role_ids=torch.tensor([[0, 0, 1]], dtype=torch.long),
+            cognitive_state_role_ids=prompt_roles,
         )
         self.assertEqual(output["logits"].shape, (1, 5, 64))
+
+        teacher_forced = model(
+            torch.cat((prompt, gold_first), dim=1),
+            context_input_ids=context_ids, context_type_ids=context_types,
+            cognitive_state_vectors=state_vectors, cognitive_state_mask=state_mask,
+            cognitive_state_mode="cross_attention", cognitive_state_role_ids=full_roles,
+        )
+        prefill = model(
+            prompt, context_input_ids=context_ids, context_type_ids=context_types,
+            cognitive_state_vectors=state_vectors, cognitive_state_mask=state_mask,
+            cognitive_state_mode="cross_attention", cognitive_state_role_ids=prompt_roles,
+            use_cache=True,
+        )
+        incremental_gold = model(
+            gold_first, past_key_values=prefill["past_key_values"],
+            cognitive_state_vectors=state_vectors, cognitive_state_mask=state_mask,
+            cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=torch.tensor([[2]], dtype=torch.long), use_cache=True,
+        )
+        second_output_logit_position = context_ids.shape[1] + len(PROMPT)
+        self.assertEqual(full_roles[0, -1].item(), 2)  # gold_first input position has channel role
+        self.assertTrue(torch.allclose(
+            teacher_forced["logits"][:, second_output_logit_position, :],
+            incremental_gold["logits"][:, -1, :], atol=1e-5, rtol=1e-5,
+        ))
+
         generated = model.generate(
             prompt, max_new_tokens=2,
             context_input_ids=context_ids, context_type_ids=context_types,
@@ -228,22 +312,42 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
             cognitive_state_mode="cross_attention",
             cognitive_state_role_ids=torch.tensor([ROLE_SCHEDULE], dtype=torch.long),
         )
+        first = prefill["logits"][:, -1, :].argmax(dim=-1, keepdim=True)
+        incremental_predicted = model(
+            first, past_key_values=prefill["past_key_values"],
+            cognitive_state_vectors=state_vectors, cognitive_state_mask=state_mask,
+            cognitive_state_mode="cross_attention",
+            cognitive_state_role_ids=torch.tensor([[2]], dtype=torch.long), use_cache=True,
+        )
+        second = incremental_predicted["logits"][:, -1, :].argmax(dim=-1, keepdim=True)
+        expected = torch.cat((prompt, first, second), dim=1)
+        self.assertTrue(torch.equal(generated, expected))
         self.assertEqual(generated.shape, (1, 5))
 
     def test_role_conditioned_lcsi_layer_range_execution(self):
         model = tiny_lcsi_model()
+        model.eval()
         ids = torch.tensor([[40, 41]], dtype=torch.long)
         types = torch.tensor([[TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID]], dtype=torch.long)
         vectors, mask = encode_state(model, ids, types)
         tokens = torch.tensor([[1, PROMPT[1], PROMPT[2], OUTPUT_VALUE_IDS[2], OUTPUT_VALUE_IDS[1]]])
+        roles = torch.tensor([ROLE_SCHEDULE], dtype=torch.long)
         hidden = model.token_embedding(tokens)
         result = model.forward_layer_range(
             hidden, layer_start=0, layer_end=1,
             cognitive_state_vectors=vectors, cognitive_state_mask=mask,
             cognitive_state_mode="cross_attention",
-            cognitive_state_role_ids=torch.tensor([ROLE_SCHEDULE], dtype=torch.long),
+            cognitive_state_role_ids=roles,
+        )
+        canonical = model(
+            tokens, cognitive_state_vectors=vectors, cognitive_state_mask=mask,
+            cognitive_state_mode="cross_attention", cognitive_state_role_ids=roles,
+            return_hidden_states=True,
         )
         self.assertEqual(result["hidden_states"].shape, hidden.shape)
+        self.assertTrue(torch.allclose(
+            result["hidden_states"], canonical["hidden_states"], atol=1e-6, rtol=1e-6,
+        ))
         with self.assertRaises(ValueError):
             model.forward_layer_range(
                 hidden, layer_start=0, layer_end=1,
