@@ -20,18 +20,24 @@ from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.cognitive_context import CHANNELS
 
 SEEDS = (1729, 2718, 31415, 42424, 65537)
-COMBINATIONS = ((0, 0), (0, 1), (1, 0), (1, 1))
-HELDOUT_BY_SEED = tuple(COMBINATIONS[index % len(COMBINATIONS)] for index in range(len(SEEDS)))
+FACTOR_VALUES = (0, 1, 2, 3)
+COMBINATIONS = tuple((content, channel) for content in FACTOR_VALUES for channel in FACTOR_VALUES)
+# Each seed holds out a perfect matching: every factor value remains paired
+# with three distinct values of the other factor during training.
+HELDOUT_BY_SEED = tuple(
+    tuple((value, (value + offset) % len(FACTOR_VALUES)) for value in FACTOR_VALUES)
+    for offset in range(len(FACTOR_VALUES))
+) + (tuple((value, value) for value in FACTOR_VALUES),)
 STEPS = 1200
 REPEATS_PER_PAIR = 10
 EVAL_REPEATS = 1
 # Both fields use the same value-token inventory. Type IDs carry field identity.
-VALUE_CONTEXT_IDS = (40, 41)
+VALUE_CONTEXT_IDS = (40, 41, 42, 43)
 CONTENT_CONTEXT_IDS = VALUE_CONTEXT_IDS
 CHANNEL_CONTEXT_IDS = VALUE_CONTEXT_IDS
 # Both output positions use the same value-token inventory; position is the
 # fixed output schema (content first, channel second).
-OUTPUT_VALUE_IDS = (20, 21)
+OUTPUT_VALUE_IDS = (20, 21, 22, 23)
 CONTENT_TARGET_IDS = OUTPUT_VALUE_IDS
 CHANNEL_TARGET_IDS = OUTPUT_VALUE_IDS
 TASK_RECORD_CHANNEL_ID = CHANNELS["task"]
@@ -44,15 +50,23 @@ MIN_ACCURACY = 0.95
 
 
 def split_factor_combinations(heldout):
-    heldout = tuple(heldout)
-    if heldout not in COMBINATIONS:
-        raise ValueError("heldout must be one of the four binary factor combinations")
-    train = tuple(pair for pair in COMBINATIONS if pair != heldout)
-    if {pair[0] for pair in train} != {0, 1} or {pair[1] for pair in train} != {0, 1}:
-        raise ValueError("training split must retain both values of each factor")
-    if set(train).intersection({heldout}):
+    heldout = tuple(tuple(pair) for pair in heldout)
+    if len(heldout) != len(FACTOR_VALUES) or len(set(heldout)) != len(FACTOR_VALUES):
+        raise ValueError("heldout must contain four distinct factor pairs")
+    if any(pair not in COMBINATIONS for pair in heldout):
+        raise ValueError("heldout contains an unknown factor pair")
+    if {pair[0] for pair in heldout} != set(FACTOR_VALUES) or {pair[1] for pair in heldout} != set(FACTOR_VALUES):
+        raise ValueError("heldout must be a perfect matching across factor values")
+    heldout_set = set(heldout)
+    train = tuple(pair for pair in COMBINATIONS if pair not in heldout_set)
+    if set(train).intersection(heldout_set):
         raise AssertionError("train and held-out combinations overlap")
-    return train, (heldout,)
+    for value in FACTOR_VALUES:
+        content_partners = {channel for content, channel in train if content == value}
+        channel_partners = {content for content, channel in train if channel == value}
+        if len(content_partners) < 2 or len(channel_partners) < 2:
+            raise ValueError("each factor value must retain at least two distinct training partners")
+    return train, heldout
 
 
 def encode_context_records(content_bit, channel_bit, permutation=0):
@@ -151,10 +165,10 @@ def _embedding_gradient_evidence(model):
     type_grad = model.context_type_embedding.weight.grad
     return {
         "shared_input_value_embedding_gradient_nonzero": bool(
-            input_grad is not None and torch.count_nonzero(input_grad[40:42]).item()
+            input_grad is not None and torch.count_nonzero(input_grad[40:44]).item()
         ),
         "shared_output_value_head_gradient_nonzero": bool(
-            output_grad is not None and torch.count_nonzero(output_grad[20:22]).item()
+            output_grad is not None and torch.count_nonzero(output_grad[20:24]).item()
         ),
         "task_channel_gradient_nonzero": bool(
             type_grad is not None and torch.count_nonzero(type_grad[TASK_RECORD_CHANNEL_ID]).item()
@@ -186,8 +200,8 @@ def train_one_seed(seed, heldout):
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.006, weight_decay=0.0)
     initial = {
         "parameters": parameter_fingerprint(model),
-        "shared_input_values": tensor_fingerprint(model.token_embedding.weight[40:42]),
-        "shared_output_values": tensor_fingerprint(model.lm_head.weight[20:22]),
+        "shared_input_values": tensor_fingerprint(model.token_embedding.weight[40:44]),
+        "shared_output_values": tensor_fingerprint(model.lm_head.weight[20:24]),
         "content_type": tensor_fingerprint(model.context_type_embedding.weight[TASK_RECORD_CHANNEL_ID]),
         "channel_type": tensor_fingerprint(model.context_type_embedding.weight[EVIDENCE_RECORD_CHANNEL_ID]),
     }
@@ -274,8 +288,8 @@ def _new_metrics():
         "format_correct": 0, "format_total": 0,
         "invalid_output_count": 0, "invalid_first_token_count": 0,
         "invalid_second_token_count": 0, "invalid_length_count": 0,
-        "content_confusion_matrix_rows_gold_cols_predicted": [[0, 0], [0, 0]],
-        "channel_confusion_matrix_rows_gold_cols_predicted": [[0, 0], [0, 0]],
+        "content_confusion_matrix_rows_gold_cols_predicted": [[0 for _ in OUTPUT_VALUE_IDS] for _ in OUTPUT_VALUE_IDS],
+        "channel_confusion_matrix_rows_gold_cols_predicted": [[0 for _ in OUTPUT_VALUE_IDS] for _ in OUTPUT_VALUE_IDS],
     }
 
 
@@ -461,7 +475,7 @@ def main():
             ) for row in results
         ),
         "each_factor_value_seen_during_training": all(
-            row["training_factor_values"] == {"content": [0, 1], "channel": [0, 1]}
+            row["training_factor_values"] == {"content": list(FACTOR_VALUES), "channel": list(FACTOR_VALUES)}
             for row in results
         ),
         "shared_input_value_ids_across_fields": CONTENT_CONTEXT_IDS == CHANNEL_CONTEXT_IDS,
@@ -484,7 +498,7 @@ def main():
         "input_embedding_and_output_head_are_untied_for_gradient_attribution": all(
             not row["training_diagnostics"]["token_embedding_and_lm_head_tied"] for row in results
         ),
-        "all_four_combinations_held_out_across_seeds": set(HELDOUT_BY_SEED) == set(COMBINATIONS),
+        "all_sixteen_factor_pairs_held_out_across_seed_schedule": set(pair for heldout in HELDOUT_BY_SEED for pair in heldout) == set(COMBINATIONS),
         "invalid_outputs_absent_on_seen_and_heldout": all(
             row[phase]["invalid_output_count"] == 0
             for row in results
@@ -505,17 +519,20 @@ def main():
     accepted = all(gates.values())
     result = {
         "environment": runtime_metadata(),
-        "schema_version": "adgi-heldout-joint-autoregressive-v3",
-        "experiment": "five_seed_shared_value_typed_context_permutation_balanced_two_token_autoregressive_generation",
+        "schema_version": "adgi-heldout-joint-autoregressive-v4",
+        "experiment": "five_seed_four_by_four_factorial_perfect_matching_heldout_joint_autoregressive_generation",
         "seeds": list(SEEDS),
-        "heldout_combination_by_seed": [list(pair) for pair in HELDOUT_BY_SEED],
+        "factor_values": list(FACTOR_VALUES),
+        "heldout_factor_pairs_by_seed": [[list(pair) for pair in pairs] for pairs in HELDOUT_BY_SEED],
         "training_steps_per_seed": STEPS,
         "repeats_per_seen_factor_pair": REPEATS_PER_PAIR,
         "evaluation_examples_per_factor_pair": 2,
+        "heldout_factor_pairs_per_seed": len(FACTOR_VALUES),
         "acceptance_threshold": MIN_ACCURACY,
         "task_design": {
             "prompt_token_ids": list(PROMPT),
             "separator_token_id": SEP_ID,
+            "factor_values_per_field": len(FACTOR_VALUES),
             "shared_context_value_token_ids": list(VALUE_CONTEXT_IDS),
             "context_value_ids_shared_across_content_and_channel": True,
             "context_cognitive_channel_ids": {
@@ -526,6 +543,7 @@ def main():
             "output_ids_shared_across_content_and_channel": True,
             "output_position_schema": ["content", "channel"],
             "record_permutations": {"0": "content/task first", "1": "channel/evidence first"},
+            "heldout_split_policy": "each seed holds out a perfect matching; every factor value remains paired with three distinct partner values in training",
             "training_permutation_policy": "each seen factor pair has exactly five examples in each record order per training batch",
             "evaluation_permutation_policy": "each factor pair is evaluated once in each record order; canonical output order is unchanged",
             "training_input_suffix": "full two-token target suffix is teacher-forced; causal shift predicts first from separator and second from first target",
@@ -543,10 +561,11 @@ def main():
         "failed_acceptance_gates": [name for name, passed in gates.items() if not passed],
         "mechanism_acceptance": accepted,
         "interpretation": (
-            "Synthetic held-out joint-factor autoregressive generation test only. "
-            "Field identity is available through cognitive type IDs; field-specific value IDs "
-            "and fixed record order are removed as shortcuts. Both record permutations are "
-            "trained and evaluated while output order remains canonical. This does not establish "
+            "Synthetic four-by-four held-out joint-factor autoregressive generation test only. "
+            "Each held-out split is a perfect matching, so every factor value has three distinct "
+            "training partners and the held-out pairing cannot be inferred from a single observed "
+            "partner. Field identity is carried by cognitive type IDs, both record permutations "
+            "are trained and evaluated, and output order remains canonical. This does not establish "
             "natural-language understanding or semantic generalization."
         ),
     }
