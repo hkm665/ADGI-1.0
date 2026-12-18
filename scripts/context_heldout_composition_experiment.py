@@ -224,8 +224,8 @@ def train_one_seed(seed, heldout):
         optimizer.step()
     final = {
         "parameters": parameter_fingerprint(model),
-        "shared_input_values": tensor_fingerprint(model.token_embedding.weight[40:42]),
-        "shared_output_values": tensor_fingerprint(model.lm_head.weight[20:22]),
+        "shared_input_values": tensor_fingerprint(model.token_embedding.weight[40:44]),
+        "shared_output_values": tensor_fingerprint(model.lm_head.weight[20:24]),
         "content_type": tensor_fingerprint(model.context_type_embedding.weight[TASK_RECORD_CHANNEL_ID]),
         "channel_type": tensor_fingerprint(model.context_type_embedding.weight[EVIDENCE_RECORD_CHANNEL_ID]),
     }
