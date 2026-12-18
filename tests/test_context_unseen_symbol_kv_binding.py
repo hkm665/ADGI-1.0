@@ -3,7 +3,7 @@ import unittest
 import torch
 
 from scripts.context_unseen_symbol_kv_binding import (
-    TRAIN_IDS, HELDOUT_IDS, CONSTANT_IDS, CopyKVReader, build_schedule,
+    TRAIN_IDS, EVAL_SEEN_IDS, HELDOUT_IDS, CONSTANT_IDS, CopyKVReader, build_schedule,
     make_program, resolve, train, predict, step,
 )
 
@@ -12,6 +12,12 @@ class UnseenSymbolKVBindingTests(unittest.TestCase):
         self.assertFalse(set(TRAIN_IDS) & set(HELDOUT_IDS))
         self.assertFalse(set(TRAIN_IDS) & set(CONSTANT_IDS))
         self.assertFalse(set(HELDOUT_IDS) & set(CONSTANT_IDS))
+
+    def test_seen_and_heldout_evaluation_pools_have_equal_record_counts(self):
+        self.assertEqual(len(EVAL_SEEN_IDS), len(HELDOUT_IDS))
+        seen = make_program(random.Random(81), 4, EVAL_SEEN_IDS)
+        unseen = make_program(random.Random(82), 4, HELDOUT_IDS)
+        self.assertEqual(len(seen["records"]), len(unseen["records"]))
 
     def test_generator_builds_unique_lhs_chains_at_all_depths(self):
         for depth in range(1, 9):
