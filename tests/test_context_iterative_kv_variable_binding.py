@@ -8,7 +8,7 @@ from scripts.context_multihop_variable_binding_experiment import (
 )
 from scripts.context_iterative_kv_variable_binding import (
     IterativeKeyValueReader, acceptance_exit_code, build_pair, make_schedule,
-    predict_candidate, train_arm,
+    _paired_record_orders, predict_candidate, train_arm,
 )
 
 
@@ -46,6 +46,19 @@ class IterativeKVVariableBindingTests(unittest.TestCase):
             self.assertEqual(left_params.keys(), right_params.keys())
             for name in left_params:
                 self.assertTrue(torch.equal(left_params[name], right_params[name]), name)
+
+    def test_paired_record_orders_are_deterministic_and_strict_reversals(self):
+        rng = random.Random(812)
+        programs = [make_program(rng, 3) for _ in range(4)]
+        first, rows_a = _paired_record_orders(programs, seed=91)
+        second, rows_b = _paired_record_orders(programs, seed=91)
+        self.assertEqual(rows_a, rows_b)
+        self.assertEqual(first, second)
+        for i, program in enumerate(programs):
+            sampled, reversed_sampled = first[2 * i:2 * i + 2]
+            expected = [program["records"][j] for j in rows_a[i]]
+            self.assertEqual(sampled["records"], expected)
+            self.assertEqual(reversed_sampled["records"], list(reversed(expected)))
 
     def test_schedule_is_reproducible(self):
         first, digest_a = make_schedule(SEEDS[0], steps=2)
