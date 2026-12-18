@@ -63,6 +63,33 @@ class LCSIHeldoutCompositionTests(unittest.TestCase):
         self.assertTrue(sample["manual_incremental_matches_generate"])
         self.assertGreaterEqual(sample["teacher_forced_incremental_max_abs_diff"], 0.0)
 
+    def test_query_only_and_final_readout_share_initial_state_and_training_batches(self):
+        template = tiny_lcsi_model(output_readout=True)
+        shared_initial_state = {
+            name: tensor.detach().clone()
+            for name, tensor in template.state_dict().items()
+        }
+        shared_fingerprint = fingerprint(template)
+        query_model, query_training = train_seed(
+            1729, BASELINE_HELDOUT_BY_SEED[0], steps=3,
+            output_readout=False, initial_state_dict=shared_initial_state,
+        )
+        readout_model, readout_training = train_seed(
+            1729, BASELINE_HELDOUT_BY_SEED[0], steps=3,
+            output_readout=True, initial_state_dict=shared_initial_state,
+        )
+        self.assertEqual(query_training["initial_parameter_fingerprint"], shared_fingerprint)
+        self.assertEqual(readout_training["initial_parameter_fingerprint"], shared_fingerprint)
+        self.assertEqual(
+            query_training["training_batch_schedule_sha256"],
+            readout_training["training_batch_schedule_sha256"],
+        )
+        self.assertEqual(parameter_counts(query_model), parameter_counts(readout_model))
+        self.assertFalse(query_model.config.enable_lcsi_role_output_readout)
+        self.assertTrue(readout_model.config.enable_lcsi_role_output_readout)
+        self.assertTrue(query_training["parameters_changed"])
+        self.assertTrue(readout_training["parameters_changed"])
+
     def test_lcsi_training_batch_and_row_diagnostics_cover_four_values(self):
         model, training = train_seed(1729, BASELINE_HELDOUT_BY_SEED[0], steps=3)
         self.assertEqual(len(training["train_combinations"]), 12)
