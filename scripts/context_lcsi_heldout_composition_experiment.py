@@ -164,6 +164,7 @@ def train_seed(seed, heldout, steps=STEPS):
         "gradient_and_update_evidence": last_gradient_evidence,
         "all_four_shared_input_value_rows_pass": rows_pass("all_four_shared_input_value_rows"),
         "both_type_embedding_rows_pass": rows_pass("both_task_and_evidence_type_rows"),
+        "both_output_role_embedding_rows_pass": rows_pass("both_output_role_rows"),
         "all_four_shared_output_rows_pass": rows_pass("all_four_shared_output_rows"),
         "record_encoder_parameters_pass": record_encoder_pass,
         "cross_attention_parameters_pass": cross_attention_pass,
@@ -238,6 +239,7 @@ def parameter_counts(model):
     prefixes = {
         "token_embedding": ("token_embedding.",),
         "type_embedding": ("context_type_embedding.",),
+        "output_role_embedding": ("cognitive_state_role_embedding.",),
         "record_encoder_norm": ("cognitive_state_record_norm.",),
         "record_encoder_mlp": ("cognitive_state_record_mlp.",),
         "transformer_layers": ("layers.",),
@@ -387,6 +389,7 @@ def main():
         "shared_output_value_token_ids": list(OUTPUT_VALUE_IDS),
         "output_schema": ["content", "channel"],
         "output_role_schedule": list(ROLE_SCHEDULE),
+        "output_role_embedding": {"rows": 3, "neutral_row": 0, "content_row": 1, "channel_row": 2, "initialization": "all-zero"},
         "output_role_id_mapping": {"0": "neutral", "1": "content slot", "2": "channel slot"},
         "aggregate": {
             "heldout_content_accuracy_mean": statistics.mean(heldout_content),
