@@ -132,7 +132,7 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
         json.dumps(optimizer_initial_signature, sort_keys=True).encode("utf-8")
     ).hexdigest()
     generator = torch.Generator().manual_seed(seed + 1)
-    last_gradient_evidence = None
+    accumulated_gradient_flags = None
     final_permutation_counts = {}
     batch_schedule_digest = hashlib.sha256()
     # The readout flag is the treatment variable, not part of the shared
@@ -184,7 +184,7 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
             ),
         )
         output["loss"].backward()
-        last_gradient_evidence = {
+        step_gradient_evidence = {
             "all_four_shared_input_value_rows": _row_evidence(
                 model.token_embedding.weight, initial["token_embedding.weight"], range(40, 44),
             ),
@@ -208,6 +208,25 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
                 model, initial, lambda name: ".cognitive_state_cross_" in name,
             ),
         }
+        # A training contract must describe the whole run, not only its final
+        # minibatch. Accumulate whether each row/parameter ever received a
+        # nonzero gradient; parameter_changed is finalized against the initial
+        # weights after the last optimizer step below.
+        if accumulated_gradient_flags is None:
+            accumulated_gradient_flags = {
+                group: {
+                    name: bool(evidence["gradient_nonzero"])
+                    for name, evidence in values.items()
+                }
+                for group, values in step_gradient_evidence.items()
+            }
+        else:
+            for group, values in step_gradient_evidence.items():
+                for name, evidence in values.items():
+                    accumulated_gradient_flags[group][name] = (
+                        accumulated_gradient_flags[group][name]
+                        or bool(evidence["gradient_nonzero"])
+                    )
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
 
@@ -217,19 +236,67 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
             counts = final_permutation_counts.setdefault(key, {"0": 0, "1": 0})
             counts[str(permutation)] += 1
 
+    named_parameters = dict(model.named_parameters())
+
+    def finalize_row_evidence(group, parameter_name, row_indices):
+        parameter = named_parameters[parameter_name]
+        return {
+            str(index): {
+                "gradient_nonzero": accumulated_gradient_flags[group][str(index)],
+                "parameter_changed": not torch.equal(
+                    initial[parameter_name][index], parameter.detach()[index],
+                ),
+            }
+            for index in row_indices
+        }
+
+    def finalize_parameter_group(group, predicate):
+        return {
+            name: {
+                "gradient_nonzero": accumulated_gradient_flags[group][name],
+                "parameter_changed": not torch.equal(initial[name], parameter.detach()),
+            }
+            for name, parameter in named_parameters.items()
+            if predicate(name)
+        }
+
+    gradient_and_update_evidence = {
+        "all_four_shared_input_value_rows": finalize_row_evidence(
+            "all_four_shared_input_value_rows", "token_embedding.weight", range(40, 44),
+        ),
+        "both_output_role_rows": finalize_row_evidence(
+            "both_output_role_rows", "cognitive_state_role_embedding.weight", (1, 2),
+        ),
+        "both_task_and_evidence_type_rows": finalize_row_evidence(
+            "both_task_and_evidence_type_rows", "context_type_embedding.weight",
+            (TASK_RECORD_CHANNEL_ID, EVIDENCE_RECORD_CHANNEL_ID),
+        ),
+        "all_four_shared_output_rows": finalize_row_evidence(
+            "all_four_shared_output_rows", "lm_head.weight", range(20, 24),
+        ),
+        "record_encoder_parameters": finalize_parameter_group(
+            "record_encoder_parameters",
+            lambda name: name.startswith("cognitive_state_record_norm.")
+            or name.startswith("cognitive_state_record_mlp."),
+        ),
+        "cross_attention_parameters": finalize_parameter_group(
+            "cross_attention_parameters", lambda name: ".cognitive_state_cross_" in name,
+        ),
+    }
+
     def rows_pass(group):
         return all(
             item["gradient_nonzero"] and item["parameter_changed"]
-            for item in last_gradient_evidence[group].values()
+            for item in gradient_and_update_evidence[group].values()
         )
 
-    record_encoder_pass = bool(last_gradient_evidence["record_encoder_parameters"]) and all(
+    record_encoder_pass = bool(gradient_and_update_evidence["record_encoder_parameters"]) and all(
         item["gradient_nonzero"] and item["parameter_changed"]
-        for item in last_gradient_evidence["record_encoder_parameters"].values()
+        for item in gradient_and_update_evidence["record_encoder_parameters"].values()
     )
-    cross_attention_pass = bool(last_gradient_evidence["cross_attention_parameters"]) and all(
+    cross_attention_pass = bool(gradient_and_update_evidence["cross_attention_parameters"]) and all(
         item["gradient_nonzero"] and item["parameter_changed"]
-        for item in last_gradient_evidence["cross_attention_parameters"].values()
+        for item in gradient_and_update_evidence["cross_attention_parameters"].values()
     )
     training_diagnostics = {
         "seed": seed,
@@ -241,7 +308,7 @@ def train_seed(seed, heldout, steps=STEPS, *, output_readout=True, initial_state
         "train_combinations": [list(x) for x in train_combinations],
         "steps": steps,
         "parameters_changed": initial_fingerprint != fingerprint(model),
-        "gradient_and_update_evidence": last_gradient_evidence,
+        "gradient_and_update_evidence": gradient_and_update_evidence,
         "all_four_shared_input_value_rows_pass": rows_pass("all_four_shared_input_value_rows"),
         "both_type_embedding_rows_pass": rows_pass("both_task_and_evidence_type_rows"),
         "both_output_role_embedding_rows_pass": rows_pass("both_output_role_rows"),
