@@ -112,16 +112,20 @@ def train_seed(seed,heldout,*,steps=STEPS,auxiliary_weight=0.0,initial_state_dic
         "heldout_combinations":[list(p) for p in heldout_pairs]}
 
 def evaluate_pairs(model,pairs):
-    probes=[]
+    probes=[]; order_predictions={}
     for pair in pairs:
-        for perm,result in evaluate_pair(model,pair).items():
+        per_order=evaluate_pair(model,pair)
+        order_predictions[tuple(pair)]={int(perm):tuple(result["tokens"]) for perm,result in per_order.items()}
+        for perm,result in per_order.items():
             probes.append({"pair":list(pair),"permutation":int(perm),
                 "content_correct":bool(result["first_correct"]),"channel_correct":bool(result["second_correct"]),
                 "joint_correct":bool(result["joint_correct"]),
                 "format_correct":bool(result["length_ok"] and result["first_valid"] and result["second_valid"])})
     n=max(len(probes),1)
     return {f"{k}_accuracy":sum(p[f"{k}_correct"] for p in probes)/n
-        for k in ("content","channel","joint","format")} | {"examples":len(probes),"probes":probes}
+        for k in ("content","channel","joint","format")} | {
+            "examples":len(probes),"probes":probes,
+            "record_order_invariant":all(v.get(0)==v.get(1) for v in order_predictions.values())}
 
 def main(output_path="artifacts/context_factorized_composition_experiment.json",steps=STEPS):
     rows=[]
@@ -154,6 +158,7 @@ def main(output_path="artifacts/context_factorized_composition_experiment.json",
         "heldout_joint_min_at_least_threshold":min(x["joint_accuracy"] for x in cand)>=MIN_ACCURACY,
         "seen_joint_min_at_least_threshold":min(r["factorized_auxiliary"]["seen"]["joint_accuracy"] for r in rows)>=MIN_ACCURACY,
         "all_candidate_outputs_well_formed":all(x["format_accuracy"]==1.0 for x in cand),
+        "all_candidate_heldout_record_orders_invariant":all(x["record_order_invariant"] for x in cand),
         "paired_mean_joint_delta_positive":statistics.mean(r["paired_joint_accuracy_delta"] for r in rows)>0}
     failed=[k for k,v in gates.items() if not v]
     result={"schema_version":1,"experiment":"factorized typed-record value supervision and decoder-slot distribution alignment",
