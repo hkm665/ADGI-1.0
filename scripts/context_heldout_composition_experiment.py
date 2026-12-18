@@ -165,6 +165,36 @@ def train_one_seed(seed, heldout):
     }
 
 
+def slice_generated_tokens(generated, prompt_length):
+    if generated.ndim != 2:
+        raise ValueError("generated must be [batch, full_sequence]")
+    if isinstance(prompt_length, bool) or not isinstance(prompt_length, int) or prompt_length < 0:
+        raise ValueError("prompt_length must be a non-negative integer")
+    if generated.shape[1] < prompt_length:
+        raise ValueError("generated sequence is shorter than its prompt")
+    return generated[:, prompt_length:]
+
+
+def score_generated_sequence(tokens, content_bit, channel_bit):
+    """Score the two positions from one generated sequence, never two queries."""
+    values = [int(value) for value in tokens]
+    length_ok = len(values) == 2
+    first = values[0] if values else None
+    second = values[1] if len(values) > 1 else None
+    first_valid = first in CONTENT_TARGET_IDS
+    second_valid = second in CHANNEL_TARGET_IDS
+    first_correct = first_valid and first == CONTENT_TARGET_IDS[content_bit]
+    second_correct = second_valid and second == CHANNEL_TARGET_IDS[channel_bit]
+    return {
+        "length_ok": length_ok,
+        "first_valid": first_valid,
+        "second_valid": second_valid,
+        "first_correct": first_correct,
+        "second_correct": second_correct,
+        "joint_correct": length_ok and first_correct and second_correct,
+    }
+
+
 def evaluate(model, combinations):
     model.eval()
     totals = {
@@ -201,16 +231,19 @@ def evaluate(model, combinations):
                 context_type_ids=context_types,
             )
             generation_api_calls += 1
-            new_tokens = generated[:, prompt.shape[1]:]
+            new_tokens = slice_generated_tokens(generated, prompt.shape[1])
             length_ok = new_tokens.shape[1] == 2
             for row_index in range(EVAL_REPEATS):
+                scored = score_generated_sequence(
+                    new_tokens[row_index].tolist(), content_bit, channel_bit,
+                )
                 first = int(new_tokens[row_index, 0].item()) if new_tokens.shape[1] >= 1 else None
                 second = int(new_tokens[row_index, 1].item()) if new_tokens.shape[1] >= 2 else None
-                first_valid = first in CONTENT_TARGET_IDS
-                second_valid = second in CHANNEL_TARGET_IDS
-                first_ok = first_valid and first == CONTENT_TARGET_IDS[content_bit]
-                second_ok = second_valid and second == CHANNEL_TARGET_IDS[channel_bit]
-                joint_ok = length_ok and first_ok and second_ok
+                first_valid = scored["first_valid"]
+                second_valid = scored["second_valid"]
+                first_ok = scored["first_correct"]
+                second_ok = scored["second_correct"]
+                joint_ok = length_ok and scored["joint_correct"]
 
                 totals["content_total"] += 1
                 totals["channel_total"] += 1
