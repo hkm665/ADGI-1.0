@@ -77,7 +77,7 @@ class LCSISlotRoleAblationTests(unittest.TestCase):
         self.assertEqual(len(first), 2)
 
     def test_control_and_candidate_have_identical_initialization_and_parameters(self):
-        schedule, _ = make_schedule(1729, steps=1)
+        schedule, _ = make_schedule(1729, steps=4)
         _, control = train_arm(1729, schedule, enabled=False)
         _, candidate = train_arm(1729, schedule, enabled=True)
         self.assertEqual(
