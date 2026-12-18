@@ -11,11 +11,20 @@ from scripts.context_recurrent_depth_variable_binding import (
     build_recurrent_model, counterfactual_program, rename_program,
 )
 from scripts.context_lcsi_slot_role_ablation import (
-    encode_slot_records, make_schedule, predict_pairs, provenance, train_arm,
+    acceptance_exit_code, encode_slot_records, make_schedule, predict_pairs, provenance, train_arm,
 )
 
 
 class LCSISlotRoleAblationTests(unittest.TestCase):
+    def test_scientific_gate_exit_code_fails_closed(self):
+        self.assertEqual(acceptance_exit_code({"failed_acceptance_gates": []}), 0)
+        self.assertEqual(
+            acceptance_exit_code({"failed_acceptance_gates": ["candidate_min_accuracy"]}),
+            1,
+        )
+        with self.assertRaises(ValueError):
+            acceptance_exit_code({"acceptance_gates": {"all_pass": False}})
+
     def test_artifact_provenance_contains_exact_source_hashes(self):
         details = provenance()
         for key in ("source_sha256", "recurrent_model_script_sha256", "base_generator_sha256"):
