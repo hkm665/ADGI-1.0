@@ -122,13 +122,15 @@ def train_one_seed(seed, heldout):
 
 
 def evaluate(model, combinations, seed):
-    generator = torch.Generator().manual_seed(seed)
     rows = []
+    pair_groups = []
     for content_bit, channel_bit in combinations:
-        for task in ("content", "channel"):
-            rows.extend([(content_bit, channel_bit, task)] * EVAL_REPEATS)
-    order = torch.randperm(len(rows), generator=generator).tolist()
-    rows = [rows[index] for index in order]
+        for _ in range(EVAL_REPEATS):
+            content_index = len(rows)
+            rows.append((content_bit, channel_bit, "content"))
+            channel_index = len(rows)
+            rows.append((content_bit, channel_bit, "channel"))
+            pair_groups.append((content_bit, channel_bit, content_index, channel_index))
     x, labels, context_ids, context_types, tasks = encode_rows(rows)
     model.eval()
     with torch.no_grad():
@@ -137,12 +139,11 @@ def evaluate(model, combinations, seed):
             context_input_ids=context_ids,
             context_type_ids=context_types,
         )
-        # The context prefix occupies one position; the task query at x[1]
-        # predicts the independently supervised target at x[2].
         predictions = output["logits"][:, 2, :].argmax(dim=-1)
     content_correct = channel_correct = content_total = channel_total = 0
-    per_combo = {}
     confusion = {"content": [[0, 0], [0, 0]], "channel": [[0, 0], [0, 0]]}
+    correct_flags = []
+    per_combo = {}
     for index, (content_bit, channel_bit, task) in enumerate(rows):
         if task == "content":
             gold_bit = content_bit
@@ -160,32 +161,42 @@ def evaluate(model, combinations, seed):
             channel_correct += int(valid and predicted_bit == gold_bit)
             if valid:
                 confusion["channel"][gold_bit][predicted_bit] += 1
+        correct = bool(valid and predicted_bit == gold_bit)
+        correct_flags.append(correct)
         key = f"{content_bit}{channel_bit}"
         slot = per_combo.setdefault(key, {
             "content_correct": 0, "content_total": 0,
             "channel_correct": 0, "channel_total": 0,
+            "joint_correct": 0, "joint_total": 0,
         })
         if task == "content":
             slot["content_total"] += 1
-            slot["content_correct"] += int(valid and predicted_bit == gold_bit)
+            slot["content_correct"] += int(correct)
         else:
             slot["channel_total"] += 1
-            slot["channel_correct"] += int(valid and predicted_bit == gold_bit)
+            slot["channel_correct"] += int(correct)
+    for content_bit, channel_bit, content_index, channel_index in pair_groups:
+        slot = per_combo[f"{content_bit}{channel_bit}"]
+        slot["joint_total"] += 1
+        slot["joint_correct"] += int(
+            correct_flags[content_index] and correct_flags[channel_index]
+        )
     for slot in per_combo.values():
         slot["content_accuracy"] = slot["content_correct"] / max(slot["content_total"], 1)
         slot["channel_accuracy"] = slot["channel_correct"] / max(slot["channel_total"], 1)
-        slot["joint_accuracy"] = slot["content_accuracy"] * slot["channel_accuracy"]
-    content_accuracy = content_correct / content_total
-    channel_accuracy = channel_correct / channel_total
+        slot["joint_accuracy"] = slot["joint_correct"] / max(slot["joint_total"], 1)
+    joint_correct = sum(
+        correct_flags[content_index] and correct_flags[channel_index]
+        for _, _, content_index, channel_index in pair_groups
+    )
     return {
-        "content_accuracy": content_accuracy,
-        "channel_accuracy": channel_accuracy,
-        "joint_accuracy": content_accuracy * channel_accuracy,
+        "content_accuracy": content_correct / content_total,
+        "channel_accuracy": channel_correct / channel_total,
+        "joint_accuracy": joint_correct / len(pair_groups),
         "content_confusion_rows_gold_cols_predicted": confusion["content"],
         "channel_confusion_rows_gold_cols_predicted": confusion["channel"],
         "per_combination": per_combo,
     }
-
 
 def runtime_metadata():
     return {
