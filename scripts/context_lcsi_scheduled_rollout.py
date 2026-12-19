@@ -294,6 +294,12 @@ def run(steps=STEPS):
             for variant in ("original", "renaming", "counterfactual")
             for hop in row["metrics"][variant]["scheduled_rollout"]["trace_metrics"]["per_hop"]
         ),
+        "rollout_all_depths_variants_per_hop_query_identity": all(
+            hop["query_identity_accuracy"] >= MIN_ACCURACY
+            for seed_row in per_seed for row in seed_row["depth_results"]
+            for variant in ("original", "renaming", "counterfactual")
+            for hop in row["metrics"][variant]["scheduled_rollout"]["trace_metrics"]["per_hop"]
+        ),
         "rollout_all_depths_variants_per_hop_lhs_retrieval": all(
             hop["lhs_retrieval_accuracy"] >= MIN_ACCURACY
             for seed_row in per_seed for row in seed_row["depth_results"]
