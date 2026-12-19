@@ -5,6 +5,8 @@ import argparse
 import hashlib
 import json
 import random
+from dataclasses import asdict
+from pathlib import Path
 
 import torch
 
@@ -21,6 +23,7 @@ from .native_training import _validated_multi_round_metadata
 from .native_training import (
     CHECKPOINT_SCHEMA,
     NativeTrainingConfig,
+    save_native_checkpoint,
     train_native_transformer,
 )
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
@@ -514,16 +517,17 @@ def main(argv=None) -> int:
     base_fingerprint_manifest = build_base_fingerprint_manifest(
         model_config, model=model, tokenizer_metadata=tokenizer_metadata,
     )
+    training_config = NativeTrainingConfig(
+        epochs=args.epochs,
+        learning_rate=args.learning_rate,
+        max_steps=args.max_steps,
+        seed=args.seed,
+        activation_checkpointing=args.activation_checkpointing,
+    )
     result = train_native_transformer(
         model,
         train_loader,
-        config=NativeTrainingConfig(
-            epochs=args.epochs,
-            learning_rate=args.learning_rate,
-            max_steps=args.max_steps,
-            seed=args.seed,
-            activation_checkpointing=args.activation_checkpointing,
-        ),
+        config=training_config,
         validation_batches=validation_loader,
         checkpoint_path=args.output,
         resume_from=args.resume,
@@ -533,9 +537,40 @@ def main(argv=None) -> int:
         multi_round_metadata=round_metadata,
         allow_multi_round_transition=args.allow_multi_round_transition,
     )
+    stopped_at_max_steps = bool(result["stopped_at_max_steps"])
+    if stopped_at_max_steps:
+        # The epoch trainer intentionally does not write a resumable checkpoint
+        # when max_steps interrupts an epoch. Preserve the current model weights
+        # as an explicitly inference-only snapshot instead of leaving --output
+        # absent or pointing at a stale checkpoint from an earlier epoch/run.
+        save_native_checkpoint(
+            args.output,
+            result["model"],
+            optimizer=None,
+            training_state={
+                "completed_epochs": result["completed_epochs"],
+                "multi_round": result.get("multi_round", {"round_aware": False}),
+                "global_step": result["global_step"],
+                "history": result["history"],
+                "training_config": asdict(training_config),
+                "partial_epoch": True,
+                "checkpoint_kind": "partial_inference_snapshot",
+                "resume_supported": False,
+                "resume_policy": "inference_only",
+            },
+            tokenizer_metadata=tokenizer_metadata,
+            base_fingerprint_manifest=base_fingerprint_manifest,
+        )
     report = {
-        "status": "training_completed",
+        "status": "stopped_at_max_steps" if stopped_at_max_steps else "training_completed",
         "checkpoint": args.output,
+        "checkpoint_written": Path(args.output).is_file(),
+        "checkpoint_kind": (
+            "partial_inference_snapshot" if stopped_at_max_steps
+            else "resumable_training_checkpoint"
+        ),
+        "resume_supported": not stopped_at_max_steps,
+        "completed_epochs": result["completed_epochs"],
         "global_step": result["global_step"],
         "history": result["history"],
         "corpus": manifest,
