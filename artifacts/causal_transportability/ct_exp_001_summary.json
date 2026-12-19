@@ -1,0 +1,59 @@
+{
+  "experiment": "ADGI-CT-EXP-001",
+  "protocol": "experiments/causal_transportability/EXPERIMENT_PROTOCOL.md",
+  "protocol_version": "1.0",
+  "code_commit": "83c1790589b9b03d438c5e0f6a91af1fcdae10dc",
+  "seed": 20261221,
+  "replicates_per_scenario": 200,
+  "source_n_per_replicate": 6000,
+  "target_covariate_n_per_replicate": 6000,
+  "target_oracle_n_per_replicate": 6000,
+  "results": {
+    "observed_effect_modifier": {
+      "population_truth": 0.34,
+      "transport_mean": 0.3439216422486082,
+      "transport_bias": 0.003921642248608118,
+      "transport_rmse": 0.04668397776101581,
+      "nominal_95_ci_coverage": 0.94,
+      "source_naive_ate_mean": 0.1604452218539709,
+      "source_naive_bias": -0.1795547781460292,
+      "independent_target_oracle_mean": 0.33995133810020534,
+      "target_oracle_bias": -0.00004866189979476298,
+      "preregistered_acceptance": "PASS"
+    },
+    "hidden_effect_modifier": {
+      "population_truth": 0.42,
+      "x_only_transport_mean": 0.17969997762403087,
+      "transport_bias": -0.24030002237596917,
+      "transport_rmse": 0.2418154572858813,
+      "nominal_95_ci_coverage": 0.0,
+      "independent_target_oracle_mean": 0.4205273389522742,
+      "target_oracle_bias": 0.0005273389522741623,
+      "sensitivity_interval_for_target_p_u_0_2_to_0_8": [0.18, 0.42],
+      "preregistered_acceptance": "COUNTEREXAMPLE_CONFIRMED"
+    },
+    "positivity_violation": {
+      "population_truth": 0.22,
+      "replicates": 200,
+      "support_rejections": 200,
+      "support_rejection_rate": 1.0,
+      "point_estimates_emitted": 0,
+      "preregistered_acceptance": "PASS"
+    }
+  },
+  "execution": {
+    "local_test_result": "3 passed",
+    "ci_status": "NOT_RUN",
+    "data_class": "SYNTHETIC_KNOWN_TRUTH",
+    "independent_blinding": "NOT_INDEPENDENTLY_BLINDED",
+    "production_data_used": false,
+    "production_intervention_performed": false
+  },
+  "limitations": [
+    "Binary observed covariate and randomized treatment only.",
+    "No confounding, censoring, missingness, measurement error, interference or multi-source graph identification.",
+    "Hidden effect modification cannot be detected from observed X-only data in this design.",
+    "Exact structural support failure tested; near-positivity and finite-sample overlap instability remain untested.",
+    "Synthetic success does not establish empirical external validity."
+  ]
+}
