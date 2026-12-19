@@ -13,13 +13,13 @@ on:
       - "scripts/context_44_symbol_lcsi_record_gradient_ablation.py"
       - "tests/test_context_44_symbol_lcsi_record_gradient_ablation.py"
       - "scripts/context_44_symbol_pointer_factorial.py"
-      - ".github/workflows/lcsi-record-encoder-experiment.yml"
+      - ".github/workflows/lcsi-record-gradient-ablation.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: adgi-lcsi-record-encoder-${{ github.event.pull_request.number || github.ref }}
+  group: adgi-lcsi-record-gradient-ablation-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 
 jobs:
