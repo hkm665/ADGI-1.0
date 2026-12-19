@@ -8,6 +8,7 @@ from scripts.context_shared_metric_unseen_symbol import (
     AddressReader, MODES, train_one, build_schedule, HELDOUT_IDS,
     _record_batch, _paired_address_equivariance, _digest, _tensor_bytes, _module_digest,
     _classify_hop_error, _symmetric_address_state, step, evaluate,
+    _meets_execution_coverage,
 )
 from scripts.context_unseen_symbol_kv_binding import build_model, query_state
 
@@ -52,6 +53,12 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
         self.assertEqual(rows[0]["per_hop_error_type"][1:], [
             "early_termination", "early_termination",
         ])
+
+    def test_unmeasured_and_low_execution_coverage_fail_closed(self):
+        self.assertFalse(_meets_execution_coverage(None))
+        self.assertFalse(_meets_execution_coverage(0.0))
+        self.assertFalse(_meets_execution_coverage(0.949))
+        self.assertTrue(_meets_execution_coverage(0.95))
 
     def test_module_digest_changes_after_one_ulp_parameter_mutation(self):
         module = nn.Linear(2, 2, bias=False)
