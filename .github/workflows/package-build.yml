@@ -55,8 +55,9 @@ jobs:
           python -m venv /tmp/adgi-sdist-install
           /tmp/adgi-sdist-install/bin/python -m pip install --upgrade pip
           /tmp/adgi-sdist-install/bin/python -m pip install --no-deps "$sdist"
-          /tmp/adgi-sdist-install/bin/python -m adgi.native_pretrain --help
-          /tmp/adgi-sdist-install/bin/python -m adgi.long_context_benchmark --help
+          for module in causal_memory_runtime checkpoint_roundtrip_worker full_context_compute inter_chunk_exchange long_context_benchmark long_context_causal native_pretrain; do
+            /tmp/adgi-sdist-install/bin/python -m "adgi.${module}" --help >/dev/null
+          done
           /tmp/adgi-sdist-install/bin/python - <<'PY'
           import adgi
           from adgi._version import __version__
