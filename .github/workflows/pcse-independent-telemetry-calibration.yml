@@ -12,7 +12,6 @@ on:
       - "research/pcse/README.md"
       - "research/pcse/pcse_joint_action_reliability.py"
       - "research/pcse/test_pcse_joint_action_reliability.py"
-      - "research/pcse/pcse_joint_action_reliability_benchmark.py research/pcse/pcse_joint_action_likelihood.py research/pcse/test_pcse_joint_action_likelihood.py research/pcse/pcse_joint_action_likelihood_benchmark.py"
       - "research/pcse/pcse_joint_action_likelihood.py"
       - "research/pcse/test_pcse_joint_action_likelihood.py"
       - "research/pcse/pcse_joint_action_likelihood_benchmark.py"
@@ -39,7 +38,7 @@ jobs:
       - name: Record exact source revision
         run: git rev-parse HEAD
       - name: Compile
-        run: python -m compileall -q research/pcse/pcse_independent_evidence_calibration.py research/pcse/test_pcse_independent_evidence_calibration.py research/pcse/pcse_independent_evidence_calibration_benchmark.py research/pcse/pcse_joint_action_reliability.py research/pcse/test_pcse_joint_action_reliability.py research/pcse/pcse_joint_action_reliability_benchmark.py
+        run: python -m compileall -q research/pcse/pcse_independent_evidence_calibration.py research/pcse/test_pcse_independent_evidence_calibration.py research/pcse/pcse_independent_evidence_calibration_benchmark.py research/pcse/pcse_joint_action_reliability.py research/pcse/test_pcse_joint_action_reliability.py research/pcse/pcse_joint_action_reliability_benchmark.py research/pcse/pcse_joint_action_likelihood.py research/pcse/test_pcse_joint_action_likelihood.py research/pcse/pcse_joint_action_likelihood_benchmark.py
       - name: Focused tests
         working-directory: research/pcse
         run: python -m unittest -v test_pcse_independent_evidence_calibration
