@@ -101,6 +101,15 @@ class Frozen44SymbolPointerFactorialTests(unittest.TestCase):
             }
             self.assertEqual(len(values), 3)
 
+    def test_ten_seed_twenty_test_bonferroni_thresholds(self):
+        alpha = 0.0025
+        tail = experiment._one_sided_binomial_tail
+        # 10 seeds x 2 negative-control families => 20 tests at family-wise 0.05.
+        self.assertLess(tail(4, 36, 1 / 132), alpha)
+        self.assertGreater(tail(3, 36, 1 / 132), alpha)
+        self.assertLess(tail(21, 36, 1 / 3), alpha)
+        self.assertGreater(tail(20, 36, 1 / 3), alpha)
+
     def test_tensor_digest_supports_scalar_parameters(self):
         digest = experiment._tensor_digest(experiment.torch.tensor(0.0))
         self.assertEqual(len(digest), 64)
