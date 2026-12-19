@@ -1,4 +1,4 @@
-name: PCSE v2 pull request validation
+name: PCSE sensor-aware attribution pull request validation
 on:
   pull_request:
     branches:
@@ -8,6 +8,10 @@ on:
       - "research/pcse/pcse_time_varying_sensor_reliability.py"
       - "research/pcse/test_pcse_time_varying_sensor_reliability.py"
       - "research/pcse/pcse_time_varying_sensor_reliability_benchmark.py"
+      - "research/pcse/pcse_temporal_attribution.py"
+      - "research/pcse/test_pcse_temporal_attribution.py"
+      - "research/pcse/pcse_online_sensor_attribution.py"
+      - "research/pcse/test_pcse_online_sensor_attribution.py"
       - "research/pcse/pcse_temporal_attribution.py"
       - "research/pcse/pcse_online_sensor_attribution.py"
       - "research/pcse/test_pcse_online_sensor_attribution.py"
@@ -28,10 +32,10 @@ jobs:
       - name: Record exact source revision
         run: git rev-parse HEAD
       - name: Compile
-        run: python -m compileall -q research/pcse/pcse_time_varying_sensor_reliability.py research/pcse/test_pcse_time_varying_sensor_reliability.py research/pcse/pcse_time_varying_sensor_reliability_benchmark.py research/pcse/pcse_temporal_attribution.py research/pcse/pcse_online_sensor_attribution.py research/pcse/test_pcse_online_sensor_attribution.py
+        run: python -m compileall -q research/pcse/pcse_time_varying_sensor_reliability.py research/pcse/test_pcse_time_varying_sensor_reliability.py research/pcse/pcse_time_varying_sensor_reliability_benchmark.py research/pcse/pcse_temporal_attribution.py research/pcse/test_pcse_temporal_attribution.py research/pcse/pcse_online_sensor_attribution.py research/pcse/test_pcse_online_sensor_attribution.py research/pcse/pcse_temporal_attribution.py research/pcse/pcse_online_sensor_attribution.py research/pcse/test_pcse_online_sensor_attribution.py
       - name: Focused tests
         working-directory: research/pcse
-        run: python -m unittest -v test_pcse_time_varying_sensor_reliability test_pcse_online_sensor_attribution
+        run: python -m unittest -v test_pcse_time_varying_sensor_reliability test_pcse_temporal_attribution test_pcse_online_sensor_attribution test_pcse_online_sensor_attribution
       - name: Synthetic benchmark
         working-directory: research/pcse
         run: python pcse_time_varying_sensor_reliability_benchmark.py
