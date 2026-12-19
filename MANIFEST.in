@@ -1,0 +1,3 @@
+# Source distributions retain the project scripts used by the bundled regression tests.
+recursive-include scripts *.py
+recursive-include tests *.py
