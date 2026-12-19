@@ -10,6 +10,7 @@ def state(name, states=("s0", "s1", "s2")):
 
 def main():
     learner = OnlineTransitionLearner(["s0", "s1", "s2"], ["move", "wait"],
+                                      contexts=("default", "regime-a", "regime-b"),
                                       prior_alpha=1.0, min_confidence=0.8)
     train = []
     for i in range(12):
