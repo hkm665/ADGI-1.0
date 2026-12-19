@@ -220,7 +220,11 @@ The existence of a separate Recovery Authority, Governance Authority and Witness
 
 Recovery Authority independence also depends on transitive identity, build, time, network and storage dependencies. The IdP, verifier build, trusted-time and common-mode compromise contract is specified in [Common-Dependency Compromise: Identity, Build and Time Trust Contract v1](causal-transportability-common-dependency-identity-build-time-compromise-v1.md). If any of these planes is compromised, re-rooting must pause or remain scoped until affected signer identity, validator artifacts, chronology and witness state are independently re-established.
 
-## 15. Research references and limits
+## 15. Clean-room reconstruction and reactivation
+
+Emergency re-root establishes a replacement trust anchor but does not, by itself, establish that IdP records, operator roles, source code, build tools, validator artifacts, time history or client state are uncontaminated. The post-containment reconstruction and scoped reactivation protocol is specified in [Clean-Room Trust Reconstitution and Contamination-Free Bootstrap Protocol v1](causal-transportability-clean-room-trust-reconstitution-bootstrap-v1.md). Re-root and reconstitution remain separate gates; a new root cannot bless inherited old state automatically.
+
+## 16. Research references and limits
 
 - TUF root update protocol: sequential root metadata updates; each new root is checked against thresholds from both the currently trusted root and candidate root; version progression prevents rollback. This is a routine continuity protocol, not sufficient when the old root quorum itself is compromised. https://github.com/theupdateframework/specification/blob/master/tuf-spec.md
 - Sigstore security and threat models: distributed root keyholders, TUF-based root distribution, transparency logging/monitoring, and explicit limits when the root of trust itself is compromised. Sigstore's threat model notes administrators cannot recover if control of the root of trust is lost; this motivates a genuinely independent pre-established recovery anchor rather than circular self-recovery. https://docs.sigstore.dev/about/security/ https://docs.sigstore.dev/about/threat-model/
