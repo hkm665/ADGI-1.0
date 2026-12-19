@@ -180,3 +180,8 @@ The [Long-Term Proof Preservation, Cryptographic Agility and Erasure Contract v1
 ## Related research update — vulnerability intelligence and revocation feeds
 
 The new [Vulnerability Intelligence and Revocation Feed Independence](causal-transportability-vulnerability-intelligence-revocation-feed-independence-and-late-evidence-v1.md) contract specializes late-arriving advisory, corrected affected-version, exploit observation, TCB status and revocation evidence. Effective time, publication time, observation time and ingestion time remain distinct; HIRA never overwrites original appraisals.
+
+
+## Related research update — evidence-chain incident recovery
+
+See [Evidence Chain Incident Containment, Reconstruction and Historical Re-Appraisal](causal-transportability-evidence-chain-incident-containment-reconstruction-and-historical-reappraisal-v1.md). Recovery records are generation-bound. Retired generations may submit historical candidates but cannot issue current ALLOW, clear EFA barriers or self-declare incident resolution. Late evidence appends new impact/re-appraisal records and may reopen the incident.
