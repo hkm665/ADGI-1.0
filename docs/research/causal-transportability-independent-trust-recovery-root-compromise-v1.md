@@ -239,3 +239,8 @@ These sources provide design patterns and threat-model examples only. They do no
 ## 18. Long-term proof and archive continuity
 
 The [Long-Term Proof Preservation, Cryptographic Agility and Erasure Contract v1](causal-transportability-long-term-proof-preservation-crypto-agility-and-erasure-v1.md) complements root compromise recovery with algorithm-suite migration, archive timestamp/witness renewal, schema/canonicalization preservation and privacy-aware deletion. A new trust generation may revalidate historical evidence but must not inherit retired authority; a later timestamp cannot independently repair a compromised prior trust chain.
+
+
+## 23. Remote-attestation trust-domain application
+
+The [Remote Attestation Trust-Chain and Measurement-Coverage Contract v1](causal-transportability-remote-attestation-trust-chain-and-measurement-coverage-v1.md) applies independent recovery boundaries to hardware/attestation roots, measurement agents, Endorsers, Reference Value Providers, Appraisal Policy owners, RATS Verifiers and Relying Parties. Compromise impact is typed and claim-specific; a valid signature does not establish measurement completeness or current authority.
