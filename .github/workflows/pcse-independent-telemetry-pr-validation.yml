@@ -1,0 +1,42 @@
+name: PCSE independent telemetry calibration PR validation
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches:
+      - chatgpt/pcse-independent-telemetry-ci-base-v2-20261219
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pcse-independent-telemetry-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  calibration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Record exact source revision
+        run: git rev-parse HEAD
+      - name: Compile
+        run: python -m compileall -q research/pcse/pcse_independent_evidence_calibration.py research/pcse/test_pcse_independent_evidence_calibration.py research/pcse/pcse_independent_evidence_calibration_benchmark.py
+      - name: Focused tests
+        working-directory: research/pcse
+        run: python -m unittest -v test_pcse_independent_evidence_calibration
+      - name: Synthetic calibration and negative-control benchmark
+        working-directory: research/pcse
+        run: python pcse_independent_evidence_calibration_benchmark.py
+      - name: Upload evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: pcse-independent-telemetry-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}
+          path: research/pcse/pcse_independent_evidence_calibration_benchmark.json
+          if-no-files-found: error
