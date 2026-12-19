@@ -69,7 +69,7 @@ def train_rollout_arm(seed, schedule):
     rollout_coverage = {
         "examples": 0,
         "supervised_hops": 0,
-        "predicted_hops": 0,
+        "rollout_transitions": 0,
         "predicted_invalid_addresses": 0,
         "constant_terminations": 0,
         "cycle_terminations": 0,
@@ -78,6 +78,7 @@ def train_rollout_arm(seed, schedule):
         "self_conditioned_transitions": 0,
         "early_constant_terminations": 0,
         "completed_at_expected_depth": 0,
+        "max_hop_exhaustions": 0,
         "by_depth": {},
     }
 
@@ -144,7 +145,7 @@ def train_rollout_arm(seed, schedule):
                     rollout_coverage["teacher_forced_transitions"] += 1
                 else:
                     rollout_coverage["self_conditioned_transitions"] += 1
-                rollout_coverage["predicted_hops"] += 1
+                rollout_coverage["rollout_transitions"] += 1
                 if next_address in CONSTANT_IDS:
                     rollout_coverage["constant_terminations"] += 1
                     per_example[program_index]["terminated"] = True
@@ -212,12 +213,12 @@ def train_rollout_arm(seed, schedule):
         if rollout_coverage["examples"] else 0.0
     )
     rollout_coverage["invalid_address_rate"] = (
-        rollout_coverage["predicted_invalid_addresses"] / rollout_coverage["predicted_hops"]
-        if rollout_coverage["predicted_hops"] else 0.0
+        rollout_coverage["predicted_invalid_addresses"] / rollout_coverage["rollout_transitions"]
+        if rollout_coverage["rollout_transitions"] else 0.0
     )
     rollout_coverage["constant_termination_rate"] = (
-        rollout_coverage["constant_terminations"] / rollout_coverage["predicted_hops"]
-        if rollout_coverage["predicted_hops"] else 0.0
+        rollout_coverage["constant_terminations"] / rollout_coverage["rollout_transitions"]
+        if rollout_coverage["rollout_transitions"] else 0.0
     )
     model.eval()
     reader.eval()
