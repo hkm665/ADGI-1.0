@@ -322,3 +322,7 @@ Relevant standards are format/protocol anchors, not proof that an ADGI implement
 - IETF RATS architecture, RFC 9334: https://www.rfc-editor.org/rfc/rfc9334
 
 Format conformance is not evidence completeness. A valid SPDX/CycloneDX/CSAF/VEX document does not establish asset identity, runtime exposure, issuer authority, inventory closure or effective remediation without the additional bindings defined above.
+
+## Related research update — runtime sensor evidence integrity and negative observation
+
+The [Runtime Sensor Evidence Integrity, Coverage and Multi-Source Independence](causal-transportability-runtime-sensor-evidence-integrity-coverage-and-independence-v1.md) specification supplies the detailed contracts behind ROR coverage, sensor trust, collection completeness, freshness, independence and bounded absence. Asset-level NOT_AFFECTED_BOUNDED or COMPONENT_ABSENT_WITH_BOUNDED_COVERAGE must not be derived from NO_RECORD or NOT_OBSERVED unless the exact sensor/MCM/stream boundary, event completeness and integrity conditions are satisfied.
