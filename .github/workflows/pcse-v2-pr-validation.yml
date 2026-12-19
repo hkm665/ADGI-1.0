@@ -1,8 +1,8 @@
-name: PCSE v3 sensor-aware attribution and identifiability validation
+name: PCSE v4 sensor-aware and action-identifiability validation
 on:
   pull_request:
     branches:
-      - chatgpt/pcse-v3-ci-base-20261219
+      - chatgpt/pcse-v4-ci-base-20261219
     types: [opened, synchronize, reopened, edited]
     paths:
       - "research/pcse/pcse_time_varying_sensor_reliability.py"
