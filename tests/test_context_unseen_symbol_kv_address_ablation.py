@@ -95,6 +95,26 @@ class AddressSupervisionAblationTests(unittest.TestCase):
         self.assertEqual(rows[0]["per_hop_token_correct"], [True, None])
         self.assertEqual(rows[0]["per_hop_error_type"][1], "early_termination")
 
+    def test_early_termination_is_first_error_only_when_final_answer_is_wrong(self):
+        from unittest import mock
+        import scripts.context_unseen_symbol_kv_address_ablation as experiment
+        program = make_program(random.Random(74), 2, HELDOUT_IDS)
+        trace = [{
+            "query": program["path"][0],
+            "top1_lhs": program["path"][0],
+            "predicted_next": program["path"][1],
+            "record_attention": [1.0 / len(program["records"])] * len(program["records"]),
+        }]
+        with mock.patch.object(experiment, "predict",
+                               return_value=(program["target"], trace)):
+            correct_rows = evaluate(None, None, [program])
+        self.assertIsNone(correct_rows[0]["first_error_hop"])
+        with mock.patch.object(experiment, "predict",
+                               return_value=(program["target"] + 100, trace)):
+            wrong_rows = evaluate(None, None, [program])
+        self.assertEqual(wrong_rows[0]["first_error_hop"], 2)
+        self.assertEqual(wrong_rows[0]["first_error_type"], "early_termination")
+
     def test_eval_reports_gold_record_attention_mass(self):
         from scripts.context_unseen_symbol_kv_address_ablation import build_model
         model = build_model(2718).eval()
