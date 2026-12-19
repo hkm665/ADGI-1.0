@@ -12,6 +12,7 @@ def add(model, event_id, t, prev, nxt, confidence=1.0, status="confirmed", actio
 class OnlineTransitionLearningTests(unittest.TestCase):
     def setUp(self):
         self.model = OnlineTransitionLearner(["s0", "s1", "s2"], ["move", "wait"],
+                                             contexts=("default", "regime-a", "regime-b"),
                                              prior_alpha=1.0, min_confidence=0.8)
         self.s0 = {"s0": 1.0, "s1": 0.0, "s2": 0.0}
         self.s1 = {"s0": 0.0, "s1": 1.0, "s2": 0.0}
