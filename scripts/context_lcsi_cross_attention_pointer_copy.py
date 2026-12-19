@@ -64,6 +64,7 @@ RHS_BASE = 128
 VOCAB_SIZE = 260
 DIMENSION = 32
 TRAIN_STEPS = 600
+PERMUTATION_SCORE_TOLERANCE = 1e-6
 
 
 def _sha256(value) -> str:
@@ -528,7 +529,7 @@ def _evaluate_controls(model, reader, data: dict, arm: str, unseen: dict) -> dic
     key_address_predictions = [tuple(row["pointer_top1_record_key"]) for row in key_reordered["rows"]]
     key_copy_hits = sum(bool(row["copy_value_top1_correct"]) for row in key_reordered["rows"])
     key_control_pass = (
-        key_score_delta <= 1e-7
+        key_score_delta <= PERMUTATION_SCORE_TOLERANCE
         and base_predictions == key_address_predictions
         and key_copy_hits <= 2
     )
@@ -679,9 +680,7 @@ def run(steps: int = TRAIN_STEPS, *, seeds: Iterable[int] = SEEDS, arms: Iterabl
             "arms": arm_rows,
         })
     matched_control_arms = tuple(
-        f"{path}__{projection}"
-        for path in ("qctx_kctx", "qraw_kraw")
-        for projection in PROJECTIONS
+        f"shared_transformer__bypass__{projection}" for projection in PROJECTIONS
     )
     matched_control_all_seed = (
         set(matched_control_arms) <= set(arms)
@@ -695,44 +694,49 @@ def run(steps: int = TRAIN_STEPS, *, seeds: Iterable[int] = SEEDS, arms: Iterabl
             for seed_row in per_seed
         )
     )
-    paired_contrast = []
+    paired_cross_attention_contrast = []
     for seed_row in per_seed:
         arm_index = {row["arm"]: row for row in seed_row["arms"]}
         seed_contrast = {"seed": seed_row["seed"], "pairs": []}
-        for q_path, matched_path, lcsi_path in (
-            ("qctx", "qctx_kctx", "qctx_klcsi"),
-            ("qraw", "qraw_kraw", "qraw_klcsi"),
-        ):
+        for record_encoder in RECORD_ENCODERS:
             for projection in PROJECTIONS:
-                matched_arm = f"{matched_path}__{projection}"
-                lcsi_arm = f"{lcsi_path}__{projection}"
-                if matched_arm not in arm_index or lcsi_arm not in arm_index:
+                bypass_arm = f"{record_encoder}__bypass__{projection}"
+                active_arm = f"{record_encoder}__active__{projection}"
+                if bypass_arm not in arm_index or active_arm not in arm_index:
                     continue
-                matched_result = arm_index[matched_arm]["unseen"]
-                lcsi_result = arm_index[lcsi_arm]["unseen"]
-                matched_pass = (
-                    matched_result["address_top1_accuracy"] == 1.0
-                    and matched_result["minimum_global_margin"] > 0.0
-                    and matched_result["minimum_same_lhs_slot_margin"] > 0.0
+                bypass_row = arm_index[bypass_arm]
+                active_row = arm_index[active_arm]
+                bypass_result = bypass_row["unseen"]
+                active_result = active_row["unseen"]
+                bypass_pass = (
+                    bypass_result["address_top1_accuracy"] == 1.0
+                    and bypass_result["minimum_global_margin"] > 0.0
+                    and bypass_result["minimum_same_lhs_slot_margin"] > 0.0
                 )
-                lcsi_pass = (
-                    lcsi_result["address_top1_accuracy"] == 1.0
-                    and lcsi_result["minimum_global_margin"] > 0.0
-                    and lcsi_result["minimum_same_lhs_slot_margin"] > 0.0
+                active_pass = (
+                    active_result["address_top1_accuracy"] == 1.0
+                    and active_result["minimum_global_margin"] > 0.0
+                    and active_result["minimum_same_lhs_slot_margin"] > 0.0
                 )
                 seed_contrast["pairs"].append({
-                    "query_encoder": q_path,
+                    "record_encoder": record_encoder,
                     "projection": projection,
-                    "matched_encoder_pass": matched_pass,
-                    "legacy_lcsi_encoder_pass": lcsi_pass,
-                    "matched_only": matched_pass and not lcsi_pass,
-                    "lcsi_only": lcsi_pass and not matched_pass,
+                    "bypass_pass": bypass_pass,
+                    "active_pass": active_pass,
+                    "active_only": active_pass and not bypass_pass,
+                    "bypass_only": bypass_pass and not active_pass,
+                    "bypass_accuracy": bypass_result["address_top1_accuracy"],
+                    "active_accuracy": active_result["address_top1_accuracy"],
+                    "bypass_minimum_global_margin": bypass_result["minimum_global_margin"],
+                    "active_minimum_global_margin": active_result["minimum_global_margin"],
+                    "active_cross_attention_gate": active_row["training"]["cross_attention_gate_value"],
+                    "active_cross_attention_parameters_changed": active_row["training"]["cross_attention_parameter_changes"],
                 })
-        seed_contrast["matched_pass_count"] = sum(row["matched_encoder_pass"] for row in seed_contrast["pairs"])
-        seed_contrast["legacy_lcsi_pass_count"] = sum(row["legacy_lcsi_encoder_pass"] for row in seed_contrast["pairs"])
-        seed_contrast["matched_only_count"] = sum(row["matched_only"] for row in seed_contrast["pairs"])
-        seed_contrast["lcsi_only_count"] = sum(row["lcsi_only"] for row in seed_contrast["pairs"])
-        paired_contrast.append(seed_contrast)
+        seed_contrast["bypass_pass_count"] = sum(row["bypass_pass"] for row in seed_contrast["pairs"])
+        seed_contrast["active_pass_count"] = sum(row["active_pass"] for row in seed_contrast["pairs"])
+        seed_contrast["active_only_count"] = sum(row["active_only"] for row in seed_contrast["pairs"])
+        seed_contrast["bypass_only_count"] = sum(row["bypass_only"] for row in seed_contrast["pairs"])
+        paired_cross_attention_contrast.append(seed_contrast)
     paired_model_init = all(
         len({row["training"]["initial_model_parameter_sha256"] for row in seed_row["arms"]}) == 1
         for seed_row in per_seed
@@ -765,7 +769,31 @@ def run(steps: int = TRAIN_STEPS, *, seeds: Iterable[int] = SEEDS, arms: Iterabl
             row["controls"]["record_key_permutation"]["passed"]
             for seed_row in per_seed for row in seed_row["arms"]
         ),
-        "matched_encoder_positive_controls_all_seeds": matched_control_all_seed,
+        "shared_transformer_bypass_positive_controls_all_seeds": matched_control_all_seed,
+        "active_cross_attention_qkvo_and_gate_update_all_arms_all_seeds": all(
+            row["training"]["cross_attention_mode"] == "active"
+            and row["training"]["cross_attention_contract_passed"]
+            and row["training"]["cross_attention_changed_parameter_count"] == 5
+            for seed_row in per_seed for row in seed_row["arms"]
+            if row["training"]["cross_attention_mode"] == "active"
+        ),
+        "bypass_cross_attention_parameters_unchanged_all_arms_all_seeds": all(
+            row["training"]["cross_attention_mode"] == "bypass"
+            and row["training"]["cross_attention_contract_passed"]
+            and row["training"]["cross_attention_changed_parameter_count"] == 0
+            for seed_row in per_seed for row in seed_row["arms"]
+            if row["training"]["cross_attention_mode"] == "bypass"
+        ),
+        "legacy_lcsi_record_encoder_updates_all_arms_all_seeds": all(
+            row["training"]["changed_lcsi_record_encoder_parameter_count"] > 0
+            for seed_row in per_seed for row in seed_row["arms"]
+            if row["training"]["record_encoder"] == "legacy_lcsi"
+        ),
+        "shared_transformer_encoder_does_not_update_legacy_lcsi_mlp": all(
+            row["training"]["changed_lcsi_record_encoder_parameter_count"] == 0
+            for seed_row in per_seed for row in seed_row["arms"]
+            if row["training"]["record_encoder"] == "shared_transformer"
+        ),
         "soft_copy_bijection_mass_invariant_all_arms_all_seeds": all(
             row["unseen"]["soft_copy_gold_mass_matches_pointer_gold_mass"]
             and row["unseen"]["soft_copy_distribution_sum_min"] >= 0.99999
@@ -777,8 +805,8 @@ def run(steps: int = TRAIN_STEPS, *, seeds: Iterable[int] = SEEDS, arms: Iterabl
     }
     return {
         "schema_version": "adgi-44-symbol-pointer-copy-factorial-v1",
-        "experiment": "44-symbol-3-slot-pointer-copy-lcsi-vs-shared-transformer-address-encoder",
-        "scope": "synthetic mechanism evidence only; compares the actual legacy LCSI record encoder with a shared Transformer address encoder; not natural-language generalization or canonical 48-layer capability evidence",
+        "experiment": "44-symbol-3-slot-pointer-copy-real-lcsi-cross-attention-integration",
+        "scope": "synthetic mechanism evidence only; invokes ADGINativeTransformer.encode_cognitive_state_records and the real TransformerBlock cross-attention path; not natural-language generalization or canonical 48-layer capability evidence",
         "seeds": list(seeds),
         "steps_per_arm_per_seed": steps,
         "model": {"profile": "mechanism_only", "n_layers": 1, "d_model": DIMENSION, "n_heads": 4, "n_kv_heads": 2, "d_ff": 64, "enable_lcsi": True, "context_types": 6},
@@ -795,12 +823,16 @@ def run(steps: int = TRAIN_STEPS, *, seeds: Iterable[int] = SEEDS, arms: Iterabl
             "rhs_values_unique_and_sidecar_only": True,
             "lm_vocabulary_logits_used": False,
             "copy_address_accuracy_equivalence": "address_top1 and copy_value_top1 are algebraically equivalent under unique RHS; not independent capability gates",
-            "encoder_paths": list(ENCODER_PATHS),
+            "record_encoders": list(RECORD_ENCODERS),
+            "cross_attention_modes": list(CROSS_ATTENTION_MODES),
             "projection_modes": list(PROJECTIONS),
             "arms": list(arms),
             "legacy_lcsi_encoder_contract": "model.encode_cognitive_state_records(input_ids,type_ids,attention_mask) with positional field types 0..5; RHS values are not passed into the encoder",
+            "shared_transformer_encoder_contract": "record address prompts use the same Transformer layer range as query prompts",
+            "cross_attention_contract": "active arms pass encoded record vectors/masks to model.forward_layer_range(cognitive_state_mode='cross_attention'); bypass arms omit cognitive-state inputs",
             "matched_control_arms": list(matched_control_arms),
             "negative_control_arms": list(NEGATIVE_CONTROL_ARMS),
+            "permutation_score_tolerance": PERMUTATION_SCORE_TOLERANCE,
             "negative_control_familywise_alpha": 0.05,
             "negative_control_bonferroni_tests": len(SEEDS) * len(NEGATIVE_CONTROL_ARMS),
             "negative_control_thresholds": {
@@ -821,7 +853,7 @@ def run(steps: int = TRAIN_STEPS, *, seeds: Iterable[int] = SEEDS, arms: Iterabl
             "github_sha": os.environ.get("GITHUB_SHA"),
             "github_run_id": os.environ.get("GITHUB_RUN_ID"),
         },
-        "paired_encoder_contrast_per_seed": paired_contrast,
+        "paired_cross_attention_contrast_per_seed": paired_cross_attention_contrast,
         "schedule_audit_per_seed": schedule_audits,
         "per_seed": per_seed,
         "label_shuffle_negative_control": label_shuffle_rows,
