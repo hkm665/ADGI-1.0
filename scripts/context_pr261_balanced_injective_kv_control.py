@@ -25,7 +25,6 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import context_factorized_disjoint_namespace_native_kv as base
-from context_native_kv_hard_decoy_address_audit import _encode_side
 from context_unseen_symbol_kv_binding import VOCAB_SIZE
 
 MODES = ("fixed_identity", "shared_learnable")
@@ -41,6 +40,69 @@ CODE_POOL = tuple(range(VOCAB_SIZE))
 def _mode(values):
     counts = collections.Counter(int(x) for x in values)
     return min(counts, key=lambda x: (-counts[x], x))
+
+
+def _build_mismatch_b_map(mismatch_seed):
+    """Injectively map each held-out B factor to a distinct non-held-out B per A."""
+    rng = random.Random(int(mismatch_seed))
+    mapping = {}
+    heldout_pairs = set(base.HELDOUT_PAIRS)
+    for a in range(base.FACTOR_A_VALUES):
+        heldout_symbols = [
+            int(symbol_id) for symbol_id in base.HELDOUT_IDS
+            if base._factor_pair(symbol_id)[0] == a
+        ]
+        if not heldout_symbols:
+            continue
+        available_b = [
+            b for b in range(base.FACTOR_B_VALUES)
+            if (a, b) not in heldout_pairs
+        ]
+        if len(available_b) < len(heldout_symbols):
+            raise ValueError("not enough non-held-out B factors for injective mismatch")
+        for symbol_id, b_value in zip(
+            heldout_symbols, rng.sample(available_b, len(heldout_symbols))
+        ):
+            mapping[symbol_id] = b_value
+    mapped_pairs = [
+        (base._factor_pair(symbol_id)[0], b_value)
+        for symbol_id, b_value in mapping.items()
+    ]
+    if len(set(mapped_pairs)) != len(mapped_pairs):
+        raise AssertionError("one-sided mismatch transform is not injective")
+    if any(pair in heldout_pairs for pair in mapped_pairs):
+        raise AssertionError("mismatch transform must leave held-out inventory")
+    if any(
+        b_value == base._factor_pair(symbol_id)[1]
+        for symbol_id, b_value in mapping.items()
+    ):
+        raise AssertionError("mismatch transform must change every held-out address")
+    return mapping
+
+
+def _encode_side(model, symbol_ids, side: str, *, mismatch_seed=None):
+    if side not in {"query", "record"}:
+        raise ValueError("side must be query or record")
+    role = base.QUERY_ROLE_ID if side == "query" else base.RECORD_ROLE_ID
+    a_base = base.QUERY_A_BASE if side == "query" else base.RECORD_A_BASE
+    b_base = base.QUERY_B_BASE if side == "query" else base.RECORD_B_BASE
+    mismatch_map = _build_mismatch_b_map(mismatch_seed) if mismatch_seed is not None else None
+    prompts = []
+    for raw_id in symbol_ids:
+        symbol_id = int(raw_id)
+        a_value, b_value = base._factor_pair(symbol_id)
+        if mismatch_map is not None:
+            if symbol_id not in mismatch_map:
+                raise ValueError(f"no mismatch mapping for held-out symbol {symbol_id}")
+            b_value = mismatch_map[symbol_id]
+        prompts.append([
+            base.BOS_ID, role, a_base + a_value, b_base + b_value, base.SEP_ID
+        ])
+    prompt_tensor = torch.tensor(prompts, dtype=torch.long)
+    hidden = model.forward_layer_range(
+        model.token_embedding(prompt_tensor), layer_start=0, layer_end=1
+    )["hidden_states"][:, 4]
+    return hidden
 
 
 def _injective_codebook(program, rng):
@@ -215,6 +277,9 @@ def run(*, steps=600, programs_per_seed=PROGRAMS_PER_SEED, seeds=None):
             "modes": list(MODES),
             "rhs_code_pool": [min(CODE_POOL), max(CODE_POOL)],
             "rhs_values_injective_per_program": True,
+            "mismatch_transform": "per-A injective map from held-out B factors to distinct non-held-out B factors",
+            "mismatch_transform_injective": True,
+            "mismatch_outputs_outside_heldout_inventory": True,
             "target_code_rank_randomized": True,
             "positive_accuracy_minimum": POSITIVE_MIN,
             "positive_top1_lhs_minimum": POSITIVE_MIN,
