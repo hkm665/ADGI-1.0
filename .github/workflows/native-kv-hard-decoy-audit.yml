@@ -1,6 +1,13 @@
 name: Native KV hard-decoy address audit
 
 on:
+  push:
+    branches:
+      - chatgpt/kv-hard-decoy-address-audit-20261219
+    paths:
+      - "scripts/context_native_kv_hard_decoy_address_audit.py"
+      - "tests/test_context_native_kv_hard_decoy_address_audit.py"
+      - ".github/workflows/native-kv-hard-decoy-audit.yml"
   pull_request:
     branches:
       - chatgpt/adversarial-kv-address-interference-20261219
