@@ -122,3 +122,19 @@ The negative controls are essential:
 - A confirmed reset can make likelihoods differ, but a finite observation trace may still be ambiguous; the mere presence of an action is not proof of identification.
 
 This result depends on an independently validated reset transition, independent execution confirmation, and the assumption that the action does not itself control or reset the common-mode fault. If execution is unconfirmed, dynamics are misspecified, or the fault is action-coupled, the diagnosis must retain ambiguity. This is a finite binary synthetic identifiability study, not an integrated planner or real-world causal guarantee.
+
+
+## Action-conditioned identifiability boundary (v1.0)
+
+Observation-only data can leave a latent environment switch observationally
+equivalent to a shared common-mode sensor inversion. A confirmed reset action
+can break that symmetry only when its reset-to-state dynamics are independently
+validated and execution is externally confirmed. A commanded or unconfirmed
+reset is not intervention evidence. Even with a valid action constraint, some
+finite observation trajectories can remain ambiguous; the system must preserve
+the competing explanations when their likelihoods remain equal.
+
+The synthetic action-identifiability benchmark exhaustively compares passive,
+confirmed-reset, and unconfirmed-reset action sequences. It does not claim that
+actions always identify the cause, and it does not permit the diagnosed model
+to certify its own action execution or reset semantics.
