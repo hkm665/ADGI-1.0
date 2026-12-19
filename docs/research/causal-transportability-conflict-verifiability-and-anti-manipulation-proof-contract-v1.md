@@ -328,3 +328,8 @@ The [Long-Term Proof Preservation, Cryptographic Agility and Erasure Contract v1
 ## 20. Verifier conformance and proof interpretation
 
 The [Cross-Verifier Semantic Consistency and Reproducible Validation Contract v1](causal-transportability-cross-verifier-semantic-consistency-and-reproducible-validation-v1.md) adds versioned Validation Profile Manifests, execution records, replay bundles, semantic migration proofs and append-only verifier disagreement records. CREP proof completeness remains bounded by its declared inventory/query/scope; verifier agreement does not prove correctness, and unresolved material semantic disagreement blocks consequential use.
+
+
+## 21. Governance proof for normative profile changes
+
+The [Validation Specification Governance and Anti-Rollback Contract v1](causal-transportability-validation-specification-governance-and-anti-rollback-v1.md) defines NCP, typed C0–C5 change classes, role separation, test-corpus stewardship, approval-to-activation separation, anti-rollback and emergency containment. CREP may verify only the declared governance inventory and checkpoint boundary; transparency does not confer authority or semantic correctness.
