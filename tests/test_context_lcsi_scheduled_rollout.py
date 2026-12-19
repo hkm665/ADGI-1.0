@@ -43,6 +43,15 @@ class LCSIScheduledRolloutTests(unittest.TestCase):
         self.assertFalse(evidence["oracle_path_read_by_training_loop"])
         self.assertEqual(evidence["teacher_forcing_probability_first"], 0.5)
         self.assertEqual(evidence["teacher_forcing_probability_last"], 0.0)
+        coverage = evidence["rollout_coverage"]
+        self.assertGreater(coverage["examples"], 0)
+        self.assertGreater(coverage["supervised_hops"], 0)
+        self.assertGreaterEqual(coverage["predicted_invalid_addresses"], 0)
+        self.assertGreaterEqual(coverage["constant_terminations"], 0)
+        self.assertGreaterEqual(coverage["cycle_terminations"], 0)
+        self.assertGreaterEqual(coverage["max_hop_exhaustions"], 0)
+        self.assertGreaterEqual(coverage["invalid_address_rate"], 0.0)
+        self.assertLessEqual(coverage["invalid_address_rate"], 1.0)
         self.assertTrue(model.training is False)
         self.assertTrue(reader.training is False)
 
