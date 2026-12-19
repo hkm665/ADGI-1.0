@@ -33,8 +33,12 @@ class CapabilityRegistryTests(unittest.TestCase):
         self.assertIn('adgi.runtime', report['runtime_reachable_modules'])
         self.assertIn('adgi', report['runtime_reachable_modules'])
         self.assertIn('adgi.capability_registry', report['runtime_reachable_modules'])
+        self.assertIn('adgi.nlp_system', report['standalone_api_modules'])
+        self.assertIn('adgi.nlp_system', report['standalone_api_notes'])
         self.assertEqual(report['module_count'], report['runtime_reachable_count'] + report['unreachable_count'])
         self.assertIn('limitations', report)
+        self.assertIn('adgi.nlp_system', report['standalone_subsystems'])
+        self.assertIn('adgi.nlp_system', report['unreachable_modules'])
         self.assertEqual(report['unreachable_non_entrypoint_count'], 0)
 
     def test_cli_audit_and_capabilities(self):
