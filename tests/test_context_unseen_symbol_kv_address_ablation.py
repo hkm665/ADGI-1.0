@@ -77,6 +77,24 @@ class AddressSupervisionAblationTests(unittest.TestCase):
         self.assertIsNone(rows[0]["per_hop_gold_record_attention_mass"][1])
         self.assertEqual(rows[0]["per_hop_error_type"][1], "query_propagation_error")
 
+    def test_unreached_hops_are_none_and_excluded_from_aggregation(self):
+        from unittest import mock
+        import scripts.context_unseen_symbol_kv_address_ablation as experiment
+        program = make_program(random.Random(73), 2, HELDOUT_IDS)
+        trace = [{
+            "query": program["path"][0],
+            "top1_lhs": program["path"][0],
+            "predicted_next": program["path"][1],
+            "record_attention": [1.0 / len(program["records"])] * len(program["records"]),
+        }]
+        with mock.patch.object(experiment, "predict",
+                               return_value=(program["target"], trace)):
+            rows = evaluate(None, None, [program])
+        self.assertEqual(rows[0]["per_hop_query_identity"], [True, None])
+        self.assertEqual(rows[0]["per_hop_lhs_hit"], [True, None])
+        self.assertEqual(rows[0]["per_hop_token_correct"], [True, None])
+        self.assertEqual(rows[0]["per_hop_error_type"][1], "early_termination")
+
     def test_eval_reports_gold_record_attention_mass(self):
         from scripts.context_unseen_symbol_kv_address_ablation import build_model
         model = build_model(2718).eval()
