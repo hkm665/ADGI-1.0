@@ -1,0 +1,75 @@
+import unittest
+
+from scripts import context_44_symbol_pointer_factorial as experiment
+
+
+class Frozen44SymbolPointerFactorialTests(unittest.TestCase):
+    def test_frozen_inventory_is_exact_and_disjoint(self):
+        data = experiment.build_seed_data(1729)
+        audit = experiment._inventory_audit(data)
+        self.assertTrue(all(audit.values()))
+        self.assertEqual(len(experiment.ALL_PAIRS), 44)
+        self.assertEqual(len(experiment.TRAIN_PAIRS), 32)
+        self.assertEqual(len(experiment.HELDOUT_PAIRS), 12)
+        self.assertEqual(len(experiment.TRAIN_KEYS), 96)
+        self.assertEqual(len(experiment.HELDOUT_KEYS), 36)
+        self.assertEqual(len(experiment.ALL_KEYS), 132)
+        self.assertTrue(set(experiment.TRAIN_PAIRS).isdisjoint(experiment.HELDOUT_PAIRS))
+
+    def test_query_record_factor_and_slot_token_namespaces_are_disjoint(self):
+        data = experiment.build_seed_data(2718)
+        query = experiment._prompt_ids(
+            experiment.TRAIN_KEYS, "query", data["query_maps"]
+        ).reshape(-1).tolist()
+        record = experiment._prompt_ids(
+            experiment.TRAIN_KEYS, "record", data["record_maps"]
+        ).reshape(-1).tolist()
+        controls = {
+            experiment.BOS_ID, experiment.SEP_ID,
+            experiment.QUERY_ROLE_ID, experiment.RECORD_ROLE_ID,
+        }
+        self.assertTrue(
+            (set(query) - controls).isdisjoint(set(record) - controls)
+        )
+        self.assertTrue(set(data["rhs_map"].values()).isdisjoint(set(query) | set(record)))
+
+    def test_rhs_mapping_is_bijective_and_every_slot_shares_lhs(self):
+        data = experiment.build_seed_data(3141)
+        self.assertEqual(len(set(data["rhs_map"].values())), 132)
+        for a, b in experiment.ALL_PAIRS:
+            values = {
+                data["rhs_map"][(a, b, slot)]
+                for slot in range(experiment.SLOT_COUNT)
+            }
+            self.assertEqual(len(values), 3)
+
+    def test_derangements_have_no_fixed_points(self):
+        values = list(range(132))
+        mapping = experiment._derangement(values, __import__("random").Random(9))
+        self.assertEqual(set(mapping), set(values))
+        self.assertEqual(set(mapping.values()), set(values))
+        self.assertTrue(all(mapping[value] != value for value in values))
+
+    def test_one_step_smoke_emits_all_twelve_factorial_arms(self):
+        result = experiment.run(
+            steps=1, seeds=(1729,), include_negative_control=False
+        )
+        self.assertEqual(len(result["per_seed"]), 1)
+        rows = result["per_seed"][0]["arms"]
+        self.assertEqual(len(rows), 12)
+        self.assertEqual(
+            {tuple(row["arm"]) for row in rows},
+            set(experiment.ARMS),
+        )
+        for row in rows:
+            self.assertEqual(row["training"]["per_step_train_only_audit_pass_count"], 1)
+            self.assertTrue(row["training"]["per_step_train_only_audit_all_pass"])
+            self.assertIn("record_value_derangement", row["controls"])
+            self.assertIn("record_key_permutation", row["controls"])
+            self.assertEqual(
+                row["candidate_order"]["base"]["global_margin_denominator"], 36
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
