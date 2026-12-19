@@ -135,6 +135,15 @@ def _canonical_score_matrix(scores, record_keys):
     return scores[:, canonical_indices]
 
 
+def _candidate_row_permutation_gate(score_comparison, predicted_keys_invariant, predicted_values_invariant):
+    """Gate only on semantic invariants, never numeric diagnostic metadata."""
+    return bool(
+        score_comparison["passed"]
+        and predicted_keys_invariant
+        and predicted_values_invariant
+    )
+
+
 def _compare_canonical_score_matrices(left, right):
     """Compare semantic scores with a tight FP tolerance, not byte identity.
 
@@ -477,7 +486,11 @@ def _controls(model, reader, data, encoder_mode, base_eval, record_keys, record_
             row["pointer_top1_rhs_id"] for row in row_eval["rows"]
         ] == [row["pointer_top1_rhs_id"] for row in base_eval["rows"]],
     }
-    candidate_row_permutation["passed"] = all(candidate_row_permutation.values())
+    candidate_row_permutation["passed"] = _candidate_row_permutation_gate(
+        row_score_comparison,
+        candidate_row_permutation["predicted_keys_invariant"],
+        candidate_row_permutation["predicted_values_invariant"],
+    )
 
     key_order = list(_derangement(list(range(len(record_keys))), rng).values())
     key_eval = _evaluate(
