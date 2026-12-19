@@ -364,3 +364,8 @@ Key precedence:
 - Closure is bounded to authenticated inventories and declared query semantics. Missing inventories or partitions remain OPEN/PARTIAL, not zero omissions.
 - A claim revalidated under the new trust basis receives a new immutable revision; old provenance is never overwritten.
 - Migration completion does not satisfy SCC, Decision Policy, Admission, Dispatch or EFA requirements.
+
+
+## 20. Attestation evidence in clean-room reconstitution
+
+The [Remote Attestation Trust-Chain and Measurement-Coverage Contract v1](causal-transportability-remote-attestation-trust-chain-and-measurement-coverage-v1.md) requires imported RAE, Endorsements, Reference Value Packages, Appraisal Policies and Attestation Results from a compromised trust domain to remain quarantined until their lineage and dependency closure are reconciled. A clean verifier or destination does not make imported attestation evidence clean.
