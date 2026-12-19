@@ -19,7 +19,7 @@ class IterativeKVPerHopTraceTests(unittest.TestCase):
         self.assertGreaterEqual(trace["hop_count"], 1)
         first = trace["hops"][0]
         self.assertIn("attention_mass_on_matching_lhs", first)
-        self.assertIn("retrieved_value_state", first)
+        self.assertIn("rhs_copy_distribution_topk", first)
         self.assertIn("top_token_predictions", first)
         self.assertIn("state_transition", first)
 
