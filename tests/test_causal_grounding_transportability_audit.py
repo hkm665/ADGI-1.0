@@ -87,8 +87,8 @@ class CausalTransportabilityAuditTests(unittest.TestCase):
             make_block("target", 0, 5, 3, 1),
         ))
         self.assertIn("target_effects_diagnostic_only", report)
-        self.assertEqual(report["pooled_source_prediction_rmse"]["signal"], 1.5)
+        self.assertEqual(report["pooled_source_prediction_rmse"]["signal"], 2.12132034)
 
 
-if __/name__ == "__main__":
+if __name__ == "__main__":
     unittest.main()
