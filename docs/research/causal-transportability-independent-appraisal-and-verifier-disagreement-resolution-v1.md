@@ -361,3 +361,8 @@ These are design inputs only. They do not prove ADGI verifier independence, comp
 ---
 
 **Freeze:** Research-only. No code, tests, CI, PR, merge or deployment.
+
+
+## Related research update — verifier appraisal supply-chain poisoning
+
+Supply-chain poisoning and independent reference-value reconstruction are specified in [Verifier Appraisal Supply-Chain Poisoning and Reference-Value Revalidation](causal-transportability-verifier-appraisal-supply-chain-poisoning-and-reference-value-revalidation-v1.md). IAP/IDM/VDR must bind the exact RVR/APR/AIM generations and shared upstream dependencies; this specialization does not replace the no-majority-vote rule.
