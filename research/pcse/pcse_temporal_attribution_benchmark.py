@@ -23,8 +23,8 @@ def build():
         ["healthy", "stuck"], {"normal": 0.9, "failed_noop": 0.1},
         {"healthy": 0.9, "stuck": 0.1},
         mechanism_prior={"A": 0.5, "B": 0.5},
-        telemetry={"normal": {"executed": 0.99, "not_executed": 0.01},
-                   "failed_noop": {"executed": 0.01, "not_executed": 0.99}},
+        telemetry={"normal": {"executed": 0.9999, "not_executed": 0.0001},
+                   "failed_noop": {"executed": 0.0001, "not_executed": 0.9999}},
         sensor_channels={
             "healthy": {"start": {"start": 1.0}, "red": {"red": 1.0},
                         "blue": {"blue": 1.0}, "green": {"green": 1.0},
