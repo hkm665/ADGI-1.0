@@ -71,14 +71,27 @@ def test_sample_efficiency_subsets_are_nested_and_have_exact_sizes():
 def test_training_and_heldout_evaluator_emit_relabeling_invariance_control():
     model, training = train_one(seed=1729, steps=5)
     result = evaluate(model)
+    expected_ordered_pairs = sum(
+        1 for a, b in HELDOUT_PAIRS if a < b and (b, a) in set(HELDOUT_PAIRS)
+    )
     assert training["steps"] == 5
-    assert 0.0 <= result["heldout_accuracy"] <= 1.0
-    assert 0.0 <= result["record_relabeling_invariance_accuracy"] <= 1.0
-    assert 0.0 <= result["ordered_pair_swap_distinguishability_accuracy"] <= 1.0
-    assert result["ordered_pair_swap_count"] == 5
+    assert torch.isfinite(torch.tensor(training["loss_first_20"]))
+    assert torch.isfinite(torch.tensor(training["loss_last_20"]))
+    assert result["ordered_pair_swap_count"] == expected_ordered_pairs == 5
     assert len(result["heldout_predictions"]) == len(HELDOUT_PAIRS)
     assert len(result["heldout_targets"]) == len(HELDOUT_PAIRS)
+    assert result["heldout_targets"] == [ALL_PAIRS.index(pair) for pair in HELDOUT_PAIRS]
     assert len(result["relabeling_targets"]) == len(HELDOUT_PAIRS)
+
+
+def test_zeroed_factor_model_fails_heldout_retrieval():
+    model = FactorAddressModel()
+    with torch.no_grad():
+        for parameter in model.parameters():
+            parameter.zero_()
+    result = evaluate(model)
+    assert result["heldout_accuracy"] < 0.50
+    assert result["ordered_pair_swap_count"] == 5
 
 
 def test_label_shuffle_control_is_explicitly_a_permuted_training_target():
