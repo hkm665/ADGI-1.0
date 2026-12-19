@@ -119,7 +119,11 @@ class NativeEvidenceSFTCliTests(unittest.TestCase):
                 for name, value in before_resume.items()
             ))
             self.assertEqual(len(metadata["train_group_ids"]) + len(metadata["validation_group_ids"]), 3)
-            self.assertEqual(json.loads(completed.stdout)["global_step"], 1)
+            report = json.loads(completed.stdout)
+            self.assertEqual(report["global_step"], 1)
+            self.assertTrue(report["checkpoint_saved"])
+            self.assertEqual(report["checkpoint_kind"], "partial_inference_snapshot")
+            self.assertFalse(report["resume_supported"])
 
 
 if __name__ == "__main__":
