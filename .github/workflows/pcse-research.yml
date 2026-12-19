@@ -1,0 +1,41 @@
+name: PCSE research validation
+
+on:
+  push:
+    branches:
+      - chatgpt/pcse-regime-shift-20261219
+    paths:
+      - "research/pcse/**"
+      - ".github/workflows/pcse-research.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pcse-cloud-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout research branch
+        uses: actions/checkout@v4
+        with:
+          ref: chatgpt/pcse-regime-shift-20261219
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile PCSE research modules
+        run: python -m compileall -q research/pcse
+      - name: Run focused PCSE tests
+        working-directory: research/pcse
+        run: python -m unittest -v test_pcse_action_diagnostics test_pcse_joint_belief test_pcse_forecast_ledger test_pcse_regime_shift
+      - name: Run joint hidden-state benchmark
+        working-directory: research/pcse
+        run: python pcse_joint_belief_benchmark.py
+      - name: Upload benchmark result
+        uses: actions/upload-artifact@v4
+        with:
+          name: pcse-joint-belief-${{ github.sha }}
+          path: research/pcse/pcse_joint_belief_benchmark.json
+          if-no-files-found: error
