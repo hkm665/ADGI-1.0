@@ -57,6 +57,9 @@ jobs:
       - name: Run calibrated windowed sequential discovery benchmark
         working-directory: research/pcse
         run: python pcse_windowed_sequential_discovery_benchmark.py
+      - name: Run proposal-gain calibration benchmark
+        working-directory: research/pcse
+        run: python pcse_windowed_proposal_gain_calibration_benchmark.py
       - name: Upload benchmark result
         uses: actions/upload-artifact@v4
         with:
@@ -70,4 +73,5 @@ jobs:
             research/pcse/pcse_multi_regime_discovery_benchmark.json
             research/pcse/pcse_paired_multiregime_benchmark.json
             research/pcse/pcse_windowed_sequential_discovery_benchmark.json
+            research/pcse/pcse_windowed_proposal_gain_calibration_benchmark.json
           if-no-files-found: error
