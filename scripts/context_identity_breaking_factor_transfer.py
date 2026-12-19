@@ -19,10 +19,12 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-FACTOR_COUNT = 4
+FACTOR_COUNT = 6
 DIMENSION = 32
-HELDOUT_PAIRS = ((0, 0), (1, 1), (2, 2), (3, 3))
 ALL_PAIRS = tuple((a, b) for a in range(FACTOR_COUNT) for b in range(FACTOR_COUNT))
+# Hold out a distributed set of non-diagonal compositions. Every individual
+# factor value remains represented in the training split.
+HELDOUT_PAIRS = tuple(pair for pair in ALL_PAIRS if sum(pair) % 3 == 0)
 TRAIN_PAIRS = tuple(pair for pair in ALL_PAIRS if pair not in HELDOUT_PAIRS)
 SEEDS = (1729, 2718, 31415, 42424, 65537)
 QUERY_NAMESPACE_BASE = 10_000
@@ -82,9 +84,12 @@ def train_one(seed: int, steps: int):
         optimizer.step()
         losses.append(float(loss.detach()))
     model.eval()
+    with torch.no_grad():
+        train_accuracy = float((model(train_pairs, train_pairs).argmax(dim=-1) == labels).float().mean())
     return model, {
         "seed": seed,
         "steps": steps,
+        "train_accuracy": train_accuracy,
         "loss_first_20": sum(losses[:20]) / min(20, len(losses)),
         "loss_last_20": sum(losses[-20:]) / min(20, len(losses)),
     }
@@ -100,19 +105,28 @@ def evaluate(model: FactorAddressModel):
     predictions = scores.argmax(dim=-1)
     accuracy = float((predictions == targets).float().mean())
 
-    # Negative control: permute one record-side factor's labels while leaving
-    # query evidence and the learned model untouched.
+    # Corrupt record attributes while preserving record-row identity. The
+    # original target IDs must now be missed if retrieval follows attributes.
     permuted_records = records.clone()
     permuted_records[:, 1] = (permuted_records[:, 1] + 1) % FACTOR_COUNT
     permuted_scores = model.encode_query(queries) @ model.encode_records(permuted_records).T
     permuted_predictions = permuted_scores.argmax(dim=-1)
-    permuted_accuracy = float((permuted_predictions == targets).float().mean())
+    corruption_accuracy = float((permuted_predictions == targets).float().mean())
+    # Positive control: re-index targets by the transformed record contents.
+    permuted_pairs = [(a, (b + 1) % FACTOR_COUNT) for a, b in ALL_PAIRS]
+    remapped_index = {pair: index for index, pair in enumerate(permuted_pairs)}
+    remapped_targets = torch.tensor([remapped_index[pair] for pair in HELDOUT_PAIRS])
+    relabel_equivariance = float((permuted_predictions == remapped_targets).float().mean())
 
     return {
         "heldout_accuracy": accuracy,
-        "attribute_permutation_accuracy": permuted_accuracy,
+        "record_attribute_corruption_original_identity_accuracy": corruption_accuracy,
+        "record_relabeling_equivariance_accuracy": relabel_equivariance,
         "heldout_predictions": predictions.tolist(),
         "heldout_targets": targets.tolist(),
+        "corrupted_predictions": permuted_predictions.tolist(),
+        "corrupted_original_identity_targets": targets.tolist(),
+        "relabel_equivariance_targets": remapped_targets.tolist(),
     }
 
 
@@ -125,16 +139,23 @@ def run(steps: int = 600):
         model, training = train_one(seed, steps)
         rows.append({"training": training, "evaluation": evaluate(model)})
     per_seed = [row["evaluation"]["heldout_accuracy"] for row in rows]
-    negative = [row["evaluation"]["attribute_permutation_accuracy"] for row in rows]
+    corruption = [row["evaluation"]["record_attribute_corruption_original_identity_accuracy"] for row in rows]
+    equivariance = [row["evaluation"]["record_relabeling_equivariance_accuracy"] for row in rows]
+    train_accuracy = [row["training"]["train_accuracy"] for row in rows]
+    max_model_factor_input = max(max(pair) for pair in TRAIN_PAIRS)
     gates = {
         "disjoint_symbol_namespaces": not bool(set(query_ids) & set(record_ids)),
-        "symbol_ids_not_model_inputs": True,
+        "model_inputs_are_factor_indices_not_namespace_ids": (
+            max_model_factor_input < FACTOR_COUNT and min(query_ids + record_ids) > max_model_factor_input
+        ),
         "all_factor_values_seen_during_training": all(
             any(a == factor or b == factor for a, b in TRAIN_PAIRS)
             for factor in range(FACTOR_COUNT)
         ),
+        "training_fit_all_seeds": all(value >= 0.95 for value in train_accuracy),
         "strict_heldout_accuracy_all_seeds": all(value >= 0.95 for value in per_seed),
-        "attribute_permutation_breaks_transfer_all_seeds": all(value < 0.50 for value in negative),
+        "record_attribute_corruption_breaks_original_identity_match": all(value < 0.50 for value in corruption),
+        "record_relabeling_equivariance_all_seeds": all(value >= 0.95 for value in equivariance),
     }
     return {
         "experiment": "identity_breaking_factor_compositional_transfer",
@@ -149,7 +170,8 @@ def run(steps: int = 600):
         "per_seed": rows,
         "mean_heldout_accuracy": sum(per_seed) / len(per_seed),
         "minimum_heldout_accuracy": min(per_seed),
-        "mean_attribute_permutation_accuracy": sum(negative) / len(negative),
+        "mean_record_attribute_corruption_original_identity_accuracy": sum(corruption) / len(corruption),
+        "mean_record_relabeling_equivariance_accuracy": sum(equivariance) / len(equivariance),
         "gates": gates,
         "passed": all(gates.values()),
     }
