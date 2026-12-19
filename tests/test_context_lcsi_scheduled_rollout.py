@@ -41,11 +41,16 @@ class LCSIScheduledRolloutTests(unittest.TestCase):
         renamed = _variant(program, "renaming")
         self.assertNotEqual(renamed["query_variable"], program["query_variable"])
         self.assertEqual(len(renamed["path"]), len(program["path"]))
-        self.assertEqual(
-            set(renamed["path"]),
-            {lhs for lhs, _op, rhs in renamed["records"] if rhs in range(10, 22)}
-            | {renamed["path"][-1]},
-        )
+        self.assertEqual(renamed["path"][0], renamed["query_variable"])
+        for current, following in zip(renamed["path"], renamed["path"][1:]):
+            self.assertTrue(any(
+                lhs == current and rhs == following
+                for lhs, _op, rhs in renamed["records"]
+            ))
+        self.assertTrue(any(
+            lhs == renamed["path"][-1] and rhs == renamed["target"]
+            for lhs, _op, rhs in renamed["records"]
+        ))
         self.assertEqual(program["path"], [10, 11, 12])
 
     def test_rollout_lhs_and_query_use_identical_contextual_address_encoder(self):
