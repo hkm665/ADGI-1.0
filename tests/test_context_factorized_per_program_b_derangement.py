@@ -82,5 +82,5 @@ def test_paired_sign_test_counts_logical_programs_not_corruption_draws():
     assert result["discordant_logical_programs"] == 3
     assert result["one_sided_exact_sign_test_p"] == 1 / 8
     assert result["familywise_adjusted_alpha"] == 0.01 / (
-        len(base.SEEDS) * len(base.EVAL_DEPTHS)
+        len(base.SEEDS) * len(base.EVAL_DEPTHS) * 2 * 2
     )
