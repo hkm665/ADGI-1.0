@@ -13,12 +13,12 @@ class IndependentEvidenceCalibrator:
     TARGETS = ("execution_success", "dynamics_validity")
 
     def __init__(self, *, trusted_sources, alpha=1.0, beta=1.0,
-                 min_samples=8, max_age=None):
+                 min_samples=8):
         if not trusted_sources or alpha <= 0 or beta <= 0 or min_samples < 1:
             raise ValueError("trusted_sources, positive priors and min_samples required")
         self.trusted_sources = set(trusted_sources)
         self.alpha, self.beta = float(alpha), float(beta)
-        self.min_samples, self.max_age = int(min_samples), max_age
+        self.min_samples = int(min_samples)
         self._records = {}
         self._regime = {target: "default" for target in self.TARGETS}
         self._history = []
@@ -59,8 +59,25 @@ class IndependentEvidenceCalibrator:
             reasons.append("shared_or_unknown_failure_domain")
         if regime_id != self._regime[target]:
             reasons.append("stale_regime")
-        if partition == "validation" and leakage_group is None:
-            reasons.append("missing_validation_group")
+        if leakage_group is None:
+            reasons.append("missing_leakage_group")
+        else:
+            overlaps = [
+                prior for prior in self._records.values()
+                if prior["target"] == target
+                and prior["regime_id"] == regime_id
+                and prior["leakage_group"] == leakage_group
+                and prior["partition"] != partition
+            ]
+            if overlaps:
+                reasons.append("cross_partition_leakage_group")
+                # Retroactively quarantine both sides so insertion order cannot
+                # leak validation outcomes into a calibration posterior.
+                for prior in overlaps:
+                    prior["accepted"] = False
+                    prior["scored"] = False
+                    if "cross_partition_leakage_group" not in prior["quarantine_reasons"]:
+                        prior["quarantine_reasons"].append("cross_partition_leakage_group")
         accepted = not reasons and partition == "calibration"
         scored = not reasons and partition == "validation"
         row = {
