@@ -40,7 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-if __name__ == "__main__" and "--help" in sys.argv:
+if __name__ == "__main__" and any(arg in {"--help", "-h"} for arg in sys.argv[1:]):
     build_parser().print_help()
     raise SystemExit(0)
 
