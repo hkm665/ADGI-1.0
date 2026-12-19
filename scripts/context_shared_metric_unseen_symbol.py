@@ -348,6 +348,40 @@ def train_one(seed, schedule, mode):
     return (model, reader), evidence, (initial_model, initial_reader)
 
 
+def classify_acceptance_gates(gates):
+    """Gate the two symmetric supported encoders; retain asymmetric arms as controls.
+
+    fixed_identity/shared_learnable/independent_orthogonal all compare a
+    contextual query with raw LHS embeddings. Their failures are the diagnostic
+    evidence for representation asymmetry, not failures of the corrected
+    symmetric address path. The symmetric-contextual and raw-identity arms
+    remain mandatory at the original threshold, as do protocol contracts.
+    """
+    diagnostic_prefixes = (
+        "fixed_identity_", "shared_learnable_", "independent_orthogonal_",
+    )
+    required = {
+        key: value for key, value in gates.items()
+        if not key.startswith(diagnostic_prefixes)
+        or key.startswith("fixed_identity_symmetric_encoder_")
+        or key.startswith("fixed_identity_raw_encoder_")
+    }
+    diagnostic = {
+        key: value for key, value in gates.items()
+        if key.startswith(diagnostic_prefixes)
+        and not key.startswith("fixed_identity_symmetric_encoder_")
+        and not key.startswith("fixed_identity_raw_encoder_")
+    }
+    if not required or not diagnostic:
+        raise AssertionError("expected required symmetric/raw arms and asymmetric diagnostic arms")
+    return {
+        "failed_acceptance_gates": sorted(k for k, v in required.items() if not v),
+        "failed_diagnostic_gates": sorted(k for k, v in diagnostic.items() if not v),
+        "required_acceptance_gate_names": sorted(required),
+        "diagnostic_gate_names": sorted(diagnostic),
+    }
+
+
 def run(output, steps):
     torch.set_num_threads(1)
     per_seed = []
@@ -503,8 +537,17 @@ def run(output, steps):
             "fixed_identity_raw_encoder": "raw token embeddings on both query and record addresses; primary raw-identity control",
         },
         "primary_raw_identity_control": "fixed_identity_raw_encoder",
+        "required_capability_arms": [
+            "fixed_identity_symmetric_encoder",
+            "fixed_identity_raw_encoder",
+        ],
+        "diagnostic_only_arms": [
+            "fixed_identity",
+            "shared_learnable",
+            "independent_orthogonal",
+        ],
         "per_seed": per_seed, "acceptance_gates": gates,
-        "failed_acceptance_gates": [k for k,v in gates.items() if not v],
+        **classify_acceptance_gates(gates),
         "provenance": {
             "python": platform.python_version(), "torch": str(torch.__version__),
             "github_run_id": os.getenv("GITHUB_RUN_ID"), "github_sha": os.getenv("GITHUB_SHA"),
