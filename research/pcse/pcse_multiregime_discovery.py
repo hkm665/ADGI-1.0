@@ -85,6 +85,10 @@ class MultiRegimeMechanismDiscovery:
             regime_index, best_probability = self._best_regime(regimes[key], outcome)
             if regime_index is not None and best_probability >= self.anomaly_threshold:
                 statuses[event["event_id"]] = f"known_regime_{regime_index}"
+                # A return to any known regime breaks a candidate anomaly run.
+                # Otherwise sparse iid noise can accumulate across long periods
+                # and eventually masquerade as one persistent new mechanism.
+                pending[key] = []
                 continue
 
             statuses[event["event_id"]] = "candidate_pending"
