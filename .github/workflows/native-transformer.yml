@@ -259,6 +259,23 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_iterative_kv_memory_ablation.py
+      - name: Iterative KV per-hop execution trace diagnostics
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_iterative_kv_per_hop_trace.py --output artifacts/context_iterative_kv_per_hop_trace.json
+      - name: Upload iterative KV per-hop trace evidence immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-iterative-kv-per-hop-trace
+          path: artifacts/context_iterative_kv_per_hop_trace.json
+          if-no-files-found: warn
+      - name: Iterative KV per-hop trace regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_iterative_kv_per_hop_trace.py
       - name: Held-out variable-symbol iterative KV generalization experiment
         if: always()
         env:
