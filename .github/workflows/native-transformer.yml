@@ -337,6 +337,23 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_factorized_disjoint_namespace_native_kv_v2.py
+      - name: Native KV adversarial address-interference stress experiment
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_native_kv_adversarial_address_interference.py --output artifacts/native_kv_adversarial_address_interference.json
+      - name: Upload adversarial address-interference evidence immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-native-kv-adversarial-address-interference
+          path: artifacts/native_kv_adversarial_address_interference.json
+          if-no-files-found: warn
+      - name: Native KV adversarial address-interference regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_native_kv_adversarial_address_interference.py
       - name: Verify required iterative KV evidence files
         if: always()
         run: |
@@ -350,6 +367,9 @@ jobs:
           test -f tests/test_context_factorized_disjoint_namespace_native_kv.py
           test -s artifacts/context_factorized_disjoint_namespace_native_kv.json
           test -s artifacts/context_factorized_disjoint_namespace_native_kv_v2.json
+          test -f scripts/context_native_kv_adversarial_address_interference.py
+          test -f tests/test_context_native_kv_adversarial_address_interference.py
+          test -s artifacts/native_kv_adversarial_address_interference.json
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -368,4 +388,5 @@ jobs:
             artifacts/context_shared_metric_unseen_symbol.json
             artifacts/context_factorized_disjoint_namespace_native_kv.json
             artifacts/context_factorized_disjoint_namespace_native_kv_v2.json
+            artifacts/native_kv_adversarial_address_interference.json
           if-no-files-found: error
