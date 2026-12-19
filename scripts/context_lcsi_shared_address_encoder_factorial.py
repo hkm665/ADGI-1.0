@@ -440,8 +440,10 @@ def _evaluate_controls(model, reader, data: dict, arm: str, unseen: dict) -> dic
     deranged_rhs = {
         key: data["rhs_derangement"][data["rhs_map"][key]] for key in ALL_KEYS
     }
+    deranged_rhs_rows = [deranged_rhs[key] for key in ALL_KEYS]
     value_reordered = _evaluate(
-        model, reader, data, HELDOUT_KEYS, ALL_KEYS, arm, rhs_map=deranged_rhs,
+        model, reader, data, HELDOUT_KEYS, ALL_KEYS, arm,
+        candidate_rhs_ids=deranged_rhs_rows,
     )
     value_scores = torch.tensor(value_reordered["score_matrix"], dtype=torch.float64)
     expected_deranged_rhs = [deranged_rhs[tuple(row["pointer_top1_record_key"])] for row in unseen["rows"]]
@@ -477,6 +479,10 @@ def _evaluate_controls(model, reader, data: dict, arm: str, unseen: dict) -> dic
             "max_abs_address_score_delta": float((base_scores - value_scores).abs().max().item()),
             "copy_reads_deranged_sidecar": actual_deranged_rhs == expected_deranged_rhs,
             "all_selected_values_changed": all(a != b for a, b in zip(original_predicted_rhs, actual_deranged_rhs)),
+            "copy_accuracy_against_original_gold": value_reordered["copy_value_top1_accuracy"],
+            "end_to_end_accuracy_against_original_gold": value_reordered["address_top1_accuracy"] if value_reordered["copy_value_top1_accuracy"] == 0.0 else statistics.mean(
+                row["address_top1_correct"] and row["copy_value_top1_correct"] for row in value_reordered["rows"]
+            ),
             "passed": (
                 torch.equal(base_scores, value_scores)
                 and actual_deranged_rhs == expected_deranged_rhs
