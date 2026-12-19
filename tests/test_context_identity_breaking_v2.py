@@ -41,6 +41,7 @@ def test_query_and_record_prompts_use_disjoint_randomized_namespaces():
     assert set(SEMANTIC_ENTITY_IDS).isdisjoint(set(query.reshape(-1).tolist()))
     assert set(SEMANTIC_ENTITY_IDS).isdisjoint(set(record.reshape(-1).tolist()))
     assert data["query_factor_mapping_sha256"] != data["record_factor_mapping_sha256"]
+    assert _schedule_audit(data)["query_record_token_namespaces_disjoint"]
 
 
 def test_factor_and_rhs_mappings_are_randomized_per_seed():
