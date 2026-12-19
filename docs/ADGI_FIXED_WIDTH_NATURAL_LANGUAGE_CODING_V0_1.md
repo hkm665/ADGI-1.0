@@ -66,3 +66,23 @@ embedding/output matrix for all Unicode scalar values.
 The tests cover Chinese and English entries, unknown Unicode, emoji, control
 characters, exact round-trip, stable metadata, fixed-width byte packing, and
 separate storage/sequence measurements.
+
+
+## Initial micro-measurement (illustrative only)
+
+A local smoke measurement with six manually approved entries (three Chinese
+and three English multi-character expressions) produced:
+
+| Sample | UTF-8 bytes | Unicode scalars | ADGI code units | 32-bit code bytes | Encoded/source bytes |
+|---|---:|---:|---:|---:|---:|
+| Chinese sentence | 60 | 20 | 9 | 36 | 0.60 |
+| English sentence | 78 | 78 | 37 | 148 | 1.90 |
+| English sentence with one matched phrase | 52 | 52 | 37 | 148 | 2.85 |
+| Mixed Chinese/English phrase sample | 66 | 50 | 7 | 28 | 0.42 |
+
+These are hand-authored smoke examples, not a representative benchmark. They
+show the central trade-off: dictionary coverage can reduce sequence length,
+but 32-bit fixed-width storage can still expand English text substantially.
+The next experiment must compare alternative fixed widths and codebook
+coverage on a held-out multilingual corpus, and must measure model compute
+separately from serialized storage.
