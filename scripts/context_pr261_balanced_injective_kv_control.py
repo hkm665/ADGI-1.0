@@ -26,6 +26,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import context_factorized_disjoint_namespace_native_kv as base
 from context_native_kv_hard_decoy_address_audit import _encode_side
+from context_unseen_symbol_kv_binding import VOCAB_SIZE
 
 MODES = ("fixed_identity", "shared_learnable")
 DEPTH = 1
@@ -34,7 +35,7 @@ PAIRED_COUNT = PROGRAMS_PER_SEED * 2
 NEGATIVE_MAX = 0.20
 BASELINE_MAX = 0.20
 POSITIVE_MIN = 0.95
-CODE_POOL = tuple(range(10, 128))
+CODE_POOL = tuple(range(VOCAB_SIZE))
 
 
 def _mode(values):
@@ -50,6 +51,8 @@ def _injective_codebook(program, rng):
         raise AssertionError("program LHS inventory must be unique")
     if int(program["query_variable"]) not in set(lhs_ids):
         raise AssertionError("gold query LHS missing from candidate records")
+    if len(records) > len(CODE_POOL):
+        raise ValueError("RHS code pool is smaller than the per-program LHS inventory")
     codes = rng.sample(CODE_POOL, len(records))
     rng.shuffle(codes)
     assigned = dict(zip(lhs_ids, codes))
