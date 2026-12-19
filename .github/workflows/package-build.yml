@@ -33,6 +33,20 @@ jobs:
         run: python -m build
       - name: Validate distribution metadata
         run: python -m twine check --strict dist/*
+      - name: Verify wheel excludes source-only tests and scripts
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          wheel = next(Path("dist").glob("*.whl"))
+          with ZipFile(wheel) as archive:
+              names = archive.namelist()
+          unexpected = [name for name in names if name.startswith(("tests/", "scripts/"))]
+          if unexpected:
+              raise SystemExit(f"wheel unexpectedly contains source-only files: {unexpected[:10]}")
+          if not any(name.startswith("adgi/") and name.endswith(".py") for name in names):
+              raise SystemExit("wheel contains no ADGI Python modules")
+          PY
       - name: Verify both distribution archives are present
         run: |
           python - <<'PY'
@@ -51,6 +65,7 @@ jobs:
           /tmp/adgi-clean-install/bin/python -m pip install --upgrade pip
           /tmp/adgi-clean-install/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
           if [ -f requirements.txt ]; then /tmp/adgi-clean-install/bin/python -m pip install -r requirements.txt; fi
+          /tmp/adgi-clean-install/bin/python -m pip install pytest
       - name: Install built wheel with its native runtime extra
         run: |
           wheel="$(find dist -maxdepth 1 -name '*.whl' -print -quit)"
@@ -77,6 +92,13 @@ jobs:
           assert adgi.__version__ == __version__
           assert Version(version("adgi")) == Version(__version__)
           PY
+      - name: Report unresolved license authorization gate
+        run: |
+          if [ ! -f LICENSE ]; then
+            echo "::warning::No owner-approved LICENSE file is present. Package build validation is not release authorization; publishing remains blocked pending owner-approved license text and SPDX metadata."
+          else
+            echo "Owner-provided LICENSE file is present; legal review is still required."
+          fi
       - name: Validate installed native pretraining CLI
         run: /tmp/adgi-clean-install/bin/python -m adgi.native_pretrain --help
       - name: Validate native CLI help without optional native dependencies
