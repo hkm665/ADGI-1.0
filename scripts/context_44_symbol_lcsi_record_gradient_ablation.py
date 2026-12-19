@@ -230,19 +230,6 @@ def _query_states(model, query_ids, record_vectors, record_mask):
     return result["hidden_states"][:, -1, :]
 
 
-def _stable_top1_index(scores, record_keys):
-    """Choose a top-scoring record independent of candidate row order.
-
-    Exact score ties are resolved by canonical record key, not by the
-    incidental column order of the candidate tensor.
-    """
-    if scores.ndim != 1 or scores.numel() != len(record_keys):
-        raise ValueError("scores and record_keys must describe one candidate row")
-    maximum = scores.max()
-    tied_indices = torch.nonzero(scores == maximum, as_tuple=False).flatten().tolist()
-    return min(tied_indices, key=lambda index: record_keys[index])
-
-
 @torch.no_grad()
 def _evaluate(model, reader, query_keys, record_keys, record_rhs_ids,
               gold_rhs_map, data, encoder_mode):
@@ -258,7 +245,7 @@ def _evaluate(model, reader, query_keys, record_keys, record_rhs_ids,
     rows = []
     for query_index, query_key in enumerate(query_keys):
         weights = torch.softmax(scores[query_index], dim=-1)
-        pointer_index = _stable_top1_index(scores[query_index], record_keys)
+        pointer_index = _stable_argmax_by_key(scores[query_index], record_keys)
         pointer_key = record_keys[pointer_index]
         pointer_rhs = int(rhs_tensor[pointer_index].item())
         gold_index = key_to_index[query_key]
@@ -274,11 +261,9 @@ def _evaluate(model, reader, query_keys, record_keys, record_rhs_ids,
             float(scores[query_index, index].item()) for index in same_lhs_indices
         )
         gold_rhs = int(gold_rhs_map[query_key])
-        soft_copy = {
-            int(record_rhs_ids[index]): float(weights[index].item())
-            for index in range(len(record_rhs_ids))
-        }
-        soft_copy_top1 = min(soft_copy, key=lambda rhs: (-soft_copy[rhs], rhs))
+        soft_copy_top1 = _stable_soft_copy_top1(
+            weights, record_keys, record_rhs_ids
+        )
         rows.append({
             "query_key": list(query_key),
             "pointer_top1_record_index": pointer_index,
@@ -292,7 +277,7 @@ def _evaluate(model, reader, query_keys, record_keys, record_rhs_ids,
             "same_lhs_slot_margin": same_lhs_margin,
             "soft_copy_distribution_sum": float(weights.sum().item()),
             "pointer_gold_record_mass": float(weights[gold_index].item()),
-            "soft_copy_gold_mass": float(soft_copy.get(gold_rhs, 0.0)),
+            "soft_copy_gold_mass": float(sum(float(weights[index].item()) for index, rhs_id in enumerate(record_rhs_ids) if int(rhs_id) == gold_rhs)),
             "soft_copy_top1_rhs_id": int(soft_copy_top1),
             "pointer_copy_top1_id_consistent": pointer_rhs == int(soft_copy_top1),
         })
@@ -458,6 +443,38 @@ def _train_one(seed, encoder_mode, schedule, schedule_hashes, *, label_shuffle=F
     return (model, reader, data), training
 
 
+def _stable_soft_copy_top1(weights, record_keys, record_rhs_ids):
+    """Select soft-copy top-1 with the same canonical record-key tie rule.
+
+    RHS IDs are unique in the frozen pointer-copy protocol. Sorting dictionary
+    insertion by semantic record key makes Python's stable max resolve equal
+    probabilities consistently with pointer top-1.
+    """
+    if len(weights) != len(record_keys) or len(weights) != len(record_rhs_ids):
+        raise ValueError("weights, record_keys and record_rhs_ids must align")
+    soft_copy = {
+        int(record_rhs_ids[index]): float(weights[index].item())
+        for index in sorted(range(len(record_rhs_ids)), key=lambda i: record_keys[i])
+    }
+    return max(soft_copy, key=soft_copy.get)
+
+
+def _stable_argmax_by_key(scores, candidate_keys):
+    """Choose the lexicographically smallest key among exact score ties.
+
+    This makes pointer selection independent of the physical candidate-row
+    order while preserving ordinary argmax whenever the maximum is unique.
+    """
+    if scores.ndim != 1 or len(scores) != len(candidate_keys) or not candidate_keys:
+        raise ValueError("scores and candidate_keys must be non-empty aligned vectors")
+    maximum = scores.max()
+    tied = [
+        index for index, value in enumerate(scores)
+        if bool(value == maximum)
+    ]
+    return min(tied, key=lambda index: tuple(candidate_keys[index]))
+
+
 def _same_lhs_hits(scores, query_keys, record_keys):
     hits = 0
     for query_index, query_key in enumerate(query_keys):
@@ -465,7 +482,8 @@ def _same_lhs_hits(scores, query_keys, record_keys):
             index for index, key in enumerate(record_keys)
             if key[:2] == query_key[:2]
         ]
-        local = int(scores[query_index, candidates].argmax().item())
+        local_keys = [record_keys[index] for index in candidates]
+        local = _stable_argmax_by_key(scores[query_index, candidates], local_keys)
         if record_keys[candidates[local]] == query_key:
             hits += 1
     return hits
