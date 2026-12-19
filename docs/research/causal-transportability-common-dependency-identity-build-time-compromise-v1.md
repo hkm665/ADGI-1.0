@@ -274,3 +274,8 @@ These sources provide component-level mechanisms and threat-model guidance only.
 ## 13. Evidence migration after common-dependency containment
 
 CDI impact enumeration and clean-room reconstruction do not by themselves establish that imported historical records are complete, correctly attributed or safe to reuse. The [Evidence Lineage, Migration Quarantine and Closure Proof Contract v1](causal-transportability-evidence-lineage-migration-quarantine-closure-v1.md) defines bounded export manifests, inventory-of-inventories reconciliation, quarantine-only import, typed taint propagation and claim-specific revalidation/re-derivation. A digest or Merkle root proves integrity of the declared set, not completeness of the source universe. Any unresolved source inventory, partition or dependency remains PARTIAL/OPEN and cannot be upgraded by signatures alone.
+
+
+## 22. Attestation trust-chain dependency mapping
+
+The [Remote Attestation Trust-Chain and Measurement-Coverage Contract v1](causal-transportability-remote-attestation-trust-chain-and-measurement-coverage-v1.md) makes IdP/SSO, KMS/HSM, cloud administration, CI/build, artifact registry, time, DNS/network, backup and monitoring explicit vertices in the Attestation Trust Graph. Shared dependency cut sets downgrade independence even when attester, endorser, verifier and relying party are organizationally or commercially distinct.
