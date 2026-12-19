@@ -16,12 +16,18 @@ def main():
             passive = ("passive",) * steps
             reset = list(passive)
             reset[steps // 2] = "confirmed_reset_zero"
-            for actions, label in ((passive, "passive"), (tuple(reset), "confirmed_reset")):
+            action_arms = (
+                (passive, "passive", True),
+                (tuple(reset), "confirmed_reset", True),
+                (tuple(reset), "unconfirmed_reset", False),
+            )
+            for actions, label, execution_confirmed in action_arms:
                 gaps = []
                 for obs in trajectories:
                     result = compare_action_conditioned_hypotheses(
                         obs, actions, sensor_count=sensors,
-                        hazard=.2, noise=.05)
+                        hazard=.2, noise=.05,
+                        execution_confirmed=execution_confirmed)
                     gaps.append(result["absolute_likelihood_gap"])
                 rows.append({
                     "sensor_count": sensors, "steps": steps, "action_condition": label,
