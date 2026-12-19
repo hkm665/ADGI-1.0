@@ -326,10 +326,10 @@ def evaluate(model,reader,programs):
             expected_next=(p["path"][h+1] if h+1<len(p["path"]) else p["target"])
             if h>=len(trace):
                 per_hop_executed.append(False)
-                query_identity.append(False)
+                query_identity.append(None)
                 retrieval_given_correct_query.append(None)
-                correct_lhs.append(False)
-                hop_token.append(False)
+                correct_lhs.append(None)
+                hop_token.append(None)
                 gold_record_mass.append(None)
                 same_rhs_distractor_mass.append(None)
                 other_rhs_mass.append(None)
@@ -421,15 +421,13 @@ def run(output,steps):
                                      if x["per_hop_retrieval_given_correct_query"][hop] is not None]
                         per_hop_diagnostics.append({
                             "hop":hop+1,
-                            "query_identity_accuracy":statistics.mean(
+                            "query_identity_accuracy":_mean_present(
                                 x["per_hop_query_identity"][hop] for x in hop_rows),
-                            "retrieval_end_to_end_accuracy":statistics.mean(
+                            "retrieval_end_to_end_accuracy":_mean_present(
                                 x["per_hop_lhs_hit"][hop] for x in hop_rows),
-                            "retrieval_given_correct_query_accuracy":(
-                                statistics.mean(conditional) if conditional else 0.0),
-                            "next_hop_token_accuracy":statistics.mean(
-                                x["per_hop_token_correct"][hop] for x in hop_rows
-                                if hop<len(x["per_hop_token_correct"])),
+                            "retrieval_given_correct_query_accuracy":_mean_present(conditional),
+                            "next_hop_token_accuracy":_mean_present(
+                                x["per_hop_token_correct"][hop] for x in hop_rows),
                             "hops_reached":sum(x["per_hop_executed"][hop] for x in hop_rows),
                             "hop_execution_rate":statistics.mean(
                                 x["per_hop_executed"][hop] for x in hop_rows),
@@ -453,14 +451,13 @@ def run(output,steps):
                         "initial_order_invariance":initial_invariant,
                         "accuracy":acc,"order_invariance":invariant,
                         "examples":len(programs),"per_hop_diagnostics":per_hop_diagnostics,
-                        "mean_hop_lhs_hit":statistics.mean(
+                        "mean_hop_lhs_hit":_mean_present(
                             v for x in evaluated for v in x["per_hop_lhs_hit"]),
-                        "mean_hop_query_identity_accuracy":statistics.mean(
+                        "mean_hop_query_identity_accuracy":_mean_present(
                             v for x in evaluated for v in x["per_hop_query_identity"]),
-                        "mean_hop_retrieval_given_correct_query":statistics.mean(
-                            v for x in evaluated for v in x["per_hop_retrieval_given_correct_query"]
-                            if v is not None),
-                        "mean_hop_token_accuracy":statistics.mean(
+                        "mean_hop_retrieval_given_correct_query":_mean_present(
+                            v for x in evaluated for v in x["per_hop_retrieval_given_correct_query"]),
+                        "mean_hop_token_accuracy":_mean_present(
                             v for x in evaluated for v in x["per_hop_token_correct"]),
                         "mean_gold_record_attention_mass":_mean_present(
                             v for x in evaluated for v in x["per_hop_gold_record_attention_mass"]),
