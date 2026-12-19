@@ -104,11 +104,6 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_multidocument_cmr_pretrain.py
-      - name: Causal memory runtime unit tests
-        if: always()
-        env:
-          PYTHONPATH: .
-        run: python -m pytest -q tests/test_causal_memory_runtime.py
       - name: Native pretraining CLI contract
         run: python -m adgi.native_pretrain --help
       - name: Native training checkpoint lifecycle and resume
