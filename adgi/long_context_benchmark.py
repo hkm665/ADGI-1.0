@@ -20,7 +20,29 @@ import os
 import subprocess
 import sys
 import tempfile
+
+DEFAULT_SOURCE_TOKENS = 128 * 1024
+# ByteTokenizer adds one BOS and one EOS token.
+DEFAULT_SOURCE_BYTES = DEFAULT_SOURCE_TOKENS - 2
+
 from pathlib import Path
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", help="optional UTF-8 source file; the first --bytes bytes are used")
+    parser.add_argument("--bytes", type=int, default=128 * 1024 - 2)
+    parser.add_argument("--chunk-size", type=int, default=4096)
+    parser.add_argument("--device", default=None)
+    parser.add_argument("--learning-rate", type=float, default=1e-4)
+    parser.add_argument("--checkpoint")
+    parser.add_argument("--gradient-horizon-chunks", type=int, default=8)
+    parser.add_argument("--full-bptt", action="store_true")
+    return parser
+
+
+if __name__ == "__main__" and "--help" in sys.argv:
+    build_parser().print_help()
+    raise SystemExit(0)
 
 import torch
 
@@ -32,9 +54,6 @@ from .long_context_causal import (
 from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
 
 
-DEFAULT_SOURCE_TOKENS = 128 * 1024
-# ByteTokenizer adds one BOS and one EOS token.
-DEFAULT_SOURCE_BYTES = DEFAULT_SOURCE_TOKENS - 2
 
 
 def _load_exact_utf8_source(path: str | None, byte_count: int) -> bytes:
@@ -560,21 +579,13 @@ def run_benchmark(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data", help="optional UTF-8 source file; the first --bytes bytes are used")
-    parser.add_argument("--bytes", type=int, default=DEFAULT_SOURCE_BYTES)
-    parser.add_argument("--chunk-size", type=int, default=4096)
-    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
-    parser.add_argument("--learning-rate", type=float, default=1e-4)
-    parser.add_argument("--checkpoint")
-    parser.add_argument("--gradient-horizon-chunks", type=int, default=8)
-    parser.add_argument("--full-bptt", action="store_true")
-    args = parser.parse_args(argv)
+    args = build_parser().parse_args(argv)
+    device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
     report = run_benchmark(
         source_path=args.data,
         byte_count=args.bytes,
         chunk_size=args.chunk_size,
-        device=args.device,
+        device=device,
         learning_rate=args.learning_rate,
         checkpoint_path=args.checkpoint,
         gradient_horizon_chunks=None if args.full_bptt else args.gradient_horizon_chunks,
