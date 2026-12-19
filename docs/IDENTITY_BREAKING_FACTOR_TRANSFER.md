@@ -32,7 +32,7 @@ and does not establish general language understanding.
 
 ### Ordered-factor sensitivity
 
-The held-out set contains four swapped ordered pairs, such as `(1,2)` and
+The held-out set contains five swapped ordered pairs, such as `(1,2)` and
 `(2,1)`. The evaluator reports whether both queries retrieve their own
 distinct ordered records. This directly checks that the two factor positions
 are not collapsed into an unordered set.
