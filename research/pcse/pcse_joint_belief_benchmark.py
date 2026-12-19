@@ -6,7 +6,8 @@ def main():
     a=Model("A",{("s0","probe"):{"s1":1.0},("s0","idle"):{"s0":1.0},
              ("s1","probe"):{"s1":1.0},("s1","idle"):{"s1":1.0}},
             {"s0":{"start":1.0},"s1":{"red":1.0}})
-    b=Model("B",{("s0","probe"):{"s1":1.0},("s0","idle"):{"s0":1.0}},
+    b=Model("B",{("s0","probe"):{"s1":1.0},("s0","idle"):{"s0":1.0},
+             ("s1","probe"):{"s1":1.0},("s1","idle"):{"s1":1.0}},
             {"s0":{"start":1.0},"s1":{"blue":1.0}})
     f=JointBeliefFilter([a,b],["s0","s1"])
     scores={x:f.expected_information_gain(x) for x in ("idle","probe")}
