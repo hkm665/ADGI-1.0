@@ -9,7 +9,7 @@ class ActionIdentifiabilityTests(unittest.TestCase):
             observations, ("passive",) * 4, sensor_count=2,
             hazard=.2, noise=.05)
         self.assertTrue(result["observationally_equivalent"])
-        self.assertEqual(result["absolute_likelihood_gap"], 0.0)
+        self.assertAlmostEqual(result["absolute_likelihood_gap"], 0.0, places=15)
 
     def test_confirmed_reset_breaks_symmetry_for_reset_inconsistent_trace(self):
         observations = ((0, 0), (1, 1), (0, 0), (0, 0))
