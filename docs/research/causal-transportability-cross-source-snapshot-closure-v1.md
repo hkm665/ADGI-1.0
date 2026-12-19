@@ -466,5 +466,9 @@ The certificate registry must enforce idempotent publication, unique sequence nu
 - Sigstore Security Model: identity-bound short-lived certificates, trust roots, and transparency logs improve artifact authenticity and auditability; its own documentation also identifies residual identity-provider and monitoring risks. https://docs.sigstore.dev/about/security/
 - The Update Framework (TUF) Specification v1.0.37: role delegation, threshold signatures, version monotonicity, expiry, and consistent metadata snapshots address rollback/freeze and mixed-metadata attacks in software update systems. These controls are adapted here as trust-management patterns, not as proof of causal snapshot consistency. https://theupdateframework.github.io/specification/latest/
 
+## 16. Independent root compromise recovery
+
+Trust-root rotation, emergency re-rooting, independent Recovery Authority custody, witness split-view detection and historical attestation adjudication are specified in [Independent Trust Recovery and Root Compromise Protocol v1](causal-transportability-independent-trust-recovery-root-compromise-v1.md). A valid signature chain alone cannot bootstrap recovery after its own root quorum is compromised; affected SCC trust assurance must remain UNKNOWN/quarantined until an independent recovery path is verified.
+
 ---
 Freeze: this assurance extension is research specification only. No signing infrastructure, trust registry, revocation endpoint, verifier, code, tests, CI, PR, merge, or deployment is included.
