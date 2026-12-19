@@ -263,4 +263,8 @@ The references support consistency, causal freshness and rollback-resistance des
 
 ---
 
+## 16. Enforcement completeness and recovery dependency
+
+An ASC/consistent cut does not prove that a later source directive's affected set was complete or that every EFA partition installed its barrier. Apply [Enforcement Directive Completeness, Recovery and Blast-Radius Contract v1](causal-transportability-enforcement-completeness-recovery-blast-radius-v1.md) for impact proofs, source-to-EFA applied receipts, freshness, gap handling and PARTIALLY_FENCED status. ASC remains a snapshot consistency proof, not a barrier-coverage receipt or execution permission.
+
 **Freeze:** Research-only protocol proposal. No code, tests, CI, merge, or deployment changes.
