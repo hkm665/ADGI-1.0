@@ -318,3 +318,8 @@ These sources support the named infrastructure design patterns only. They do not
 P0 authority ownership, scope algebra and source mutation ordering are complemented by [Enforcement Directive Completeness, Recovery and Blast-Radius Contract v1](causal-transportability-enforcement-completeness-recovery-blast-radius-v1.md), which defines bounded signer capabilities, impact completeness proof, source-to-EFA AppliedBarrierRecord mapping, partial multi-partition fencing, freshness, and barrier resolution. EFA remains an enforcement projection and cannot become the scientific, trust or policy source of truth.
 
 **Freeze:** Research-only P0 decision contract. No code, tests, CI, merge, or deployment changes.
+
+
+## 17. Cross-authority conflict and scope-partitioned precedence
+
+The [Cross-Authority Conflict Resolution and Evidence Reconciliation Contract v1](causal-transportability-cross-authority-conflict-resolution-and-evidence-reconciliation-v1.md) complements this P0 authority/scope contract. It requires authority-specific precedence only after canonical scope partitioning, prohibits global timestamp/last-write-wins resolution, and records unresolved per-partition conflicts in an immutable Conflict Ledger. It does not create a second Policy Authority, alter deny semantics inside a single authorization scope, or allow the ledger/reviewer to clear EFA barriers directly.
