@@ -4,10 +4,6 @@ import torch
 
 from scripts import context_factorized_disjoint_namespace_native_kv as base
 from scripts.context_factorized_per_program_b_derangement import (
-    QUERY_A_MASK_ID,
-    RECORD_A_MASK_ID,
-    QUERY_B_MASK_ID,
-    RECORD_B_MASK_ID,
     _factor_ambiguity,
     _paired_sign_test,
     _prompt_ids,
@@ -56,11 +52,11 @@ def test_a_only_and_b_only_mask_the_opposite_factor_on_both_sides():
     a_record = _prompt_ids([query_id], "record", condition="a_only")
     b_query = _prompt_ids([query_id], "query", condition="b_only")
     b_record = _prompt_ids([query_id], "record", condition="b_only")
-    assert int(a_query[0, 3]) == QUERY_B_MASK_ID
-    assert int(a_record[0, 3]) == RECORD_B_MASK_ID
-    assert int(b_query[0, 2]) == QUERY_A_MASK_ID
-    assert int(b_record[0, 2]) == RECORD_A_MASK_ID
-    assert max(QUERY_A_MASK_ID, RECORD_A_MASK_ID, QUERY_B_MASK_ID, RECORD_B_MASK_ID) < base.VOCAB_SIZE
+    assert int(a_query[0, 3]) == base.QUERY_B_BASE
+    assert int(a_record[0, 3]) == base.RECORD_B_BASE
+    assert int(b_query[0, 2]) == base.QUERY_A_BASE
+    assert int(b_record[0, 2]) == base.RECORD_A_BASE
+    # The collapsed factor uses a training-seen value-0 token, not a new mask ID.
 
 
 def test_factor_only_diagnostics_have_explicit_candidate_ambiguity():
