@@ -71,8 +71,41 @@ class UnseenSymbolKVBindingTests(unittest.TestCase):
             row = evaluate(None, None, [program])[0]
         self.assertEqual(row["hops_reached"], 1)
         self.assertEqual(row["per_hop_executed"], [True, False, False])
+        self.assertEqual(row["first_error_hop"], 1)
+        self.assertEqual(row["first_record_error_hop"], 1)
+        self.assertEqual(row["first_error_type"], "query_identity_error")
+        self.assertEqual(row["per_hop_error_type"],
+                         ["query_identity_error", "not_reached", "not_reached"])
         self.assertEqual(row["per_hop_gold_record_attention_mass"], [None, None, None])
         self.assertEqual(row["per_hop_same_rhs_distractor_attention_mass"], [None, None, None])
+
+    def test_retrieval_top1_miss_with_correct_token_is_not_chain_error(self):
+        program = make_program(random.Random(703), 2, HELDOUT_IDS)
+        expected_query = program["path"][0]
+        expected_next = program["path"][1]
+        wrong_lhs = next(lhs for lhs, _relation, _rhs in program["records"]
+                         if lhs != expected_query)
+        distribution = {
+            str(lhs): 1.0 / len(program["records"])
+            for lhs, _relation, _rhs in program["records"]
+        }
+        trace = [{
+            "query": expected_query, "top1_lhs": wrong_lhs,
+            "predicted_next": expected_next,
+            "address_distribution_by_lhs": distribution,
+            "top1_weight": 1.0 / len(program["records"]),
+            "attention_entropy": 1.0,
+        }]
+        with mock.patch("scripts.context_unseen_symbol_kv_binding.predict",
+                        return_value=(program["target"], trace)):
+            row = evaluate(None, None, [program])[0]
+        self.assertFalse(row["per_hop_lhs_hit"][0])
+        self.assertTrue(row["per_hop_token_correct"][0])
+        self.assertEqual(row["per_hop_error_type"][0],
+                         "retrieval_miss_token_correct")
+        self.assertEqual(row["first_record_error_hop"], 1)
+        self.assertIsNone(row["first_error_hop"])
+        self.assertIsNone(row["first_error_type"])
 
     def test_unreached_hops_are_none_and_excluded_from_mass_aggregation(self):
         program = make_program(random.Random(702), 2, HELDOUT_IDS)
