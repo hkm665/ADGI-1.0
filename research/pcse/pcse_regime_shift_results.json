@@ -1,13 +1,222 @@
 {
-  "benchmark":"PCSE synthetic regime-shift v1",
-  "seeds_per_condition":40,
-  "length":240,
-  "schedules":{
-    "alternating":{"change_points":[60,120,180],"noise":{
-      "0.05":{"static_bayes":{"accuracy":0.5142708,"mean_detection_delay":38.8833,"false_alarm_rate":0.475667,"mean_log_loss":12.29174},"fixed_forgetting":{"accuracy":0.9252083,"mean_detection_delay":6.4583,"false_alarm_rate":0.034667,"mean_log_loss":0.80849},"bocpd":{"accuracy":0.9841667,"mean_detection_delay":1.05,"false_alarm_rate":0.001889,"mean_log_loss":0.04794}},
-      "0.15":{"static_bayes":{"accuracy":0.5220833,"mean_detection_delay":38.5167,"false_alarm_rate":0.472,"mean_log_loss":11.11142},"fixed_forgetting":{"accuracy":0.918125,"mean_detection_delay":7.1417,"false_alarm_rate":0.032222,"mean_log_loss":0.44002},"bocpd":{"accuracy":0.95625,"mean_detection_delay":2.775,"false_alarm_rate":0.008222,"mean_log_loss":0.12466}},
-      "0.25":{"static_bayes":{"accuracy":0.53375,"mean_detection_delay":37.925,"false_alarm_rate":0.442889,"mean_log_loss":8.04442},"fixed_forgetting":{"accuracy":0.898229,"mean_detection_delay":8.65,"false_alarm_rate":0.030333,"mean_log_loss":0.29698},"bocpd":{"accuracy":0.917813,"mean_detection_delay":6.2917,"false_alarm_rate":0.013556,"mean_log_loss":0.22026}}
-    }}
+  "benchmark": "PCSE synthetic regime-shift v1",
+  "seeds_per_condition": 40,
+  "length": 240,
+  "schedules": {
+    "alternating": {
+      "change_points": [
+        60,
+        120,
+        180
+      ],
+      "noise": {
+        "0.05": {
+          "static_bayes": {
+            "accuracy": 0.5142708,
+            "mean_detection_delay": 38.8833,
+            "false_alarm_rate": 0.475667,
+            "mean_log_loss": 12.29174
+          },
+          "fixed_forgetting": {
+            "accuracy": 0.9252083,
+            "mean_detection_delay": 6.4583,
+            "false_alarm_rate": 0.034667,
+            "mean_log_loss": 0.80849
+          },
+          "bocpd": {
+            "accuracy": 0.9841667,
+            "mean_detection_delay": 1.05,
+            "false_alarm_rate": 0.001889,
+            "mean_log_loss": 0.04794
+          }
+        },
+        "0.15": {
+          "static_bayes": {
+            "accuracy": 0.5220833,
+            "mean_detection_delay": 38.5167,
+            "false_alarm_rate": 0.472,
+            "mean_log_loss": 11.11142
+          },
+          "fixed_forgetting": {
+            "accuracy": 0.918125,
+            "mean_detection_delay": 7.1417,
+            "false_alarm_rate": 0.032222,
+            "mean_log_loss": 0.44002
+          },
+          "bocpd": {
+            "accuracy": 0.95625,
+            "mean_detection_delay": 2.775,
+            "false_alarm_rate": 0.008222,
+            "mean_log_loss": 0.12466
+          }
+        },
+        "0.25": {
+          "static_bayes": {
+            "accuracy": 0.53375,
+            "mean_detection_delay": 37.925,
+            "false_alarm_rate": 0.442889,
+            "mean_log_loss": 8.04442
+          },
+          "fixed_forgetting": {
+            "accuracy": 0.898229,
+            "mean_detection_delay": 8.65,
+            "false_alarm_rate": 0.030333,
+            "mean_log_loss": 0.29698
+          },
+          "bocpd": {
+            "accuracy": 0.917813,
+            "mean_detection_delay": 6.2917,
+            "false_alarm_rate": 0.013556,
+            "mean_log_loss": 0.22026
+          }
+        }
+      }
+    },
+    "frequent": {
+      "change_points": [
+        40,
+        80,
+        120,
+        160,
+        200
+      ],
+      "noise": {
+        "0.05": {
+          "static_bayes": {
+            "accuracy": 0.515,
+            "mean_detection_delay": 23.36,
+            "false_alarm_rate": 0.47,
+            "mean_log_loss": 11.766
+          },
+          "fixed_forgetting": {
+            "accuracy": 0.873,
+            "mean_detection_delay": 6.38,
+            "false_alarm_rate": 0.06,
+            "mean_log_loss": 1.323
+          },
+          "bocpd": {
+            "accuracy": 0.974,
+            "mean_detection_delay": 1.05,
+            "false_alarm_rate": 0.002,
+            "mean_log_loss": 0.063
+          }
+        },
+        "0.15": {
+          "static_bayes": {
+            "accuracy": 0.526,
+            "mean_detection_delay": 22.94,
+            "false_alarm_rate": 0.461,
+            "mean_log_loss": 9.916
+          },
+          "fixed_forgetting": {
+            "accuracy": 0.87,
+            "mean_detection_delay": 6.99,
+            "false_alarm_rate": 0.052,
+            "mean_log_loss": 0.691
+          },
+          "bocpd": {
+            "accuracy": 0.936,
+            "mean_detection_delay": 2.81,
+            "false_alarm_rate": 0.011,
+            "mean_log_loss": 0.165
+          }
+        },
+        "0.25": {
+          "static_bayes": {
+            "accuracy": 0.526,
+            "mean_detection_delay": 23.46,
+            "false_alarm_rate": 0.439,
+            "mean_log_loss": 6.964
+          },
+          "fixed_forgetting": {
+            "accuracy": 0.846,
+            "mean_detection_delay": 8.17,
+            "false_alarm_rate": 0.05,
+            "mean_log_loss": 0.473
+          },
+          "bocpd": {
+            "accuracy": 0.883,
+            "mean_detection_delay": 6.04,
+            "false_alarm_rate": 0.023,
+            "mean_log_loss": 0.295
+          }
+        }
+      }
+    },
+    "single": {
+      "change_points": [
+        80
+      ],
+      "noise": {
+        "0.05": {
+          "static_bayes": {
+            "accuracy": 0.675,
+            "mean_detection_delay": 78.55,
+            "false_alarm_rate": 0.317,
+            "mean_log_loss": 8.407
+          },
+          "fixed_forgetting": {
+            "accuracy": 0.975,
+            "mean_detection_delay": 6.45,
+            "false_alarm_rate": 0.011,
+            "mean_log_loss": 0.27
+          },
+          "bocpd": {
+            "accuracy": 0.993,
+            "mean_detection_delay": 1.1,
+            "false_alarm_rate": 0.002,
+            "mean_log_loss": 0.033
+          }
+        },
+        "0.15": {
+          "static_bayes": {
+            "accuracy": 0.673,
+            "mean_detection_delay": 79.65,
+            "false_alarm_rate": 0.322,
+            "mean_log_loss": 7.864
+          },
+          "fixed_forgetting": {
+            "accuracy": 0.973,
+            "mean_detection_delay": 6.95,
+            "false_alarm_rate": 0.01,
+            "mean_log_loss": 0.139
+          },
+          "bocpd": {
+            "accuracy": 0.975,
+            "mean_detection_delay": 2.7,
+            "false_alarm_rate": 0.006,
+            "mean_log_loss": 0.082
+          }
+        },
+        "0.25": {
+          "static_bayes": {
+            "accuracy": 0.649,
+            "mean_detection_delay": 85.45,
+            "false_alarm_rate": 0.332,
+            "mean_log_loss": 6.728
+          },
+          "fixed_forgetting": {
+            "accuracy": 0.958,
+            "mean_detection_delay": 7.8,
+            "false_alarm_rate": 0.011,
+            "mean_log_loss": 0.134
+          },
+          "bocpd": {
+            "accuracy": 0.949,
+            "mean_detection_delay": 5.62,
+            "false_alarm_rate": 0.008,
+            "mean_log_loss": 0.152
+          }
+        }
+      }
+    }
   },
-  "note":"Full benchmark JSON with single/frequent schedules generated by research/pcse/pcse_regime_shift.py; table above records the alternating-schedule detailed comparison."
+  "protocol": "Paired design: each algorithm receives identical noisy observations per seed/condition. Online observations only; regime labels used only for scoring; no future leakage.",
+  "limitations": [
+    "Two known discrete regimes",
+    "One informative binary probe",
+    "Synthetic symmetric noise",
+    "Hazard and forgetting hyperparameters fixed, not tuned per test trajectory",
+    "No action-selection or partially observed state uncertainty"
+  ]
 }
