@@ -84,7 +84,15 @@ def test_one_step_training_emits_a_reproducible_schedule_fingerprint():
     assert training["steps"] == 1
     assert len(training["schedule_sha256"]) == 64
     assert training["schedule_sha256"]
+    assert training["label_map_is_identity"]
+    assert len(training["label_map_sha256"]) == 64
     assert _schedule_audit(data)["training_keys_disjoint_from_heldout"]
+
+    (_, _, _), shuffled = _train_one(
+        1729, "shared_learnable", 1, shuffle_labels=True
+    )
+    assert not shuffled["label_map_is_identity"]
+    assert shuffled["shuffle_labels"] is True
 
 
 def test_zero_step_training_is_rejected():
