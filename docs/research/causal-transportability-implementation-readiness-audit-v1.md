@@ -381,3 +381,17 @@ Additional P0 blockers before implementation freeze:
 - No production-drill authorization boundary, privacy controls or exercise-controller compromise recovery plan.
 
 These are specification gaps, not evidence that the components are implemented. The audit decision remains **NOT READY FOR IMPLEMENTATION FREEZE**. This update is document-level only; no tests, CI, production drill or security certification are claimed.
+
+
+## Experimental implementation update — CT-EXP-001 (2026-12-20)
+
+A first controlled experiment has now been implemented and executed on branch `chatgpt/causal-transportability-experiment-20261220`:
+- Protocol: `experiments/causal_transportability/EXPERIMENT_PROTOCOL.md` (preregistered before formal seed 20261221 run).
+- Runner: `experiments/causal_transportability/run_transportability_experiment.py`.
+- Focused tests: `tests/test_causal_transportability_experiment.py` — local result 3 passed; no CI claim.
+- Code commit: `83c1790589b9b03d438c5e0f6a91af1fcdae10dc`.
+- Results: `docs/research/causal-transportability-experiment-001-results-v1.md`; aggregate JSON: `artifacts/causal_transportability/ct_exp_001_summary.json`.
+
+The narrow T1 standardization case passed the frozen criteria (bias +0.0039; RMSE 0.0467; 95% interval coverage 94%). Hidden effect modification generated a large unidentifiable transport failure (bias −0.2403; coverage 0%), and exact structural support violation was rejected in all 200 replicates. This is meaningful experimental evidence for one estimator path and two boundary behaviors, not implementation readiness.
+
+Remaining P0/P1 experimental gaps include near-positivity and finite-sample overlap; measurement error/misclassification in effect modifiers; source/target confounding; estimator comparisons (standardization, inverse-odds weighting, doubly robust); graph/selection-diagram identification; multiple complementary sources; partial identification and sensitivity calibration; realistic missingness/censoring; and independent reproduction. No production transport compiler, trust/enforcement runtime, external validation or CI result is established. **Readiness remains NOT READY FOR IMPLEMENTATION FREEZE.**
