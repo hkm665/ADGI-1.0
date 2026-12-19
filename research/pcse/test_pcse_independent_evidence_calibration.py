@@ -86,5 +86,19 @@ class IndependentEvidenceCalibrationTests(unittest.TestCase):
             add(m, "two", target="sensor_health")
 
 
+    def test_action_constraint_requires_both_independent_calibrators(self):
+        m = make()
+        for i in range(10):
+            add(m, f"exec-{i}", outcome=1)
+        self.assertFalse(m.effective_intervention()["decision_eligible"])
+        for i in range(10):
+            add(m, f"dyn-{i}", target="dynamics_validity", outcome=1,
+                source="dynamics_holdout", leakage_group="dynamics-train")
+        result = m.effective_intervention()
+        self.assertTrue(result["decision_eligible"])
+        self.assertGreater(result["effective_probability"], .8)
+        self.assertEqual(len(result["conservative_interval_95"]), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
