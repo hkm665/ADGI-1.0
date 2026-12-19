@@ -22,6 +22,9 @@ on:
       - "research/pcse/pcse_action_identifiability.py"
       - "research/pcse/test_pcse_action_identifiability.py"
       - "research/pcse/pcse_action_identifiability_benchmark.py"
+      - "research/pcse/pcse_action_model_uncertainty.py"
+      - "research/pcse/test_pcse_action_model_uncertainty.py"
+      - "research/pcse/pcse_action_model_uncertainty_benchmark.py"
       - "research/pcse/README.md"
       - ".github/workflows/pcse-time-varying-sensor-reliability.yml"
   workflow_dispatch:
@@ -41,10 +44,10 @@ jobs:
       - name: Record exact source revision
         run: git rev-parse HEAD
       - name: Compile
-        run: python -m compileall -q research/pcse/pcse_time_varying_sensor_reliability.py research/pcse/test_pcse_time_varying_sensor_reliability.py research/pcse/pcse_time_varying_sensor_reliability_benchmark.py research/pcse/pcse_temporal_attribution.py research/pcse/test_pcse_temporal_attribution.py research/pcse/pcse_online_sensor_attribution.py research/pcse/test_pcse_online_sensor_attribution.py research/pcse/pcse_sensor_identifiability.py research/pcse/test_pcse_sensor_identifiability.py research/pcse/pcse_sensor_identifiability_benchmark.py research/pcse/pcse_action_identifiability.py research/pcse/test_pcse_action_identifiability.py research/pcse/pcse_action_identifiability_benchmark.py
+        run: python -m compileall -q research/pcse/pcse_time_varying_sensor_reliability.py research/pcse/test_pcse_time_varying_sensor_reliability.py research/pcse/pcse_time_varying_sensor_reliability_benchmark.py research/pcse/pcse_temporal_attribution.py research/pcse/test_pcse_temporal_attribution.py research/pcse/pcse_online_sensor_attribution.py research/pcse/test_pcse_online_sensor_attribution.py research/pcse/pcse_sensor_identifiability.py research/pcse/test_pcse_sensor_identifiability.py research/pcse/pcse_sensor_identifiability_benchmark.py research/pcse/pcse_action_identifiability.py research/pcse/test_pcse_action_identifiability.py research/pcse/pcse_action_identifiability_benchmark.py research/pcse/pcse_action_model_uncertainty.py research/pcse/test_pcse_action_model_uncertainty.py research/pcse/pcse_action_model_uncertainty_benchmark.py
       - name: Focused regression tests
         working-directory: research/pcse
-        run: python -m unittest -v test_pcse_time_varying_sensor_reliability test_pcse_temporal_attribution test_pcse_online_sensor_attribution test_pcse_sensor_identifiability test_pcse_action_identifiability
+        run: python -m unittest -v test_pcse_time_varying_sensor_reliability test_pcse_temporal_attribution test_pcse_online_sensor_attribution test_pcse_sensor_identifiability test_pcse_action_identifiability test_pcse_action_model_uncertainty
       - name: Time-varying sensor reliability benchmark
         working-directory: research/pcse
         run: python pcse_time_varying_sensor_reliability_benchmark.py
@@ -54,6 +57,9 @@ jobs:
       - name: Action-conditioned identifiability benchmark
         working-directory: research/pcse
         run: python pcse_action_identifiability_benchmark.py
+      - name: Action-model uncertainty benchmark
+        working-directory: research/pcse
+        run: python pcse_action_model_uncertainty_benchmark.py
       - name: Upload evidence
         uses: actions/upload-artifact@v4
         with:
@@ -62,4 +68,5 @@ jobs:
             research/pcse/pcse_time_varying_sensor_reliability_benchmark.json
             research/pcse/pcse_sensor_identifiability_benchmark.json
             research/pcse/pcse_action_identifiability_benchmark.json
+            research/pcse/pcse_action_model_uncertainty_benchmark.json
           if-no-files-found: error
