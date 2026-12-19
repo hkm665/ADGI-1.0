@@ -1108,10 +1108,64 @@ def train_native_transformer(
                 break
         if batch_count == 0:
             raise ValueError("training batches must not be empty")
-        # A max_steps stop can interrupt the epoch and replay stream. Do not
-        # advance the epoch/replay cursor or write a checkpoint that would
-        # falsely claim the partial epoch was completed.
+        # A max_steps stop can interrupt the epoch and replay stream. Preserve
+        # the current weights and partial metrics as an inference-only snapshot;
+        # never advance the completed-epoch or replay cursor. The snapshot is
+        # deliberately non-resumable because the mid-epoch sampler position is
+        # not part of this checkpoint contract.
         if stop:
+            if batch_count > 0:
+                language_model_mean = epoch_language_model_loss_numerator / epoch_target_tokens
+                moe_aux_mean = epoch_moe_aux_loss_sum / batch_count
+                ewc_penalty_mean = epoch_ewc_penalty_sum / optimizer_update_count
+                partial_record: dict[str, Any] = {
+                    "epoch": epoch_index + 1,
+                    "partial": True,
+                    "train_loss": language_model_mean + moe_aux_mean + ewc_penalty_mean,
+                    "language_model_loss": language_model_mean,
+                    "moe_aux_loss": moe_aux_mean,
+                    "ewc_penalty": ewc_penalty_mean,
+                    "target_tokens": epoch_target_tokens,
+                    "batch_count": batch_count,
+                    "optimizer_update_count": optimizer_update_count,
+                    "current_batch_count": current_batch_count,
+                    "replay_batch_count": replay_batch_count,
+                    "global_step": global_step,
+                }
+                if validation_batches is not None:
+                    partial_record["validation"] = evaluate_native_transformer(
+                        model, validation_batches, device=device,
+                        cognitive_state_mode=config.cognitive_state_mode,
+                    )
+                    model.train()
+                history.append(partial_record)
+                completed_epochs = sum(
+                    1 for row in history if not row.get("partial", False)
+                )
+                if checkpoint_path is not None:
+                    save_native_checkpoint(
+                        checkpoint_path, model, optimizer=None,
+                        training_state={
+                            "completed_epochs": completed_epochs,
+                            "multi_round": validated_multi_round,
+                            "global_step": global_step,
+                            "history": history,
+                            "training_config": asdict(config),
+                            "partial_epoch": True,
+                            "checkpoint_kind": "partial_inference_snapshot",
+                            "resume_supported": False,
+                            "resume_policy": "inference_only",
+                            "continual_learning": {
+                                "method": "ewc-diagonal-fisher" if ewc_strength > 0 else "disabled",
+                                "strength": float(ewc_strength),
+                                "state_schema": ewc_state.get("schema") if ewc_strength > 0 else None,
+                            },
+                        },
+                        tokenizer_metadata=tokenizer_metadata,
+                        base_fingerprint_manifest=base_fingerprint_manifest,
+                        continual_learning_state=ewc_state if ewc_strength > 0 else None,
+                        replay_buffer_state=replay_buffer.state_dict() if replay_buffer is not None else None,
+                    )
             break
         language_model_mean = epoch_language_model_loss_numerator / epoch_target_tokens
         moe_aux_mean = epoch_moe_aux_loss_sum / batch_count
@@ -1168,11 +1222,17 @@ def train_native_transformer(
             break
     return {
         "global_step": global_step,
-        "completed_epochs": len(history),
+        "completed_epochs": sum(1 for row in history if not row.get("partial", False)),
         "multi_round": validated_multi_round,
         "history": history,
         "model": model,
         "optimizer": optimizer,
         "stopped_at_max_steps": stop,
-        "checkpoint_may_be_stale": bool(stop and checkpoint_path is not None),
+        "checkpoint_may_be_stale": False,
+        "checkpoint_written": bool(checkpoint_path is not None and Path(checkpoint_path).is_file()),
+        "checkpoint_kind": (
+            "partial_inference_snapshot" if stop and any(row.get("partial") for row in history)
+            else "resumable_epoch_checkpoint" if checkpoint_path is not None and Path(checkpoint_path).is_file()
+            else None
+        ),
     }
