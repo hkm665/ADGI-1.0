@@ -313,4 +313,8 @@ These sources support the named infrastructure design patterns only. They do not
 
 ---
 
+## 16. Enforcement completeness and recovery dependency
+
+P0 authority ownership, scope algebra and source mutation ordering are complemented by [Enforcement Directive Completeness, Recovery and Blast-Radius Contract v1](causal-transportability-enforcement-completeness-recovery-blast-radius-v1.md), which defines bounded signer capabilities, impact completeness proof, source-to-EFA AppliedBarrierRecord mapping, partial multi-partition fencing, freshness, and barrier resolution. EFA remains an enforcement projection and cannot become the scientific, trust or policy source of truth.
+
 **Freeze:** Research-only P0 decision contract. No code, tests, CI, merge, or deployment changes.
