@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - chatgpt/symmetric-kv-address-fix-20261219
+      - chatgpt/package-runtime-portability-20261219
 
 permissions:
   contents: read
