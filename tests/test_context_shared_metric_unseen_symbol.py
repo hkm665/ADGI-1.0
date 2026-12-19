@@ -9,11 +9,32 @@ from scripts.context_shared_metric_unseen_symbol import (
     _record_batch, _paired_address_equivariance, _digest, _tensor_bytes, _module_digest,
     _classify_hop_error, _symmetric_address_state, step, evaluate,
     _meets_execution_coverage, _query_representation_audit,
+    _separate_diagnostic_mode_gates,
 )
 from scripts.context_unseen_symbol_kv_binding import build_model, query_state
 
 
 class SharedMetricUnseenSymbolTests(unittest.TestCase):
+    def test_asymmetric_negative_controls_are_diagnostic_not_acceptance_gates(self):
+        gates = {
+            "fixed_identity_unseen_accuracy_all_seed_depths": False,
+            "shared_learnable_unseen_per_hop_query_identity": False,
+            "independent_orthogonal_unseen_per_hop_next_token": False,
+            "fixed_identity_symmetric_encoder_unseen_accuracy_all_seed_depths": True,
+            "fixed_identity_raw_encoder_unseen_accuracy_all_seed_depths": True,
+            "fixed_identity_model_updates": True,
+        }
+        acceptance, diagnostic = _separate_diagnostic_mode_gates(
+            gates, ("fixed_identity", "shared_learnable", "independent_orthogonal"))
+        self.assertEqual(set(diagnostic), {
+            "fixed_identity_unseen_accuracy_all_seed_depths",
+            "shared_learnable_unseen_per_hop_query_identity",
+            "independent_orthogonal_unseen_per_hop_next_token",
+        })
+        self.assertTrue(all(not value for value in diagnostic.values()))
+        self.assertTrue(all(acceptance.values()))
+        self.assertIn("fixed_identity_model_updates", acceptance)
+
     def test_error_attribution_separates_record_miss_from_chain_failure(self):
         self.assertEqual(_classify_hop_error(
             executed=True, query_ok=True, record_top1_ok=False, token_ok=True),
