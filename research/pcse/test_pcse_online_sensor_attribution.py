@@ -61,7 +61,7 @@ class OnlineSensorAttributionTests(unittest.TestCase):
             add(x, *row)
         for row in reversed(events):
             add(y, *row)
-        self.assertEqual(x.sensor_model.confusion_matrix(), y.sensor_model.confusion_matrix())
+        self.assertEqual(x.sensor_model.diagnostics()["posterior_confusion_matrix"], y.sensor_model.diagnostics()["posterior_confusion_matrix"])
         self.assertEqual(x.attribution.marginals(), y.attribution.marginals())
         self.assertEqual(x.diagnostics()["event_order"], ["a", "b", "c"])
 
