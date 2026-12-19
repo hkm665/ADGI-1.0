@@ -400,3 +400,8 @@ These references are design inputs only. They do not certify ADGI runtime confor
 ## 19. Remote-attestation trust appraisal and coverage
 
 The [Remote Attestation Trust-Chain and Measurement-Coverage Contract v1](causal-transportability-remote-attestation-trust-chain-and-measurement-coverage-v1.md) defines the ATG/MCM trust and coverage conditions for RAE. A valid quote or fresh nonce does not prove complete measurement, collector integrity, correct Reference Values, sound appraisal policy or Relying Party authorization. Runtime RCT/VERX evidence must preserve the attestation appraisal lineage and residual unknowns.
+
+
+## 20. Asset identity and runtime exposure binding
+
+The [Asset Identity, SBOM/VEX/CSAF Correlation and Runtime Exposure Proof Contract v1](causal-transportability-asset-identity-sbom-vex-csaf-runtime-exposure-proof-v1.md) adds AIR asset-generation identity, inventory closure, immutable artifact/SBOM binding, runtime component observations, reachability and remediation proof. RCT/VERX/FAP evidence must bind to the exact asset generation and runtime execution context; fleet adoption or runtime attestation alone does not establish component applicability, vulnerable-code reachability or effective patch activation.
