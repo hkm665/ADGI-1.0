@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build-and-install:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -62,10 +62,13 @@ jobs:
         run: |
           sdist="$(find dist -maxdepth 1 -name '*.tar.gz' -print -quit)"
           test -n "$sdist"
-          if tar -tzf "$sdist" | grep -Eq '/(tests|scripts)/'; then
-            echo "sdist must not ship repository-only tests or developer scripts"
-            exit 1
-          fi
+          listing="$(tar -tzf "$sdist")"
+          for required in '/tests/test_native_training.py' '/tests/test_personal_income_tax.py' '/scripts/train_native_retrieval.py' '/examples/personal_income_tax/annual_comprehensive_income_22_cases.json' '/knowledge/foundation/scenario_corpus/batch01_engineering_scenarios.json' '/benchmarks/nlp_understanding_cases.json'; do
+            if ! printf '%s\\n' "$listing" | grep -Fq "$required"; then
+              echo "sdist is missing required test/runtime fixture path: $required"
+              exit 1
+            fi
+          done
           python -m venv /tmp/adgi-sdist-install
           /tmp/adgi-sdist-install/bin/python -m pip install --upgrade pip
           /tmp/adgi-sdist-install/bin/python -m pip install packaging
@@ -98,6 +101,42 @@ jobs:
           wheel="$(find dist -maxdepth 1 -name '*.whl' -print -quit)"
           test -n "$wheel"
           /tmp/adgi-clean-install/bin/python -m pip install "${wheel}[native]"
+      - name: Validate extracted sdist test suite in isolated batches
+        run: |
+          /tmp/adgi-clean-install/bin/python -m pip install pytest
+          sdist="$(find dist -maxdepth 1 -name '*.tar.gz' -print -quit)"
+          mkdir -p /tmp/adgi-sdist-tests
+          tar -xzf "$sdist" -C /tmp/adgi-sdist-tests
+          source_root="$(find /tmp/adgi-sdist-tests -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          cd "$source_root"
+          PYTHONPATH="$source_root" /tmp/adgi-clean-install/bin/python - <<'PY'
+          import subprocess
+          import sys
+          import pytest
+
+          class CaptureNodeIds:
+              @pytest.hookimpl
+              def pytest_collection_finish(self, session):
+                  self.nodeids = [item.nodeid for item in session.items]
+
+          capture = CaptureNodeIds()
+          result = pytest.main(["--collect-only", "-q", "tests"], plugins=[capture])
+          if result != pytest.ExitCode.OK:
+              raise SystemExit(f"sdist test collection failed: {result}")
+          nodeids = capture.nodeids
+          print(f"sdist collected {len(nodeids)} tests")
+          if len(nodeids) < 2180:
+              raise SystemExit(f"sdist test collection regression: expected >=2180, got {len(nodeids)}")
+          # Restart the interpreter between deterministic shards to bound memory
+          # on small CPU runners while still executing every collected test.
+          for shard in range(8):
+              selected = [nodeid for index, nodeid in enumerate(nodeids) if index % 8 == shard]
+              print(f"Running sdist test shard {shard + 1}/8 ({len(selected)} tests)", flush=True)
+              subprocess.run([
+                  sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                  "--tb=short", *selected,
+              ], check=True)
+          PY
       - name: Validate installed dependency consistency
         run: /tmp/adgi-clean-install/bin/python -m pip check
       - name: Validate installed package version and public import
