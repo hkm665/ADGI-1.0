@@ -1009,6 +1009,7 @@ def train_native_transformer(
     model.train()
     stop = False
     checkpoint_written = False
+    checkpoint_kind = None
     for epoch_index in range(start_epoch, start_epoch + config.epochs):
         if config.max_steps is not None and global_step >= config.max_steps:
             stop = True
@@ -1171,6 +1172,7 @@ def train_native_transformer(
                     replay_buffer_state=replay_buffer.state_dict() if replay_buffer is not None else None,
                 )
                 checkpoint_written = True
+                checkpoint_kind = "partial_inference_snapshot"
             break
         record: dict[str, Any] = {
             "epoch": epoch_index + 1,
@@ -1223,6 +1225,7 @@ def train_native_transformer(
                 replay_buffer_state=replay_buffer.state_dict() if replay_buffer is not None else None,
             )
             checkpoint_written = True
+            checkpoint_kind = "epoch_boundary"
         if stop:
             break
     completed_epochs = sum(1 for item in history if not item.get("partial", False))
@@ -1237,10 +1240,7 @@ def train_native_transformer(
         "training_status": "stopped_at_max_steps" if stop else "training_completed",
         "partial_epoch": bool(stop and history and history[-1].get("partial", False)),
         "checkpoint_written": checkpoint_written,
-        "checkpoint_kind": (
-            "partial_inference_snapshot" if stop and checkpoint_written
-            else "epoch_boundary" if checkpoint_written else None
-        ),
-        "resume_supported": not (stop and checkpoint_written),
+        "checkpoint_kind": checkpoint_kind,
+        "resume_supported": checkpoint_kind == "epoch_boundary",
         "checkpoint_may_be_stale": bool(stop and checkpoint_path is not None and not checkpoint_written),
     }
