@@ -347,60 +347,74 @@ ACL 撤销通常改变本次授权结果/运行可用性，不自动证明科学
 
 三者不是同一个线性化点。系统最多能在自身Gateway边界上严格排序授权与请求接纳；除非Provider提供可验证的接收侧撤权/取消协议，否则不能把Gateway的决定描述成Provider侧的原子授权。
 
-### 13.2 建议采用Admission Fence，而非只做双重ACL查询
+### 13.2 Admission与Dispatch必须是两个独立Fence
 
-在每个授权范围（至少subject + tenant/domain + purpose + policy scope）维护单调递增的 `policy_epoch`。请求发送采用以下协议：
+本节按后续统一状态/事务规范更新。裸状态`ADMITTED`已废弃，不得用于新schema、API、队列协议或审计事件。
 
-1. Gateway创建PREPARED请求记录，固定claim/revision/view、payload hash、subject、purpose和当前epoch。
-2. Admission Gate在同一串行化边界内读取当前epoch并校验ACL、revision状态和dependency epoch。
-3. 若通过，原子地把请求记录改为ADMITTED并绑定epoch；这个状态转换是Gateway内部的请求接纳线性化点。
-4. 只有ADMITTED请求可以进入发送队列；发送worker再次确认请求未被取消/隔离，随后发送并记录SENT/PROVIDER_ACK等状态。
-5. 撤权操作必须先推进policy_epoch并关闭旧epoch的新接纳；之后才可返回“新请求已被撤权阻断”的确认。
-6. 对已ADMITTED但未SENT的请求，撤权策略必须明确是取消、等待发送完成，还是进入人工/系统隔离；默认高敏感数据应取消并清除尚未发送的payload。
-7. 对已SENT/Provider已接收的请求，记录为不可保证召回；禁止声称已从模型上下文删除。
+请求生命周期至少区分：
 
-Admission Gate与撤权操作必须通过数据库行锁、可证明的compare-and-swap/条件更新，或等价的单一序列化器来排序。仅“先读epoch、再写请求记录”而无原子条件约束，仍然存在TOCTOU漏洞。
+`PREPARED → EVALUATED → [HUMAN_PENDING → APPROVAL_COMMITTED] → ADMISSION_COMMITTED → DISPATCH_COMMITTED → SENT / SEND_UNKNOWN → COMPLETED`
 
-### 13.3 线性化语义与可承诺范围
+并保留`APPROVAL_REJECTED`、`CANCELLED`、`EXPIRED`、`QUARANTINED`和`FAILED_BEFORE_HANDOFF`等明确分支。
 
-推荐对外承诺的最强通用语义是：
+**Admission Gate**在权威串行化边界内：
+1. 固定claim/revision/view、payload digest、subject、tenant/domain、purpose、route和完整epoch vector/ASC绑定；
+2. 校验当前ACL、revision/dependency/trust/purpose/use-class等适用硬闸门；
+3. 原子比较当前所需epoch并消费一次性admission nonce；
+4. 持久化`ADMISSION_COMMITTED`。这只允许请求进入受控待派发状态，不是发送许可。
 
-> 撤权操作在权威policy epoch推进并关闭旧epoch接纳后，任何尚未完成Admission Gate的新请求都必须被拒绝；在此之前已ADMITTED的请求按预先声明的in-flight策略处理，已发送给Provider的内容不保证可撤回。
+**Dispatch Gate**必须位于受控egress边界，并且紧贴实际handoff：
+1. 再次核对请求未取消、未过期、未隔离，完整适用epoch仍新鲜，kill switch未触发；
+2. 校验精确payload digest、provider route、dispatch nonce及必要的审批/ASC绑定；
+3. 原子消费dispatch nonce并提交`DISPATCH_COMMITTED` / handoff intent；
+4. 由唯一受控egress组件执行网络handoff，随后按证据记录`SENT`、`PROVIDER_ACK`或`SEND_UNKNOWN`。
 
-若业务要求“撤权返回成功时，旧epoch下所有尚未发送的请求都已取消”，撤权确认必须等待旧epoch的PREPARED/ADMITTED队列完成取消或进入不可发送的终态。若业务还要求等待已发送请求终止，则必须依赖Provider可验证的取消/删除接口；没有该接口就不能作此承诺。
+不得存在从`ADMISSION_COMMITTED`直接到`SENT`的路径；普通worker不得仅凭队列可见性、缓存ALLOW或旧epoch向量发送。应用worker不应持有可绕过受控egress的provider凭据。
 
-### 13.4 Request Admission Ledger
+### 13.3 撤权与线性化语义
 
-每次模型注入至少保留一条最小化审计记录：
+Admission与撤权必须在同一适用权威排序域中竞争；Dispatch与撤权也必须在最后受控egress边界有明确排序。仅“发送前再查一次ACL”不能消除检查与网络handoff之间的竞态。
+
+- 撤权先于Admission Gate：拒绝`ADMISSION_COMMITTED`。
+- Admission先于撤权，但撤权先于Dispatch Gate：拒绝`DISPATCH_COMMITTED`，并取消/隔离未派发请求。
+- Dispatch Fence先于撤权：本地handoff可能继续，Provider receipt可能晚于撤权响应；不得承诺远程召回。
+- 若撤权成功语义要求所有旧scope未派发请求均已不可发送，撤权必须等待相关待派发请求取消/隔离或egress临界区drain；超时返回`REVOCATION_PENDING`，不能伪称已完成。
+- 已发送内容只能按Provider明确支持的取消/删除接口处理；缓存失效和OGM句柄撤销不能撤回Provider已接收内容。
+
+### 13.4 Request / Dispatch Ledger
+
+每次模型注入至少保留最小化审计记录：
 - request_id、trace_id、session_run_id；
 - subject、tenant/domain、purpose、sensitivity view；
-- claim_id、revision_id、manifest_hash、dependency_epoch；
-- policy_epoch、payload_hash、model/provider route；
-- PREPARED / ADMITTED / CANCELLED / SENT / PROVIDER_ACK / COMPLETED / FAILED状态及单调事件序号；
-- admission_decision_id、撤权/取消原因、时间戳和必要的保留策略元数据。
+- claim_id、revision_id、manifest_hash、dependency epoch及适用完整epoch vector/ASC digest；
+- payload_hash、provider route、admission nonce、dispatch nonce；
+- `PREPARED / EVALUATED / APPROVAL_COMMITTED / ADMISSION_COMMITTED / DISPATCH_COMMITTED / HANDOFF_INTENT_COMMITTED / SENT / PROVIDER_ACK / SEND_UNKNOWN / CANCELLED / EXPIRED / QUARANTINED / FAILED_BEFORE_HANDOFF`事件及单调序号；
+- admission_decision_id、dispatch_attempt_id、provider request ID（若有）、撤权/取消原因、时间戳和保留策略元数据。
 
-Ledger保存审计元数据，不应默认保存完整敏感payload；payload仍按最小化、加密、访问控制和保留期限处理。
+Ledger默认不保存完整敏感payload；payload仍按最小化、加密、访问控制和保留期限处理。`DISPATCH_COMMITTED`不是Provider receipt；`SEND_UNKNOWN`不得当作确定失败。
 
 ### 13.5 新增故障验收场景
 
 | 场景 | 必须满足的结果 |
 |---|---|
-| 最后一次ACL读取后、Admission Gate前发生撤权 | 请求不得ADMITTED |
-| 请求与撤权并发争用Admission Gate | 两者必须有唯一顺序；撤权先线性化则拒绝，请求先ADMITTED则按in-flight策略处理 |
-| 撤权推进epoch成功、Gateway确认前崩溃 | 重试撤权幂等；旧epoch不得重新开放 |
-| ADMITTED后、SENT前发生撤权 | 按已声明策略取消或隔离；不得无检查地发送 |
-| SENT后发生撤权 | 记录不可召回边界；阻止后续请求，不伪称删除已发送上下文 |
-| worker读取旧队列快照并尝试发送 | 必须检查请求状态/epoch fence，旧epoch取消请求不得发送 |
-| 两个Gateway节点并发接纳同一旧epoch请求 | 由权威条件写/序列化器裁决，不能依赖各节点本地缓存 |
-| Provider超时但可能已收到请求 | 状态标记为发送结果不确定；重试必须使用provider支持的幂等键或明确接受重复推理/数据披露风险 |
+| 最后一次ACL读取后、Admission Gate前发生撤权 | 请求不得`ADMISSION_COMMITTED` |
+| Admission已提交，Dispatch前发生撤权 | 请求不得`DISPATCH_COMMITTED`；按策略取消/隔离 |
+| Dispatch Fence与撤权并发 | 权威egress排序决定唯一结果并记录不可召回边界 |
+| worker读取旧队列快照并尝试发送 | 不能绕过受控egress及当前epoch/nonce校验 |
+| worker在Fence后暂停或崩溃 | 旧worker不能绕过egress fencing；恢复时不盲目重复handoff |
+| Provider超时但可能已收到请求 | 标记`SEND_UNKNOWN`；只有Provider幂等/receipt语义可证明时才自动重试 |
+| Provider无幂等键/状态查询 | 不得盲目重试；转人工/策略审批或at-most-once处理 |
+| route/payload digest在准入后变化 | Dispatch Gate拒绝 |
+| egress authority不可用 | consequential dispatch fail closed |
+| 已SENT后撤权 | 阻止后续请求，记录已发送内容不可保证召回 |
 
-### 13.6 对现有规格的修正裁决
+### 13.6 对既有规格的最终修正裁决
 
-1. 第10.1节“模型上下文注入”的线性化点应精确定义为Gateway的**request admission**，而不是Provider receipt。
-2. 第10.3节最终授权闸门必须落到原子Admission Gate；简单的“发送前再查一次ACL”只能缩小窗口，不能消除窗口。
-3. 撤权确认语义必须区分“阻止新的request admission”“取消尚未发送请求”“Provider侧取消已发送请求”三个等级。
-4. 已进入模型上下文的内容不可由OGM句柄或缓存失效机制远程撤回；后续只可阻止新注入并执行Provider/数据保留政策允许的删除或隔离。
-5. Admission Ledger是审计和恢复依据，不是科学证据本身，也不能代替ACL权威源。
+1. Request admission是进入受控待派发队列的本地线性化点，不是Provider receipt，也不授予发送许可。
+2. 发送前必须通过独立Dispatch Fence；不得从`ADMISSION_COMMITTED`直接跳到`SENT`。
+3. 实际网络handoff必须由受控egress完成；若Fence与实际网络调用之间仍可被无界暂停，系统只能承诺本地permit消费顺序，不能声称Provider侧原子撤权。
+4. 撤权确认分别说明阻止新Admission、取消待派发请求、等待本地egress drain和Provider侧取消的保证等级。
+5. Ledger是审计和恢复依据，不是科学证据、ACL权威源或Provider receipt的替代物。
 
 ### 13.7 参考资料与证据边界
 
