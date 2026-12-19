@@ -4,6 +4,64 @@ from scripts import context_44_symbol_pointer_factorial as experiment
 
 
 class Frozen44SymbolPointerFactorialTests(unittest.TestCase):
+    def test_confirmatory_seeds_are_new_and_disjoint_from_exploratory_runs(self):
+        exploratory = {
+            1729, 2718, 3141, 5772, 8191,
+            31415, 42424, 65537,
+        }
+        self.assertEqual(len(experiment.SEEDS), 10)
+        self.assertEqual(len(set(experiment.SEEDS)), 10)
+        self.assertTrue(set(experiment.SEEDS).isdisjoint(exploratory))
+
+    def test_paired_symmetry_comparison_matches_same_query_and_projection(self):
+        rows = []
+        for query_encoder in ("ctx", "raw"):
+            for record_encoder in ("ctx", "raw"):
+                for projection in experiment.PROJECTIONS:
+                    rows.append({
+                        "arm": [query_encoder, record_encoder, projection],
+                        "acceptance_gates": {
+                            "heldout_global_margin_positive_36_of_36": (
+                                query_encoder == record_encoder
+                            )
+                        },
+                    })
+        result = experiment._paired_symmetry_comparison(rows)
+        self.assertEqual(result["matched_win_count"], 6)
+        self.assertEqual(result["asymmetric_win_count"], 0)
+        self.assertEqual(result["tie_count"], 0)
+        self.assertEqual(result["seed_direction"], "matched")
+        self.assertEqual(len(result["comparisons"]), 6)
+
+    def test_confirmatory_sign_gate_uses_independent_seed_units(self):
+        rows = [
+            {"seed": i, "symmetry_comparison": {
+                "seed_direction": "matched",
+                "matched_win_count": 4,
+                "asymmetric_win_count": 0,
+                "tie_count": 2,
+            }}
+            for i in range(7)
+        ] + [
+            {"seed": i, "symmetry_comparison": {
+                "seed_direction": "tie",
+                "matched_win_count": 3,
+                "asymmetric_win_count": 0,
+                "tie_count": 3,
+            }}
+            for i in range(7, 10)
+        ]
+        result = experiment._symmetry_summary(rows)
+        self.assertTrue(result["confirmatory_gate_pass"])
+        self.assertEqual(result["positive_seed_count"], 7)
+        self.assertEqual(result["negative_seed_count"], 0)
+        self.assertAlmostEqual(result["one_sided_exact_sign_test_p"], 1 / 128)
+
+        rows[6]["symmetry_comparison"]["seed_direction"] = "asymmetric"
+        result = experiment._symmetry_summary(rows)
+        self.assertFalse(result["confirmatory_gate_pass"])
+        self.assertEqual(result["negative_seed_count"], 1)
+
     def test_frozen_inventory_is_exact_and_disjoint(self):
         data = experiment.build_seed_data(1729)
         audit = experiment._inventory_audit(data)
@@ -68,6 +126,9 @@ class Frozen44SymbolPointerFactorialTests(unittest.TestCase):
         self.assertEqual(
             {tuple(row["arm"]) for row in rows},
             set(experiment.ARMS),
+        )
+        self.assertEqual(
+            len(result["per_seed"][0]["symmetry_comparison"]["comparisons"]), 6
         )
         for row in rows:
             self.assertEqual(row["training"]["per_step_train_only_audit_pass_count"], 1)

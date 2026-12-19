@@ -67,8 +67,28 @@ Candidate-row permutation is a positive control: record address, RHS, and row in
 2. **Record-key permutation:** permute the 132 record addresses among rows while keeping RHS values attached to their original rows. Query gold remains the original key. The address set remains complete; a correct address pointer should still find the query key, while its copied RHS is now detached from that key.
 3. **Label/query-record shuffle training:** train the designated primary arm on a seeded derangement of train query-to-record targets; held-out gold remains original. Report per-seed hits and exact one-sided binomial tail probabilities for global 132-way chance 1/132 and same-LHS 3-way chance 1/3. With Bonferroni alpha 0.01 per seed, 3/36 global hits and 20/36 same-LHS hits are already statistically above chance.
 
+## Confirmatory paired Q/K symmetry test
+
+The earlier PR227 and PR228 runs are exploratory evidence. This confirmatory run uses ten new seeds, disjoint from both exploratory seed sets:
+10007, 20011, 30013, 40009, 50021, 60013, 70001, 80021, 90001, and 100003.
+The earlier exploratory artifacts are not included in the confirmatory p-value.
+
+Within each seed, pair the matched and asymmetric record-encoder path for the same query encoder and projection:
+- Qctx/Kctx versus Qctx/Kraw;
+- Qraw/Kraw versus Qraw/Kctx.
+
+This yields six paired comparisons per seed (two query encoders × three projections). A matched win means the matched arm passes the strict 36/36 held-out global-positive-margin gate while its paired asymmetric arm does not. An asymmetric win is the reverse; both pass or both fail is a tie.
+
+To avoid treating six correlated arm comparisons from one initialization as independent observations:
+- A **positive seed** requires at least 4 of 6 matched wins and zero asymmetric wins.
+- A **negative seed** requires at least 4 of 6 asymmetric wins and zero matched wins.
+- All other seeds are ties.
+- The confirmatory primary gate requires at least 7 positive seeds out of 10, zero negative seeds, and a one-sided exact sign-test p-value <= 0.01, with independent seed as the inference unit.
+
+This comparison gate replaces the inappropriate requirement that all twelve factorial arms pass. The asymmetric arms are deliberate comparison conditions; their failure is informative and must not automatically fail the experiment. However, all twelve arms must still pass integrity controls: train-only audit, same-LHS slot margins, candidate-row permutation, record-key/value controls, pointer/soft-copy algebraic invariants, paired initialization/schedule, and all inventory/split checks. The label-shuffle negative control must pass for every seed.
+
 ## Acceptance and interpretation
 
-Every seed and every arm is judged independently. Report all per-seed global and same-LHS margins, minimum margins, failed query rows, candidate-order checks, record-key/value negative controls, and schedule hashes. Do not replace per-seed gates with a pooled mean.
+Report every seed and arm independently, including address/copy accuracy, global and same-LHS margins, minimum margins, failed query keys, all six within-seed paired outcomes, candidate-order checks, record-key/value controls, and schedule/audit hashes. Do not replace per-seed outcomes with pooled accuracy.
 
 A successful result supports only the stated synthetic factorized address/pointer-copy mechanism under this exact inventory and model configuration. It does not demonstrate natural-language compositional generalization, production retrieval reliability, or trained 48-layer ADGI language capability.

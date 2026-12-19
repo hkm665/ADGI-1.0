@@ -37,7 +37,7 @@ ALL_KEYS = tuple((a, b, slot) for a, b in ALL_PAIRS for slot in range(SLOT_COUNT
 TRAIN_KEYS = tuple((a, b, slot) for a, b in TRAIN_PAIRS for slot in range(SLOT_COUNT))
 HELDOUT_KEYS = tuple((a, b, slot) for a, b in HELDOUT_PAIRS for slot in range(SLOT_COUNT))
 
-SEEDS = (1729, 2718, 3141, 5772, 8191)
+SEEDS = (10007, 20011, 30013, 40009, 50021, 60013, 70001, 80021, 90001, 100003)
 STEPS = 600
 MIN_ACCURACY = 1.0
 DIMENSION = 32
@@ -382,6 +382,97 @@ def _one_sided_binomial_tail(hits: int, trials: int, probability: float) -> floa
                for k in range(hits, trials + 1))
 
 
+def _paired_symmetry_comparison(arm_rows: list[dict]) -> dict:
+    """Pair matched and asymmetric K paths within seed/query-encoder/projection."""
+    pass_by_arm = {
+        tuple(row["arm"]): bool(
+            row["acceptance_gates"]["heldout_global_margin_positive_36_of_36"]
+        )
+        for row in arm_rows
+    }
+    if set(pass_by_arm) != set(ARMS):
+        raise AssertionError("paired symmetry comparison requires all twelve arms")
+    comparisons = []
+    for query_encoder in ("ctx", "raw"):
+        asymmetric_record_encoder = "raw" if query_encoder == "ctx" else "ctx"
+        for projection in PROJECTIONS:
+            matched_arm = (query_encoder, query_encoder, projection)
+            asymmetric_arm = (query_encoder, asymmetric_record_encoder, projection)
+            matched_pass = pass_by_arm[matched_arm]
+            asymmetric_pass = pass_by_arm[asymmetric_arm]
+            if matched_pass and not asymmetric_pass:
+                outcome = "matched_win"
+            elif asymmetric_pass and not matched_pass:
+                outcome = "asymmetric_win"
+            else:
+                outcome = "tie"
+            comparisons.append({
+                "query_encoder": query_encoder,
+                "projection": projection,
+                "matched_arm": list(matched_arm),
+                "asymmetric_arm": list(asymmetric_arm),
+                "matched_pass": matched_pass,
+                "asymmetric_pass": asymmetric_pass,
+                "outcome": outcome,
+            })
+    matched_wins = sum(row["outcome"] == "matched_win" for row in comparisons)
+    asymmetric_wins = sum(row["outcome"] == "asymmetric_win" for row in comparisons)
+    ties = sum(row["outcome"] == "tie" for row in comparisons)
+    if matched_wins >= 4 and asymmetric_wins == 0:
+        seed_direction = "matched"
+    elif asymmetric_wins >= 4 and matched_wins == 0:
+        seed_direction = "asymmetric"
+    else:
+        seed_direction = "tie"
+    return {
+        "comparisons": comparisons,
+        "matched_win_count": matched_wins,
+        "asymmetric_win_count": asymmetric_wins,
+        "tie_count": ties,
+        "seed_direction": seed_direction,
+        "positive_seed_rule": "at least 4 of 6 matched wins and zero asymmetric wins",
+        "negative_seed_rule": "at least 4 of 6 asymmetric wins and zero matched wins",
+    }
+
+
+def _symmetry_summary(per_seed_rows: list[dict]) -> dict:
+    directions = [
+        row["symmetry_comparison"]["seed_direction"] for row in per_seed_rows
+    ]
+    positive = sum(value == "matched" for value in directions)
+    negative = sum(value == "asymmetric" for value in directions)
+    tied = sum(value == "tie" for value in directions)
+    non_tied = positive + negative
+    p_value = (
+        _one_sided_binomial_tail(positive, non_tied, 0.5)
+        if non_tied else 1.0
+    )
+    passed = positive >= 7 and negative == 0 and p_value <= 0.01
+    return {
+        "unit": "independent seed; six within-seed matched-vs-asymmetric arm pairs are summarized before inference",
+        "positive_seed_count": positive,
+        "negative_seed_count": negative,
+        "tie_seed_count": tied,
+        "non_tied_seed_count": non_tied,
+        "one_sided_exact_sign_test_p": p_value,
+        "required_positive_seeds": 7,
+        "required_negative_seeds": 0,
+        "per_seed_minimum_matched_wins": 4,
+        "alpha": 0.01,
+        "confirmatory_gate_pass": passed,
+        "per_seed": [
+            {
+                "seed": row["seed"],
+                "matched_win_count": row["symmetry_comparison"]["matched_win_count"],
+                "asymmetric_win_count": row["symmetry_comparison"]["asymmetric_win_count"],
+                "tie_count": row["symmetry_comparison"]["tie_count"],
+                "seed_direction": row["symmetry_comparison"]["seed_direction"],
+            }
+            for row in per_seed_rows
+        ],
+    }
+
+
 def _summary_control(result):
     rows = result["rows"]
     return {
@@ -567,6 +658,7 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
                 "controls": controls, "acceptance_gates": gates,
                 "failed_acceptance_gates": [k for k, v in gates.items() if not v],
             })
+        symmetry_comparison = _paired_symmetry_comparison(arm_rows)
         negative = None
         if include_negative_control:
             arm = PRIMARY_ARM
@@ -629,7 +721,8 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
                 for step_index, (query_order, candidate_order) in enumerate(schedule)
             ],
             "schedule_step_sha256": step_hashes,
-            "arms": arm_rows, "label_shuffle_negative_control": negative,
+            "arms": arm_rows, "symmetry_comparison": symmetry_comparison,
+            "label_shuffle_negative_control": negative,
         })
         gate_rows.append({
             "inventory": all(audit.values()),
@@ -639,7 +732,19 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
             "all_arms_share_schedule": len({
                 _sha(row["training"]["schedule_step_sha256"]) for row in arm_rows
             }) == 1,
-            "all_arms": all(not row["failed_acceptance_gates"] for row in arm_rows),
+            "all_control_audits": all(
+                all(row["acceptance_gates"][key] for key in (
+                    "same_lhs_slot_margin_positive_36_of_36",
+                    "candidate_row_permutation_invariant",
+                    "per_step_train_only_audit",
+                    "soft_copy_gold_mass_matches_pointer_gold_mass",
+                    "pointer_and_soft_copy_top1_are_same_bijective_value",
+                    "value_derangement_preserves_address_margins",
+                    "record_key_permutation_preserves_address_retrieval",
+                    "record_key_permutation_breaks_copy_binding",
+                ))
+                for row in arm_rows
+            ),
             "label_shuffle": (
                 negative is None or (
                     negative["global_132_way"]["negative_control_pass"]
@@ -647,13 +752,15 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
                 )
             ),
         })
+    symmetry_summary = _symmetry_summary(per_seed)
     gates = {
         "all_seed_inventory_audits": all(row["inventory"] for row in gate_rows),
         "all_arms_share_paired_initial_model_and_schedule": all(
             row["all_arms_share_initial_model"] and row["all_arms_share_schedule"]
             for row in gate_rows
         ),
-        "all_12_arms_pass_every_seed": all(row["all_arms"] for row in gate_rows),
+        "all_control_audits_pass": all(row["all_control_audits"] for row in gate_rows),
+        "paired_qk_symmetry_confirmatory_test_passes": symmetry_summary["confirmatory_gate_pass"],
         "label_shuffle_negative_control_passes_every_seed": all(row["label_shuffle"] for row in gate_rows),
         "frozen_split_is_exact": (
             len(ALL_PAIRS) == 44 and len(TRAIN_PAIRS) == 32
@@ -662,8 +769,8 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
         ),
     }
     return {
-        "schema_version": 1,
-        "experiment": "frozen_44_symbol_3_slot_pointer_copy_qk_factorial",
+        "schema_version": 2,
+        "experiment": "confirmatory_frozen_44_symbol_3_slot_pointer_copy_qk_symmetry",
         "claim_scope": (
             "synthetic 44-symbol factor-composition address retrieval with 3 slots, "
             "132 unique RHS values, explicit pointer-copy and Q/K encoder-path x projection factorial; "
@@ -679,6 +786,15 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
             "rhs_values_globally_unique": True,
             "global_chance": 1/132, "same_lhs_slot_chance": 1/3,
             "positive_margin_gate": "36/36 and minimum margin > 0",
+            "confirmatory_seed_policy": (
+                "10 new seeds disjoint from the exploratory PR227 and PR228 seed sets"
+            ),
+            "symmetry_comparison_gate": (
+                "Within each seed, pair matched and asymmetric K paths for each query encoder "
+                "and projection. A positive seed requires >=4/6 matched wins and zero asymmetric wins. "
+                "At least 7/10 positive seeds and zero negative seeds are required; one-sided exact "
+                "seed-level sign-test alpha <= 0.01."
+            ),
             "factorial_arms": [
                 {"query_encoder": q, "record_encoder": k, "projection": p}
                 for q, k, p in ARMS
@@ -690,7 +806,8 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
             ),
         },
         "steps_per_seed": steps, "seeds": list(seeds),
-        "per_seed": per_seed, "acceptance_gates": gates,
+        "per_seed": per_seed, "symmetry_comparison": symmetry_summary,
+        "acceptance_gates": gates,
         "failed_acceptance_gates": [k for k, v in gates.items() if not v],
         "provenance": {
             "python": platform.python_version(), "torch": str(torch.__version__),

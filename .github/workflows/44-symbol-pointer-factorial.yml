@@ -1,4 +1,4 @@
-name: ADGI frozen 44-symbol pointer-copy QK factorial
+name: ADGI confirmatory 44-symbol paired QK symmetry experiment
 
 on:
   pull_request:
@@ -31,7 +31,7 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_44_symbol_pointer_factorial.py
-      - name: Canonical five-seed 12-arm 600-step pointer-copy experiment
+      - name: Confirmatory ten-seed 12-arm paired QK symmetry experiment
         env:
           PYTHONPATH: .
         run: python scripts/context_44_symbol_pointer_factorial.py --steps 600 --output artifacts/context_44_symbol_pointer_factorial.json
@@ -39,7 +39,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: adgi-44-symbol-pointer-copy-factorial
+          name: adgi-44-symbol-qk-confirmatory-factorial
           path: artifacts/context_44_symbol_pointer_factorial.json
           if-no-files-found: warn
           retention-days: 30
