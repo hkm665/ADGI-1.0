@@ -5,9 +5,25 @@ import torch
 from scripts.context_unseen_symbol_kv_binding import (
     TRAIN_IDS, EVAL_SEEN_IDS, HELDOUT_IDS, CONSTANT_IDS, CopyKVReader, build_schedule,
     make_program, resolve, train, predict, step, copy_distribution_logits,
+    classify_acceptance_gates,
 )
 
 class UnseenSymbolKVBindingTests(unittest.TestCase):
+    def test_independent_orthogonal_arm_is_reported_but_not_a_required_gate(self):
+        status = classify_acceptance_gates({
+            "identity_seen_accuracy": True,
+            "identity_unseen_accuracy": True,
+            "independent_orthogonal_seen_accuracy": True,
+            "independent_orthogonal_unseen_accuracy": False,
+        })
+        self.assertEqual(status["failed_acceptance_gates"], [])
+        self.assertEqual(
+            status["failed_diagnostic_gates"],
+            ["independent_orthogonal_unseen_accuracy"],
+        )
+        self.assertIn("identity_unseen_accuracy", status["required_acceptance_gate_names"])
+        self.assertIn("independent_orthogonal_unseen_accuracy", status["diagnostic_gate_names"])
+
     def test_train_and_heldout_symbol_inventories_are_disjoint(self):
         self.assertFalse(set(TRAIN_IDS) & set(HELDOUT_IDS))
         self.assertFalse(set(TRAIN_IDS) & set(CONSTANT_IDS))
