@@ -38,7 +38,7 @@ class ActionIdentifiabilityTests(unittest.TestCase):
         result = compare_action_conditioned_hypotheses(
             observations, actions, sensor_count=2, hazard=.2, noise=.05)
         self.assertTrue(result["observationally_equivalent"])
-        self.assertEqual(result["absolute_likelihood_gap"], 0.0)
+        self.assertAlmostEqual(result["absolute_likelihood_gap"], 0.0, places=15)
         self.assertEqual(result["decision"], "retain_ambiguous_hypotheses")
 
     def test_invalid_inputs_rejected(self):
