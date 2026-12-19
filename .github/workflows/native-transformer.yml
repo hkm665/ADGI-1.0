@@ -12,6 +12,83 @@ on:
     branches: [main, 'chatgpt/iterative-kv-memory-ablation-20261219']
   workflow_dispatch:
 jobs:
+  # Run the LCSI acceptance path independently of the broad research queue.
+  # This preserves every full-suite gate while producing the core hop evidence first.
+  lcsi-priority-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch and pytest for LCSI validation
+        run: |
+          python -m pip install --upgrade pip pytest
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile LCSI implementation and regression tests
+        run: python -m compileall -q adgi scripts/context_iterative_kv_variable_binding.py scripts/context_lcsi_scheduled_rollout.py scripts/context_unseen_symbol_kv_binding.py tests
+      - name: Iterative learned key-value variable binding experiment
+        env:
+          PYTHONPATH: .
+          OMP_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: python scripts/context_iterative_kv_variable_binding.py
+      - name: Upload iterative KV hop-trace evidence immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-lcsi-priority-iterative-kv
+          path: artifacts/context_iterative_kv_variable_binding.json
+          if-no-files-found: warn
+      - name: Iterative key-value variable binding regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_iterative_kv_variable_binding.py
+      - name: LCSI scheduled self-rollout versus teacher-forced training
+        if: always()
+        env:
+          PYTHONPATH: .
+          OMP_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: python scripts/context_lcsi_scheduled_rollout.py --output artifacts/context_lcsi_scheduled_rollout.json
+      - name: Upload scheduled-rollout hop-trace evidence immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-lcsi-priority-scheduled-rollout
+          path: artifacts/context_lcsi_scheduled_rollout.json
+          if-no-files-found: warn
+      - name: LCSI scheduled rollout regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_lcsi_scheduled_rollout.py
+      - name: Held-out variable-symbol iterative KV generalization experiment
+        if: always()
+        env:
+          PYTHONPATH: .
+          OMP_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: python scripts/context_unseen_symbol_kv_binding.py
+      - name: Upload held-out-symbol hop-trace evidence immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-lcsi-priority-heldout-symbol
+          path: artifacts/context_unseen_symbol_kv_binding.json
+          if-no-files-found: warn
+      - name: Held-out variable-symbol KV regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_unseen_symbol_kv_binding.py
+      - name: Shared-metric held-out-symbol regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_shared_metric_unseen_symbol.py
   native-transformer-cpu:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.base.ref != 'chatgpt/add-hop-coverage-audit-20261219d' }}
     runs-on: ubuntu-latest
