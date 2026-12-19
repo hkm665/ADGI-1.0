@@ -68,6 +68,8 @@ def test_native_transformer_training_and_evaluation_contract():
         1 for a, b in HELDOUT_PAIRS if a < b and (b, a) in set(HELDOUT_PAIRS)
     )
     assert training["steps"] == 2
+    assert training["parameters_updated"] is True
+    assert training["parameter_delta_norm"] > 0.0
     assert torch.isfinite(torch.tensor(training["loss_first_20"]))
     assert torch.isfinite(torch.tensor(training["loss_last_20"]))
     assert result["ordered_pair_swap_count"] == expected_ordered_pairs == 5
