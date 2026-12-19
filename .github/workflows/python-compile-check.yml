@@ -1,31 +1,37 @@
-name: Python source compile check
+name: Main baseline gate
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  compile:
+  baseline:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Compile package and test sources
-        run: python -m compileall -q adgi tests
-      - name: Verify unavailable long-context feature tests skip cleanly
+      - name: Compile all tracked Python source
+        run: python -m compileall -q adgi tests scripts
+      - name: Install test runner
+        run: python -m pip install --upgrade pytest
+      - name: Collect the full test suite with zero collection errors
+        run: python -m pytest tests -q --collect-only -p no:cacheprovider
+      - name: Run all tests available on the main baseline
+        run: python -m pytest tests -q -p no:cacheprovider --tb=line --ignore=tests/test_long_context_benchmark.py
+      - name: Verify the unavailable long-context module is explicitly skipped
         run: |
-          python -m pip install pytest
           set +e
-          python -m pytest -q tests/test_long_context_benchmark.py
+          python -m pytest -q -p no:cacheprovider tests/test_long_context_benchmark.py
           status=$?
           set -e
-          # Exit 5 means the module was intentionally skipped in full; 0 means
-          # the implementation is present and the tests ran. Other codes fail.
           if [ "$status" -ne 0 ] && [ "$status" -ne 5 ]; then
             exit "$status"
           fi
