@@ -127,6 +127,13 @@ def evaluate_pairs(model,pairs):
             "examples":len(probes),"probes":probes,
             "record_order_invariant":all(v.get(0)==v.get(1) for v in order_predictions.values())}
 
+def acceptance_exit_code(result):
+    """Propagate scientific acceptance failures to the process exit status."""
+    if not isinstance(result, dict) or not isinstance(result.get("failed_acceptance_gates"), list):
+        raise ValueError("experiment result must contain failed_acceptance_gates")
+    return 2 if result["failed_acceptance_gates"] else 0
+
+
 def main(output_path="artifacts/context_factorized_composition_experiment.json",steps=STEPS):
     rows=[]
     for seed,heldout in zip(SEEDS,HELDOUT_BY_SEED):
@@ -182,4 +189,6 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--output",default="artifacts/context_factorized_composition_experiment.json")
     parser.add_argument("--steps",type=int,default=STEPS)
-    args=parser.parse_args(); main(args.output,args.steps)
+    args=parser.parse_args()
+    result=main(args.output,args.steps)
+    raise SystemExit(acceptance_exit_code(result))
