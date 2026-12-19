@@ -361,3 +361,8 @@ These references are design inputs only. They do not certify ADGI attestation, p
 ## 16. Independent appraisal and verifier disagreement
 
 The [Independent Appraisal and Verifier Disagreement Resolution Contract v1](causal-transportability-independent-appraisal-and-verifier-disagreement-resolution-v1.md) adds proof-carrying IAP stage traces, IDM dependency-independence manifests, typed VDR disagreements and relying-party adjudication. Multiple verifiers agreeing on the same poisoned Reference Values or Appraisal Policy do not constitute independent confirmation; no-majority-vote resolution is required.
+
+
+## Related research update — verifier appraisal supply-chain poisoning
+
+Reference-value and appraisal-policy supply-chain poisoning, independent reconstruction, anti-rollback/freeze, and historical re-appraisal are further specified in [Verifier Appraisal Supply-Chain Poisoning and Reference-Value Revalidation](causal-transportability-verifier-appraisal-supply-chain-poisoning-and-reference-value-revalidation-v1.md). A valid endorsement or quote does not validate the semantic correctness or platform applicability of an RVR.
