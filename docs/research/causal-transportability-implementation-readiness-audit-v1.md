@@ -395,3 +395,18 @@ A first controlled experiment has now been implemented and executed on branch `c
 The narrow T1 standardization case passed the frozen criteria (bias +0.0039; RMSE 0.0467; 95% interval coverage 94%). Hidden effect modification generated a large unidentifiable transport failure (bias −0.2403; coverage 0%), and exact structural support violation was rejected in all 200 replicates. This is meaningful experimental evidence for one estimator path and two boundary behaviors, not implementation readiness.
 
 Remaining P0/P1 experimental gaps include near-positivity and finite-sample overlap; measurement error/misclassification in effect modifiers; source/target confounding; estimator comparisons (standardization, inverse-odds weighting, doubly robust); graph/selection-diagram identification; multiple complementary sources; partial identification and sensitivity calibration; realistic missingness/censoring; and independent reproduction. No production transport compiler, trust/enforcement runtime, external validation or CI result is established. **Readiness remains NOT READY FOR IMPLEMENTATION FREEZE.**
+
+
+## Experimental implementation update — CT-EXP-002 (2026-12-20)
+
+A second four-scenario estimator-comparison experiment has been added on branch `chatgpt/causal-transportability-exp002-20261220`:
+- Protocol: `experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP002.md`.
+- Runner: `experiments/causal_transportability/run_estimator_comparison_exp002.py`.
+- Runner commit: `127e57f9abf1ceff784a786cf4ee58d4dd91c674`.
+- Results report: `docs/research/causal-transportability-experiment-002-results-v1.md`.
+- Aggregate artifact: `artifacts/causal_transportability/ct_exp_002_summary.json`.
+- Local py_compile passed; focused unittest 3 passed; GitHub Actions was not run.
+
+Findings: moderate-shift criteria passed for all three estimators; severe-shift ESS gate abstained in 70%; severe-shift/small-source abstained in 100%; measurement error left ESS apparently healthy while producing bias and undercoverage. This adds P0/P1 implementation requirements: independently validate measurement mappings/calibration; treat overlap and measurement validity as separate gates; preserve ESS/weight tails/interval width; calibrate use-tier-specific abstention; improve cross-fitting and heavy-tail variance estimation.
+
+**Reproducibility caveat:** the local execution copy SHA-256 differs from the fetched repository runner SHA-256. The estimator equations match, but byte-for-byte source-to-run binding has not been verified. This is an open P0 reproducibility defect requiring exact-checkout rerun before implementation freeze. The audit remains **NOT READY FOR IMPLEMENTATION FREEZE**. No production or CI claim is made.
