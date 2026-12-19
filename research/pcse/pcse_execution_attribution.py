@@ -113,7 +113,7 @@ class UnknownResponseProposer:
             if len(heldout)==0 or len(set(train))!=1 or any(x!=train[0] for x in heldout):
                 return {"status":"heldout_validation_failed","candidate":None,
                         "context":context}
-            signature[context]=train[0]
+            signature[f"{context[0]}::{context[1]}"]=train[0]
             validation.append({"context":context,"heldout_count":len(heldout),
                                "passed":True})
         return {"status":"candidate_proposed_not_activated",
