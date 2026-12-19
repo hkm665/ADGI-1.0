@@ -59,3 +59,10 @@ Boundaries: the current joint filter uses finite, known, discrete transition/emi
 
 
 Latest cloud validation (run 50456987806, source `ff278c63fee46f1130efcb1b95465e3a89118b4b`): **success**. Benchmark EIG: probe=0.693147, idle=0.346574; selected action=probe. After confirmed observation `red`, mechanism posterior A=1.0/B=0.0 and state posterior s1=1.0. Artifact ID 17297187266 (uploaded by the successful rerun of run 50456871640).
+
+## Execution attribution and unknown-response proposal (v0.5)
+`pcse_execution_attribution.py` adds a one-step latent execution channel alongside the candidate world mechanism and latent state. The posterior is over (mechanism, state, execution mode); an intended action can be executed normally or mapped to a failed/no-op action. Execution telemetry has an explicit likelihood under each mode. The filter reports execution-fault-likely, execution-consistent, ambiguous, or unexplained/sensor-conflict outcomes. It does not force a diagnosis when the evidence is ambiguous or has zero support.
+
+`UnknownResponseProposer` collects only unique, confirmed, actually executed trials. It requires repeated observations across multiple state-action contexts and validates each context against held-out records. A successful result is a proposal only; it is never automatically inserted into the active mechanism posterior.
+
+Cloud validation now includes the new test module and deterministic attribution benchmark. The benchmark covers a failed-no-op event (telemetry + unchanged-state observation), a normal execution under mechanism A, and a repeated unknown response signature with held-out validation. It remains a finite synthetic diagnostic: telemetry likelihoods are supplied, not learned; hidden state and mechanism are finite; and no open-world causal discovery is claimed.
