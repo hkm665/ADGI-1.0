@@ -319,7 +319,7 @@ def evaluate(model,reader,programs):
         # afterwards by the evaluator to align the diagnostic trace.
         pred,trace=predict(model,reader,p["query_variable"],p["records"])
         correct_lhs=[]; query_identity=[]; retrieval_given_correct_query=[]; hop_token=[]
-        per_hop_executed=[]
+        per_hop_executed=[]; per_hop_error_type=[]
         gold_record_mass=[]; same_rhs_distractor_mass=[]; other_rhs_mass=[]; total_attention_mass=[]; same_rhs_distractor_count=[]
         for h in range(len(p["path"])):
             expected_query=p["path"][h]
@@ -330,6 +330,7 @@ def evaluate(model,reader,programs):
                 retrieval_given_correct_query.append(None)
                 correct_lhs.append(None)
                 hop_token.append(None)
+                per_hop_error_type.append("not_reached")
                 gold_record_mass.append(None)
                 same_rhs_distractor_mass.append(None)
                 other_rhs_mass.append(None)
@@ -343,7 +344,19 @@ def evaluate(model,reader,programs):
             query_identity.append(query_ok)
             retrieval_given_correct_query.append(retrieval_ok if query_ok else None)
             correct_lhs.append(query_ok and retrieval_ok)
-            hop_token.append(diag["predicted_next"]==expected_next)
+            token_ok=diag["predicted_next"]==expected_next
+            hop_token.append(token_ok)
+            if not query_ok:
+                error_type="query_identity_error"
+            elif not retrieval_ok and token_ok:
+                error_type="retrieval_miss_token_correct"
+            elif not retrieval_ok and not token_ok:
+                error_type="retrieval_miss_and_token_error"
+            elif not token_ok:
+                error_type="answer_token_error"
+            else:
+                error_type=None
+            per_hop_error_type.append(error_type)
             if query_ok:
                 mass_audit = _address_mass_audit(
                     p["records"], expected_query, expected_next,
@@ -360,13 +373,17 @@ def evaluate(model,reader,programs):
                 other_rhs_mass.append(None)
                 total_attention_mass.append(None)
                 same_rhs_distractor_count.append(None)
+        first_record_error=next((h+1 for h in range(len(p["path"]))
+            if h>=len(trace) or not query_identity[h] or not correct_lhs[h]),None)
         first_error=next((h+1 for h in range(len(p["path"]))
-            if h>=len(trace) or not query_identity[h] or not correct_lhs[h] or not hop_token[h]),None)
+            if h>=len(trace) or not query_identity[h] or not hop_token[h]),None)
+        first_error_type=(per_hop_error_type[first_error-1] if first_error is not None else None)
         rows.append({"gold":p["target"],"prediction":pred,"correct":pred==p["target"],
             "order_trace":trace,"per_hop_query_identity":query_identity,
             "per_hop_lhs_hit":correct_lhs,
             "per_hop_retrieval_given_correct_query":retrieval_given_correct_query,
             "per_hop_token_correct":hop_token,
+            "per_hop_error_type":per_hop_error_type,
             "per_hop_executed":per_hop_executed,
             "hops_reached":len(trace),
             "per_hop_gold_record_attention_mass":gold_record_mass,
@@ -374,7 +391,9 @@ def evaluate(model,reader,programs):
             "per_hop_other_rhs_attention_mass":other_rhs_mass,
             "per_hop_total_attention_mass":total_attention_mass,
             "per_hop_same_rhs_distractor_record_count":same_rhs_distractor_count,
-            "first_error_hop":first_error})
+            "first_record_error_hop":first_record_error,
+            "first_error_hop":first_error,
+            "first_error_type":first_error_type})
     return rows
 
 def paired_order_programs(programs,seed):
