@@ -48,7 +48,11 @@ _FIELDS = {
     "labor": ("劳务报酬",),
     "manuscript": ("稿酬收入", "稿酬"),
     "royalty": ("特许权使用费", "特许权收入"),
-    "special_deductions": ("专项扣除", "三险一金扣除"),
+    "special_deductions": (
+        "社保及公积金个人缴纳部分", "社保公积金个人缴纳部分",
+        "个人社保公积金", "社保公积金", "三险一金扣除", "三险一金",
+        "专项扣除",
+    ),
     "additional_deductions": ("专项附加扣除",),
     "other_deductions": ("其他依法扣除", "其他扣除"),
     "donation_deduction": ("公益捐赠可扣除额", "公益捐赠扣除"),
