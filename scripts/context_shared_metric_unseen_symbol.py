@@ -232,6 +232,46 @@ def _paired_address_equivariance(rows):
     return statistics.mean(pair_results), max_delta
 
 
+def _meets_execution_coverage(value):
+    return value is not None and value >= MIN_ACCURACY
+
+
+@torch.no_grad()
+def _query_representation_audit(model):
+    ids = torch.tensor(HELDOUT_IDS, dtype=torch.long)
+    embedding = model.token_embedding(ids)
+    prompt = torch.stack((torch.ones_like(ids), torch.full_like(ids, 2),
+                          ids, torch.full_like(ids, 3)), dim=1)
+    hidden = model.forward_layer_range(
+        model.token_embedding(prompt), layer_start=0, layer_end=1
+    )["hidden_states"][:, 3]
+    contextual = 0.1 * hidden
+    combined = embedding + contextual
+    embedding_norm = embedding.norm(dim=-1)
+    contextual_norm = contextual.norm(dim=-1)
+    combined_norm = combined.norm(dim=-1).clamp_min(1e-12)
+    context_to_combined = contextual_norm / combined_norm
+    context_to_embedding = contextual_norm / embedding_norm.clamp_min(1e-12)
+    cosine = F.cosine_similarity(embedding, contextual, dim=-1)
+    return {
+        "heldout_symbol_ids": ids.tolist(),
+        "embedding_norm_by_symbol": embedding_norm.tolist(),
+        "scaled_context_norm_by_symbol": contextual_norm.tolist(),
+        "combined_norm_by_symbol": combined_norm.tolist(),
+        "context_to_combined_norm_ratio_by_symbol": context_to_combined.tolist(),
+        "context_to_embedding_norm_ratio_by_symbol": context_to_embedding.tolist(),
+        "embedding_context_cosine_by_symbol": cosine.tolist(),
+        "mean_embedding_norm": float(embedding_norm.mean().item()),
+        "mean_scaled_context_norm": float(contextual_norm.mean().item()),
+        "mean_combined_norm": float(combined_norm.mean().item()),
+        "mean_context_component_to_combined_norm_ratio": float(context_to_combined.mean().item()),
+        "min_context_component_to_combined_norm_ratio": float(context_to_combined.min().item()),
+        "max_context_component_to_combined_norm_ratio": float(context_to_combined.max().item()),
+        "mean_context_to_embedding_norm_ratio": float(context_to_embedding.mean().item()),
+        "mean_embedding_context_cosine": float(cosine.mean().item()),
+    }
+
+
 def train_one(seed, schedule, mode):
     torch.manual_seed(seed)
     model = build_model(seed)
@@ -240,6 +280,7 @@ def train_one(seed, schedule, mode):
     initial_reader = copy.deepcopy(reader).eval()
     initial_model_sha = _module_digest(model)
     initial_reader_sha = _module_digest(reader)
+    initial_query_representation_audit = _query_representation_audit(initial_model)
     post_construction_rng_state_sha256 = hashlib.sha256(_tensor_bytes(torch.get_rng_state())).hexdigest()
     torch.manual_seed(seed + 500003)
     training_rng_state_sha256 = hashlib.sha256(_tensor_bytes(torch.get_rng_state())).hexdigest()
@@ -304,6 +345,8 @@ def train_one(seed, schedule, mode):
         "post_construction_rng_state_sha256": post_construction_rng_state_sha256,
         "loss_first_20": statistics.mean(losses[:20]),
         "loss_last_20": statistics.mean(losses[-20:]),
+        "query_representation_initial_audit": initial_query_representation_audit,
+        "query_representation_trained_audit": _query_representation_audit(model),
     }
     return (model, reader), evidence, (initial_model, initial_reader)
 
@@ -394,6 +437,9 @@ def run(output, steps):
                 d["address_distribution_equivariance"] == 1.0 and
                 d["max_address_probability_delta"] <= 1e-6
                 for seed_rows in depth_rows for d in seed_rows)
+            gates[f"{mode}_{split}_per_hop_execution_coverage"] = all(
+                _meets_execution_coverage(h["hop_execution_rate"])
+                for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
             gates[f"{mode}_{split}_per_hop_query_identity"] = all(
                 h["hops_reached"] > 0 and h["query_identity_accuracy"] is not None and
                 h["query_identity_accuracy"] >= MIN_ACCURACY
@@ -442,6 +488,12 @@ def run(output, steps):
         "experiment": "fixed identity vs shared learnable metric vs independent QK",
         "paired_control_note": "Transformer module state and post-construction training RNG are matched across arms; reader initialization is mode-specific. fixed_identity and shared_learnable start from identity; fixed_identity_symmetric_encoder applies the same contextual address encoder to query and every record LHS; fixed_identity_raw_encoder uses raw token embeddings on both sides. Both new readers are frozen identity projections.",
         "scope": "synthetic unique-LHS binding; not natural-language generalization",
+        "execution_coverage_interpretation": (
+            "Per-hop execution coverage is the fraction of evaluation traces that reach that hop. "
+            "It is a chain-completion measure derived from trace length and is correlated with "
+            "end-to-end accuracy; it prevents unmeasured hops from passing vacuously but is not "
+            "an independent second source of evidence."
+        ),
         "modes": list(MODES), "train_variable_ids": list(TRAIN_IDS),
         "seen_variable_ids": list(EVAL_SEEN_IDS), "heldout_variable_ids": list(HELDOUT_IDS),
         "train_depths": list(TRAIN_DEPTHS), "evaluation_depths": list(EVAL_DEPTHS),

@@ -215,37 +215,50 @@ jobs:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_unseen_symbol_kv_binding.py
       - name: Held-out symbol KV address-supervision ablation
-        if: always() && hashFiles('scripts/context_unseen_symbol_kv_address_ablation.py') != ''
+        if: always()
         env:
           PYTHONPATH: .
         run: python scripts/context_unseen_symbol_kv_address_ablation.py
       - name: Held-out symbol KV address-supervision regression contracts
-        if: always() && hashFiles('tests/test_context_unseen_symbol_kv_address_ablation.py') != ''
+        if: always()
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_unseen_symbol_kv_address_ablation.py
       - name: Fixed identity vs shared learnable metric vs independent QK experiment
-        if: always() && hashFiles('scripts/context_shared_metric_unseen_symbol.py') != ''
+        if: always()
         env:
           PYTHONPATH: .
         run: python scripts/context_shared_metric_unseen_symbol.py
       - name: Shared metric held-out symbol regression contracts
-        if: always() && hashFiles('tests/test_context_shared_metric_unseen_symbol.py') != ''
+        if: always()
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_shared_metric_unseen_symbol.py
+      - name: Factorized disjoint-namespace native KV address transfer
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_factorized_disjoint_namespace_native_kv.py --output artifacts/context_factorized_disjoint_namespace_native_kv.json
+      - name: Factorized disjoint-namespace native KV regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_factorized_disjoint_namespace_native_kv.py
       - name: Verify required iterative KV evidence files
         if: always()
         run: |
           set -e
           test -s artifacts/context_iterative_kv_variable_binding.json
           test -s artifacts/context_unseen_symbol_kv_binding.json
-          if [ -f scripts/context_unseen_symbol_kv_address_ablation.py ]; then
-            test -s artifacts/context_unseen_symbol_kv_address_ablation.json
-          fi
-          if [ -f scripts/context_shared_metric_unseen_symbol.py ]; then
-            test -s artifacts/context_shared_metric_unseen_symbol.json
-          fi
+          test -f scripts/context_unseen_symbol_kv_address_ablation.py
+          test -f tests/test_context_unseen_symbol_kv_address_ablation.py
+          test -s artifacts/context_unseen_symbol_kv_address_ablation.json
+          test -f scripts/context_shared_metric_unseen_symbol.py
+          test -f tests/test_context_shared_metric_unseen_symbol.py
+          test -s artifacts/context_shared_metric_unseen_symbol.json
+          test -f scripts/context_factorized_disjoint_namespace_native_kv.py
+          test -f tests/test_context_factorized_disjoint_namespace_native_kv.py
+          test -s artifacts/context_factorized_disjoint_namespace_native_kv.json
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -263,4 +276,5 @@ jobs:
             artifacts/context_unseen_symbol_kv_binding.json
             artifacts/context_unseen_symbol_kv_address_ablation.json
             artifacts/context_shared_metric_unseen_symbol.json
+            artifacts/context_factorized_disjoint_namespace_native_kv.json
           if-no-files-found: error
