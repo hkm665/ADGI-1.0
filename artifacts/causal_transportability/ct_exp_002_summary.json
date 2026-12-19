@@ -1,0 +1,149 @@
+{
+  "experiment": "ADGI-CT-EXP-002",
+  "title": "Estimator comparison under covariate overlap and measurement error",
+  "protocol": "experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP002.md",
+  "code_commit": "127e57f9abf1ceff784a786cf4ee58d4dd91c674",
+  "repository_runner_blob": "083b1bd67f897b8484ba1848cf2cf16bd53b679e",
+  "repository_runner_sha256": "cf83425bb50db0756105eb435b781fad6005861e9c74434637cc4f534fe3224e",
+  "execution": {
+    "python": "3.13.5",
+    "numpy": "2.3.5",
+    "platform": "Linux x86_64",
+    "replicates_per_scenario": 200,
+    "seed": 20261223,
+    "local_compile": "passed",
+    "focused_unittest": "3 passed",
+    "github_actions": "NOT_RUN",
+    "local_execution_source_sha256": "4f6d5f4aff9c122516a7ad3de9f3fae08953b1025c81163a479b9569ed05b1e4",
+    "byte_identity_to_repository_runner": "NOT_VERIFIED",
+    "provenance_note": "The executed local source mirror reproduces the committed estimator equations but its SHA-256 differs from the fetched repository runner. Numerical findings are valid for this local mirror; exact byte-for-byte source-to-run binding remains an open reproducibility defect and must be closed before implementation freeze."
+  },
+  "results": {
+    "moderate_shift": {
+      "truth": 0.24285714285714285,
+      "median_weight_ess": 3774.2144765904877,
+      "p10_weight_ess": 3665.815372320695,
+      "median_max_weight": 3.3472165323718412,
+      "abstention_rate": 0,
+      "standardization": {
+        "mean": 0.23717663463385577,
+        "bias": -0.005680508223287085,
+        "rmse": 0.02978925692706739,
+        "ci95_coverage": 0.955,
+        "mean_ci_width": 0.12650995074294677
+      },
+      "inverse_odds_weighting": {
+        "mean": 0.23927280278417937,
+        "bias": -0.0035843400729634635,
+        "rmse": 0.030650952876606154,
+        "ci95_coverage": 0.98,
+        "mean_ci_width": 0.13277048289952845
+      },
+      "doubly_robust": {
+        "mean": 0.23999646808499642,
+        "bias": -0.002860674772146436,
+        "rmse": 0.029717298598043316,
+        "ci95_coverage": 0.96,
+        "mean_ci_width": 0.12792346470332405
+      }
+    },
+    "severe_shift": {
+      "truth": 0.26071428571428573,
+      "median_weight_ess": 72.71543136184718,
+      "p10_weight_ess": 20.674382706042476,
+      "median_max_weight": 392.6594411118738,
+      "abstention_rate": 0.7,
+      "standardization": {
+        "mean": 0.21724940011090227,
+        "bias": -0.04346488560338347,
+        "rmse": 0.08499407363771078,
+        "ci95_coverage": 0.895,
+        "mean_ci_width": 0.2904822549542263
+      },
+      "inverse_odds_weighting": {
+        "mean": 0.23825831363062527,
+        "bias": -0.02245597208366048,
+        "rmse": 0.31736294674971693,
+        "ci95_coverage": 0.895,
+        "mean_ci_width": 0.8591583112852725
+      },
+      "doubly_robust": {
+        "mean": 0.19879099576487724,
+        "bias": -0.06192328994940844,
+        "rmse": 0.7612653709666846,
+        "ci95_coverage": 0.975,
+        "mean_ci_width": 1.2800081745130023
+      }
+    },
+    "severe_shift_small_source": {
+      "truth": 0.26071428571428573,
+      "median_weight_ess": 26.428904511660498,
+      "p10_weight_ess": 8.081777427699944,
+      "median_max_weight": 109.96650484920745,
+      "abstention_rate": 1,
+      "standardization": {
+        "mean": 0.20724378941388413,
+        "bias": -0.053470496300401606,
+        "rmse": 0.1990419719331075,
+        "ci95_coverage": 0.925,
+        "mean_ci_width": 0.7108609804204911
+      },
+      "inverse_odds_weighting": {
+        "mean": 0.24054681561368052,
+        "bias": -0.020167470100605173,
+        "rmse": 0.5144922457471354,
+        "ci95_coverage": 0.81,
+        "mean_ci_width": 1.2202682929200253
+      },
+      "doubly_robust": {
+        "mean": 0.25318191142262786,
+        "bias": -0.007532374291657877,
+        "rmse": 1.1550051704587743,
+        "ci95_coverage": 0.895,
+        "mean_ci_width": 1.8754911548261983
+      }
+    },
+    "measurement_error": {
+      "truth": 0.24285714285714285,
+      "median_weight_ess": 4747.60646433319,
+      "p10_weight_ess": 4592.511405710896,
+      "median_max_weight": 2.757248188665538,
+      "abstention_rate": 0,
+      "standardization": {
+        "mean": 0.215981425861499,
+        "bias": -0.026875716995643856,
+        "rmse": 0.03916270498987556,
+        "ci95_coverage": 0.85,
+        "mean_ci_width": 0.11880231823018308
+      },
+      "inverse_odds_weighting": {
+        "mean": 0.21227713421946653,
+        "bias": -0.030580008637676313,
+        "rmse": 0.04267005359013659,
+        "ci95_coverage": 0.84,
+        "mean_ci_width": 0.12051059642286761
+      },
+      "doubly_robust": {
+        "mean": 0.21758901705862244,
+        "bias": -0.025268125798520443,
+        "rmse": 0.03925292901223074,
+        "ci95_coverage": 0.83,
+        "mean_ci_width": 0.11603342064677113
+      }
+    }
+  },
+  "interpretation": [
+    "Moderate overlap: all three methods met preregistered bias/RMSE/coverage criteria; DR had the lowest RMSE by a small margin.",
+    "Severe overlap: median ESS fell below 100 and max weights became extreme; gate abstained in 70% of runs.",
+    "Severe overlap with small source: gate abstained in 100% of runs; weighting and DR RMSE were very large.",
+    "Measurement error: ESS remained high and gate did not abstain, but all methods were biased and CI coverage fell to 83-85%; overlap diagnostics alone do not detect measurement error."
+  ],
+  "limitations": [
+    "Synthetic randomized source trial only; no treatment confounding.",
+    "Single continuous modifier and quadratic treatment-effect DGP.",
+    "No real-world external validity claim.",
+    "ESS threshold 100 is benchmark-specific, not universal.",
+    "Plug-in normal intervals may fail under extreme weights.",
+    "Exact byte-level source-to-run binding remains unresolved."
+  ]
+}
