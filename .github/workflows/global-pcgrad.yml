@@ -1,0 +1,45 @@
+name: ADGI global PCGrad experiment
+
+on:
+  pull_request:
+    branches: [main, 'chatgpt/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  global-pcgrad:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'chatgpt/global-pcgrad-ablation-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install experiment dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          python -m pip install pytest
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile ADGI source
+        run: python -m compileall -q adgi tests scripts
+      - name: Global PCGrad projection and paired protocol contracts
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_factorized_global_pcgrad.py
+      - name: Five-seed main-only / raw auxiliary / global PCGrad experiment
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_factorized_global_pcgrad.py --output artifacts/context_factorized_global_pcgrad.json
+      - name: Upload PCGrad comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-global-pcgrad-ablation
+          path: artifacts/context_factorized_global_pcgrad.json
+          if-no-files-found: warn
+          retention-days: 30
