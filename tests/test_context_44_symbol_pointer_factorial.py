@@ -110,6 +110,17 @@ class Frozen44SymbolPointerFactorialTests(unittest.TestCase):
         self.assertLess(tail(21, 36, 1 / 3), alpha)
         self.assertGreater(tail(20, 36, 1 / 3), alpha)
 
+    def test_artifact_records_ten_seed_negative_control_multiplicity(self):
+        result = experiment.run(steps=1, seeds=(10007,), include_negative_control=True)
+        contract = result["protocol"]["negative_control_multiplicity"]
+        self.assertEqual(contract["tests"], 20)
+        self.assertEqual(contract["bonferroni_alpha_per_test"], 0.0025)
+        self.assertEqual(contract["global_132_way_accept_at_most_hits"], 3)
+        self.assertEqual(contract["same_lhs_3_way_accept_at_most_hits"], 20)
+        negative = result["per_seed"][0]["label_shuffle_negative_control"]
+        self.assertEqual(negative["global_132_way"]["bonferroni_alpha_per_test"], 0.0025)
+        self.assertEqual(negative["same_lhs_3_way"]["bonferroni_alpha_per_test"], 0.0025)
+
     def test_tensor_digest_supports_scalar_parameters(self):
         digest = experiment._tensor_digest(experiment.torch.tensor(0.0))
         self.assertEqual(len(digest), 64)
