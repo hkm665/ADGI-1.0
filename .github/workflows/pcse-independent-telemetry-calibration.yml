@@ -9,6 +9,7 @@ on:
       - "research/pcse/test_pcse_independent_evidence_calibration.py"
       - "research/pcse/pcse_independent_evidence_calibration_benchmark.py"
       - ".github/workflows/pcse-independent-telemetry-calibration.yml"
+      - "research/pcse/README.md"
   workflow_dispatch:
 
 permissions:
