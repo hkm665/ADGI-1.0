@@ -382,9 +382,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install CPU PyTorch and pytest
+      - name: Install CPU PyTorch, pytest, and NumPy
         run: |
-          python -m pip install --upgrade pip pytest
+          python -m pip install --upgrade pip pytest numpy
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile diagnostic and dependencies
         run: python -m compileall -q adgi scripts tests
