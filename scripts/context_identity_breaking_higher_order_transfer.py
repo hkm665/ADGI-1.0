@@ -17,11 +17,13 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-FACTOR_COUNT = 4
+FACTOR_COUNT = 6
 ARITY = 3
 DIMENSION = 48
-HELDOUT_TUPLES = tuple(tuple([i] * ARITY) for i in range(FACTOR_COUNT))
 ALL_TUPLES = tuple(itertools.product(range(FACTOR_COUNT), repeat=ARITY))
+# Distributed held-out compositions; each value at each factor position is
+# still represented in training, avoiding the diagonal-only shortcut.
+HELDOUT_TUPLES = tuple(value for value in ALL_TUPLES if sum(value) % 3 == 0)
 TRAIN_TUPLES = tuple(value for value in ALL_TUPLES if value not in HELDOUT_TUPLES)
 SEEDS = (1729, 2718, 31415, 42424, 65537)
 QUERY_NAMESPACE_BASE = 30_000
@@ -83,9 +85,12 @@ def train_one(seed: int, steps: int):
         optimizer.step()
         losses.append(float(loss.detach()))
     model.eval()
+    with torch.no_grad():
+        train_accuracy = float((model(train_tuples, train_tuples).argmax(dim=-1) == labels).float().mean())
     return model, {
         "seed": seed,
         "steps": steps,
+        "train_accuracy": train_accuracy,
         "loss_first_20": sum(losses[:20]) / min(20, len(losses)),
         "loss_last_20": sum(losses[-20:]) / min(20, len(losses)),
     }
@@ -105,12 +110,20 @@ def evaluate(model: HigherOrderFactorAddressModel):
     permuted_predictions = (
         model.encode_query(queries) @ model.encode_records(permuted_records).T
     ).argmax(dim=-1)
-    permuted_accuracy = float((permuted_predictions == targets).float().mean())
+    corruption_accuracy = float((permuted_predictions == targets).float().mean())
+    permuted_tuples = [((a + 1) % FACTOR_COUNT, b, c) for a, b, c in ALL_TUPLES]
+    remapped_index = {value: index for index, value in enumerate(permuted_tuples)}
+    remapped_targets = torch.tensor([remapped_index[value] for value in HELDOUT_TUPLES])
+    relabel_equivariance = float((permuted_predictions == remapped_targets).float().mean())
     return {
         "heldout_accuracy": accuracy,
-        "attribute_permutation_accuracy": permuted_accuracy,
+        "record_attribute_corruption_original_identity_accuracy": corruption_accuracy,
+        "record_relabeling_equivariance_accuracy": relabel_equivariance,
         "heldout_predictions": predictions.tolist(),
         "heldout_targets": targets.tolist(),
+        "corrupted_predictions": permuted_predictions.tolist(),
+        "corrupted_original_identity_targets": targets.tolist(),
+        "relabel_equivariance_targets": remapped_targets.tolist(),
     }
 
 
@@ -123,17 +136,24 @@ def run(steps: int = 800):
         model, training = train_one(seed, steps)
         rows.append({"training": training, "evaluation": evaluate(model)})
     accuracy = [row["evaluation"]["heldout_accuracy"] for row in rows]
-    negative = [row["evaluation"]["attribute_permutation_accuracy"] for row in rows]
+    corruption = [row["evaluation"]["record_attribute_corruption_original_identity_accuracy"] for row in rows]
+    equivariance = [row["evaluation"]["record_relabeling_equivariance_accuracy"] for row in rows]
+    train_accuracy = [row["training"]["train_accuracy"] for row in rows]
+    max_model_factor_input = max(max(value) for value in TRAIN_TUPLES)
     gates = {
         "disjoint_symbol_namespaces": not bool(set(query_ids) & set(record_ids)),
-        "symbol_ids_not_model_inputs": True,
+        "model_inputs_are_factor_indices_not_namespace_ids": (
+            max_model_factor_input < FACTOR_COUNT and min(query_ids + record_ids) > max_model_factor_input
+        ),
         "all_factor_values_seen_during_training": all(
             any(value[position] == factor
                 for value in TRAIN_TUPLES for position in range(ARITY))
             for factor in range(FACTOR_COUNT)
         ),
+        "training_fit_all_seeds": all(value >= 0.95 for value in train_accuracy),
         "strict_heldout_accuracy_all_seeds": all(value >= 0.95 for value in accuracy),
-        "attribute_permutation_breaks_transfer_all_seeds": all(value < 0.50 for value in negative),
+        "record_attribute_corruption_breaks_original_identity_match": all(value < 0.50 for value in corruption),
+        "record_relabeling_equivariance_all_seeds": all(value >= 0.95 for value in equivariance),
     }
     return {
         "experiment": "identity_breaking_three_factor_compositional_transfer",
@@ -149,7 +169,8 @@ def run(steps: int = 800):
         "per_seed": rows,
         "mean_heldout_accuracy": sum(accuracy) / len(accuracy),
         "minimum_heldout_accuracy": min(accuracy),
-        "mean_attribute_permutation_accuracy": sum(negative) / len(negative),
+        "mean_record_attribute_corruption_original_identity_accuracy": sum(corruption) / len(corruption),
+        "mean_record_relabeling_equivariance_accuracy": sum(equivariance) / len(equivariance),
         "gates": gates,
         "passed": all(gates.values()),
     }
