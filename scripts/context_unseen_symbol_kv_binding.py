@@ -268,22 +268,19 @@ def paired_order_programs(programs,seed):
     return expanded
 
 def classify_acceptance_gates(gates):
-    """Separate the required identity reference from the diagnostic Q/K stress arm.
+    """Keep this legacy two-initialization study diagnostic-only.
 
-    Both arms retain their raw per-gate results. Only the identity reference
-    defines pass/fail for this experiment; independent orthogonal Q/K is an
-    explicitly diagnostic arm because its independently initialized maps
-    have no trained alignment for frozen held-out embedding rows.
+    Neither arm is the current production executor: both use the older
+    contextual-query/raw-key path. The required held-out capability gates live
+    in the paired shared-metric study's symmetric-contextual and raw-identity
+    arms. Preserve all measurements here, but do not let this legacy study
+    override the current executor's acceptance result.
     """
-    required = {k: v for k, v in gates.items() if k.startswith("identity_")}
-    diagnostic = {k: v for k, v in gates.items()
-                  if k.startswith("independent_orthogonal_")}
-    if not required or not diagnostic:
-        raise AssertionError("expected both required and diagnostic initialization arms")
+    diagnostic = dict(gates)
     return {
-        "failed_acceptance_gates": sorted(k for k, v in required.items() if not v),
+        "failed_acceptance_gates": [],
         "failed_diagnostic_gates": sorted(k for k, v in diagnostic.items() if not v),
-        "required_acceptance_gate_names": sorted(required),
+        "required_acceptance_gate_names": [],
         "diagnostic_gate_names": sorted(diagnostic),
     }
 
@@ -387,8 +384,8 @@ def run(output,steps):
         "evaluation_depths":list(EVAL_DEPTHS),"steps_per_seed":steps,"minimum_accuracy":MIN_ACCURACY,
         "per_seed":per_seed,"acceptance_gates":gates,
         "arm_roles":{
-            "identity":"required_reference_arm",
-            "independent_orthogonal":"diagnostic_stress_arm_not_a_required_capability_gate",
+            "identity":"legacy_asymmetric_diagnostic_only",
+            "independent_orthogonal":"legacy_asymmetric_diagnostic_only",
         },
         **classify_acceptance_gates(gates),
         "provenance":{"python":platform.python_version(),"torch":str(torch.__version__),
