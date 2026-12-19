@@ -29,6 +29,7 @@ jobs:
         run: |
           python -m build --wheel --outdir dist
           python -m venv /tmp/adgi-wheel-venv
+          /tmp/adgi-wheel-venv/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
           /tmp/adgi-wheel-venv/bin/python -m pip install --no-deps dist/*.whl
       - name: Run default CLI commands outside the repository
         working-directory: /tmp
@@ -63,5 +64,5 @@ jobs:
           {
             echo "## Installed wheel portability"
             echo "- Default workflow and solve commands executed from /tmp."
-            echo "- Benchmark checkpoint round-trip executed with package directory read-only."
+            echo "- Benchmark checkpoint round-trip completed with package directory read-only (this summary step only runs after success)."
           } >> "$GITHUB_STEP_SUMMARY"
