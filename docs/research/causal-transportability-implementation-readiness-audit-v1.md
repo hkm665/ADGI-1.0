@@ -443,3 +443,20 @@ The user requested that code, protocols and experiments be written and executed 
 The same cloud workflow fetched the historical EXP-002 branch at commit `b9afb1a7e0995dd233c7ce04c2feedf0b7422f89`, verified runner blob SHA `083b1bd67f897b8484ba1848cf2cf16bd53b679e`, and reran the original 200-replicate experiment with the frozen seed. Aggregate results reproduced the previously published summary to floating-point precision. This closes the earlier local execution-copy/source-byte mismatch for EXP-002. Provenance is stored in `artifacts/causal_transportability/ct_exp_002_exact_checkout_replay.json`; full run JSON is in cloud artifact 17331326533.
 
 **Remaining readiness gaps:** SIMEX variance/interval coverage, nonclassical and domain-differential measurement error, validation-sample representativeness, cross-fitting, heavy-tail robust variance, empirical external validation, and production policy calibration remain untested. Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**. GitHub Actions passed for this isolated experiment workflow; this is not a full-repository CI or production certification.
+
+
+## Cloud experiment update — CT-EXP-005 (2026-12-20)
+
+- Branch: `chatgpt/causal-transportability-exp005-20261220`.
+- Runner: `experiments/causal_transportability/run_crossfit_inference_exp005.py`; exact runner blob `830802c205b5b96e8010d9b512d334f1f6f53d9d` verified by cloud runner.
+- Protocol: `experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP005.md`.
+- Corrected cloud run: 50542206975, SUCCESS; artifact 17331597744; 100 replicates × 3 scenarios, 60 bootstrap resamples each; Python 3.12.16 / NumPy 2.5.5.
+- Corrected-run py_compile and three focused tests passed. A fourth explicit duplicate-unit fold-invariant test was added in the subsequent test revision; its cloud execution is tracked separately.
+- Moderate shift: cross-fit normal IF and corrected bootstrap coverage 94% each.
+- Severe shift: cross-fit normal IF coverage 68%, corrected bootstrap coverage 95%, bootstrap mean interval width 6.26.
+- Severe small-source: cross-fit normal IF coverage 45%, corrected bootstrap coverage 97%, bootstrap mean interval width 14.89.
+- Raw ESS<100 in 98% and 100% of the two severe scenarios. The benchmark overlap gate requires abstention in those runs; bootstrap does not clear it.
+- Cross-fitting increased RMSE versus in-sample nuisance fitting under severe shift; no general cross-fit superiority claim is justified.
+- **Bootstrap implementation correction:** the first run 50542040960 is invalidated for bootstrap coverage because duplicate copies of a resampled source unit could cross training/held-out folds. Corrected code groups copies by original row ID; first artifact retained for audit only.
+
+Remaining gaps include learned density-ratio uncertainty, confounding, higher-dimensional and non-Beta shifts, alternative robust variance estimators, larger Monte Carlo precision, and empirical external validation. Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**. This experiment is synthetic and not a production certification.
