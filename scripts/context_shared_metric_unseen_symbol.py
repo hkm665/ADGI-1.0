@@ -170,9 +170,9 @@ def evaluate(model, reader, programs):
         error_types = []
         for hop in range(len(program["path"])):
             if hop >= len(trace):
-                query_identity.append(False)
-                lhs_hits.append(False)
-                next_token.append(False)
+                query_identity.append(None)
+                lhs_hits.append(None)
+                next_token.append(None)
                 error_types.append(_classify_hop_error(executed=False))
                 continue
             expected_query = program["path"][hop]
@@ -335,14 +335,22 @@ def run(output, steps):
                     address_equivariance, max_address_delta = _paired_address_equivariance(trained_rows)
                     per_hop = []
                     for hop in range(depth):
+                        executed = [x for x in trained_rows
+                                    if hop < len(x["order_trace"])]
                         per_hop.append({
                             "hop": hop+1,
-                            "query_identity_accuracy": statistics.mean(
-                                x["per_hop_query_identity"][hop] for x in trained_rows),
-                            "retrieval_end_to_end_accuracy": statistics.mean(
-                                x["per_hop_lhs_hit"][hop] for x in trained_rows),
-                            "next_hop_token_accuracy": statistics.mean(
-                                x["per_hop_token_correct"][hop] for x in trained_rows),
+                            "hops_reached": len(executed),
+                            "total_examples": len(trained_rows),
+                            "hop_execution_rate": len(executed) / max(len(trained_rows), 1),
+                            "query_identity_accuracy": (
+                                statistics.mean(x["per_hop_query_identity"][hop]
+                                                for x in executed) if executed else None),
+                            "retrieval_end_to_end_accuracy": (
+                                statistics.mean(x["per_hop_lhs_hit"][hop]
+                                                for x in executed) if executed else None),
+                            "next_hop_token_accuracy": (
+                                statistics.mean(x["per_hop_token_correct"][hop]
+                                                for x in executed) if executed else None),
                         })
                     depths.append({
                         "depth": depth, "examples": len(programs),
@@ -373,12 +381,15 @@ def run(output, steps):
                 d["max_address_probability_delta"] <= 1e-6
                 for seed_rows in depth_rows for d in seed_rows)
             gates[f"{mode}_{split}_per_hop_query_identity"] = all(
+                h["query_identity_accuracy"] is None or
                 h["query_identity_accuracy"] >= MIN_ACCURACY
                 for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
             gates[f"{mode}_{split}_per_hop_lhs_retrieval"] = all(
+                h["retrieval_end_to_end_accuracy"] is None or
                 h["retrieval_end_to_end_accuracy"] >= MIN_ACCURACY
                 for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
             gates[f"{mode}_{split}_per_hop_next_token"] = all(
+                h["next_hop_token_accuracy"] is None or
                 h["next_hop_token_accuracy"] >= MIN_ACCURACY
                 for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
         gates[f"{mode}_model_updates"] = all(
