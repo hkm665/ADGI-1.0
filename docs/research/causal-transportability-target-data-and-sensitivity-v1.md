@@ -217,3 +217,8 @@ CT-EXP-003 shows that fixed weight caps can improve finite-sample RMSE under sev
 ## Experimental evidence update — measurement calibration is not a free correction
 
 CT-EXP-004 tested classical additive Gaussian measurement error at SD 0.10/0.20/0.30 with validation sample sizes 0/250/1,000. Validation estimates of the error SD were close to the generating value. SIMEX consistently reduced absolute bias, but validation-calibrated SIMEX improved RMSE in only 2 of 6 cells with a validation sample and worsened it in 4; variance increased enough to offset bias reduction. Thus calibration evidence must bind its population/domain representativeness and uncertainty, while correction choice must be assessed on bias and variance together. No validated SIMEX interval coverage claim is available. See [CT-EXP-004 report](causal-transportability-experiment-004-results-v1.md).
+
+
+## Experimental evidence update — uncertainty cannot repair unsupported overlap (CT-EXP-005)
+
+In CT-EXP-005, median raw ESS fell to 42.6 under severe shift and 24.1 under severe shift with small source data; raw ESS<100 occurred in 98% and 100% of runs. Normal influence-function intervals under-covered substantially (cross-fit coverage 68% and 45%). Corrected bootstrap intervals achieved 95% and 97% empirical coverage in this synthetic benchmark, but mean widths expanded to 6.26 and 14.89. This supports a strict separation: uncertainty quantification can expose how little is known, but cannot turn unsupported overlap into a transport PASS. The ESS=100 rule is benchmark-specific only. Oracle density ratios were used, so learned selection-model uncertainty remains open. See [CT-EXP-005 report](causal-transportability-experiment-005-results-v1.md).
