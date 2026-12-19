@@ -35,9 +35,10 @@ jobs:
           mkdir -p artifacts
           python -m scripts.context_lcsi_shared_address_encoder_factorial --steps 600 --output artifacts/context_lcsi_shared_address_encoder_factorial.json
       - name: Upload per-seed LCSI address encoder evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: adgi-lcsi-shared-address-encoder-factorial
           path: artifacts/context_lcsi_shared_address_encoder_factorial.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
