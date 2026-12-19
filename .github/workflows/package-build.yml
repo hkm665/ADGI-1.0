@@ -5,7 +5,7 @@ on:
     branches:
       - main
       - chatgpt/lcsi-canonical-clean-integration-20261215
-      - chatgpt/release-candidate-alpha89-integration-20261217
+      - chatgpt/release-candidate-alpha89-integration-20261217\n      - chatgpt/alpha89-sdist-cli-audit-20261219
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build-and-install:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -125,10 +125,55 @@ jobs:
           PY
       - name: Validate installed native pretraining CLI
         run: /tmp/adgi-clean-install/bin/python -m adgi.native_pretrain --help
+      - name: Build and test separate developer source bundle
+        run: |
+          mkdir -p dev-source-bundle /tmp/adgi-developer-source
+          git archive --format=tar.gz --prefix=adgi-developer-source/ HEAD > dev-source-bundle/adgi-developer-source.tar.gz
+          tar -xzf dev-source-bundle/adgi-developer-source.tar.gz -C /tmp/adgi-developer-source
+          source_root=/tmp/adgi-developer-source/adgi-developer-source
+          for required in tests scripts examples knowledge benchmarks; do
+            test -d "$source_root/$required" || { echo "developer source bundle missing $required"; exit 1; }
+          done
+          /tmp/adgi-clean-install/bin/python -m pip install pytest
+          cd "$source_root"
+          PYTHONPATH="$source_root" /tmp/adgi-clean-install/bin/python - <<'PY'
+          import subprocess
+          import sys
+          import pytest
+
+          class CaptureNodeIds:
+              @pytest.hookimpl
+              def pytest_collection_finish(self, session):
+                  self.nodeids = [item.nodeid for item in session.items]
+
+          capture = CaptureNodeIds()
+          result = pytest.main(["--collect-only", "-q", "tests"], plugins=[capture])
+          if result != pytest.ExitCode.OK:
+              raise SystemExit(f"developer source test collection failed: {result}")
+          nodeids = capture.nodeids
+          print(f"developer source bundle collected {len(nodeids)} tests")
+          if len(nodeids) < 2180:
+              raise SystemExit(f"developer source bundle regression: expected >=2180 tests, got {len(nodeids)}")
+          # Each shard starts a fresh process to bound memory on small runners.
+          for shard in range(8):
+              selected = [nodeid for index, nodeid in enumerate(nodeids) if index % 8 == shard]
+              print(f"Running developer-source test shard {shard + 1}/8 ({len(selected)} tests)", flush=True)
+              subprocess.run([
+                  sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                  "--tb=short", *selected,
+              ], check=True)
+          PY
       - name: Preserve installable distribution artifacts
         uses: actions/upload-artifact@v4
         with:
           name: adgi-python-distributions
           path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve developer source bundle separately
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-developer-source-bundle
+          path: dev-source-bundle/adgi-developer-source.tar.gz
           if-no-files-found: error
           retention-days: 14
