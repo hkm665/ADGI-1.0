@@ -1149,6 +1149,7 @@ def train_native_transformer(
                 save_native_checkpoint(
                     checkpoint_path,
                     model,
+                    optimizer=optimizer,
                     training_state={
                         "checkpoint_kind": "partial_inference_snapshot",
                         "resume_supported": False,
