@@ -476,3 +476,8 @@ Trust-root rotation, emergency re-rooting, independent Recovery Authority custod
 
 ---
 Freeze: this assurance extension is research specification only. No signing infrastructure, trust registry, revocation endpoint, verifier, code, tests, CI, PR, merge, or deployment is included.
+
+
+## Related research update — end-to-end evidence custody and cross-system consistent cuts
+
+The [End-to-End Evidence Custody, Receipts, Cross-System Consistency and Audit](causal-transportability-end-to-end-evidence-custody-receipts-cross-system-consistency-and-audit-v1.md) specification adds ETM/ESR/EHR/CSRR/ECCP and C4 to bind cross-system custody, per-authority sequence domains, causal predecessor closure, in-flight transfers and exact query/range proofs. A global digest or timestamp-sorted log concatenation is not a consistent cut; local snapshot consistency does not imply cross-system closure.
