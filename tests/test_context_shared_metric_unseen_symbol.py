@@ -28,6 +28,31 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
             "token_output_error")
         self.assertEqual(_classify_hop_error(executed=False), "early_termination")
 
+    def test_unexecuted_hops_are_none_and_reported_as_unmeasured(self):
+        program = {
+            "query_variable": 10,
+            "path": [10, 11, 12],
+            "target": 60,
+            "records": [(10, 6, 11), (11, 6, 12), (12, 6, 60)],
+        }
+        trace = [{
+            "query": 10,
+            "top1_lhs": 10,
+            "predicted_next": 11,
+            "address_distribution_by_lhs": {"10": 1.0, "11": 0.0, "12": 0.0},
+        }]
+        with mock.patch(
+            "scripts.context_shared_metric_unseen_symbol.predict",
+            return_value=(60, trace),
+        ):
+            rows = evaluate(nn.Identity(), nn.Identity(), [program])
+        self.assertEqual(rows[0]["per_hop_query_identity"], [True, None, None])
+        self.assertEqual(rows[0]["per_hop_lhs_hit"], [True, None, None])
+        self.assertEqual(rows[0]["per_hop_token_correct"], [True, None, None])
+        self.assertEqual(rows[0]["per_hop_error_type"][1:], [
+            "early_termination", "early_termination",
+        ])
+
     def test_module_digest_changes_after_one_ulp_parameter_mutation(self):
         module = nn.Linear(2, 2, bias=False)
         before = _module_digest(module)
