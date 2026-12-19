@@ -22,7 +22,15 @@ from scripts.context_unseen_symbol_kv_binding import (
     _record_batch, _embedding_geometry, paired_order_programs,
 )
 
-MODES = ("fixed_identity", "shared_learnable", "independent_orthogonal")
+MODES = ("fixed_identity", "shared_learnable", "independent_orthogonal",
+         "fixed_identity_symmetric_encoder")
+
+
+def _symmetric_address_state(model, ids):
+    """Encode query IDs and record LHS IDs with the same contextual address map."""
+    original_shape = tuple(ids.shape)
+    encoded = query_state(model, ids.reshape(-1))
+    return encoded.reshape(*original_shape, encoded.shape[-1])
 
 
 class AddressReader(nn.Module):
@@ -31,12 +39,12 @@ class AddressReader(nn.Module):
         self.mode = mode
         # Keep score scale identical across arms; only the address geometry differs.
         self.log_temperature = nn.Parameter(torch.tensor(2.5), requires_grad=False)
-        if mode in ("fixed_identity", "shared_learnable"):
+        if mode in ("fixed_identity", "shared_learnable", "fixed_identity_symmetric_encoder"):
             self.shared_projection = nn.Linear(d_model, d_model, bias=False)
             nn.init.eye_(self.shared_projection.weight)
             self.query_projection = self.shared_projection
             self.key_projection = self.shared_projection
-            if mode == "fixed_identity":
+            if mode in ("fixed_identity", "fixed_identity_symmetric_encoder"):
                 self.shared_projection.weight.requires_grad_(False)
         elif mode == "independent_orthogonal":
             self.query_projection = nn.Linear(d_model, d_model, bias=False)
@@ -99,7 +107,10 @@ def step(model, reader, current, records):
     rhs_ids = torch.tensor([[r[2] for r in records]], dtype=torch.long)
     mask = torch.ones_like(lhs_ids, dtype=torch.bool)
     query = query_state(model, torch.tensor([current], dtype=torch.long))
-    logits, weights = reader(query, model.token_embedding(lhs_ids), rhs_ids, mask)
+    key_embeddings = model.token_embedding(lhs_ids)
+    if reader.mode == "fixed_identity_symmetric_encoder":
+        key_embeddings = _symmetric_address_state(model, lhs_ids)
+    logits, weights = reader(query, key_embeddings, rhs_ids, mask)
     pred = int(logits.argmax(-1).item())
     distribution = {str(int(lhs_ids[0, i])): float(weights[0, i]) for i in range(len(records))}
     top_index = int(weights.argmax(-1).item())
@@ -240,6 +251,8 @@ def train_one(seed, schedule, mode):
         optimizer.zero_grad(set_to_none=True)
         lhs, rhs, mask = _record_batch(batch)
         lhs_emb = model.token_embedding(lhs)
+        if mode == "fixed_identity_symmetric_encoder":
+            lhs_emb = _symmetric_address_state(model, lhs)
         hop_losses = []
         for hop in range(max(len(p["path"]) for p in batch)):
             ids = [i for i,p in enumerate(batch) if len(p["path"]) > hop]
@@ -366,6 +379,8 @@ def run(output, steps):
             s["modes"][mi]["training"]["heldout_embedding_rows_unchanged"] for s in per_seed)
     gates["fixed_identity_reader_frozen"] = all(
         s["modes"][0]["training"]["reader_changed_parameter_count"] == 0 for s in per_seed)
+    gates["symmetric_encoder_reader_frozen"] = all(
+        s["modes"][3]["training"]["reader_changed_parameter_count"] == 0 for s in per_seed)
     gates["shared_projection_learns"] = all(
         s["modes"][1]["training"]["reader_changed_parameter_count"] > 0 for s in per_seed)
     gates["independent_reader_learns"] = all(
@@ -390,7 +405,7 @@ def run(output, steps):
     result = {
         "schema_version": 1,
         "experiment": "fixed identity vs shared learnable metric vs independent QK",
-        "paired_control_note": "Transformer module state and post-construction training RNG are matched across arms; reader initialization is mode-specific, with fixed_identity and shared_learnable both starting from identity.",
+        "paired_control_note": "Transformer module state and post-construction training RNG are matched across arms; reader initialization is mode-specific. fixed_identity and shared_learnable start from identity; fixed_identity_symmetric_encoder additionally applies the same contextual address encoder to the query and every record LHS, leaving the reader projection frozen.",
         "scope": "synthetic unique-LHS binding; not natural-language generalization",
         "modes": list(MODES), "train_variable_ids": list(TRAIN_IDS),
         "seen_variable_ids": list(EVAL_SEEN_IDS), "heldout_variable_ids": list(HELDOUT_IDS),
