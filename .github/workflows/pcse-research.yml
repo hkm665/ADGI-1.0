@@ -1,5 +1,5 @@
 name: PCSE research validation
-# Revalidation trigger: event-time replay test now spans a full candidate discovery cycle.
+# Revalidation trigger: exact warm-up completion now materializes every independent signature baseline.
 
 on:
   push:
