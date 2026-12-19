@@ -39,6 +39,12 @@ class ByteBPETokenizer:
         vocab_size: int = 2048,
         min_frequency: int = 2,
     ) -> "ByteBPETokenizer":
+        """Train and return a new tokenizer; this classmethod never mutates an instance.
+
+        Call as ``ByteBPETokenizer.train(texts)`` (or ``type(tok).train(texts)``),
+        then use the returned tokenizer. Calling ``tok.train(...)`` also returns a
+        new object and leaves ``tok`` unchanged.
+        """
         if vocab_size < cls.BASE_VOCAB_SIZE:
             raise ValueError("vocab_size cannot be smaller than the byte vocabulary")
         if min_frequency < 2:
