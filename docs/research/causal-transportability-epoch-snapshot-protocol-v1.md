@@ -156,6 +156,8 @@ A multi-store design must not claim that a policy database commit and a separate
 
 This protocol makes the enforcement fence the serialization authority for the execution partition. The policy authority remains the source of policy meaning and signed intent; the fence authority owns effective dispatch ordering. A production design must prevent un-fenced policy mutation from being interpreted as effective by any alternate gateway.
 
+For the stricter cross-domain rule, use the three-phase source mutation contract in `causal-transportability-typed-authority-event-enforcement-v1.md`: source PREPARE with durable signed directive, EFA fence commit, then source activation. While prepared but not fenced, relevant current-use reads must surface the pending directive or return UNKNOWN; the old source state must not be silently treated as current. This typed protocol supersedes any interpretation that the source policy mutation is already active before the fence commit.
+
 ### 5.3 Scope and partition granularity
 
 Partition key must be deterministic and derived from the authorization consistency domain. It must include the common ancestor whose policy changes can affect the request. A partition must not be split such that a parent revoke and child dispatch can commit independently without a cross-partition protocol.
