@@ -313,3 +313,8 @@ Freeze: research-only audit. No source code, tests, CI, PR, merge, or deployment
 ## Related research update — post-recovery continuous assurance
 
 See [Post-Recovery Continuous Assurance, Drift Detection and Re-Quarantine](causal-transportability-post-recovery-continuous-assurance-drift-detection-and-requarantine-v1.md). RAC is only a scoped activation-time decision; ongoing eligibility requires AP-bound PRAP/CAO/AER, drift classification, freshness/freeze detection, fleet adoption and monitor independence. Re-quarantine must use typed authority and EFA ordering; monitoring alerts and SLOs are not enforcement proofs.
+
+
+## Related research update — incident response state machine and race arbitration
+
+See [Continuous Assurance Incident Response, Orchestration and Degraded-Mode Control Contract v1](causal-transportability-continuous-assurance-incident-response-orchestration-and-degraded-mode-control-v1.md). Extend interlock review to RCE/ICM/IAP/SPM/RDM/HCR/RAR/PDR and the incident lifecycle from detection through impact assessment, authority pending, per-partition fence, partial containment, remediation, revalidation and closure-with-residuals. Human and automated actions must serialize through the same authority ordering; approval binds exact digest/scope/policy/route; timeouts remain UNKNOWN absent authoritative lookup; stale approval and blind retry are rejected. Dashboard fields cannot drive state transitions.
