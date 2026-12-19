@@ -318,13 +318,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--seeds", type=int, nargs="+", default=list(base.SEEDS))
     parser.add_argument("--steps", type=int, default=600)
-    parser.add_argument("--programs-per-seed", type=int, default=96)
-    parser.add_argument("--output", default="artifacts/pr261_factor_channel_reader_v2.json")
+    parser.add_argument("--programs-per-seed", type=int, default=384)
+    parser.add_argument("--output", default="artifacts/pr261_factor_channel_reader_v3.json")
     args = parser.parse_args()
     result = run_matrix(args.seeds, args.steps, args.programs_per_seed)
     path = ROOT / args.output
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps({
         "experiment": result["experiment"],
         "protocol": result["protocol"],
