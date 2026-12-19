@@ -67,7 +67,9 @@ class LCSIScheduledRolloutTests(unittest.TestCase):
             coverage["examples"],
         )
         self.assertEqual(
-            coverage["completed_at_expected_depth"] + coverage["early_constant_terminations"],
+            coverage["completed_at_expected_depth"]
+            + coverage["early_constant_terminations"]
+            + coverage["incorrect_constant_terminations"],
             coverage["constant_terminations"],
         )
         for row in coverage["by_depth"].values():
