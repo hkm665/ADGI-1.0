@@ -333,3 +333,6 @@ This example demonstrates that point identification is not always necessary for 
 
 ---
 Freeze: research specification only. No code, tests, CI, PR, merge, or deployment changes are included.
+
+
+Unresolved cross-authority or scientific conflicts are governed by the [Cross-Authority Conflict Resolution and Evidence Reconciliation Contract v1](causal-transportability-cross-authority-conflict-resolution-and-evidence-reconciliation-v1.md): U0 may expose conflicts as historical evidence, U1 must disclose them, U2 widens defensible uncertainty or defers, and U3/U4 stop affected consequential scopes unless closure and unaffected-scope independence are positively established.
