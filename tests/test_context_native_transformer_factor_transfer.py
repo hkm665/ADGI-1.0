@@ -8,6 +8,7 @@ from scripts.context_native_transformer_factor_transfer import (
     RECORD_ROLE_ID,
     _namespace_ids,
     _prompt_ids,
+    _validate_prompt_tokens,
     _encode,
     build_model_for_seed,
     evaluate,
@@ -56,3 +57,11 @@ def test_native_transformer_training_and_evaluation_contract():
     assert 0.0 <= result["record_relabeling_equivariance_accuracy"] <= 1.0
     assert len(result["heldout_predictions"]) == len(HELDOUT_PAIRS)
     assert len(result["relabel_equivariance_targets"]) == len(HELDOUT_PAIRS)
+
+def test_actual_native_prompt_guard_rejects_namespace_ids():
+    import pytest
+    prompt = _prompt_ids([(0, 1), (2, 3)], QUERY_ROLE_ID)
+    assert _validate_prompt_tokens(prompt, QUERY_ROLE_ID, 64)
+    prompt[0, 2] = 50_000
+    with pytest.raises(ValueError, match="factor-A"):
+        _validate_prompt_tokens(prompt, QUERY_ROLE_ID, 64)

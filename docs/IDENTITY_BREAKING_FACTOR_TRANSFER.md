@@ -1,48 +1,63 @@
 # Identity-breaking factor compositional transfer
 
-## Question
+## Question and claim boundary
 
-Can a query encoder and a record-key encoder learn to align a symbol from its
-attributes when the query-side and record-side symbol identities are disjoint,
-and when a subset of attribute combinations is withheld from training?
+These experiments test a narrow mechanism: whether independently parameterized
+query and record encoders can align independently named entities from factor
+attributes when the same factor values appear in both roles.
 
-This experiment isolates compositional address transfer. It is not a natural
-language benchmark and does not establish general language understanding.
+They are synthetic factor-address experiments, **not natural-language
+understanding benchmarks**. The two-factor additive model uses the inductive
+bias `P(E_a[a] + E_b[b])`. The held-out set is a modular subset `(a+b) % 3 == 0`,
+not a random sample of arbitrary compositions. A successful result therefore
+supports deterministic structural extrapolation under this additive hypothesis
+class; it does not by itself establish general-purpose compositional or semantic
+generalization.
 
 ## Protocol
 
-- Each symbol is described by two categorical factors.
-- The four diagonal combinations are sealed for evaluation.
-- The remaining twelve combinations are used for training; every individual
-  factor value appears in the training split.
-- Query and record symbols receive disjoint opaque ID namespaces. These IDs
-  are bookkeeping only and are not passed to the model.
+- Six factor values are used in each position.
+- Two-factor experiments: 36 pairs, 24 train and 12 held out via `(a+b) % 3 == 0`.
+- Three-factor experiment: 216 tuples, 144 train and 72 held out via
+  `(a+b+c) % 3 == 0`.
+- Every factor value remains represented at every factor position in training.
+- Query and record entities receive disjoint opaque namespace IDs, but those
+  IDs are bookkeeping only. Actual model-input functions validate factor-index
+  or prompt-token domains and reject namespace IDs.
 - Query and record encoders have separate factor embedding tables and separate
-  projections. Alignment must be learned from the observed cross-side lookup
-  task rather than copied from a shared token embedding row.
-- Evaluation retrieves each held-out query from a candidate set containing all
-  sixteen factor combinations.
-- A negative control permutes one factor on the record side at evaluation.
+  projections. No shared entity-ID embedding is provided.
+- Evaluation retrieves held-out queries from the full candidate set.
 
-## Acceptance
+## Controls and diagnostics
 
-The existing strict threshold is preserved: held-out accuracy must be at least
-0.95 for every fixed seed. The attribute-permutation control must fall below
-0.50 for every seed, confirming that the evaluator depends on the factor
-evidence rather than an accidental fixed answer. Report all seed-level values;
-do not replace the per-seed gate with a mean.
+- **Factor-order control:** swap the two query factors and require retrieval of
+  the correspondingly swapped ordered pair; this checks distinction between
+  `(a,b)` and `(b,a)`.
+- **Record relabeling equivariance:** shift a record-side attribute bijectively
+  and remap the target to the row now carrying the same transformed attributes.
+  This is a positive control for content-based addressing.
+- The old original-row corruption score is retained as diagnostic only. It is
+  not a separate acceptance gate: a high relabeling-equivalence score already
+  constrains the old-row identity score to be low.
+- The two-factor experiment reports a fixed-seed, coverage-preserving sample-size
+  curve (6, 8, 12, 18, 24 pairs) and a random-label control. The latter is
+  interpretable only if its own training split is fitted to the same threshold.
+- Artifacts retain per-seed train fit, held-out accuracy, control targets, and
+  diagnostic data.
 
-## Interpretation boundaries
+## Acceptance and interpretation
 
-A pass would show that this small additive factor-address mechanism can transfer
-to unseen factor combinations under disjoint symbol namespaces. It would not
-prove that a pretrained Transformer or ADGI understands natural-language
-entities, relations, or arbitrary unseen compositions. A failure is useful
-evidence that even this restricted alignment mechanism is not yet robust.
+The strict 0.95 per-seed training-fit and held-out thresholds remain unchanged.
+The order-sensitivity and record-relabeling positive-control thresholds are
+also 0.95 per seed. Random-label and sample-size results are reported as
+diagnostics and do not silently substitute for primary acceptance gates.
+
+A pass means this particular factor-address mechanism extrapolated the
+specified modular holdout under the stated inductive bias and disjoint entity
+namespaces. It does not prove that a pretrained Transformer or ADGI understands
+natural-language entities, relations, or arbitrary unseen compositions.
 
 ## Reproduction
-
-Run:
 
 ```bash
 python -m scripts.context_identity_breaking_factor_transfer \
@@ -50,4 +65,4 @@ python -m scripts.context_identity_breaking_factor_transfer \
   --output artifacts/identity_breaking_factor_transfer.json
 ```
 
-The script exits non-zero if any strict gate fails.
+The script exits non-zero if any primary acceptance gate fails.

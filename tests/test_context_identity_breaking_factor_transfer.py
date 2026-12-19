@@ -6,6 +6,9 @@ from scripts.context_identity_breaking_factor_transfer import (
     TRAIN_PAIRS,
     FactorAddressModel,
     _namespace_ids,
+    _validate_factor_tensor,
+    _coverage_preserving_pairs,
+    _derangement,
     evaluate,
     train_one,
 )
@@ -46,3 +49,35 @@ def test_training_and_heldout_evaluator_emit_separate_positive_and_negative_cont
     assert len(result["heldout_predictions"]) == len(HELDOUT_PAIRS)
     assert len(result["heldout_targets"]) == len(HELDOUT_PAIRS)
     assert len(result["relabel_equivariance_targets"]) == len(HELDOUT_PAIRS)
+
+def test_actual_model_input_guard_rejects_namespace_ids():
+    import pytest
+    valid = torch.tensor([[0, 1], [5, 4]], dtype=torch.long)
+    assert _validate_factor_tensor(valid)
+    invalid = torch.tensor([[0, 1], [10_000, 4]], dtype=torch.long)
+    with pytest.raises(ValueError, match="namespace IDs"):
+        _validate_factor_tensor(invalid)
+
+
+def test_sample_size_subsets_preserve_each_factor_value_at_each_position():
+    for seed in (1729, 2718, 31415):
+        for size in (6, 8, 12, 18, 24):
+            subset = _coverage_preserving_pairs(seed, size)
+            assert len(subset) == size
+            for factor in range(6):
+                assert any(a == factor for a, _ in subset)
+                assert any(b == factor for _, b in subset)
+
+
+def test_random_label_mapping_is_a_derangement():
+    import random
+    mapping = _derangement(12, random.Random(1729))
+    assert len(mapping) == 12
+    assert sorted(mapping) == list(range(12))
+    assert all(index != value for index, value in enumerate(mapping))
+
+
+def test_order_swapped_evaluation_is_reported():
+    model, _ = train_one(seed=1729, steps=2)
+    result = evaluate(model)
+    assert 0.0 <= result["order_swapped_accuracy"] <= 1.0

@@ -6,6 +6,7 @@ from scripts.context_identity_breaking_higher_order_transfer import (
     TRAIN_TUPLES,
     HigherOrderFactorAddressModel,
     _namespace_ids,
+    _validate_factor_tensor,
     evaluate,
     train_one,
 )
@@ -45,3 +46,11 @@ def test_three_factor_training_evaluator_reports_permutation_control():
     assert 0.0 <= result["record_relabeling_equivariance_accuracy"] <= 1.0
     assert len(result["heldout_predictions"]) == 72
     assert len(result["heldout_targets"]) == 72
+
+def test_actual_three_factor_model_input_guard_rejects_namespace_ids():
+    import pytest
+    valid = torch.tensor([[0, 1, 2], [5, 4, 3]], dtype=torch.long)
+    assert _validate_factor_tensor(valid)
+    invalid = torch.tensor([[0, 1, 2], [30_000, 4, 3]], dtype=torch.long)
+    with pytest.raises(ValueError, match="namespace IDs"):
+        _validate_factor_tensor(invalid)
