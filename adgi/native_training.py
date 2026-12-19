@@ -968,7 +968,7 @@ def train_native_transformer(
         )
         if restored["training_state"].get("resume_supported", True) is False:
             raise ValueError(
-                "partial inference snapshot is not resumable; start a new run or resume from an epoch-boundary checkpoint"
+                "inference-only partial snapshot is not resumable; start a new run or resume from an epoch-boundary checkpoint"
             )
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
@@ -1147,10 +1147,11 @@ def train_native_transformer(
                 save_native_checkpoint(
                     checkpoint_path,
                     model,
-                    optimizer=optimizer,
+                    optimizer=None,
                     training_state={
                         "checkpoint_kind": "partial_inference_snapshot",
                         "resume_supported": False,
+                        "resume_policy": "inference_only",
                         "completed_epochs": epoch_index,
                         "partial_epoch": epoch_index + 1,
                         "multi_round": validated_multi_round,
