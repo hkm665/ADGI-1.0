@@ -12,6 +12,29 @@ on:
     branches: [main, 'chatgpt/iterative-kv-memory-ablation-20261219']
   workflow_dispatch:
 jobs:
+  repository-mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch all branches and tags with complete history
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --prune --tags origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
+          git bundle create "$RUNNER_TEMP/ADGI-1.0-all-refs.bundle" --all
+          git bundle verify "$RUNNER_TEMP/ADGI-1.0-all-refs.bundle"
+          echo "ref_count=$(git for-each-ref --format='%(refname)' | wc -l)"
+          echo "commit_count=$(git rev-list --all --count)"
+          sha256sum "$RUNNER_TEMP/ADGI-1.0-all-refs.bundle"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-full-repository-git-bundle
+          path: ${{ runner.temp }}/ADGI-1.0-all-refs.bundle
+          if-no-files-found: error
+          retention-days: 7
+
   native-transformer-cpu:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.base.ref != 'chatgpt/add-hop-coverage-audit-20261219d' }}
     runs-on: ubuntu-latest
