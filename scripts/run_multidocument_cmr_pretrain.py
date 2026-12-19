@@ -99,7 +99,7 @@ def _memory_state_digest(state) -> str:
             {"schema": "adgi-cmr-memory-state-v2", "layout": layout["signature"]},
             sort_keys=True, separators=(",", ":"), allow_nan=False,
         ).encode("utf-8"))
-        digest.update(b"\0")
+        digest.update(b"\\0")
         digest.update(_tensor_payload_bytes(state))
         return digest.hexdigest()
     if isinstance(state, CausalMemoryState):
@@ -108,7 +108,6 @@ def _memory_state_digest(state) -> str:
             {"schema": "adgi-cmr-memory-state-v2", "layout": layout["signature"]},
             sort_keys=True, separators=(",", ":"), allow_nan=False,
         ).encode("utf-8"))
-        digest.update(b"\0")
         for name in ("keys", "values", "importance", "timestamps",
                      "memory_ids", "parent_memory_ids", "next_memory_id"):
             tensor = getattr(state, name)
@@ -117,7 +116,7 @@ def _memory_state_digest(state) -> str:
                 {"shape": list(tensor.shape), "dtype": str(tensor.dtype)},
                 sort_keys=True, separators=(",", ":"), allow_nan=False,
             ).encode("utf-8"))
-            digest.update(b"\0")
+            digest.update(b"\\0")
             digest.update(_tensor_payload_bytes(tensor))
         return digest.hexdigest()
     raise TypeError(f"unsupported CMR memory state type: {type(state).__name__}")
