@@ -1,0 +1,94 @@
+# PCSE: 动态机制切换检测 v1
+
+## 目标
+比较静态贝叶斯、固定遗忘和 Bayesian Online Change-Point Detection（BOCPD），检验预测状态层能否发现环境机制切换。
+
+## 实验协议
+- 两个已知机制：同一个 probe 行动在 A 下产生 0，在 B 下产生 1。
+- 噪声：0.05、0.15、0.25；每条件 40 seeds；每条序列 240 步。
+- 轨迹：单次切换 t=80；交替切换 t=60/120/180；频繁切换 t=40/80/120/160/200。
+- 配对设计：同一 seed/条件下三算法接收完全相同的观测流。
+- 只向算法提供当前观测；真实机制标签只用于离线评分，无未来信息泄漏。
+- 固定遗忘折扣 0.90，BOCPD hazard 0.04，不按测试轨迹调参。
+
+## 指标
+Accuracy、平均预测 log-loss、切换后新机制后验首次达到 0.8 的检测延迟，以及稳定区间（距切换点至少 3 步）真实机制后验低于 0.2 的误报率。
+
+## 代表结果：交替切换轨迹
+| 噪声 | 算法 | Accuracy | 检测延迟 | 误报率 | Log-loss |
+|---:|---|---:|---:|---:|---:|
+| .05 | Static Bayes | .514 | 38.88 | .476 | 12.292 |
+| .05 | Fixed forgetting | .925 | 6.46 | .035 | .808 |
+| .05 | BOCPD | .984 | 1.05 | .002 | .048 |
+| .15 | Static Bayes | .522 | 38.52 | .472 | 11.111 |
+| .15 | Fixed forgetting | .918 | 7.14 | .032 | .440 |
+| .15 | BOCPD | .956 | 2.77 | .008 | .125 |
+| .25 | Static Bayes | .534 | 37.93 | .443 | 8.044 |
+| .25 | Fixed forgetting | .898 | 8.65 | .030 | .297 |
+| .25 | BOCPD | .918 | 6.29 | .014 | .220 |
+
+完整 3×3 噪声与切换频率结果见同目录 pcse_regime_shift_results.json。
+
+## 结论
+在当前合成任务和固定参数下，BOCPD优于静态贝叶斯与固定遗忘；噪声升高时优势收窄。静态模型因不遗忘而在反复切换时严重滞后；固定遗忘可恢复但响应较慢。结果支持把机制切换检测作为 PCSE 独立能力模块继续研究，不支持宣称已具备开放世界因果发现能力。
+
+## 限制与下一步
+只有两个已知机制、单一信息性探测行动、对称噪声；没有多状态部分可观测、行动选择、机制未知或真实环境干预。下一步应增加多个动作/状态、无信息动作、执行未确认、渐变切换和未知机制，并把预测快照与反馈关联，之后再评估是否接入 ADGI ACS。
+
+
+## Forecast snapshot contract (v0.2)
+The companion `pcse_forecast_ledger.py` prototype pins each forecast to an immutable state/context snapshot and a monotonically increasing state version. Feedback is scored against that original forecast before any posterior update. Forecast IDs are single-use; an out-of-order forecast from an older state version is rejected explicitly rather than silently updating the wrong state. Unconfirmed action execution does not update the dynamics posterior. An observation unsupported by all candidate mechanisms is marked unexplained and does not fabricate a new mechanism.
+
+Focused contracts: `python -m unittest -v test_pcse_forecast_ledger test_pcse_regime_shift` (10 tests).
+
+
+## Action-aware multi-state extension (v0.3)
+`pcse_action_diagnostics.py` adds finite multi-state transitions and chooses a probe by expected information gain over the current candidate-mechanism posterior. It distinguishes informative probes from actions whose outcomes are identical under all candidates. Feedback has explicit branches for unconfirmed execution and observations unsupported by every candidate.
+
+Focused validation: `python -m unittest -v test_pcse_action_diagnostics` — 6 tests passed. The test suite exposed and fixed an edge case where a zero-posterior candidate with an undefined transition was still evaluated during prediction; zero-mass candidates are now skipped by predictive distribution construction.
+
+Still not implemented: probabilistic latent-state estimation, execution-fault inference, unknown-mechanism expansion, stochastic transition learning, and real-world environment validation.
+
+
+## Joint hidden-state and mechanism belief (v0.4)
+`pcse_joint_belief.py` maintains a normalized joint posterior over candidate mechanism and latent state. Observation symbols are modeled separately from latent states, avoiding the earlier prototype's conflation of an observation label with the next state. It computes action-conditioned expected information gain, supports cost-penalized action choice, and updates the joint belief only when execution is confirmed. Unconfirmed execution and observations unsupported by all candidates leave the belief unchanged.
+
+Cloud validation is defined in `.github/workflows/pcse-research.yml`: Python 3.12 compilation, focused tests across the PCSE modules, and a machine-readable benchmark artifact. The first cloud run exposed an incorrect test expectation: the default joint prior is uniform over both mechanisms and both latent states, so the initial state marginal is 0.5/0.5, not 1.0/0.0. The assertion was corrected. A later cloud benchmark run exposed an incomplete transition fixture for candidate B at latent state s1; that fixture was completed. The subsequent cloud run passed: 22 focused tests, benchmark assertions, and artifact upload all succeeded.
+
+Boundaries: the current joint filter uses finite, known, discrete transition/emission tables; the benchmark does not yet infer execution faults or generate unknown mechanisms, and is not a natural-language capability evaluation.
+
+
+Latest cloud validation (run 50456987806, source `ff278c63fee46f1130efcb1b95465e3a89118b4b`): **success**. Benchmark EIG: probe=0.693147, idle=0.346574; selected action=probe. After confirmed observation `red`, mechanism posterior A=1.0/B=0.0 and state posterior s1=1.0. Artifact ID 17297187266 (uploaded by the successful rerun of run 50456871640).
+
+## Execution attribution and unknown-response proposal (v0.5)
+`pcse_execution_attribution.py` adds a one-step latent execution channel alongside the candidate world mechanism and latent state. The posterior is over (mechanism, state, execution mode); an intended action can be executed normally or mapped to a failed/no-op action. Execution telemetry has an explicit likelihood under each mode. The filter reports execution-fault-likely, execution-consistent, ambiguous, or unexplained/sensor-conflict outcomes. It does not force a diagnosis when the evidence is ambiguous or has zero support.
+
+`UnknownResponseProposer` collects only unique, confirmed, actually executed trials. It requires repeated observations across multiple state-action contexts and validates each context against held-out records. A successful result is a proposal only; it is never automatically inserted into the active mechanism posterior.
+
+Cloud validation now includes the new test module and deterministic attribution benchmark. The benchmark covers a failed-no-op event (telemetry + unchanged-state observation), a normal execution under mechanism A, and a repeated unknown response signature with held-out validation. It remains a finite synthetic diagnostic: telemetry likelihoods are supplied, not learned; hidden state and mechanism are finite; and no open-world causal discovery is claimed.
+
+
+Cloud diagnostic correction: the first execution-attribution run correctly exposed a flaw in the initial diagnosis threshold. A high execution-mode posterior can simply inherit a strong prior even when the current event provides no identifying evidence. The filter now requires both posterior confidence and a Bayes factor of at least 4 relative to the pre-event execution-mode prior before labeling a cause. The ambiguous-case test now makes both telemetry and observation non-identifying; it must remain ambiguous. This is a substantive calibration guard, not a test-only relaxation.
+
+
+## Evidence-calibrated attribution refinement (v0.5.1)
+A posterior mode probability alone is insufficient for causal attribution when the prior is already concentrated. The filter now requires event-level Bayes-factor evidence (>=4) relative to the pre-event execution-mode prior. When no world mechanism explains the observation, execution telemetry is evaluated separately: strong normal-execution evidence yields `normal_execution_but_observation_unexplained`, but the world/mechanism belief remains unchanged. Weak telemetry plus an unsupported observation remains ambiguous. The benchmark now includes this third case. Execution-mode priors are applied to the initial joint belief rather than being metadata only.
+
+Latest cloud validation on current PR HEAD (run 50457502654, source `32900fcb058ddb6895eae6fcb2c500921d7c589c`): **success**. Python 3.12 compile passed; **33/33 focused tests passed**; both joint-state and execution-attribution benchmarks passed; artifact **17297635512** uploaded. The three attribution outcomes were separately observed: `execution_fault_likely`, `execution_consistent`, and `normal_execution_but_observation_unexplained`.
+
+
+## Event-time replay and multi-step attribution (v0.6)
+`pcse_temporal_attribution.py` extends the one-step diagnostic into a finite discrete sequence model. Its joint belief tracks candidate mechanism, latent state, execution mode, and sensor mode. Mechanism, execution-mode, and sensor-mode persistence/switching are explicit transition matrices; execution telemetry and sensor confusion channels are separate likelihoods.
+
+Feedback is stored by unique event ID with event time. If an older event arrives late, the filter deterministically replays all accepted events from the initial prior in event-time order (event ID breaks ties). This avoids applying stale feedback directly to the latest state. Duplicate IDs are rejected. An event that has zero support under every candidate is retained in the event ledger but skipped for belief update, preserving the last supported posterior.
+
+The cloud benchmark compares chronological arrival with out-of-order arrival, and separately checks failed action versus stuck sensor attribution and multi-step latent-state progression. This is a conservative replay baseline; it is O(n) per insertion and does not yet implement checkpointing, learned transition matrices, continuous state, or production event-store integration.
+
+
+## Confidence-gated online transition learning (v0.7)
+\`pcse_online_transition_learning.py\` adds a Bayesian Dirichlet transition learner. It maintains a separate transition posterior for each (context, action) pair. Confirmed execution and a state-estimate confidence threshold are mandatory before evidence can update the model. Unconfirmed/failed execution and low-confidence state estimates are retained but quarantined. Soft previous/next-state posteriors contribute fractional expected counts instead of hardening the most likely state into a fact. Duplicate event IDs are rejected; replay from the immutable event ledger makes the learned counts independent of feedback arrival order.
+
+The held-out benchmark learns two different transition distributions in two supplied contexts and compares predictive log-loss with a uniform prior baseline. It includes quarantined unconfirmed and low-confidence events. This is a finite-support Dirichlet learner, not yet a joint POMDP/EM solution: state posteriors, execution confirmation, and context identity are supplied externally; context drift detection and online context creation remain future work.
+
+
+Latest v0.7 cloud validation: run **50458176350**, exact source **8a1ae394deae3e3883f62acd3a6aeae4fc5c4f38**. Python 3.12 compile passed; **48/48 focused tests passed**; joint-belief, execution-attribution, temporal-attribution, and online-transition-learning benchmarks all passed; artifact **17296804412** uploaded. On the synthetic held-out transition samples, regime-a log-loss improved from uniform baseline 1.0986 to 0.5625 (accuracy 0.80), and regime-b from 1.0986 to 0.1274 (accuracy 1.00). The benchmark contains only 10 held-out outcomes per context and must not be interpreted as generalization evidence beyond this finite synthetic setup.
