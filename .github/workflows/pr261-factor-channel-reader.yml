@@ -1,0 +1,38 @@
+name: PR261 five-seed factor-channel reader experiment
+concurrency:
+  group: pr261-factor-channel-reader-${{ github.ref }}
+  cancel-in-progress: true
+on:
+  push:
+    branches:
+      - chatgpt/kv-balanced-injective-negative-control-v2-20261219
+    paths:
+      - "scripts/context_pr261_factor_channel_reader_v1.py"
+      - ".github/workflows/pr261-factor-channel-reader.yml"
+permissions:
+  contents: read
+jobs:
+  factor-channel-diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: chatgpt/kv-balanced-injective-negative-control-v2-20261219
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch numpy --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile factor-channel experiment
+        run: python -m compileall -q scripts/context_pr261_factor_channel_reader_v1.py scripts/context_pr261_balanced_injective_kv_control.py
+      - name: Run expanded five-seed factor-channel reader matrix
+        run: python scripts/context_pr261_factor_channel_reader_v1.py --steps 600 --programs-per-seed 384
+      - name: Upload factor-channel evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr261-factor-channel-reader-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/pr261_factor_channel_reader_v3.json
+          if-no-files-found: error
