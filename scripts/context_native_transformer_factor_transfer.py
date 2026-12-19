@@ -93,6 +93,10 @@ def train_one(seed: int, steps: int):
         raise AssertionError("unexpected native Transformer configuration")
     torch.manual_seed(seed + 500003)
     reader = CrossRoleAddressReader(model.config.d_model)
+    initial_parameters = [
+        parameter.detach().clone()
+        for parameter in list(model.parameters()) + list(reader.parameters())
+    ]
     optimizer = torch.optim.AdamW(
         list(model.parameters()) + list(reader.parameters()),
         lr=0.004,
@@ -123,10 +127,18 @@ def train_one(seed: int, steps: int):
         train_queries = _encode(model, TRAIN_PAIRS, QUERY_ROLE_ID)
         train_records = _encode(model, TRAIN_PAIRS, RECORD_ROLE_ID)
         train_accuracy = float((reader(train_queries, train_records).argmax(dim=-1) == labels).float().mean())
+        final_parameters = list(model.parameters()) + list(reader.parameters())
+        delta_squared = sum(
+            float((parameter.detach() - initial).pow(2).sum())
+            for parameter, initial in zip(final_parameters, initial_parameters)
+        )
+        parameter_delta_norm = delta_squared ** 0.5
     return (model, reader), {
         "seed": seed,
         "steps": steps,
         "train_accuracy": train_accuracy,
+        "parameter_delta_norm": parameter_delta_norm,
+        "parameters_updated": parameter_delta_norm > 0.0,
         "loss_first_20": sum(losses[:20]) / min(20, len(losses)),
         "loss_last_20": sum(losses[-20:]) / min(20, len(losses)),
     }
@@ -191,6 +203,7 @@ def run(steps: int = 600):
     except ValueError:
         record_namespace_rejected = True
     gates = {
+        "all_seed_parameters_updated": all(row["training"]["parameters_updated"] for row in rows),
         "disjoint_symbol_namespaces": not bool(set(query_ids) & set(record_ids)),
         "runtime_prompt_guard_rejects_namespace_ids": query_namespace_rejected and record_namespace_rejected,
         "all_factor_values_seen_in_each_position_during_training": all(
