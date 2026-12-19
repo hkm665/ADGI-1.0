@@ -430,6 +430,14 @@ def _controls(model, reader, data, arm, seed):
         model, reader, HELDOUT_KEYS, permuted_addresses, original_rhs,
         data["rhs_map"], data, arm,
     )
+    key_address_invariance = (
+        baseline["address_top1_accuracy"] == key_permuted["address_top1_accuracy"]
+        and all(
+            abs(a["global_margin"] - b["global_margin"]) <= 1e-7
+            and abs(a["same_lhs_slot_margin"] - b["same_lhs_slot_margin"]) <= 1e-7
+            for a, b in zip(baseline["rows"], key_permuted["rows"])
+        )
+    )
     score_invariance = (
         baseline["address_score_matrix_sha256"] == value_deranged["address_score_matrix_sha256"]
         and all(
@@ -450,6 +458,7 @@ def _controls(model, reader, data, arm, seed):
             "is_derangement": all(a != b for a, b in zip(ALL_KEYS, permuted_addresses)),
             "mapping_sha256": _sha([[list(old), list(new)]
                                     for old, new in zip(ALL_KEYS, permuted_addresses)]),
+            "address_margin_invariant": key_address_invariance,
             "evaluation": key_permuted,
             "summary": _summary_control(key_permuted),
         },
@@ -527,7 +536,8 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
                             for a, b in zip(base["rows"], value_deranged["rows"]))
                 ),
                 "record_key_permutation_preserves_address_retrieval": (
-                    key_control["address_top1_accuracy"] == 1.0
+                    controls["record_key_permutation"]["address_margin_invariant"]
+                    and key_control["address_top1_accuracy"] == base["address_top1_accuracy"]
                 ),
                 "record_key_permutation_breaks_copy_binding": (
                     sum(r["copy_value_correct"] for r in key_control["rows"]) <= 2
