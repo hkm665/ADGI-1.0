@@ -92,7 +92,7 @@ def test_multidocument_causal_retrieval_backend_supports_structured_state_and_ch
     rows = [
         {
             "id": f"causal-doc-{i}",
-            "text": (f"causal retrieval document {i} with prior evidence. " * (3 + 4 * i)),
+            "text": (f"causal retrieval document {i} with prior evidence. " * (1 + i)),
             "license_status": "internal_owned",
             "license_ref": "internal-test-fixture",
             "acquisition_ref": "generated-test-fixture",
