@@ -5,6 +5,7 @@ import torch
 from scripts.context_unseen_symbol_kv_address_ablation import (
     TRAIN_IDS, EVAL_SEEN_IDS, HELDOUT_IDS, CopyKVReader, build_schedule,
     make_program, gold_record_indices_for_queries, train, evaluate,
+    _classify_hop_error,
 )
 
 class AddressSupervisionAblationTests(unittest.TestCase):
@@ -38,6 +39,43 @@ class AddressSupervisionAblationTests(unittest.TestCase):
             not torch.equal(a, b)
             for a, b in zip(control_reader.parameters(), candidate_reader.parameters())
         ))
+
+    def test_error_attribution_separates_record_miss_from_chain_failure(self):
+        self.assertEqual(_classify_hop_error(
+            executed=True, query_ok=True, record_top1_ok=False, token_ok=True),
+            "record_top1_miss_with_correct_token")
+        self.assertEqual(_classify_hop_error(
+            executed=True, query_ok=True, record_top1_ok=False, token_ok=False),
+            "record_retrieval_error_with_wrong_token")
+        self.assertEqual(_classify_hop_error(
+            executed=True, query_ok=False, record_top1_ok=False, token_ok=False),
+            "query_propagation_error")
+        self.assertEqual(_classify_hop_error(
+            executed=True, query_ok=True, record_top1_ok=True, token_ok=False),
+            "token_output_error")
+        self.assertEqual(_classify_hop_error(executed=False), "early_termination")
+
+    def test_query_misaligned_hop_has_no_gold_attention_mass(self):
+        from unittest import mock
+        import scripts.context_unseen_symbol_kv_address_ablation as experiment
+        program = make_program(random.Random(91), 2, HELDOUT_IDS)
+        records = program["records"]
+        wrong_query = next(value for value in HELDOUT_IDS
+                           if value != program["path"][1])
+        trace = [
+            {"query": program["path"][0], "top1_lhs": program["path"][0],
+             "predicted_next": program["path"][1],
+             "record_attention": [1.0 / len(records)] * len(records)},
+            {"query": wrong_query, "top1_lhs": wrong_query,
+             "predicted_next": program["target"],
+             "record_attention": [1.0 / len(records)] * len(records)},
+        ]
+        with mock.patch.object(experiment, "predict",
+                               return_value=(program["target"], trace)):
+            rows = evaluate(None, None, [program])
+        self.assertIsNotNone(rows[0]["per_hop_gold_record_attention_mass"][0])
+        self.assertIsNone(rows[0]["per_hop_gold_record_attention_mass"][1])
+        self.assertEqual(rows[0]["per_hop_error_type"][1], "query_propagation_error")
 
     def test_eval_reports_gold_record_attention_mass(self):
         from scripts.context_unseen_symbol_kv_address_ablation import build_model
