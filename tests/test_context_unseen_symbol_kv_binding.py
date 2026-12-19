@@ -125,13 +125,14 @@ class UnseenSymbolKVBindingTests(unittest.TestCase):
         }
         trace = [{
             "query": expected_query, "top1_lhs": expected_query,
-            "predicted_next": CONSTANT_IDS[0],
+            "predicted_next": expected_next,
             "address_distribution_by_lhs": distribution,
             "top1_weight": 1.0 / len(program["records"]),
             "attention_entropy": 1.0,
         }]
+        wrong_final = next(value for value in CONSTANT_IDS if value != program["target"])
         with mock.patch("scripts.context_unseen_symbol_kv_binding.predict",
-                        return_value=(CONSTANT_IDS[0], trace)):
+                        return_value=(wrong_final, trace)):
             row = evaluate(None, None, [program])[0]
         self.assertEqual(row["hops_reached"], 1)
         self.assertEqual(row["per_hop_executed"], [True, False])
@@ -139,11 +140,36 @@ class UnseenSymbolKVBindingTests(unittest.TestCase):
         self.assertEqual(row["per_hop_lhs_hit"], [True, None])
         self.assertEqual(row["per_hop_retrieval_given_correct_query"], [True, None])
         self.assertEqual(row["per_hop_token_correct"], [True, None])
+        self.assertEqual(row["first_error_hop"], 2)
+        self.assertEqual(row["first_error_type"], "early_termination")
         self.assertAlmostEqual(
             _mean_present(row["per_hop_gold_record_attention_mass"]),
             1.0 / len(program["records"]),
         )
         self.assertEqual(row["per_hop_gold_record_attention_mass"][1], None)
+
+    def test_early_termination_is_first_error_only_when_final_answer_is_wrong(self):
+        program = make_program(random.Random(74), 2, HELDOUT_IDS)
+        trace = [{
+            "query": program["path"][0],
+            "top1_lhs": program["path"][0],
+            "predicted_next": program["path"][1],
+            "address_distribution_by_lhs": {
+                str(lhs): 1.0 / len(program["records"])
+                for lhs, _relation, _rhs in program["records"]
+            },
+            "top1_weight": 1.0 / len(program["records"]),
+        }]
+        with mock.patch("scripts.context_unseen_symbol_kv_binding.predict",
+                        return_value=(program["target"], trace)):
+            correct = evaluate(None, None, [program])[0]
+        self.assertIsNone(correct["first_error_hop"])
+        wrong_final = next(value for value in CONSTANT_IDS if value != program["target"])
+        with mock.patch("scripts.context_unseen_symbol_kv_binding.predict",
+                        return_value=(wrong_final, trace)):
+            wrong = evaluate(None, None, [program])[0]
+        self.assertEqual(wrong["first_error_hop"], 2)
+        self.assertEqual(wrong["first_error_type"], "early_termination")
 
     def test_paired_initialization_digest_includes_registered_buffers(self):
         left = nn.Linear(3, 2, bias=False)
