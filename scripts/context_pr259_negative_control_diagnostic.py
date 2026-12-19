@@ -14,9 +14,11 @@ from pathlib import Path
 
 import torch
 
-# The repository's scripts directory is not a Python package. Resolve its
-# modules explicitly so direct CLI execution works in a clean Actions runner.
-SCRIPT_DIR = Path(__file__).resolve().parents[1] / "scripts"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPT_DIR = REPO_ROOT / "scripts"
+# Direct script execution places scripts/, not the repository root, on sys.path.
+# The imported base module depends on the top-level adgi package.
+sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import context_factorized_disjoint_namespace_native_kv as base
