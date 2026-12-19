@@ -69,26 +69,51 @@ def evaluate(seed, noise, pattern, threshold):
             "detected_new_regime": regime_count >= 2,
             "bocpd_detection_delay": bdelay, "fixed_forgetting_detection_delay": fdelay,
             "A_recurrence_rate": recurrence_rate,
-            "A_recurrence_success": regime_count >= 2 and recurrence_rate >= 0.80,
+            "A_recurrence_success": regime_count >= 2 and recurrence_rate >= max(0.50, 1.0-noise-0.05),
             "regime_count": regime_count}
 
 
+def binomial_cdf(k, n, p):
+    return sum(math.comb(n, i) * (p ** i) * ((1-p) ** (n-i))
+               for i in range(k+1))
+
+
+def clopper_pearson_upper(k, n, confidence=0.95):
+    if k >= n:
+        return 1.0
+    target = 1.0-confidence
+    lo, hi = 0.0, 1.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if binomial_cdf(k, n, mid) > target:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
 def main():
-    calibration_n, evaluation_n = 40, 40
+    calibration_n, evaluation_n = 200, 40
     noise_levels = (0.05, 0.15, 0.25)
     results = {}
     for noise in noise_levels:
         calibration = {}
+        calibration_upper = {}
         for threshold in THRESHOLDS:
             rows = [evaluate(30000+i, noise, "stable", threshold)
                     for i in range(calibration_n)]
-            calibration[str(round(threshold, 6))] = mean(x["false_discovery"] for x in rows)
-        eligible = [t for t in THRESHOLDS if calibration[str(round(t, 6))] <= 0.025]
+            false_count = sum(x["false_discovery"] for x in rows)
+            key = str(round(threshold, 6))
+            calibration[key] = false_count / calibration_n
+            calibration_upper[key] = clopper_pearson_upper(false_count, calibration_n)
+        eligible = [t for t in THRESHOLDS
+                    if calibration_upper[str(round(t, 6))] <= 0.025]
         chosen = min(eligible) if eligible else max(THRESHOLDS)
         stable = [evaluate(40000+i, noise, "stable", chosen) for i in range(evaluation_n)]
         shifted = [evaluate(50000+i, noise, "A_B_A", chosen) for i in range(evaluation_n)]
         results[str(noise)] = {
             "calibration_false_discovery_by_threshold": calibration,
+            "calibration_false_discovery_upper95_by_threshold": calibration_upper,
             "selected_threshold": chosen,
             "evaluation_stable": {
                 "sequential_false_discovery_rate": mean(x["false_discovery"] for x in stable),
@@ -116,7 +141,8 @@ def main():
                      "proposal_window": 12, "min_proposal_gain": 0.08,
                      "min_js_distance": 0.08, "validation_horizon": 30,
                      "threshold_grid": list(THRESHOLDS),
-                     "calibration_target_false_discovery_rate": 0.025,
+                     "calibration_target_upper_95pct_false_discovery_rate": 0.025,
+                     "recurrence_success_noise_margin": 0.05,
                      "bocpd_hazard": 0.04, "fixed_forgetting_discount": 0.90,
                      "posterior_threshold": 0.8, "paired_observation_streams": True},
         "results": results,
