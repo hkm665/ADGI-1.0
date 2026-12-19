@@ -54,14 +54,18 @@ def test_factor_encoder_consumes_attributes_and_rejects_namespace_ids():
     assert _runtime_namespace_guard_passes(model, [10_000], [20_000])
 
 
-def test_low_sample_anchor_covers_every_factor_value_in_each_position():
+def test_low_sample_anchor_covers_each_factor_value_exactly_once_per_position():
     assert set(LOW_SAMPLE_PAIRS).issubset(TRAIN_PAIRS)
     assert len(LOW_SAMPLE_PAIRS) == 6
-    for factor in range(6):
-        assert any(a == factor for a, _ in LOW_SAMPLE_PAIRS)
-        assert any(b == factor for _, b in LOW_SAMPLE_PAIRS)
+    assert sorted(a for a, _ in LOW_SAMPLE_PAIRS) == list(range(6))
+    assert sorted(b for _, b in LOW_SAMPLE_PAIRS) == list(range(6))
+
+
+def test_sample_efficiency_subsets_are_nested_and_have_exact_sizes():
     assert SAMPLE_SIZES == (6, 8, 12, 16, 24)
-    assert all(len(_sample_pairs(size)) == size for size in SAMPLE_SIZES)
+    samples = [_sample_pairs(size) for size in SAMPLE_SIZES]
+    assert all(len(sample) == size for sample, size in zip(samples, SAMPLE_SIZES))
+    assert all(set(left).issubset(right) for left, right in zip(samples, samples[1:]))
 
 
 def test_training_and_heldout_evaluator_emit_relabeling_invariance_control():
