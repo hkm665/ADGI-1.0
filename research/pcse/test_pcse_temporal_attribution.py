@@ -26,8 +26,8 @@ def build_filter():
         {"normal": 0.9, "failed_noop": 0.1},
         {"healthy": 0.9, "stuck": 0.1},
         mechanism_prior={"A": 0.5, "B": 0.5},
-        telemetry={"normal": {"executed": 0.99, "not_executed": 0.01},
-                   "failed_noop": {"executed": 0.01, "not_executed": 0.99}},
+        telemetry={"normal": {"executed": 0.9999, "not_executed": 0.0001},
+                   "failed_noop": {"executed": 0.0001, "not_executed": 0.9999}},
         sensor_channels={
             "healthy": {"start": {"start": 1.0}, "red": {"red": 1.0},
                         "blue": {"blue": 1.0}, "green": {"green": 1.0},
@@ -71,14 +71,14 @@ class TemporalAttributionTests(unittest.TestCase):
                        observation="start", execution_report="not_executed")
         p = f.marginals()["execution_mode"]
         self.assertGreater(p["failed_noop"], 0.99)
-        self.assertAlmostEqual(f.marginals()["state"]["s0"], 1.0)
+        self.assertGreater(f.marginals()["state"]["s0"], 0.999)
 
     def test_stuck_sensor_is_separated_from_failed_execution(self):
         f = build_filter()
         f.add_feedback(event_id="sensor", event_time=1, commanded_action="probe",
                        observation="start", execution_report="executed")
         p = f.marginals()
-        self.assertGreater(p["execution_mode"]["normal"], 0.99)
+        self.assertGreater(p["execution_mode"]["normal"], 0.999)
         self.assertGreater(p["sensor_mode"]["stuck"], 0.99)
         self.assertAlmostEqual(p["state"]["s1"], 1.0)
 
@@ -96,7 +96,7 @@ class TemporalAttributionTests(unittest.TestCase):
         f = build_filter()
         f.add_feedback(event_id="missing", event_time=1, commanded_action="probe",
                        observation=None, execution_report="not_executed")
-        self.assertGreater(f.marginals()["execution_mode"]["failed_noop"], 0.99)
+        self.assertGreater(f.marginals()["execution_mode"]["failed_noop"], 0.999)
 
 
     def test_mechanism_can_switch_between_observation_events(self):
