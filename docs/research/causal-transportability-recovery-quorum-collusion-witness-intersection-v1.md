@@ -172,7 +172,11 @@ No certificate substitutes for another. Missing or conflicting artifacts yield R
 
 No numeric quorum, custodian roster, external governance authority or operational SLO is selected here. Those are owner decisions, not values to invent during implementation.
 
-## 12. Research references and limits
+## 12. Common-dependency independence
+
+The quorum and witness intersection guarantees above are conditional on the independence of their identity, privileged-access, build, network, storage and time dependencies. The transitive dependency graph, IdP compromise handling, independent verifier builds, authenticated-time limits and Common Dependency Incident (CDI) process are specified in [Common-Dependency Compromise: Identity, Build and Time Trust Contract v1](causal-transportability-common-dependency-identity-build-time-compromise-v1.md). A mathematically sufficient quorum is not an independent quorum if its members share a compromised control plane.
+
+## 13. Research references and limits
 
 - NIST SP 800-130 describes split knowledge and (k,n) key splitting, personnel compromise controls, auditability and compromise recovery. https://csrc.nist.gov/pubs/sp/800/130/final
 - NIST SP 800-57 Part 2 Rev.1 describes key-management organizational practices and compromise recovery, including identification/replacement, notification, recording and responsibilities. https://csrc.nist.gov/pubs/sp/800/57/pt2/r1/final
