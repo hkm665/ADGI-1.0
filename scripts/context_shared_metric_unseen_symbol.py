@@ -297,8 +297,17 @@ def run(output, steps):
             for split, ids in (("seen", EVAL_SEEN_IDS), ("unseen", HELDOUT_IDS)):
                 depths = []
                 for depth in EVAL_DEPTHS:
-                    rng = random.Random(seed*1009 + depth + (0 if split == "seen" else 90001))
+                    evaluation_rng_seed = seed*1009 + depth + (0 if split == "seen" else 90001)
+                    rng = random.Random(evaluation_rng_seed)
                     programs = [make_program(rng, depth, ids) for _ in range(EVAL_PROGRAMS_PER_DEPTH)]
+                    evaluation_program_payload = [
+                        {"query_variable": p["query_variable"], "target": p["target"],
+                         "path": p["path"], "records": p["records"]}
+                        for p in programs
+                    ]
+                    evaluation_program_sha256 = hashlib.sha256(
+                        json.dumps(evaluation_program_payload, sort_keys=True).encode("utf-8")
+                    ).hexdigest()
                     for p in programs:
                         answer, hops = resolve(p)
                         if answer != p["target"] or hops != depth:
@@ -333,6 +342,8 @@ def run(output, steps):
                         })
                     depths.append({
                         "depth": depth, "examples": len(programs),
+                        "evaluation_rng_seed": evaluation_rng_seed,
+                        "evaluation_program_sha256": evaluation_program_sha256,
                         "initial_accuracy": initial_accuracy, "accuracy": accuracy,
                         "order_invariance": order_invariance,
                         "address_distribution_equivariance": address_equivariance,
@@ -407,6 +418,14 @@ def run(output, steps):
         "seen_variable_ids": list(EVAL_SEEN_IDS), "heldout_variable_ids": list(HELDOUT_IDS),
         "train_depths": list(TRAIN_DEPTHS), "evaluation_depths": list(EVAL_DEPTHS),
         "steps_per_seed": steps, "minimum_accuracy": MIN_ACCURACY,
+        "arm_semantics": {
+            "fixed_identity": "contextual query_state versus raw record token embedding; not a pure raw-embedding identity baseline",
+            "shared_learnable": "contextual query_state versus raw record token embedding with a shared trainable projection",
+            "independent_orthogonal": "contextual query_state versus raw record token embedding with separate orthogonal query/key projections",
+            "fixed_identity_symmetric_encoder": "the same contextual query_state encoder on query and record addresses",
+            "fixed_identity_raw_encoder": "raw token embeddings on both query and record addresses; primary raw-identity control",
+        },
+        "primary_raw_identity_control": "fixed_identity_raw_encoder",
         "per_seed": per_seed, "acceptance_gates": gates,
         "failed_acceptance_gates": [k for k,v in gates.items() if not v],
         "provenance": {
