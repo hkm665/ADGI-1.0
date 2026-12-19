@@ -282,3 +282,7 @@ These sources support component-level controls only. They do not prove ADGI's fu
 
 ---
 **Freeze:** Research-only. No code, tests, CI, PR, merge or deployment.
+
+## 14. Late events after migration
+
+Initial migration closure does not end lineage obligations. The [Cross-Generation Revocation, Late Evidence and Lineage Continuity Contract v1](causal-transportability-cross-generation-revocation-late-evidence-lineage-v1.md) governs late compromise evidence, source corrections, authority/route revocations, privacy erasure, retention expiry and revision supersession after scoped recovery. Retired-generation events are evidence candidates only; current-generation bridge policy must validate historical issuer authority, chronology, sequence continuity and impact closure. Deletion tombstones and scientific impact propagation are separate DAGs. Restores must replay authenticated tombstones before activation; incomplete tombstone history means quarantine. Historical revisions remain immutable.
