@@ -232,10 +232,13 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
             evidence.append(ev["initial_model_sha256"])
         self.assertEqual(len(set(evidence)), 1)
         rng_evidence = []
+        address_dropout_evidence = []
         for mode in MODES:
             _, ev, _ = train_one(31415, schedule, mode)
             rng_evidence.append(ev["training_rng_state_sha256"])
+            address_dropout_evidence.append(ev["address_encoder_rng_trace_sha256"])
         self.assertEqual(len(set(rng_evidence)), 1)
+        self.assertEqual(len(set(address_dropout_evidence)), 1)
 
 
 if __name__ == "__main__":
