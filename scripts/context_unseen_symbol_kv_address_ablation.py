@@ -240,13 +240,28 @@ def predict(model,reader,query,records):
     return current,trace
 
 @torch.no_grad()
+def _classify_hop_error(*, executed, query_ok=False, record_top1_ok=False, token_ok=False):
+    if not executed:
+        return "early_termination"
+    if not query_ok:
+        return "query_propagation_error"
+    if not record_top1_ok and token_ok:
+        return "record_top1_miss_with_correct_token"
+    if not record_top1_ok and not token_ok:
+        return "record_retrieval_error_with_wrong_token"
+    if not token_ok:
+        return "token_output_error"
+    return None
+
+
 def evaluate(model,reader,programs):
     rows=[]
     for p in programs:
         # Inference API receives only query and records. Oracle path is used
         # afterwards by the evaluator to align the diagnostic trace.
         pred,trace=predict(model,reader,p["query_variable"],p["records"])
-        correct_lhs=[]; query_identity=[]; retrieval_given_correct_query=[]; hop_token=[]; gold_attention_mass=[]
+        correct_lhs=[]; query_identity=[]; retrieval_given_correct_query=[]; hop_token=[]
+        gold_attention_mass=[]; error_types=[]
         for h in range(len(p["path"])):
             expected_query=p["path"][h]
             expected_next=(p["path"][h+1] if h+1<len(p["path"]) else p["target"])
@@ -256,25 +271,44 @@ def evaluate(model,reader,programs):
                 correct_lhs.append(False)
                 hop_token.append(False)
                 gold_attention_mass.append(None)
+                error_types.append(_classify_hop_error(executed=False))
                 continue
             diag=trace[h]
             query_ok=diag["query"]==expected_query
             retrieval_ok=diag["top1_lhs"]==expected_query
+            token_ok=diag["predicted_next"]==expected_next
             query_identity.append(query_ok)
             retrieval_given_correct_query.append(retrieval_ok if query_ok else None)
             correct_lhs.append(query_ok and retrieval_ok)
-            hop_token.append(diag["predicted_next"]==expected_next)
-            gold_idx=next(i for i,r in enumerate(p["records"]) if r[0]==expected_query)
-            gold_attention_mass.append(diag["record_attention"][gold_idx])
-        first_error=next((h+1 for h in range(len(p["path"]))
-            if h>=len(trace) or not query_identity[h] or not correct_lhs[h] or not hop_token[h]),None)
+            hop_token.append(token_ok)
+            if query_ok:
+                gold_idx=next(i for i,r in enumerate(p["records"]) if r[0]==expected_query)
+                gold_attention_mass.append(diag["record_attention"][gold_idx])
+            else:
+                # This mass is conditional on the model following the oracle
+                # query. A misaligned query is not a valid gold-address trial.
+                gold_attention_mass.append(None)
+            error_types.append(_classify_hop_error(
+                executed=True, query_ok=query_ok,
+                record_top1_ok=retrieval_ok, token_ok=token_ok))
+        first_error_index=next((i for i,t in enumerate(error_types)
+            if t in {"query_propagation_error","token_output_error",
+                     "record_retrieval_error_with_wrong_token","early_termination"}),None)
+        first_record_error_index=next((i for i in range(len(p["path"]))
+            if i<len(trace) and query_identity[i] and not trace[i]["top1_lhs"]==p["path"][i]),None)
+        first_error=first_error_index+1 if first_error_index is not None else None
+        first_error_type=error_types[first_error_index] if first_error_index is not None else None
+        first_record_error=first_record_error_index+1 if first_record_error_index is not None else None
         rows.append({"gold":p["target"],"prediction":pred,"correct":pred==p["target"],
             "order_trace":trace,"per_hop_query_identity":query_identity,
             "per_hop_lhs_hit":correct_lhs,
             "per_hop_retrieval_given_correct_query":retrieval_given_correct_query,
             "per_hop_token_correct":hop_token,
             "per_hop_gold_record_attention_mass":gold_attention_mass,
-            "first_error_hop":first_error})
+            "per_hop_error_type":error_types,
+            "first_error_hop":first_error,
+            "first_error_type":first_error_type,
+            "first_record_error_hop":first_record_error})
     return rows
 
 def paired_order_programs(programs,seed):
