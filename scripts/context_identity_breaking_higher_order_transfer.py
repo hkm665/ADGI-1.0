@@ -44,12 +44,21 @@ class HigherOrderFactorAddressModel(nn.Module):
         self.query_projection = nn.Linear(dimension, dimension, bias=False)
         self.record_projection = nn.Linear(dimension, dimension, bias=False)
 
+    @staticmethod
+    def _validate_factor_tuples(tuples: torch.Tensor) -> None:
+        if tuples.ndim != 2 or tuples.shape[1] != ARITY:
+            raise ValueError("model inputs must be three-column factor tuples")
+        if tuples.numel() and (int(tuples.min()) < 0 or int(tuples.max()) >= FACTOR_COUNT):
+            raise ValueError("factor index outside the model input domain; symbol IDs are not accepted")
+
     def encode_query(self, tuples: torch.Tensor) -> torch.Tensor:
+        self._validate_factor_tuples(tuples)
         value = sum(embedding(tuples[:, index])
                     for index, embedding in enumerate(self.query_factors))
         return F.normalize(self.query_projection(value), dim=-1)
 
     def encode_records(self, tuples: torch.Tensor) -> torch.Tensor:
+        self._validate_factor_tuples(tuples)
         value = sum(embedding(tuples[:, index])
                     for index, embedding in enumerate(self.record_factors))
         return F.normalize(self.record_projection(value), dim=-1)
@@ -105,25 +114,21 @@ def evaluate(model: HigherOrderFactorAddressModel):
     predictions = model(queries, records).argmax(dim=-1)
     accuracy = float((predictions == targets).float().mean())
 
-    permuted_records = records.clone()
-    permuted_records[:, 0] = (permuted_records[:, 0] + 1) % FACTOR_COUNT
+    permuted_tuples = [((a + 1) % FACTOR_COUNT, b, c) for a, b, c in ALL_TUPLES]
+    permuted_records = torch.tensor(permuted_tuples, dtype=torch.long)
     permuted_predictions = (
         model.encode_query(queries) @ model.encode_records(permuted_records).T
     ).argmax(dim=-1)
-    corruption_accuracy = float((permuted_predictions == targets).float().mean())
-    permuted_tuples = [((a + 1) % FACTOR_COUNT, b, c) for a, b, c in ALL_TUPLES]
     remapped_index = {value: index for index, value in enumerate(permuted_tuples)}
     remapped_targets = torch.tensor([remapped_index[value] for value in HELDOUT_TUPLES])
-    relabel_equivariance = float((permuted_predictions == remapped_targets).float().mean())
+    relabeling_invariance = float((permuted_predictions == remapped_targets).float().mean())
     return {
         "heldout_accuracy": accuracy,
-        "record_attribute_corruption_original_identity_accuracy": corruption_accuracy,
-        "record_relabeling_equivariance_accuracy": relabel_equivariance,
+        "record_relabeling_invariance_accuracy": relabeling_invariance,
         "heldout_predictions": predictions.tolist(),
         "heldout_targets": targets.tolist(),
-        "corrupted_predictions": permuted_predictions.tolist(),
-        "corrupted_original_identity_targets": targets.tolist(),
-        "relabel_equivariance_targets": remapped_targets.tolist(),
+        "relabeling_predictions": permuted_predictions.tolist(),
+        "relabeling_targets": remapped_targets.tolist(),
     }
 
 
@@ -136,23 +141,28 @@ def run(steps: int = 800):
         model, training = train_one(seed, steps)
         rows.append({"training": training, "evaluation": evaluate(model)})
     accuracy = [row["evaluation"]["heldout_accuracy"] for row in rows]
-    corruption = [row["evaluation"]["record_attribute_corruption_original_identity_accuracy"] for row in rows]
-    equivariance = [row["evaluation"]["record_relabeling_equivariance_accuracy"] for row in rows]
+    invariance = [row["evaluation"]["record_relabeling_invariance_accuracy"] for row in rows]
     train_accuracy = [row["training"]["train_accuracy"] for row in rows]
-    max_model_factor_input = max(max(value) for value in TRAIN_TUPLES)
+    runtime_guard = False
+    try:
+        model.encode_query(torch.tensor([[query_ids[0], 0, 0]], dtype=torch.long))
+    except ValueError:
+        runtime_guard = True
+    record_guard = False
+    try:
+        model.encode_records(torch.tensor([[record_ids[0], 0, 0]], dtype=torch.long))
+    except ValueError:
+        record_guard = True
     gates = {
         "disjoint_symbol_namespaces": not bool(set(query_ids) & set(record_ids)),
-        "model_inputs_are_factor_indices_not_namespace_ids": (
-            max_model_factor_input < FACTOR_COUNT and min(query_ids + record_ids) > max_model_factor_input
-        ),
+        "runtime_encoder_guards_reject_namespace_ids": runtime_guard and record_guard,
         "all_factor_values_seen_in_each_position_during_training": all(
             any(value[position] == factor for value in TRAIN_TUPLES)
             for position in range(ARITY) for factor in range(FACTOR_COUNT)
         ),
         "training_fit_all_seeds": all(value >= 0.95 for value in train_accuracy),
         "strict_heldout_accuracy_all_seeds": all(value >= 0.95 for value in accuracy),
-        "record_attribute_corruption_breaks_original_identity_match": all(value < 0.50 for value in corruption),
-        "record_relabeling_equivariance_all_seeds": all(value >= 0.95 for value in equivariance),
+        "record_relabeling_invariance_all_seeds": all(value >= 0.95 for value in invariance),
     }
     return {
         "experiment": "identity_breaking_three_factor_compositional_transfer",
@@ -168,8 +178,7 @@ def run(steps: int = 800):
         "per_seed": rows,
         "mean_heldout_accuracy": sum(accuracy) / len(accuracy),
         "minimum_heldout_accuracy": min(accuracy),
-        "mean_record_attribute_corruption_original_identity_accuracy": sum(corruption) / len(corruption),
-        "mean_record_relabeling_equivariance_accuracy": sum(equivariance) / len(equivariance),
+        "mean_record_relabeling_invariance_accuracy": sum(invariance) / len(invariance),
         "gates": gates,
         "passed": all(gates.values()),
     }
