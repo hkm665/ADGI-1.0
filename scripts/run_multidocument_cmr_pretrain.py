@@ -108,7 +108,7 @@ def _memory_state_digest(state) -> str:
             {"schema": "adgi-cmr-memory-state-v2", "layout": layout["signature"]},
             sort_keys=True, separators=(",", ":"), allow_nan=False,
         ).encode("utf-8"))
-        digest.update(b"\\0")
+        digest.update(b"\0")
         for name in ("keys", "values", "importance", "timestamps",
                      "memory_ids", "parent_memory_ids", "next_memory_id"):
             tensor = getattr(state, name)
