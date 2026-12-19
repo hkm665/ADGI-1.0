@@ -347,3 +347,7 @@ New research dependency: [End-to-End Evidence Custody, Receipts, Cross-System Co
 ## Related research update — evidence-chain incident containment and reconstruction
 
 New research dependency: [Evidence Chain Incident Containment, Reconstruction and Historical Re-Appraisal](causal-transportability-evidence-chain-incident-containment-reconstruction-and-historical-reappraisal-v1.md). Readiness must account for ECIM incident scope, EQD typed quarantine, RBM inventory/impact closure, CRR clean bootstrap, ECRR new-generation reconstruction, HERR per-object historical re-appraisal, RAC partitioned activation, late evidence, residual unknowns and re-quarantine monitoring. Service restoration or key rotation alone cannot establish evidence recovery. Research dependency only; NOT READY FOR IMPLEMENTATION FREEZE remains unchanged.
+
+## Related research update — post-recovery continuous assurance
+
+See [Post-Recovery Continuous Assurance, Drift Detection and Re-Quarantine](causal-transportability-post-recovery-continuous-assurance-drift-detection-and-requarantine-v1.md). RAC is only a scoped activation-time decision; ongoing eligibility requires AP-bound PRAP/CAO/AER, drift classification, freshness/freeze detection, fleet adoption and monitor independence. Re-quarantine must use typed authority and EFA ordering; monitoring alerts and SLOs are not enforcement proofs.
