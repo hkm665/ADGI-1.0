@@ -59,7 +59,7 @@ def pcgrad_combine(main_grad, auxiliary_grad, eps=1e-12):
 
 
 def _forward_losses(model, batch):
-    (input_ids, labels, context_ids, context_types), _, _ = batch
+    input_ids, labels, context_ids, context_types = batch
     state_vectors, state_mask = model.encode_cognitive_state_records(
         context_ids.unsqueeze(-1), context_types.unsqueeze(-1),
         torch.ones_like(context_ids.unsqueeze(-1)),
