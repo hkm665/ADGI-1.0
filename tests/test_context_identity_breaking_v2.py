@@ -14,6 +14,7 @@ from scripts.context_identity_breaking_v2 import (
     _evaluate,
     _prompt_ids,
     _schedule_audit,
+    _train_one,
     build_model_for_seed,
     build_seed_data,
 )
@@ -76,6 +77,14 @@ def test_global_margin_and_acceptance_fail_for_degenerate_model():
     assert result["positive_margin_rate"] == 0.0
     assert result["minimum_margin"] == 0.0
     assert all(row["margin"] <= 0.0 for row in result["rows"])
+
+
+def test_one_step_training_emits_a_reproducible_schedule_fingerprint():
+    (_, _, data), training = _train_one(1729, "shared_learnable", 1)
+    assert training["steps"] == 1
+    assert len(training["schedule_sha256"]) == 64
+    assert training["schedule_sha256"]
+    assert _schedule_audit(data)["training_keys_disjoint_from_heldout"]
 
 
 def test_zero_step_training_is_rejected():
