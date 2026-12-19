@@ -253,7 +253,11 @@ Do not sum these into one confidence score. Each is a gate with its own scope an
 
 No IdP, builder, time-source quorum, uncertainty threshold or dependency owner is selected here. These are owner decisions.
 
-## 11. Research references and limits
+## 11. Clean-room reconstitution after CDI containment
+
+The CDI record and transitive dependency closure identify what may be contaminated; they do not prove that replacement components are clean. The reconstruction, independent bootstrap, identity/role re-proofing, source-baseline verification, independent builder/validator reconstruction, interval chronology, explicit state reconciliation and scoped reactivation requirements are specified in [Clean-Room Trust Reconstitution and Contamination-Free Bootstrap Protocol v1](causal-transportability-clean-room-trust-reconstitution-bootstrap-v1.md). A replacement that inherits the same compromised control plane remains untrusted.
+
+## 12. Research references and limits
 
 - NIST SP 800-57 Part 1 Rev. 5: key management, trusted timestamps, compromise and recovery planning. https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final
 - NIST SP 800-57 Part 2 Rev. 1: organizational responsibilities and compromise recovery, including replacement, notification and recording. https://csrc.nist.gov/pubs/sp/800/57/pt2/r1/final
