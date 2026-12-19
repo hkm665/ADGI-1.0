@@ -83,6 +83,7 @@ class OnlineSensorAttributionTests(unittest.TestCase):
         system = make()
         add(system, "missing", 1, "red", None)
         self.assertEqual(system.attribution.diagnostics()["event_count"], 1)
+        self.assertEqual(system.attribution.diagnostics()["event_order"], ["missing"])
         self.assertEqual(system.sensor_model.diagnostics()["event_count"], 0)
         self.assertEqual(system.sensor_model.diagnostics()["trusted_anchor_count"], 0)
 
