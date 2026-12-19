@@ -34,14 +34,29 @@ class SequentialRegimeDiscovery:
         self._rebuild()
 
     def add_observation(self, *, event_id, event_time, state, action, next_state):
-        if event_id in self.events:
-            raise ValueError(f"duplicate event_id: {event_id}")
-        if state not in self.states or next_state not in self.states or action not in self.actions:
-            raise ValueError("unknown state or action")
-        if not isinstance(event_time, (int, float)):
-            raise ValueError("event_time must be numeric")
-        self.events[event_id] = {"event_id": event_id, "event_time": event_time,
-                                 "state": state, "action": action, "next_state": next_state}
+        return self.add_observations([{"event_id": event_id, "event_time": event_time,
+                                       "state": state, "action": action,
+                                       "next_state": next_state}])
+
+    def add_observations(self, observations):
+        """Atomically ingest a batch and replay once; event-time order is canonical."""
+        batch = list(observations)
+        seen = set(self.events)
+        normalized = []
+        for item in batch:
+            event_id = item["event_id"]
+            if event_id in seen:
+                raise ValueError(f"duplicate event_id: {event_id}")
+            seen.add(event_id)
+            state, action, next_state = item["state"], item["action"], item["next_state"]
+            event_time = item["event_time"]
+            if state not in self.states or next_state not in self.states or action not in self.actions:
+                raise ValueError("unknown state or action")
+            if not isinstance(event_time, (int, float)):
+                raise ValueError("event_time must be numeric")
+            normalized.append({"event_id": event_id, "event_time": event_time,
+                               "state": state, "action": action, "next_state": next_state})
+        self.events.update({item["event_id"]: item for item in normalized})
         self._rebuild()
         return self.diagnostics()
 
