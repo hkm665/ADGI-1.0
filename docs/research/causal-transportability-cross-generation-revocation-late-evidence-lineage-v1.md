@@ -167,3 +167,6 @@ These references motivate component-level constraints only. They do not certify 
 
 ---
 **Freeze:** Research-only. No code, tests, CI, PR, merge or deployment.
+
+
+Cross-generation event admission and typed impact are complemented by the [Cross-Authority Conflict Resolution and Evidence Reconciliation Contract v1](causal-transportability-cross-authority-conflict-resolution-and-evidence-reconciliation-v1.md). It defines partial-order event relations, authority-specific precedence after scope partitioning, immutable conflict ledger entries, source-independence checks, scientific reconciliation and erasure/legal-hold interlock. It does not replace the current-generation bridge, TED/ICP/EFA enforcement or jurisdiction-specific legal review.
