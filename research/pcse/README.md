@@ -158,3 +158,6 @@ The effective action-intervention estimate is exposed only when **both** indepen
 A regime change starts a fresh calibration epoch. Old records remain in the audit ledger but are not pooled into the new regime. Untrusted sources, non-final labels, unverified telemetry, shared/unknown failure domains, and stale-regime records are quarantined.
 
 The benchmark uses separate synthetic calibration and held-out validation groups and includes untrusted-source, shared-failure-domain, unverified-telemetry, validation non-update, and regime-drift controls. It is not evidence of real-world telemetry authenticity, probability calibration under deployment shift, or causal validity. Cloud validation is defined in `.github/workflows/pcse-independent-telemetry-calibration.yml`.
+
+
+Leakage-group enforcement is symmetric and arrival-order invariant: if calibration and validation records for the same target/regime share a group ID, both sides are retroactively quarantined. A validation record can therefore never become training evidence merely because it arrived first.
