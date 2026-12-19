@@ -92,3 +92,12 @@ The held-out benchmark learns two different transition distributions in two supp
 
 
 Latest v0.7 cloud validation: run **50458176350**, exact source **8a1ae394deae3e3883f62acd3a6aeae4fc5c4f38**. Python 3.12 compile passed; **48/48 focused tests passed**; joint-belief, execution-attribution, temporal-attribution, and online-transition-learning benchmarks all passed; artifact **17296804412** uploaded. On the synthetic held-out transition samples, regime-a log-loss improved from uniform baseline 1.0986 to 0.5625 (accuracy 0.80), and regime-b from 1.0986 to 0.1274 (accuracy 1.00). The benchmark contains only 10 held-out outcomes per context and must not be interpreted as generalization evidence beyond this finite synthetic setup.
+
+
+## Prequential online sensor-to-attribution coupling (v0.8)
+
+`pcse_online_sensor_attribution.py` couples the time-varying trusted-anchor sensor learner to `TemporalAttributionFilter`. Each event is first replayed through attribution using a sensor-channel snapshot estimated from **strictly earlier event-time anchors**. Only after that event's inference is complete is its own trusted anchor admitted to the sensor learner. This prequential ordering prevents an event from calibrating the observation channel that is then used to score that same event.
+
+A late anchor causes both components to be rebuilt deterministically in event-time order. Each attribution ledger event stores its own sensor-channel snapshot; historical events are not retroactively scored using the latest global sensor matrix. Untrusted sources and low-confidence or absent anchors remain quarantined. Model predictions are never promoted to sensor ground truth.
+
+The online adapter currently requires an explicitly configured sensor mode and externally trusted anchors. It does not solve unsupervised sensor-mode identifiability, anchor authenticity, continuous observations, checkpointed replay, or real-world fault attribution. The adapter tests must run in addition to the time-varying sensor learner tests; passing the latter alone does not validate online coupling.
