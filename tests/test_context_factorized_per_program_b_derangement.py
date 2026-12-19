@@ -6,6 +6,7 @@ from scripts import context_factorized_disjoint_namespace_native_kv as base
 from scripts.context_factorized_per_program_b_derangement import (
     _factor_ambiguity,
     _paired_sign_test,
+    _per_hop_diagnostics,
     _prompt_ids,
     make_per_a_b_derangement,
 )
@@ -80,3 +81,21 @@ def test_paired_sign_test_counts_logical_programs_not_corruption_draws():
     assert result["familywise_adjusted_alpha"] == 0.01 / (
         len(base.SEEDS) * len(base.EVAL_DEPTHS) * 2 * 2
     )
+
+def test_positive_per_hop_diagnostics_keep_execution_and_binding_separate():
+    programs = [{
+        "path": [10, 11],
+        "target": 60,
+        "records": [(10, 6, 11), (11, 6, 60)],
+    }]
+    rows = [{
+        "trace": [
+            {"query_variable": 10, "top1_lhs_variable": 10, "predicted_next": 11},
+            {"query_variable": 11, "top1_lhs_variable": 11, "predicted_next": 60},
+        ]
+    }]
+    result = _per_hop_diagnostics(programs, rows, 2)
+    assert [row["hop_execution_rate"] for row in result] == [1.0, 1.0]
+    assert [row["query_identity_accuracy"] for row in result] == [1.0, 1.0]
+    assert [row["record_lhs_accuracy"] for row in result] == [1.0, 1.0]
+    assert [row["next_token_accuracy"] for row in result] == [1.0, 1.0]
