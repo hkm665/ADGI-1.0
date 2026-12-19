@@ -35,6 +35,28 @@ class TaxCompilerBoundaryTests(unittest.TestCase):
         self.assertEqual(result["inputs"]["salary"], "120000.00")
         self.assertEqual(result["inputs"]["special_deductions"], "18000.00")
 
+    def test_social_insurance_and_housing_fund_aliases_map_to_special_deductions(self):
+        phrases = (
+            "社保公积金：24000元",
+            "三险一金：24000元",
+            "社保及公积金个人缴纳部分：24000元",
+            "社保公积金个人缴纳部分：24000元",
+        )
+        for phrase in phrases:
+            with self.subTest(phrase=phrase):
+                result = compile_tax_chinese(
+                    f"居民个人，本年度累计金额：工资收入180000元，{phrase}"
+                )
+                self.assertEqual(result["inputs"]["special_deductions"], "24000.00")
+                self.assertIn("special_deductions", result["input_presence"])
+                self.assertNotIn("special_deductions", result["compiler"]["unknown_fields_defaulted_to_zero"])
+
+    def test_social_insurance_concept_without_amount_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "识别到字段"):
+            compile_tax_chinese(
+                "居民个人，本年度累计金额：工资收入180000元，社保公积金待补充"
+            )
+
     def test_duplicate_field_rejected(self):
         with self.assertRaisesRegex(ValueError, "重复"):
             compile_tax_chinese("居民个人，本年度累计金额：工资收入100000元，工资收入120000元")
