@@ -266,11 +266,17 @@ def _evaluate(model, reader, query_pairs, candidate_pairs, candidate_values,
     }
 
 
-def _permuted_value_mapping(mapping):
-    return {
-        pair: mapping[ALL_PAIRS[(index + 1) % len(ALL_PAIRS)]]
-        for index, pair in enumerate(ALL_PAIRS)
-    }
+def _permuted_value_mapping(mapping, seed: int):
+    values = [mapping[pair] for pair in ALL_PAIRS]
+    rng = random.Random(seed + 1_100_009)
+    # A random derangement prevents a fixed or lexicographic shift from
+    # accidentally matching a systematic retrieval error.
+    while True:
+        rng.shuffle(values)
+        if all(values[index] != mapping[pair]
+               for index, pair in enumerate(ALL_PAIRS)):
+            break
+    return dict(zip(ALL_PAIRS, values))
 
 
 def run(steps: int = STEPS):
@@ -296,7 +302,7 @@ def run(steps: int = STEPS):
         shuffled_label_control = _evaluate(
             shuffled_model, shuffled_reader, HELDOUT_PAIRS, ALL_PAIRS, mapping, mapping
         )
-        permuted_values = _permuted_value_mapping(mapping)
+        permuted_values = _permuted_value_mapping(mapping, seed)
         record_value_permutation_control = _evaluate(
             model, reader, HELDOUT_PAIRS, ALL_PAIRS, permuted_values, mapping
         )
@@ -331,6 +337,7 @@ def run(steps: int = STEPS):
             "seen_learnable_control": seen,
             "heldout": heldout,
             "shuffled_label_negative_control": shuffled_label_control,
+            "record_value_permutation_sha256": _json_sha256(_mapping_payload(permuted_values)),
             "record_value_permutation_negative_control": record_value_permutation_control,
             "candidate_order_positive_control": candidate_order_control,
             "candidate_order_invariance": candidate_order_invariance,
