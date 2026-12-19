@@ -151,6 +151,8 @@ def _variant(program, kind):
             71_003 + int(program["query_variable"]) * 97 + int(program["depth"])
         ).sample(variables, len(variables))))
         result["query_variable"] = mapping[result["query_variable"]]
+        if "path" in result:
+            result["path"] = [mapping[address] for address in result["path"]]
         result["records"] = [
             (mapping[lhs], op, mapping[rhs] if rhs in mapping else rhs)
             for lhs, op, rhs in result["records"]
