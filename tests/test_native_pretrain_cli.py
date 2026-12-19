@@ -49,6 +49,9 @@ class NativePretrainCliTests(unittest.TestCase):
                 encoding="utf-8",
             )
             checkpoint = root / "partial.pt"
+            # A previous epoch/run may have left an older checkpoint at this
+            # path. The partial snapshot must replace it, not report it as fresh.
+            checkpoint.write_bytes(b"stale checkpoint")
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 exit_code = main([
