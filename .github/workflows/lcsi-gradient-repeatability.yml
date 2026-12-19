@@ -1,0 +1,59 @@
+name: ADGI LCSI gradient repeatability
+
+on:
+  push:
+    branches:
+      - chatgpt/lcsi-gradient-repeatability-20261219
+  pull_request:
+    branches:
+      - chatgpt/lcsi-record-encoder-gradient-ablation-20261219
+    paths:
+      - "scripts/context_44_symbol_lcsi_record_gradient_ablation.py"
+      - "scripts/context_44_symbol_lcsi_repeatability.py"
+      - "tests/test_context_44_symbol_lcsi_repeatability.py"
+      - ".github/workflows/lcsi-gradient-repeatability.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adgi-lcsi-gradient-repeatability-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  same-seed-repeatability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PYTHONPATH: .
+      PYTHONHASHSEED: "0"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU PyTorch and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install pytest
+      - name: Compile repeatability experiment and tests
+        run: |
+          python -m py_compile scripts/context_44_symbol_lcsi_record_gradient_ablation.py scripts/context_44_symbol_lcsi_repeatability.py tests/test_context_44_symbol_lcsi_repeatability.py
+      - name: Repeatability contract tests
+        run: |
+          python -m pytest -q tests/test_context_44_symbol_lcsi_repeatability.py
+      - name: Two identical five-seed runs under strict deterministic settings
+        run: |
+          mkdir -p artifacts/lcsi-gradient-repeatability
+          python scripts/context_44_symbol_lcsi_repeatability.py --steps 600 --repeats 2 --output artifacts/lcsi-gradient-repeatability/repeatability.json
+      - name: Upload repeatability evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-lcsi-gradient-repeatability-evidence
+          path: artifacts/lcsi-gradient-repeatability/
+          if-no-files-found: warn
