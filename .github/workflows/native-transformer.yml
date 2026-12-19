@@ -225,12 +225,12 @@ jobs:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_unseen_symbol_kv_address_ablation.py
       - name: Fixed identity vs shared learnable metric vs independent QK experiment
-        if: always() && hashFiles('scripts/context_shared_metric_unseen_symbol.py') != ''
+        if: always()
         env:
           PYTHONPATH: .
         run: python scripts/context_shared_metric_unseen_symbol.py
       - name: Shared metric held-out symbol regression contracts
-        if: always() && hashFiles('tests/test_context_shared_metric_unseen_symbol.py') != ''
+        if: always()
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_shared_metric_unseen_symbol.py
