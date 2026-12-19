@@ -356,3 +356,8 @@ These references are design inputs only. They do not certify ADGI attestation, p
 ---
 
 **Freeze:** Research-only. No code, tests, CI, PR, merge or deployment.
+
+
+## 16. Independent appraisal and verifier disagreement
+
+The [Independent Appraisal and Verifier Disagreement Resolution Contract v1](causal-transportability-independent-appraisal-and-verifier-disagreement-resolution-v1.md) adds proof-carrying IAP stage traces, IDM dependency-independence manifests, typed VDR disagreements and relying-party adjudication. Multiple verifiers agreeing on the same poisoned Reference Values or Appraisal Policy do not constitute independent confirmation; no-majority-vote resolution is required.
