@@ -308,3 +308,8 @@ These references support lifecycle risk governance and auditable policy decision
 
 ---
 Freeze: research-only audit. No source code, tests, CI, PR, merge, or deployment changes.
+
+
+## Related research update — post-recovery continuous assurance
+
+See [Post-Recovery Continuous Assurance, Drift Detection and Re-Quarantine](causal-transportability-post-recovery-continuous-assurance-drift-detection-and-requarantine-v1.md). RAC is only a scoped activation-time decision; ongoing eligibility requires AP-bound PRAP/CAO/AER, drift classification, freshness/freeze detection, fleet adoption and monitor independence. Re-quarantine must use typed authority and EFA ordering; monitoring alerts and SLOs are not enforcement proofs.
