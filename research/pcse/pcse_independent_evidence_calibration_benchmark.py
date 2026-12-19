@@ -21,7 +21,16 @@ def run_case(name, success_rate, *, seed, source="actuator_audit",
             independently_verified=verified, failure_domain=failure_domain,
             diagnosed_failure_domain="plant_controller",
             leakage_group="train-only", label_status="final")
+    for i in range(200):
+        model.add_record(
+            record_id=f"{name}-dynamics-train-{i}", target="dynamics_validity",
+            event_time=i, outcome=bit(), source="dynamics_holdout",
+            partition="calibration", regime_id=regime,
+            independently_verified=verified, failure_domain=failure_domain,
+            diagnosed_failure_domain="plant_controller",
+            leakage_group="dynamics-train-only", label_status="final")
     train = model.posterior("execution_success")
+    dynamics_train = model.posterior("dynamics_validity")
     # Independent validation group is scored only after fitting is complete.
     for i in range(200):
         model.add_record(
@@ -31,9 +40,20 @@ def run_case(name, success_rate, *, seed, source="actuator_audit",
             independently_verified=True, failure_domain="audit_store",
             diagnosed_failure_domain="plant_controller",
             leakage_group="heldout-only", label_status="final")
+    for i in range(200):
+        model.add_record(
+            record_id=f"{name}-dynamics-valid-{i}", target="dynamics_validity",
+            event_time=200+i, outcome=bit(), source="dynamics_holdout",
+            partition="validation", regime_id=regime,
+            independently_verified=True, failure_domain="validation_lab",
+            diagnosed_failure_domain="plant_controller",
+            leakage_group="dynamics-heldout-only", label_status="final")
     score = model.score_validation("execution_success")
+    dynamics_score = model.score_validation("dynamics_validity")
     return {"case": name, "truth_rate": success_rate,
-            "posterior": train, "validation": score,
+            "posterior": train, "dynamics_posterior": dynamics_train,
+            "validation": score, "dynamics_validation": dynamics_score,
+            "effective_intervention": model.effective_intervention(),
             "posterior_count_after_validation": model.posterior("execution_success")["sample_count"]}
 
 
@@ -77,7 +97,11 @@ def main():
     assert rows[0]["posterior"]["sample_count"] == 200
     assert rows[1]["posterior"]["sample_count"] == 200
     assert rows[2]["posterior"]["sample_count"] == 200
+    assert rows[0]["dynamics_posterior"]["sample_count"] == 200
     assert all(r["posterior"]["sample_count"] == 0 for r in rows[3:])
+    assert all(r["dynamics_posterior"]["sample_count"] == 0 for r in rows[3:])
+    assert rows[0]["effective_intervention"]["decision_eligible"]
+    assert not rows[3]["effective_intervention"]["decision_eligible"]
     assert result["negative_controls"]["validation_leakage"]
     assert after["sample_count"] == 0 and not after["decision_eligible"]
     with open("pcse_independent_evidence_calibration_benchmark.json", "w", encoding="utf-8") as f:
