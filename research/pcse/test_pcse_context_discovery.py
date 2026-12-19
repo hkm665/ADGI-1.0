@@ -46,12 +46,14 @@ class ContextDiscoveryTests(unittest.TestCase):
 
     def test_late_arrival_replay_is_deterministic(self):
         a, b = self.make(), self.make()
-        events = [("w0", 0, "s1"), ("w1", 1, "s1"), ("w2", 2, "s1")]
+        events = [(f"w{i}", i, "s1") for i in range(20)]
+        events += [(f"c{i}", 20+i, "s2") for i in range(12)]
         for e in events:
             self.add(a, *e)
         for e in reversed(events):
             self.add(b, *e)
         self.assertEqual(a.diagnostics(), b.diagnostics())
+        self.assertEqual(len(a.diagnostics()["accepted_mechanisms"]), 1)
 
     def test_unknown_symbols_rejected(self):
         m = self.make()
