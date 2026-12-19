@@ -337,4 +337,8 @@ This consolidation draws on the already documented research references:
 These references do not establish that the same guarantees exist in the current ADGI runtime. They do not prove causal identification, SCC epistemic adequacy, or production readiness.
 
 ---
+## 16. Enforcement completeness and recovery dependency
+
+The unified request lifecycle must also obey [Enforcement Directive Completeness, Recovery and Blast-Radius Contract v1](causal-transportability-enforcement-completeness-recovery-blast-radius-v1.md): signed impact lists are not completeness proofs; source and EFA sequence namespaces remain distinct; partial partition coverage is never global success; barriers are deny-monotonic and can be resolved only by a scoped, signed resolution directive; stale freshness and unresolved gaps block consequential use. This remains a research proposal, not an implemented runtime guarantee.
+
 Freeze: research-only normative consolidation. No code, tests, CI, PR, merge, or deployment changes.
