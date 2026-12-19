@@ -63,10 +63,17 @@ def audit_transportability(
     protocol = dataset.get("assignment_protocol")
     training = dataset.get("training")
     holdout = dataset.get("holdout")
+    if dataset.get("max_interaction_order", 2) != 2:
+        raise TransportabilityAuditError("this audit currently requires max_interaction_order=2")
     if not isinstance(training, list) or not isinstance(holdout, list):
         raise TransportabilityAuditError("training and holdout must be lists")
     source_blocks = _group_by_block(training)
     target_blocks = _group_by_block(holdout)
+    factor_tokens = sorted({token for row in training for token in str(row.get("utterance", "")).split()})
+    if len(factor_tokens) != 2:
+        raise TransportabilityAuditError("this audit currently supports exactly two token factors")
+    if not training or not isinstance(training[0].get("before"), dict) or set(training[0]["before"]) != {"signal"}:
+        raise TransportabilityAuditError("this audit currently requires one numeric outcome named 'signal'")
     if len(source_blocks) < 2:
         raise TransportabilityAuditError("at least two source environment blocks are required")
     if len(target_blocks) != 1:
