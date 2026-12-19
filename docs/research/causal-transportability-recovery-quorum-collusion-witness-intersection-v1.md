@@ -193,3 +193,8 @@ These sources motivate controls and threat assumptions; none certifies ADGI's pr
 ## 12. Conflict review and inventory independence
 
 The [Conflict Verifiability and Anti-Manipulation Proof Contract v1](causal-transportability-conflict-verifiability-and-anti-manipulation-proof-contract-v1.md) applies typed dependency cut-set analysis beyond recovery signers and witnesses to source inventory authorities, query operators, conflict reviewers, statistical validators and legal-review roles. Role labels, distinct keys or distinct organizations do not establish independence when actors share IdP, KMS, cloud administration, build, data-acquisition or governance dependencies.
+
+
+## 21. Remote-attestation dependency independence
+
+The [Remote Attestation Trust-Chain and Measurement-Coverage Contract v1](causal-transportability-remote-attestation-trust-chain-and-measurement-coverage-v1.md) applies typed dependency-graph and shared-cut-set analysis across Attester/Attesting Environment, Endorser, Reference Value Provider, RATS Verifier, Verifier Owner and Relying Party. Different hardware vendors, keys or service names do not prove independent roots where IdP, KMS, cloud control plane, CI/build, firmware update or governance dependencies are shared.
