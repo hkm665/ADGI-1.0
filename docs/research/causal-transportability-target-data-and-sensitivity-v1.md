@@ -212,3 +212,8 @@ CT-EXP-002 compared standardization, inverse-odds weighting and doubly robust es
 ## Experimental evidence update — raw overlap gate invariant
 
 CT-EXP-003 shows that fixed weight caps can improve finite-sample RMSE under severe shift while introducing bias. Critically, capping can increase the apparent ESS: in the small-source scenario median capped ESS at cap=10 was 104.7 while median raw ESS was only 26.4. Therefore overlap eligibility must be computed from raw pre-mitigation weights; transformed-weight ESS is diagnostic only and cannot clear an abstention gate. See [CT-EXP-003 results](causal-transportability-experiment-003-results-v1.md).
+
+
+## Experimental evidence update — measurement calibration is not a free correction
+
+CT-EXP-004 tested classical additive Gaussian measurement error at SD 0.10/0.20/0.30 with validation sample sizes 0/250/1,000. Validation estimates of the error SD were close to the generating value. SIMEX consistently reduced absolute bias, but validation-calibrated SIMEX improved RMSE in only 2 of 6 cells with a validation sample and worsened it in 4; variance increased enough to offset bias reduction. Thus calibration evidence must bind its population/domain representativeness and uncertainty, while correction choice must be assessed on bias and variance together. No validated SIMEX interval coverage claim is available. See [CT-EXP-004 report](causal-transportability-experiment-004-results-v1.md).
