@@ -687,13 +687,13 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
                 "training": training, "evaluation": negative_eval,
                 "global_132_way": {
                     "hits": global_hits, "queries": 36, "chance": 1/132,
-                    "one_sided_exact_p": global_p, "bonferroni_alpha_per_seed": 0.01,
-                    "negative_control_pass": global_hits <= 2,
+                    "one_sided_exact_p": global_p, "bonferroni_alpha_per_test": 0.0025,
+                    "negative_control_pass": global_hits <= 3,
                 },
                 "same_lhs_3_way": {
                     "hits": same_lhs_hits, "queries": 36, "chance": 1/3,
-                    "one_sided_exact_p": same_p, "bonferroni_alpha_per_seed": 0.01,
-                    "negative_control_pass": same_lhs_hits <= 19,
+                    "one_sided_exact_p": same_p, "bonferroni_alpha_per_test": 0.0025,
+                    "negative_control_pass": same_lhs_hits <= 20,
                 },
             }
         rhs_rows = [[list(k), data["rhs_map"][k]] for k in ALL_KEYS]
