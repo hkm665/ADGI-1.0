@@ -60,3 +60,19 @@ def test_zero_distractors_is_exact_identity_copy():
     result = add_distractors(program, count=0, seed=1)
     assert result == program
     assert result is not program
+
+
+def test_one_step_smoke_emits_all_interference_conditions_and_seed_depth_rows():
+    from scripts.context_native_kv_adversarial_address_interference import run
+
+    result = run(steps=1, seeds=[1729], depths=[1], programs_per_depth=2)
+    assert result["experiment"] == "native_kv_adversarial_address_interference"
+    assert len(result["seeds"]) == 1
+    assert {row["condition"] for row in result["seeds"][0]["modes"][0]["conditions"]} == {
+        "clean", "near_neighbor_4", "mixed_8", "mixed_16", "mixed_32"
+    }
+    assert len(result["acceptance_gates"]) == 10
+    for mode in result["seeds"][0]["modes"]:
+        for condition in mode["conditions"]:
+            assert len(condition["depths"]) == 1
+            assert condition["depths"][0]["program_count"] == 2
