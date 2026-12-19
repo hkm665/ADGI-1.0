@@ -375,3 +375,9 @@ The [Verifier Runtime Conformance and Adoption Proof Contract v1](causal-transpo
 ## 22. Independent appraisal of normative and policy state
 
 The [Independent Appraisal and Verifier Disagreement Resolution Contract v1](causal-transportability-independent-appraisal-and-verifier-disagreement-resolution-v1.md) requires independent appraisal to pin APE/VPM/schema/test-corpus generations and forbids dispute handlers from retroactively changing normative semantics to validate an output. Policy approval, publication and runtime adoption remain separate proofs.
+
+
+
+## Related research update — monitor, detector and audit governance
+
+See [Continuous Assurance Governance, Monitor Integrity, Independent Audit and Accountability Contract v1](causal-transportability-continuous-assurance-governance-monitor-integrity-independent-audit-and-accountability-v1.md). Changes to PRAP thresholds, monitor sets, sampling, detector models, reference values, labels and blind test corpora are normative or policy changes: submit exact-digest NCPs, classify impact, preserve old vectors and failed runs, independently review conflicts, approve and activate separately, and enforce anti-rollback. Emergency changes may contain, narrow or hold; they may not silently weaken acceptance thresholds, suppress adverse findings or broaden ALLOW. Monitor owners cannot be sole test-corpus stewards or approvers of their own threshold changes.
