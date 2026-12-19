@@ -21,7 +21,7 @@ def test_tensor_memory_digest_uses_canonical_nul_delimiter():
         {"schema": "adgi-cmr-memory-state-v2", "layout": layout["signature"]},
         sort_keys=True, separators=(",", ":"), allow_nan=False,
     ).encode("utf-8"))
-    expected.update(b"\\0")
+    expected.update(b"\0")
     expected.update(_tensor_payload_bytes(state))
     assert _memory_state_digest(state) == expected.hexdigest()
 
@@ -50,7 +50,7 @@ def test_structured_memory_digest_uses_canonical_nul_delimiters():
             {"shape": list(tensor.shape), "dtype": str(tensor.dtype)},
             sort_keys=True, separators=(",", ":"), allow_nan=False,
         ).encode("utf-8"))
-        expected.update(b"\\0")
+        expected.update(b"\0")
         expected.update(_tensor_payload_bytes(tensor))
     assert _memory_state_digest(state) == expected.hexdigest()
 
