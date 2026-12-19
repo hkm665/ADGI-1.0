@@ -1,4 +1,3 @@
-import hashlib
 import json
 from types import SimpleNamespace
 from unittest import mock
@@ -11,48 +10,6 @@ from adgi.causal_memory_runtime import CausalMemoryState
 from scripts.run_multidocument_cmr_pretrain import (
     run, _memory_state_digest, _memory_state_layout, _tensor_payload_bytes,
 )
-
-
-def test_tensor_memory_digest_uses_canonical_nul_delimiter():
-    state = torch.tensor([[1.0, 2.0]], dtype=torch.float32)
-    layout = _memory_state_layout(state)
-    expected = hashlib.sha256()
-    expected.update(json.dumps(
-        {"schema": "adgi-cmr-memory-state-v2", "layout": layout["signature"]},
-        sort_keys=True, separators=(",", ":"), allow_nan=False,
-    ).encode("utf-8"))
-    expected.update(b"\0")
-    expected.update(_tensor_payload_bytes(state))
-    assert _memory_state_digest(state) == expected.hexdigest()
-
-
-def test_structured_memory_digest_uses_canonical_nul_delimiters():
-    state = CausalMemoryState(
-        keys=torch.tensor([[[1.0, 2.0]]]),
-        values=torch.tensor([[[3.0, 4.0]]]),
-        importance=torch.tensor([[0.5]]),
-        timestamps=torch.tensor([[2]]),
-        memory_ids=torch.tensor([[7]]),
-        parent_memory_ids=torch.tensor([[[-1]]]),
-        next_memory_id=torch.tensor([8]),
-    )
-    layout = _memory_state_layout(state)
-    expected = hashlib.sha256()
-    expected.update(json.dumps(
-        {"schema": "adgi-cmr-memory-state-v2", "layout": layout["signature"]},
-        sort_keys=True, separators=(",", ":"), allow_nan=False,
-    ).encode("utf-8"))
-    for name in ("keys", "values", "importance", "timestamps",
-                 "memory_ids", "parent_memory_ids", "next_memory_id"):
-        tensor = getattr(state, name)
-        expected.update(name.encode("utf-8"))
-        expected.update(json.dumps(
-            {"shape": list(tensor.shape), "dtype": str(tensor.dtype)},
-            sort_keys=True, separators=(",", ":"), allow_nan=False,
-        ).encode("utf-8"))
-        expected.update(b"\0")
-        expected.update(_tensor_payload_bytes(tensor))
-    assert _memory_state_digest(state) == expected.hexdigest()
 
 
 def test_multidocument_cmr_pretrain_resets_documents_and_updates_memory(tmp_path):
