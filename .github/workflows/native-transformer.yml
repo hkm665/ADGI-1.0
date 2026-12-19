@@ -242,6 +242,23 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_iterative_kv_variable_binding.py
+      - name: LCSI scheduled self-rollout versus teacher-forced training
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_lcsi_scheduled_rollout.py --output artifacts/context_lcsi_scheduled_rollout.json
+      - name: Upload LCSI scheduled rollout evidence immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-lcsi-scheduled-rollout
+          path: artifacts/context_lcsi_scheduled_rollout.json
+          if-no-files-found: warn
+      - name: LCSI scheduled rollout regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_lcsi_scheduled_rollout.py
       - name: Iterative KV memory-reliance ablation
         if: always()
         env:
