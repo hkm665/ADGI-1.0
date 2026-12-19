@@ -109,6 +109,25 @@ class LCSIMemoryRecordEncoderTests(unittest.TestCase):
                 row["heldout"]["summary"]["global_margin_denominator"], 36
             )
 
+    def test_candidate_permutation_gate_accepts_exact_zero_delta_but_rejects_prediction_changes(self):
+        comparison = {
+            "passed": True,
+            "max_abs_delta": 0.0,
+            "atol": 1e-5,
+            "rtol": 1e-6,
+        }
+        self.assertTrue(
+            experiment._candidate_row_permutation_gate(comparison, True, True)
+        )
+        self.assertFalse(
+            experiment._candidate_row_permutation_gate(comparison, False, True)
+        )
+        self.assertFalse(
+            experiment._candidate_row_permutation_gate(
+                {**comparison, "passed": False}, True, True
+            )
+        )
+
     def test_stopgrad_arm_preserves_forward_vectors_but_blocks_record_branch_gradients(self):
         data = build_seed_data(210011)
         model, _ = experiment._build_model(210011)
