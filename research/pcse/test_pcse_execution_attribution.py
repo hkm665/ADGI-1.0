@@ -17,9 +17,15 @@ def build_filter():
     reports={"normal":{"executed":0.99,"not_executed":0.01},
              "failed_noop":{"executed":0.01,"not_executed":0.99}}
     return ExecutionAwareFilter([a,b],["s0","s1"],modes,priors,reports,
-                                 prior={(m,"s0",e):1.0 for m in ("A","B") for e in modes})
+                                 prior={(m,"s0",e):priors[e] for m in ("A","B") for e in modes})
 
 class ExecutionAttributionTests(unittest.TestCase):
+    def test_mode_prior_is_respected_before_observations(self):
+        f=build_filter()
+        p=f.marginals()["execution_mode"]
+        self.assertAlmostEqual(p["normal"],0.9)
+        self.assertAlmostEqual(p["failed_noop"],0.1)
+
     def test_noop_observation_plus_telemetry_identifies_execution_failure(self):
         f=build_filter()
         r=f.update("probe","start","not_executed")
@@ -29,12 +35,23 @@ class ExecutionAttributionTests(unittest.TestCase):
     def test_normal_execution_and_red_observation_identifies_world_model_A(self):
         f=build_filter()
         r=f.update("probe","red","executed")
-        self.assertEqual(r["diagnosis"],"execution_consistent_world_or_model_change")
+        self.assertEqual(r["diagnosis"],"execution_consistent")
         self.assertGreater(r["posterior"]["mechanism"]["A"],.99)
         self.assertGreater(r["posterior"]["execution_mode"]["normal"],.99)
-    def test_conflicting_observation_and_telemetry_preserves_belief(self):
+    def test_normal_execution_with_unexplained_observation_preserves_world_belief(self):
         f=build_filter()
         before=dict(f.belief)
+        r=f.update("probe","green","executed")
+        self.assertFalse(r["belief_updated"])
+        self.assertEqual(before,f.belief)
+        self.assertEqual(r["diagnosis"],"normal_execution_but_observation_unexplained")
+        self.assertGreater(r["telemetry_only_execution_posterior"]["normal"],.99)
+
+    def test_uninformative_telemetry_and_unexplained_observation_remain_ambiguous(self):
+        f=build_filter()
+        before=dict(f.belief)
+        f.report_likelihoods={"normal":{"executed":0.5},
+                              "failed_noop":{"executed":0.5}}
         r=f.update("probe","green","executed")
         self.assertFalse(r["belief_updated"])
         self.assertEqual(before,f.belief)
