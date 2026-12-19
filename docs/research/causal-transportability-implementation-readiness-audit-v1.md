@@ -315,3 +315,8 @@ The [Verifier Runtime Conformance and Adoption Proof Contract v1](causal-transpo
 ## 27. Additional P0 dependency: remote-attestation trust and measurement coverage
 
 The [Remote Attestation Trust-Chain and Measurement-Coverage Contract v1](causal-transportability-remote-attestation-trust-chain-and-measurement-coverage-v1.md) adds P0 dependencies for the RATS role map, Attestation Trust Graph, MCM measurement coverage, hardware/firmware and collector trust, Endorsement/RVPkg/APE governance, RATS Verifier and Relying Party independence, compromise taxonomy, recovery and U0–U4 appraisal gates. A valid quote is not proof of complete measurement; an Attestation Result is not an authorization token. Until these trust and coverage boundaries are selected, independently reviewed and operationally evidenced, affected consequential uses remain NOT READY. This research-only addition does not change overall NOT READY FOR IMPLEMENTATION FREEZE status.
+
+
+## 28. Additional P0 dependency: independent appraisal and verifier disagreement
+
+The [Independent Appraisal and Verifier Disagreement Resolution Contract v1](causal-transportability-independent-appraisal-and-verifier-disagreement-resolution-v1.md) adds P0 decisions for IAP stage traces, IDM dependency cut sets, threat-specific appraiser independence, RVPkg/APE governance, independent challenge corpus, VDR no-majority resolution, relying-party scope binding, timeout/offline behavior and historical re-appraisal. Multiple verifiers with shared policy/reference/build/control dependencies cannot be counted as independent. This research-only addition does not change overall NOT READY FOR IMPLEMENTATION FREEZE status.
