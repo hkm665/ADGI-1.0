@@ -10,8 +10,11 @@ import argparse
 import hashlib
 import json
 import math
+import os
+import platform
 import random
 import statistics
+import sys
 from pathlib import Path
 from typing import Iterable
 
@@ -542,7 +545,7 @@ def run(steps: int = TRAIN_STEPS, *, seeds: Iterable[int] = SEEDS, arms: Iterabl
             },
             "arms": arm_rows,
         })
-    any_arm_all_seed = False
+    passing_arms_all_seeds = []
     if len(per_seed) == len(seeds):
         for arm in arms:
             by_seed = [next(row for row in item["arms"] if row["arm"] == arm) for item in per_seed]
@@ -552,9 +555,23 @@ def run(steps: int = TRAIN_STEPS, *, seeds: Iterable[int] = SEEDS, arms: Iterabl
                 and row["unseen"]["minimum_same_lhs_slot_margin"] > 0.0
                 for row in by_seed
             ):
-                any_arm_all_seed = True
-                break
+                passing_arms_all_seeds.append(arm)
+    any_arm_all_seed = bool(passing_arms_all_seeds)
+    paired_model_init = all(
+        len({row["training"]["initial_model_parameter_sha256"] for row in seed_row["arms"]}) == 1
+        for seed_row in per_seed
+    )
+    paired_schedule = all(
+        len({row["training"]["training_schedule_sha256"] for row in seed_row["arms"]}) == 1
+        for seed_row in per_seed
+    )
     gates = {
+        "all_arms_share_paired_model_initialization_per_seed": paired_model_init,
+        "all_arms_share_paired_training_schedule_per_seed": paired_schedule,
+        "address_copy_top1_equivalence_all_arms_all_seeds": all(
+            row["unseen"]["address_top1_accuracy"] == row["unseen"]["copy_value_top1_accuracy"]
+            for seed_row in per_seed for row in seed_row["arms"]
+        ),
         "protocol_audit_all_seeds": all(all(value for key, value in row.items() if key not in ("seed", "schedule_sha256")) for row in schedule_audits),
         "per_step_train_only_audit_all_arms_all_seeds": all(
             row["training"]["per_optimizer_step_train_only_audit"]
@@ -608,6 +625,19 @@ def run(steps: int = TRAIN_STEPS, *, seeds: Iterable[int] = SEEDS, arms: Iterabl
                 "bonferroni_note": "per-seed alpha 0.01 for five planned seeds; thresholds are fixed before execution",
             },
         },
+        "environment": {
+            "python": sys.version,
+            "torch": torch.__version__,
+            "platform": platform.platform(),
+            "device": "cpu",
+            "torch_num_threads": torch.get_num_threads(),
+        },
+        "provenance": {
+            "github_ref": os.environ.get("GITHUB_REF"),
+            "github_sha": os.environ.get("GITHUB_SHA"),
+            "github_run_id": os.environ.get("GITHUB_RUN_ID"),
+        },
+        "passing_arms_all_seeds": passing_arms_all_seeds,
         "schedule_audit_per_seed": schedule_audits,
         "per_seed": per_seed,
         "label_shuffle_negative_control": label_shuffle_rows,
