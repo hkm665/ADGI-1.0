@@ -395,3 +395,8 @@ These references are design inputs only. They do not certify ADGI runtime confor
 ---
 
 **Freeze:** Research-only. No code, tests, CI, PR, merge or deployment.
+
+
+## 19. Remote-attestation trust appraisal and coverage
+
+The [Remote Attestation Trust-Chain and Measurement-Coverage Contract v1](causal-transportability-remote-attestation-trust-chain-and-measurement-coverage-v1.md) defines the ATG/MCM trust and coverage conditions for RAE. A valid quote or fresh nonce does not prove complete measurement, collector integrity, correct Reference Values, sound appraisal policy or Relying Party authorization. Runtime RCT/VERX evidence must preserve the attestation appraisal lineage and residual unknowns.
