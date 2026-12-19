@@ -207,3 +207,8 @@ See [experiment protocol](../../experiments/causal_transportability/EXPERIMENT_P
 ## Experimental evidence update — continuous T1 modifier and overlap/measurement gates
 
 CT-EXP-002 compared standardization, inverse-odds weighting and doubly robust estimation with target covariate-only input. It found severe weight instability under strong source/target shift and a separate measurement-error failure where ESS remained high despite biased estimates and undercoverage. This supports treating target support/overlap, measurement validity, model assumptions and sampling uncertainty as distinct evidence dimensions. See [CT-EXP-002 results](causal-transportability-experiment-002-results-v1.md) and [protocol](../../experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP002.md). The ESS threshold used in this experiment is benchmark-specific and must not be copied as a universal production cutoff.
+
+
+## Experimental evidence update — raw overlap gate invariant
+
+CT-EXP-003 shows that fixed weight caps can improve finite-sample RMSE under severe shift while introducing bias. Critically, capping can increase the apparent ESS: in the small-source scenario median capped ESS at cap=10 was 104.7 while median raw ESS was only 26.4. Therefore overlap eligibility must be computed from raw pre-mitigation weights; transformed-weight ESS is diagnostic only and cannot clear an abstention gate. See [CT-EXP-003 results](causal-transportability-experiment-003-results-v1.md).
