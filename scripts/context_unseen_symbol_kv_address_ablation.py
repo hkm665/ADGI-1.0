@@ -266,10 +266,10 @@ def evaluate(model,reader,programs):
             expected_query=p["path"][h]
             expected_next=(p["path"][h+1] if h+1<len(p["path"]) else p["target"])
             if h>=len(trace):
-                query_identity.append(False)
+                query_identity.append(None)
                 retrieval_given_correct_query.append(None)
-                correct_lhs.append(False)
-                hop_token.append(False)
+                correct_lhs.append(None)
+                hop_token.append(None)
                 gold_attention_mass.append(None)
                 error_types.append(_classify_hop_error(executed=False))
                 continue
@@ -355,7 +355,8 @@ def run(output,steps):
                     initial_per_hop=[]
                     for hop in range(depth):
                         initial_rows=[x for x in initial_eval
-                                      if hop<len(x["per_hop_query_identity"])]
+                                      if hop<len(x["per_hop_query_identity"])
+                                      and x["per_hop_query_identity"][hop] is not None]
                         initial_cond=[x["per_hop_retrieval_given_correct_query"][hop]
                                       for x in initial_rows
                                       if x["per_hop_retrieval_given_correct_query"][hop] is not None]
@@ -364,14 +365,20 @@ def run(output,steps):
                                         if x["per_hop_gold_record_attention_mass"][hop] is not None]
                         initial_per_hop.append({
                             "hop":hop+1,
-                            "query_identity_accuracy":statistics.mean(
-                                x["per_hop_query_identity"][hop] for x in initial_rows),
-                            "retrieval_end_to_end_accuracy":statistics.mean(
-                                x["per_hop_lhs_hit"][hop] for x in initial_rows),
+                            "hops_reached":len(initial_rows),
+                            "total_examples":len(initial_eval),
+                            "hop_execution_rate":len(initial_rows)/max(len(initial_eval),1),
+                            "query_identity_accuracy":(
+                                statistics.mean(x["per_hop_query_identity"][hop] for x in initial_rows)
+                                if initial_rows else None),
+                            "retrieval_end_to_end_accuracy":(
+                                statistics.mean(x["per_hop_lhs_hit"][hop] for x in initial_rows)
+                                if initial_rows else None),
                             "retrieval_given_correct_query_accuracy":(
                                 statistics.mean(initial_cond) if initial_cond else None),
-                            "next_hop_token_accuracy":statistics.mean(
-                                x["per_hop_token_correct"][hop] for x in initial_rows),
+                            "next_hop_token_accuracy":(
+                                statistics.mean(x["per_hop_token_correct"][hop] for x in initial_rows)
+                                if initial_rows else None),
                             "gold_record_attention_mass":(
                                 statistics.mean(initial_masses) if initial_masses else None),
                             "conditional_retrieval_n":len(initial_cond),
@@ -379,7 +386,9 @@ def run(output,steps):
                         })
                     per_hop=[]
                     for hop in range(depth):
-                        rows=[x for x in evaluated if hop<len(x["per_hop_query_identity"])]
+                        rows=[x for x in evaluated
+                              if hop<len(x["per_hop_query_identity"])
+                              and x["per_hop_query_identity"][hop] is not None]
                         cond=[x["per_hop_retrieval_given_correct_query"][hop]
                               for x in rows
                               if x["per_hop_retrieval_given_correct_query"][hop] is not None]
@@ -388,10 +397,19 @@ def run(output,steps):
                                 if x["per_hop_gold_record_attention_mass"][hop] is not None]
                         per_hop.append({
                             "hop":hop+1,
-                            "query_identity_accuracy":statistics.mean(x["per_hop_query_identity"][hop] for x in rows),
-                            "retrieval_end_to_end_accuracy":statistics.mean(x["per_hop_lhs_hit"][hop] for x in rows),
+                            "hops_reached":len(rows),
+                            "total_examples":len(evaluated),
+                            "hop_execution_rate":len(rows)/max(len(evaluated),1),
+                            "query_identity_accuracy":(
+                                statistics.mean(x["per_hop_query_identity"][hop] for x in rows)
+                                if rows else None),
+                            "retrieval_end_to_end_accuracy":(
+                                statistics.mean(x["per_hop_lhs_hit"][hop] for x in rows)
+                                if rows else None),
                             "retrieval_given_correct_query_accuracy":statistics.mean(cond) if cond else None,
-                            "next_hop_token_accuracy":statistics.mean(x["per_hop_token_correct"][hop] for x in rows),
+                            "next_hop_token_accuracy":(
+                                statistics.mean(x["per_hop_token_correct"][hop] for x in rows)
+                                if rows else None),
                             "gold_record_attention_mass":statistics.mean(masses) if masses else None,
                             "conditional_retrieval_n":len(cond),
                             "gold_attention_mass_n":len(masses),
@@ -416,13 +434,16 @@ def run(output,steps):
             gates[f"{arm}_{split}_order_invariance"]=all(
                 d["order_invariance"]==1.0 for seed_depths in values for d in seed_depths)
             gates[f"{arm}_{split}_per_hop_query_identity"]=all(
-                h["query_identity_accuracy"]>=MIN_ACCURACY
+                h["hops_reached"] > 0 and h["query_identity_accuracy"] is not None
+                and h["query_identity_accuracy"]>=MIN_ACCURACY
                 for seed_depths in values for d in seed_depths for h in d["per_hop_diagnostics"])
             gates[f"{arm}_{split}_per_hop_lhs_retrieval"]=all(
-                h["retrieval_end_to_end_accuracy"]>=MIN_ACCURACY
+                h["hops_reached"] > 0 and h["retrieval_end_to_end_accuracy"] is not None
+                and h["retrieval_end_to_end_accuracy"]>=MIN_ACCURACY
                 for seed_depths in values for d in seed_depths for h in d["per_hop_diagnostics"])
             gates[f"{arm}_{split}_per_hop_next_token"]=all(
-                h["next_hop_token_accuracy"]>=MIN_ACCURACY
+                h["hops_reached"] > 0 and h["next_hop_token_accuracy"] is not None
+                and h["next_hop_token_accuracy"]>=MIN_ACCURACY
                 for seed_depths in values for d in seed_depths for h in d["per_hop_diagnostics"])
             gates[f"{arm}_{split}_per_hop_gold_attention_mass"]=all(
                 h["gold_record_attention_mass"] is not None and
