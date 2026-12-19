@@ -1,0 +1,26 @@
+name: Cloud source bundle
+on:
+  push:
+    branches:
+      - chatgpt/cloud-source-bundle-20261219
+permissions:
+  contents: read
+  actions: write
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Create complete source archive
+        run: |
+          tar --exclude=.git --exclude=.venv --exclude=__pycache__ -czf adgi-source.tar.gz .
+          sha256sum adgi-source.tar.gz
+          find . -type f | wc -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adgi-source-bundle
+          path: adgi-source.tar.gz
+          if-no-files-found: error
+          retention-days: 7
