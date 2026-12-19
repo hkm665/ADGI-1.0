@@ -30,6 +30,7 @@ jobs:
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           python -m pip install pytest
+          python -m pip install packaging
       - name: Syntax and import compilation
         run: python -m compileall -q adgi tests scripts
       - name: Install CPU PyTorch for native Transformer tests
