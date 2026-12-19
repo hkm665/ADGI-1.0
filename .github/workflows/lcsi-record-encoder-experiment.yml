@@ -25,6 +25,8 @@ concurrency:
 jobs:
   lcsi-record-encoder:
     runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: .
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
