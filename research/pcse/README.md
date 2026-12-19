@@ -147,3 +147,63 @@ to certify its own action execution or reset semantics.
 The competing common-mode fault model has its own action-coupling probability. If the action also resets/changes the sensor fault with the same probability as it resets the environment, the observational symmetry returns. This is a key negative control: a likelihood gap is only useful if the action's causal effect on the environment is independently supported and its effect on the sensor-fault process is separately constrained.
 
 The benchmark sweeps execution success, dynamics validity, and fault/action coupling. It is a finite binary synthetic likelihood study; the probabilities are supplied assumptions, not learned or calibrated probabilities. It does not yet infer those probabilities from telemetry or perform joint Bayesian parameter learning.
+
+
+## Independent action-evidence calibration (v1.2 research prototype)
+
+`pcse_independent_evidence_calibration.py` estimates execution-success and dynamics-validity probabilities from separate Beta-Bernoulli evidence streams. Only final, independently verified records from allowlisted sources, in the active regime and with a distinct failure domain, update calibration posteriors. Validation-partition records are scored but never update the posterior. Small samples remain ineligible for action constraints even when the posterior mean is extreme.
+
+The effective action-intervention estimate is exposed only when **both** independent calibrators meet their minimum sample count. Its point estimate is the product of the two posterior means; the reported interval is the product of the marginal 95% Wilson bounds. This interval does not model dependence between execution and dynamics validity. If the two evidence streams share an unmodeled failure source, the independence assumption is invalid and the product must not be interpreted causally.
+
+A regime change starts a fresh calibration epoch. Old records remain in the audit ledger but are not pooled into the new regime. Untrusted sources, non-final labels, unverified telemetry, shared/unknown failure domains, and stale-regime records are quarantined.
+
+The benchmark uses separate synthetic calibration and held-out validation groups and includes untrusted-source, shared-failure-domain, unverified-telemetry, validation non-update, and regime-drift controls. It is not evidence of real-world telemetry authenticity, probability calibration under deployment shift, or causal validity. Cloud validation is defined in `.github/workflows/pcse-independent-telemetry-calibration.yml`.
+
+
+Leakage-group enforcement is symmetric and arrival-order invariant: if calibration and validation records for the same target/regime share a group ID, both sides are retroactively quarantined. A validation record can therefore never become training evidence merely because it arrived first.
+
+
+## Joint action reliability under correlated failures (v1.3 research prototype)
+
+`pcse_joint_action_reliability.py` estimates the paired probability
+`P(execution_success AND dynamics_valid)` directly with a four-cell
+Dirichlet-multinomial model: (1,1), (1,0), (0,1), and (0,0). It does not
+factor this probability into two marginal estimates. It reports the marginal
+product only as a diagnostic comparator, alongside the posterior dependence
+delta/correlation and Fréchet bounds.
+
+Paired outcomes may be statistically dependent, which is the phenomenon under
+study. Their *measurement provenance* must still be independently verified:
+the two labels require distinct allowlisted sources and distinct evidence
+failure domains, each separated from the diagnosed failure domain. Shared
+measurement sources/domains are quarantined. Calibration/validation group
+overlap is quarantined in either arrival order; validation pairs are scored but
+never update the posterior. Regime changes reset the active evidence epoch.
+
+The synthetic benchmark contrasts near-independent, positively correlated
+common-cause, and negatively correlated/trade-off outcomes. It also checks
+shared-source/domain quarantine, held-out non-update, and regime reset.
+This is a finite paired categorical prototype, not proof that real telemetry
+can establish provenance or that all common causes have been discovered.
+The action-constraint probability remains unavailable until the minimum number
+of independently verified paired records is reached.
+
+
+## Posterior uncertainty propagation into action likelihoods (v1.4 prototype)
+
+`pcse_joint_action_likelihood.py` consumes the paired joint calibrator's Beta
+marginal parameters for the (execution succeeds AND dynamics valid) event.
+For a trajectory with multiple reset actions, it enumerates the latent
+success/failure pattern and weights each pattern by its exact Beta-Bernoulli
+posterior predictive probability. This integrates one shared unknown
+reliability parameter across the whole trajectory; it does not independently
+plug the posterior mean into every reset or treat the same uncertain
+reliability as freshly sampled at each step.
+
+If paired evidence is below threshold, reset actions are treated as passive
+under both hypotheses and the likelihood comparison remains ambiguous. The
+alternative common-mode sensor-fault action coupling remains an explicit
+external assumption and is not learned by this adapter. Enumeration is capped
+at 16 reset actions per trajectory. The benchmark compares integrated
+posterior-predictive likelihood with the posterior-mean plug-in and checks
+that insufficient evidence disables action constraints.
