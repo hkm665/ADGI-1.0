@@ -175,3 +175,8 @@ Cross-generation event admission and typed impact are complemented by the [Cross
 ## 16. Long-term validation of cross-generation evidence
 
 The [Long-Term Proof Preservation, Cryptographic Agility and Erasure Contract v1](causal-transportability-long-term-proof-preservation-crypto-agility-and-erasure-v1.md) defines how historical signatures, timestamp/witness chains, schemas and archive envelopes are renewed and adjudicated across trust generations. Late compromise, correction, erasure and retention events remain typed; archive renewal does not suppress later events or resurrect retired authority.
+
+
+## Related research update — vulnerability intelligence and revocation feeds
+
+The new [Vulnerability Intelligence and Revocation Feed Independence](causal-transportability-vulnerability-intelligence-revocation-feed-independence-and-late-evidence-v1.md) contract specializes late-arriving advisory, corrected affected-version, exploit observation, TCB status and revocation evidence. Effective time, publication time, observation time and ingestion time remain distinct; HIRA never overwrites original appraisals.
