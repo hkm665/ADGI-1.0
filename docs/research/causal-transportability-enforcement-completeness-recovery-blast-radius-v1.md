@@ -271,4 +271,8 @@ Merkle inclusion proofs establish membership, not completeness. Completeness req
 These sources support threat taxonomy and design patterns only. They do not prove this protocol secure, implemented or scientifically valid.
 
 ---
+## 14. Independent root compromise recovery
+
+The completeness and EFA barrier protocol depends on a trust root that can itself be compromised. For routine root rotation versus catastrophic root compromise, independent recovery anchors, split-view detection, historical signature adjudication and re-rooting boundaries, see [Independent Trust Recovery and Root Compromise Protocol v1](causal-transportability-independent-trust-recovery-root-compromise-v1.md). A signed ICP or ABR is not trustworthy if its signer chain is compromised; recovery must validate the trust generation and witness state independently.
+
 **Freeze:** Research-only contract. No code, tests, CI, merge or deployment changes.
