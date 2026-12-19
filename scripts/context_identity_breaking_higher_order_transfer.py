@@ -1,8 +1,8 @@
 """Higher-order identity-breaking transfer with independently encoded factors.
 
-Four factor values form 64 three-way compositions. The four diagonal triples
-are held out; all individual factor values and the other 60 compositions are
-seen during training. Query and record symbols use disjoint opaque namespaces
+Six factor values form 216 three-way compositions. A distributed modular
+subset is held out; every value at every factor position remains represented
+in training. Query and record symbols use disjoint opaque namespaces
 that are not model inputs. Synthetic mechanism evidence only.
 """
 from __future__ import annotations
@@ -145,10 +145,9 @@ def run(steps: int = 800):
         "model_inputs_are_factor_indices_not_namespace_ids": (
             max_model_factor_input < FACTOR_COUNT and min(query_ids + record_ids) > max_model_factor_input
         ),
-        "all_factor_values_seen_during_training": all(
-            any(value[position] == factor
-                for value in TRAIN_TUPLES for position in range(ARITY))
-            for factor in range(FACTOR_COUNT)
+        "all_factor_values_seen_in_each_position_during_training": all(
+            any(value[position] == factor for value in TRAIN_TUPLES)
+            for position in range(ARITY) for factor in range(FACTOR_COUNT)
         ),
         "training_fit_all_seeds": all(value >= 0.95 for value in train_accuracy),
         "strict_heldout_accuracy_all_seeds": all(value >= 0.95 for value in accuracy),
