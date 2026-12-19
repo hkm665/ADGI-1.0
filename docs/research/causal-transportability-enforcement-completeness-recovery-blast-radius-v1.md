@@ -276,3 +276,8 @@ These sources support threat taxonomy and design patterns only. They do not prov
 The completeness and EFA barrier protocol depends on a trust root that can itself be compromised. For routine root rotation versus catastrophic root compromise, independent recovery anchors, split-view detection, historical signature adjudication and re-rooting boundaries, see [Independent Trust Recovery and Root Compromise Protocol v1](causal-transportability-independent-trust-recovery-root-compromise-v1.md). A signed ICP or ABR is not trustworthy if its signer chain is compromised; recovery must validate the trust generation and witness state independently.
 
 **Freeze:** Research-only contract. No code, tests, CI, merge or deployment changes.
+
+
+## 9. Conflict-case completeness and proof boundary
+
+The [Conflict Verifiability and Anti-Manipulation Proof Contract v1](causal-transportability-conflict-verifiability-and-anti-manipulation-proof-contract-v1.md) adds SICP/ECP/SPP/PRP/DIP/RIP/LCP/RVP proof objects for conflict-case source inventory, event enumeration, scope partitioning, precedence registry, reviewer independence and ledger consistency. These proofs may support bounded impact enumeration but do not replace ICP's enforcement impact-closure proof, TED semantics, ABR source-to-EFA mapping or EFA barrier receipts. A Merkle root over a declared list is not proof that the list is complete.
