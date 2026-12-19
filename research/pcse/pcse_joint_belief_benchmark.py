@@ -3,7 +3,8 @@ from pathlib import Path
 from pcse_joint_belief import Model, JointBeliefFilter
 
 def main():
-    a=Model("A",{("s0","probe"):{"s1":1.0},("s0","idle"):{"s0":1.0}},
+    a=Model("A",{("s0","probe"):{"s1":1.0},("s0","idle"):{"s0":1.0},
+             ("s1","probe"):{"s1":1.0},("s1","idle"):{"s1":1.0}},
             {"s0":{"start":1.0},"s1":{"red":1.0}})
     b=Model("B",{("s0","probe"):{"s1":1.0},("s0","idle"):{"s0":1.0}},
             {"s0":{"start":1.0},"s1":{"blue":1.0}})
