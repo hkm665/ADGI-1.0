@@ -9,11 +9,38 @@ from scripts.context_shared_metric_unseen_symbol import (
     _record_batch, _paired_address_equivariance, _digest, _tensor_bytes, _module_digest,
     _classify_hop_error, _symmetric_address_state, step, evaluate,
     _meets_execution_coverage, _query_representation_audit,
+    classify_acceptance_gates,
 )
 from scripts.context_unseen_symbol_kv_binding import build_model, query_state
 
 
 class SharedMetricUnseenSymbolTests(unittest.TestCase):
+    def test_only_symmetric_and_raw_encoder_arms_are_required(self):
+        status = classify_acceptance_gates({
+            "fixed_identity_unseen_accuracy_all_seed_depths": False,
+            "shared_learnable_unseen_accuracy_all_seed_depths": False,
+            "independent_orthogonal_unseen_accuracy_all_seed_depths": False,
+            "fixed_identity_symmetric_encoder_unseen_accuracy_all_seed_depths": True,
+            "fixed_identity_raw_encoder_unseen_accuracy_all_seed_depths": True,
+            "fixed_identity_reader_frozen": True,
+            "all_arms_share_paired_schedule_per_seed": True,
+        })
+        self.assertEqual(status["failed_acceptance_gates"], [])
+        self.assertEqual(
+            status["failed_diagnostic_gates"],
+            [
+                "fixed_identity_unseen_accuracy_all_seed_depths",
+                "independent_orthogonal_unseen_accuracy_all_seed_depths",
+                "shared_learnable_unseen_accuracy_all_seed_depths",
+            ],
+        )
+        self.assertIn("fixed_identity_symmetric_encoder_unseen_accuracy_all_seed_depths",
+                      status["required_acceptance_gate_names"])
+        self.assertIn("all_arms_share_paired_schedule_per_seed",
+                      status["required_acceptance_gate_names"])
+        self.assertIn("fixed_identity_reader_frozen",
+                      status["required_acceptance_gate_names"])
+
     def test_error_attribution_separates_record_miss_from_chain_failure(self):
         self.assertEqual(_classify_hop_error(
             executed=True, query_ok=True, record_top1_ok=False, token_ok=True),

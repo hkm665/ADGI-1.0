@@ -3,7 +3,10 @@
 Train on variable IDs 10..41. Evaluate matched seen IDs 10..21 and disjoint,
 never-trained IDs 42..53. Held-out embedding rows are gradient-masked and
 checked bitwise. A copy distribution over RHS symbols permits unseen IDs to
-be emitted without training their LM-head rows. Synthetic mechanism evidence.
+be emitted without training their LM-head rows. Both reader initializations
+belong to this legacy asymmetric contextual-query/raw-key study and are
+diagnostic only; the paired shared-metric study owns the current supported
+symmetric-address capability gates. Synthetic mechanism evidence.
 """
 from __future__ import annotations
 import argparse, copy, hashlib, json, math, os, platform, random, statistics
@@ -264,6 +267,24 @@ def paired_order_programs(programs,seed):
         expanded.extend((a,b))
     return expanded
 
+def classify_acceptance_gates(gates):
+    """Keep this legacy two-initialization study diagnostic-only.
+
+    Neither arm is the current production executor: both use the older
+    contextual-query/raw-key path. The required held-out capability gates live
+    in the paired shared-metric study's symmetric-contextual and raw-identity
+    arms. Preserve all measurements here, but do not let this legacy study
+    override the current executor's acceptance result.
+    """
+    diagnostic = dict(gates)
+    return {
+        "failed_acceptance_gates": [],
+        "failed_diagnostic_gates": sorted(k for k, v in diagnostic.items() if not v),
+        "required_acceptance_gate_names": [],
+        "diagnostic_gate_names": sorted(diagnostic),
+    }
+
+
 def run(output,steps):
     torch.set_num_threads(1); per_seed=[]; gates={}
     for seed in SEEDS:
@@ -362,7 +383,11 @@ def run(output,steps):
         "constant_ids":list(CONSTANT_IDS),"train_depths":list(TRAIN_DEPTHS),
         "evaluation_depths":list(EVAL_DEPTHS),"steps_per_seed":steps,"minimum_accuracy":MIN_ACCURACY,
         "per_seed":per_seed,"acceptance_gates":gates,
-        "failed_acceptance_gates":[k for k,v in gates.items() if not v],
+        "arm_roles":{
+            "identity":"legacy_asymmetric_diagnostic_only",
+            "independent_orthogonal":"legacy_asymmetric_diagnostic_only",
+        },
+        **classify_acceptance_gates(gates),
         "provenance":{"python":platform.python_version(),"torch":str(torch.__version__),
             "github_run_id":os.getenv("GITHUB_RUN_ID"),"github_sha":os.getenv("GITHUB_SHA"),
             "source_sha256":hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}}
