@@ -7,7 +7,7 @@ concurrency:
 
 on:
   pull_request:
-    branches: [main, chatgpt/nlp-system-integrated-20261214, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-legacy-checkpoint-compat-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/context-target-position-contract-20261216, chatgpt/release-candidate-alpha89-integration-20261217]
+    branches: [main, chatgpt/nlp-system-integrated-20261214, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-legacy-checkpoint-compat-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/context-target-position-contract-20261216, chatgpt/release-candidate-alpha89-integration-20261217, chatgpt/alpha89-sdist-cli-audit-20261219]
   push:
     branches: [chatgpt/nlp-system-integrated-20261214, chatgpt/review-hardening-integrated-20261215, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/context-target-position-contract-20261216, chatgpt/causal-memory-runtime-20261216, chatgpt/alpha89-full-suite-regression-fix-20261217]
   workflow_dispatch:
@@ -39,6 +39,8 @@ jobs:
         run: python -m unittest tests.test_native_transformer -v
       - name: ADGI native Transformer training and checkpoint lifecycle
         run: python -m unittest tests.test_native_training -v
+      - name: Real LCSI cross-attention pointer-copy integration contracts
+        run: python -m unittest tests.test_context_lcsi_cross_attention_pointer_copy -v
       - name: ADGI native continual learning Fisher EWC and replay lifecycle
         run: python -m unittest tests.test_native_continual_learning -v
       - name: Selective knowledge assimilation routing policy
