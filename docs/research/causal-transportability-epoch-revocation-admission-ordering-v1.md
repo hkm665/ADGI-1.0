@@ -87,15 +87,21 @@ The vector must be canonicalized and hashed. Missing required entries are not tr
 
 ### 4.1 Synchronous security boundary
 
-A revocation operation is effective for new admissions only after the authoritative transaction commits:
+The effective revocation boundary depends on the authority topology; do not describe a multi-store workflow as one atomic transaction.
+
+**Single-authority mode:** the recipe below applies only when policy mutation, effective epoch, and outbox record share the same authoritative transaction domain:
 1. validate the actor's authority and scope;
 2. write the revocation/policy mutation;
-3. increment each affected authoritative epoch in a deterministic order within the transaction boundary (or use a coordinated transaction protocol with explicit failure semantics);
+3. increment each affected authoritative epoch in that transaction;
 4. append the immutable event/outbox record;
 5. commit;
 6. return a receipt containing authority ID, affected scopes, new epochs, sequence and effective semantics.
 
-If the authority cannot commit or cannot establish the affected scope set, it must not return success. A UI message saying "revoked" before the authoritative epoch is advanced is incorrect.
+**Multi-authority mode:** policy meaning and effective dispatch ordering are separate. The Policy Authority commits a signed immutable revocation intent; the Execution Fence Authority validates it and commits the effective barrier in the affected execution partition; only then may the caller be told that new dispatches under the old barrier are blocked. The Policy Authority subsequently finalizes its source record using the fence receipt. If the fence is unavailable, the result is `REVOCATION_PENDING`, not success. If source finalization fails after the fence commit, the barrier remains effective and reconciliation must complete the source projection; never roll back the barrier.
+
+The detailed ownership, state transitions, scope/partition rules and acceptance contract are normative in `causal-transportability-p0-authority-scope-revocation-contract-v1.md` §2–§6 and Epoch Snapshot Protocol §5.2.
+
+If the authority cannot establish the affected scope set or the effective fence cannot commit, it must not report effective revocation. A UI message saying "revoked" before the applicable linearization point is incorrect.
 
 ### 4.2 Fan-out is asynchronous, enforcement is not
 
