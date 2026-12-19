@@ -70,19 +70,26 @@ def build_pair(seed: int):
     return (control_model, control_reader), (candidate_model, candidate_reader)
 
 
-def _query_hidden(model, query_ids):
+def _address_hidden(model, address_ids):
+    """Apply one shared address encoder to query IDs and record LHS IDs."""
+    original_shape = tuple(address_ids.shape)
+    flat_ids = address_ids.reshape(-1)
     prompt = torch.stack((
-        torch.full_like(query_ids, 1),
-        torch.full_like(query_ids, 2),
-        query_ids,
-        torch.full_like(query_ids, 3),
+        torch.full_like(flat_ids, 1),
+        torch.full_like(flat_ids, 2),
+        flat_ids,
+        torch.full_like(flat_ids, 3),
     ), dim=1)
     hidden = model.forward_layer_range(
         model.token_embedding(prompt), layer_start=0, layer_end=1,
     )["hidden_states"][:, 3]
-    # Retain a direct shared-embedding identity path while allowing the
-    # Transformer contextual state to shape the query.
-    return model.token_embedding(query_ids) + 0.1 * hidden
+    encoded = model.token_embedding(flat_ids) + 0.1 * hidden
+    return encoded.reshape(*original_shape, encoded.shape[-1])
+
+
+def _query_hidden(model, query_ids):
+    # Query and every record LHS must occupy exactly the same address space.
+    return _address_hidden(model, query_ids)
 
 
 def _record_tensors(programs, device="cpu"):
@@ -134,7 +141,7 @@ def train_arm(seed, schedule, *, candidate: bool):
         optimizer.zero_grad(set_to_none=True)
         if candidate:
             lhs, rhs, mask = _record_tensors(programs)
-            lhs_emb = model.token_embedding(lhs)
+            lhs_emb = _address_hidden(model, lhs)
             rhs_emb = model.token_embedding(rhs)
             hop_losses = []
             max_depth = max(len(p["path"]) for p in programs)
@@ -215,23 +222,126 @@ def predict_control(model, programs, seed):
 
 
 @torch.no_grad()
-def predict_candidate(model, reader, program):
+def predict_candidate_with_trace(model, reader, program):
+    """Run model-only inference and retain a diagnostic trace for evaluation."""
     current = int(program["query_variable"])
     lhs = torch.tensor([[row[0] for row in program["records"]]], dtype=torch.long)
     rhs = torch.tensor([[row[2] for row in program["records"]]], dtype=torch.long)
     mask = torch.ones_like(lhs, dtype=torch.bool)
-    lhs_emb, rhs_emb = model.token_embedding(lhs), model.token_embedding(rhs)
+    lhs_emb = _address_hidden(model, lhs)
+    rhs_emb = model.token_embedding(rhs)
+    trace = []
+    visited = set()
+    termination = "max_hops"
     for _ in range(MAX_HOPS):
+        if current in visited:
+            termination = "cycle"
+            break
+        visited.add(current)
         qids = torch.tensor([current], dtype=torch.long)
         q = _query_hidden(model, qids)
-        read, _ = reader(q, lhs_emb, rhs_emb, mask)
+        read, weights = reader(q, lhs_emb, rhs_emb, mask)
         logits = model.lm_head(model.final_norm(read))
-        current = int(logits.argmax(dim=-1).item())
+        predicted_next = int(logits.argmax(dim=-1).item())
+        top_index = int(weights.argmax(dim=-1).item())
+        trace.append({
+            "query": current,
+            "top1_lhs": int(lhs[0, top_index].item()),
+            "predicted_next": predicted_next,
+        })
+        current = predicted_next
         if current in CONSTANT_IDS:
-            return current
+            termination = "terminal_constant"
+            break
         if not 10 <= current <= 21:
-            return current
-    return current
+            termination = "invalid_address"
+            break
+        if current in visited:
+            termination = "cycle"
+            break
+    return current, trace, termination
+
+
+@torch.no_grad()
+def predict_candidate(model, reader, program):
+    prediction, _trace, _termination = predict_candidate_with_trace(model, reader, program)
+    return prediction
+
+
+def _score_candidate_chain(program, trace, termination):
+    """Use oracle path only after inference to score exact hop-by-hop execution."""
+    path = list(program["path"])
+    target = int(program["target"])
+    per_hop = []
+    for hop, expected_query in enumerate(path):
+        expected_next = path[hop + 1] if hop + 1 < len(path) else target
+        if hop >= len(trace):
+            per_hop.append({
+                "executed": False, "query_identity": False,
+                "lhs_retrieval": False, "next_token": False,
+            })
+            continue
+        row = trace[hop]
+        query_ok = int(row["query"]) == int(expected_query)
+        lhs_ok = int(row["top1_lhs"]) == int(expected_query)
+        next_ok = int(row["predicted_next"]) == int(expected_next)
+        per_hop.append({
+            "executed": True, "query_identity": query_ok,
+            "lhs_retrieval": query_ok and lhs_ok, "next_token": next_ok,
+        })
+    exact = (
+        len(trace) == len(path)
+        and all(row["query_identity"] and row["lhs_retrieval"] and row["next_token"]
+                for row in per_hop)
+        and termination == "terminal_constant"
+        and int(trace[-1]["predicted_next"]) == target
+    )
+    early_constant = termination == "terminal_constant" and len(trace) < len(path)
+    incorrect_constant = (
+        termination == "terminal_constant"
+        and len(trace) == len(path)
+        and int(trace[-1]["predicted_next"]) != target
+    )
+    return {
+        "exact_chain_success": exact,
+        "early_constant_termination": early_constant,
+        "incorrect_constant_termination": incorrect_constant,
+        "invalid_address_termination": termination == "invalid_address",
+        "cycle_termination": termination == "cycle",
+        "per_hop": per_hop,
+    }
+
+
+def _candidate_trace_metrics(programs, traces, terminations):
+    if not (len(programs) == len(traces) == len(terminations)) or not programs:
+        raise ValueError("programs, traces, and terminations must be non-empty and aligned")
+    scored = [
+        _score_candidate_chain(p, trace, termination)
+        for p, trace, termination in zip(programs, traces, terminations)
+    ]
+    max_depth = max(len(p["path"]) for p in programs)
+    per_hop = []
+    for hop in range(max_depth):
+        reached = [row["per_hop"][hop] for row in scored
+                   if hop < len(row["per_hop"]) and row["per_hop"][hop]["executed"]]
+        per_hop.append({
+            "hop": hop + 1,
+            "hop_execution_rate": len(reached) / len(programs),
+            "query_identity_accuracy": (
+                statistics.mean(x["query_identity"] for x in reached) if reached else 0.0),
+            "lhs_retrieval_accuracy": (
+                statistics.mean(x["lhs_retrieval"] for x in reached) if reached else 0.0),
+            "next_token_accuracy": (
+                statistics.mean(x["next_token"] for x in reached) if reached else 0.0),
+        })
+    return {
+        "exact_chain_success_rate": statistics.mean(x["exact_chain_success"] for x in scored),
+        "early_constant_termination_rate": statistics.mean(x["early_constant_termination"] for x in scored),
+        "incorrect_constant_termination_rate": statistics.mean(x["incorrect_constant_termination"] for x in scored),
+        "invalid_address_termination_rate": statistics.mean(x["invalid_address_termination"] for x in scored),
+        "cycle_termination_rate": statistics.mean(x["cycle_termination"] for x in scored),
+        "per_hop": per_hop,
+    }
 
 
 def _paired_record_orders(programs, seed):
@@ -253,8 +363,13 @@ def _paired_record_orders(programs, seed):
 
 def _paired_predictions(model, reader, programs, *, seed, candidate):
     expanded, permutation_rows = _paired_record_orders(programs, seed)
+    trace_metrics = None
     if candidate:
-        predictions = [predict_candidate(model, reader, p) for p in expanded]
+        candidate_runs = [predict_candidate_with_trace(model, reader, p) for p in expanded]
+        predictions = [row[0] for row in candidate_runs]
+        trace_metrics = _candidate_trace_metrics(
+            expanded, [row[1] for row in candidate_runs], [row[2] for row in candidate_runs],
+        )
     else:
         # Control uses the native LCSI record encoder and autoregressive head.
         x, _, record_ids, record_types, record_masks = encode_batch(expanded, [0] * len(expanded))
@@ -272,6 +387,7 @@ def _paired_predictions(model, reader, programs, *, seed, candidate):
         "accuracy": sum(correct) / len(correct),
         "order_invariant_rate": sum(predictions[i] == predictions[i + 1] for i in range(0, len(predictions), 2)) / len(programs),
         "predictions": predictions,
+        "trace_metrics": trace_metrics,
         "record_order_schedule_sha256": hashlib.sha256(json.dumps(permutation_rows, separators=(",", ":")).encode()).hexdigest(),
     }
 
@@ -398,6 +514,42 @@ def main(output_path="artifacts/context_iterative_kv_variable_binding.json", ste
             for d in EVAL_DEPTHS for c in ("original", "renaming", "counterfactual")
         ),
         "candidate_all_depths_counterfactual_sensitive": all(summary[str(d)]["counterfactual_changed_rate"]["candidate"] >= MIN_ACCURACY for d in EVAL_DEPTHS),
+        "candidate_all_original_depths_exact_chain_success": all(
+            r["metrics"]["original"]["candidate"]["trace_metrics"]["exact_chain_success_rate"] >= MIN_ACCURACY
+            for r in rows for r in r["depth_results"]
+        ),
+        "candidate_all_renaming_depths_exact_chain_success": all(
+            r["metrics"]["renaming"]["candidate"]["trace_metrics"]["exact_chain_success_rate"] >= MIN_ACCURACY
+            for r in rows for r in r["depth_results"]
+        ),
+        "candidate_all_counterfactual_depths_exact_chain_success": all(
+            r["metrics"]["counterfactual"]["candidate"]["trace_metrics"]["exact_chain_success_rate"] >= MIN_ACCURACY
+            for r in rows for r in r["depth_results"]
+        ),
+        "candidate_all_depths_per_hop_execution_coverage": all(
+            h["hop_execution_rate"] >= MIN_ACCURACY
+            for r in rows for d in r["depth_results"]
+            for condition in ("original", "renaming", "counterfactual")
+            for h in d["metrics"][condition]["candidate"]["trace_metrics"]["per_hop"]
+        ),
+        "candidate_all_depths_per_hop_query_identity": all(
+            h["query_identity_accuracy"] >= MIN_ACCURACY
+            for r in rows for d in r["depth_results"]
+            for condition in ("original", "renaming", "counterfactual")
+            for h in d["metrics"][condition]["candidate"]["trace_metrics"]["per_hop"]
+        ),
+        "candidate_all_depths_per_hop_lhs_retrieval": all(
+            h["lhs_retrieval_accuracy"] >= MIN_ACCURACY
+            for r in rows for d in r["depth_results"]
+            for condition in ("original", "renaming", "counterfactual")
+            for h in d["metrics"][condition]["candidate"]["trace_metrics"]["per_hop"]
+        ),
+        "candidate_all_depths_per_hop_next_token": all(
+            h["next_token_accuracy"] >= MIN_ACCURACY
+            for r in rows for d in r["depth_results"]
+            for condition in ("original", "renaming", "counterfactual")
+            for h in d["metrics"][condition]["candidate"]["trace_metrics"]["per_hop"]
+        ),
     }
     result = {
         "schema_version": 1,
