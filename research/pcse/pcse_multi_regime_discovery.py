@@ -71,6 +71,12 @@ class MultiRegimeDiscovery:
             if len(warm[key]) < self.warmup_n:
                 warm[key].append(e)
                 status[e["event_id"]] = "baseline_warmup"
+                if len(warm[key]) == self.warmup_n:
+                    base = defaultdict(float)
+                    for item in warm[key]:
+                        base[item["next_state"]] += 1.0
+                    regimes[key].append({"counts": dict(base), "origin": "baseline",
+                                         "accepted_at": warm[key][-1]["event_id"]})
                 continue
             if not regimes[key]:
                 base = defaultdict(float)
