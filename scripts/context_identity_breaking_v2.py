@@ -271,6 +271,7 @@ def _evaluate(model, reader, data, query_keys, candidate_keys, *, shift_record_b
             "predicted_key": list(predicted_key),
             "target_value_id": target_value,
             "predicted_value_id": predicted_value,
+            "record_key_correct": predicted_key == query_key,
             "correct": predicted_value == target_value,
             "diagonal_cosine": target_score,
             "max_off_diagonal_cosine": max_off_diagonal,
@@ -279,6 +280,7 @@ def _evaluate(model, reader, data, query_keys, candidate_keys, *, shift_record_b
     margins = [row["margin"] for row in rows]
     return {
         "accuracy": statistics.mean(row["correct"] for row in rows),
+        "record_key_accuracy": statistics.mean(row["record_key_correct"] for row in rows),
         "positive_margin_rate": statistics.mean(value > 0.0 for value in margins),
         "mean_margin": statistics.mean(margins),
         "minimum_margin": min(margins),
