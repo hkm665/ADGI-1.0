@@ -9,12 +9,18 @@ import argparse
 import collections
 import json
 import random
+import sys
 from pathlib import Path
 
 import torch
 
-from scripts import context_factorized_disjoint_namespace_native_kv as base
-from scripts.context_native_kv_hard_decoy_address_audit import _encode_side
+# The repository's scripts directory is not a Python package. Resolve its
+# modules explicitly so direct CLI execution works in a clean Actions runner.
+SCRIPT_DIR = Path(__file__).resolve().parents[1] / "scripts"
+sys.path.insert(0, str(SCRIPT_DIR))
+
+import context_factorized_disjoint_namespace_native_kv as base
+from context_native_kv_hard_decoy_address_audit import _encode_side
 
 
 def _mode(values):
