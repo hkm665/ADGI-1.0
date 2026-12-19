@@ -361,3 +361,8 @@ The [Validation Specification Governance and Anti-Rollback Contract v1](causal-t
 ## 18. Runtime execution binding
 
 The [Verifier Runtime Conformance and Adoption Proof Contract v1](causal-transportability-verifier-runtime-conformance-and-adoption-proof-v1.md) adds RCT and VERX to bind a validation result to the exact verifier artifact, VPM, schema, canonicalization, corpus, policy, configuration and measured runtime dependencies. Runtime attestation is bounded evidence, not proof of semantic correctness or scientific validity.
+
+
+## 21. Independent appraisal and no-majority disagreement resolution
+
+The [Independent Appraisal and Verifier Disagreement Resolution Contract v1](causal-transportability-independent-appraisal-and-verifier-disagreement-resolution-v1.md) extends VDR with IAP stage-by-stage evidence, IDM shared-dependency cut sets, common-mode contamination analysis, reproducible challenge and relying-party decision rules. It preserves existing VDR identity and history; agreement is not correctness and majority vote is not a resolution protocol.
