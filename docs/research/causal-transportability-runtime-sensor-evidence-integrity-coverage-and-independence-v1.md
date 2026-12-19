@@ -418,3 +418,7 @@ Relevant references provide vocabulary and design inputs, not evidence of ADGI i
 - TUF specification for update metadata and rollback/freeze defenses: https://theupdateframework.io/
 
 Conformance to an attestation, telemetry or logging format does not prove complete measurement, durable event capture, source independence, absence of vulnerable runtime behavior or effective remediation.
+
+## Related research update — end-to-end evidence custody and cross-system audit
+
+The [End-to-End Evidence Custody, Receipts, Cross-System Consistency and Audit](causal-transportability-end-to-end-evidence-custody-receipts-cross-system-consistency-and-audit-v1.md) specification extends SIR/SRER/MCM/CPM/CCR/NOP into ETM, ESR, EHR, CSRR, ECCP, C4 and audit checkpoint receipts. Sensor-generated evidence must retain exact object identity, generation, raw/canonical digest, stage receipts, loss ranges and downstream custody lineage. A signed sensor event or collector ACK alone is not end-to-end durable custody.
