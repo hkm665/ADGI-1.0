@@ -32,7 +32,7 @@ jobs:
         run: python -m compileall -q research/pcse
       - name: Run focused PCSE tests
         working-directory: research/pcse
-        run: python -m unittest -v test_pcse_action_diagnostics test_pcse_joint_belief test_pcse_execution_attribution test_pcse_temporal_attribution test_pcse_online_transition_learning test_pcse_context_discovery test_pcse_multi_regime_discovery test_pcse_forecast_ledger test_pcse_regime_shift
+        run: python -m unittest -v test_pcse_action_diagnostics test_pcse_joint_belief test_pcse_execution_attribution test_pcse_temporal_attribution test_pcse_online_transition_learning test_pcse_context_discovery test_pcse_multi_regime_discovery test_pcse_sequential_regime_discovery test_pcse_forecast_ledger test_pcse_regime_shift
       - name: Run joint hidden-state benchmark
         working-directory: research/pcse
         run: python pcse_joint_belief_benchmark.py
@@ -54,6 +54,9 @@ jobs:
       - name: Run paired multi-regime baseline comparison
         working-directory: research/pcse
         run: python pcse_paired_multiregime_benchmark.py
+      - name: Run calibrated sequential regime evidence benchmark
+        working-directory: research/pcse
+        run: python pcse_sequential_regime_discovery_benchmark.py
       - name: Upload benchmark result
         uses: actions/upload-artifact@v4
         with:
@@ -66,4 +69,5 @@ jobs:
             research/pcse/pcse_context_discovery_benchmark.json
             research/pcse/pcse_multi_regime_discovery_benchmark.json
             research/pcse/pcse_paired_multiregime_benchmark.json
+            research/pcse/pcse_sequential_regime_discovery_benchmark.json
           if-no-files-found: error
