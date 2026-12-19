@@ -188,6 +188,18 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_factorized_composition.py
+      - name: Paired five-seed factorized objective gradient and clipping diagnostic
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_factorized_objective_three_arm_gradient_diagnostic.py --output artifacts/factorized_objective_three_arm_gradient_diagnostic.json
+      - name: Upload three-arm gradient and clipping evidence immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-factorized-three-arm-gradient-diagnostic
+          path: artifacts/factorized_objective_three_arm_gradient_diagnostic.json
+          if-no-files-found: warn
       - name: Development-seed optimizer sensitivity diagnostic
         if: always()
         env:
