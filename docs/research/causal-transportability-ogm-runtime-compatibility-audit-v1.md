@@ -225,3 +225,111 @@ ACL 撤销通常改变本次授权结果/运行可用性，不自动证明科学
 - AWS Prescriptive Guidance, *Transactional outbox pattern*：双写问题、事务内 outbox、重复事件和顺序处理注意事项。https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html
 
 **冻结声明：** 本文是规格审计，不表示上述分布式事务、缓存协调、授权网关或故障恢复已经在 ADGI 中实现。
+
+
+## 10. 事务时序、线性化点与可见性契约
+
+本节把第3–8节的原则收敛为可执行的时序约束。这里的“线性化点”只针对单个权威组件定义；跨数据库、消息代理、Redis和模型服务之间不宣称存在一个全局线性化点。
+
+### 10.1 组件权威性与线性化点
+
+| 操作 | 权威组件 | 线性化点 | 线性化后保证 | 不保证 |
+|---|---|---|---|---|
+| Claim幂等创建 | Claim权威DB | 唯一约束事务commit | 同一tenant/domain/key至多一个claim | 外部缓存立即可见 |
+| Revision注册 | Revision权威DB | UNIQUE(claim_id, manifest_hash)事务commit | 同一manifest至多一个revision；manifest不可变 | revision自动可用/ACTIVE |
+| Outbox事件入列 | 同一权威DB | 与业务记录同一事务commit | 不存在业务commit成功但outbox记录缺失的双写窗口 | relay只投递一次 |
+| 事件消费 | 消费者自己的持久化存储 | inbox去重记录与projection更新的本地事务commit | 同一event重放无重复副作用；旧sequence不能覆盖新状态 | 所有消费者同时完成 |
+| ACL撤权 | 权威Policy/ACL服务 | policy新版本提交生效 | 后续权威授权检查按新policy裁决 | 已发出的模型上下文被远程召回 |
+| Dependency epoch推进 | 依赖注册权威DB | 新epoch与依赖版本绑定事务commit | 后续读取不能把旧epoch视为当前 | 各节点缓存瞬时清空 |
+| Handle签发 | 读取网关 | 完成授权与版本检查后签发 | handle固定claim/revision/view定位信息 | handle自身授予访问权 |
+| 模型上下文注入 | 每次模型调用的上下文构造器 | 请求发送前完成最后一次授权/版本闸门 | 本次发送只包含当时已授权的最小payload | 发送后可撤回模型已接收内容 |
+
+若ACL服务和revision数据库不是同一事务域，不能声称“revision提交与ACL授权原子一致”。读取网关必须在发送上下文前使用权威ACL裁决；ACL不可达则fail closed。对已发出的上下文，撤权只能阻止后续读取/调用，不能假设可撤回已发送token。
+
+### 10.2 Revision发布时序
+
+规范顺序：
+
+1. Gateway认证actor，并授权tenant/domain/purpose下的写操作；CMR内部trusted primitive不得直接暴露给模型或不可信调用方。
+2. 规范化ClaimIdentityV1与RevisionManifest；对输入做schema/type/hash验证。
+3. 在一个权威DB事务中：幂等upsert Claim、插入不可变Revision和manifest、分配aggregate sequence、写outbox event。
+4. Commit是Claim/Revision及事件“已持久登记”的线性化点；此时revision初始状态必须是CANDIDATE/VERIFYING，而不是ACTIVE。
+5. Relay读取outbox并至少一次投递。Relay崩溃可重发；不能因重复投递而创建第二个revision。
+6. Consumer在自己的事务内先登记inbox(event_id)，再按aggregate sequence更新投影/依赖索引。两者必须同事务提交。
+7. 完成识别、估计、精度、transport和治理闸门后，通过独立状态转换事件发布可用性变化；状态转换需检查revision仍是同一个manifest hash且未被suspend/supersede。
+8. 读取端只在权威revision状态允许时使用它。投影延迟只影响可用性，不得把candidate当成active。
+
+若第3步回滚：没有revision，也没有outbox事件。若第5步重复：inbox去重。若第6步后进程崩溃：inbox和投影同事务已提交则重放为空操作；未提交则重放正常处理。若第7步后收到旧的candidate事件：sequence/version检查必须阻止状态回退。
+
+### 10.3 读取与缓存回填时序
+
+每次读取按以下顺序：
+
+1. 从请求明确解析claim identity；若只能模糊匹配，返回候选而非验证事实。
+2. 从权威ACL服务读取当前policy decision/version；无法确认则拒绝。
+3. 从权威revision registry读取精确revision、manifest hash、scope和operational state；不允许隐式latest。
+4. 解析manifest依赖的精确版本，并取得一致dependency snapshot/epoch。
+5. 构造cache key：subject、tenant、domain、purpose、sensitivity view、claim、revision、scope hash、policy version、dependency epoch。
+6. cache hit仍须满足步骤2–4的权威检查；缓存仅加速payload物化，不是状态权威源。
+7. cache miss时按manifest精确加载全部依赖；写缓存前再次读取policy version和dependency epoch。
+8. 若任一版本在读取期间变化，丢弃加载结果，不得回填；重新开始或fail closed。
+9. 最终发送给模型前，再执行一次授权/状态闸门；输出仅含最小摘要、状态、scope、version pin和引用句柄。
+
+如果系统不能让步骤2/3/4/8的版本检查形成一致快照，就必须将读取结果标记为非强一致，并禁止其用于高风险自动决策。不得用“缓存已删除”代替这个协议。
+
+### 10.4 ACL撤权与已签发handle的语义
+
+- Handle只是一种版本固定定位符，不是Bearer capability。
+- 撤权事务提交后，任何新的handle解析/读取必须按新policy拒绝。
+- 旧handle可以继续存在于日志、对话或客户端，但不能绕过新的ACL检查。
+- 对正在进行的读取：若最终发送前的policy version与初始检查不同，必须重做授权；不能沿用旧许可。
+- 对已发送给模型的内容：系统无法保证从模型上下文中“远程删除”；必须限制后续调用、审计暴露范围，并按数据保留政策处理。
+- 若要求撤权在所有副本即时生效，必须使用同步权威检查或等价的强一致授权服务；异步cache purge本身不满足要求。
+
+## 11. 故障矩阵与恢复动作
+
+| 故障点 | 持久状态可能性 | 恢复动作 | 读取/注入策略 |
+|---|---|---|---|
+| Claim/Revision事务提交前崩溃 | 无提交记录 | 安全重试相同幂等请求 | 不存在可读revision |
+| DB已commit，客户端未收到响应 | claim/revision/outbox均已存在 | 用相同claim key与manifest hash重试并读回原revision | 仅按实际revision状态判断 |
+| Outbox relay投递前崩溃 | outbox待发 | relay恢复后重发 | 依赖投影未就绪时可回源权威DB；否则暂不注入 |
+| Relay已投递、未标记完成即崩溃 | 消息可能重复 | consumer inbox按event_id去重 | 不产生重复状态跃迁 |
+| Consumer在inbox前崩溃 | 无消费提交 | 重放消息 | 不变 |
+| Consumer在inbox与projection事务中崩溃 | 两者必须同事务回滚或同事务提交 | 重放；若已提交则去重 | 禁止inbox先提交、projection后提交的双写 |
+| sequence较旧的事件晚到 | 权威状态较新 | 忽略旧事件并记录观测 | 继续使用权威最新状态 |
+| 相同sequence不同payload/hash | 数据完整性不确定 | 隔离aggregate、告警、回源权威DB | 对该aggregate fail closed |
+| 缺失sequence gap | 消费者无法证明投影完整 | 暂停投影推进，回源补齐/重建 | 不依赖不完整投影作高风险判断 |
+| Dependency epoch在cache fill期间变化 | 回填内容可能过期 | 二次版本比较失败，丢弃并重试 | 旧payload不得注入 |
+| ACL撤权与cache hit并发 | cache中仍有旧payload | 权威policy检查拒绝；异步清缓存仅作清理 | 撤权提交后的新读取fail closed |
+| ACL服务不可用/超时 | 无法确认权限 | 不把缓存许可当fallback | 受保护内容fail closed |
+| 部分依赖源不可用 | 无法取得完整manifest快照 | 不拼接不同时间点依赖；等待或返回不完整状态 | 不作为完整因果证据 |
+| 新revision评估中途失败 | candidate持久存在 | 保留失败原因，可重试评估但不改manifest | 不得继承旧revision的ACTIVE |
+| 旧revision superseded事件先于新revision投影 | 投影暂时不完整 | 按sequence回源；保留历史revision | 可审计读取，不作为当前结论 |
+| 模型请求发送后发生撤权 | 已发送内容无法可靠召回 | 阻止后续调用、记录审计事件 | 不声称已撤回既有上下文 |
+
+### 11.1 三个必须避免的错误实现
+
+**错误A：先提交业务数据，再单独写outbox。** 两步之间崩溃会丢失事件。必须同库同事务，或明确使用可恢复的变更日志机制。
+
+**错误B：consumer先记event_id，再更新projection。** 若两步非原子，崩溃会导致事件被判定已处理但projection未更新。inbox与本地projection必须同事务。
+
+**错误C：ACL撤权只发异步cache delete。** 删除事件延迟期间，cache hit可能继续泄露数据。撤权必须由每次读取的权威policy检查拦截；异步删除只是资源清理。
+
+### 11.2 一致性级别与允许用途
+
+- **Strong-authorized read**：权威ACL、revision状态和依赖版本在最终注入前完成校验；可用于满足其他科学门槛的受控用途。
+- **Projection-lagged read**：异步投影尚未追平，但回源权威存储可完成校验；可读但须标记投影延迟。
+- **Stale/unverifiable read**：ACL/依赖版本/状态任一无法确认；禁止作为当前有效证据注入。
+- **Historical audit read**：读取固定旧revision用于审计，必须单独标注历史用途，并仍执行当前ACL。
+
+不能将最终一致性、幂等消费或版本化缓存单独宣传为端到端强一致；强一致只在明确的权威边界内成立。
+
+## 12. 需要保持显式未决的实现前提
+
+1. Claim/Revision/Outbox是否落在同一权威数据库，当前规格尚未决定；若不在同一事务域，必须重新定义可靠提交协议。
+2. ACL权威源是否支持可线性化的policy version读取，当前CMR文档没有证明；在此之前不能承诺撤权的零延迟传播。
+3. dependency epoch是按tenant/domain全局、按依赖类型，还是按claim依赖闭包分层，需根据失效扇出与存储成本确定；但无论选哪种，读取必须能证明manifest依赖版本一致。
+4. 消费者projection是否允许最终一致，必须按用途分级；高风险用途不能依赖未校验的异步投影。
+5. 现有SQLite CMR是单进程参考实现，不能仅凭其本地锁、事务和LRU行为推导出多进程/多节点保证。
+
+**本节结论：** 先定义权威边界和线性化点，再谈缓存和事件；Outbox解决数据库双写，不解决全系统原子性；handle不授予权限；撤权靠读取时权威闸门，不靠异步删缓存；任何无法证明版本一致的读取都不得伪装成当前有效因果证据。
