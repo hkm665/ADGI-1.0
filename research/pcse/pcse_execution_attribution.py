@@ -21,8 +21,10 @@ class ExecutionAwareFilter:
             raise ValueError("execution mode priors must cover all modes")
         if abs(sum(self.mode_priors.values())-1.0)>1e-9:
             raise ValueError("execution mode priors must sum to one")
-        raw=prior or {(m,s,e):1.0 for m in self.models for s in self.states
-                      for e in self.execution_modes}
+        raw=prior if prior is not None else {
+            (m,s,e):self.mode_priors[e]
+            for m in self.models for s in self.states for e in self.execution_modes
+        }
         self.belief=self._normalize(raw)
         self.version=0
 
@@ -54,9 +56,34 @@ class ExecutionAwareFilter:
                 key=(name,nxt,mode)
                 weights[key]=weights.get(key,0.0)+mass*report_p*tp*likelihood
         if sum(weights.values())<=0:
-            return {"diagnosis":"unexplained_or_sensor_conflict",
-                    "belief_updated":False,"posterior":self.marginals(),
-                    "reason":"No candidate mechanism × execution mode explains both observation and execution report."}
+            # Preserve the world belief, but use execution telemetry alone to
+            # determine whether the commanded action probably ran normally.
+            telemetry={}
+            for (name,state,mode),mass in self.belief.items():
+                p_report=self.report_likelihoods[mode].get(execution_report,0.0)
+                telemetry[mode]=telemetry.get(mode,0.0)+mass*p_report
+            total=sum(telemetry.values())
+            telemetry={k:v/total for k,v in telemetry.items()} if total else {}
+            if telemetry:
+                mode=max(telemetry,key=telemetry.get)
+                confidence=telemetry[mode]
+                prior_p=prior_mode_mass.get(mode,0.0)
+                prior_odds=prior_p/max(1e-15,1.0-prior_p)
+                post_odds=confidence/max(1e-15,1.0-confidence)
+                bf=post_odds/max(1e-15,prior_odds)
+            else:
+                mode=None; confidence=0.0; bf=0.0
+            if mode=="normal" and confidence>=0.8 and bf>=4.0:
+                diagnosis="normal_execution_but_observation_unexplained"
+            elif mode not in (None,"normal") and confidence>=0.8 and bf>=4.0:
+                diagnosis="execution_fault_evidence_but_observation_unexplained"
+            else:
+                diagnosis="unexplained_or_sensor_conflict"
+            return {"diagnosis":diagnosis,"belief_updated":False,
+                    "posterior":self.marginals(),
+                    "telemetry_only_execution_posterior":telemetry,
+                    "execution_mode_bayes_factor":bf,
+                    "reason":"No candidate mechanism × execution mode explains the observation; execution telemetry is evaluated separately and the world belief is preserved."}
         self.belief=self._normalize(weights); self.version+=1
         posterior=self.marginals()
         mode=max(posterior["execution_mode"],key=posterior["execution_mode"].get)
@@ -69,7 +96,7 @@ class ExecutionAwareFilter:
         if mode!="normal" and confidence>=0.8 and bayes_factor>=4.0:
             diagnosis="execution_fault_likely"
         elif mode=="normal" and confidence>=0.8 and bayes_factor>=4.0:
-            diagnosis="execution_consistent_world_or_model_change"
+            diagnosis="execution_consistent"
         else:
             diagnosis="cause_ambiguous"
         return {"diagnosis":diagnosis,"belief_updated":True,
