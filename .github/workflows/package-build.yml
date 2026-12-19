@@ -44,6 +44,25 @@ jobs:
               raise SystemExit(f"expected exactly one wheel and one sdist; found: {[p.name for p in files]}")
           print("\n".join(f"{p.name}: {p.stat().st_size} bytes" for p in files))
           PY
+      - name: Validate source distribution contents and base-install CLI
+        run: |
+          sdist="$(find dist -maxdepth 1 -name '*.tar.gz' -print -quit)"
+          test -n "$sdist"
+          if tar -tzf "$sdist" | grep -Eq '/(tests|scripts)/'; then
+            echo "sdist must not ship repository-only tests or developer scripts"
+            exit 1
+          fi
+          python -m venv /tmp/adgi-sdist-install
+          /tmp/adgi-sdist-install/bin/python -m pip install --upgrade pip
+          /tmp/adgi-sdist-install/bin/python -m pip install --no-deps "$sdist"
+          /tmp/adgi-sdist-install/bin/python -m adgi.native_pretrain --help
+          /tmp/adgi-sdist-install/bin/python -m adgi.long_context_benchmark --help
+          /tmp/adgi-sdist-install/bin/python - <<'PY'
+          import adgi
+          from adgi._version import __version__
+          assert adgi.__version__ == __version__
+          print("sdist clean install and base CLI help passed")
+          PY
       - name: Create isolated installation environment
         run: python -m venv /tmp/adgi-clean-install
       - name: Install runtime dependencies into isolated environment

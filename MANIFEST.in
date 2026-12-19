@@ -1,0 +1,6 @@
+# The sdist is the installable library source, not a copy of the repository.
+# Keep repository-only tests and developer experiment scripts out of the
+# published source archive; they remain available in the Git repository.
+prune tests
+prune scripts
+global-exclude __pycache__ *.py[cod]

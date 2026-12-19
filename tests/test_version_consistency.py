@@ -1,6 +1,7 @@
 from pathlib import Path
 import configparser
 import tomllib
+from packaging.version import Version
 import unittest
 
 from adgi import __version__
@@ -16,6 +17,11 @@ class VersionConsistencyTests(unittest.TestCase):
         self.assertEqual(canonical_version, "1.0-alpha.89")
         self.assertEqual(__version__, canonical_version)
         self.assertEqual(version_file, canonical_version)
+
+    def test_pep440_normalized_distribution_version_matches_source_version(self):
+        # Wheel metadata normalizes 1.0-alpha.89 to 1.0a89; raw string equality
+        # would incorrectly report a mismatch.
+        self.assertEqual(Version("1.0a89"), Version(canonical_version))
 
     def test_build_metadata_uses_canonical_version_module(self):
         metadata = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
