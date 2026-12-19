@@ -42,6 +42,7 @@ class ExecutionAwareFilter:
         return {k:dict(v) for k,v in out.items()}
 
     def update(self, commanded_action, observation, execution_report):
+        prior_mode_mass=self.marginals()["execution_mode"]
         weights={}
         for (name,state,mode),mass in self.belief.items():
             model=self.models[name]
@@ -60,14 +61,20 @@ class ExecutionAwareFilter:
         posterior=self.marginals()
         mode=max(posterior["execution_mode"],key=posterior["execution_mode"].get)
         confidence=posterior["execution_mode"][mode]
-        if mode!="normal" and confidence>=0.8:
+        prior_p=prior_mode_mass.get(mode,0.0)
+        prior_odds=prior_p/max(1e-15,1.0-prior_p)
+        posterior_odds=confidence/max(1e-15,1.0-confidence)
+        bayes_factor=posterior_odds/max(1e-15,prior_odds)
+        # High posterior inherited from a strong prior is not event evidence.
+        if mode!="normal" and confidence>=0.8 and bayes_factor>=4.0:
             diagnosis="execution_fault_likely"
-        elif mode=="normal" and confidence>=0.8:
+        elif mode=="normal" and confidence>=0.8 and bayes_factor>=4.0:
             diagnosis="execution_consistent_world_or_model_change"
         else:
             diagnosis="cause_ambiguous"
         return {"diagnosis":diagnosis,"belief_updated":True,
                 "execution_mode":mode,"execution_mode_confidence":confidence,
+                "execution_mode_bayes_factor":bayes_factor,
                 "posterior":posterior,"state_version":self.version}
 
 class UnknownResponseProposer:
