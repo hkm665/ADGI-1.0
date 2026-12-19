@@ -131,6 +131,15 @@ def evaluate(model: FactorAddressModel):
     targets = torch.tensor([target_by_pair[pair] for pair in HELDOUT_PAIRS])
     predictions = (model(queries, records) * 12.0).argmax(dim=-1)
     accuracy = float((predictions == targets).float().mean())
+    prediction_by_pair = dict(zip(HELDOUT_PAIRS, predictions.tolist()))
+    ordered_pairs = [(a, b) for a, b in HELDOUT_PAIRS
+                     if a < b and (b, a) in set(HELDOUT_PAIRS)]
+    order_checks = [
+        prediction_by_pair[(a, b)] == target_by_pair[(a, b)] and
+        prediction_by_pair[(b, a)] == target_by_pair[(b, a)]
+        for a, b in ordered_pairs
+    ]
+    order_distinguishability = sum(order_checks) / max(len(order_checks), 1)
 
     # Positive protocol check: permuting candidate rows' factor-B values and
     # remapping targets should preserve content-based retrieval under reindexing.
@@ -143,6 +152,8 @@ def evaluate(model: FactorAddressModel):
 
     return {
         "heldout_accuracy": accuracy,
+        "ordered_pair_swap_distinguishability_accuracy": order_distinguishability,
+        "ordered_pair_swap_count": len(ordered_pairs),
         "record_relabeling_invariance_accuracy": relabeling_invariance,
         "heldout_predictions": predictions.tolist(),
         "heldout_targets": targets.tolist(),
@@ -194,6 +205,7 @@ def run(steps: int = 600):
 
     per_seed = [row["evaluation"]["heldout_accuracy"] for row in rows]
     invariance = [row["evaluation"]["record_relabeling_invariance_accuracy"] for row in rows]
+    order_accuracy = [row["evaluation"]["ordered_pair_swap_distinguishability_accuracy"] for row in rows]
     train_accuracy = [row["training"]["train_accuracy"] for row in rows]
     shuffled_train = [row["training"]["train_accuracy"] for row in label_shuffle_rows]
     shuffled_heldout = [row["evaluation"]["heldout_accuracy"] for row in label_shuffle_rows]
@@ -216,6 +228,7 @@ def run(steps: int = 600):
         ),
         "training_fit_all_seeds": all(value >= 0.95 for value in train_accuracy),
         "strict_heldout_accuracy_all_seeds": all(value >= 0.95 for value in per_seed),
+        "ordered_pair_swap_distinguishability_all_seeds": all(value == 1.0 for value in order_accuracy),
         "record_relabeling_invariance_all_seeds": all(value >= 0.95 for value in invariance),
         "label_shuffle_control_fits_training_all_seeds": all(value >= 0.95 for value in shuffled_train),
         "label_shuffle_control_breaks_heldout_identity_all_seeds": all(value <= 0.25 for value in shuffled_heldout),
