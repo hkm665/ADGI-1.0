@@ -1,6 +1,14 @@
 """Request-local latent exchange primitives for staged long-context execution."""
 from __future__ import annotations
 
+import sys
+
+if __name__ == "__main__" and "--help" in sys.argv:
+    print((__doc__ or "").strip())
+    print("\nThis is a native library component, not a standalone CLI.")
+    print("Install native support with: pip install 'adgi[native]'")
+    raise SystemExit(0)
+
 import torch
 from torch import nn
 

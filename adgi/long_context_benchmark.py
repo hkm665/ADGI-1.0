@@ -22,14 +22,23 @@ import sys
 import tempfile
 from pathlib import Path
 
-import torch
+# PyTorch is optional for base installs. Import it only when the runtime
+# is available; argparse --help must remain usable without the native extra.
+_NATIVE_IMPORT_ERROR = None
+try:
+    import torch
 
-from .long_context_causal import (
-    LongContextCausalTrainer,
-    load_long_context_causal_checkpoint,
-    save_long_context_causal_checkpoint,
-)
-from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+    from .long_context_causal import (
+        LongContextCausalTrainer,
+        load_long_context_causal_checkpoint,
+        save_long_context_causal_checkpoint,
+    )
+    from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+except ModuleNotFoundError as exc:
+    if exc.name != "torch":
+        raise
+    torch = None
+    _NATIVE_IMPORT_ERROR = exc
 
 
 DEFAULT_SOURCE_TOKENS = 128 * 1024
@@ -365,6 +374,11 @@ def run_benchmark(
     gradient_horizon_chunks: int | None = 8,
     model_config: NativeTransformerConfig | None = None,
 ) -> dict:
+    if torch is None:
+        raise RuntimeError(
+            'ADGI native runtime requires the optional dependency: '
+            'pip install "adgi[native]"'
+        )
     source = _load_exact_utf8_source(source_path, byte_count)
     source_kind = "provided_utf8_file" if source_path else "synthetic_compute_control"
     source_text = source.decode("utf-8", errors="strict")
@@ -564,12 +578,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data", help="optional UTF-8 source file; the first --bytes bytes are used")
     parser.add_argument("--bytes", type=int, default=DEFAULT_SOURCE_BYTES)
     parser.add_argument("--chunk-size", type=int, default=4096)
-    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument("--device", default=None)
     parser.add_argument("--learning-rate", type=float, default=1e-4)
     parser.add_argument("--checkpoint")
     parser.add_argument("--gradient-horizon-chunks", type=int, default=8)
     parser.add_argument("--full-bptt", action="store_true")
     args = parser.parse_args(argv)
+    if torch is None:
+        raise SystemExit(
+            'ADGI native runtime requires the optional dependency: '
+            'pip install "adgi[native]"'
+        )
+    if args.device is None:
+        args.device = "cuda" if torch.cuda.is_available() else "cpu"
     report = run_benchmark(
         source_path=args.data,
         byte_count=args.bytes,

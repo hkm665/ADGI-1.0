@@ -6,24 +6,33 @@ import hashlib
 import json
 import random
 
-import torch
+# PyTorch is an optional runtime dependency. Keep argparse available before
+# importing it so `python -m adgi.native_pretrain --help` works in base installs.
+_NATIVE_IMPORT_ERROR = None
+try:
+    import torch
 
-from .native_data import (
-    build_text_dataloaders,
-    load_text_documents,
-    split_text_documents,
-    round_source_corpus_fingerprint,
-)
-from .native_tokenizer import ByteBPETokenizer
-from .multi_round_extraction import LEDGER_SCHEMA, ledger_digest
-from .native_training import _validated_multi_round_metadata
-from .native_training import (
-    CHECKPOINT_SCHEMA,
-    NativeTrainingConfig,
-    train_native_transformer,
-)
-from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
-from .native_fingerprints import build_base_fingerprint_manifest
+    from .native_data import (
+        build_text_dataloaders,
+        load_text_documents,
+        split_text_documents,
+        round_source_corpus_fingerprint,
+    )
+    from .native_tokenizer import ByteBPETokenizer
+    from .multi_round_extraction import LEDGER_SCHEMA, ledger_digest
+    from .native_training import _validated_multi_round_metadata
+    from .native_training import (
+        CHECKPOINT_SCHEMA,
+        NativeTrainingConfig,
+        train_native_transformer,
+    )
+    from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+    from .native_fingerprints import build_base_fingerprint_manifest
+except ModuleNotFoundError as exc:
+    if exc.name != "torch":
+        raise
+    torch = None
+    _NATIVE_IMPORT_ERROR = exc
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -209,6 +218,11 @@ def _validate_round_context(documents, round_metadata):
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if torch is None:
+        raise SystemExit(
+            'ADGI native runtime requires the optional dependency: '
+            'pip install "adgi[native]"'
+        )
     if args.max_seq_len is None:
         args.max_seq_len = 768 if args.profile == "smoke" else 4096
     random.seed(args.seed)

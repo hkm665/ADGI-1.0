@@ -1,3 +1,4 @@
+import hashlib
 import json
 from types import SimpleNamespace
 from unittest import mock
@@ -166,6 +167,45 @@ def test_structured_causal_memory_digest_is_numpy_free_and_layout_is_stable():
     assert layout["kind"] == "CausalMemoryState"
     assert layout["memory_count"] == 0
     assert layout["signature"]["fields"]["keys"]["shape"] == [1, "MEMORY_COUNT", 8]
+
+
+def test_tensor_memory_state_digest_uses_single_nul_byte_delimiters():
+    tensor = torch.tensor([1.0, 2.0], dtype=torch.float32)
+    layout = _memory_state_layout(tensor)
+    header = json.dumps(
+        {"schema": "adgi-cmr-memory-state-v2", "layout": layout["signature"]},
+        sort_keys=True, separators=(",", ":"), allow_nan=False,
+    ).encode("utf-8")
+    expected = hashlib.sha256(header + b"\0" + _tensor_payload_bytes(tensor)).hexdigest()
+    assert _memory_state_digest(tensor) == expected
+
+    state = CausalMemoryState(
+        keys=torch.tensor([[[1.0, 2.0]]]),
+        values=torch.tensor([[[3.0, 4.0]]]),
+        importance=torch.tensor([[0.5]]),
+        timestamps=torch.tensor([[7]], dtype=torch.long),
+        memory_ids=torch.tensor([[11]], dtype=torch.long),
+        parent_memory_ids=torch.tensor([[[-1, -1]]], dtype=torch.long),
+        next_memory_id=torch.tensor([12], dtype=torch.long),
+    )
+    layout = _memory_state_layout(state)
+    digest = hashlib.sha256()
+    digest.update(json.dumps(
+        {"schema": "adgi-cmr-memory-state-v2", "layout": layout["signature"]},
+        sort_keys=True, separators=(",", ":"), allow_nan=False,
+    ).encode("utf-8"))
+    digest.update(b"\0")
+    for name in ("keys", "values", "importance", "timestamps",
+                 "memory_ids", "parent_memory_ids", "next_memory_id"):
+        value = getattr(state, name)
+        digest.update(name.encode("utf-8"))
+        digest.update(json.dumps(
+            {"shape": list(value.shape), "dtype": str(value.dtype)},
+            sort_keys=True, separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(_tensor_payload_bytes(value))
+    assert _memory_state_digest(state) == digest.hexdigest()
 
 
 def test_tensor_payload_digest_is_exact_for_views_and_storage_offsets():

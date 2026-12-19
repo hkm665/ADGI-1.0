@@ -7,7 +7,7 @@ concurrency:
 
 on:
   pull_request:
-    branches: [main, chatgpt/nlp-system-integrated-20261214, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-legacy-checkpoint-compat-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/context-target-position-contract-20261216]
+    branches: [main, chatgpt/nlp-system-integrated-20261214, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-legacy-checkpoint-compat-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/context-target-position-contract-20261216, chatgpt/release-candidate-alpha89-integration-20261217, chatgpt/alpha89-sdist-cli-audit-20261219]
   push:
     branches: [chatgpt/nlp-system-integrated-20261214, chatgpt/review-hardening-integrated-20261215, chatgpt/ci-regression-repair-20261215, chatgpt/selective-knowledge-assimilation-20261215, chatgpt/retrieval-evaluation-20261215, chatgpt/evidence-use-evaluation-20261215, chatgpt/lcsi-config-and-state-encoder-20261215, chatgpt/lcsi-canonical-clean-integration-20261215, chatgpt/context-target-position-contract-20261216, chatgpt/causal-memory-runtime-20261216, chatgpt/alpha89-full-suite-regression-fix-20261217]
   workflow_dispatch:
@@ -30,6 +30,7 @@ jobs:
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           python -m pip install pytest
+          python -m pip install packaging
       - name: Syntax and import compilation
         run: python -m compileall -q adgi tests scripts
       - name: Install CPU PyTorch for native Transformer tests
@@ -321,13 +322,22 @@ jobs:
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           python -m pip install pytest
+          python -m pip install packaging
       - name: Install CPU PyTorch for native Transformer regression tests
         run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Syntax and import compilation
         run: python -m compileall -q adgi tests scripts
       - name: Full regression suite
-        run: python -m unittest discover -s tests -v
-      - name: Causal memory runtime unit tests (including eviction)
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -v 2>&1 | tee /tmp/adgi-unittest.log
+          grep -qE '^Ran [1-9][0-9]{2,} tests' /tmp/adgi-unittest.log
+      - name: Pytest-style regression files omitted by unittest discovery
         env:
           PYTHONPATH: .
-        run: python -m pytest -q tests/test_causal_memory_runtime.py
+        run: |
+          python -m pytest -q \
+            tests/test_causal_memory_runtime.py \
+            tests/test_multidocument_cmr_pretrain.py \
+            tests/test_long_context_causal.py \
+            tests/test_long_context_benchmark.py

@@ -13,7 +13,7 @@ def _small_checkpoint_profile():
         n_heads=4,
         n_kv_heads=2,
         d_ff=64,
-        max_seq_len=128,
+        max_seq_len=2048,
         enable_lcsi=True,
         dropout=0.0,
     )
@@ -130,7 +130,16 @@ def test_benchmark_checkpoint_round_trip_reports_restored_state(tmp_path: Path):
 
 def test_benchmark_round_trip_rejects_identity_mismatch_before_mutation(tmp_path: Path):
     checkpoint = tmp_path / "round_trip_guard.pt"
-    report = run_benchmark(byte_count=1024, chunk_size=1024, checkpoint_path=str(checkpoint))
+    # This is a checkpoint-identity contract test, not a canonical 48-layer
+    # long-context capacity benchmark. Keep its resource profile intentionally
+    # small so the developer-source suite also runs on the 4 GB compatibility tier.
+    report = run_benchmark(
+        byte_count=1024,
+        chunk_size=64,
+        checkpoint_path=str(checkpoint),
+        gradient_horizon_chunks=1,
+        model_config=_small_checkpoint_profile(),
+    )
 
     round_trip = report["checkpoint_round_trip"]
     guards = {item["guard"]: item for item in round_trip["identity_guards"]}
