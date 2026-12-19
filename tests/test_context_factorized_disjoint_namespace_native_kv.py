@@ -54,7 +54,7 @@ def test_factorized_prompts_never_contain_semantic_variable_ids():
 
 def test_native_factorized_model_runs_one_training_step_and_evaluates():
     schedule_program = make_program(__import__("random").Random(1729), 2, TRAIN_IDS)
-    model, reader = build_factorized_model(1729), None
+    model = build_factorized_model(1729)
     assert model.config.vocab_size == 128
     (trained_model, trained_reader), training = train_one(
         1729, [[schedule_program]], "fixed_identity"
@@ -68,6 +68,6 @@ def test_native_factorized_model_runs_one_training_step_and_evaluates():
 
 def test_record_factor_shift_is_an_explicit_corruption_control():
     model = build_factorized_model(2718)
-    query = _prompt_ids([TRAIN_IDS[0]], "query")
-    record = _prompt_ids([TRAIN_IDS[0]], "record", shift_record_b=1)
-    assert not torch.equal(query[:, 2:4], record[:, 2:4])
+    record = _prompt_ids([TRAIN_IDS[0]], "record")
+    shifted_record = _prompt_ids([TRAIN_IDS[0]], "record", shift_record_b=1)
+    assert not torch.equal(record[:, 2:4], shifted_record[:, 2:4])
