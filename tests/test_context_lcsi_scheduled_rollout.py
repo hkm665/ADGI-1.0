@@ -54,7 +54,7 @@ class LCSIScheduledRolloutTests(unittest.TestCase):
         self.assertLessEqual(coverage["invalid_address_rate"], 1.0)
         self.assertEqual(
             coverage["teacher_forced_transitions"] + coverage["self_conditioned_transitions"],
-            coverage["predicted_hops"],
+            coverage["rollout_transitions"],
         )
         self.assertEqual(
             sum(row["examples"] for row in coverage["by_depth"].values()),
