@@ -35,9 +35,10 @@ jobs:
           mkdir -p artifacts
           python -m scripts.context_lcsi_cross_attention_pointer_copy --steps 600 --output artifacts/context_lcsi_cross_attention_pointer_copy.json
       - name: Upload per-seed LCSI cross-attention evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: adgi-lcsi-cross-attention-pointer-copy
           path: artifacts/context_lcsi_cross_attention_pointer_copy.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14

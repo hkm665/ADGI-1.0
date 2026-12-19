@@ -42,8 +42,9 @@ The pointer-copy reader always scores record addresses and reads the RHS from a 
 - 600 optimizer steps per arm and seed.
 - All arms share per-seed model initialization and optimizer-step query/candidate schedule.
 - Every optimizer step reconstructs query, candidate, and target key sets and checks train-only membership.
-- Active cross-attention arms must update the scalar gate and all Q/K/V/O projection matrices.
+- Active cross-attention arms must produce nonzero gradients and parameter updates for the scalar gate and all Q/K/V/O projection matrices.
 - Bypass arms must leave all cross-attention parameters bitwise unchanged.
+- Before active cross-attention, memory rows are sorted by canonical semantic record key to make set-order invariance numerically deterministic; the pointer reader retains the original candidate order.
 - Legacy LCSI arms must update the typed record encoder; shared Transformer arms must not update the legacy record MLP or context-type embedding.
 
 ## Controls
@@ -55,6 +56,8 @@ The pointer-copy reader always scores record addresses and reads the RHS from a 
 - Ten planned seed-by-arm negative-control tests use Bonferroni alpha 0.005. At least 3/36 global 132-way hits or 20/36 same-LHS 3-way hits rejects chance.
 
 ## Acceptance contract
+
+Top-1 pointer and same-LHS slot ties are resolved by canonical record key, so exact score ties do not depend on candidate row order.
 
 The workflow checks:
 

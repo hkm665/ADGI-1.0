@@ -171,7 +171,7 @@ def _record_vectors(model, keys, data: dict, record_encoder: str):
     raise ValueError(f"unknown record encoder: {record_encoder}")
 
 
-def _query_states(model, query_keys, data: dict, record_vectors, record_mask,
+def _query_states(model, query_keys, data: dict, record_keys, record_vectors, record_mask,
                   cross_attention_mode: str) -> torch.Tensor:
     if cross_attention_mode not in CROSS_ATTENTION_MODES:
         raise ValueError(f"unknown cross-attention mode: {cross_attention_mode}")
@@ -179,11 +179,19 @@ def _query_states(model, query_keys, data: dict, record_vectors, record_mask,
     embeddings = model.token_embedding(prompts)
     kwargs = {}
     if cross_attention_mode == "active":
+        if len(record_keys) != record_vectors.shape[0]:
+            raise ValueError("record_keys must align with record_vectors")
+        # Attention is a set operation mathematically, but floating-point
+        # reductions can depend on row order. Canonicalize by stable semantic
+        # record key before the actual LCSI cross-attention call.
+        canonical_order = sorted(range(len(record_keys)), key=lambda index: record_keys[index])
+        attention_vectors = record_vectors[canonical_order]
+        attention_mask = record_mask[canonical_order]
         kwargs = {
-            "cognitive_state_vectors": record_vectors.unsqueeze(0).expand(
+            "cognitive_state_vectors": attention_vectors.unsqueeze(0).expand(
                 len(query_keys), -1, -1,
             ),
-            "cognitive_state_mask": record_mask.unsqueeze(0).expand(
+            "cognitive_state_mask": attention_mask.unsqueeze(0).expand(
                 len(query_keys), -1,
             ),
             "cognitive_state_mode": "cross_attention",
@@ -274,6 +282,8 @@ def _train_one(seed: int, data: dict, schedule: list[dict], arm: str, *, shuffle
         for name, value in model.named_parameters()
         if "cognitive_state_cross_" in name
     }
+    cross_gradient_nonzero_steps = {name: 0 for name in initial_cross}
+    cross_gradient_norm_sums = {name: 0.0 for name in initial_cross}
     initial_lcsi_encoder = {
         name: value.detach().clone()
         for name, value in model.named_parameters()
@@ -318,7 +328,7 @@ def _train_one(seed: int, data: dict, schedule: list[dict], arm: str, *, shuffle
         optimizer.zero_grad(set_to_none=True)
         record_states, record_mask = _record_vectors(model, candidate_keys, data, record_encoder)
         query_states = _query_states(
-            model, query_keys, data, record_states, record_mask, cross_attention_mode,
+            model, query_keys, data, candidate_keys, record_states, record_mask, cross_attention_mode,
         )
         scores = reader(query_states, record_states)
         candidate_index = {key: position for position, key in enumerate(candidate_keys)}
@@ -327,6 +337,12 @@ def _train_one(seed: int, data: dict, schedule: list[dict], arm: str, *, shuffle
         if not torch.isfinite(loss).item():
             raise RuntimeError(f"non-finite loss in {arm} seed={seed} step={step_index}")
         loss.backward()
+        for name, parameter in model.named_parameters():
+            if name in cross_gradient_nonzero_steps and parameter.grad is not None:
+                gradient_norm = float(parameter.grad.detach().norm().item())
+                cross_gradient_norm_sums[name] += gradient_norm
+                if gradient_norm > 0.0:
+                    cross_gradient_nonzero_steps[name] += 1
         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
         optimizer.step()
         losses.append(float(loss.detach().item()))
@@ -353,10 +369,25 @@ def _train_one(seed: int, data: dict, schedule: list[dict], arm: str, *, shuffle
     lcsi_changed_count = sum(lcsi_encoder_changes.values())
     cross_gate_name = next(name for name in cross_changes if name.endswith("cognitive_state_cross_gate"))
     cross_gate_value = float(final_model[cross_gate_name].detach().item())
-    cross_contract = (
-        cross_changed_count == len(cross_changes)
+    cross_gradient_metrics = {
+        name: {
+            "nonzero_steps": cross_gradient_nonzero_steps[name],
+            "mean_nonzero_gradient_norm": (
+                cross_gradient_norm_sums[name] / cross_gradient_nonzero_steps[name]
+                if cross_gradient_nonzero_steps[name] else 0.0
+            ),
+        }
+        for name in cross_gradient_nonzero_steps
+    }
+    cross_gradient_contract = (
+        all(item["nonzero_steps"] > 0 for item in cross_gradient_metrics.values())
         if cross_attention_mode == "active"
-        else cross_changed_count == 0
+        else all(item["nonzero_steps"] == 0 for item in cross_gradient_metrics.values())
+    )
+    cross_contract = (
+        cross_changed_count == len(cross_changes) and cross_gradient_contract
+        if cross_attention_mode == "active"
+        else cross_changed_count == 0 and cross_gradient_contract
     )
     return (model, reader), {
         "seed": seed,
@@ -371,6 +402,8 @@ def _train_one(seed: int, data: dict, schedule: list[dict], arm: str, *, shuffle
         "record_encoder": record_encoder,
         "cross_attention_mode": cross_attention_mode,
         "cross_attention_parameter_changes": cross_changes,
+        "cross_attention_gradient_metrics": cross_gradient_metrics,
+        "cross_attention_gradient_contract_passed": cross_gradient_contract,
         "cross_attention_changed_parameter_count": cross_changed_count,
         "cross_attention_gate_value": cross_gate_value,
         "cross_attention_contract_passed": cross_contract,
@@ -393,9 +426,19 @@ def _score_matrix(model, reader, data: dict, query_keys, candidate_keys, arm: st
     record_encoder, cross_attention_mode, _projection = arm.split("__")
     record_states, record_mask = _record_vectors(model, candidate_keys, data, record_encoder)
     query_states = _query_states(
-        model, query_keys, data, record_states, record_mask, cross_attention_mode,
+        model, query_keys, data, candidate_keys, record_states, record_mask, cross_attention_mode,
     )
     return reader.cosine_scores(query_states, record_states)
+
+
+def _stable_argmax(scores: torch.Tensor, candidate_keys) -> int:
+    """Argmax with canonical-key tie-breaking, independent of row order."""
+    if scores.ndim != 1 or scores.numel() != len(candidate_keys):
+        raise ValueError("scores and candidate_keys must be aligned one-dimensional inputs")
+    values = [float(value) for value in scores.detach().tolist()]
+    maximum = max(values)
+    tied = [index for index, value in enumerate(values) if value == maximum]
+    return min(tied, key=lambda index: candidate_keys[index])
 
 
 @torch.no_grad()
@@ -433,19 +476,24 @@ def _evaluate(model, reader, data: dict, query_keys, candidate_keys, arm: str,
         ]
         same_lhs_other = [index for index in same_lhs_indices if index != target_index]
         same_lhs_margin = target_score - max(float(cosine_scores[row_index, index].item()) for index in same_lhs_other)
-        same_lhs_slot_prediction = max(same_lhs_indices, key=lambda index: float(cosine_scores[row_index, index].item()))
+        same_lhs_local_index = _stable_argmax(
+            cosine_scores[row_index, same_lhs_indices],
+            [ordered_candidates[index] for index in same_lhs_indices],
+        )
+        same_lhs_slot_prediction = same_lhs_indices[same_lhs_local_index]
         same_lhs_slot_correct = ordered_candidates[same_lhs_slot_prediction] == query_key
-        prediction_index = int(logits[row_index].argmax().item())
+        prediction_index = _stable_argmax(cosine_scores[row_index], ordered_candidates)
         predicted_key = ordered_candidates[prediction_index]
         predicted_rhs = rhs_ids[prediction_index]
         target_rhs = value_map[query_key]
         pointer_distribution = weights[row_index]
+        soft_copy_index = _stable_argmax(pointer_distribution, ordered_candidates)
         row = {
             "query_key": list(query_key),
             "pointer_top1_record_index": global_index[predicted_key],
             "pointer_top1_record_key": list(predicted_key),
             "pointer_top1_rhs_id": int(predicted_rhs),
-            "soft_copy_top1_rhs_id": int(rhs_ids[int(pointer_distribution.argmax().item())]),
+            "soft_copy_top1_rhs_id": int(rhs_ids[soft_copy_index]),
             "target_record_index": global_index[query_key],
             "target_rhs_id": int(target_rhs),
             "address_top1_correct": predicted_key == query_key,
@@ -679,8 +727,11 @@ def run(steps: int = TRAIN_STEPS, *, seeds: Iterable[int] = SEEDS, arms: Iterabl
             },
             "arms": arm_rows,
         })
+    # Fixed-identity and shared-learnable are the preregistered positive
+    # controls. Independent-orthogonal remains a diagnostic projection arm.
     matched_control_arms = tuple(
-        f"shared_transformer__bypass__{projection}" for projection in PROJECTIONS
+        f"shared_transformer__bypass__{projection}"
+        for projection in ("fixed_identity", "shared_learnable")
     )
     matched_control_all_seed = (
         set(matched_control_arms) <= set(arms)
@@ -829,12 +880,13 @@ def run(steps: int = TRAIN_STEPS, *, seeds: Iterable[int] = SEEDS, arms: Iterabl
             "arms": list(arms),
             "legacy_lcsi_encoder_contract": "model.encode_cognitive_state_records(input_ids,type_ids,attention_mask) with positional field types 0..5; RHS values are not passed into the encoder",
             "shared_transformer_encoder_contract": "record address prompts use the same Transformer layer range as query prompts",
-            "cross_attention_contract": "active arms pass encoded record vectors/masks to model.forward_layer_range(cognitive_state_mode='cross_attention'); bypass arms omit cognitive-state inputs; active gate and Q/K/V/O projections must update, bypass modules must remain bitwise unchanged",
+            "cross_attention_contract": "active arms pass encoded record vectors/masks to model.forward_layer_range(cognitive_state_mode='cross_attention'); active gate and Q/K/V/O projections must receive nonzero gradients and update; bypass modules must remain bitwise unchanged",
+            "cross_attention_memory_ordering": "record vectors are sorted by canonical semantic record key before attention; pointer reader retains original candidate order",
             "cross_attention_modules": ["cognitive_state_cross_gate", "cognitive_state_cross_q.weight", "cognitive_state_cross_k.weight", "cognitive_state_cross_v.weight", "cognitive_state_cross_o.weight"],
             "matched_control_arms": list(matched_control_arms),
             "negative_control_arms": list(NEGATIVE_CONTROL_ARMS),
             "permutation_score_tolerance": PERMUTATION_SCORE_TOLERANCE,
-            "permutation_score_tolerance_rationale": "float32 scaled-dot-product attention can vary slightly under record-row permutation; the fixed tolerance is applied after restoring canonical candidate order",
+            "permutation_score_tolerance_rationale": "float32 scaled-dot-product attention can vary slightly under record-row permutation; canonical semantic key ordering is applied before attention and scores are compared after restoring candidate order",
             "negative_control_familywise_alpha": 0.05,
             "negative_control_bonferroni_tests": len(SEEDS) * len(NEGATIVE_CONTROL_ARMS),
             "negative_control_thresholds": {

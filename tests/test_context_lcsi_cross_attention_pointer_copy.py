@@ -27,7 +27,7 @@ class RealLCSICrossAttentionPointerCopyTests(unittest.TestCase):
         )
         query_states = experiment._query_states(
             model, experiment.TRAIN_KEYS[:2], data,
-            record_vectors, record_mask, "active",
+            experiment.TRAIN_KEYS[:12], record_vectors, record_mask, "active",
         )
         query_states.square().mean().backward()
         gate = model.layers[0].cognitive_state_cross_gate
@@ -44,6 +44,10 @@ class RealLCSICrossAttentionPointerCopyTests(unittest.TestCase):
         self.assertEqual(evidence["cross_attention_changed_parameter_count"], 0)
         self.assertEqual(evidence["cross_attention_gate_value"], 0.0)
         self.assertTrue(evidence["cross_attention_contract_passed"])
+        self.assertTrue(all(
+            item["nonzero_steps"] > 0
+            for item in evidence["cross_attention_gradient_metrics"].values()
+        ))
 
     def test_active_path_opens_gate_and_updates_cross_attention(self):
         seed = experiment.SEEDS[0]
@@ -68,6 +72,19 @@ class RealLCSICrossAttentionPointerCopyTests(unittest.TestCase):
         self.assertGreater(legacy["changed_lcsi_record_encoder_parameter_count"], 0)
         self.assertEqual(shared["changed_lcsi_record_encoder_parameter_count"], 0)
 
+    def test_stable_argmax_is_invariant_to_candidate_row_order(self):
+        keys = [experiment.ALL_KEYS[7], experiment.ALL_KEYS[2], experiment.ALL_KEYS[5]]
+        scores = torch.tensor([0.75, 0.75, 0.2])
+        selected_key = keys[experiment._stable_argmax(scores, keys)]
+        permutation = [2, 0, 1]
+        permuted_keys = [keys[index] for index in permutation]
+        permuted_scores = scores[permutation]
+        selected_permuted_key = permuted_keys[
+            experiment._stable_argmax(permuted_scores, permuted_keys)
+        ]
+        self.assertEqual(selected_key, min(keys[:2]))
+        self.assertEqual(selected_key, selected_permuted_key)
+
     def test_one_step_smoke_runs_all_arms_and_pointer_controls(self):
         result = experiment.run(
             steps=1,
@@ -80,7 +97,10 @@ class RealLCSICrossAttentionPointerCopyTests(unittest.TestCase):
         self.assertEqual(len(result["paired_cross_attention_contrast_per_seed"][0]["pairs"]), 6)
         for row in rows:
             self.assertTrue(row["training"]["per_optimizer_step_train_only_audit"])
-            self.assertTrue(row["controls"]["candidate_row_permutation"]["passed"])
+            self.assertTrue(
+                row["controls"]["candidate_row_permutation"]["passed"],
+                f'{row["arm"]}: {row["controls"]["candidate_row_permutation"]}',
+            )
             self.assertTrue(row["controls"]["record_value_derangement"]["passed"])
             self.assertTrue(row["controls"]["record_key_permutation"]["passed"])
             self.assertEqual(row["unseen"]["query_count"], 36)
