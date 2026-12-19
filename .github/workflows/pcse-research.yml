@@ -51,6 +51,9 @@ jobs:
       - name: Run multi-regime discovery benchmark
         working-directory: research/pcse
         run: python pcse_multi_regime_discovery_benchmark.py
+      - name: Run paired multi-regime baseline comparison
+        working-directory: research/pcse
+        run: python pcse_paired_multiregime_benchmark.py
       - name: Upload benchmark result
         uses: actions/upload-artifact@v4
         with:
@@ -62,4 +65,5 @@ jobs:
             research/pcse/pcse_online_transition_learning_benchmark.json
             research/pcse/pcse_context_discovery_benchmark.json
             research/pcse/pcse_multi_regime_discovery_benchmark.json
+            research/pcse/pcse_paired_multiregime_benchmark.json
           if-no-files-found: error
