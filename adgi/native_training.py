@@ -1113,8 +1113,6 @@ def train_native_transformer(
                 stop = True
                 break
         if batch_count == 0:
-            raise ValueError("training batches must not be empty")
-        if batch_count == 0:
             if stop:
                 break
             raise ValueError("training batches must not be empty")
