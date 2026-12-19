@@ -34,3 +34,9 @@ Accuracy、平均预测 log-loss、切换后新机制后验首次达到 0.8 的�
 
 ## 限制与下一步
 只有两个已知机制、单一信息性探测行动、对称噪声；没有多状态部分可观测、行动选择、机制未知或真实环境干预。下一步应增加多个动作/状态、无信息动作、执行未确认、渐变切换和未知机制，并把预测快照与反馈关联，之后再评估是否接入 ADGI ACS。
+
+
+## Forecast snapshot contract (v0.2)
+The companion `pcse_forecast_ledger.py` prototype pins each forecast to an immutable state/context snapshot and a monotonically increasing state version. Feedback is scored against that original forecast before any posterior update. Forecast IDs are single-use; an out-of-order forecast from an older state version is rejected explicitly rather than silently updating the wrong state. Unconfirmed action execution does not update the dynamics posterior. An observation unsupported by all candidate mechanisms is marked unexplained and does not fabricate a new mechanism.
+
+Focused contracts: `python -m unittest -v test_pcse_forecast_ledger test_pcse_regime_shift` (10 tests).
