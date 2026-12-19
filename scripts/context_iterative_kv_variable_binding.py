@@ -33,36 +33,49 @@ MAX_HOPS = max(EVAL_DEPTHS)
 
 
 class IterativeKeyValueReader(nn.Module):
-    """Differentiable content-addressed lookup over an unordered record set."""
+    """Symmetric address lookup with an exact RHS-token copy distribution."""
 
-    def __init__(self, d_model: int):
+    def __init__(self, d_model: int, vocab_size: int = 64):
         super().__init__()
-        self.query = nn.Linear(d_model, d_model, bias=False)
-        self.key = nn.Linear(d_model, d_model, bias=False)
-        self.value = nn.Linear(d_model, d_model, bias=False)
-        self.log_temperature = nn.Parameter(torch.tensor(2.5))
-        # Identity initialization gives matching symbols a useful initial
-        # address prior; all projections remain trainable.
-        nn.init.eye_(self.query.weight)
-        nn.init.eye_(self.key.weight)
-        nn.init.eye_(self.value.weight)
+        self.address = nn.Linear(d_model, d_model, bias=False)
+        self.log_temperature = nn.Parameter(torch.tensor(2.5), requires_grad=False)
+        self.vocab_size = int(vocab_size)
+        # Query and record addresses must inhabit the same representation
+        # space. Apply one fixed identity projection after the same contextual
+        # encoder on both sides; do not learn separate Q/K coordinate systems.
+        nn.init.eye_(self.address.weight)
+        self.address.weight.requires_grad_(False)
 
-    def forward(self, query_state, lhs_embeddings, rhs_embeddings, record_mask):
-        q = F.normalize(self.query(query_state), dim=-1)
-        k = F.normalize(self.key(lhs_embeddings), dim=-1)
+    def forward(self, query_state, lhs_embeddings, rhs_ids, record_mask):
+        if rhs_ids.ndim != 2 or rhs_ids.shape != record_mask.shape:
+            raise ValueError("rhs_ids and record_mask must have matching [batch, records] shapes")
+        if rhs_ids.numel() and (int(rhs_ids.min()) < 0 or int(rhs_ids.max()) >= self.vocab_size):
+            raise ValueError("RHS token ID outside vocabulary")
+        q = F.normalize(self.address(query_state), dim=-1)
+        k = F.normalize(self.address(lhs_embeddings), dim=-1)
         scores = torch.einsum("bd,brd->br", q, k)
         scores = scores * self.log_temperature.exp().clamp(max=100.0)
         scores = scores.masked_fill(~record_mask.bool(), torch.finfo(scores.dtype).min)
         weights = torch.softmax(scores, dim=-1)
-        values = self.value(rhs_embeddings)
-        read = torch.einsum("br,brd->bd", weights, values)
-        return read, weights
+        # Copy probability mass from selected records' RHS tokens. This
+        # preserves exact values and can emit symbols whose LM-head rows were
+        # never trained.
+        probabilities = torch.zeros(
+            (weights.shape[0], self.vocab_size), dtype=weights.dtype, device=weights.device,
+        )
+        probabilities.scatter_add_(1, rhs_ids.long(), weights)
+        logits = torch.where(
+            probabilities > 0,
+            probabilities.clamp_min(torch.finfo(probabilities.dtype).tiny).log(),
+            torch.full_like(probabilities, float("-inf")),
+        )
+        return logits, weights
 
 
 def build_pair(seed: int):
     model = build_model_for_seed(seed)
     torch.manual_seed(seed + 3031)
-    reader = IterativeKeyValueReader(model.config.d_model)
+    reader = IterativeKeyValueReader(model.config.d_model, model.config.vocab_size)
     control_model = copy.deepcopy(model)
     candidate_model = copy.deepcopy(model)
     control_reader = copy.deepcopy(reader)
@@ -83,6 +96,13 @@ def _query_hidden(model, query_ids):
     # Retain a direct shared-embedding identity path while allowing the
     # Transformer contextual state to shape the query.
     return model.token_embedding(query_ids) + 0.1 * hidden
+
+
+def _address_hidden(model, token_ids):
+    """Apply the identical contextual address encoder to query and LHS IDs."""
+    original_shape = tuple(token_ids.shape)
+    encoded = _query_hidden(model, token_ids.reshape(-1))
+    return encoded.reshape(*original_shape, encoded.shape[-1])
 
 
 def _record_tensors(programs, device="cpu"):
@@ -125,17 +145,15 @@ def train_arm(seed, schedule, *, candidate: bool):
     initial_digest = _digest_modules(model, reader)
     initial_model = {n: p.detach().clone() for n, p in model.named_parameters()}
     initial_reader = {n: p.detach().clone() for n, p in reader.named_parameters()}
-    optimizer = torch.optim.AdamW(
-        list(model.parameters()) + list(reader.parameters()), lr=0.004, weight_decay=0.0,
-    )
+    trainable_parameters = [p for p in list(model.parameters()) + list(reader.parameters()) if p.requires_grad]
+    optimizer = torch.optim.AdamW(trainable_parameters, lr=0.004, weight_decay=0.0)
     losses = []
     for programs in schedule:
         model.train()
         optimizer.zero_grad(set_to_none=True)
         if candidate:
             lhs, rhs, mask = _record_tensors(programs)
-            lhs_emb = model.token_embedding(lhs)
-            rhs_emb = model.token_embedding(rhs)
+            lhs_emb = _address_hidden(model, lhs)
             hop_losses = []
             max_depth = max(len(p["path"]) for p in programs)
             for hop in range(max_depth):
@@ -149,9 +167,8 @@ def train_arm(seed, schedule, *, candidate: bool):
                     for p in active
                 ], dtype=torch.long)
                 q = _query_hidden(model, qids)
-                read, _ = reader(q, lhs_emb[indices], rhs_emb[indices], mask[indices])
-                logits = model.lm_head(model.final_norm(read))
-                hop_losses.append(F.cross_entropy(logits, targets))
+                logits, _ = reader(q, lhs_emb[indices], rhs[indices], mask[indices])
+                hop_losses.append(F.nll_loss(logits, targets))
             loss = torch.stack(hop_losses).mean()
         else:
             x, labels, record_ids, record_types, record_masks = encode_batch(
@@ -172,7 +189,7 @@ def train_arm(seed, schedule, *, candidate: bool):
         if not torch.isfinite(loss):
             raise RuntimeError("non-finite iterative KV binding loss")
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(list(model.parameters()) + list(reader.parameters()), 1.0)
+        torch.nn.utils.clip_grad_norm_(trainable_parameters, 1.0)
         optimizer.step()
         losses.append(float(loss.detach()))
     changed_model = sum(not torch.equal(initial_model[n], p.detach()) for n, p in model.named_parameters())
@@ -220,12 +237,11 @@ def predict_candidate(model, reader, program):
     lhs = torch.tensor([[row[0] for row in program["records"]]], dtype=torch.long)
     rhs = torch.tensor([[row[2] for row in program["records"]]], dtype=torch.long)
     mask = torch.ones_like(lhs, dtype=torch.bool)
-    lhs_emb, rhs_emb = model.token_embedding(lhs), model.token_embedding(rhs)
+    lhs_emb = _address_hidden(model, lhs)
     for _ in range(MAX_HOPS):
         qids = torch.tensor([current], dtype=torch.long)
         q = _query_hidden(model, qids)
-        read, _ = reader(q, lhs_emb, rhs_emb, mask)
-        logits = model.lm_head(model.final_norm(read))
+        logits, _ = reader(q, lhs_emb, rhs, mask)
         current = int(logits.argmax(dim=-1).item())
         if current in CONSTANT_IDS:
             return current
@@ -368,9 +384,11 @@ def main(output_path="artifacts/context_iterative_kv_variable_binding.json", ste
             for arm in ("control", "candidate")
         }
     gates = {
-        "all_candidate_model_and_reader_parameters_update": all(
-            r["candidate_training"]["changed_model_parameter_count"] > 0
-            and r["candidate_training"]["changed_reader_parameter_count"] > 0 for r in rows
+        "all_candidate_model_parameters_update": all(
+            r["candidate_training"]["changed_model_parameter_count"] > 0 for r in rows
+        ),
+        "candidate_reader_address_and_temperature_remain_fixed": all(
+            r["candidate_training"]["changed_reader_parameter_count"] == 0 for r in rows
         ),
         "all_control_model_parameters_update": all(r["control_training"]["changed_model_parameter_count"] > 0 for r in rows),
         "paired_training_schedules_identical": all(

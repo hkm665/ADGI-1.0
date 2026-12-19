@@ -281,10 +281,11 @@ def run(*, steps=STEPS, seeds=SEEDS, depths=EVAL_DEPTHS,
         "correct_memory_beats_no_memory_all_seeds_exact_paired_test": no_memory_gate,
         "correct_memory_beats_rhs_derangement_all_seeds_exact_paired_test": rhs_gate,
         "correct_memory_beats_lhs_derangement_all_seeds_exact_paired_test": lhs_gate,
-        "all_candidate_model_and_reader_parameters_update": all(
-            row["training"]["changed_model_parameter_count"] > 0
-            and row["training"]["changed_reader_parameter_count"] > 0
-            for row in per_seed
+        "all_candidate_model_parameters_update": all(
+            row["training"]["changed_model_parameter_count"] > 0 for row in per_seed
+        ),
+        "candidate_reader_address_and_temperature_remain_fixed": all(
+            row["training"]["changed_reader_parameter_count"] == 0 for row in per_seed
         ),
     }
     return {
