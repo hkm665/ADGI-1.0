@@ -33,6 +33,20 @@ jobs:
         run: python -m build
       - name: Validate distribution metadata
         run: python -m twine check --strict dist/*
+      - name: Verify wheel contains only installable ADGI package modules
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          wheel = next(Path("dist").glob("*.whl"))
+          with ZipFile(wheel) as archive:
+              names = archive.namelist()
+          unexpected = [name for name in names if name.startswith(("tests/", "scripts/"))]
+          if unexpected:
+              raise SystemExit(f"wheel unexpectedly contains repository-only files: {unexpected[:10]}")
+          if not any(name.startswith("adgi/") and name.endswith(".py") for name in names):
+              raise SystemExit("wheel contains no ADGI Python modules")
+          PY
       - name: Verify both distribution archives are present
         run: |
           python - <<'PY'
@@ -70,6 +84,7 @@ jobs:
         run: |
           /tmp/adgi-clean-install/bin/python -m pip install --upgrade pip
           /tmp/adgi-clean-install/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          /tmp/adgi-clean-install/bin/python -m pip install packaging
           if [ -f requirements.txt ]; then /tmp/adgi-clean-install/bin/python -m pip install -r requirements.txt; fi
       - name: Install built wheel with its native runtime extra
         run: |
@@ -83,8 +98,23 @@ jobs:
           /tmp/adgi-clean-install/bin/python - <<'PY'
           import adgi
           from adgi._version import __version__
+          from importlib.metadata import version
+          from packaging.version import Version
           print(f"ADGI installed version: {__version__}")
           assert adgi.__version__ == __version__
+          assert Version(version("adgi")) == Version(__version__)
+          PY
+      - name: Report unresolved license authorization gate
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import tomllib
+          metadata = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
+          license_value = metadata.get("license")
+          if not Path("LICENSE").is_file():
+              print("::warning::No owner-approved LICENSE file exists; publishing is blocked pending owner/legal approval.")
+          if isinstance(license_value, dict) and "text" in license_value:
+              print("::warning::Legacy PEP 639-deprecated license.text metadata remains; migrate only after owner approves the actual license expression and text.")
           PY
       - name: Validate installed native pretraining CLI
         run: /tmp/adgi-clean-install/bin/python -m adgi.native_pretrain --help
