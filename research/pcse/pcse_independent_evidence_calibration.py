@@ -99,6 +99,25 @@ class IndependentEvidenceCalibrator:
             "warning": None if n >= self.min_samples else "insufficient_independent_calibration_evidence",
         }
 
+    def effective_intervention(self):
+        """Return a gated product; never substitute an uncalibrated point guess."""
+        execution = self.posterior("execution_success")
+        dynamics = self.posterior("dynamics_validity")
+        eligible = execution["decision_eligible"] and dynamics["decision_eligible"]
+        lo = execution["interval_95"][0] * dynamics["interval_95"][0]
+        hi = execution["interval_95"][1] * dynamics["interval_95"][1]
+        return {
+            "decision_eligible": eligible,
+            "effective_probability": (
+                execution["mean"] * dynamics["mean"] if eligible else None
+            ),
+            "conservative_interval_95": [lo, hi] if eligible else None,
+            "execution_sample_count": execution["sample_count"],
+            "dynamics_sample_count": dynamics["sample_count"],
+            "reason": None if eligible else "both_independent_calibrators_must_meet_min_samples",
+            "assumption": "execution and dynamics validity are modeled as separate factors; dependence is not estimated",
+        }
+
     def score_validation(self, target):
         posterior = self.posterior(target)
         rows = [r for r in self._records.values()
