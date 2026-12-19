@@ -272,3 +272,7 @@ The subsequent [Independent Trust Recovery and Root Compromise Protocol v1](caus
 ---
 
 **Final audit disposition:** The research architecture is broad enough to move toward a bounded implementation design, but the repository is **not yet at implementation-freeze readiness**. The first concrete cleanup is to remove the remaining legacy request lifecycle from the lower-level specifications, then assign owners and close the P0 decisions. No code, tests, CI, merge, or deployment was performed by this audit.
+
+## 19. Additional P0 dependency: evidence migration and lineage closure
+
+The [Evidence Lineage, Migration Quarantine and Closure Proof Contract v1](causal-transportability-evidence-lineage-migration-quarantine-closure-v1.md) adds a separate P0 closure requirement for any post-incident data/evidence migration: an independently reconciled inventory-of-inventories; authenticated bounded export manifests; per-partition coverage; quarantine-only import; typed lineage/taint propagation; claim-specific revalidation or re-derivation; and a signed scoped activation gate. Merkle roots and matching hashes prove consistency of a declared set, not completeness of the source universe. Until inventory authorities, ELC assurance levels, retention/export guarantees and quarantine/activation owners are selected and evidenced, migrated content cannot be treated as current trusted evidence and implementation-freeze readiness remains NOT READY.
