@@ -318,3 +318,8 @@ These references support component design only. They do not prove ADGI's future 
 ---
 
 **Freeze:** Research-only. No code, tests, CI, PR, merge or deployment.
+
+
+## 19. Long-term preservation and proof renewal
+
+The [Long-Term Proof Preservation, Cryptographic Agility and Erasure Contract v1](causal-transportability-long-term-proof-preservation-crypto-agility-and-erasure-v1.md) defines EPM/ATPM/ARR/HVD objects for preserving and revalidating CREP proof packages across algorithm, key, trust-generation and schema transitions. Archive renewal preserves a bounded historical verification chain; it does not prove source truth, current authority or universal inventory completeness. Privacy erasure remains independent and may make reproduction unavailable.
