@@ -425,5 +425,86 @@ class NativeTransformerLanguageProviderTests(unittest.TestCase):
         self.assertIs(system.provider, sentinel)
 
 
+    def test_real_nlp_runtime_provider_and_transformer_preserve_acl_and_empty_mask(self):
+        from adgi.causal_memory import CausalMemoryRuntime, MemoryRecord
+        from adgi.nlp_system import InMemoryConversationStore, NLPConfig
+
+        model = build_model(NativeTransformerConfig(
+            vocab_size=260, d_model=32, n_layers=1, n_heads=4,
+            n_kv_heads=2, d_ff=64, max_seq_len=2048, enable_lcsi=True,
+        )).eval()
+        provider = NativeTransformerLanguageProvider(
+            model, cognitive_state_mode="cross_attention",
+            model_version="integration-test",
+        )
+        real_generate = model.generate
+        captured = []
+
+        def deterministic_semantic_output(input_ids, **kwargs):
+            # Run the real native generation path with its real LCSI tensors;
+            # replace only the sampled suffix so this integration test does
+            # not depend on random weights producing valid JSON.
+            generated = real_generate(input_ids, **kwargs)
+            captured.append({
+                key: value.detach().clone() if torch.is_tensor(value) else value
+                for key, value in kwargs.items()
+            })
+            response = json.dumps(valid_frame(), ensure_ascii=False, separators=(",", ":"))
+            suffix = torch.tensor(
+                [ByteTokenizer().encode(response, add_bos=False, add_eos=True)],
+                dtype=torch.long, device=input_ids.device,
+            )
+            return torch.cat((input_ids, suffix), dim=1)
+
+        model.generate = deterministic_semantic_output
+        memory = CausalMemoryRuntime()
+        try:
+            memory.write(MemoryRecord(
+                tenant_id="tenant-integration", domain_id="domain-integration",
+                idempotency_key="employee-e100", entity_type="FACT",
+                content="员工 E-100 属于销售部",
+                source_refs=("conversation:integration",), decay_class="STABLE",
+                importance=0.9, reliability=0.9, confidence=0.9,
+                status="ACTIVE", allowed_subjects=("alice",),
+                allowed_purposes=("conversation",),
+            ))
+
+            def scope_for(subject):
+                return lambda conversation_id: {
+                    "subject": subject, "purpose": "conversation",
+                    "tenant_id": "tenant-integration", "domain_id": "domain-integration",
+                }
+
+            config = NLPConfig(max_tokens=128, memory_token_budget=512)
+            authorized = NLPSystem(
+                provider=provider, store=InMemoryConversationStore(), config=config,
+                memory_runtime=memory, memory_scope_resolver=scope_for("alice"),
+            )
+            denied = NLPSystem(
+                provider=provider, store=InMemoryConversationStore(), config=config,
+                memory_runtime=memory, memory_scope_resolver=scope_for("mallory"),
+            )
+            authorized_result = authorized.process("authorized-c1", "查询员工 E-100")
+            denied_result = denied.process("denied-c1", "查询员工 E-100")
+
+            self.assertEqual(authorized_result["status"], "drafted")
+            self.assertEqual(denied_result["status"], "drafted")
+            self.assertEqual(len(captured), 2)
+            authorized_state, denied_state = captured
+            self.assertIn("cognitive_state_vectors", authorized_state)
+            self.assertIn("cognitive_state_mask", authorized_state)
+            self.assertTrue(authorized_state["cognitive_state_mask"].any().item())
+            self.assertIn("cognitive_state_vectors", denied_state)
+            self.assertFalse(denied_state["cognitive_state_mask"].any().item())
+            self.assertEqual(
+                authorized_state["cognitive_state_mode"], "cross_attention"
+            )
+            self.assertEqual(
+                denied_state["cognitive_state_mode"], "cross_attention"
+            )
+        finally:
+            memory.close()
+
+
 if __name__ == "__main__":
     unittest.main()
