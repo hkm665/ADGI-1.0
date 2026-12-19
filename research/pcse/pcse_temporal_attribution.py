@@ -89,7 +89,7 @@ class TemporalAttributionFilter:
         return self._marginals(self.belief)
 
     def add_feedback(self, *, event_id, event_time, commanded_action,
-                     observation=None, execution_report=None):
+                     observation=None, execution_report=None, sensor_channels=None):
         if event_id in self.events:
             raise ValueError(f"duplicate event_id: {event_id}")
         if not isinstance(event_time, (int, float)):
@@ -97,7 +97,8 @@ class TemporalAttributionFilter:
         self.events[event_id] = {
             "event_id": event_id, "event_time": event_time,
             "commanded_action": commanded_action, "observation": observation,
-            "execution_report": execution_report
+            "execution_report": execution_report,
+            "sensor_channels": sensor_channels
         }
         self._replay()
         return {"event_count": len(self.events), "replay_count": self.replay_count,
@@ -132,7 +133,10 @@ class TemporalAttributionFilter:
                                 likelihood = 1.0
                                 obs = event["observation"]
                                 if obs is not None:
-                                    channel = self.sensor_channels.get(q1, {})
+                                    channels = event.get("sensor_channels")
+                                    if channels is None:
+                                        channels = self.sensor_channels
+                                    channel = channels.get(q1, {})
                                     likelihood = sum(
                                         p_true * channel.get(true_obs, {}).get(obs, float(true_obs == obs))
                                         for true_obs, p_true in emission.items())
