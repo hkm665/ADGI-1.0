@@ -36,7 +36,7 @@ def stream(seed, noise, pattern):
     return observed, switch
 
 
-def evaluate(seed, noise, pattern, threshold):
+def evaluate(seed, noise, pattern, threshold, include_baselines=True):
     observations, switch = stream(seed, noise, pattern)
     detector = make_detector(threshold)
     events = [
@@ -50,15 +50,16 @@ def evaluate(seed, noise, pattern, threshold):
                 if x["state"] == "s0" and x["origin"] == "discovered"]
     idx = {x["event_id"]: i for i, x in enumerate(events)}
     first_accept = min((idx[x] for x in accepted), default=None)
-    b, f = BOCPD(hazard=0.04), FixedForgetting(discount=0.90)
     bp, fp = [], []
-    for y in observations:
-        bp.append(b.update(y, noise))
-        fp.append(f.update(y, noise))
+    if include_baselines:
+        b, f = BOCPD(hazard=0.04), FixedForgetting(discount=0.90)
+        for y in observations:
+            bp.append(b.update(y, noise))
+            fp.append(f.update(y, noise))
     if pattern == "stable":
         return {"seed": seed, "false_discovery": first_accept is not None,
-                "bocpd_false_alarm": any(x["B"] >= .8 for x in bp[30:]),
-                "fixed_forgetting_false_alarm": any(x["B"] >= .8 for x in fp[30:])}
+                "bocpd_false_alarm": any(x["B"] >= .8 for x in bp[30:]) if bp else None,
+                "fixed_forgetting_false_alarm": any(x["B"] >= .8 for x in fp[30:]) if fp else None}
     delay = first_accept-switch if first_accept is not None else len(observations)-switch
     bdelay = next((t-switch for t in range(switch, 90) if bp[t]["B"] >= .8), 60)
     fdelay = next((t-switch for t in range(switch, 90) if fp[t]["B"] >= .8), 60)
@@ -100,7 +101,7 @@ def main():
         calibration = {}
         calibration_upper = {}
         for threshold in THRESHOLDS:
-            rows = [evaluate(30000+i, noise, "stable", threshold)
+            rows = [evaluate(30000+i, noise, "stable", threshold, include_baselines=False)
                     for i in range(calibration_n)]
             false_count = sum(x["false_discovery"] for x in rows)
             key = str(round(threshold, 6))
