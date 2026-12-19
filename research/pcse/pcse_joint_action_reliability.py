@@ -138,8 +138,12 @@ class JointActionReliabilityCalibrator:
         correlation = covariance / denom if denom > 0 else None
         n = len(rows)
         both = counts[(1, 1)]
+        joint_alpha = params[(1, 1)]
+        joint_beta = total - joint_alpha
         return {
             "regime_id": self._regime, "sample_count": n,
+            "joint_beta_alpha": joint_alpha,
+            "joint_beta_beta": joint_beta,
             "category_counts": {f"{e}{d}": counts[(e, d)] for e, d in self.CATEGORIES},
             "category_probabilities": probs,
             "execution_marginal": p_exec,
