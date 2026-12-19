@@ -56,6 +56,19 @@ def _target_for_address(program, address):
     return None
 
 
+def _classify_constant_termination(next_address, gold_next, supervised_hops, expected_depth):
+    """Classify a constant prediction without treating a wrong constant as completion."""
+    if (
+        gold_next in CONSTANT_IDS
+        and next_address == gold_next
+        and supervised_hops == expected_depth
+    ):
+        return "correct"
+    if supervised_hops < expected_depth:
+        return "early"
+    return "incorrect"
+
+
 def train_rollout_arm(seed, schedule):
     """Train with scheduled self-rollout; never reads program['path']."""
     (_, _), (model, reader) = build_pair(seed)
@@ -76,7 +89,7 @@ def train_rollout_arm(seed, schedule):
         "examples_with_invalid_address": 0,
         "teacher_forced_transitions": 0,
         "self_conditioned_transitions": 0,
-        "early_constant_terminations": 0,
+        "early_constant_terminations": 0,\n        "incorrect_constant_terminations": 0,
         "completed_at_expected_depth": 0,
         "max_hop_exhaustions": 0,
         "by_depth": {},
@@ -100,7 +113,7 @@ def train_rollout_arm(seed, schedule):
         for row in per_example:
             bucket = rollout_coverage["by_depth"].setdefault(str(row["depth"]), {
                 "examples": 0, "supervised_hops": 0, "completed": 0,
-                "invalid_address": 0, "cycle": 0, "early_constant": 0,
+                "invalid_address": 0, "cycle": 0, "early_constant": 0,\n                "incorrect_constant": 0,
                 "max_hop_exhaustion": 0,
             })
             bucket["examples"] += 1
@@ -151,12 +164,20 @@ def train_rollout_arm(seed, schedule):
                     rollout_coverage["constant_terminations"] += 1
                     per_example[program_index]["terminated"] = True
                     bucket = rollout_coverage["by_depth"][str(per_example[program_index]["depth"])]
-                    if per_example[program_index]["supervised"] == per_example[program_index]["depth"]:
+                    termination_kind = _classify_constant_termination(
+                        next_address, gold_next,
+                        per_example[program_index]["supervised"],
+                        per_example[program_index]["depth"],
+                    )
+                    if termination_kind == "correct":
                         rollout_coverage["completed_at_expected_depth"] += 1
                         bucket["completed"] += 1
-                    else:
+                    elif termination_kind == "early":
                         rollout_coverage["early_constant_terminations"] += 1
                         bucket["early_constant"] += 1
+                    else:
+                        rollout_coverage["incorrect_constant_terminations"] += 1
+                        bucket["incorrect_constant"] += 1
                     active[program_index] = False
                 elif _target_for_address(programs[program_index], next_address) is None:
                     rollout_coverage["predicted_invalid_addresses"] += 1
@@ -204,7 +225,7 @@ def train_rollout_arm(seed, schedule):
             "completion_rate": values["completed"] / values["examples"] if values["examples"] else 0.0,
             "invalid_address_rate": values["invalid_address"] / values["examples"] if values["examples"] else 0.0,
             "cycle_rate": values["cycle"] / values["examples"] if values["examples"] else 0.0,
-            "early_constant_rate": values["early_constant"] / values["examples"] if values["examples"] else 0.0,
+            "early_constant_rate": values["early_constant"] / values["examples"] if values["examples"] else 0.0,\n            "incorrect_constant_rate": values["incorrect_constant"] / values["examples"] if values["examples"] else 0.0,
             "mean_supervised_hops": values["supervised_hops"] / values["examples"] if values["examples"] else 0.0,
         }
         for depth, values in sorted(rollout_coverage["by_depth"].items(), key=lambda item: int(item[0]))
