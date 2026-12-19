@@ -44,6 +44,11 @@ def teacher_forcing_probability(step: int, total_steps: int) -> float:
     return 0.5 * (1.0 - step / (total_steps - 1))
 
 
+def _address_hidden(model, lhs_ids):
+    """Embed the LHS address symbols exactly as the paired KV reader does."""
+    return model.token_embedding(lhs_ids)
+
+
 def _target_for_address(program, address):
     for lhs, _operator, rhs in program["records"]:
         if int(lhs) == int(address):
@@ -89,7 +94,7 @@ def train_rollout_arm(seed, schedule):
             targets = torch.tensor([
                 _target_for_address(programs[i], current[i]) for i in indices
             ], dtype=torch.long)
-            hop_losses.append(F.nll_loss(logits, targets))
+            hop_losses.append(F.cross_entropy(logits, targets))
             predicted = logits.argmax(dim=-1).tolist()
 
             for local_index, program_index in enumerate(indices):
