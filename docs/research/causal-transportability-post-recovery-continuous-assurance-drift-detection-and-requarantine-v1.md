@@ -313,3 +313,9 @@ Before implementation freeze, define and validate AP identity/partitioning/inven
 ## Related research update — monitor integrity, governance and independent audit
 
 See [Continuous Assurance Governance, Monitor Integrity, Independent Audit and Accountability Contract v1](causal-transportability-continuous-assurance-governance-monitor-integrity-independent-audit-and-accountability-v1.md). PRAP/AER must not treat a green monitor or signed CAO as complete assurance. The extension adds MTP/MCR/MPR/MIR for monitor trust, coverage, calibration and compromise; typed independence and shared-dependency analysis; role separation and NCP-governed threshold changes; AAP/AWP/AFR/RMR for independent audit and remediation; DAP/CAA/TGP/RPT for accountability, challenge and residual unknowns. Monitor silence, sampling/denominator manipulation, alert suppression and auditor capture are explicit drift classes. Audit findings and alerts are not EFA receipts and cannot clear barriers. Readiness remains NOT READY FOR IMPLEMENTATION FREEZE.
+
+
+
+## Related research update — incident response orchestration
+
+See [Continuous Assurance Incident Response, Orchestration and Degraded-Mode Control Contract v1](causal-transportability-continuous-assurance-incident-response-orchestration-and-degraded-mode-control-v1.md). CAO/AER/DIR are observation and evaluation inputs, not direct response authority. RCE/ICM/IAP preserve source events, AP scope, correlation lineage and impact closure; SPM separates severity, confidence, urgency and action authority; RDM/HCR bind exact evidence and approvals; EAM governs role routing; RAR/PDR record per-partition EFA outcomes and degraded states. Partial EFA is never global containment, and unresolved Provider handoff remains SEND_UNKNOWN until reconciled. Re-quarantine and resolution continue to require typed authority and EFA receipts.
