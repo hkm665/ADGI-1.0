@@ -22,6 +22,7 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
             "independent_orthogonal_unseen_accuracy_all_seed_depths": False,
             "fixed_identity_symmetric_encoder_unseen_accuracy_all_seed_depths": True,
             "fixed_identity_raw_encoder_unseen_accuracy_all_seed_depths": True,
+            "fixed_identity_reader_frozen": True,
             "all_arms_share_paired_schedule_per_seed": True,
         })
         self.assertEqual(status["failed_acceptance_gates"], [])
@@ -36,6 +37,8 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
         self.assertIn("fixed_identity_symmetric_encoder_unseen_accuracy_all_seed_depths",
                       status["required_acceptance_gate_names"])
         self.assertIn("all_arms_share_paired_schedule_per_seed",
+                      status["required_acceptance_gate_names"])
+        self.assertIn("fixed_identity_reader_frozen",
                       status["required_acceptance_gate_names"])
 
     def test_error_attribution_separates_record_miss_from_chain_failure(self):
