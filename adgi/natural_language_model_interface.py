@@ -1,10 +1,4 @@
-"""Sparse/factorized model interface for ADGI fixed-width natural-language codes.
-
-This is an experimental interface layer: fixed-width codes remain the stable
-sequence representation. Dictionary codes use a compact trainable table, while
-raw Unicode scalar codes use factorized high/low codepoint embeddings and
-factorized output prediction. No tokenizer or Token-ID conversion is involved.
-"""
+"""Sparse/factorized model interface for ADGI fixed-width natural-language codes."""
 from __future__ import annotations
 
 from typing import Sequence
@@ -13,7 +7,7 @@ try:
     import torch
     from torch import nn
     from torch.nn import functional as F
-except ImportError as exc:  # pragma: no cover - environment dependent
+except ImportError as exc:  # pragma: no cover
     torch = nn = F = None
     _TORCH_IMPORT_ERROR = exc
 else:
@@ -24,9 +18,12 @@ from .natural_language_codec import (
     RAW_UNICODE_BASE, RAW_UNICODE_LIMIT, UINT32_MAX,
 )
 
-UNICODE_HIGH_SIZE = (0x10FFFF >> 8) + 1
+# Unicode scalar values are split into 5 + 8 + 8 bits, avoiding a dense
+# 1.1-million-row embedding or output matrix.
+UNICODE_HIGH_SIZE = (0x10FFFF >> 16) + 1
+UNICODE_MID_SIZE = 256
 UNICODE_LOW_SIZE = 256
-INVALID_SURROGATE_HIGH = tuple(range(0xD8, 0xE0))
+INVALID_SURROGATE_MID = tuple(range(0xD8, 0xE0))
 
 
 def _require_torch() -> None:
@@ -47,7 +44,7 @@ def _validated_dictionary_codes(values: Sequence[int]) -> list[int]:
 
 if torch is not None:
     class FixedWidthCodeEmbedding(nn.Module):
-        """Embed stable 32-bit ADGI codes without allocating a dense 2^32 table."""
+        """Embed stable 32-bit ADGI codes using sparse and factorized tables."""
 
         def __init__(self, dictionary_codes: Sequence[int], d_model: int):
             super().__init__()
@@ -58,6 +55,7 @@ if torch is not None:
             self.dictionary_embedding = nn.Embedding(max(1, len(codes)), d_model)
             self.special_embedding = nn.Embedding(3, d_model, padding_idx=PAD_CODE)
             self.unicode_high_embedding = nn.Embedding(UNICODE_HIGH_SIZE, d_model)
+            self.unicode_mid_embedding = nn.Embedding(UNICODE_MID_SIZE, d_model)
             self.unicode_low_embedding = nn.Embedding(UNICODE_LOW_SIZE, d_model)
             self.d_model = d_model
 
@@ -79,24 +77,28 @@ if torch is not None:
                 dictionary_indices = safe_positions
             valid = special | raw | dictionary
             if not bool(valid.all().item()):
-                bad = int(flat[~valid][0].item())
-                raise ValueError(f"unknown fixed-width ADGI code: {bad}")
+                raise ValueError(f"unknown fixed-width ADGI code: {int(flat[~valid][0].item())}")
 
             result = torch.zeros((flat.numel(), self.d_model), device=flat.device, dtype=self.special_embedding.weight.dtype)
             if special.any():
                 result[special] = self.special_embedding(flat[special])
             if raw.any():
                 scalar = flat[raw] - RAW_UNICODE_BASE
-                high = torch.bitwise_right_shift(scalar, 8)
+                high = torch.bitwise_right_shift(scalar, 16)
+                middle = torch.bitwise_and(torch.bitwise_right_shift(scalar, 8), 0xFF)
                 low = torch.bitwise_and(scalar, 0xFF)
-                result[raw] = self.unicode_high_embedding(high) + self.unicode_low_embedding(low)
+                result[raw] = (
+                    self.unicode_high_embedding(high)
+                    + self.unicode_mid_embedding(middle)
+                    + self.unicode_low_embedding(low)
+                )
             if dictionary.any():
                 result[dictionary] = self.dictionary_embedding(dictionary_indices[dictionary])
             return result.reshape(*codes.shape, self.d_model)
 
 
     class FixedWidthCodeOutputHead(nn.Module):
-        """Factorized next-code head over specials, dictionary units and Unicode fallback."""
+        """Factorized next-code head for special, dictionary and Unicode codes."""
 
         KIND_SPECIAL = 0
         KIND_DICTIONARY = 1
@@ -108,12 +110,13 @@ if torch is not None:
                 raise ValueError("d_model must be a positive integer")
             codes = _validated_dictionary_codes(dictionary_codes)
             self.register_buffer("dictionary_codes", torch.tensor(codes, dtype=torch.long), persistent=True)
+            self.dictionary_size = len(codes)
             self.kind_head = nn.Linear(d_model, 3)
             self.special_head = nn.Linear(d_model, 3)
-            self.dictionary_head = nn.Linear(d_model, max(1, len(codes)))
+            self.dictionary_head = nn.Linear(d_model, max(1, self.dictionary_size))
             self.unicode_high_head = nn.Linear(d_model, UNICODE_HIGH_SIZE)
+            self.unicode_mid_head = nn.Linear(d_model, UNICODE_MID_SIZE)
             self.unicode_low_head = nn.Linear(d_model, UNICODE_LOW_SIZE)
-            self.dictionary_size = len(codes)
 
         def forward(self, hidden_states):
             if hidden_states.shape[-1] != self.kind_head.in_features:
@@ -122,28 +125,23 @@ if torch is not None:
             if self.dictionary_size == 0:
                 kind_logits = kind_logits.clone()
                 kind_logits[..., self.KIND_DICTIONARY] = float("-inf")
-            high_logits = self.unicode_high_head(hidden_states)
-            high_logits = high_logits.clone()
-            high_logits[..., list(INVALID_SURROGATE_HIGH)] = float("-inf")
-            special_logits = self.special_head(hidden_states)
-            special_logits = special_logits.clone()
+            special_logits = self.special_head(hidden_states).clone()
             special_logits[..., PAD_CODE] = float("-inf")
             return {
                 "kind_logits": kind_logits,
                 "special_logits": special_logits,
                 "dictionary_logits": self.dictionary_head(hidden_states),
-                "unicode_high_logits": high_logits,
+                "unicode_high_logits": self.unicode_high_head(hidden_states),
+                "unicode_mid_logits": self.unicode_mid_head(hidden_states),
                 "unicode_low_logits": self.unicode_low_head(hidden_states),
             }
 
         def loss(self, hidden_states, target_codes, *, ignore_pad: bool = True):
-            """Return total and component CE losses for fixed-width code targets."""
             if target_codes.shape != hidden_states.shape[:-1]:
                 raise ValueError("target code shape must match hidden-state batch/sequence dimensions")
             if target_codes.dtype not in (torch.int32, torch.int64) or target_codes.dtype == torch.bool:
                 raise TypeError("target codes must use int32 or int64 tensors")
-            target = target_codes.to(torch.long)
-            flat = target.reshape(-1)
+            flat = target_codes.to(torch.long).reshape(-1)
             hidden = hidden_states.reshape(-1, hidden_states.shape[-1])
             valid = flat.ne(PAD_CODE) if ignore_pad else torch.ones_like(flat, dtype=torch.bool)
             if not valid.any():
@@ -162,8 +160,7 @@ if torch is not None:
                 dictionary_indices = safe_positions
             recognized = special | raw | dictionary | (~valid)
             if not bool(recognized.all().item()):
-                bad = int(flat[~recognized][0].item())
-                raise ValueError(f"target contains unknown fixed-width ADGI code: {bad}")
+                raise ValueError(f"target contains unknown fixed-width ADGI code: {int(flat[~recognized][0].item())}")
 
             kind_target = torch.full_like(flat, self.KIND_SPECIAL)
             kind_target[dictionary] = self.KIND_DICTIONARY
@@ -178,26 +175,29 @@ if torch is not None:
             )
             if raw.any():
                 scalar = flat[raw] - RAW_UNICODE_BASE
-                high = torch.bitwise_right_shift(scalar, 8)
+                high = torch.bitwise_right_shift(scalar, 16)
+                middle = torch.bitwise_and(torch.bitwise_right_shift(scalar, 8), 0xFF)
                 low = torch.bitwise_and(scalar, 0xFF)
+                middle_logits = outputs["unicode_mid_logits"][raw].clone()
+                invalid_middle = torch.zeros_like(middle_logits, dtype=torch.bool)
+                invalid_middle[:, list(INVALID_SURROGATE_MID)] = True
+                invalid_middle &= high.eq(0).unsqueeze(-1)
+                middle_logits = middle_logits.masked_fill(invalid_middle, float("-inf"))
                 unicode_loss = (
                     F.cross_entropy(outputs["unicode_high_logits"][raw], high)
+                    + F.cross_entropy(middle_logits, middle)
                     + F.cross_entropy(outputs["unicode_low_logits"][raw], low)
                 )
             else:
                 unicode_loss = zero
             total = kind_loss + special_loss + dictionary_loss + unicode_loss
             return {
-                "loss": total,
-                "kind_loss": kind_loss,
-                "special_loss": special_loss,
-                "dictionary_loss": dictionary_loss,
-                "unicode_loss": unicode_loss,
+                "loss": total, "kind_loss": kind_loss, "special_loss": special_loss,
+                "dictionary_loss": dictionary_loss, "unicode_loss": unicode_loss,
             }
 
         @torch.no_grad()
         def predict_codes(self, hidden_states):
-            """Greedy-decode valid fixed-width codes from hidden states."""
             outputs = self.forward(hidden_states)
             kinds = outputs["kind_logits"].argmax(dim=-1)
             result = torch.empty_like(kinds, dtype=torch.long)
@@ -213,10 +213,16 @@ if torch is not None:
                 result[dictionary_mask] = self.dictionary_codes[indices]
             if unicode_mask.any():
                 high = outputs["unicode_high_logits"][unicode_mask].argmax(dim=-1)
+                middle_logits = outputs["unicode_mid_logits"][unicode_mask].clone()
+                invalid_middle = torch.zeros_like(middle_logits, dtype=torch.bool)
+                invalid_middle[:, list(INVALID_SURROGATE_MID)] = True
+                invalid_middle &= high.eq(0).unsqueeze(-1)
+                middle_logits = middle_logits.masked_fill(invalid_middle, float("-inf"))
+                middle = middle_logits.argmax(dim=-1)
                 low = outputs["unicode_low_logits"][unicode_mask].argmax(dim=-1)
-                result[unicode_mask] = RAW_UNICODE_BASE + (high << 8) + low
+                result[unicode_mask] = RAW_UNICODE_BASE + (high << 16) + (middle << 8) + low
             return result
-else:  # pragma: no cover - environment dependent
+else:  # pragma: no cover
     class FixedWidthCodeEmbedding:  # type: ignore[no-redef]
         def __init__(self, *args, **kwargs):
             _require_torch()
