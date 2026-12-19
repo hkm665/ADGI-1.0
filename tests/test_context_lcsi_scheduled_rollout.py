@@ -39,7 +39,7 @@ class LCSIScheduledRolloutTests(unittest.TestCase):
             ])
         (model, reader), evidence = train_rollout_arm(SEEDS[0], stripped)
         self.assertGreater(evidence["changed_model_parameter_count"], 0)
-        self.assertEqual(evidence["changed_reader_parameter_count"], 0)
+        self.assertGreater(evidence["changed_reader_parameter_count"], 0)
         self.assertFalse(evidence["oracle_path_read_by_training_loop"])
         self.assertEqual(evidence["teacher_forcing_probability_first"], 0.5)
         self.assertEqual(evidence["teacher_forcing_probability_last"], 0.0)
