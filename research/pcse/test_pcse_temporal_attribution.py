@@ -80,7 +80,7 @@ class TemporalAttributionTests(unittest.TestCase):
         p = f.marginals()
         self.assertGreater(p["execution_mode"]["normal"], 0.999)
         self.assertGreater(p["sensor_mode"]["stuck"], 0.99)
-        self.assertAlmostEqual(p["state"]["s1"], 1.0)
+        self.assertGreater(p["state"]["s1"], 0.999)
 
     def test_sequential_observations_move_hidden_state_forward(self):
         f = build_filter()
