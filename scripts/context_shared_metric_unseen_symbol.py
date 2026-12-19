@@ -244,12 +244,27 @@ def _query_representation_audit(model):
     )["hidden_states"][:, 3]
     contextual = 0.1 * hidden
     combined = embedding + contextual
-    ratio = contextual.norm(dim=-1) / combined.norm(dim=-1).clamp_min(1e-12)
+    embedding_norm = embedding.norm(dim=-1)
+    contextual_norm = contextual.norm(dim=-1)
+    combined_norm = combined.norm(dim=-1).clamp_min(1e-12)
+    context_to_combined = contextual_norm / combined_norm
+    context_to_embedding = contextual_norm / embedding_norm.clamp_min(1e-12)
     cosine = F.cosine_similarity(embedding, contextual, dim=-1)
     return {
-        "mean_embedding_norm": float(embedding.norm(dim=-1).mean().item()),
-        "mean_scaled_context_norm": float(contextual.norm(dim=-1).mean().item()),
-        "mean_context_component_to_combined_norm_ratio": float(ratio.mean().item()),
+        "heldout_symbol_ids": ids.tolist(),
+        "embedding_norm_by_symbol": embedding_norm.tolist(),
+        "scaled_context_norm_by_symbol": contextual_norm.tolist(),
+        "combined_norm_by_symbol": combined_norm.tolist(),
+        "context_to_combined_norm_ratio_by_symbol": context_to_combined.tolist(),
+        "context_to_embedding_norm_ratio_by_symbol": context_to_embedding.tolist(),
+        "embedding_context_cosine_by_symbol": cosine.tolist(),
+        "mean_embedding_norm": float(embedding_norm.mean().item()),
+        "mean_scaled_context_norm": float(contextual_norm.mean().item()),
+        "mean_combined_norm": float(combined_norm.mean().item()),
+        "mean_context_component_to_combined_norm_ratio": float(context_to_combined.mean().item()),
+        "min_context_component_to_combined_norm_ratio": float(context_to_combined.min().item()),
+        "max_context_component_to_combined_norm_ratio": float(context_to_combined.max().item()),
+        "mean_context_to_embedding_norm_ratio": float(context_to_embedding.mean().item()),
         "mean_embedding_context_cosine": float(cosine.mean().item()),
     }
 
