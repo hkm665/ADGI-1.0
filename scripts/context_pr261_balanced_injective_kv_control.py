@@ -42,41 +42,67 @@ def _mode(values):
     return min(counts, key=lambda x: (-counts[x], x))
 
 
-def _build_mismatch_b_map(mismatch_seed):
-    """Injectively map each held-out B factor to a distinct non-held-out B per A."""
+def _build_mismatch_address_map(mismatch_seed):
+    """Injectively remap both factors outside the entire held-out address set.
+
+    Changing only B is insufficient when the held-out inventory is a perfect
+    matching: A alone can identify the candidate. Every mapped address must
+    therefore change both A and B, remain outside the held-out inventory, and
+    be unique across all held-out symbols.
+    """
     rng = random.Random(int(mismatch_seed))
-    mapping = {}
-    heldout_pairs = set(base.HELDOUT_PAIRS)
-    for a in range(base.FACTOR_A_VALUES):
-        heldout_symbols = [
-            int(symbol_id) for symbol_id in base.HELDOUT_IDS
-            if base._factor_pair(symbol_id)[0] == a
-        ]
-        if not heldout_symbols:
-            continue
-        available_b = [
-            b for b in range(base.FACTOR_B_VALUES)
-            if (a, b) not in heldout_pairs
-        ]
-        if len(available_b) < len(heldout_symbols):
-            raise ValueError("not enough non-held-out B factors for injective mismatch")
-        for symbol_id, b_value in zip(
-            heldout_symbols, rng.sample(available_b, len(heldout_symbols))
-        ):
-            mapping[symbol_id] = b_value
-    mapped_pairs = [
-        (base._factor_pair(symbol_id)[0], b_value)
-        for symbol_id, b_value in mapping.items()
+    heldout_symbols = tuple(int(x) for x in base.HELDOUT_IDS)
+    heldout_pairs = {tuple(map(int, pair)) for pair in base.HELDOUT_PAIRS}
+    all_pairs = [
+        (a, b)
+        for a in range(base.FACTOR_A_VALUES)
+        for b in range(base.FACTOR_B_VALUES)
     ]
+    candidates = {}
+    for symbol_id in heldout_symbols:
+        original_a, original_b = base._factor_pair(symbol_id)
+        choices = [
+            pair for pair in all_pairs
+            if pair not in heldout_pairs
+            and pair[0] != original_a
+            and pair[1] != original_b
+        ]
+        rng.shuffle(choices)
+        candidates[symbol_id] = choices
+
+    # Small deterministic backtracking assignment guarantees a complete
+    # matching rather than relying on a collision-prone independent draw.
+    order = sorted(heldout_symbols, key=lambda symbol: len(candidates[symbol]))
+    mapping = {}
+    used = set()
+
+    def assign(index):
+        if index == len(order):
+            return True
+        symbol_id = order[index]
+        for pair in candidates[symbol_id]:
+            if pair in used:
+                continue
+            mapping[symbol_id] = pair
+            used.add(pair)
+            if assign(index + 1):
+                return True
+            used.remove(pair)
+            del mapping[symbol_id]
+        return False
+
+    if not assign(0):
+        raise ValueError("no injective full-address mismatch assignment exists")
+
+    mapped_pairs = list(mapping.values())
     if len(set(mapped_pairs)) != len(mapped_pairs):
-        raise AssertionError("one-sided mismatch transform is not injective")
+        raise AssertionError("full-address mismatch transform is not injective")
     if any(pair in heldout_pairs for pair in mapped_pairs):
         raise AssertionError("mismatch transform must leave held-out inventory")
-    if any(
-        b_value == base._factor_pair(symbol_id)[1]
-        for symbol_id, b_value in mapping.items()
-    ):
-        raise AssertionError("mismatch transform must change every held-out address")
+    for symbol_id, pair in mapping.items():
+        original_a, original_b = base._factor_pair(symbol_id)
+        if pair[0] == original_a or pair[1] == original_b:
+            raise AssertionError("mismatch transform must change both address factors")
     return mapping
 
 
@@ -86,7 +112,7 @@ def _encode_side(model, symbol_ids, side: str, *, mismatch_seed=None):
     role = base.QUERY_ROLE_ID if side == "query" else base.RECORD_ROLE_ID
     a_base = base.QUERY_A_BASE if side == "query" else base.RECORD_A_BASE
     b_base = base.QUERY_B_BASE if side == "query" else base.RECORD_B_BASE
-    mismatch_map = _build_mismatch_b_map(mismatch_seed) if mismatch_seed is not None else None
+    mismatch_map = _build_mismatch_address_map(mismatch_seed) if mismatch_seed is not None else None
     prompts = []
     for raw_id in symbol_ids:
         symbol_id = int(raw_id)
@@ -94,7 +120,7 @@ def _encode_side(model, symbol_ids, side: str, *, mismatch_seed=None):
         if mismatch_map is not None:
             if symbol_id not in mismatch_map:
                 raise ValueError(f"no mismatch mapping for held-out symbol {symbol_id}")
-            b_value = mismatch_map[symbol_id]
+            a_value, b_value = mismatch_map[symbol_id]
         prompts.append([
             base.BOS_ID, role, a_base + a_value, b_base + b_value, base.SEP_ID
         ])
@@ -263,7 +289,7 @@ def run(*, steps=600, programs_per_seed=PROGRAMS_PER_SEED, seeds=None):
     ]
     return {
         "schema_version": 1,
-        "experiment": "native_kv_balanced_injective_rhs_negative_control_v2",
+        "experiment": "native_kv_balanced_injective_rhs_negative_control_v3",
         "scope": (
             "depth-1 held-out synthetic KV address task; per-program RHS values "
             "are random and injective; not natural-language understanding or production evidence"
@@ -277,8 +303,9 @@ def run(*, steps=600, programs_per_seed=PROGRAMS_PER_SEED, seeds=None):
             "modes": list(MODES),
             "rhs_code_pool": [min(CODE_POOL), max(CODE_POOL)],
             "rhs_values_injective_per_program": True,
-            "mismatch_transform": "per-A injective map from held-out B factors to distinct non-held-out B factors",
+            "mismatch_transform": "full-address injective map from held-out pairs to distinct non-held-out pairs; both A and B change",
             "mismatch_transform_injective": True,
+            "mismatch_changes_both_address_factors": True,
             "mismatch_outputs_outside_heldout_inventory": True,
             "target_code_rank_randomized": True,
             "positive_accuracy_minimum": POSITIVE_MIN,
@@ -297,7 +324,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--steps", type=int, default=600)
     parser.add_argument("--programs-per-seed", type=int, default=PROGRAMS_PER_SEED)
-    parser.add_argument("--output", default="artifacts/native_kv_balanced_injective_negative_control_v2.json")
+    parser.add_argument("--output", default="artifacts/native_kv_balanced_injective_negative_control_v3.json")
     args = parser.parse_args()
     result = run(steps=args.steps, programs_per_seed=args.programs_per_seed)
     path = Path(args.output)
