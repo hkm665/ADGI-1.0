@@ -75,6 +75,7 @@ def train_rollout_arm(seed, schedule):
         "cycle_terminations": 0,
         "max_hop_exhaustions": 0,
         "examples_with_invalid_address": 0,
+        "max_hop_exhaustions": 0,
     }
 
     for step, programs in enumerate(schedule):
@@ -154,6 +155,8 @@ def train_rollout_arm(seed, schedule):
         for row in per_example:
             if row["invalid"]:
                 rollout_coverage["examples_with_invalid_address"] += 1
+            if row["supervised"] >= MAX_HOPS and not row["terminated"] and not row["invalid"]:
+                rollout_coverage["max_hop_exhaustions"] += 1
 
     changed_model = sum(
         not torch.equal(initial_model[name], parameter.detach())
@@ -162,9 +165,6 @@ def train_rollout_arm(seed, schedule):
     changed_reader = sum(
         not torch.equal(initial_reader[name], parameter.detach())
         for name, parameter in reader.named_parameters()
-    )
-    rollout_coverage["max_hop_exhaustions"] = sum(
-        1 for row in per_example if row["supervised"] >= MAX_HOPS and not row["terminated"] and not row["invalid"]
     )
     rollout_coverage["supervised_hops_per_example"] = (
         rollout_coverage["supervised_hops"] / rollout_coverage["examples"]
