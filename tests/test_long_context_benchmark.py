@@ -148,3 +148,9 @@ def test_benchmark_round_trip_rejects_identity_mismatch_before_mutation(tmp_path
     assert round_trip["identity_rejects_before_state_mutation"] is True
     # The round-trip is explicitly not evidence that the 128K-token first-milestone run completed.
     assert "not evidence" in round_trip["scope"]
+
+
+def test_small_checkpoint_profile_declares_rope_global_position_capacity_explicitly():
+    config = _small_checkpoint_profile()
+    assert config.max_seq_len == 2048
+    assert config.max_position_embeddings == 2048
