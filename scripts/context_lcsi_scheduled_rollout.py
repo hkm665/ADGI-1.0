@@ -72,6 +72,7 @@ def train_rollout_arm(seed, schedule):
         optimizer.zero_grad(set_to_none=True)
         lhs, rhs, mask = _record_tensors(programs)
         lhs_embeddings = _address_hidden(model, lhs)
+        rhs_embeddings = model.token_embedding(rhs)
         current = [int(p["query_variable"]) for p in programs]
         active = [True] * len(programs)
         probability = teacher_forcing_probability(step, len(schedule))
@@ -89,7 +90,7 @@ def train_rollout_arm(seed, schedule):
             q = _query_hidden(model, qids)
             index_tensor = torch.tensor(indices, dtype=torch.long)
             logits, _ = reader(
-                q, lhs_embeddings[index_tensor], rhs[index_tensor], mask[index_tensor],
+                q, lhs_embeddings[index_tensor], rhs_embeddings[index_tensor], mask[index_tensor],
             )
             targets = torch.tensor([
                 _target_for_address(programs[i], current[i]) for i in indices
