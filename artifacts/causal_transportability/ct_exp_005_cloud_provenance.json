@@ -1,0 +1,24 @@
+{
+  "experiment": "ADGI-CT-EXP-005",
+  "workflow_run_id": 50542225399,
+  "conclusion": "success",
+  "commit": "f23699651c8b854b0e27711e47f4ced849081cfe",
+  "runner_blob_sha1": "830802c205b5b96e8010d9b512d334f1f6f53d9d",
+  "verified": true,
+  "artifact_id": 17331342740,
+  "runtime": {
+    "python": "3.12.16",
+    "numpy": "2.5.5"
+  },
+  "validation": {
+    "py_compile": "passed",
+    "focused_tests": "4 passed",
+    "formal_replicates": "100 per scenario",
+    "bootstrap_resamples": 60,
+    "scenarios": 3
+  },
+  "invalidated_prior_run": {
+    "id": 50542040960,
+    "reason": "Bootstrap copies of a resampled source unit could be assigned to different cross-fitting folds; corrected implementation groups copies by original row identity."
+  }
+}
