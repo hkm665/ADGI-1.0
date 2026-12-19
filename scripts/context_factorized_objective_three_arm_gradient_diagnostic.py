@@ -167,16 +167,24 @@ def train_arm(seed, heldout, arm, *, steps=STEPS, initial_state=None):
         aux = (factor if arm == "factor_ce_only" else
                CONSISTENCY_WEIGHT * consistency if arm == "consistency_only" else
                factor.new_zeros(()))
-        total = main + (AUXILIARY_WEIGHT * aux if arm != "language_only" else 0.0)
+        optimized_aux = AUXILIARY_WEIGHT * aux if arm != "language_only" else factor.new_zeros(())
+        total = main + optimized_aux
 
         if step in snapshot_steps:
             g_main = _gradients(main, shared)
-            g_aux = _gradients(aux, shared) if arm != "language_only" else tuple(None for _ in shared)
+            g_aux = (_gradients(optimized_aux, shared) if arm != "language_only"
+                     else tuple(None for _ in shared))
+            factor_head_params = [(name, parameter) for name, parameter in model.named_parameters()
+                                  if name.startswith("factorized_value_head.")]
+            factor_head_grads = (_gradients(optimized_aux, factor_head_params)
+                                 if arm != "language_only" else tuple(None for _ in factor_head_params))
             snapshots[str(step)] = {
                 "main_loss": float(main.detach()),
                 "factor_ce_loss": float(factor.detach()),
                 "consistency_kl_loss": float(consistency.detach()),
-                "optimized_auxiliary_loss": float(aux.detach()),
+                "raw_auxiliary_loss": float(aux.detach()),
+                "optimized_auxiliary_loss": float(optimized_aux.detach()),
+                "factorized_value_head_aux_gradient_norm": _norm(factor_head_grads),
                 "total_loss": float(total.detach()),
                 "shared_main_gradient_norm": _norm(g_main),
                 "shared_aux_gradient_norm": _norm(g_aux),
