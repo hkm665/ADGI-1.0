@@ -37,11 +37,21 @@ def _predict_pair(x_train,a,y,x_eval):
     z=_features(x_eval)
     return z@m0,z@m1
 
-def _nuisance_predictions(x,a,y,xt,crossfit,rng):
+def _fold_assignments(n,rng,groups=None):
+    if groups is None:
+        order=rng.permutation(n); fold_id=np.empty(n,dtype=int)
+        fold_id[order]=np.arange(n)%FOLDS
+        return fold_id
+    # Bootstrap copies of one original sampling unit must stay in the same fold.
+    unique,inverse=np.unique(np.asarray(groups),return_inverse=True)
+    order=rng.permutation(len(unique)); unique_fold=np.empty(len(unique),dtype=int)
+    unique_fold[order]=np.arange(len(unique))%FOLDS
+    return unique_fold[inverse]
+
+def _nuisance_predictions(x,a,y,xt,crossfit,rng,groups=None):
     if not crossfit:
         return _predict_pair(x,a,y,x),_predict_pair(x,a,y,xt)
-    n=len(x); order=rng.permutation(n); fold_id=np.empty(n,dtype=int)
-    fold_id[order]=np.arange(n)%FOLDS
+    n=len(x); fold_id=_fold_assignments(n,rng,groups)
     p0=np.empty(n); p1=np.empty(n); t0=[]; t1=[]
     for fold in range(FOLDS):
         train=fold_id!=fold; held=~train
@@ -51,8 +61,8 @@ def _nuisance_predictions(x,a,y,xt,crossfit,rng):
         t0.append(u0); t1.append(u1)
     return (p0,p1),(np.mean(t0,axis=0),np.mean(t1,axis=0))
 
-def _estimate(x,a,y,xt,wt,truth,crossfit,rng):
-    (m0s,m1s),(m0t,m1t)=_nuisance_predictions(x,a,y,xt,crossfit,rng)
+def _estimate(x,a,y,xt,wt,truth,crossfit,rng,groups=None):
+    (m0s,m1s),(m0t,m1t)=_nuisance_predictions(x,a,y,xt,crossfit,rng,groups)
     tau_t=m1t-m0t
     e=.5
     residual=wt*(a*(y-m1s)/e-(1-a)*(y-m0s)/(1-e))
@@ -87,7 +97,7 @@ def _bootstrap_ci(seed,x,a,y,xt,sa,sb,ta,tb,draws=BOOTSTRAPS):
         si=rng.integers(0,n,n); ti=rng.integers(0,nt,nt)
         xb,ab,yb=x[si],a[si],y[si]; xtb=xt[ti]
         wb=_ratio(xb,sa,sb,ta,tb)
-        est,_=_estimate(xb,ab,yb,xtb,wb,0,True,rng)
+        est,_=_estimate(xb,ab,yb,xtb,wb,0,True,rng,groups=si)
         vals.append(est)
     return [float(v) for v in np.quantile(vals,[.025,.975])]
 
@@ -142,7 +152,7 @@ def run(replicates=100,seed=20261226,bootstraps=BOOTSTRAPS):
         "Oracle density ratios isolate cross-fitting/inference; learned selection-model uncertainty is not tested.",
         "One-dimensional Beta covariate shift only.",
         "Polynomial outcome nuisance degree six; no adaptive model selection.",
-        "Bootstrap is stratified by source/target samples and re-estimates cross-fitted outcome nuisances; 60 resamples is a computational benchmark, not a universal recommendation.",
+        "Bootstrap is stratified by source/target samples; repeated copies of an original source unit are kept in the same cross-fitting fold to prevent train/holdout leakage. 60 resamples is a computational benchmark, not a universal recommendation.",
         "Normal influence-function interval omits uncertainty in an estimated density ratio because the ratio is oracle-known.",
         "No external validity or production readiness claim."]}
 
