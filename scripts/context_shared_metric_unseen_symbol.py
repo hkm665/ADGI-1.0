@@ -238,7 +238,11 @@ def _separate_diagnostic_mode_gates(gates, diagnostic_modes):
         "_address_distribution_equivariance", "_per_hop_",
     )
     for key in list(gates):
-        if (any(key.startswith(f"{mode}_") for mode in diagnostic_modes)
+        is_diagnostic_split = any(
+            key.startswith(f"{mode}_{split}_")
+            for mode in diagnostic_modes for split in ("seen", "unseen")
+        )
+        if (is_diagnostic_split
                 and any(fragment in key for fragment in metric_fragments)):
             diagnostic[key] = gates.pop(key)
     return gates, diagnostic
