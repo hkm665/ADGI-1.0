@@ -435,6 +435,8 @@ def _train_one(seed, encoder_mode, schedule, schedule_hashes, *, label_shuffle=F
         "steps": len(schedule),
         "initial_model_sha256": initial_model_sha,
         "initial_reader_sha256": initial_reader_sha,
+        "final_model_sha256": _module_digest(model),
+        "final_reader_sha256": _module_digest(reader),
         "schedule_step_sha256": list(schedule_hashes),
         "per_step_train_only_audit_sha256": audit_hashes,
         "per_step_train_only_audit_pass_count": len(audit_hashes),
