@@ -351,3 +351,8 @@ These references are design inputs only. They do not certify ADGI verifiers, pro
 ---
 
 **Freeze:** Research-only. No code, tests, CI, PR, merge or deployment.
+
+
+## 17. Governance of normative validation profiles
+
+The [Validation Specification Governance and Anti-Rollback Contract v1](causal-transportability-validation-specification-governance-and-anti-rollback-v1.md) governs proposal, review, approval, release and activation of VPM/schema/canonicalization/test-corpus changes. A verifier must pin an approved active digest and anti-rollback checkpoint; version number or witness receipt alone does not establish semantic legitimacy. Historical VER/HVD outputs remain immutable across profile changes.
