@@ -1,27 +1,24 @@
 name: PCSE research validation
-# Revalidation trigger: event-time replay test now spans a full candidate discovery cycle.
-
 on:
   push:
     branches:
       - chatgpt/pcse-regime-shift-20261219
+      - chatgpt/pcse-multiregime-discovery-20261219
     paths:
       - "research/pcse/**"
       - ".github/workflows/pcse-research.yml"
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   pcse-cloud-validation:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout research branch
+      - name: Checkout selected research branch
         uses: actions/checkout@v4
         with:
-          ref: chatgpt/pcse-regime-shift-20261219
+          ref: ${{ github.ref }}
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -32,7 +29,7 @@ jobs:
         run: python -m compileall -q research/pcse
       - name: Run focused PCSE tests
         working-directory: research/pcse
-        run: python -m unittest -v test_pcse_action_diagnostics test_pcse_joint_belief test_pcse_execution_attribution test_pcse_temporal_attribution test_pcse_online_transition_learning test_pcse_context_discovery test_pcse_forecast_ledger test_pcse_regime_shift
+        run: python -m unittest -v test_pcse_action_diagnostics test_pcse_joint_belief test_pcse_execution_attribution test_pcse_temporal_attribution test_pcse_online_transition_learning test_pcse_context_discovery test_pcse_multiregime_discovery test_pcse_forecast_ledger test_pcse_regime_shift
       - name: Run joint hidden-state benchmark
         working-directory: research/pcse
         run: python pcse_joint_belief_benchmark.py
@@ -48,6 +45,9 @@ jobs:
       - name: Run residual-driven context discovery benchmark
         working-directory: research/pcse
         run: python pcse_context_discovery_benchmark.py
+      - name: Run multi-regime recurrence benchmark
+        working-directory: research/pcse
+        run: python pcse_multiregime_discovery_benchmark.py
       - name: Upload benchmark result
         uses: actions/upload-artifact@v4
         with:
@@ -58,4 +58,5 @@ jobs:
             research/pcse/pcse_temporal_attribution_benchmark.json
             research/pcse/pcse_online_transition_learning_benchmark.json
             research/pcse/pcse_context_discovery_benchmark.json
+            research/pcse/pcse_multiregime_discovery_benchmark.json
           if-no-files-found: error
