@@ -59,7 +59,11 @@ class LongContextRuntime:
     The model is called on every window without selecting a layer range, so its
     normal forward path executes all configured physical Transformer layers.
     Position IDs reset per window; cross-window dependencies are not claimed to
-    be equivalent to dense global attention.
+    be equivalent to dense global attention. The runtime chunks an admitted
+    serialized request into model windows, but it does not bypass the separate
+    whole-request context-budget check: a prompt larger than the declared
+    context window is rejected rather than silently truncated or streamed past
+    that admission limit.
     """
 
     def __init__(
