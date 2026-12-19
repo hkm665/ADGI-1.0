@@ -2,7 +2,7 @@ import unittest
 
 from scripts.context_44_symbol_pointer_copy_factorial import (
     ALL_KEYS, ARMS, EXCLUDED_PAIRS, HELDOUT_KEYS, HELDOUT_PAIRS,
-    PRIMARY_ARM, TRAIN_KEYS, TRAIN_PAIRS,
+    PRIMARY_ARM, ARMS, TRAIN_KEYS, TRAIN_PAIRS,
     _binomial_upper_tail, _derangement, _protocol_audit, build_seed_data,
     run,
 )
@@ -59,7 +59,17 @@ class Frozen44SymbolPointerCopyProtocolTests(unittest.TestCase):
         self.assertTrue(row["controls"]["candidate_row_permutation"]["passed"])
         self.assertTrue(row["controls"]["record_value_derangement"]["passed"])
         self.assertTrue(row["training"]["per_optimizer_step_train_only_audit"])
+        self.assertTrue(result["acceptance_gates"]["all_arms_share_paired_model_initialization_per_seed"])
+        self.assertTrue(result["acceptance_gates"]["all_arms_share_paired_training_schedule_per_seed"])
+        self.assertTrue(result["acceptance_gates"]["address_copy_top1_equivalence_all_arms_all_seeds"])
         self.assertEqual(len(result["label_shuffle_negative_control"][0]["unseen"]["rows"]), 36)
+
+    def test_all_twelve_factorial_arms_execute_with_both_controls(self):
+        result = run(steps=1, seeds=(1729,), arms=ARMS)
+        self.assertEqual(len(result["per_seed"][0]["arms"]), 12)
+        self.assertTrue(result["acceptance_gates"]["candidate_row_permutation_positive_control_all_arms_all_seeds"])
+        self.assertTrue(result["acceptance_gates"]["record_value_derangement_address_invariance_all_arms_all_seeds"])
+        self.assertTrue(result["acceptance_gates"]["address_copy_top1_equivalence_all_arms_all_seeds"])
 
 
 if __name__ == "__main__":
