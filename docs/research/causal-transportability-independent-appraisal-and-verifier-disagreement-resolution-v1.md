@@ -366,3 +366,8 @@ These are design inputs only. They do not prove ADGI verifier independence, comp
 ## Related research update — verifier appraisal supply-chain poisoning
 
 Supply-chain poisoning and independent reference-value reconstruction are specified in [Verifier Appraisal Supply-Chain Poisoning and Reference-Value Revalidation](causal-transportability-verifier-appraisal-supply-chain-poisoning-and-reference-value-revalidation-v1.md). IAP/IDM/VDR must bind the exact RVR/APR/AIM generations and shared upstream dependencies; this specialization does not replace the no-majority-vote rule.
+
+
+## Related research update — sensor and collection-path independence
+
+The [Runtime Sensor Evidence Integrity, Coverage and Multi-Source Independence](causal-transportability-runtime-sensor-evidence-integrity-coverage-and-independence-v1.md) specification extends IDM/OIM dependency analysis to sensor binaries, kernel/hypervisor, hooks, event buffers, collectors, brokers, parsers, storage, time, identity and recovery. Multiple products or dashboards do not prove independent observations. Corroboration must reconcile scope, time, semantics and common-mode dependencies; no majority vote can upgrade UNKNOWN or CONFLICTED.
