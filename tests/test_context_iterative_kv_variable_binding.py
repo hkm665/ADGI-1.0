@@ -82,6 +82,21 @@ class IterativeKVVariableBindingTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(digest_a, digest_b)
 
+    def test_end_to_end_heldout_symbol_lookup_copies_untrained_rhs_token(self):
+        from scripts.context_iterative_kv_variable_binding import _address_hidden, _query_hidden
+        (model, reader), _ = build_pair(SEEDS[0])
+        model.eval()
+        query_ids = torch.tensor([42], dtype=torch.long)
+        lhs_ids = torch.tensor([[42, 43]], dtype=torch.long)
+        rhs_ids = torch.tensor([[43, 60]], dtype=torch.long)
+        query_state = _query_hidden(model, query_ids)
+        lhs_states = _address_hidden(model, lhs_ids)
+        logits, weights = reader(
+            query_state, lhs_states, rhs_ids, torch.ones_like(lhs_ids, dtype=torch.bool),
+        )
+        self.assertEqual(int(weights.argmax(dim=-1).item()), 0)
+        self.assertEqual(int(logits.argmax(dim=-1).item()), 43)
+
     def test_candidate_trains_model_while_reader_remains_fixed(self):
         schedule, _ = make_schedule(SEEDS[0], steps=3)
         (_, _), evidence = train_arm(SEEDS[0], schedule, candidate=True)
