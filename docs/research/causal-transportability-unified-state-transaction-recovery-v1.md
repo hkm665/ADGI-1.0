@@ -40,7 +40,7 @@ EvaluationStateV1 is a structured record, not a lifecycle enum. A new dependency
 
 ### 2.3 Decision record
 
-A decision record binds one evaluation snapshot to a specific action set, loss model, ambiguity set, target population, policy version, risk result, and any human approval. A decision is not an admission permit. A cached decision result cannot authorize dispatch.
+A decision record binds one evaluation snapshot to a specific action set, loss model, ambiguity set, target population, policy version, risk result, and any human approval. A decision is not an admission permit. A cached decision result cannot authorize dispatch. Approval rejection is a terminal `APPROVAL_REJECTED` request outcome, not a return to evaluation.
 
 ### 2.4 Execution request
 
@@ -125,12 +125,13 @@ There is no global transaction across unrelated authorities, object stores, mess
 PREPARED
   -> EVALUATED
   -> HUMAN_PENDING (only if approval is required)
+  -> APPROVAL_COMMITTED
   -> ADMISSION_COMMITTED
   -> DISPATCH_COMMITTED
   -> SENT
   -> COMPLETED
 
-PREPARED / EVALUATED / HUMAN_PENDING
+PREPARED / EVALUATED / HUMAN_PENDING / APPROVAL_COMMITTED
   -> CANCELLED | EXPIRED | QUARANTINED
 
 ADMISSION_COMMITTED
@@ -145,7 +146,7 @@ SENT
 ```
 
 Forbidden transitions:
-- no transition from CANCELLED, EXPIRED, or QUARANTINED back to an executable state;
+- no transition from APPROVAL_REJECTED, CANCELLED, EXPIRED, or QUARANTINED back to an executable state;
 - no direct transition from ADMISSION_COMMITTED to SENT;
 - no worker dispatch based solely on queue visibility or cached ALLOW;
 - no automatic retry from SEND_UNKNOWN without verified provider idempotency or receipt reconciliation;
@@ -158,8 +159,9 @@ Forbidden transitions:
 | none → PREPARED | Request Registry | unique request ID; exact subject/scope/purpose/action/payload digest; nonce | request row commit | idempotent create by request ID + payload digest | none |
 | PREPARED → EVALUATED | Evaluation/Policy Orchestrator | complete EvaluationEnvelope; current required authorities; no hard stop | immutable evaluation binding commit | exact-input replay reuses result; changed input creates new request/evaluation | none |
 | EVALUATED → HUMAN_PENDING | Request Registry | approval required; exact approval challenge generated | challenge record commit | challenge ID idempotent; expired challenge replaced, not extended | none |
-| HUMAN_PENDING → EVALUATED | Approval Authority + Request Registry | valid quorum approval or explicit rejection; approval binds exact payload/revision/policy/target/action/epochs/expiry/nonce | approval consumption + request transition transaction, if same authority; otherwise signed approval receipt then request CAS | approval nonce one-use; timeout remains pending/expired, never implicit approve | approval is consumed once |
-| EVALUATED → ADMISSION_COMMITTED | Admission Authority | all hard gates pass; current ASC/vector; valid decision; approval if needed; request nonce unused; not expired | serializable transaction/CAS comparing epochs and consuming nonce while committing state | same request/nonce returns existing admission; epoch mismatch requires fresh evaluation and new request/nonce | request enters admitted queue but is not yet allowed to send |
+| HUMAN_PENDING → APPROVAL_REJECTED | Approval Authority | authorized rejection bound to exact approval challenge | rejection record commit | idempotent by challenge ID; cannot be converted to approval | terminal for this request |
+| HUMAN_PENDING → APPROVAL_COMMITTED | Approval Authority + Request Registry | valid quorum approval or explicit rejection; approval binds exact payload/revision/policy/target/action/epochs/expiry/nonce | approval consumption + request transition transaction, if same authority; otherwise signed approval receipt then request CAS | approval nonce one-use; timeout remains pending/expired, never implicit approve | approval is consumed once |
+| APPROVAL_COMMITTED (or EVALUATED when approval is not required) → ADMISSION_COMMITTED | Admission Authority | all hard gates pass; current ASC/vector; valid decision; approval if needed; request nonce unused; not expired | serializable transaction/CAS comparing epochs and consuming nonce while committing state | same request/nonce returns existing admission; epoch mismatch requires fresh evaluation and new request/nonce | request enters admitted queue but is not yet allowed to send |
 | ADMISSION_COMMITTED → CANCELLED/EXPIRED/QUARANTINED | Request/Admission Authority | cancellation, expiry, relevant epoch mismatch, authority/trust failure or policy suspension before dispatch | authoritative state CAS | idempotent terminal transition; preserve reason and event sequence | terminal for this request |
 | ADMISSION_COMMITTED → DISPATCH_COMMITTED | Dispatch Authority / controlled egress | immediately re-check all current relevant epochs, expiry, cancellation, execution epoch/kill switch, payload digest, provider route and dispatch nonce | atomic dispatch fence commit directly before controlled network handoff | same dispatch ID is deduped; ambiguous crash is SEND_UNKNOWN unless no handoff is provably possible | **irreversible egress boundary** |
 | DISPATCH_COMMITTED → SENT | Egress adapter | handoff completed and evidence of send exists | durable send observation commit | reconcile by provider request ID; do not duplicate send | external bytes may have left |
