@@ -18,7 +18,7 @@ class IterativeKVVariableBindingTests(unittest.TestCase):
         reader = IterativeKeyValueReader(32)
         query = torch.randn(2, 32)
         lhs = torch.randn(2, 12, 32)
-        rhs = torch.randn(2, 12, 32)
+        rhs = torch.arange(10, 22, dtype=torch.long).repeat(2, 1)
         mask = torch.ones(2, 12, dtype=torch.bool)
         first, _ = reader(query, lhs, rhs, mask)
         order = torch.randperm(12)
@@ -29,7 +29,7 @@ class IterativeKVVariableBindingTests(unittest.TestCase):
         torch.manual_seed(17)
         reader = IterativeKeyValueReader(32)
         lhs = torch.randn(1, 12, 32)
-        rhs = torch.randn(1, 12, 32)
+        rhs = torch.arange(10, 22, dtype=torch.long).unsqueeze(0)
         selected = 7
         query = lhs[:, selected].clone()
         _, weights = reader(query, lhs, rhs, torch.ones(1, 12, dtype=torch.bool))
@@ -41,6 +41,7 @@ class IterativeKVVariableBindingTests(unittest.TestCase):
         self.assertFalse(hasattr(reader, "key"))
         self.assertFalse(reader.address.weight.requires_grad)
         self.assertTrue(torch.equal(reader.address.weight, torch.eye(32)))
+        self.assertFalse(reader.log_temperature.requires_grad)
 
     def test_contextual_address_encoder_is_symmetric_for_query_and_lhs(self):
         from scripts.context_iterative_kv_variable_binding import _address_hidden
@@ -81,15 +82,27 @@ class IterativeKVVariableBindingTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(digest_a, digest_b)
 
-    def test_candidate_trains_reader_and_model(self):
+    def test_candidate_trains_model_while_reader_remains_fixed(self):
         schedule, _ = make_schedule(SEEDS[0], steps=3)
         (_, _), evidence = train_arm(SEEDS[0], schedule, candidate=True)
         self.assertGreater(evidence["changed_model_parameter_count"], 0)
-        self.assertGreater(evidence["changed_reader_parameter_count"], 0)
+        self.assertEqual(evidence["changed_reader_parameter_count"], 0)
         self.assertNotEqual(
             evidence["initial_parameter_sha256"],
             evidence["final_parameter_sha256"],
         )
+
+    def test_reader_copies_rhs_tokens_without_lm_head_support(self):
+        reader = IterativeKeyValueReader(8, vocab_size=64)
+        query = torch.randn(1, 8)
+        keys = torch.randn(1, 3, 8)
+        rhs_ids = torch.tensor([[42, 43, 60]], dtype=torch.long)
+        logits, weights = reader(query, keys, rhs_ids, torch.ones(1, 3, dtype=torch.bool))
+        probabilities = logits.exp()
+        self.assertTrue(torch.allclose(probabilities[0, 42], weights[0, 0]))
+        self.assertTrue(torch.allclose(probabilities[0, 43], weights[0, 1]))
+        self.assertTrue(torch.allclose(probabilities[0, 60], weights[0, 2]))
+        self.assertEqual(float(probabilities[0, 41]), 0.0)
 
     def test_candidate_inference_returns_a_token_without_oracle(self):
         (_, _), (model, reader) = build_pair(SEEDS[0])
