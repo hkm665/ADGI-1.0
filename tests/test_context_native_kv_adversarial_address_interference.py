@@ -89,3 +89,11 @@ def test_near_only_mode_uses_only_one_factor_neighbors():
         any(_hamming_one(query, row[0]) for query in program["path"])
         for row in decoys
     )
+
+
+def test_mean_returns_none_for_empty_iterables_and_generators():
+    from scripts.context_native_kv_adversarial_address_interference import _mean
+
+    assert _mean([]) is None
+    assert _mean(iter(())) is None
+    assert _mean(iter([0.25, 0.75])) == 0.5
