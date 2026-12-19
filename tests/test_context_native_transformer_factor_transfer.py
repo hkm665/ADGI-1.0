@@ -63,5 +63,5 @@ def test_actual_native_prompt_guard_rejects_namespace_ids():
     prompt = _prompt_ids([(0, 1), (2, 3)], QUERY_ROLE_ID)
     assert _validate_prompt_tokens(prompt, QUERY_ROLE_ID, 64)
     prompt[0, 2] = 50_000
-    with pytest.raises(ValueError, match="factor-A"):
+    with pytest.raises(ValueError, match="outside the vocabulary"):
         _validate_prompt_tokens(prompt, QUERY_ROLE_ID, 64)
