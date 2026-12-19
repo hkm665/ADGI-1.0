@@ -4,9 +4,6 @@ on:
   pull_request:
     branches:
       - chatgpt/add-hop-coverage-audit-20261219d
-  push:
-    branches:
-      - chatgpt/44-symbol-pointer-qk-factorial-20261219
 
 permissions:
   contents: read
