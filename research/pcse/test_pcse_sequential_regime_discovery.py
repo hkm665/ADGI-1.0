@@ -96,6 +96,26 @@ class SequentialRegimeDiscoveryTests(unittest.TestCase):
             self.add(b, e, t, n)
         self.assertEqual(a.diagnostics(), b.diagnostics())
 
+    def test_batch_ingestion_matches_incremental_replay(self):
+        events = [{"event_id": f"e{i}", "event_time": i, "state": "s0",
+                   "action": "probe", "next_state": "s1" if 30 <= i < 60 else "s0"}
+                  for i in range(90)]
+        batch, incremental = self.make(), self.make()
+        batch.add_observations(events)
+        for event in events:
+            incremental.add_observation(**event)
+        self.assertEqual(batch.diagnostics(), incremental.diagnostics())
+
+    def test_batch_duplicate_is_atomic(self):
+        m = self.make()
+        events = [{"event_id": "x", "event_time": 1, "state": "s0",
+                   "action": "probe", "next_state": "s0"},
+                  {"event_id": "x", "event_time": 2, "state": "s0",
+                   "action": "probe", "next_state": "s1"}]
+        with self.assertRaises(ValueError):
+            m.add_observations(events)
+        self.assertEqual(m.diagnostics()["event_count"], 0)
+
     def test_duplicate_and_invalid_values_rejected(self):
         m = self.make()
         self.add(m, "x", 1, "s0")
