@@ -10,6 +10,9 @@ on:
       - "research/pcse/pcse_independent_evidence_calibration_benchmark.py"
       - ".github/workflows/pcse-independent-telemetry-calibration.yml"
       - "research/pcse/README.md"
+      - "research/pcse/pcse_joint_action_reliability.py"
+      - "research/pcse/test_pcse_joint_action_reliability.py"
+      - "research/pcse/pcse_joint_action_reliability_benchmark.py"
   workflow_dispatch:
 
 permissions:
@@ -33,10 +36,16 @@ jobs:
       - name: Record exact source revision
         run: git rev-parse HEAD
       - name: Compile
-        run: python -m compileall -q research/pcse/pcse_independent_evidence_calibration.py research/pcse/test_pcse_independent_evidence_calibration.py research/pcse/pcse_independent_evidence_calibration_benchmark.py
+        run: python -m compileall -q research/pcse/pcse_independent_evidence_calibration.py research/pcse/test_pcse_independent_evidence_calibration.py research/pcse/pcse_independent_evidence_calibration_benchmark.py research/pcse/pcse_joint_action_reliability.py research/pcse/test_pcse_joint_action_reliability.py research/pcse/pcse_joint_action_reliability_benchmark.py
       - name: Focused tests
         working-directory: research/pcse
         run: python -m unittest -v test_pcse_independent_evidence_calibration
+      - name: Joint dependence tests
+        working-directory: research/pcse
+        run: python -m unittest -v test_pcse_joint_action_reliability
+      - name: Joint dependence benchmark
+        working-directory: research/pcse
+        run: python pcse_joint_action_reliability_benchmark.py
       - name: Synthetic calibration and negative-control benchmark
         working-directory: research/pcse
         run: python pcse_independent_evidence_calibration_benchmark.py
@@ -44,5 +53,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pcse-independent-telemetry-calibration-${{ github.run_id }}-${{ github.run_attempt }}
-          path: research/pcse/pcse_independent_evidence_calibration_benchmark.json
+          path: |
+            research/pcse/pcse_independent_evidence_calibration_benchmark.json
+            research/pcse/pcse_joint_action_reliability_benchmark.json
           if-no-files-found: error
