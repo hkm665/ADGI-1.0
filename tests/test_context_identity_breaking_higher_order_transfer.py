@@ -57,8 +57,17 @@ def test_three_factor_training_evaluator_reports_relabeling_invariance():
     model, training = train_one(seed=1729, steps=5)
     result = evaluate(model)
     assert training["steps"] == 5
-    assert 0.0 <= result["heldout_accuracy"] <= 1.0
-    assert 0.0 <= result["record_relabeling_invariance_accuracy"] <= 1.0
-    assert len(result["heldout_predictions"]) == 72
-    assert len(result["heldout_targets"]) == 72
-    assert len(result["relabeling_targets"]) == 72
+    assert torch.isfinite(torch.tensor(training["loss_first_20"]))
+    assert torch.isfinite(torch.tensor(training["loss_last_20"]))
+    assert len(result["heldout_predictions"]) == len(HELDOUT_TUPLES)
+    assert len(result["heldout_targets"]) == len(HELDOUT_TUPLES)
+    assert len(result["relabeling_targets"]) == len(HELDOUT_TUPLES)
+
+
+def test_zeroed_higher_order_model_fails_heldout_retrieval():
+    model = HigherOrderFactorAddressModel(dimension=12)
+    with torch.no_grad():
+        for parameter in model.parameters():
+            parameter.zero_()
+    result = evaluate(model)
+    assert result["heldout_accuracy"] < 0.50
