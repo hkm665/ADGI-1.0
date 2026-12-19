@@ -28,8 +28,8 @@ def main():
     result={"benchmark":"pcse_execution_attribution_v1",
             "execution_failure_case":failure,"normal_execution_case":normal,
             "unknown_response_proposal":proposal,
-            "limitations":["finite known candidate mechanisms","single-step discrete execution modes",
-                           "telemetry likelihoods supplied not learned","unknown candidate is not auto-activated",
+            "limitations":["finite known candidate mechanisms for attribution","single-step discrete execution modes",
+                           "telemetry likelihoods supplied not learned","unknown response signature is a proposal, not an activated transition model",
                            "synthetic deterministic observations only"]}
     Path("pcse_execution_attribution_benchmark.json").write_text(json.dumps(result,indent=2,sort_keys=True)+"\n",encoding="utf-8")
     print(json.dumps(result,indent=2,sort_keys=True))
