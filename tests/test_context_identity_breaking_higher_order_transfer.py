@@ -23,8 +23,9 @@ def test_three_factor_holdout_seals_compositions_but_not_individual_values():
     assert len(TRAIN_TUPLES) == 144
     assert len(HELDOUT_TUPLES) == 72
     assert any(len(set(value)) > 1 for value in HELDOUT_TUPLES)
-    for factor in range(6):
-        assert any(factor in value for value in TRAIN_TUPLES)
+    for position in range(3):
+        for factor in range(6):
+            assert any(value[position] == factor for value in TRAIN_TUPLES)
 
 
 def test_three_factor_model_uses_factor_tuples_and_independent_encoders():
