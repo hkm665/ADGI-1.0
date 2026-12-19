@@ -119,6 +119,7 @@ class UnseenSymbolKVBindingTests(unittest.TestCase):
     def test_unreached_hops_are_none_and_excluded_from_mass_aggregation(self):
         program = make_program(random.Random(702), 2, HELDOUT_IDS)
         expected_query = program["path"][0]
+        expected_next = program["path"][1]
         distribution = {
             str(lhs): 1.0 / len(program["records"])
             for lhs, _relation, _rhs in program["records"]
