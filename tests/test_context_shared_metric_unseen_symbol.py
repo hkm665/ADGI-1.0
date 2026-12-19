@@ -21,7 +21,9 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
             "shared_learnable_unseen_per_hop_query_identity": False,
             "independent_orthogonal_unseen_per_hop_next_token": False,
             "fixed_identity_symmetric_encoder_unseen_accuracy_all_seed_depths": True,
+            "fixed_identity_symmetric_encoder_unseen_per_hop_query_identity": True,
             "fixed_identity_raw_encoder_unseen_accuracy_all_seed_depths": True,
+            "fixed_identity_raw_encoder_unseen_per_hop_next_token": True,
             "fixed_identity_model_updates": True,
         }
         acceptance, diagnostic = _separate_diagnostic_mode_gates(
@@ -34,6 +36,10 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
         self.assertTrue(all(not value for value in diagnostic.values()))
         self.assertTrue(all(acceptance.values()))
         self.assertIn("fixed_identity_model_updates", acceptance)
+        self.assertIn("fixed_identity_symmetric_encoder_unseen_accuracy_all_seed_depths", acceptance)
+        self.assertIn("fixed_identity_symmetric_encoder_unseen_per_hop_query_identity", acceptance)
+        self.assertIn("fixed_identity_raw_encoder_unseen_accuracy_all_seed_depths", acceptance)
+        self.assertIn("fixed_identity_raw_encoder_unseen_per_hop_next_token", acceptance)
 
     def test_error_attribution_separates_record_miss_from_chain_failure(self):
         self.assertEqual(_classify_hop_error(
