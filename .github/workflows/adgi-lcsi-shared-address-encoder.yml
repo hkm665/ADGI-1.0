@@ -1,0 +1,43 @@
+name: ADGI LCSI shared address encoder factorial
+
+on:
+  pull_request:
+    branches:
+      - chatgpt/alpha89-sdist-cli-audit-20261219
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adgi-lcsi-shared-address-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  lcsi-address-factorial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch and pytest
+        run: |
+          python -m pip install --upgrade pip pytest
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile ADGI model and LCSI factorial experiment
+        run: python -m compileall -q adgi scripts/context_lcsi_shared_address_encoder_factorial.py tests/test_context_lcsi_shared_address_encoder_factorial.py
+      - name: Verify LCSI record encoder and frozen protocol contracts
+        run: python -m unittest tests.test_context_lcsi_shared_address_encoder_factorial -v
+      - name: Run five-seed LCSI versus shared Transformer address factorial
+        run: |
+          mkdir -p artifacts
+          python -m scripts.context_lcsi_shared_address_encoder_factorial --steps 600 --output artifacts/context_lcsi_shared_address_encoder_factorial.json
+      - name: Upload per-seed LCSI address encoder evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-lcsi-shared-address-encoder-factorial
+          path: artifacts/context_lcsi_shared_address_encoder_factorial.json
+          if-no-files-found: error
+          retention-days: 14
