@@ -71,5 +71,23 @@ class LCSIScheduledRolloutTests(unittest.TestCase):
         self.assertTrue(reader.training is False)
 
 
+    def test_rollout_projects_hidden_state_to_vocab_for_high_token_id(self):
+        # The reader hidden width is 32 while token ID 33 is a valid target.
+        # This catches cross-entropy being applied directly to hidden states.
+        program = {
+            "query_variable": 10,
+            "records": [(10, 6, 33)],
+            "depth": 1,
+            "target": 33,
+        }
+        (model, reader), evidence = train_rollout_arm(SEEDS[0], [[program]])
+        self.assertGreater(evidence["changed_model_parameter_count"], 0)
+        self.assertGreater(evidence["changed_reader_parameter_count"], 0)
+        self.assertEqual(evidence["teacher_forcing_probability_first"], 0.0)
+        self.assertEqual(evidence["teacher_forcing_probability_last"], 0.0)
+        self.assertTrue(model.training is False)
+        self.assertTrue(reader.training is False)
+
+
 if __name__ == "__main__":
     unittest.main()
