@@ -244,7 +244,10 @@ UNIDENTIFIED属于identification_status，不是迁移assessment值。PARTIALLY_
 - `assumption_set_ref`；
 - `sensitivity_spec_ref`；
 - `estimate_artifact_ref`；
-- `scientific_validity`；
+- `identification_status` + `identification_set_ref` + `graph_robust_identification_region_ref`；
+- `estimation_status` + `precision_status`；
+- `transport_assessment` + `reason_codes`；
+- `target_population_restriction_ref` + `support_coverage_q` + `uncovered_target_mass`（受限estimand时必填）；
 - `operational_availability`；
 - `scope`；
 - `invalidation_triggers[]`；
@@ -262,7 +265,7 @@ UNIDENTIFIED属于identification_status，不是迁移assessment值。PARTIALLY_
 3. 校验请求环境、目标人群、estimand、时间窗是否落在claim scope；
 4. 检查当前依赖版本是否仍满足revision声明；
 5. 若状态为RESTRICTED，返回精确限制；
-6. 若SUSPENDED/INVALIDATED/SUPERSEDED，默认不作为当前有效事实注入模型上下文；
+6. 若operational_availability为SUSPENDED/ARCHIVED/FROZEN，或identification_status为UNIDENTIFIED/NOT_ASSESSED，或transport_assessment为CONFLICTED/INSUFFICIENT_EVIDENCE/NOT_ASSESSED，默认不得作为已验证因果事实注入；仅可在明确标注状态和用途的诊断/研究请求中返回；SUPERSEDED只允许历史审计，不作为当前结论注入；
 7. 只有通过以上步骤，才生成materialized view/handle；
 8. 模型上下文只接收必要摘要、范围、状态、版本和引用句柄，不把“全局唯一存储”误解为所有Agent共享上下文或token自动节省。
 
