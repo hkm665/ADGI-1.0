@@ -289,3 +289,8 @@ Initial migration closure does not end lineage obligations. The [Cross-Generatio
 
 
 Cross-source lineage and quarantine are complemented by the [Cross-Authority Conflict Resolution and Evidence Reconciliation Contract v1](causal-transportability-cross-authority-conflict-resolution-and-evidence-reconciliation-v1.md). Migration closure alone does not resolve concurrent authority claims or scientific disagreement; the new contract requires scope-partitioned conflict records, typed dependency/independence analysis and claim-specific reconciliation.
+
+
+## 18. Long-term preservation and erasure-aware lineage
+
+The [Long-Term Proof Preservation, Cryptographic Agility and Erasure Contract v1](causal-transportability-long-term-proof-preservation-crypto-agility-and-erasure-v1.md) adds EPM/ARR/HVD records for long-term validation and explicitly separates original payload, linkable metadata, tombstones, validation material and archive envelopes. Deletion may make scientific reproduction unavailable; historical Claim records must be downgraded honestly rather than retaining payload solely for reproducibility.
