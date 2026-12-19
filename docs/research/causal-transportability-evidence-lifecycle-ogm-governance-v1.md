@@ -340,3 +340,100 @@ ML数据血缘研究指出，记录级provenance可以识别某条输入记录�
 
 ---
 **冻结声明：** 本文只定义研究和验收要求，不代表OGM已有这些能力，也不代表法律合规已得到认证。
+
+
+## 14. 实体身份、作用域与 revision 身份的确定性契约（本轮补齐）
+
+本节是对第7节“tenant + business domain + idempotency key”的规范化补充。此前只规定了键的外层结构，没有定义幂等键的语义输入，无法防止不同因果问题误合并，也无法防止同一问题因数据更新而重复建实体。
+
+### 14.1 三层身份，禁止混用
+
+1. **Claim identity（业务主张身份）**：回答“这是哪一个目标因果问题”。稳定，不随一次估计或数据刷新改变。
+2. **Revision identity（证据修订身份）**：回答“这一次主张由哪一组精确证据依赖和计算产物支持”。不可变；依赖或计算发生实质变化时创建新revision。
+3. **Materialized view / handle identity（读取视图身份）**：回答“当前主体在当前purpose下读取哪个revision的哪种视图”。它不是claim身份，也不能成为跨主体共享上下文的依据。
+
+### 14.2 Claim idempotency key 的规范输入
+
+先构造版本化、规范序列化的 ClaimIdentityV1，再计算确定性摘要：
+
+idempotency_key = SHA256(canonical_json(ClaimIdentityV1))
+
+外层实体键仍为：
+
+(tenant_id, business_domain_id, idempotency_key)
+
+ClaimIdentityV1 必须包含：
+- claim_kind（例如 target causal effect / mechanism claim；不同问题类型不可碰撞）；
+- target_environment_id；
+- target_population_definition_hash（包括纳入排除规则及其版本）；
+- outcome_concept_id + outcome_measurement_definition_hash；
+- intervention_contrast（treatment/control两端的协议语义摘要；不能只用自然语言名称）；
+- estimand_kind（ATE/CATE等）、effect_scale、marginal_or_conditional_definition；
+- time_zero、follow_up_horizon、目标时间窗；
+- 若为受限目标总体，restriction_rule_hash，并链接原estimand身份。
+
+必须遵守：
+- 同一个目标estimand的不同来源组合，默认属于同一claim的不同evidence revision；来源列表属于证据依赖，不是目标问题身份。
+- 不同target environment、target population、outcome definition、intervention contrast、effect scale或时间窗，必须生成不同claim identity。
+- intervention版本若改变了剂量、执行方式、共同干预或其他会改变潜在结果定义的语义，必须改变intervention contrast摘要，从而建立不同claim；仅版本标签更新而协议内容完全相同，可保留同一语义摘要，但必须保留版本血缘。
+- 受限支持子群ATE不得复用原总体claim identity；restriction rule及其语义必须进入身份摘要。
+
+### 14.3 明确排除在 Claim identity 之外的字段
+
+以下属于revision依赖、运行状态或治理元数据，不得进入稳定claim identity：
+- source environment集合及其排列；
+- dataset snapshot/version、样本量和数据追加批次；
+- graph/selection diagram版本、candidate graph集合；
+- formula AST、proof certificate、识别算法版本；
+- estimator/software版本、超参数、随机种子；
+- estimate、置信区间、precision status、transport assessment；
+- ACL policy版本、读取主体、purpose、缓存epoch；
+- 创建时间、运行时间、失效事件和审批状态。
+
+这些字段变化应触发相应的revision、重算、重新识别或治理更新，而不是无条件创建新的业务claim实体。例外：若某字段变化实质改变了上面定义的目标estimand或干预/测量语义，则必须改变ClaimIdentityV1中对应语义摘要。
+
+### 14.4 Revision identity 与不可变依赖清单
+
+每个revision必须绑定不可变的 RevisionManifest，至少包括：
+- claim_id；
+- exact source environment set（有序规范化后保存，不能把顺序当成语义）；
+- graph set及每个图的版本/hash；
+- estimand contract完整版本/hash；
+- formula AST hash与proof certificate hash；
+- 每个formula term的source binding及distribution type；
+- dataset snapshot及prepared artifact版本/hash；
+- concept mapping、measurement mapping和intervention protocol精确版本；
+- assumption set、sensitivity specification；
+- estimator/software/container版本与参数；
+- sampling design、random seed、uncertainty artifact；
+- 结果状态各轴及reason codes；
+- ACL/purpose约束引用（治理依赖另行版本化，不把读取主体写入科学revision身份）。
+
+revision_id 必须由 claim_id 与规范化RevisionManifest摘要确定，或由等价的不可变revision注册表分配；相同manifest的重复写入必须幂等。任何依赖变化不得原地修改已发布revision。只改变读取权限或purpose授权时，不得伪造新的科学revision；更新治理状态/授权事件即可。
+
+### 14.5 并发、重复与来源扩展规则
+
+- 相同ClaimIdentityV1、相同RevisionManifest：返回同一claim/revision，不重复创建。
+- 相同ClaimIdentityV1、不同RevisionManifest：创建新revision并记录supersedes/competes关系；旧revision保留。
+- 不同ClaimIdentityV1：不得因结果数值相同、变量名称相同或embedding相似而合并。
+- 两个并发candidate revision不能互相覆盖；需通过revision registry的唯一约束/乐观并发控制处理。无法判定先后或两者均有效时，保留并标记竞争证据，不能按最后写入者自动胜出。
+- 新增source属于新证据revision；若新source与旧source结论冲突，应先执行estimand/scope对齐与冲突审查，不得把冲突值平均后覆盖。
+- 同一claim跨tenant或business domain不得共享可读实体或materialized view。允许在合规隔离下复用底层计算工件，但工件引用、ACL、审计和读取结果仍必须按tenant/domain重新授权；不得从缓存命中推断读取授权。
+
+### 14.6 读取时的精确匹配
+
+检索不能只按claim文字相似度或entity key返回“最近的一条”。必须先解析请求的target estimand identity，再做字段级兼容性判断：
+- exact match：目标环境、人群、结果定义、干预对比、效应尺度和时间窗均匹配；
+- explicitly mapped compatibility：只有存在经批准、版本固定且可审计的映射时才允许；
+- mismatch：拒绝作为当前请求的已验证因果证据；可返回为背景/冲突候选，但必须标明差异字段。
+
+若请求没有提供足以确定ClaimIdentityV1的必要字段，不得静默选取一个scope最宽的claim；应要求补齐关键estimand信息，或只返回明确标注为候选的记录。
+
+### 14.7 必须保留的身份不变量
+
+1. 一个claim可有多个revision；一个revision只属于一个claim。
+2. 一个revision可依赖多个source和多个数据快照；source数量不决定claim数量。
+3. 一个claim的revision不能改变目标estimand身份；若目标estimand改变，必须创建新claim并记录derived_from关系。
+4. 新revision不得自动继承旧revision的ACTIVE状态；必须重新通过该revision所需的识别、估计、精度、迁移和治理闸门。
+5. memory handle必须固定为claim/memory identity + revision version pin；禁止不带version pin的“latest”句柄进入可审计推理链。
+6. 全局唯一只保证实体去重，不代表跨Agent共享上下文、跨tenant可读或免除每次ACL检查。
