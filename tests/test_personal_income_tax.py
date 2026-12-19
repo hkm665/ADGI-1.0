@@ -102,6 +102,27 @@ class TaxCompilerBoundaryTests(unittest.TestCase):
                 self.assertEqual(exact["calculation"]["bracket_diagnostics"]["comprehensive_without_bonus"]["rate"], exact_rate)
                 self.assertEqual(above["calculation"]["bracket_diagnostics"]["comprehensive_without_bonus"]["rate"], next_rate)
 
+    def test_explicit_personal_social_insurance_and_housing_fund_is_parsed(self):
+        result = compile_tax_chinese(
+            "居民个人，本年度累计金额：工资收入120000元，个人缴纳社保及公积金24000元"
+        )
+        self.assertEqual(result["inputs"]["special_deductions"], "24000.00")
+        self.assertIn("special_deductions", result["input_presence"])
+
+    def test_ambiguous_social_insurance_and_housing_fund_amount_is_rejected(self):
+        for phrase in ("社保公积金24000元", "三险一金24000元", "单位缴纳社保公积金24000元"):
+            with self.subTest(phrase=phrase):
+                with self.assertRaisesRegex(ValueError, "无法确认是否为个人承担"):
+                    compile_tax_chinese(
+                        f"居民个人，本年度累计金额：工资收入120000元，{phrase}"
+                    )
+
+    def test_social_insurance_mention_without_personal_amount_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "无法确认是否为个人承担"):
+            compile_tax_chinese(
+                "居民个人，本年度累计金额：工资收入120000元，社保公积金由公司代缴"
+            )
+
     def test_negative_amount_rejected(self):
         with self.assertRaises(ValueError):
             compile_tax_chinese("居民个人，本年度累计金额：工资收入-100元")
