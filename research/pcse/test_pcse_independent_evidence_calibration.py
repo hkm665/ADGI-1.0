@@ -100,5 +100,29 @@ class IndependentEvidenceCalibrationTests(unittest.TestCase):
         self.assertEqual(len(result["conservative_interval_95"]), 2)
 
 
+    def test_cross_partition_group_overlap_quarantines_both_arrival_orders(self):
+        for validation_first in (False, True):
+            m = make()
+            calibration = dict(
+                target="execution_success", event_time=1, outcome=1,
+                source="actuator_audit", partition="calibration",
+                regime_id="default", independently_verified=True,
+                failure_domain="audit_store",
+                diagnosed_failure_domain="plant_controller",
+                leakage_group="same-physical-run", label_status="final")
+            validation = dict(calibration)
+            validation.update(record_id="validation", partition="validation", outcome=0)
+            calibration["record_id"] = "calibration"
+            if validation_first:
+                m.add_record(**validation)
+                m.add_record(**calibration)
+            else:
+                m.add_record(**calibration)
+                m.add_record(**validation)
+            self.assertEqual(m.posterior("execution_success")["sample_count"], 0)
+            self.assertEqual(m.score_validation("execution_success")["count"], 0)
+            self.assertEqual(len(m.diagnostics()["quarantined_records"]), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
