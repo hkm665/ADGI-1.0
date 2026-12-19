@@ -1,0 +1,65 @@
+name: Causal transportability cloud experiments
+
+on:
+  push:
+    branches:
+      - chatgpt/causal-transportability-exp004-20261220
+
+permissions:
+  contents: read
+
+concurrency:
+  group: causal-transportability-exp004
+  cancel-in-progress: false
+
+jobs:
+  reproducible-experiments:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install isolated experiment dependency
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy>=1.26"
+      - name: Verify CT-EXP-004 runner is exactly the checked-out Git blob
+        run: |
+          expected="$(git rev-parse HEAD:experiments/causal_transportability/run_measurement_simex_exp004.py)"
+          actual="$(git hash-object experiments/causal_transportability/run_measurement_simex_exp004.py)"
+          test "$expected" = "$actual"
+          mkdir -p artifacts/causal_transportability
+          printf '{"experiment":"CT-EXP-004","commit":"%s","runner_blob":"%s","verified":true}\n' "$GITHUB_SHA" "$actual" > artifacts/causal_transportability/ct_exp_004_cloud_provenance.json
+      - name: Compile experiment code and run focused tests
+        run: |
+          python -m py_compile experiments/causal_transportability/run_measurement_simex_exp004.py
+          python -m unittest tests.test_measurement_simex_exp004 -v
+      - name: Run formal CT-EXP-004 simulation
+        run: |
+          python experiments/causal_transportability/run_measurement_simex_exp004.py --replicates 100 --seed 20261225
+      - name: Fetch and verify exact historical CT-EXP-002 source
+        run: |
+          git fetch origin chatgpt/causal-transportability-exp002-20261220
+          exp002_commit="$(git rev-parse FETCH_HEAD)"
+          git show "$exp002_commit:experiments/causal_transportability/run_estimator_comparison_exp002.py" > /tmp/run_estimator_comparison_exp002.py
+          actual="$(git hash-object /tmp/run_estimator_comparison_exp002.py)"
+          expected="083b1bd67f897b8484ba1848cf2cf16bd53b679e"
+          test "$actual" = "$expected"
+          printf '{"experiment":"CT-EXP-002","source_branch":"chatgpt/causal-transportability-exp002-20261220","source_commit":"%s","runner_blob":"%s","expected_blob":"%s","verified":true}\n' "$exp002_commit" "$actual" "$expected" > artifacts/causal_transportability/ct_exp_002_replay_provenance.json
+          python /tmp/run_estimator_comparison_exp002.py --replicates 200 --seed 20261223 --code-commit "$exp002_commit" --output artifacts/causal_transportability/ct_exp_002_exact_checkout_rerun.json
+      - name: Upload cloud experiment reports and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: causal-transportability-exp004-${{ github.sha }}
+          path: |
+            artifacts/causal_transportability/ct_exp_004_summary.json
+            artifacts/causal_transportability/ct_exp_004_cloud_provenance.json
+            artifacts/causal_transportability/ct_exp_002_replay_provenance.json
+            artifacts/causal_transportability/ct_exp_002_exact_checkout_rerun.json
+          if-no-files-found: error
+          retention-days: 30
