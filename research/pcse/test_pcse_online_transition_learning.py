@@ -68,8 +68,10 @@ class OnlineTransitionLearningTests(unittest.TestCase):
                          delayed.predictive_distribution("s0", "move"))
 
     def test_contexts_keep_distinct_transition_models(self):
-        add(self.model, "a", 1, self.s0, self.s1, context="regime-a")
-        add(self.model, "b", 2, self.s0, self.s2, context="regime-b")
+        add(self.model, "a1", 1, self.s0, self.s1, context="regime-a")
+        add(self.model, "a2", 2, self.s0, self.s1, context="regime-a")
+        add(self.model, "b1", 3, self.s0, self.s2, context="regime-b")
+        add(self.model, "b2", 4, self.s0, self.s2, context="regime-b")
         self.assertGreater(self.model.predictive_distribution("s0", "move", "regime-a")["s1"], 0.5)
         self.assertGreater(self.model.predictive_distribution("s0", "move", "regime-b")["s2"], 0.5)
 
