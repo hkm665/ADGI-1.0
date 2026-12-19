@@ -60,6 +60,10 @@ class Frozen44SymbolPointerFactorialTests(unittest.TestCase):
         )
         self.assertEqual(len(result["per_seed"]), 1)
         rows = result["per_seed"][0]["arms"]
+        schedule = result["per_seed"][0]["training_schedule"]
+        self.assertEqual(len(schedule), 1)
+        self.assertEqual(sorted(schedule[0]["query_order"]), list(range(96)))
+        self.assertEqual(sorted(schedule[0]["candidate_order"]), list(range(96)))
         self.assertEqual(len(rows), 12)
         self.assertEqual(
             {tuple(row["arm"]) for row in rows},
