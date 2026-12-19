@@ -1,0 +1,420 @@
+# ADGI 因果知识跨环境迁移：理论、识别与系统架构研究规格 v1.0
+
+- 状态：研究规格草案（Research Specification），不是实现完成声明。
+- 本文目的：先锁定迁移对象、可识别条件、证据等级、系统边界和统一基准，再决定代码实施。
+- 冻结原则：本阶段不新增模型训练、不扩张测试矩阵、不以 CI 绿灯替代理论验证；PR269 是第一阶段原型，PR270 是过早建立的第二阶段草案，二者均不得视为最终方案或生产能力。
+
+## 0. 核心结论
+
+ADGI 要实现的不是“把源环境学到的知识直接复制到目标环境”，而是一个**因果迁移编译与审计系统**：
+
+1. 明确用户想迁移的目标量（estimand）；
+2. 明确源环境、目标环境、干预版本、变量定义和数据可用性；
+3. 用因果图/selection diagram表达环境之间哪些机制相同、哪些可能变化；
+4. 先判定目标量是否可识别，再生成 transport formula；
+5. 依据公式融合多源实验与目标环境信息；
+6. 估计结果并量化抽样、结构、测量、支持域和假设不确定性；
+7. 通过迁移闸门决定完整迁移、条件迁移、局部迁移、部分识别或拒绝迁移；
+8. 将结论连同假设、来源、适用范围和失效条件写入可治理的因果记忆。
+
+**先识别，后估计；先定义目标量，后选择算法；先检查支持域与假设，后谈迁移成功。**
+
+## 1. 术语与迁移对象
+
+### 1.1 基本对象
+
+- 环境/域 (e)：一个具有明确数据生成过程、总体范围、时间窗、干预制度和测量体系的场景。
+- SCM：环境 (e) 下的结构因果模型，记作 (M_e=(U,V,F_e,P_e))。跨环境变化可发生在外生变量分布 (P_e(U))、结构方程 (F_e)、变量测量映射或干预制度。
+- Selection diagram：在因果图中用选择节点 (S) 标明哪些变量分布或生成机制可能随环境改变。(S) 是环境差异的标记，不是普通业务变量。
+- Source environment：具有可用实验/观察证据的来源环境。
+- Target environment：最终要作出因果或决策判断的目标环境。
+- Transport formula：由因果图与可识别性推导出的目标因果量表达式，明确每个分布项来自哪个环境、哪种数据。
+- Support/positivity：目标环境需要的协变量或处理组合，在来源数据中具有足够支持；完全无支持的区域不能仅靠模型外推变成已识别区域。
+
+### 1.2 不可混称的迁移对象
+
+每次请求必须选择一个或多个明确目标，不得统称为“知识迁移”：
+
+| 对象 | 目标量示例 | 不能推出的结论 |
+|---|---|---|
+| 因果效应迁移 | Target ATE/PATE、Target CATE、潜在结果均值 | 不能自动推出预测模型可用 |
+| 机制迁移 | 结构方程、因果父节点、机制参数是否稳定 | 参数相近不等于整个系统可迁移 |
+| 预测迁移 | 目标分布下风险、校准、预测误差 | 预测稳定不等于因果效应可识别 |
+| 决策迁移 | 目标效用和约束下的策略价值/最优策略 | 源环境最优策略不自动适用于目标 |
+| 语义/概念迁移 | 同一实体、事件、动作或概念在不同表达环境中的对应关系 | embedding 域不变不等于语义因果关系不变 |
+
+### 1.3 Estimand Contract（必须先冻结）
+
+每个迁移任务都必须声明：
+
+- target population / target environment；
+- intervention 与 comparator，包含版本、强度、执行方式和时间；
+- outcome 定义、测量单位、时间窗及缺失/删失处理；
+- estimand：ATE/PATE、CATE、潜在结果均值、机制参数、预测风险或策略价值；
+- effect scale：风险差、风险比、均值差、比值比、hazard ratio 等；
+- 是否为边际量或条件量；
+- 目标人群协变量分布的来源；
+- 目标数据等级及来源；
+- 允许的外推范围和业务损失边界。
+
+同一干预在不同环境中的执行版本不同，首先是 consistency/treatment-version 问题，不能先假设它们是同一个 treatment。
+
+## 2. 环境变化分类
+
+环境变化必须逐类登记，允许同时发生多种变化：
+
+1. **人群/协变量分布变化**：(P_t(X)
+e P_s(X))，机制可能稳定；若 (X) 包含所有相关效应修饰变量且有支持，可标准化。
+2. **处理分配机制变化**：(P(Amid X,e)) 改变；不等于 (P(Ymid do(A),X,e)) 改变。随机试验与目标观察策略必须分开建模。
+3. **结果机制变化**：(P(Ymid do(A),X,e)) 或结果结构方程变化；一般不能仅靠人群重加权解决。
+4. **效应修饰结构变化**：治疗效应随 (X) 改变，且目标与来源的修饰变量分布不同；必须明确目标效应尺度和可调整变量。
+5. **混杂结构变化**：新增/消失混杂路径、未测混杂或处理选择机制变化；需重新判断内部有效性与可识别性。
+6. **中介机制变化**：中介 (M) 或 (A\to M\to Y) 路径变化；总效应、直接效应、间接效应需分别定义，不能把中介当普通基线协变量调整。
+7. **测量/语义变化**：变量定义、量表、传感器、标签政策、编码体系或语言语义发生变化；先做测量不变性与实体对齐。
+8. **支持域断裂**：目标出现来源完全未覆盖的 (X) 或处理组合；相应区域不具备非参数识别基础。
+9. **干预版本变化**：同名 treatment 的剂量、执行、依从性或配套策略不同；需定义 treatment version。
+10. **干扰/网络变化**：个体之间存在影响，且网络结构、暴露映射或干扰范围跨环境变化。
+11. **时间漂移**：机制随时间变化；需区分可预测的时间趋势、突变和持续漂移。
+12. **缺失、删失和选择变化**：观测机制随环境改变；需要相应的缺失/删失识别假设。
+
+特别注意：selection diagram 中的 (S\to Y) 等箭头表示某个生成机制可能跨环境变化；它不是简单的“两个环境的均值不一样”。图结构必须结合目标 estimand 和效应尺度解释。
+
+## 3. 两条理论推理通道
+
+### 3.1 因果结构已知或部分已知：图识别通道
+
+输入：
+- source/target 的因果 DAG 或 SCM；
+- 每个环境对应的 selection diagram；
+- 目标 query，例如 (P_t(Y\mid do(A=a))) 或 (ATE_t)；
+- 每个环境实际可获得的观察/干预分布。
+
+流程：
+1. 校验图结构、变量语义和干预版本；
+2. 显式标记环境选择节点；
+3. 调用 do-calculus / transportability identification algorithm；
+4. 判断目标 query 是否可由现有分布与图假设唯一计算；
+5. 若可识别，输出 transport formula 及逐项数据来源；
+6. 若不可识别，输出阻断识别的图结构、缺失分布或额外假设，不允许改用黑箱预测冒充因果识别。
+
+已知图通道的输出应包含可审计的推导步骤或 proof certificate，而不只是一个数值。
+
+### 3.2 因果结构未知：不变性与结构学习通道
+
+输入多个环境的观察/干预数据，使用 invariant prediction、机制变化检测、因果发现、负对照和敏感性分析产生候选结构。
+
+必须遵守：
+- 不变性检验未拒绝，不等于证明机制不变；
+- 低统计功效、环境干预不足、观测等价图和遗漏变量都可能造成假不变；
+- 只允许把结果标为候选结构、部分识别或证据不足；
+- 若没有足够环境变化激发可区分机制，必须保留多个候选图；
+- 只有通过图识别、支持域和假设审查，才能进入正式迁移估计。
+
+Invariant prediction 可在其特定假设下提供识别集合和置信区间，但不应被实现为“看见跨环境准确率相近就自动认证因果关系”。
+
+## 4. 目标环境数据等级与能力边界
+
+| 等级 | 可用目标数据 | 允许的主要操作 | 禁止的越权结论 |
+|---|---|---|---|
+| T0 | 无目标数据 | 在明确 selection diagram 与强结构假设下做符号识别；声明未验证目标分布 | 不估计目标人群权重，不声称已验证目标适配 |
+| T1 | 目标无标签协变量 (X) | 检查支持域；在 S-admissibility 等条件成立时标准化已识别 CATE | 不能检验目标结果机制或隐藏效应修饰 |
+| T2 | 目标观察数据 (X,A,Y) | 进行观察机制建模、目标预测评估；在无未测混杂等条件下估计目标效应 | 相关性不能自动升级为干预效应 |
+| T3 | 目标少量标签/部分干预 | 校准、局部机制检查、有限目标效应估计与不确定性分析 | 不能把小样本无显著差异解释为等价 |
+| T4 | 目标随机干预数据 | 直接估计目标干预效应，与来源比较和校准 | 仍需处理有限样本、版本一致性、测量和支持问题 |
+
+数据“存在”不等于数据“足以识别”。每个估计器必须声明它使用了哪一级数据，以及公式中哪些项仍不可观测。
+
+## 5. 可识别条件与公式闸门
+
+### 5.1 内部有效性条件
+
+至少检查：
+- consistency：干预定义明确且版本可比；
+- exchangeability：随机分配或足够的混杂控制；
+- treatment positivity：目标分析层内每个处理均有正概率；
+- no interference，或明确建模干扰；
+- outcome/covariate measurement validity；
+- 缺失、删失、依从性处理符合对应识别假设。
+
+### 5.2 跨环境运输条件
+
+至少检查：
+- **S-admissibility / conditional exchangeability over selection**：给定已测 (X) 后，目标与来源的潜在结果/相关因果机制满足所需不变性；
+- **selection positivity**：目标中有正概率质量的效应修饰变量组合，在来源数据中有支持；
+- (X) 确实包含影响目标效应且跨环境分布不同的必要变量；
+- 目标与来源的变量定义、干预版本和结果测量可比；
+- 目标人群与 estimand 明确；
+- 所选效应尺度、边际/条件定义和模型假设一致。
+
+### 5.3 简单标准化只是一个特例
+
+在来源试验内部随机化、条件效应跨环境可交换、目标 (X) 分布可获得且满足选择 positivity 等条件下：
+
+[
+ATE_t = \mathbb{E}_{X\mid S=0}\left[
+\mathbb{E}(Y\mid A=1,X,S=1)-
+\mathbb{E}(Y\mid A=0,X,S=1)
+\right].
+]
+
+等价地，先在来源估计 (CATE_s(x))，再对目标人群的 (P_t(X)) 标准化。
+
+这条公式不能作为通用 transportability 公式。若选择图中存在其他机制变化，必须由图识别算法判断是否存在其他 transport formula。不得默认把源 ATE、多个源 ATE 的算术平均或神经网络预测当成目标 ATE。
+
+### 5.4 支持域闸门
+
+至少报告：
+- 目标与来源协变量范围/密度重叠；
+- 目标样本在来源中的支持比例；
+- sampling score 分布；
+- 权重最大值、分位数、变异系数和有效样本量（ESS）；
+- 被截断权重及截断前后 estimand 变化；
+- 无支持目标子群比例。
+
+若存在结构性无支持：
+- 不允许用极端权重或模型外推将其标记为“已识别”；
+- 可限制目标人群到有支持子群并重新定义 estimand；
+- 或输出部分识别/敏感性区间；
+- 或拒绝迁移并说明需要哪类新数据。
+
+### 5.5 效应尺度不能省略
+
+风险差、风险比、比值比、hazard ratio 等尺度可能有不同的效应修饰集合；非可折叠尺度还可能要求额外条件。DAG 本身不编码边际/条件尺度与可折叠性。必须先冻结 estimand scale，再确定最小调整集；不能无条件把所有通向结果的变量全部纳入权重模型。
+
+## 6. 多源环境融合：禁止盲目 pooling/平均
+
+每个来源 (s_i) 都应有自己的：
+- selection diagram；
+- 可提供的观察/干预分布；
+- 变量覆盖和测量版本；
+- 数据质量与内部有效性；
+- 对目标 query 的可识别贡献。
+
+多源流程：
+1. 为每个 source 单独判断可提供的因果信息；
+2. 对每个 source-target 图运行可识别性分析；
+3. 检查是否存在单一来源无法识别、但多个来源组合后可识别的 meta-transportability 情形；
+4. 由算法生成融合公式，按公式拼接信息；
+5. 对每个公式项追踪来源、样本、版本和假设；
+6. 对冲突来源保留冲突，不以简单平均消除差异。
+
+多源 meta-transportability 的关键不是“更多来源平均更稳”，而是不同来源可能提供互补的因果信息；某些来源单独不能迁移，联合信息却可能使目标效应可识别。融合规则必须由结构与公式决定。
+
+## 7. 不确定性、敏感性与拒绝机制
+
+不确定性必须拆成不同来源：
+1. 抽样不确定性；
+2. 模型/函数形式不确定性；
+3. 因果图与 selection diagram 不确定性；
+4. 环境选择/未测效应修饰假设不确定性；
+5. 测量映射和语义对齐不确定性；
+6. 支持域不足与权重不稳定；
+7. 多源冲突和数据版本不一致。
+
+必要输出：
+- 置信区间/后验区间及其覆盖假设；
+- 等价性检验的预注册 margin；
+- 效应异质性与来源间差异；
+- 目标支持域、ESS 和权重诊断；
+- 未测效应修饰/未测混杂的敏感性分析；
+- 部分识别区间；
+- 目标数据成本与补充实验建议。
+
+“未发现显著差异”不等于“效应等价”。只有置信区间完全落在预先定义的等价区间内，才可在该 margin 下支持等价；区间过宽时必须输出 insufficient evidence。
+
+## 8. 迁移状态机
+
+迁移结果至少包含以下互斥主状态：
+
+- `TRANSPORTABLE`：目标量已识别，关键假设和支持域通过审查，估计精度满足预注册要求。
+- `CONDITIONALLY_TRANSPORTABLE`：只在明确列出的结构/敏感性假设范围内可迁移。
+- `NON_TRANSPORTABLE`：目标量可识别且证据支持目标效应超出预注册等价范围。
+- `UNIDENTIFIED`：现有图和数据不能唯一识别目标量。
+- `INSUFFICIENT_EVIDENCE`：原则上可识别，但样本、区间、支持域或测量证据不足。
+- `PARTIALLY_TRANSPORTABLE`：仅对特定子群、效应分量或机制关系可迁移。
+- `CONFLICTED`：多个来源、图假设或测量版本给出无法调和的证据。
+
+状态不能只依赖单一分数；每个状态必须附带 reason codes、所需补充数据和允许使用范围。
+
+## 9. ADGI 系统架构：Transportability Compiler
+
+### 9.1 模块
+
+1. **Estimand Parser**：把自然语言请求转成 Estimand Contract；无法确定目标人群、干预版本或效应尺度时提出澄清。
+2. **Environment Registry**：登记环境、时间、总体、数据来源、抽样机制、测量体系和干预政策。
+3. **Semantic/Measurement Ontology**：维护跨环境实体、概念、事件、变量和测量版本映射；不以 token 相同或 embedding 相近代替语义等价。
+4. **Causal Structure Store**：保存 DAG、SCM、selection diagrams、图版本、边来源和结构不确定性。
+5. **Identification Engine**：运行 ID/transportability/meta-transportability 识别程序；产出公式或不可识别证书。
+6. **Formula Planner**：把公式映射到每个环境可用的观察/干预分布，验证数据是否齐备。
+7. **Evidence Fusion Engine**：按公式组合来源信息；支持多源互补，禁止无依据平均。
+8. **Estimator Portfolio**：根据 estimand、数据等级和识别公式选择标准化、inverse odds weighting、entropy balancing、outcome regression、doubly robust/AIPW、TMLE 或图公式估计器。
+9. **Diagnostics & Sensitivity**：支持域、ESS、权重、模型拟合、负对照、敏感性和部分识别。
+10. **Uncertainty Engine**：输出统计区间、等价性、结构不确定性和敏感性范围。
+11. **Transfer Gate**：根据可识别性、假设、支持域、区间和风险策略给出状态；必要时 abstain。
+12. **Causal Memory Governance**：把迁移结果作为有作用域的证据记录，而不是无条件覆盖全局知识。
+
+### 9.2 LLM 与确定性引擎职责边界
+
+- LLM：从自然语言中提出候选变量、干预、结果、环境差异、可能效应修饰因素和候选图；解释公式、生成数据需求清单。
+- 符号/统计引擎：验证图、运行识别算法、计算 transport formula、检查数据条件、估计结果和区间。
+- 证据治理层：校验来源、权限、版本、有效期和适用范围。
+
+LLM 不得仅凭文本相似度、训练记忆或模型置信度认证因果图和可迁移性。模型提出的假设必须标记为候选，并由证据或人工批准。
+
+### 9.3 输出证据包
+
+每次迁移必须生成可复核的 `TransportabilityEvidence`，至少包含：
+- query_id、estimand_contract；
+- source_env_ids、target_env_id、target_data_level；
+- graph/selection_diagram 版本和来源；
+- identification_status、proof/derivation、transport_formula；
+- formula_terms 与每项数据来源；
+- support diagnostics、ESS、weights；
+- estimator、软件/模型版本、参数；
+- estimate、CI、equivalence margin、sensitivity results；
+- transfer_status、reason_codes、abstention_reason；
+- assumptions、known violations、counterexamples；
+- data snapshot/version、created_at、valid_until、invalidation triggers。
+
+## 10. 与 OGM/全局记忆的连接
+
+因果知识不是一个无作用域的 FACT。建议建立 `CAUSAL_TRANSPORT_CLAIM` 记录，包含：
+- claim/entity key；
+- estimand 与 effect scale；
+- source/target 环境和适用人群；
+- selection diagram/SCM 版本；
+- transport formula 与推导证书；
+- 假设、支持域、数据等级；
+- 估计值、区间、敏感性与状态；
+- 数据版本、模型版本、时间戳、有效期；
+- 反例、冲突、失效触发条件和审批记录。
+
+治理原则：
+- 全局唯一 memory entity 不等于所有 Agent 共用同一模型上下文；
+- 存储可复用不意味着可跨租户、跨业务域或跨环境无条件读取；
+- 每次读取重新做 ACL 和适用范围校验；
+- 环境机制、变量定义、干预版本或数据版本变化时，局部降级/失效对应 claim，不覆盖其他环境的独立证据；
+- 不可识别或证据不足的结论也要可记录，但必须显式标为限制/拒绝结果。
+
+## 11. 统一基准设计
+
+### 11.1 SCM 生成因子
+
+每个任务有已知 ground truth，并系统控制：
+
+- 稳定机制 + 仅协变量分布变化；
+- 效应修饰变量分布变化；
+- treatment assignment policy 变化；
+- outcome mechanism / 结构方程变化；
+- 新增/移除混杂因素；
+- 中介机制变化；
+- measurement mapping / label policy 变化；
+- positivity/support 完全或部分断裂；
+- intervention version / consistency 变化；
+- missingness/censoring 变化；
+- interference/network 变化；
+- temporal drift 与突变；
+- 多源互补、来源冲突、来源质量差异；
+- 未测效应修饰与图结构不确定。
+
+### 11.2 实验正交维度
+
+- target data：T0–T4；
+- graph knowledge：真图已知、部分边已知、候选图集合、完全未知；
+- source count：单源、多个同质源、多个异质源、互补源；
+- sample size：小/中/大，含环境级聚类；
+- outcome：连续、二元、生存/删失、多变量；
+- effect scale：加性、乘性、条件与边际量；
+- semantic mapping：完全一致、可映射、歧义、错误映射；
+- target support：充分、弱重叠、局部无支持、完全无支持。
+
+### 11.3 Baselines
+
+- source-only；
+- naive pooled；
+- standardization / g-computation；
+- inverse probability / inverse odds of sampling weighting；
+- entropy balancing；
+- outcome-regression；
+- doubly robust/AIPW/TMLE；
+- ICP/invariant prediction；
+- selection-diagram transport formula；
+- meta-transportability；
+- domain-invariant representation；
+- causal matching；
+- abstain / partial-identification baseline。
+
+所有方法必须在相同 estimand、数据可用性和训练/目标分割下比较；不允许某方法使用目标结果标签而另一方法只能用无标签协变量却仍声称公平比较。
+
+### 11.4 指标
+
+- ATE/PATE bias、RMSE、绝对误差；
+- CATE error、亚群覆盖率；
+- CI coverage、平均区间宽度、等价性判定错误率；
+- false transport acceptance（最重要的安全指标）；
+- false rejection、abstention accuracy、selective risk；
+- support overlap、ESS、weight concentration；
+- formula identification accuracy / proof checker accuracy；
+- 多源互补识别成功率；
+- 对结构、测量、干预版本错误的检测率；
+- 目标标签成本、需要补充的实验数、检测延迟；
+- 记忆失效/撤销延迟与跨环境误用率。
+
+### 11.5 必须设置的负对照
+
+- 故意隐藏真实效应修饰变量；
+- 加入未观测混杂或 (S\to Y) 机制变化；
+- 目标支持域落在来源之外；
+- 目标测量单位/编码发生未映射变化；
+- treatment 名称相同但版本不同；
+- 破坏随机分配声明；
+- 环境标签置换；
+- 目标结果机制变化但只给目标无标签 (X)；
+- 多源中注入一个错误来源；
+- 只改变 baseline，确认不误报非截距因果效应漂移。
+
+### 11.6 验收原则
+
+- 先冻结 SCM 生成器、estimand、目标数据等级、分割和门槛；
+- 按 seed × SCM family × shift type × target-data level 报告；
+- 报告最差任务、最差 seed、错误迁移案例，不只报平均；
+- 预注册 false-transfer 风险上限和区间覆盖标准；
+- 识别失败必须正确拒绝；支持域断裂不得被外推模型“修复”为通过；
+- 不允许看完结果再改阈值、换 split 或重复抽样覆盖失败；
+- 机制识别、统计估计、预测表现和决策收益分别验收，不互相代替。
+
+## 12. 当前 PR 的准确定位
+
+### PR269
+
+当前仅是两 token factors、单 numeric outcome、平衡 factorial 的系数稳定性原型。它可以展示 source block spread、target block 事后系数变化、baseline delta 和 pooled prediction RMSE 的区分，但没有 selection diagram、通用 transport formula、目标协变量标准化、多源 meta-transportability 或有限样本区间。因此不能称为完整 transportability engine。
+
+### PR270
+
+PR270 是在 PR269 理论边界尚未完整审定前过早建立的 block-level Welch interval 扩展。它只覆盖独立 block 采样假设下的一个窄统计层，不解决图识别、目标人群权重、支持域、隐藏效应修饰、多源互补或语义对齐。按研究顺序冻结，不以其代码或排队 CI 作为研究完成证据。
+
+## 13. 实施顺序建议
+
+1. **阶段 A：理论与契约冻结**——estimand schema、环境/测量/干预版本规范、selection diagram 表达和状态机。
+2. **阶段 B：识别内核**——已知图的 ID/transportability/meta-transportability，公式和不可识别证书。
+3. **阶段 C：数据/估计层**——目标数据等级、标准化/加权/DR estimator、支持域和敏感性。
+4. **阶段 D：未知图候选层**——invariance、机制变化检测、图不确定性，不越权认证。
+5. **阶段 E：统一 SCM benchmark**——多源、各类 shift、负对照、错误迁移率和覆盖率。
+6. **阶段 F：记忆治理集成**——证据包、作用域、ACL、失效/冲突处理。
+7. **阶段 G：自然语言/语义接入**——LLM 负责候选解析，确定性内核负责识别与认证。
+
+每阶段先做设计评审，再一次性安排实现与连线验收；不为单个小测试反复重跑全套 CI。
+
+## 14. 核心参考文献
+
+1. Pearl, J. & Bareinboim, E. (2014). *External validity: From do-calculus to transportability across populations*. Statistical Science 29(4), 579–595. https://doi.org/10.1214/14-STS486
+2. Bareinboim, E. & Pearl, J. (2013). *A General Algorithm for Deciding Transportability of Experimental Results*. Journal of Causal Inference 1(1), 107–134. https://doi.org/10.1515/jci-2012-0004
+3. Bareinboim, E. & Pearl, J. (2013). *Meta-Transportability of Causal Effects: A Formal Approach*. AISTATS / PMLR 31, 135–143. https://proceedings.mlr.press/v31/bareinboim13a.html
+4. Peters, J., Bühlmann, P. & Meinshausen, N. (2016). *Causal inference by using invariant prediction: identification and confidence intervals*. JRSS B 78(5), 947–1012. https://doi.org/10.1111/rssb.12167
+5. Dahabreh, I. J. et al. (2017). *Transportability of Trial Results Using Inverse Odds of Sampling Weights*. American Journal of Epidemiology 186(8), 1010–1014. https://doi.org/10.1093/aje/kwx164
+6. Dahabreh, I. J. et al. (2021). *Study Designs for Extending Causal Inferences From a Randomized Trial to a Target Population*. American Journal of Epidemiology 190(8), 1632–1642. https://doi.org/10.1093/aje/kwaa270
+7. Manke-Reimers, F. et al. (2025). *When, why and how are estimated effects transported between populations? A scoping review*. European Journal of Epidemiology 40, 255–273. https://doi.org/10.1007/s10654-025-01217-w
+8. Mahajan, D., Tople, S. & Sharma, A. (2021). *Domain Generalization using Causal Matching*. ICML / PMLR 139, 7313–7324. https://proceedings.mlr.press/v139/mahajan21b.html
+
+---
+**冻结声明：** 本文是研究规格，不代表算法已经实现、实验已经通过或具备生产决策能力。所有未识别、未验证或依赖强假设的结论必须保留其限制与拒绝状态。
