@@ -1,0 +1,53 @@
+name: Causal transportability EXP-005 cloud experiment
+
+on:
+  push:
+    branches:
+      - chatgpt/causal-transportability-exp005-20261220
+
+permissions:
+  contents: read
+
+concurrency:
+  group: causal-transportability-exp005
+  cancel-in-progress: false
+
+jobs:
+  crossfit-inference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install isolated experiment dependency
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy>=1.26"
+      - name: Verify exact runner blob
+        run: |
+          expected="$(git rev-parse HEAD:experiments/causal_transportability/run_crossfit_inference_exp005.py)"
+          actual="$(git hash-object experiments/causal_transportability/run_crossfit_inference_exp005.py)"
+          test "$expected" = "$actual"
+          mkdir -p artifacts/causal_transportability
+          printf '{"experiment":"CT-EXP-005","commit":"%s","runner_blob":"%s","verified":true}\n' "$GITHUB_SHA" "$actual" > artifacts/causal_transportability/ct_exp_005_cloud_provenance.json
+      - name: Compile and run focused tests
+        run: |
+          python -m py_compile experiments/causal_transportability/run_crossfit_inference_exp005.py
+          python -m unittest tests.test_crossfit_inference_exp005 -v
+      - name: Run formal preregistered simulation
+        run: |
+          python experiments/causal_transportability/run_crossfit_inference_exp005.py --replicates 100 --seed 20261226 --bootstraps 60
+      - name: Upload experiment outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: causal-transportability-exp005-${{ github.sha }}
+          path: |
+            artifacts/causal_transportability/ct_exp_005_summary.json
+            artifacts/causal_transportability/ct_exp_005_cloud_provenance.json
+          if-no-files-found: error
+          retention-days: 30
