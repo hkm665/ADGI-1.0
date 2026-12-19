@@ -61,7 +61,7 @@ class UnseenSymbolKVBindingTests(unittest.TestCase):
         }
         trace = [{
             "query": wrong_query, "top1_lhs": wrong_query,
-            "predicted_next": CONSTANT_IDS[0],
+            "predicted_next": program["path"][1],
             "address_distribution_by_lhs": distribution,
             "top1_weight": 1.0 / len(program["records"]),
             "attention_entropy": 1.0,
@@ -92,6 +92,15 @@ class UnseenSymbolKVBindingTests(unittest.TestCase):
         trace = [{
             "query": expected_query, "top1_lhs": wrong_lhs,
             "predicted_next": expected_next,
+            "address_distribution_by_lhs": distribution,
+            "top1_weight": 1.0 / len(program["records"]),
+            "attention_entropy": 1.0,
+        }, {
+            # Complete the second hop correctly so this test isolates the
+            # first-hop retrieval miss instead of also testing early termination.
+            "query": expected_next,
+            "top1_lhs": expected_next,
+            "predicted_next": program["target"],
             "address_distribution_by_lhs": distribution,
             "top1_weight": 1.0 / len(program["records"]),
             "attention_entropy": 1.0,
