@@ -92,7 +92,7 @@ def test_multidocument_causal_retrieval_backend_supports_structured_state_and_ch
     rows = [
         {
             "id": f"causal-doc-{i}",
-            "text": (f"causal retrieval document {i} with prior evidence. " * 12),
+            "text": (f"causal retrieval document {i} with prior evidence. " * (3 + 4 * i)),
             "license_status": "internal_owned",
             "license_ref": "internal-test-fixture",
             "acquisition_ref": "generated-test-fixture",
@@ -107,8 +107,8 @@ def test_multidocument_causal_retrieval_backend_supports_structured_state_and_ch
     args = SimpleNamespace(
         data=str(corpus), tokenizer_artifact=str(tokenizer_path),
         output=str(checkpoint), report=str(report_path), profile="smoke",
-        chunk_size=8, memory_slots=4, chunk_latents=2,
-        memory_backend="causal_retrieval", causal_retrieval_slots=2,
+        chunk_size=8, memory_slots=32, chunk_latents=2,
+        memory_backend="causal_retrieval", causal_retrieval_slots=32,
         causal_temporal_decay=1e-4,
         gradient_horizon_chunks=2, memory_aux_loss_coefficient=0.05,
         validation_fraction=0.25, documents_per_step=2, epochs=1,
@@ -127,7 +127,8 @@ def test_multidocument_causal_retrieval_backend_supports_structured_state_and_ch
     assert result["memory_state_layout"]["kind"] == "CausalMemoryState"
     assert result["memory_state_layout"]["fields"]["keys"]["shape"][0] == 1
     assert result["memory_state_layout"]["fields"]["keys"]["device"] == "cpu"
-    assert result["memory_state_layout"]["memory_count_max"] <= args.memory_slots
+    assert result["memory_state_layout"]["memory_count_max"] <= args.causal_retrieval_slots
+    assert result["memory_state_layout"]["memory_count_min"] < result["memory_state_layout"]["memory_count_max"]
     assert result["memory_state_layout_observations"]
     # Aggregate memory-count range must not mutate the first document snapshot.
     first_layout = result["memory_state_layout_observations"][0]["layout"]
