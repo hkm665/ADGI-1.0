@@ -90,6 +90,39 @@ def test_memory_capacity_is_bounded_and_ids_remain_monotonic():
     assert len(set(state.memory_ids[0].tolist())) == 2
 
 
+def test_eviction_uses_importance_and_temporal_decay_and_preserves_survivor_ids():
+    torch.manual_seed(109)
+    runtime = _runtime(capacity=2, retrieval_slots=2)
+    runtime.temporal_decay = 0.1
+    with torch.no_grad():
+        runtime.key_projection.weight.zero_()
+        runtime.importance_projection.weight.zero_()
+        runtime.importance_projection.bias.zero_()
+    state = runtime.empty_state(1, device="cpu", dtype=torch.float32)
+    for index in range(2):
+        start = index * 3
+        state = runtime.write(
+            torch.randn(1, 3, 8), state,
+            position_start=start, position_end=start + 3,
+        )
+    # Make the retention ordering explicit and deterministic:
+    # entry 0: 0.99 * exp(-0.7), entry 1: 0.20 * exp(-0.4).
+    state = replace(
+        state,
+        importance=torch.tensor([[0.99, 0.20]]),
+        timestamps=torch.tensor([[2, 5]]),
+    )
+    state = runtime.write(
+        torch.randn(1, 3, 8), state,
+        position_start=6, position_end=9,
+    )
+    # The new entry has importance 0.75 (zero key similarity => novelty 1).
+    # Entry 0 outranks entry 1 after age decay, so entry 1 is evicted.
+    assert state.memory_ids.tolist() == [[0, 2]]
+    assert state.next_memory_id.tolist() == [3]
+    assert state.timestamps.tolist() == [[2, 8]]
+
+
 def test_memory_rejects_overlapping_or_future_parent_links():
     runtime = _runtime()
     state = runtime.empty_state(1, device="cpu", dtype=torch.float32)
