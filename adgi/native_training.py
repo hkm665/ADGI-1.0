@@ -966,6 +966,10 @@ def train_native_transformer(
             allow_multi_round_transition=allow_multi_round_transition,
             expected_base_fingerprint_manifest=base_fingerprint_manifest,
         )
+        if restored["training_state"].get("resume_supported", True) is False:
+            raise ValueError(
+                "partial inference snapshot is not resumable; start a new run or resume from an epoch-boundary checkpoint"
+            )
         if tokenizer_metadata is not None and dict(restored["tokenizer_metadata"]) != dict(tokenizer_metadata):
             raise ValueError("checkpoint tokenizer/data metadata does not match the requested training corpus")
         prior_state = restored["training_state"]
