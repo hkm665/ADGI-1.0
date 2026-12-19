@@ -175,7 +175,7 @@ def main() -> None:
     report = audit_transportability(dataset, args.effect_tolerance, args.prediction_rmse_tolerance)
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({
         "effect_transportability_status": report["effect_transportability_status"],
         "prediction_transfer_status": report["prediction_transfer_status"],
