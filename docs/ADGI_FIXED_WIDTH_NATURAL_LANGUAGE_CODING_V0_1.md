@@ -86,3 +86,28 @@ but 32-bit fixed-width storage can still expand English text substantially.
 The next experiment must compare alternative fixed widths and codebook
 coverage on a held-out multilingual corpus, and must measure model compute
 separately from serialized storage.
+
+
+## Model-side interface prototype
+
+A separate PyTorch interface now provides:
+
+- A sparse dictionary-code embedding table addressed by the stable 32-bit codes.
+- Factorized Unicode fallback embeddings: the scalar is split into high and low
+  codepoint components rather than allocating 1.1 million full-width rows.
+- A factorized output head with separate special-code, dictionary-code, and
+  Unicode-fallback branches.
+- A training loss for the code-family selector and the corresponding subheads,
+  plus greedy generation that masks invalid surrogate codepoints and PAD.
+
+This keeps the fixed-width code as the stable external identity. The embedding
+lookup is a parameter-address mechanism, not a second text tokenizer. The
+interface is currently tested as a standalone PyTorch module; it has **not**
+yet been integrated into `ADGINativeTransformer.forward`, the pretraining
+dataloader, checkpoint loading, or the end-to-end generation provider. Those
+integration contracts are the next gate.
+
+Local isolated verification now covers 15 tests across the codec and model
+interface, including backpropagation through dictionary and Unicode output
+branches. This is interface-level evidence, not an end-to-end language-model
+training result.
