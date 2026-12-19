@@ -21,7 +21,9 @@ def test_query_and_record_symbol_namespaces_are_disjoint_and_opaque():
 def test_heldout_factor_compositions_are_absent_but_each_factor_is_seen():
     assert set(TRAIN_PAIRS).isdisjoint(HELDOUT_PAIRS)
     assert len(TRAIN_PAIRS) + len(HELDOUT_PAIRS) == len(ALL_PAIRS)
-    for factor in range(4):
+    assert len(HELDOUT_PAIRS) == 12
+    assert any(a != b for a, b in HELDOUT_PAIRS)
+    for factor in range(6):
         assert any(a == factor or b == factor for a, b in TRAIN_PAIRS)
 
 
@@ -38,6 +40,8 @@ def test_training_and_heldout_evaluator_emit_separate_positive_and_negative_cont
     result = evaluate(model)
     assert training["steps"] == 5
     assert 0.0 <= result["heldout_accuracy"] <= 1.0
-    assert 0.0 <= result["attribute_permutation_accuracy"] <= 1.0
+    assert 0.0 <= result["record_attribute_corruption_original_identity_accuracy"] <= 1.0
+    assert 0.0 <= result["record_relabeling_equivariance_accuracy"] <= 1.0
     assert len(result["heldout_predictions"]) == len(HELDOUT_PAIRS)
     assert len(result["heldout_targets"]) == len(HELDOUT_PAIRS)
+    assert len(result["relabel_equivariance_targets"]) == len(HELDOUT_PAIRS)
