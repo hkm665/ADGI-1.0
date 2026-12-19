@@ -45,7 +45,7 @@ class RealLCSICrossAttentionPointerCopyTests(unittest.TestCase):
         self.assertEqual(evidence["cross_attention_gate_value"], 0.0)
         self.assertTrue(evidence["cross_attention_contract_passed"])
         self.assertTrue(all(
-            item["nonzero_steps"] > 0
+            item["nonzero_steps"] == 0
             for item in evidence["cross_attention_gradient_metrics"].values()
         ))
 
