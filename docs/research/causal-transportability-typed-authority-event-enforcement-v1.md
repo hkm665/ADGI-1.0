@@ -250,3 +250,7 @@ TED ordering remains the enforcement mechanism for consequential late events, bu
 ## Related research update — evidence custody versus authority enforcement
 
 The [End-to-End Evidence Custody, Receipts, Cross-System Consistency and Audit](causal-transportability-end-to-end-evidence-custody-receipts-cross-system-consistency-and-audit-v1.md) specification explicitly separates evidence movement receipts (ETM/ESR/EHR/ECCP) from typed authority events, ICP completeness proofs, EFA barrier receipts and source activation. A complete custody chain cannot grant permission, authorize dispatch or clear an enforcement barrier; an EFA receipt cannot prove the underlying source evidence was complete.
+
+## Related research update — post-recovery continuous assurance
+
+See [Post-Recovery Continuous Assurance, Drift Detection and Re-Quarantine](causal-transportability-post-recovery-continuous-assurance-drift-detection-and-requarantine-v1.md). RAC is only a scoped activation-time decision; ongoing eligibility requires AP-bound PRAP/CAO/AER, drift classification, freshness/freeze detection, fleet adoption and monitor independence. Re-quarantine must use typed authority and EFA ordering; monitoring alerts and SLOs are not enforcement proofs.
