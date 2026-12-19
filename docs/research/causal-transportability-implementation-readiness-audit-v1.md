@@ -255,6 +255,10 @@ Do not start at step 7 before the evidence and policy objects it enforces have s
 - The transactional outbox pattern atomically records local business state and an event for later delivery; duplicate delivery still requires idempotent consumers. It does not imply exactly-once external side effects. https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html
 - These references inform design boundaries only. They do not prove ADGI's proposed coordinator, SCC, epochs, Admission/Dispatch fences or provider adapters are implemented or secure.
 
+## 16. Additional P0 dependency: independent trust recovery
+
+The subsequent [Independent Trust Recovery and Root Compromise Protocol v1](causal-transportability-independent-trust-recovery-root-compromise-v1.md) adds an unresolved P0 dependency: independent Recovery Authority custody and bootstrap, routine-versus-emergency root rotation, witness quorum/split-view detection, and historical evidence adjudication. This expands the owner-decision set; it does not change the audit disposition.
+
 ---
 
 **Final audit disposition:** The research architecture is broad enough to move toward a bounded implementation design, but the repository is **not yet at implementation-freeze readiness**. The first concrete cleanup is to remove the remaining legacy request lifecycle from the lower-level specifications, then assign owners and close the P0 decisions. No code, tests, CI, merge, or deployment was performed by this audit.
