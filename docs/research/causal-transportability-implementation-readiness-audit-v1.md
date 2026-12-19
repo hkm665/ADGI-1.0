@@ -1,0 +1,260 @@
+# Causal Transportability Implementation Readiness and Normative Consistency Audit v1
+
+**Status:** Research audit and implementation gate; not implementation approval.
+**Branch:** `chatgpt/causal-transportability-spec-20261219`
+**Audit basis:** Repository documents fetched from this exact branch during this audit, plus the current CMR architecture specification. This is a document/source-level audit, not a runtime test or security certification.
+**Decision:** **NOT READY FOR IMPLEMENTATION FREEZE.** The architecture is substantially specified, but legacy request-state language remains in lower-level documents and several product/infrastructure decisions have no owner or accepted value.
+
+## 1. Executive result
+
+The causal transportability research set now covers:
+- estimand, selection diagrams, identification and target-data tiers;
+- point/partial identification, sensitivity and uncertainty;
+- evidence provenance, dependency invalidation and governance;
+- cross-source snapshot closure and SCC assurance;
+- decision risk and U0–U4 use classes;
+- Claim/Revision/Run/Handle identity and CMR compatibility;
+- typed authority epochs, revocation, ASC, Admission and Dispatch;
+- external provider handoff, ambiguity recovery and deployment boundaries.
+
+The remaining blockers are not another missing conceptual layer. They are **normative convergence, explicit ownership, and an implementation boundary**.
+
+### 1.1 Release decision
+
+| Gate | Result | Reason |
+|---|---|---|
+| Scientific semantics | SPECIFIED WITH OPEN VALIDATION | Theoretical contracts exist; no ADGI empirical transportability validation is established |
+| Evidence/SCC lifecycle | SPECIFIED, NOT IMPLEMENTED | Signatures, trust registry, revocation and enforcement remain proposed |
+| Decision/use policy | SPECIFIED, NOT IMPLEMENTED | U0–U4 and hard stops lack a production policy enforcement implementation |
+| Identity/epoch/snapshot | SPECIFIED, NOT IMPLEMENTED | ASC and authority topology are design proposals |
+| Request lifecycle | **DOCUMENTATION CONFLICT REMAINS** | Lower-level documents still use bare `ADMITTED` and direct admission-to-send semantics |
+| Runtime persistence | LOCAL VERTICAL SLICE | Current CMR is SQLite; documented production adapters/coordination are not implemented |
+| External egress | **NOT IMPLEMENTED / NOT PROVEN** | Controlled egress, provider idempotency/receipt contracts and dispatch fencing are not established |
+| Operational readiness | NOT READY | Owners, provider contracts, consistency topology, clock bounds, recovery and retention decisions remain open |
+
+No code, tests, CI, merge, or deployment work is authorized or claimed by this document.
+
+## 2. Normative document precedence
+
+The following precedence is binding for future implementation work. A lower-level document may define its own domain, but may not contradict a higher-level cross-layer contract.
+
+1. **This audit** records the current implementation gate and unresolved conflict register; it does not replace domain specifications.
+2. `causal-transportability-unified-state-transaction-recovery-v1.md` is the cross-layer normative source for object separation, request lifecycle, transaction boundaries, retries, recovery, and state terminology.
+3. `causal-transportability-epoch-revocation-admission-ordering-v1.md` is normative for epoch authorities, scope inheritance, revocation order, batch semantics, expiry and break-glass.
+4. `causal-transportability-asc-dispatch-runtime-boundary-v1.md` supplements the above for coordinator partitioning, ASC trust/topology, last controlled egress, provider ambiguity and SQLite/production boundary. It cannot grant permission or weaken the unified contract.
+5. `causal-transportability-state-interlock-audit-v1.md` is normative for EvaluationState/use-class compatibility and hard-gate ordering, but its legacy request-state examples are superseded by the unified contract.
+6. `causal-transportability-decision-risk-policy-v1.md` is normative for estimands-to-actions separation, decision criteria, U0–U4 and non-waivable hard stops.
+7. `causal-transportability-ogm-runtime-compatibility-audit-v1.md` is normative for Claim/Revision/Run/Handle identity, local CMR transaction boundaries, outbox/inbox and cache behavior, except its legacy admission-to-send sequence is superseded.
+8. `causal-transportability-evidence-lifecycle-ogm-governance-v1.md` is normative for evidence provenance, dependency invalidation and operational/scientific state separation.
+9. `causal-transportability-cross-source-snapshot-closure-v1.md` is normative for C0–C3 snapshot compatibility and SCC closure semantics.
+10. `causal-transportability-target-data-and-sensitivity-v1.md` is normative for T0–T4 target information tiers, partial identification and sensitivity parameter semantics.
+11. `causal-transportability-identification-matrix-v1.md` and `causal-transportability-framework-v1.md` provide the theory and identification foundation. Neither alone constitutes a complete executable algorithm.
+
+If a lower-level document uses a conflicting term, the unified contract wins, but the stale text must still be corrected before an implementation specification is declared frozen. Precedence is not a substitute for clean source documents.
+
+## 3. Confirmed residual consistency defects
+
+### 3.1 Legacy request lifecycle remains in three documents
+
+The current branch still contains the following incompatible wording:
+
+| Document | Exact location observed | Residual wording | Required disposition |
+|---|---|---|---|
+| `causal-transportability-state-interlock-audit-v1.md` | §2, line 69 | `ADMITTED` in the request-state dimension | Replace with `ADMISSION_COMMITTED`; add separate `DISPATCH_COMMITTED` |
+| same | §6, lines 156–162 | `ADMISSION_PREPARED → ADMITTED`; ADMITTED-but-not-SENT | Replace with unified lifecycle and pre-dispatch cancellation rule |
+| same | §9, line 268 | "prevents ADMITTED" | Replace with "prevents ADMISSION_COMMITTED" |
+| `causal-transportability-epoch-revocation-admission-ordering-v1.md` | §5, line 127 | Generic `ADMITTED` described as prior state | Retain only as explicitly deprecated historical term, not a state |
+| `causal-transportability-ogm-runtime-compatibility-audit-v1.md` | §13.2, lines 356–357 | Admission Gate sets `ADMITTED`; worker then sends | Rewrite to state that Admission only queues; separate current Dispatch Fence and controlled egress are mandatory |
+| same | §13.4, line 379 | Ledger lists `ADMITTED` | Replace with `ADMISSION_COMMITTED`, `DISPATCH_COMMITTED`, handoff and outcome states |
+| same | §13.5, §13.6 | Tests/recommendations describe ADMITTED/SENT ordering | Update to the final unified lifecycle |
+
+**Why this is a blocker:** a future implementer reading only the OGM audit could implement the exact stale-worker race that the unified contract prohibits. The precedence clause reduces ambiguity but does not remove contradictory source text. Before code begins, make a documentation-only cleanup commit that changes these sections and then re-fetches all three documents.
+
+### 3.2 Execution states must remain distinct
+
+The canonical request lifecycle is:
+
+`PREPARED → EVALUATED → [HUMAN_PENDING → APPROVAL_COMMITTED] → ADMISSION_COMMITTED → DISPATCH_COMMITTED → SENT / SEND_UNKNOWN → COMPLETED`
+
+Additional terminal/exception outcomes include `APPROVAL_REJECTED`, `CANCELLED`, `EXPIRED`, `QUARANTINED`, `FAILED_BEFORE_HANDOFF`, and `REVOCATION_PENDING` where its defined semantics apply.
+
+Rules:
+- Bare `ADMITTED` is forbidden in new schemas and APIs.
+- `ADMISSION_COMMITTED` is not permission to send.
+- `DISPATCH_COMMITTED` is a one-time local egress fence/intent, not proof of provider receipt.
+- `SENT` requires adapter-defined send evidence; `PROVIDER_ACK` requires provider receipt evidence.
+- `SEND_UNKNOWN` is not equivalent to failure-before-send and cannot trigger blind retry.
+- No cache hit, queue visibility, human approval, ASC, or old epoch vector independently grants dispatch permission.
+
+### 3.3 Scientific and operational states are orthogonal
+
+Do not collapse these into one status enum:
+- identification / estimation / precision / transport;
+- SCC closure;
+- SCC trust assurance;
+- operational availability;
+- decision lifecycle and U0–U4 use class;
+- typed authority epoch vector / ASC consistency;
+- execution request lifecycle.
+
+In particular:
+- `UNIDENTIFIED` is not `NON_TRANSPORTABLE`;
+- `INSUFFICIENT_EVIDENCE` is not evidence of transport failure;
+- `ACTIVE` is not authorization or dispatch permission;
+- `SUPERSEDED` is not proof the historical claim was false;
+- a valid signature does not establish epistemic adequacy;
+- a human approval cannot override a scientific or integrity hard stop.
+
+## 4. Canonical field and identity binding checklist
+
+Every future implementation schema must bind the following without substituting mutable aliases such as `latest`:
+
+### 4.1 Scientific/evidence identity
+- ClaimIdentityV1: tenant, business domain, idempotency key and stable estimand/scope identity.
+- Immutable Revision identity: exact RevisionManifest hash.
+- Exact source-native snapshots and transitive dependency closure.
+- Graph/selection-diagram set, formula AST, assumptions, mappings, measurement calibration, intervention protocol, estimator and validator build/configuration.
+- Formula-term provenance, evidence lineage, attestation identity and scope.
+- C0 component reproducibility, C1 dependency closure, C2 causal-time compatibility, C3 statistical/estimand compatibility.
+- SCC digest and typed closure status; UNKNOWN never maps to PASS.
+
+### 4.2 Decision identity
+- Exact EvaluationState snapshot.
+- DecisionPolicy digest/version and use class.
+- Target population and scope.
+- Action set, loss/utility function, ambiguity/identified set and decision criterion.
+- Sensitivity and uncertainty representation without collapsing intervals to a point.
+- Human approval identity, role/quorum, exact payload/action digest, expiry and one-time nonce when required.
+
+### 4.3 Authorization/execution identity
+- Subject and applicable group/role relation path.
+- Tenant/domain/resource/claim/purpose/data-class/view/action scope.
+- Complete applicable typed epoch vector and consistency proof/ASC.
+- Request ID, trace/run IDs, unique admission nonce and unique dispatch nonce.
+- Exact payload digest and provider route.
+- Authority/coordinator partition, sequence, leader term/fencing token and validity bounds.
+- Admission, dispatch, handoff, provider receipt and reconciliation evidence as separate append-only events.
+
+## 5. Authority, transaction and failure contract checklist
+
+Before implementation approval, each row must have a named owner and an approved decision record.
+
+| Area | Required invariant | Owner/decision still required |
+|---|---|---|
+| Claim/Revision registry | Claim identity stable; revision immutable; no mutable evidence rewrite | Registry owner and retention/deletion policy |
+| Epoch authorities | Each typed epoch has one authoritative write path; monotonic sequence | Authority topology and ownership map |
+| Scope evaluation | Parent restrictions constrain descendants; no cross-tenant inheritance | Domain policy owner approves exact scope algebra |
+| ASC | Snapshot attestation only; no bearer permission; partition sequence cannot roll back | Coordinator quorum, partition key, signing/recovery model |
+| Revocation | Epoch mutation linearizes before success response; stale permits fail closed | Product owner chooses block-new vs drain-before-success semantics |
+| Admission | Atomic current-vector comparison + one-time nonce consumption | Admission authority and transaction store |
+| Dispatch | Last controlled egress validates current epochs and consumes one-time dispatch permit | Egress owner; network policy prevents bypass |
+| External provider | Idempotency, receipt lookup, cancellation and retention semantics documented per route | Provider integration owner |
+| SEND_UNKNOWN | No blind retry without verified provider idempotency/receipt evidence | Risk owner approves at-most-once vs retry tradeoff |
+| Batch | ALL_OR_NOTHING only with genuine atomic/coordinated commit; otherwise independent item states | Product owner selects batch semantics/limits |
+| Break-glass | Narrow scope, quorum, expiry, audit; cannot bypass hard stops | Security/governance owner defines incident classes/quorum |
+| Clock | Monotonic sequence for order; trusted time only for expiry with uncertainty bounds | SRE/security define time source and bounds |
+| Outbox/inbox | Authority-local atomic write; at-least-once delivery; idempotent consumer; gap quarantine | Platform owner defines replay/checkpoint operations |
+| Cache | Never an authorization authority; version-pinned data only | Runtime owner defines invalidation and recovery |
+| Disaster recovery | Restored checkpoints cannot roll authority sequence backward | SRE owns backup/restore and split-brain procedure |
+| Privacy/audit | Minimal payload retention; immutable event metadata subject to lawful deletion policy | Privacy/legal/security retention decision |
+
+## 6. CMR implementation truth table
+
+The current `docs/architecture/causal-memory-runtime-v1.md` explicitly describes an implemented SQLite vertical slice, not the proposed distributed causal-transportability control plane.
+
+### 6.1 Documented as implemented or present in the local vertical slice
+- SQLite-backed memory entities and typed causal/evidence edges.
+- Version-pinned local records and local transactional operations.
+- Valid-time filtering plus recorded-at timestamp (not full bitemporal reconstruction).
+- Local bounded cache layers and local retrieval/materialization behavior.
+- NLP-side integration paths described in the architecture document.
+
+These are source/document inventory statements. They are not revalidated test results in this audit.
+
+### 6.2 Explicitly not implemented or not proven
+- Full transaction-time / `knowledge_as_of` reconstruction.
+- PostgreSQL/RLS and Redis production storage adapters.
+- Distributed cache invalidation/coordination.
+- Atomic cross-store conversation+memory commit.
+- External actor/role mutation authorization for arbitrary callers.
+- Production policy decision/enforcement service for U0–U4.
+- SCC signing, trust registry, attestation verification and revocation service.
+- ASC coordinator, quorum/consistent-cut verification and rollback-safe sequence service.
+- Distributed epoch authority and atomic Admission/Dispatch enforcement.
+- Network-enforced controlled egress and provider-specific idempotency/receipt/cancellation adapters.
+- Production multi-node, multi-region failover and disaster-recovery guarantees.
+
+Do not label any of the above implemented because a research document specifies it.
+
+### 6.3 SQLite boundary
+
+SQLite's transaction guarantees apply inside its own database transaction. In WAL mode, readers and a writer can overlap, but there is still only one writer and WAL requires same-host shared memory; it is not a multi-node coordination protocol or a network-filesystem solution. Therefore:
+- keep SQLite as the local/reference CMR implementation where appropriate;
+- do not retrofit a distributed authority claim onto local locks;
+- select production transactional/consensus infrastructure only after authority topology and failure semantics are approved;
+- remember that even a strongly consistent database transaction cannot make an arbitrary provider network call atomic with that transaction.
+
+## 7. Unified implementation-readiness checklist
+
+The implementation phase is blocked until every P0 item is resolved.
+
+### P0 — normative blockers
+- [ ] Rewrite legacy `ADMITTED` references in State Interlock and OGM Runtime Compatibility documents.
+- [ ] Replace generic admission-to-send descriptions with separate Admission, Dispatch and provider outcome semantics.
+- [ ] Re-fetch all normative documents and run a terminology/state-reference audit on the exact frozen commit.
+- [ ] Publish one canonical schema/field dictionary for Claim, RevisionManifest, SCC, EvaluationState, DecisionRecord, EpochVector, ASC, Approval, ExecutionRequest and event envelopes.
+- [ ] Assign owners for every authority, scope algebra, coordinator, egress and provider route.
+- [ ] Approve explicit revocation response guarantee (block-new-handoff vs drain).
+- [ ] Approve provider-specific SEND_UNKNOWN recovery and retry policy.
+
+### P1 — implementation design closure
+- [ ] Define canonical JSON/CBOR serialization, digest algorithms, signature envelope and schema evolution/compatibility rules.
+- [ ] Define ASC partition key, quorum, leader fencing, checkpoint and compromise recovery.
+- [ ] Define epoch vector completeness and consistent-cut validation protocol.
+- [ ] Define exact transaction boundaries, isolation/conditional-write requirements and uniqueness constraints.
+- [ ] Define event sequence gap recovery, inbox deduplication, quarantine and replay.
+- [ ] Define batch atomicity limits and partial completion reporting.
+- [ ] Define break-glass incident classes, quorum, expiry and after-action review.
+- [ ] Define clock uncertainty bounds and fail-closed behavior.
+- [ ] Define audit privacy, payload minimization, retention, deletion and forensic access.
+- [ ] Define SQLite reference-mode compatibility and production migration boundary.
+
+### P2 — unified verification plan (run once after implementation)
+- [ ] Static schema/enum/reference consistency checks across all specifications and code.
+- [ ] Scientific algorithm tests: identification, partial identification, sensitivity, support and target-data tiers.
+- [ ] Evidence/SCC tests: digest tampering, signature/authority mismatch, revocation, replay, stale validator and dependency closure.
+- [ ] Snapshot tests: C0–C3, staggered windows, cross-source leakage, shared upstream dependencies and UNKNOWN handling.
+- [ ] Decision tests: U0–U4 matrix, hard-stop non-overridability, interval propagation and policy mismatch.
+- [ ] Concurrency/fault tests: epoch update vs admission, revocation vs dispatch, stale leader, pause/resume, crash at every durable boundary.
+- [ ] Outbox/inbox tests: duplicate, reorder, gap, replay, poison event, checkpoint rollback and idempotent recovery.
+- [ ] Egress/provider tests: route mismatch, timeout after send, provider idempotency, receipt lookup, no-idempotency at-most-once behavior.
+- [ ] Batch/break-glass tests: partial revocation, membership snapshot mutation, nonce replay, expiry and quorum.
+- [ ] CMR compatibility tests: local SQLite behavior separated from production adapters.
+- [ ] Run all required suites against one exact commit SHA; report local results separately from GitHub Actions and bind workflow IDs/artifacts to that same SHA.
+
+## 8. Suggested one-time implementation sequence
+
+After P0 decisions and document cleanup:
+1. Freeze canonical schemas and state/field dictionaries.
+2. Implement deterministic scientific compiler core separately from governance and dispatch.
+3. Implement immutable evidence/revision registry and dependency invalidation.
+4. Implement SCC attestation/verifier and revocation registry.
+5. Implement decision policy evaluation and non-waivable hard stops.
+6. Implement typed epoch authorities and consistent snapshot/ASC protocol.
+7. Implement Admission/Dispatch state machine and controlled egress adapter.
+8. Add provider-specific idempotency/receipt reconciliation.
+9. Add production persistence/adapters and disaster recovery.
+10. Run the unified verification plan once against the integrated commit; fix failures by root cause rather than repeating unchanged suites.
+
+Do not start at step 7 before the evidence and policy objects it enforces have stable schemas. Do not treat successful local tests as proof of distributed or provider-side guarantees.
+
+## 9. Research references and evidence boundary
+
+- SQLite documents serializable transactions within the database and serializes writes; WAL permits readers alongside a writer but retains a single writer and same-host shared-memory constraints. https://www.sqlite.org/transactional.html https://www.sqlite.org/isolation.html https://www.sqlite.org/wal.html
+- Spanner documentation describes serializable, externally consistent transactions within its database service. It does not create an atomic transaction with an arbitrary external provider. https://docs.cloud.google.com/spanner/docs/transactions
+- The transactional outbox pattern atomically records local business state and an event for later delivery; duplicate delivery still requires idempotent consumers. It does not imply exactly-once external side effects. https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html
+- These references inform design boundaries only. They do not prove ADGI's proposed coordinator, SCC, epochs, Admission/Dispatch fences or provider adapters are implemented or secure.
+
+---
+
+**Final audit disposition:** The research architecture is broad enough to move toward a bounded implementation design, but the repository is **not yet at implementation-freeze readiness**. The first concrete cleanup is to remove the remaining legacy request lifecycle from the lower-level specifications, then assign owners and close the P0 decisions. No code, tests, CI, merge, or deployment was performed by this audit.
