@@ -170,3 +170,8 @@ These references motivate component-level constraints only. They do not certify 
 
 
 Cross-generation event admission and typed impact are complemented by the [Cross-Authority Conflict Resolution and Evidence Reconciliation Contract v1](causal-transportability-cross-authority-conflict-resolution-and-evidence-reconciliation-v1.md). It defines partial-order event relations, authority-specific precedence after scope partitioning, immutable conflict ledger entries, source-independence checks, scientific reconciliation and erasure/legal-hold interlock. It does not replace the current-generation bridge, TED/ICP/EFA enforcement or jurisdiction-specific legal review.
+
+
+## 16. Long-term validation of cross-generation evidence
+
+The [Long-Term Proof Preservation, Cryptographic Agility and Erasure Contract v1](causal-transportability-long-term-proof-preservation-crypto-agility-and-erasure-v1.md) defines how historical signatures, timestamp/witness chains, schemas and archive envelopes are renewed and adjudicated across trust generations. Late compromise, correction, erasure and retention events remain typed; archive renewal does not suppress later events or resurrect retired authority.
