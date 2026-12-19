@@ -1,0 +1,40 @@
+name: PCSE v2 pull request validation
+on:
+  pull_request:
+    branches:
+      - chatgpt/pcse-v2-ci-base-20261219
+    types: [opened, synchronize, reopened, edited]
+    paths:
+      - "research/pcse/pcse_time_varying_sensor_reliability.py"
+      - "research/pcse/test_pcse_time_varying_sensor_reliability.py"
+      - "research/pcse/pcse_time_varying_sensor_reliability_benchmark.py"
+      - ".github/workflows/pcse-v2-pr-validation.yml"
+permissions:
+  contents: read
+jobs:
+  sensor-v2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Record exact source revision
+        run: git rev-parse HEAD
+      - name: Compile
+        run: python -m compileall -q research/pcse/pcse_time_varying_sensor_reliability.py research/pcse/test_pcse_time_varying_sensor_reliability.py research/pcse/pcse_time_varying_sensor_reliability_benchmark.py
+      - name: Focused tests
+        working-directory: research/pcse
+        run: python -m unittest -v test_pcse_time_varying_sensor_reliability
+      - name: Synthetic benchmark
+        working-directory: research/pcse
+        run: python pcse_time_varying_sensor_reliability_benchmark.py
+      - name: Upload evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: pcse-time-varying-sensor-reliability-${{ github.run_id }}-${{ github.run_attempt }}
+          path: research/pcse/pcse_time_varying_sensor_reliability_benchmark.json
+          if-no-files-found: error
