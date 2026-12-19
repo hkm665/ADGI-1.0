@@ -2,8 +2,8 @@
 
 Query and record symbols are encoded from two factor tokens plus distinct role
 prefixes. Opaque symbol IDs are disjoint bookkeeping labels and never enter the
-model. Diagonal factor pairs are held out; all individual factor tokens occur
-in training. This is a synthetic native-Transformer mechanism experiment.
+model. A distributed modular subset of factor pairs is held out; every factor
+value remains seen in training. This is a synthetic native-Transformer mechanism experiment.
 """
 from __future__ import annotations
 
@@ -173,8 +173,9 @@ def run(steps: int = 600):
         "symbol_namespace_ids_outside_native_prompt_domain": (
             min(query_ids + record_ids) > max_prompt_token and max_prompt_token < VOCAB_SIZE
         ),
-        "all_factor_values_seen_during_training": all(
-            any(a == factor or b == factor for a, b in TRAIN_PAIRS)
+        "all_factor_values_seen_in_each_position_during_training": all(
+            any(a == factor for a, _ in TRAIN_PAIRS) and
+            any(b == factor for _, b in TRAIN_PAIRS)
             for factor in range(FACTOR_COUNT)
         ),
         "training_fit_all_seeds": all(value >= 0.95 for value in train_accuracy),
