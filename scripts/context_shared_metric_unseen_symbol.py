@@ -159,6 +159,54 @@ def _classify_hop_error(*, executed, query_ok=False, record_top1_ok=False, token
     return None
 
 
+def _meets_accuracy(value):
+    """An unobserved accuracy is not an accepted accuracy result."""
+    return value is not None and value >= MIN_ACCURACY
+
+
+def _summarize_per_hop(rows, hop):
+    if not rows:
+        raise ValueError("per-hop summary requires at least one evaluated row")
+    executed = [row["per_hop_executed"][hop] for row in rows]
+    observed = [row for row in rows if row["per_hop_executed"][hop]]
+    return {
+        "hop": hop + 1,
+        "hops_reached": len(observed),
+        "total_examples": len(rows),
+        "hop_execution_rate": len(observed) / len(rows),
+        "query_identity_accuracy": (
+            statistics.mean(row["per_hop_query_identity"][hop] for row in observed)
+            if observed else None),
+        "retrieval_end_to_end_accuracy": (
+            statistics.mean(row["per_hop_lhs_hit"][hop] for row in observed)
+            if observed else None),
+        "next_hop_token_accuracy": (
+            statistics.mean(row["per_hop_token_correct"][hop] for row in observed)
+            if observed else None),
+    }
+
+
+@torch.no_grad()
+def _query_representation_audit(model):
+    ids = torch.tensor(HELDOUT_IDS, dtype=torch.long)
+    embedding = model.token_embedding(ids)
+    prompt = torch.stack((torch.ones_like(ids), torch.full_like(ids, 2),
+                          ids, torch.full_like(ids, 3)), dim=1)
+    hidden = model.forward_layer_range(
+        model.token_embedding(prompt), layer_start=0, layer_end=1
+    )["hidden_states"][:, 3]
+    contextual = 0.1 * hidden
+    combined = embedding + contextual
+    ratio = contextual.norm(dim=-1) / combined.norm(dim=-1).clamp_min(1e-12)
+    cosine = F.cosine_similarity(embedding, contextual, dim=-1)
+    return {
+        "mean_embedding_norm": float(embedding.norm(dim=-1).mean().item()),
+        "mean_scaled_context_norm": float(contextual.norm(dim=-1).mean().item()),
+        "mean_context_component_to_combined_norm_ratio": float(ratio.mean().item()),
+        "mean_embedding_context_cosine": float(cosine.mean().item()),
+    }
+
+
 def evaluate(model, reader, programs):
     rows = []
     for program in programs:
@@ -168,11 +216,13 @@ def evaluate(model, reader, programs):
         lhs_hits = []
         next_token = []
         error_types = []
+        executed_hops = []
         for hop in range(len(program["path"])):
             if hop >= len(trace):
                 query_identity.append(None)
                 lhs_hits.append(None)
                 next_token.append(None)
+                executed_hops.append(False)
                 error_types.append(_classify_hop_error(executed=False))
                 continue
             expected_query = program["path"][hop]
@@ -185,6 +235,7 @@ def evaluate(model, reader, programs):
             query_identity.append(query_ok)
             lhs_hits.append(query_ok and lhs_ok)
             next_token.append(token_ok)
+            executed_hops.append(True)
             error_types.append(_classify_hop_error(
                 executed=True, query_ok=query_ok,
                 record_top1_ok=lhs_ok, token_ok=token_ok))
@@ -200,6 +251,7 @@ def evaluate(model, reader, programs):
             "per_hop_query_identity": query_identity,
             "per_hop_lhs_hit": lhs_hits,
             "per_hop_token_correct": next_token,
+            "per_hop_executed": executed_hops,
             "per_hop_error_type": error_types,
             "first_error_hop": first_error_index + 1 if first_error_index is not None else None,
             "first_error_type": error_types[first_error_index] if first_error_index is not None else None,
@@ -237,6 +289,7 @@ def train_one(seed, schedule, mode):
     initial_reader = copy.deepcopy(reader).eval()
     initial_model_sha = _module_digest(model)
     initial_reader_sha = _module_digest(reader)
+    initial_query_representation_audit = _query_representation_audit(initial_model)
     post_construction_rng_state_sha256 = hashlib.sha256(_tensor_bytes(torch.get_rng_state())).hexdigest()
     torch.manual_seed(seed + 500003)
     training_rng_state_sha256 = hashlib.sha256(_tensor_bytes(torch.get_rng_state())).hexdigest()
@@ -301,6 +354,8 @@ def train_one(seed, schedule, mode):
         "post_construction_rng_state_sha256": post_construction_rng_state_sha256,
         "loss_first_20": statistics.mean(losses[:20]),
         "loss_last_20": statistics.mean(losses[-20:]),
+        "query_representation_initial_audit": initial_query_representation_audit,
+        "query_representation_trained_audit": _query_representation_audit(model),
     }
     return (model, reader), evidence, (initial_model, initial_reader)
 
@@ -318,8 +373,13 @@ def run(output, steps):
             for split, ids in (("seen", EVAL_SEEN_IDS), ("unseen", HELDOUT_IDS)):
                 depths = []
                 for depth in EVAL_DEPTHS:
-                    rng = random.Random(seed*1009 + depth + (0 if split == "seen" else 90001))
+                    evaluation_program_seed = seed*1009 + depth + (0 if split == "seen" else 90001)
+                    evaluation_order_seed = seed*13 + depth
+                    rng = random.Random(evaluation_program_seed)
                     programs = [make_program(rng, depth, ids) for _ in range(EVAL_PROGRAMS_PER_DEPTH)]
+                    evaluation_program_sha256 = hashlib.sha256(json.dumps(
+                        programs, sort_keys=True, separators=(",", ":")
+                    ).encode("utf-8")).hexdigest()
                     for p in programs:
                         answer, hops = resolve(p)
                         if answer != p["target"] or hops != depth:
@@ -333,27 +393,15 @@ def run(output, steps):
                         trained_rows[i]["prediction"] == trained_rows[i+1]["prediction"]
                         for i in range(0, len(trained_rows), 2))
                     address_equivariance, max_address_delta = _paired_address_equivariance(trained_rows)
-                    per_hop = []
-                    for hop in range(depth):
-                        executed = [x for x in trained_rows
-                                    if hop < len(x["order_trace"])]
-                        per_hop.append({
-                            "hop": hop+1,
-                            "hops_reached": len(executed),
-                            "total_examples": len(trained_rows),
-                            "hop_execution_rate": len(executed) / max(len(trained_rows), 1),
-                            "query_identity_accuracy": (
-                                statistics.mean(x["per_hop_query_identity"][hop]
-                                                for x in executed) if executed else None),
-                            "retrieval_end_to_end_accuracy": (
-                                statistics.mean(x["per_hop_lhs_hit"][hop]
-                                                for x in executed) if executed else None),
-                            "next_hop_token_accuracy": (
-                                statistics.mean(x["per_hop_token_correct"][hop]
-                                                for x in executed) if executed else None),
-                        })
+                    per_hop = [
+                        _summarize_per_hop(trained_rows, hop)
+                        for hop in range(depth)
+                    ]
                     depths.append({
                         "depth": depth, "examples": len(programs),
+                        "evaluation_program_seed": evaluation_program_seed,
+                        "evaluation_program_sha256": evaluation_program_sha256,
+                        "evaluation_order_seed": evaluation_order_seed,
                         "initial_accuracy": initial_accuracy, "accuracy": accuracy,
                         "order_invariance": order_invariance,
                         "address_distribution_equivariance": address_equivariance,
@@ -380,17 +428,17 @@ def run(output, steps):
                 d["address_distribution_equivariance"] == 1.0 and
                 d["max_address_probability_delta"] <= 1e-6
                 for seed_rows in depth_rows for d in seed_rows)
+            gates[f"{mode}_{split}_per_hop_execution_coverage"] = all(
+                h["hop_execution_rate"] >= MIN_ACCURACY
+                for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
             gates[f"{mode}_{split}_per_hop_query_identity"] = all(
-                h["query_identity_accuracy"] is None or
-                h["query_identity_accuracy"] >= MIN_ACCURACY
+                _meets_accuracy(h["query_identity_accuracy"])
                 for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
             gates[f"{mode}_{split}_per_hop_lhs_retrieval"] = all(
-                h["retrieval_end_to_end_accuracy"] is None or
-                h["retrieval_end_to_end_accuracy"] >= MIN_ACCURACY
+                _meets_accuracy(h["retrieval_end_to_end_accuracy"])
                 for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
             gates[f"{mode}_{split}_per_hop_next_token"] = all(
-                h["next_hop_token_accuracy"] is None or
-                h["next_hop_token_accuracy"] >= MIN_ACCURACY
+                _meets_accuracy(h["next_hop_token_accuracy"])
                 for seed_rows in depth_rows for d in seed_rows for h in d["per_hop"])
         gates[f"{mode}_model_updates"] = all(
             s["modes"][mi]["training"]["changed_parameter_count"] > 0 for s in per_seed)
@@ -426,7 +474,15 @@ def run(output, steps):
     result = {
         "schema_version": 1,
         "experiment": "fixed identity vs shared learnable metric vs independent QK",
-        "paired_control_note": "Transformer module state and post-construction training RNG are matched across arms; reader initialization is mode-specific. fixed_identity and shared_learnable start from identity; fixed_identity_symmetric_encoder applies the same contextual address encoder to query and every record LHS; fixed_identity_raw_encoder uses raw token embeddings on both sides. Both new readers are frozen identity projections.",
+        "paired_control_note": "Transformer module state and post-construction training RNG are matched across arms; reader initialization is mode-specific. The fixed_identity and shared_learnable arms use a contextual query (token embedding + 0.1 times first-layer contextual output) against raw record-LHS embeddings; their identity/learnable labels describe the projection, not a raw symbol-space prior. fixed_identity_symmetric_encoder applies the same contextual address encoder to query and every record LHS. fixed_identity_raw_encoder uses raw token embeddings on both sides.",
+        "arm_semantics": {
+            "fixed_identity": "contextual_query_vs_raw_key_with_frozen_identity_projection",
+            "shared_learnable": "contextual_query_vs_raw_key_with_shared_learnable_projection",
+            "independent_orthogonal": "contextual_query_vs_raw_key_with_independent_orthogonal_qk",
+            "fixed_identity_symmetric_encoder": "shared_contextual_encoder_for_query_and_record_lhs_with_frozen_identity_projection",
+            "fixed_identity_raw_encoder": "raw_token_embeddings_for_query_and_record_lhs_with_frozen_identity_projection; primary raw-space identity control",
+        },
+        "primary_raw_symbol_space_control": "fixed_identity_raw_encoder",
         "scope": "synthetic unique-LHS binding; not natural-language generalization",
         "modes": list(MODES), "train_variable_ids": list(TRAIN_IDS),
         "seen_variable_ids": list(EVAL_SEEN_IDS), "heldout_variable_ids": list(HELDOUT_IDS),
