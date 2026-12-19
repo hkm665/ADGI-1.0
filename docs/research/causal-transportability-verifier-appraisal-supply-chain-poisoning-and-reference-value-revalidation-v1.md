@@ -317,3 +317,8 @@ Normative precedence: hard-block, authority, scope, privacy, and admission-fence
 - SLSA provenance model: provenance can bind build definitions, materials and builder identity; assurance remains bounded by the builder and declared process. https://slsa.dev/spec/v1.1/
 
 These references inform design patterns only. This document is a research contract, not a claim of conformance, certification, or implemented security.
+
+
+## Related research update — vulnerability intelligence and revocation feeds
+
+Field-level vulnerability intelligence, source lineage, feed freshness, firmware/TEE TCB status, late evidence and revocation semantics are specialized in [Vulnerability Intelligence and Revocation Feed Independence](causal-transportability-vulnerability-intelligence-revocation-feed-independence-and-late-evidence-v1.md). RVR/APR provenance must preserve assertion type and source lineage; multiple mirrors are not independent corroboration.
