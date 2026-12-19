@@ -230,11 +230,13 @@ def _depth_diagnostic(model, reader, programs, factor: str):
 def _evaluate_b_derangement_draw(model, reader, expanded, logical_programs,
                                  seed: int, depth: int, draw: int):
     maps = []
+    corruption_seeds = []
     for program_index in range(len(logical_programs)):
         corruption_seed = (
             seed * 1_000_003 + depth * 10_007
             + program_index * 101 + draw * 1_000_033
         )
+        corruption_seeds.append(corruption_seed)
         maps.append(make_per_a_b_derangement(corruption_seed))
     # paired_order_programs emits adjacent original/reversed variants; the
     # same logical program's exact A->B maps are reused for both.
@@ -252,7 +254,7 @@ def _evaluate_b_derangement_draw(model, reader, expanded, logical_programs,
         hashlib.sha256(json.dumps(mapping, sort_keys=True).encode()).hexdigest()
         for mapping in maps
     ]
-    return logical_rows, order_invariant, fingerprints
+    return logical_rows, order_invariant, fingerprints, corruption_seeds
 
 
 def run(*, steps: int = 600, draws: int = CORRUPTION_DRAWS):
@@ -286,14 +288,16 @@ def run(*, steps: int = 600, draws: int = CORRUPTION_DRAWS):
                     b_draw_accuracies = []
                     b_draw_order_invariance = []
                     fingerprints = []
+                    corruption_seeds = []
                     for draw in range(draws):
-                        logical_rows, order_ok, draw_fingerprints = _evaluate_b_derangement_draw(
+                        logical_rows, order_ok, draw_fingerprints, draw_seeds = _evaluate_b_derangement_draw(
                             model, reader, expanded, programs, seed, depth, draw
                         )
                         b_draw_rows.append(logical_rows)
                         b_draw_accuracies.append(statistics.mean(row["correct"] for row in logical_rows))
                         b_draw_order_invariance.append(order_ok)
                         fingerprints.append(draw_fingerprints)
+                        corruption_seeds.append(draw_seeds)
                     per_program_majority = []
                     for program_index in range(len(programs)):
                         hits = sum(
@@ -327,6 +331,7 @@ def run(*, steps: int = 600, draws: int = CORRUPTION_DRAWS):
                             "paired_test": b_test,
                             "all_draws_order_invariant": all(b_draw_order_invariance),
                             "draw_order_invariance": b_draw_order_invariance,
+                            "per_program_per_draw_corruption_seeds": corruption_seeds,
                             "per_program_per_draw_map_fingerprints": fingerprints,
                         },
                         "a_only_diagnostic": _depth_diagnostic(model, reader, programs, "a"),
@@ -394,6 +399,7 @@ def run(*, steps: int = 600, draws: int = CORRUPTION_DRAWS):
             "a_only": "Mask B on both query and record address prompts; A remains visible.",
             "b_only": "Mask A on both query and record address prompts; B remains visible.",
             "single_factor_controls_are_diagnostics_not_positive_accuracy_denominators": True,
+            "single_factor_controls_are_inference_time_masks_of_the_two_factor_trained_candidate": True,
             "logical_programs_are_statistical_units": True,
             "record_order_pairs_are_not_independent": True,
             "b_derangement_familywise_alpha": FAMILYWISE_ALPHA,
