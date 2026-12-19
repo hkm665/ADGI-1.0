@@ -785,6 +785,15 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
             "candidate_record_count": len(ALL_KEYS), "slot_count": SLOT_COUNT,
             "rhs_values_globally_unique": True,
             "global_chance": 1/132, "same_lhs_slot_chance": 1/3,
+            "negative_control_multiplicity": {
+                "familywise_alpha": 0.05,
+                "tests": 20,
+                "bonferroni_alpha_per_test": 0.0025,
+                "global_132_way_reject_at_hits": 4,
+                "global_132_way_accept_at_most_hits": 3,
+                "same_lhs_3_way_reject_at_hits": 21,
+                "same_lhs_3_way_accept_at_most_hits": 20,
+            },
             "positive_margin_gate": "36/36 and minimum margin > 0",
             "confirmatory_seed_policy": (
                 "10 new seeds disjoint from the exploratory PR227 and PR228 seed sets"
