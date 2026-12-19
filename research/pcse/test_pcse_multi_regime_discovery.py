@@ -58,7 +58,7 @@ class MultiRegimeDiscoveryTests(unittest.TestCase):
                       if x["state"] == "s0" and x["action"] == "move"]
             self.assertEqual(len(models), 1, f"false discovery at seed {seed}")
 
-    def test_bounded_gap_candidate_detects_noisy_persistent_shift(self):
+    def test_rolling_window_detects_noisy_persistent_shift(self):
         import random
         detected = 0
         for seed in range(40):
