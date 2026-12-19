@@ -530,6 +530,37 @@ class NativeTrainingTests(unittest.TestCase):
                     report = evaluate_native_transformer(model, [batch])
                     self.assertEqual(report["batch_count"], 1)
 
+    def test_max_steps_writes_non_resumable_partial_snapshot_and_keeps_loss_history(self):
+        model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "partial-native.pt"
+            result = train_native_transformer(
+                model, self.batches(),
+                config=NativeTrainingConfig(epochs=3, max_steps=1, seed=29),
+                validation_batches=self.batches(),
+                checkpoint_path=path,
+            )
+            self.assertTrue(path.is_file())
+            self.assertTrue(result["stopped_at_max_steps"])
+            self.assertTrue(result["checkpoint_written"])
+            self.assertEqual(result["checkpoint_kind"], "partial_inference_snapshot")
+            self.assertEqual(result["completed_epochs"], 0)
+            self.assertEqual(len(result["history"]), 1)
+            self.assertTrue(result["history"][0]["partial"])
+            self.assertGreater(result["history"][0]["train_loss"], 0.0)
+            self.assertIn("validation", result["history"][0])
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            metadata = payload["training_state"]
+            self.assertEqual(metadata["completed_epochs"], 0)
+            self.assertTrue(metadata["partial_epoch"])
+            self.assertEqual(metadata["checkpoint_kind"], "partial_inference_snapshot")
+            self.assertFalse(metadata["resume_supported"])
+            restored = build_model(self.config())
+            load_native_checkpoint(path, restored)
+            optimizer = torch.optim.AdamW(restored.parameters(), lr=1e-3)
+            with self.assertRaisesRegex(ValueError, "inference-only partial snapshot"):
+                load_native_checkpoint(path, restored, optimizer=optimizer)
+
     def test_training_batch_rejects_lcsi_mode_without_state_vectors(self):
         model = build_model(self.config(enable_lcsi=True))
         batch = {
