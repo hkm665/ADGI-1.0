@@ -609,14 +609,17 @@ def run(steps: int = TRAIN_STEPS, *, seeds: Iterable[int] = SEEDS, arms: Iterabl
         for path in ("qctx_kctx", "qraw_kraw")
         for projection in PROJECTIONS
     )
-    matched_control_all_seed = all(
-        all(
-            next(row for row in seed_row["arms"] if row["arm"] == arm)["unseen"]["address_top1_accuracy"] == 1.0
-            and next(row for row in seed_row["arms"] if row["arm"] == arm)["unseen"]["minimum_global_margin"] > 0.0
-            and next(row for row in seed_row["arms"] if row["arm"] == arm)["unseen"]["minimum_same_lhs_slot_margin"] > 0.0
-            for arm in matched_control_arms if arm in arms
+    matched_control_all_seed = (
+        set(matched_control_arms) <= set(arms)
+        and all(
+            all(
+                next(row for row in seed_row["arms"] if row["arm"] == arm)["unseen"]["address_top1_accuracy"] == 1.0
+                and next(row for row in seed_row["arms"] if row["arm"] == arm)["unseen"]["minimum_global_margin"] > 0.0
+                and next(row for row in seed_row["arms"] if row["arm"] == arm)["unseen"]["minimum_same_lhs_slot_margin"] > 0.0
+                for arm in matched_control_arms
+            )
+            for seed_row in per_seed
         )
-        for seed_row in per_seed
     )
     paired_contrast = []
     for seed_row in per_seed:
@@ -724,10 +727,12 @@ def run(steps: int = TRAIN_STEPS, *, seeds: Iterable[int] = SEEDS, arms: Iterabl
             "legacy_lcsi_encoder_contract": "model.encode_cognitive_state_records(input_ids,type_ids,attention_mask) with all-zero context type IDs; RHS values are not passed into the encoder",
             "matched_control_arms": list(matched_control_arms),
             "negative_control_arms": list(NEGATIVE_CONTROL_ARMS),
+            "negative_control_familywise_alpha": 0.05,
+            "negative_control_bonferroni_tests": len(SEEDS) * len(NEGATIVE_CONTROL_ARMS),
             "negative_control_thresholds": {
                 "132_way_chance": "at most 2/36 hits per seed (>=3 rejects chance at one-sided alpha 0.01)",
                 "same_lhs_3_way_chance": "at most 19/36 hits per seed (>=20 rejects chance at one-sided alpha 0.01)",
-                "bonferroni_note": "per-seed alpha 0.01 for five planned seeds; thresholds are fixed before execution",
+                "bonferroni_note": "10 planned seed-by-arm tests (5 seeds x 2 negative-control arms), Bonferroni alpha 0.005 per test; >=3/36 global or >=20/36 same-LHS hits rejects chance",
             },
         },
         "environment": {
