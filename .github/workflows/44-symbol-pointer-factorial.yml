@@ -1,0 +1,45 @@
+name: ADGI frozen 44-symbol pointer-copy QK factorial
+
+on:
+  pull_request:
+    branches:
+      - chatgpt/add-hop-coverage-audit-20261219d
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adgi-44-symbol-pointer-factorial-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pointer-copy-factorial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch and pytest
+        run: |
+          python -m pip install --upgrade pip pytest
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile experiment and tests
+        run: python -m compileall -q scripts/context_44_symbol_pointer_factorial.py tests/test_context_44_symbol_pointer_factorial.py
+      - name: Frozen 44-symbol inventory and one-step factorial smoke
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_44_symbol_pointer_factorial.py
+      - name: Canonical five-seed 12-arm 600-step pointer-copy experiment
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_44_symbol_pointer_factorial.py --steps 600 --output artifacts/context_44_symbol_pointer_factorial.json
+      - name: Upload per-seed factorial evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-44-symbol-pointer-copy-factorial
+          path: artifacts/context_44_symbol_pointer_factorial.json
+          if-no-files-found: warn
+          retention-days: 30
