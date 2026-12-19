@@ -12,14 +12,11 @@ on:
       - "research/pcse/test_pcse_temporal_attribution.py"
       - "research/pcse/pcse_online_sensor_attribution.py"
       - "research/pcse/test_pcse_online_sensor_attribution.py"
-      - "research/pcse/pcse_temporal_attribution.py"
-      - "research/pcse/pcse_online_sensor_attribution.py"
-      - "research/pcse/test_pcse_online_sensor_attribution.py"
       - ".github/workflows/pcse-v2-pr-validation.yml"
 permissions:
   contents: read
 jobs:
-  sensor-v2:
+  sensor-aware-attribution:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -32,16 +29,16 @@ jobs:
       - name: Record exact source revision
         run: git rev-parse HEAD
       - name: Compile
-        run: python -m compileall -q research/pcse/pcse_time_varying_sensor_reliability.py research/pcse/test_pcse_time_varying_sensor_reliability.py research/pcse/pcse_time_varying_sensor_reliability_benchmark.py research/pcse/pcse_temporal_attribution.py research/pcse/test_pcse_temporal_attribution.py research/pcse/pcse_online_sensor_attribution.py research/pcse/test_pcse_online_sensor_attribution.py research/pcse/pcse_temporal_attribution.py research/pcse/pcse_online_sensor_attribution.py research/pcse/test_pcse_online_sensor_attribution.py
+        run: python -m compileall -q research/pcse/pcse_time_varying_sensor_reliability.py research/pcse/test_pcse_time_varying_sensor_reliability.py research/pcse/pcse_time_varying_sensor_reliability_benchmark.py research/pcse/pcse_temporal_attribution.py research/pcse/test_pcse_temporal_attribution.py research/pcse/pcse_online_sensor_attribution.py research/pcse/test_pcse_online_sensor_attribution.py
       - name: Focused tests
         working-directory: research/pcse
-        run: python -m unittest -v test_pcse_time_varying_sensor_reliability test_pcse_temporal_attribution test_pcse_online_sensor_attribution test_pcse_online_sensor_attribution
+        run: python -m unittest -v test_pcse_time_varying_sensor_reliability test_pcse_temporal_attribution test_pcse_online_sensor_attribution
       - name: Synthetic benchmark
         working-directory: research/pcse
         run: python pcse_time_varying_sensor_reliability_benchmark.py
       - name: Upload evidence
         uses: actions/upload-artifact@v4
         with:
-          name: pcse-time-varying-sensor-reliability-${{ github.run_id }}-${{ github.run_attempt }}
+          name: pcse-sensor-aware-attribution-${{ github.run_id }}-${{ github.run_attempt }}
           path: research/pcse/pcse_time_varying_sensor_reliability_benchmark.json
           if-no-files-found: error
