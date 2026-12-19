@@ -64,10 +64,24 @@ def test_native_transformer_encodes_query_and_record_roles():
 def test_native_transformer_training_and_evaluation_contract():
     (model, reader), training = train_one(seed=1729, steps=2)
     result = evaluate(model, reader)
+    expected_ordered_pairs = sum(
+        1 for a, b in HELDOUT_PAIRS if a < b and (b, a) in set(HELDOUT_PAIRS)
+    )
     assert training["steps"] == 2
-    assert 0.0 <= result["heldout_accuracy"] <= 1.0
-    assert 0.0 <= result["record_relabeling_invariance_accuracy"] <= 1.0
-    assert 0.0 <= result["ordered_pair_swap_distinguishability_accuracy"] <= 1.0
-    assert result["ordered_pair_swap_count"] == 5
+    assert torch.isfinite(torch.tensor(training["loss_first_20"]))
+    assert torch.isfinite(torch.tensor(training["loss_last_20"]))
+    assert result["ordered_pair_swap_count"] == expected_ordered_pairs == 5
     assert len(result["heldout_predictions"]) == len(HELDOUT_PAIRS)
     assert len(result["relabeling_targets"]) == len(HELDOUT_PAIRS)
+
+
+def test_zeroed_native_model_and_reader_fail_heldout_retrieval():
+    (model, reader), _ = train_one(seed=1729, steps=1)
+    with torch.no_grad():
+        for parameter in model.parameters():
+            parameter.zero_()
+        for parameter in reader.parameters():
+            parameter.zero_()
+    result = evaluate(model, reader)
+    assert result["heldout_accuracy"] < 0.50
+    assert result["ordered_pair_swap_count"] == 5
