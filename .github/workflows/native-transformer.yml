@@ -234,6 +234,26 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_shared_metric_unseen_symbol.py
+      - name: Identity-breaking two-factor transfer and controls
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_identity_breaking_factor_transfer.py --output artifacts/context_identity_breaking_factor_transfer.json
+      - name: Identity-breaking two-factor transfer regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_identity_breaking_factor_transfer.py
+      - name: Identity-breaking higher-order three-factor transfer
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_identity_breaking_higher_order_transfer.py --output artifacts/context_identity_breaking_higher_order_transfer.json
+      - name: Identity-breaking higher-order transfer regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_identity_breaking_higher_order_transfer.py
       - name: Native Transformer identity-breaking factor transfer
         if: always()
         env:
@@ -256,6 +276,12 @@ jobs:
           test -f scripts/context_shared_metric_unseen_symbol.py
           test -f tests/test_context_shared_metric_unseen_symbol.py
           test -s artifacts/context_shared_metric_unseen_symbol.json
+          test -f scripts/context_identity_breaking_factor_transfer.py
+          test -f tests/test_context_identity_breaking_factor_transfer.py
+          test -s artifacts/context_identity_breaking_factor_transfer.json
+          test -f scripts/context_identity_breaking_higher_order_transfer.py
+          test -f tests/test_context_identity_breaking_higher_order_transfer.py
+          test -s artifacts/context_identity_breaking_higher_order_transfer.json
           test -f scripts/context_native_transformer_factor_transfer.py
           test -f tests/test_context_native_transformer_factor_transfer.py
           test -s artifacts/context_native_transformer_factor_transfer.json
@@ -276,5 +302,7 @@ jobs:
             artifacts/context_unseen_symbol_kv_binding.json
             artifacts/context_unseen_symbol_kv_address_ablation.json
             artifacts/context_shared_metric_unseen_symbol.json
+            artifacts/context_identity_breaking_factor_transfer.json
+            artifacts/context_identity_breaking_higher_order_transfer.json
             artifacts/context_native_transformer_factor_transfer.json
           if-no-files-found: error
