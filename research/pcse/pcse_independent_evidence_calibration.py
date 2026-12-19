@@ -141,7 +141,7 @@ class IndependentEvidenceCalibrator:
             "scored_validation_records": sum(r["scored"] for r in self._records.values()),
             "quarantined_records": [
                 {"record_id": r["record_id"], "reasons": list(r["quarantine_reasons"])}
-                for r in self._records.values() if not r["accepted"] and not r["scored"],
+                for r in self._records.values() if not r["accepted"] and not r["scored"]
             ],
             "regime_history": list(self._history),
         }
