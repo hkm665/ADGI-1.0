@@ -255,6 +255,10 @@ Do not start at step 7 before the evidence and policy objects it enforces have s
 - The transactional outbox pattern atomically records local business state and an event for later delivery; duplicate delivery still requires idempotent consumers. It does not imply exactly-once external side effects. https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html
 - These references inform design boundaries only. They do not prove ADGI's proposed coordinator, SCC, epochs, Admission/Dispatch fences or provider adapters are implemented or secure.
 
+## 17. Additional P0 dependency: common control-plane compromise
+
+The [Common-Dependency Compromise: Identity, Build and Time Trust Contract v1](causal-transportability-common-dependency-identity-build-time-compromise-v1.md) adds an unresolved P0 dependency layer: identity-provider/federation and privileged-access independence, independent verifier build provenance, trusted-time source diversity/uncertainty bounds, transitive dependency inventory and Common Dependency Incident impact closure. Until owners identify and validate these shared control planes, RA/witness quorum independence and historical chronology cannot be treated as established. This is a research dependency, not an implemented control.
+
 ## 16. Additional P0 dependency: independent trust recovery
 
 The follow-on [Recovery Quorum, Collusion Resistance and Witness Intersection Contract v1](causal-transportability-recovery-quorum-collusion-witness-intersection-v1.md) further identifies unresolved P0 decisions: the assumed Byzantine/collusion bound, RA and witness thresholds, independence/failure-domain graph, external constitutional authority, witness gossip connectivity and split-view detection SLO. A numeric quorum must not be selected until the owner defines these assumptions.
