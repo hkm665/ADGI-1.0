@@ -13,7 +13,7 @@ class MultiRegimeDiscovery:
     def __init__(self, states, actions, *, prior_alpha=1.0, warmup_events=20,
                  candidate_train_events=12, candidate_validation_events=8,
                  anomaly_probability_threshold=0.15, min_log_loss_gain=0.25,
-                 duplicate_js_threshold=0.03):
+                 duplicate_js_threshold=0.03, candidate_gap_tolerance=2):
         if not states or not actions:
             raise ValueError("states and actions must be non-empty")
         if prior_alpha <= 0 or warmup_events < 2:
@@ -29,6 +29,9 @@ class MultiRegimeDiscovery:
         self.anomaly_threshold = float(anomaly_probability_threshold)
         self.min_gain = float(min_log_loss_gain)
         self.duplicate_js_threshold = float(duplicate_js_threshold)
+        if candidate_gap_tolerance < 0:
+            raise ValueError("candidate gap tolerance must be non-negative")
+        self.candidate_gap_tolerance = int(candidate_gap_tolerance)
         self.events = {}
         self._rebuild()
 
@@ -64,6 +67,7 @@ class MultiRegimeDiscovery:
         warm = defaultdict(list)
         regimes = defaultdict(list)
         pending = defaultdict(list)
+        pending_gaps = defaultdict(int)
         status, assignments, accepted_at, rejected = {}, {}, {}, defaultdict(int)
         for e in ordered:
             key = (e["state"], e["action"])
@@ -90,12 +94,16 @@ class MultiRegimeDiscovery:
             if probs[best] >= self.anomaly_threshold:
                 status[e["event_id"]] = "known_regime"
                 assignments[e["event_id"]] = best
-                # A known-regime observation breaks the anomaly run. Without
-                # this reset, sparse iid noise can accumulate across normal
-                # observations and later pass candidate train/validation.
-                pending[key] = []
+                # Keep a short bounded gap for noisy regime shifts, but never
+                # concatenate anomalies across arbitrarily long normal periods.
+                if pending[key]:
+                    pending_gaps[key] += 1
+                    if pending_gaps[key] > self.candidate_gap_tolerance:
+                        pending[key] = []
+                        pending_gaps[key] = 0
                 continue
             status[e["event_id"]] = "candidate_pending"
+            pending_gaps[key] = 0
             pending[key].append(e)
             pool = pending[key]
             if len(pool) < self.train_n + self.valid_n:
@@ -120,9 +128,11 @@ class MultiRegimeDiscovery:
                     status[x["event_id"]] = "discovered_regime"
                     assignments[x["event_id"]] = index
                 pending[key] = []
+                pending_gaps[key] = 0
             else:
                 rejected[key] += 1
                 pending[key] = pool[-self.train_n:]
+                pending_gaps[key] = 0
                 for x in pool[:-self.train_n]:
                     status[x["event_id"]] = "candidate_rejected"
         self.regimes = {k: list(v) for k, v in regimes.items()}
