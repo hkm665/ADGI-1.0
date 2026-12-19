@@ -29,7 +29,7 @@ DRAWS = 4
 VALUE_IDS = tuple(range(10, 22)) + tuple(iterative.CONSTANT_IDS)
 VARIABLE_IDS = tuple(range(10, 22))
 FAMILYWISE_ALPHA = 0.01
-COMPARISON_COUNT = len(SEEDS) * 3
+COMPARISON_COUNT = len(SEEDS) * len(EVAL_DEPTHS) * 3
 PER_COMPARISON_ALPHA = FAMILYWISE_ALPHA / COMPARISON_COUNT
 
 
@@ -264,17 +264,19 @@ def run(*, steps=STEPS, seeds=SEEDS, depths=EVAL_DEPTHS,
         row["correct_memory_accuracy"] >= iterative.MIN_ACCURACY
         for seed_row in per_seed for row in seed_row["depth_results"]
     )
+    # Do not pool easier and harder depths: every seed x depth cell must
+    # independently show reliance on the corresponding memory pathway.
     no_memory_gate = all(
-        seed_row["seed_aggregate"]["no_memory_paired_test"]["correct_memory_significantly_better"]
-        for seed_row in per_seed
+        row["no_memory_paired_test"]["correct_memory_significantly_better"]
+        for seed_row in per_seed for row in seed_row["depth_results"]
     )
     rhs_gate = all(
-        seed_row["seed_aggregate"]["rhs_derangement_paired_test"]["correct_memory_significantly_better"]
-        for seed_row in per_seed
+        row["rhs_derangement"]["paired_test"]["correct_memory_significantly_better"]
+        for seed_row in per_seed for row in seed_row["depth_results"]
     )
     lhs_gate = all(
-        seed_row["seed_aggregate"]["lhs_derangement_paired_test"]["correct_memory_significantly_better"]
-        for seed_row in per_seed
+        row["lhs_derangement"]["paired_test"]["correct_memory_significantly_better"]
+        for seed_row in per_seed for row in seed_row["depth_results"]
     )
     gates = {
         "correct_memory_accuracy_all_seed_depths_at_least_threshold": accuracy_gate,
@@ -300,8 +302,11 @@ def run(*, steps=STEPS, seeds=SEEDS, depths=EVAL_DEPTHS,
             "logical_programs_are_statistical_units": True,
             "record_order_pairs_are_not_counted_as_independent": True,
             "familywise_alpha": FAMILYWISE_ALPHA,
-            "comparisons_per_seed": 3,
+            "comparisons_per_seed": len(depths) * 3,
+            "planned_full_matrix_comparisons": len(SEEDS) * len(EVAL_DEPTHS) * 3,
             "per_comparison_alpha": PER_COMPARISON_ALPHA,
+            "memory_reliance_gates_are_stratified_by_seed_and_depth": True,
+            "pooled_seed_aggregates_are_descriptive_only": True,
             "conditions": ["correct_memory", "no_memory", "random_rhs_derangement", "random_lhs_derangement"],
         },
         "per_seed": per_seed,
