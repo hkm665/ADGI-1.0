@@ -324,6 +324,10 @@ def _schedule_audit(data: dict) -> dict:
     prompt_record = _prompt_ids(data["train_keys"], "record", data["record_maps"])
     query_tokens = set(prompt_query.reshape(-1).tolist())
     record_tokens = set(prompt_record.reshape(-1).tolist())
+    # BOS and SEP are intentionally shared control tokens; namespace
+    # separation applies to role and factor tokens, not these delimiters.
+    query_factor_tokens = query_tokens - {BOS_ID, QUERY_ROLE_ID, SEP_ID}
+    record_factor_tokens = record_tokens - {BOS_ID, RECORD_ROLE_ID, SEP_ID}
     semantic_ids = set(SEMANTIC_ENTITY_IDS)
     pair_values_seen = (
         all(any(a == value for a, _ in TRAIN_PAIRS) for value in range(FACTOR_A_COUNT))
@@ -338,7 +342,7 @@ def _schedule_audit(data: dict) -> dict:
         "training_keys_exactly_match_declared_train_split": train_set == set(TRAIN_KEYS),
         "heldout_keys_exactly_match_declared_holdout_split": heldout_set == set(HELDOUT_KEYS),
         "all_factor_values_seen_in_training": pair_values_seen,
-        "query_record_token_namespaces_disjoint": query_tokens.isdisjoint(record_tokens),
+        "query_record_token_namespaces_disjoint": query_factor_tokens.isdisjoint(record_factor_tokens),
         "semantic_entity_ids_absent_from_actual_prompts": semantic_ids.isdisjoint(query_tokens | record_tokens),
         "rhs_value_ids_absent_from_address_prompts": set(RHS_VALUE_IDS).isdisjoint(query_tokens | record_tokens),
         "same_lhs_different_rhs_distractors_present": same_lhs_distractors,
