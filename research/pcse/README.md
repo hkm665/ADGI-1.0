@@ -187,3 +187,23 @@ This is a finite paired categorical prototype, not proof that real telemetry
 can establish provenance or that all common causes have been discovered.
 The action-constraint probability remains unavailable until the minimum number
 of independently verified paired records is reached.
+
+
+## Posterior uncertainty propagation into action likelihoods (v1.4 prototype)
+
+`pcse_joint_action_likelihood.py` consumes the paired joint calibrator's Beta
+marginal parameters for the (execution succeeds AND dynamics valid) event.
+For a trajectory with multiple reset actions, it enumerates the latent
+success/failure pattern and weights each pattern by its exact Beta-Bernoulli
+posterior predictive probability. This integrates one shared unknown
+reliability parameter across the whole trajectory; it does not independently
+plug the posterior mean into every reset or treat the same uncertain
+reliability as freshly sampled at each step.
+
+If paired evidence is below threshold, reset actions are treated as passive
+under both hypotheses and the likelihood comparison remains ambiguous. The
+alternative common-mode sensor-fault action coupling remains an explicit
+external assumption and is not learned by this adapter. Enumeration is capped
+at 16 reset actions per trajectory. The benchmark compares integrated
+posterior-predictive likelihood with the posterior-mean plug-in and checks
+that insufficient evidence disables action constraints.
