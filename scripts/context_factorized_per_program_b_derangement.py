@@ -3,7 +3,7 @@
 The positive task and training schedule are inherited unchanged from the
 factorized native KV experiment.  The primary new negative control applies an
 independent, seeded, no-fixed-point B permutation inside each A group for each
-logical program and corruption draw.  A-only/B-only masks are diagnostic arms;
+logical program and corruption draw.  A-only/B-only factor collapses are diagnostic arms;
 they are not mixed into the positive-accuracy denominator.
 """
 from __future__ import annotations
@@ -439,7 +439,7 @@ def run(*, steps: int = 600, draws: int = CORRUPTION_DRAWS):
             "a_only": "Collapse B to its in-vocabulary value-0 token on both query and record prompts; A remains visible.",
             "b_only": "Collapse A to its in-vocabulary value-0 token on both query and record prompts; B remains visible.",
             "single_factor_controls_are_diagnostics_not_positive_accuracy_denominators": True,
-            "single_factor_controls_are_inference_time_masks_of_the_two_factor_trained_candidate": True,
+            "single_factor_controls_are_inference_time_factor_collapses_of_the_two_factor_trained_candidate": True,
             "logical_programs_are_statistical_units": True,
             "record_order_pairs_are_not_independent": True,
             "b_derangement_familywise_alpha": FAMILYWISE_ALPHA,
