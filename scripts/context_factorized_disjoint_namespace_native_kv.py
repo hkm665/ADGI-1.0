@@ -223,10 +223,21 @@ def train_one(seed: int, schedule, mode: str):
         losses.append(float(loss.detach()))
     model.eval()
     reader.eval()
+    probe_rng = random.Random(seed + 810_701)
+    train_probe = [
+        make_program(probe_rng, depth, TRAIN_IDS)
+        for depth in TRAIN_DEPTHS
+        for _ in range(2)
+    ]
+    training_accuracy = statistics.mean(
+        row["correct"] for row in _evaluate(model, reader, train_probe)
+    )
     return (model, reader), {
         "seed": seed,
         "mode": mode,
         "steps": len(schedule),
+        "training_probe_accuracy": training_accuracy,
+        "training_probe_count": len(train_probe),
         "loss_first_20": statistics.mean(losses[:20]),
         "loss_last_20": statistics.mean(losses[-20:]),
         "trainable_parameter_count": sum(p.numel() for p in trainable),
@@ -289,6 +300,10 @@ def run(steps: int = 600):
 
     gates = {}
     for mi, mode in enumerate(MODES_UNDER_TEST):
+        gates[f"{mode}_training_probe_accuracy_all_seeds"] = all(
+            seed_row["modes"][mi]["training"]["training_probe_accuracy"] >= MIN_ACCURACY
+            for seed_row in per_seed
+        )
         for si, split in enumerate(("seen", "unseen")):
             depth_rows = [seed_row["modes"][mi]["splits"][si]["depths"] for seed_row in per_seed]
             gates[f"{mode}_{split}_accuracy_all_seed_depths"] = all(
