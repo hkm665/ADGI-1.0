@@ -1,3 +1,4 @@
+# v2: retrigger after correcting direct-script module resolution.
 name: PR259 negative-control baseline diagnostic
 
 on:
