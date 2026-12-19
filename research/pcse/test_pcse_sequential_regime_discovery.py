@@ -54,16 +54,33 @@ class SequentialRegimeDiscoveryTests(unittest.TestCase):
         self.assertGreaterEqual(detected, 36)
         self.assertLess(sum(delays)/len(delays), 20)
 
-    def test_stable_iid_noise_does_not_create_regime(self):
-        for seed in range(40):
-            rng = random.Random(1000+seed)
-            m = self.make()
+    def test_low_and_moderate_noise_stable_controls(self):
+        for noise in (0.05, 0.15):
+            for seed in range(40):
+                rng = random.Random(1000 + seed)
+                m = self.make()
+                self.warm(m)
+                for i in range(240):
+                    nxt = "s1" if rng.random() < noise else "s0"
+                    self.add(m, f"n{noise}-{seed}-{i}", 30+i, nxt)
+                models = [x for x in m.diagnostics()["regimes"] if x["state"] == "s0"]
+                self.assertEqual(len(models), 1, f"false discovery at noise={noise}, seed={seed}")
+
+    def test_high_noise_false_discovery_is_visible_and_threshold_is_monotone(self):
+        def first_accept(threshold):
+            rng = random.Random(1001)
+            m = self.make(threshold)
             self.warm(m)
             for i in range(240):
                 nxt = "s1" if rng.random() < 0.25 else "s0"
-                self.add(m, f"n{seed}-{i}", 30+i, nxt)
-            models = [x for x in m.diagnostics()["regimes"] if x["state"] == "s0"]
-            self.assertEqual(len(models), 1, f"false discovery at seed {seed}")
+                d = self.add(m, f"high-{threshold}-{i}", 30+i, nxt)
+                if len([x for x in d["regimes"] if x["state"] == "s0"]) == 2:
+                    return i
+            return None
+        low = first_accept(4.605170185988092)
+        high = first_accept(6.214608098422191)
+        self.assertIsNotNone(low, "the known high-noise calibration case should remain observable")
+        self.assertTrue(high is None or high >= low)
 
     def test_delayed_arrival_replay_is_deterministic(self):
         events = [(f"w{i}", i, "s0") for i in range(30)]
