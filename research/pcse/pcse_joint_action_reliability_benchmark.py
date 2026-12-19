@@ -34,10 +34,14 @@ def run_pattern(name, counts):
             insert(m, f"{name}-cal-{idx}", e, d)
             idx += 1
     calibration = m.posterior()
-    # Held-out paired observations are scored, never used to update calibration.
-    for i in range(100):
-        e, d = (1, 1) if i < 80 else (0, 0)
-        insert(m, f"{name}-valid-{i}", e, d, partition="validation")
+    # Held-out paired observations preserve the same joint distribution,
+    # while using distinct pair IDs and a disjoint validation group.
+    valid_idx = 0
+    for (e, d), count in counts.items():
+        valid_count = count // 10
+        for _ in range(valid_count):
+            insert(m, f"{name}-valid-{valid_idx}", e, d, partition="validation")
+            valid_idx += 1
     validation = m.score_validation()
     final = m.posterior()
     assert final["sample_count"] == calibration["sample_count"]
