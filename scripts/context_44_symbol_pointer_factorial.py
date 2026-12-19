@@ -405,6 +405,8 @@ def _candidate_order_check(model, reader, data, arm, seed):
                 reordered["canonical_address_scores_sha256"]
         ),
         "base": base, "reordered": reordered,
+        "candidate_order_indices": order,
+        "candidate_order_keys": [list(ALL_KEYS[i]) for i in order],
         "permutation_sha256": _sha(order),
     }
 
@@ -602,6 +604,14 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
                 "query_factor_mapping_sha256": data["query_factor_mapping_sha256"],
                 "record_factor_mapping_sha256": data["record_factor_mapping_sha256"],
             },
+            "training_schedule": [
+                {
+                    "step": step_index,
+                    "query_order": query_order,
+                    "candidate_order": candidate_order,
+                }
+                for step_index, (query_order, candidate_order) in enumerate(schedule)
+            ],
             "schedule_step_sha256": step_hashes,
             "arms": arm_rows, "label_shuffle_negative_control": negative,
         })
