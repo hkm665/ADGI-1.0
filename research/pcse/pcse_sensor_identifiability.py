@@ -34,16 +34,21 @@ def trajectory_probability(observations, *, sensor_count, hazard, noise,
     if hypothesis not in ("environment_switch", "common_mode_fault"):
         raise ValueError("unknown hypothesis")
 
-    # The hidden effective bit has identical Markov dynamics under both
-    # hypotheses. In one model it is environment state; in the other it is
-    # shared sensor inversion. Marginalize it with a two-state forward pass.
+    # Keep the two generative interpretations explicit. Under the environment
+    # hypothesis the hidden bit is the world state. Under common-mode fault it
+    # is a shared inversion applied to a fixed zero-valued world state.
     prior = [1.0, 0.0]
     for t, row in enumerate(observations):
         emission = []
-        for effective_bit in (0, 1):
+        for hidden_bit in (0, 1):
+            expected_sensor_bit = (
+                hidden_bit if hypothesis == "environment_switch"
+                else (0 ^ hidden_bit)
+            )
             likelihood = 1.0
             for value in row:
-                likelihood *= (1.0 - noise) if value == effective_bit else noise
+                likelihood *= ((1.0 - noise)
+                               if value == expected_sensor_bit else noise)
             emission.append(likelihood)
         if t == 0:
             prior = [prior[0] * emission[0], prior[1] * emission[1]]
