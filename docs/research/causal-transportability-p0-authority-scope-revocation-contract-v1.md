@@ -39,32 +39,34 @@ A source authority's event is not effective at egress merely because it was comm
 
 ### 3.1 Mutation direction
 
-The only allowed direction for a policy change is:
+The only allowed direction for a blocking or consequential-use-affecting policy change is:
 
-`Authorized actor → PA mutation → signed immutable intent → EFA barrier commit → PA finalization/projection`
+`Authorized actor → PA PREPARE (durable signed intent) → EFA barrier commit → PA ACTIVATE/finalize`
+
+The PA validates the actor and delegation before preparing the directive. Preparation durably records the exact proposed policy digest, expected prior version, affected scope, idempotency key and signed Enforcement Directive; it does not yet activate the changed policy for consequential use. During the pending interval, relevant reads/evaluations must surface the pending directive or return UNKNOWN, never silently read the old state as current.
 
 The EFA must verify:
 - PA identity and signing key are trusted and not revoked;
-- actor and delegation were authorized at the PA mutation's linearization point;
-- policy schema/version is supported;
+- actor and delegation were authorized at preparation time;
+- policy schema/version and directive mapping are supported;
 - exact tenant, scope, purpose, action, mutation type and policy digest;
 - expected prior policy version/epoch and idempotency key;
-- monotonic source sequence and event digest.
+- monotonic source sequence, event digest and explicit enforcement effect.
 
-The PA must not wait for EFA to decide whether the actor was allowed to change policy. EFA must not independently reinterpret the policy language. EFA validates the signed intent's authority and applies its specified blocking effect.
+The PA must not wait for EFA to decide whether the actor was allowed to change policy. EFA must not independently reinterpret policy language or scientific meaning. It validates the signed directive's authority and applies only its explicit enforcement effect. The source authority activates the change only after verifying the EFA receipt.
 
 ### 3.2 State transitions
 
-`MUTATION_PREPARED → POLICY_COMMITTED → FENCE_PENDING → FENCE_EFFECTIVE → SOURCE_FINALIZED`
+`MUTATION_PREPARED → FENCE_PENDING → FENCE_EFFECTIVE → SOURCE_ACTIVATED`
 
-- `POLICY_COMMITTED`: PA has durably accepted the policy mutation and its outbox intent. It is not yet a claim that the external dispatch path is fenced.
-- `FENCE_PENDING`: the signed intent is awaiting EFA quorum/commit.
-- `FENCE_EFFECTIVE`: EFA has committed the new effective barrier/epoch and returned a signed receipt. New dispatches covered by that barrier must reject old permits.
-- `SOURCE_FINALIZED`: PA has stored the EFA receipt and exposed the completed revocation result.
+- `MUTATION_PREPARED`: PA has validated the actor and durably stored the signed immutable intent; policy change is not yet activated for consequential use.
+- `FENCE_PENDING`: EFA is validating/serializing the exact directive against dispatch.
+- `FENCE_EFFECTIVE`: EFA has committed the barrier/effect and returned a signed receipt. Covered old permits are rejected.
+- `SOURCE_ACTIVATED`: PA has verified the receipt and atomically activated its source policy/version with the receipt reference.
 
 Failure rules:
-- PA commit succeeds, EFA unavailable: report `REVOCATION_PENDING`; do not claim egress is blocked.
-- EFA commits, PA finalization fails: the barrier remains effective; reconcile PA from EFA receipt. Never roll back the barrier to make stores appear equal.
+- PA prepared, EFA unavailable: report `REVOCATION_PENDING` / `CHANGE_PENDING_ENFORCEMENT`; relevant current-use reads return UNKNOWN and no new ASC may omit the pending directive.
+- EFA commits, PA activation fails: the barrier remains effective; reconcile source activation from the receipt. Never roll back the barrier.
 - duplicate intent with same ID/digest: return the same receipt/state.
 - same intent ID with different digest: quarantine as equivocation/security incident.
 - source sequence gap: EFA pauses application for that authority stream and obtains a verified checkpoint/replay; it must not skip the gap.
@@ -292,8 +294,9 @@ These defaults are engineering recommendations, not approvals. Until each owner 
 
 This document resolves the following ambiguity:
 - Epoch/Revocation v1 §4.1's single-authority transaction recipe applies only when policy mutation, effective epoch, and outbox share one authority transaction domain.
-- For multi-authority deployments, the staged PA-intent → EFA-fence → PA-finalization protocol in this document and Epoch Snapshot Protocol §5.2 is normative.
+- For multi-authority deployments, the typed PREPARE → EFA FENCE COMMIT → SOURCE ACTIVATE protocol in `causal-transportability-typed-authority-event-enforcement-v1.md` is normative for all blocking source events, including ACL/purpose, dependency, SCC trust/revocation, DecisionPolicy and governance changes. The Epoch Snapshot Protocol §5.2 describes the same ordering for revocation.
 - ASC/Dispatch Runtime Boundary defines the coordinator topology and controlled egress; this document assigns distinct policy, fence, snapshot and egress ownership.
+- The Typed Authority Event Enforcement contract defines source-event impact classes and the mandatory read barrier; this document defines PA/EFA ownership and scope defaults.
 - Unified State/Transaction remains the cross-object/request lifecycle authority. Its epoch/snapshot language must be interpreted using this ownership split.
 - Scientific evidence, SCC epistemic validity and DecisionPolicy semantics remain owned by their existing specifications; EFA cannot override them.
 
