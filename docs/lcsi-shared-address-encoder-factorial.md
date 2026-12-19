@@ -46,8 +46,8 @@ The shared Transformer key arm applies the same Transformer layer range used by 
 - Same per-seed initialization and training schedule across all 12 arms.
 - Every optimizer step reconstructs query, candidate, and target key sets and asserts train-only membership.
 - Candidate-row permutation is a positive control.
-- Record-value derangement must preserve address scores and make copy follow the altered sidecar.
-- Record-key derangement must preserve address retrieval while breaking address-to-value binding.
+- Record-value derangement keeps original gold labels fixed, must preserve address scores, makes copy follow the altered sidecar, and reports copy/end-to-end accuracy against the original gold.
+- Record-key derangement permutes address keys independently of sidecar values; address retrieval must remain invariant while address-to-value binding is broken.
 - Query-to-record supervision derangement is trained separately for both the matched contextual baseline and the legacy LCSI key arm.
 - For the 10 planned seed-by-negative-control-arm tests, Bonferroni alpha is 0.005 per test. The fixed rejection thresholds remain at least 3/36 hits for 132-way chance and at least 20/36 hits for same-LHS 3-way chance.
 
