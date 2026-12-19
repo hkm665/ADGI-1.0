@@ -423,3 +423,23 @@ CT-EXP-003 adds a formal comparison of untruncated inverse-odds weights and caps
 - Local py_compile passed; focused unittest 2 passed; GitHub Actions was not run.
 
 This does not resolve the earlier CT-EXP-002 source binding discrepancy; that experiment remains explicitly caveated until rerun from an exact fetched checkout. Overall readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**.
+
+
+## Cloud experiment update — CT-EXP-004 and EXP-002 replay (2026-12-20)
+
+The user requested that code, protocols and experiments be written and executed directly in the Get Hope cloud workspace. This stage uses the GitHub repository branch plus a branch-scoped GitHub Actions runner; the code and protocol are committed to the branch, execution occurs on the cloud runner, and full replicate-level JSON is retained as a workflow artifact.
+
+### CT-EXP-004
+- Branch: `chatgpt/causal-transportability-exp004-20261220`.
+- Runner: `experiments/causal_transportability/run_measurement_simex_exp004.py`.
+- Protocol: `experiments/causal_transportability/EXPERIMENT_PROTOCOL_EXP004.md`.
+- Results: `docs/research/causal-transportability-experiment-004-results-v1.md`.
+- Cloud run: 50541483424, conclusion SUCCESS; artifact 17331326533.
+- Exact source binding: verified; fetched Git blob `7d2e0c676533d402e67ec75635c2477f87d7822e`.
+- Python 3.12.16 / NumPy 2.5.5; py_compile passed; focused tests 3 passed; formal run 100 replicates × 9 cells completed.
+- SIMEX reduced absolute bias in all cells but validation-SIMEX reduced RMSE in only 2/6 validation cells. The preregistered RMSE criterion was not met; measurement correction is not a free performance improvement.
+
+### CT-EXP-002 exact-checkout replay
+The same cloud workflow fetched the historical EXP-002 branch at commit `b9afb1a7e0995dd233c7ce04c2feedf0b7422f89`, verified runner blob SHA `083b1bd67f897b8484ba1848cf2cf16bd53b679e`, and reran the original 200-replicate experiment with the frozen seed. Aggregate results reproduced the previously published summary to floating-point precision. This closes the earlier local execution-copy/source-byte mismatch for EXP-002. Provenance is stored in `artifacts/causal_transportability/ct_exp_002_exact_checkout_replay.json`; full run JSON is in cloud artifact 17331326533.
+
+**Remaining readiness gaps:** SIMEX variance/interval coverage, nonclassical and domain-differential measurement error, validation-sample representativeness, cross-fitting, heavy-tail robust variance, empirical external validation, and production policy calibration remain untested. Readiness remains **NOT READY FOR IMPLEMENTATION FREEZE**. GitHub Actions passed for this isolated experiment workflow; this is not a full-repository CI or production certification.
