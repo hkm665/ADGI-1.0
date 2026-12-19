@@ -187,6 +187,7 @@ def _train_one(seed: int, mode: str, steps: int, *, shuffle_labels: bool = False
     rng = random.Random(seed + 701_009)
     initial = _evaluate(model, reader, data, data["heldout_keys"], data["all_keys"])
     losses = []
+    schedule_digest = hashlib.sha256()
     for _ in range(steps):
         model.train()
         reader.train()
@@ -195,6 +196,11 @@ def _train_one(seed: int, mode: str, steps: int, *, shuffle_labels: bool = False
         record_states = _encode(model, train_keys, "record", data)
         query_order = _record_order(rng, n)
         candidate_order = _record_order(rng, n)
+        schedule_digest.update(json.dumps({
+            "query_order": query_order,
+            "candidate_order": candidate_order,
+            "label_map": label_map,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n")
         inverse_candidate = {original: position for position, original in enumerate(candidate_order)}
         scores = reader(
             query_states[query_order],
@@ -225,6 +231,7 @@ def _train_one(seed: int, mode: str, steps: int, *, shuffle_labels: bool = False
         "shuffle_labels": shuffle_labels,
         "train_key_count": n,
         "train_accuracy": train_accuracy,
+        "schedule_sha256": schedule_digest.hexdigest(),
         "loss_first_20": statistics.mean(losses[:min(20, len(losses))]),
         "loss_last_20": statistics.mean(losses[-min(20, len(losses)):]),
         "initial_unseen": initial,
@@ -358,7 +365,17 @@ def run(steps: int = 600) -> dict:
                 shuffle_data["heldout_keys"], shuffle_data["all_keys"],
             ),
         })
-        per_seed.append({"seed": seed, "modes": seed_modes})
+        per_seed.append({
+            "seed": seed,
+            "data_identity": {
+                "query_factor_mapping_sha256": data["query_factor_mapping_sha256"],
+                "record_factor_mapping_sha256": data["record_factor_mapping_sha256"],
+                "rhs_mapping_sha256": data["rhs_mapping_sha256"],
+                "train_keys_sha256": data["train_keys_sha256"],
+                "heldout_keys_sha256": data["heldout_keys_sha256"],
+            },
+            "modes": seed_modes,
+        })
     primary_index = MODES.index(PRIMARY_MODE)
     primary_rows = [row["modes"][primary_index] for row in per_seed]
     primary_train = [row["training"]["train_accuracy"] for row in primary_rows]
