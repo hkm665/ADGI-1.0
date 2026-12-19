@@ -24,7 +24,7 @@ from scripts.context_multihop_variable_binding_experiment import (
     SEEDS, make_program,
 )
 from scripts.context_iterative_kv_variable_binding import (
-    MAX_HOPS, _address_hidden, _paired_predictions, _record_tensors,
+    MAX_HOPS, _paired_predictions, _record_tensors,
     _query_hidden, build_pair, make_schedule, train_arm,
 )
 
@@ -125,9 +125,10 @@ def train_rollout_arm(seed, schedule):
             qids = torch.tensor([current[i] for i in indices], dtype=torch.long)
             q = _query_hidden(model, qids)
             index_tensor = torch.tensor(indices, dtype=torch.long)
-            logits, _ = reader(
+            read, _ = reader(
                 q, lhs_embeddings[index_tensor], rhs_embeddings[index_tensor], mask[index_tensor],
             )
+            logits = model.lm_head(model.final_norm(read))
             targets = torch.tensor([
                 _target_for_address(programs[i], current[i]) for i in indices
             ], dtype=torch.long)
