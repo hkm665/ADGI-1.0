@@ -130,7 +130,7 @@ def test_benchmark_checkpoint_round_trip_reports_restored_state(tmp_path: Path):
 
 def test_benchmark_round_trip_rejects_identity_mismatch_before_mutation(tmp_path: Path):
     checkpoint = tmp_path / "round_trip_guard.pt"
-    report = run_benchmark(\n        byte_count=1024,\n        chunk_size=1024,\n        checkpoint_path=str(checkpoint),\n        gradient_horizon_chunks=1,\n        model_config=_small_checkpoint_profile(),\n    )
+    report = run_benchmark(\n        byte_count=1024,\n        chunk_size=64,\n        checkpoint_path=str(checkpoint),\n        gradient_horizon_chunks=1,\n        model_config=_small_checkpoint_profile(),\n    )
 
     round_trip = report["checkpoint_round_trip"]
     guards = {item["guard"]: item for item in round_trip["identity_guards"]}
