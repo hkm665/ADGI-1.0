@@ -171,7 +171,10 @@ def evaluate(model, reader, programs):
                 record_top1_ok=lhs_ok, token_ok=token_ok))
         first_error_index = next((i for i, kind in enumerate(error_types)
             if kind in {"query_propagation_error", "token_output_error",
-                        "record_retrieval_error_with_wrong_token", "early_termination"}), None)
+                        "record_retrieval_error_with_wrong_token"}), None)
+        if (first_error_index is None and prediction != program["target"]
+                and len(trace) < len(program["path"])):
+            first_error_index = len(trace)
         first_record_error_index = next((i for i in range(len(program["path"]))
             if i < len(trace) and query_identity[i] and
             trace[i]["top1_lhs"] != program["path"][i]), None)
