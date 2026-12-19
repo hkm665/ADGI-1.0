@@ -66,6 +66,16 @@ def train_rollout_arm(seed, schedule):
     rng = random.Random(seed + 900_001)
     losses = []
     teacher_forcing_rates = []
+    rollout_coverage = {
+        "examples": 0,
+        "supervised_hops": 0,
+        "predicted_hops": 0,
+        "predicted_invalid_addresses": 0,
+        "constant_terminations": 0,
+        "cycle_terminations": 0,
+        "max_hop_exhaustions": 0,
+        "examples_with_invalid_address": 0,
+    }
 
     for step, programs in enumerate(schedule):
         model.train()
@@ -75,11 +85,21 @@ def train_rollout_arm(seed, schedule):
         rhs_embeddings = model.token_embedding(rhs)
         current = [int(p["query_variable"]) for p in programs]
         active = [True] * len(programs)
+        visited = [{address} for address in current]
+        per_example = [{"supervised": 0, "invalid": False, "terminated": False} for _ in programs]
+        rollout_coverage["examples"] += len(programs)
         probability = teacher_forcing_probability(step, len(schedule))
         teacher_forcing_rates.append(probability)
         hop_losses = []
 
         for _hop in range(MAX_HOPS):
+            missing = [
+                i for i, address in enumerate(current)
+                if active[i] and _target_for_address(programs[i], address) is None
+            ]
+            for i in missing:
+                active[i] = False
+                per_example[i]["invalid"] = True
             indices = [
                 i for i, address in enumerate(current)
                 if active[i] and _target_for_address(programs[i], address) is not None
@@ -100,11 +120,27 @@ def train_rollout_arm(seed, schedule):
 
             for local_index, program_index in enumerate(indices):
                 gold_next = int(targets[local_index])
+                per_example[program_index]["supervised"] += 1
+                rollout_coverage["supervised_hops"] += 1
                 next_address = (
                     gold_next if rng.random() < probability else int(predicted[local_index])
                 )
-                current[program_index] = next_address
-                active[program_index] = next_address not in CONSTANT_IDS
+                rollout_coverage["predicted_hops"] += 1
+                if next_address in CONSTANT_IDS:
+                    rollout_coverage["constant_terminations"] += 1
+                    per_example[program_index]["terminated"] = True
+                    active[program_index] = False
+                elif _target_for_address(programs[program_index], next_address) is None:
+                    rollout_coverage["predicted_invalid_addresses"] += 1
+                    per_example[program_index]["invalid"] = True
+                    active[program_index] = False
+                elif next_address in visited[program_index]:
+                    rollout_coverage["cycle_terminations"] += 1
+                    active[program_index] = False
+                else:
+                    visited[program_index].add(next_address)
+                    current[program_index] = next_address
+                    active[program_index] = True
 
         if not hop_losses:
             raise RuntimeError("rollout batch produced no supervised hops")
@@ -115,6 +151,9 @@ def train_rollout_arm(seed, schedule):
         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
         optimizer.step()
         losses.append(float(loss.detach()))
+        for row in per_example:
+            if row["invalid"]:
+                rollout_coverage["examples_with_invalid_address"] += 1
 
     changed_model = sum(
         not torch.equal(initial_model[name], parameter.detach())
@@ -123,6 +162,21 @@ def train_rollout_arm(seed, schedule):
     changed_reader = sum(
         not torch.equal(initial_reader[name], parameter.detach())
         for name, parameter in reader.named_parameters()
+    )
+    rollout_coverage["max_hop_exhaustions"] = sum(
+        1 for row in per_example if row["supervised"] >= MAX_HOPS and not row["terminated"] and not row["invalid"]
+    )
+    rollout_coverage["supervised_hops_per_example"] = (
+        rollout_coverage["supervised_hops"] / rollout_coverage["examples"]
+        if rollout_coverage["examples"] else 0.0
+    )
+    rollout_coverage["invalid_address_rate"] = (
+        rollout_coverage["predicted_invalid_addresses"] / rollout_coverage["predicted_hops"]
+        if rollout_coverage["predicted_hops"] else 0.0
+    )
+    rollout_coverage["constant_termination_rate"] = (
+        rollout_coverage["constant_terminations"] / rollout_coverage["examples"]
+        if rollout_coverage["examples"] else 0.0
     )
     model.eval()
     reader.eval()
@@ -137,6 +191,7 @@ def train_rollout_arm(seed, schedule):
         "teacher_forcing_probability_last": teacher_forcing_rates[-1],
         "self_rollout_used": True,
         "oracle_path_read_by_training_loop": False,
+        "rollout_coverage": rollout_coverage,
     }
 
 
