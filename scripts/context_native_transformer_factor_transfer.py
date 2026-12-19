@@ -21,7 +21,7 @@ from scripts.context_multihop_variable_binding_experiment import build_model_for
 
 FACTOR_COUNT = 4
 DIMENSION = 32
-HELDOUT_PAIRS = ((0, 0), (1, 1), (2, 2), (3, 3))
+HELDOUT_PAIRS = ((0, 1), (1, 2), (2, 3), (3, 0))
 ALL_PAIRS = tuple(itertools.product(range(FACTOR_COUNT), repeat=2))
 TRAIN_PAIRS = tuple(pair for pair in ALL_PAIRS if pair not in HELDOUT_PAIRS)
 SEEDS = (1729, 2718, 31415, 42424, 65537)
@@ -76,6 +76,25 @@ class CrossRoleAddressReader(nn.Module):
         return query @ records.T * self.log_temperature.exp().clamp(max=100)
 
 
+def _target_positions(query_values, candidate_values):
+    index_by_value = {
+        tuple(int(value) for value in candidate): index
+        for index, candidate in enumerate(candidate_values)
+    }
+    return torch.tensor([
+        index_by_value[tuple(int(value) for value in query)]
+        for query in query_values
+    ], dtype=torch.long)
+
+
+def _namespace_ids_excluded_from_model_inputs(query_ids, record_ids, model_input_values):
+    opaque_ids = set(query_ids) | set(record_ids)
+    actual_inputs = {
+        int(value) for value in torch.as_tensor(model_input_values).reshape(-1).tolist()
+    }
+    return opaque_ids.isdisjoint(actual_inputs)
+
+
 def train_one(seed: int, steps: int):
     torch.manual_seed(seed)
     random.seed(seed)
@@ -122,20 +141,31 @@ def train_one(seed: int, steps: int):
 def evaluate(model, reader):
     query_states = _encode(model, HELDOUT_PAIRS, QUERY_ROLE_ID)
     record_states = _encode(model, ALL_PAIRS, RECORD_ROLE_ID)
-    targets = torch.tensor([ALL_PAIRS.index(pair) for pair in HELDOUT_PAIRS])
+    targets = _target_positions(HELDOUT_PAIRS, ALL_PAIRS)
     predictions = reader(query_states, record_states).argmax(dim=-1)
     accuracy = float((predictions == targets).float().mean())
-
-    # Negative control: permute one factor only on the record side.
     permuted_pairs = [(a, (b + 1) % FACTOR_COUNT) for a, b in ALL_PAIRS]
     permuted_states = _encode(model, permuted_pairs, RECORD_ROLE_ID)
+    permuted_targets = _target_positions(HELDOUT_PAIRS, permuted_pairs)
     permuted_predictions = reader(query_states, permuted_states).argmax(dim=-1)
-    permuted_accuracy = float((permuted_predictions == targets).float().mean())
+    permutation_equivariance = float((permuted_predictions == permuted_targets).float().mean())
+    swapped_pairs = [(b, a) for a, b in HELDOUT_PAIRS]
+    swapped_query_states = _encode(model, swapped_pairs, QUERY_ROLE_ID)
+    swapped_targets = _target_positions(swapped_pairs, ALL_PAIRS)
+    swapped_predictions = reader(swapped_query_states, record_states).argmax(dim=-1)
+    swapped_accuracy = float((swapped_predictions == swapped_targets).float().mean())
+    swapped_original_accuracy = float((swapped_predictions == targets).float().mean())
     return {
         "heldout_accuracy": accuracy,
-        "attribute_permutation_accuracy": permuted_accuracy,
+        "attribute_permutation_equivariance_accuracy": permutation_equivariance,
+        "factor_order_swap_accuracy": swapped_accuracy,
+        "factor_order_swap_original_target_accuracy": swapped_original_accuracy,
         "heldout_predictions": predictions.tolist(),
         "heldout_targets": targets.tolist(),
+        "permuted_predictions": permuted_predictions.tolist(),
+        "permuted_targets": permuted_targets.tolist(),
+        "factor_order_swap_predictions": swapped_predictions.tolist(),
+        "factor_order_swap_targets": swapped_targets.tolist(),
     }
 
 
@@ -143,27 +173,38 @@ def run(steps: int = 600):
     if isinstance(steps, bool) or not isinstance(steps, int) or steps <= 0:
         raise ValueError("steps must be a positive integer")
     query_ids, record_ids = _namespace_ids(ALL_PAIRS)
+    model_input_values = torch.cat((
+        _prompt_ids(TRAIN_PAIRS, QUERY_ROLE_ID).reshape(-1),
+        _prompt_ids(TRAIN_PAIRS, RECORD_ROLE_ID).reshape(-1),
+    ))
+    opaque_ids_excluded = _namespace_ids_excluded_from_model_inputs(query_ids, record_ids, model_input_values)
     rows = []
     for seed in SEEDS:
         (model, reader), training = train_one(seed, steps)
         rows.append({"training": training, "evaluation": evaluate(model, reader)})
     accuracy = [row["evaluation"]["heldout_accuracy"] for row in rows]
-    negative = [row["evaluation"]["attribute_permutation_accuracy"] for row in rows]
+    permutation = [row["evaluation"]["attribute_permutation_equivariance_accuracy"] for row in rows]
+    swapped = [row["evaluation"]["factor_order_swap_accuracy"] for row in rows]
+    swapped_original = [row["evaluation"]["factor_order_swap_original_target_accuracy"] for row in rows]
     gates = {
         "disjoint_symbol_namespaces": not bool(set(query_ids) & set(record_ids)),
-        "symbol_ids_not_model_inputs": True,
-        "all_factor_values_seen_during_training": all(
-            any(a == factor or b == factor for a, b in TRAIN_PAIRS)
-            for factor in range(FACTOR_COUNT)
+        "opaque_symbol_ids_excluded_from_actual_training_inputs": opaque_ids_excluded,
+        "all_factor_values_seen_in_each_position_during_training": all(
+            any(pair[position] == factor for pair in TRAIN_PAIRS)
+            for position in range(2) for factor in range(FACTOR_COUNT)
         ),
         "strict_heldout_accuracy_all_seeds": all(value >= 0.95 for value in accuracy),
-        "attribute_permutation_breaks_transfer_all_seeds": all(value < 0.50 for value in negative),
+        "attribute_permutation_equivariance_all_seeds": all(value >= 0.95 for value in permutation),
+        "factor_order_swap_accuracy_all_seeds": all(value >= 0.95 for value in swapped),
+        "factor_order_swap_changes_identity_all_seeds": all(value < 0.50 for value in swapped_original),
     }
     return {
         "experiment": "native_transformer_identity_breaking_factor_transfer",
         "claim_scope": "synthetic native-Transformer factor-address mechanism only; not natural-language generalization",
         "train_pairs": [list(pair) for pair in TRAIN_PAIRS],
         "heldout_pairs": [list(pair) for pair in HELDOUT_PAIRS],
+        "positive_control": "record-side bijective attribute relabeling with target-position remapping",
+        "negative_control": "query-side factor-role swap must resolve to the swapped ordered pair",
         "query_namespace_range": [min(query_ids), max(query_ids)],
         "record_namespace_range": [min(record_ids), max(record_ids)],
         "steps": steps,
@@ -171,7 +212,9 @@ def run(steps: int = 600):
         "per_seed": rows,
         "mean_heldout_accuracy": sum(accuracy) / len(accuracy),
         "minimum_heldout_accuracy": min(accuracy),
-        "mean_attribute_permutation_accuracy": sum(negative) / len(negative),
+        "mean_attribute_permutation_equivariance_accuracy": sum(permutation) / len(permutation),
+        "mean_factor_order_swap_accuracy": sum(swapped) / len(swapped),
+        "mean_factor_order_swap_original_target_accuracy": sum(swapped_original) / len(swapped_original),
         "gates": gates,
         "passed": all(gates.values()),
     }
