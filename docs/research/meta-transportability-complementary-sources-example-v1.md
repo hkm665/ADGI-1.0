@@ -51,6 +51,20 @@ The original derivation states the source-specific conditions graphically:
 
 These conditions are diagram-specific. They must be checked against the actual source A and B selection diagrams; they cannot be inferred merely because the data appear statistically similar.
 
+## 3.1 Proof completeness boundary
+
+This note currently records the paper-specific local transport conditions in compact form, but it does not reproduce the complete target, A, and B selection diagrams as canonical adjacency lists. Therefore it is a worked conceptual trace, not yet a self-contained executable identification fixture.
+
+Before this example can become an implementation oracle, the specification must pin, for each graph:
+- the complete node set, including observed, latent, selection, sampling, and measurement nodes;
+- every directed edge and the meaning of each selection node;
+- which edges are asserted invariant and which mechanisms may differ by environment;
+- the intervention-modified graph used for each do-calculus step (including whether the graph is mutilated by do(X) or do(Z));
+- the exact conditional-independence statement and the rule number used at each rewrite;
+- the source-specific available distributions and the exact factor each source is permitted to identify.
+
+The two compact conditions shown above, (S independent of Z given X) in D_X^(A) and (S independent of Y given Z) in D_Z^(B), must not be treated as substitutes for the full graph definitions or the target-query decomposition proof. Do not invent missing edges or latent variables to make the example work. Until the canonical diagrams and stepwise proof are pinned, any future implementation must treat this fixture as a provisional illustration and must not use it as a pass/fail oracle.
+
 ## 4. Data inventory
 
 | Data source | Required experimental relation | Observational role | What it contributes |
