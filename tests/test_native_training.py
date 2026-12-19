@@ -587,6 +587,49 @@ class NativeTrainingTests(unittest.TestCase):
                     resume_from=path,
                 )
 
+    def test_max_steps_writes_non_resumable_partial_inference_snapshot(self):
+        model = build_model(self.config())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "partial.pt"
+            result = train_native_transformer(
+                model, self.batches(),
+                config=NativeTrainingConfig(
+                    epochs=3, learning_rate=1e-3, max_steps=1, seed=29,
+                ),
+                validation_batches=self.batches(),
+                checkpoint_path=path,
+            )
+            self.assertEqual(result["global_step"], 1)
+            self.assertEqual(result["training_status"], "stopped_at_max_steps")
+            self.assertTrue(result["partial_epoch"])
+            self.assertTrue(result["checkpoint_written"])
+            self.assertEqual(result["checkpoint_kind"], "partial_inference_snapshot")
+            self.assertFalse(result["resume_supported"])
+            self.assertEqual(result["completed_epochs"], 0)
+            self.assertTrue(path.is_file())
+            payload = torch.load(path, map_location="cpu", weights_only=True)
+            state = payload["training_state"]
+            self.assertEqual(state["checkpoint_kind"], "partial_inference_snapshot")
+            self.assertFalse(state["resume_supported"])
+            self.assertEqual(state["completed_epochs"], 0)
+            self.assertEqual(state["partial_epoch"], 1)
+            self.assertTrue(state["history"][-1]["partial"])
+            self.assertGreater(state["history"][-1]["target_tokens"], 0)
+
+            inference_model = build_model(self.config())
+            loaded = load_native_checkpoint(path, inference_model)
+            self.assertEqual(
+                loaded["training_state"]["checkpoint_kind"],
+                "partial_inference_snapshot",
+            )
+            resume_model = build_model(self.config())
+            with self.assertRaisesRegex(ValueError, "partial inference snapshot is not resumable"):
+                train_native_transformer(
+                    resume_model, self.batches(),
+                    config=NativeTrainingConfig(epochs=1, learning_rate=1e-3),
+                    resume_from=path,
+                )
+
     def test_training_updates_weights_and_writes_checkpoint(self):
         torch.manual_seed(4)
         model = build_model(self.config())
