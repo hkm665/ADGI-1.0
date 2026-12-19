@@ -80,6 +80,9 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
     runtime_only = sorted(reachable - set(roots))
     legacy_entrypoints = [name for name in ("adgi.cognition_cli", "adgi.demo", "adgi.induce", "adgi.language_world_state") if name in known]
     low_level_library_modules = [name for name in ("adgi.kernel",) if name in known]
+    # Provider-backed conversational orchestration is an independently callable
+    # subsystem, not a workflow handler and not an obsolete CLI entrypoint.
+    standalone_subsystems = [name for name in ("adgi.nlp_system",) if name in known]
     unreachable = sorted(known - reachable)
     mains = []
     for name, path in module_paths.items():
@@ -101,7 +104,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
         "runtime_reachable_count": len(reachable),
         "runtime_reachable_modules": sorted(reachable),
         "unreachable_count": len(unreachable),
-        "unreachable_non_entrypoint_count": len(set(unreachable) - set(legacy_entrypoints) - set(low_level_library_modules)),
+        "unreachable_non_entrypoint_count": len(set(unreachable) - set(legacy_entrypoints) - set(low_level_library_modules) - set(standalone_subsystems)),
         "legacy_entrypoint_modules": legacy_entrypoints,
         "legacy_entrypoint_notes": {
             "adgi.cognition_cli": "独立认知账本维护 CLI；runtime 工作流已使用同一 CognitiveStateStore API。",
@@ -110,6 +113,10 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
             "adgi.language_world_state": "历史手写正则事件框架基线；已从默认 CLI/runtime 和包级导出中隔离，仅供回归对照。"
         },
         "low_level_library_modules": low_level_library_modules,
+        "standalone_subsystems": standalone_subsystems,
+        "standalone_subsystem_notes": {
+            "adgi.nlp_system": "Provider-backed conversational orchestration API with its own conversation store; intentionally callable as a subsystem rather than implicitly registered as a workflow task."
+        },
         "unreachable_modules": unreachable,
         "unreachable_but_test_referenced": sorted(set(unreachable) & test_modules),
         "unreachable_and_not_test_referenced": sorted(set(unreachable) - test_modules),
