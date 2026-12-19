@@ -144,7 +144,8 @@ def _evaluate_detailed(model, reader, programs):
 
 
 def _mean(values):
-    return float(statistics.mean(values)) if values else None
+    materialized = list(values)
+    return float(statistics.mean(materialized)) if materialized else None
 
 
 def _condition_programs(seed, depth, count, condition):
