@@ -185,7 +185,7 @@ def build_model_for_seed(seed: int):
 
 
 def _tensor_digest(tensor):
-    raw = tensor.detach().to(device="cpu").contiguous().view(torch.uint8).clone()
+    raw = tensor.detach().to(device="cpu").contiguous().reshape(-1).view(torch.uint8).clone()
     payload = bytes(raw.untyped_storage())
     if len(payload) != raw.numel():
         raise RuntimeError("tensor byte payload length does not match uint8 view")
