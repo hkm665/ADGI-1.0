@@ -295,6 +295,7 @@ def train_one(seed, schedule, mode):
     trainable = [p for p in list(model.parameters()) + list(reader.parameters()) if p.requires_grad]
     optimizer = torch.optim.AdamW(trainable, lr=0.004, weight_decay=0.0)
     losses = []
+    address_encoder_rng_trace = hashlib.sha256()
     for batch in schedule:
         model.train()
         optimizer.zero_grad(set_to_none=True)
@@ -302,6 +303,10 @@ def train_one(seed, schedule, mode):
         lhs_emb = model.token_embedding(lhs)
         if mode == "fixed_identity_symmetric_encoder":
             lhs_emb = _symmetric_address_state(model, lhs)
+        else:
+            # Match contextual key-encoder dropout draws in every comparison arm.
+            with torch.no_grad():
+                _symmetric_address_state(model, lhs)
         hop_losses = []
         for hop in range(max(len(p["path"]) for p in batch)):
             ids = [i for i,p in enumerate(batch) if len(p["path"]) > hop]
@@ -311,7 +316,12 @@ def train_one(seed, schedule, mode):
                 p["path"][hop+1] if hop+1 < len(p["path"]) else p["target"]
                 for p in active
             ], dtype=torch.long)
+            if mode == "fixed_identity_raw_encoder":
+                # Preserve the same contextual query dropout draws while using raw IDs.
+                with torch.no_grad():
+                    query_state(model, qids)
             q = _query_address_state(model, qids, mode)
+            address_encoder_rng_trace.update(_tensor_bytes(torch.get_rng_state()))
             logits, _ = reader(q, lhs_emb[ids], rhs[ids], mask[ids])
             hop_losses.append(F.nll_loss(F.log_softmax(logits, dim=-1), targets))
         loss = torch.stack(hop_losses).mean()
@@ -339,6 +349,7 @@ def train_one(seed, schedule, mode):
         "initial_model_sha256": initial_model_sha,
         "initial_reader_sha256": initial_reader_sha,
         "training_rng_state_sha256": training_rng_state_sha256,
+        "address_encoder_rng_trace_sha256": address_encoder_rng_trace.hexdigest(),
         "post_construction_rng_state_sha256": post_construction_rng_state_sha256,
         "loss_first_20": statistics.mean(losses[:20]),
         "loss_last_20": statistics.mean(losses[-20:]),
@@ -473,6 +484,11 @@ def run(output, steps):
     )
     gates["all_arms_share_training_rng_state_per_seed"] = all(
         len({mode_row["training"]["training_rng_state_sha256"] for mode_row in s["modes"]}) == 1
+        for s in per_seed
+    )
+    gates["all_arms_share_address_encoder_dropout_rng_trace_per_seed"] = all(
+        len({mode_row["training"]["address_encoder_rng_trace_sha256"]
+             for mode_row in s["modes"]}) == 1
         for s in per_seed
     )
     gates["fixed_and_shared_reader_start_identically"] = all(
