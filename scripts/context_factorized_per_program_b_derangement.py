@@ -25,6 +25,7 @@ POSITIVE_MODES = ("fixed_identity", "shared_learnable")
 CORRUPTION_DRAWS = 4
 FAMILYWISE_ALPHA = 0.01
 B_DERANGEMENT_COMPARISONS = len(base.SEEDS) * len(base.EVAL_DEPTHS)
+B_DERANGEMENT_COMPARISONS *= len(POSITIVE_MODES) * 2  # two splits: seen and unseen
 PER_COMPARISON_ALPHA = FAMILYWISE_ALPHA / B_DERANGEMENT_COMPARISONS
 
 # Reserved vocabulary rows: outside all factor-token ranges [64, 92).
@@ -396,7 +397,7 @@ def run(*, steps: int = 600, draws: int = CORRUPTION_DRAWS):
             "logical_programs_are_statistical_units": True,
             "record_order_pairs_are_not_independent": True,
             "b_derangement_familywise_alpha": FAMILYWISE_ALPHA,
-            "b_derangement_comparisons": len(base.SEEDS) * len(base.EVAL_DEPTHS),
+            "b_derangement_comparisons": B_DERANGEMENT_COMPARISONS,
             "b_derangement_per_comparison_alpha": PER_COMPARISON_ALPHA,
             "positive_accuracy_threshold": base.MIN_ACCURACY,
             "factor_split": {
