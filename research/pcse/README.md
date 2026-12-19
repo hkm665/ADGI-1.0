@@ -48,3 +48,11 @@ Focused contracts: `python -m unittest -v test_pcse_forecast_ledger test_pcse_re
 Focused validation: `python -m unittest -v test_pcse_action_diagnostics` — 6 tests passed. The test suite exposed and fixed an edge case where a zero-posterior candidate with an undefined transition was still evaluated during prediction; zero-mass candidates are now skipped by predictive distribution construction.
 
 Still not implemented: probabilistic latent-state estimation, execution-fault inference, unknown-mechanism expansion, stochastic transition learning, and real-world environment validation.
+
+
+## Joint hidden-state and mechanism belief (v0.4)
+`pcse_joint_belief.py` maintains a normalized joint posterior over candidate mechanism and latent state. Observation symbols are modeled separately from latent states, avoiding the earlier prototype's conflation of an observation label with the next state. It computes action-conditioned expected information gain, supports cost-penalized action choice, and updates the joint belief only when execution is confirmed. Unconfirmed execution and observations unsupported by all candidates leave the belief unchanged.
+
+Cloud validation is defined in `.github/workflows/pcse-research.yml`: Python 3.12 compilation, focused tests across the PCSE modules, and a machine-readable benchmark artifact. The first cloud run exposed an incorrect test expectation: the default joint prior is uniform over both mechanisms and both latent states, so the initial state marginal is 0.5/0.5, not 1.0/0.0. The assertion was corrected to test the intended explicit state uncertainty. The rerun is in progress.
+
+Boundaries: the current joint filter uses finite, known, discrete transition/emission tables; the benchmark does not yet infer execution faults or generate unknown mechanisms, and is not a natural-language capability evaluation.
