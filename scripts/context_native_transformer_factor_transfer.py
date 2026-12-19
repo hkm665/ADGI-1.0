@@ -192,7 +192,7 @@ def run(steps: int = 600):
     }
     return {
         "experiment": "native_transformer_identity_breaking_factor_transfer",
-        "claim_scope": "synthetic native-Transformer factor-address mechanism only; not natural-language generalization",
+        "claim_scope": "synthetic native-Transformer factor-address mechanism under an explicit additive factor split; not unconstrained compositional or natural-language generalization",
         "train_pairs": [list(pair) for pair in TRAIN_PAIRS],
         "heldout_pairs": [list(pair) for pair in HELDOUT_PAIRS],
         "query_namespace_range": [min(query_ids), max(query_ids)],
