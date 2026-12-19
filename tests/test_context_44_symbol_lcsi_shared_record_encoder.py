@@ -1,0 +1,76 @@
+import unittest
+
+from scripts import context_44_symbol_lcsi_shared_record_encoder as experiment
+from scripts.context_44_symbol_pointer_factorial import (
+    TRAIN_KEYS, build_seed_data,
+)
+
+
+class LCSIMemoryRecordEncoderTests(unittest.TestCase):
+    def test_record_encoder_modes_use_real_lcsi_typed_record_contract(self):
+        data = build_seed_data(120011)
+        model, _ = experiment._build_model(120011)
+        ids, types, mask = experiment._record_inputs(TRAIN_KEYS[:8], data)
+        legacy, legacy_mask = experiment._encode_record_vectors(
+            model, ids, types, mask, "legacy_lcsi_record_encoder"
+        )
+        shared, shared_mask = experiment._encode_record_vectors(
+            model, ids, types, mask, "shared_transformer_record_encoder"
+        )
+        self.assertEqual(tuple(legacy.shape), (1, 8, model.config.d_model))
+        self.assertEqual(tuple(shared.shape), (1, 8, model.config.d_model))
+        self.assertTrue(legacy_mask.all().item())
+        self.assertTrue(shared_mask.all().item())
+        self.assertFalse(experiment.torch.allclose(legacy, shared))
+
+    def test_query_uses_actual_lcsi_cross_attention_path(self):
+        data = build_seed_data(130003)
+        model, _ = experiment._build_model(130003)
+        ids, types, mask = experiment._record_inputs(TRAIN_KEYS[:8], data)
+        vectors, record_mask = experiment._encode_record_vectors(
+            model, ids, types, mask, "legacy_lcsi_record_encoder"
+        )
+        query_ids = experiment._prompt_ids(
+            TRAIN_KEYS[:2], "query", data["query_maps"]
+        )
+        with experiment.torch.no_grad():
+            model.layers[0].cognitive_state_cross_gate.fill_(0.5)
+            first = experiment._query_states(model, query_ids, vectors, record_mask)
+            changed = experiment._query_states(
+                model, query_ids, vectors + 0.25, record_mask
+            )
+        self.assertEqual(tuple(first.shape), (2, model.config.d_model))
+        self.assertFalse(experiment.torch.allclose(first, changed))
+
+    def test_five_seed_set_is_disjoint_from_qk_exploration_and_confirmation(self):
+        old = {
+            1729, 2718, 3141, 5772, 8191, 31415, 42424, 65537,
+            10007, 20011, 30013, 40009, 50021,
+            60013, 70001, 80021, 90001, 100003,
+        }
+        self.assertEqual(len(experiment.SEEDS), 5)
+        self.assertEqual(len(set(experiment.SEEDS)), 5)
+        self.assertTrue(set(experiment.SEEDS).isdisjoint(old))
+
+    def test_one_step_smoke_runs_both_lcsi_encoder_arms(self):
+        result = experiment.run(
+            steps=1, seeds=(120011,), include_negative_control=False
+        )
+        self.assertEqual(len(result["per_seed"]), 1)
+        rows = result["per_seed"][0]["arms"]
+        self.assertEqual(
+            {row["encoder_mode"] for row in rows},
+            set(experiment.ENCODER_MODES),
+        )
+        for row in rows:
+            self.assertEqual(row["training"]["steps"], 1)
+            self.assertEqual(
+                row["training"]["per_step_train_only_audit_pass_count"], 1
+            )
+            self.assertEqual(
+                row["heldout"]["summary"]["global_margin_denominator"], 36
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
