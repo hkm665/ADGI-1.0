@@ -147,3 +147,14 @@ to certify its own action execution or reset semantics.
 The competing common-mode fault model has its own action-coupling probability. If the action also resets/changes the sensor fault with the same probability as it resets the environment, the observational symmetry returns. This is a key negative control: a likelihood gap is only useful if the action's causal effect on the environment is independently supported and its effect on the sensor-fault process is separately constrained.
 
 The benchmark sweeps execution success, dynamics validity, and fault/action coupling. It is a finite binary synthetic likelihood study; the probabilities are supplied assumptions, not learned or calibrated probabilities. It does not yet infer those probabilities from telemetry or perform joint Bayesian parameter learning.
+
+
+## Independent action-evidence calibration (v1.2 research prototype)
+
+`pcse_independent_evidence_calibration.py` estimates execution-success and dynamics-validity probabilities from separate Beta-Bernoulli evidence streams. Only final, independently verified records from allowlisted sources, in the active regime and with a distinct failure domain, update calibration posteriors. Validation-partition records are scored but never update the posterior. Small samples remain ineligible for action constraints even when the posterior mean is extreme.
+
+The effective action-intervention estimate is exposed only when **both** independent calibrators meet their minimum sample count. Its point estimate is the product of the two posterior means; the reported interval is the product of the marginal 95% Wilson bounds. This interval does not model dependence between execution and dynamics validity. If the two evidence streams share an unmodeled failure source, the independence assumption is invalid and the product must not be interpreted causally.
+
+A regime change starts a fresh calibration epoch. Old records remain in the audit ledger but are not pooled into the new regime. Untrusted sources, non-final labels, unverified telemetry, shared/unknown failure domains, and stale-regime records are quarantined.
+
+The benchmark uses separate synthetic calibration and held-out validation groups and includes untrusted-source, shared-failure-domain, unverified-telemetry, validation non-update, and regime-drift controls. It is not evidence of real-world telemetry authenticity, probability calibration under deployment shift, or causal validity. Cloud validation is defined in `.github/workflows/pcse-independent-telemetry-calibration.yml`.
