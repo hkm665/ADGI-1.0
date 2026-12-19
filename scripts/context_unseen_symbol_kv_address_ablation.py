@@ -293,7 +293,9 @@ def evaluate(model,reader,programs):
                 record_top1_ok=retrieval_ok, token_ok=token_ok))
         first_error_index=next((i for i,t in enumerate(error_types)
             if t in {"query_propagation_error","token_output_error",
-                     "record_retrieval_error_with_wrong_token","early_termination"}),None)
+                     "record_retrieval_error_with_wrong_token"}),None)
+        if first_error_index is None and pred!=p["target"] and len(trace)<len(p["path"]):
+            first_error_index=len(trace)
         first_record_error_index=next((i for i in range(len(p["path"]))
             if i<len(trace) and query_identity[i] and not trace[i]["top1_lhs"]==p["path"][i]),None)
         first_error=first_error_index+1 if first_error_index is not None else None
