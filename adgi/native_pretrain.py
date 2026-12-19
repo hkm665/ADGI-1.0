@@ -321,8 +321,12 @@ def main(argv=None) -> int:
         allow_multi_round_transition=args.allow_multi_round_transition,
     )
     report = {
-        "status": "training_completed",
+        "status": result.get("training_status", "training_completed"),
         "checkpoint": args.output,
+        "checkpoint_written": result.get("checkpoint_written", False),
+        "checkpoint_kind": result.get("checkpoint_kind"),
+        "resume_supported": result.get("resume_supported", False),
+        "partial_epoch": result.get("partial_epoch", False),
         "global_step": result["global_step"],
         "history": result["history"],
         "corpus": manifest,

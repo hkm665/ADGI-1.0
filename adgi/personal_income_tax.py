@@ -48,7 +48,11 @@ _FIELDS = {
     "labor": ("劳务报酬",),
     "manuscript": ("稿酬收入", "稿酬"),
     "royalty": ("特许权使用费", "特许权收入"),
-    "special_deductions": ("专项扣除", "三险一金扣除"),
+    "special_deductions": (
+        "个人缴纳社保及公积金", "个人缴纳社保公积金", "个人承担社保公积金",
+        "个人社保及公积金", "个人社保公积金", "个人缴纳三险一金",
+        "个人承担三险一金", "专项扣除", "三险一金扣除",
+    ),
     "additional_deductions": ("专项附加扣除",),
     "other_deductions": ("其他依法扣除", "其他扣除"),
     "donation_deduction": ("公益捐赠可扣除额", "公益捐赠扣除"),
@@ -148,6 +152,15 @@ def compile_tax_chinese(text: str, *, tax_year: int | None = None, bonus_mode: s
             values[field] = _d(_chinese_amount(amount), field)
     if not found:
         raise ValueError("未识别任何受支持的个税金额字段；请明确提供收入或扣除金额")
+    # Social-insurance / housing-fund language is not enough to infer a personal
+    # deductible amount: employer-paid and employee-paid portions differ. Accept
+    # only explicit personal-side aliases above; reject every unclassified mention.
+    social_fund_terms = ("社保公积金", "社保及公积金", "社保、公积金", "三险一金")
+    if any(term in compact for term in social_fund_terms) and "special_deductions" not in found:
+        raise ValueError(
+            "检测到社保/公积金或三险一金金额，但无法确认是否为个人承担部分；"
+            "请明确提供个人缴纳金额，单位缴纳部分不能作为个人专项扣除"
+        )
     # Reject known tax concepts when their value was not captured; fail closed rather than silently treating as zero.
     for field, labels in _FIELDS.items():
         for label in labels:

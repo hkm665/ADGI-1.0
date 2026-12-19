@@ -19,7 +19,6 @@ from adgi.native_training import (
     NativeTrainingConfig,
     evaluate_native_transformer,
     load_native_checkpoint,
-    save_native_checkpoint,
     train_native_transformer,
 )
 from adgi.native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
@@ -121,36 +120,10 @@ def main() -> int:
         device=args.device,
     )
     sealed = evaluate_native_transformer(result["model"], sealed_test_loader, device=args.device)
-    checkpoint_saved_by_epoch_trainer = output_path.is_file()
-    if not checkpoint_saved_by_epoch_trainer:
-        # max_steps may stop inside an epoch. Preserve the trained weights as
-        # an explicitly partial snapshot; completed_epochs remains unchanged,
-        # so resume restarts the incomplete epoch instead of skipping it.
-        save_native_checkpoint(
-            output_path,
-            result["model"],
-            optimizer=None,
-            training_state={
-                "completed_epochs": result["completed_epochs"],
-                "global_step": result["global_step"],
-                "history": result["history"],
-                "training_config": {
-                    "epochs": training_config.epochs,
-                    "learning_rate": training_config.learning_rate,
-                    "weight_decay": training_config.weight_decay,
-                    "grad_clip_norm": training_config.grad_clip_norm,
-                    "gradient_accumulation_steps": training_config.gradient_accumulation_steps,
-                    "max_steps": training_config.max_steps,
-                    "seed": training_config.seed,
-                    "cognitive_state_mode": training_config.cognitive_state_mode,
-                },
-                "partial_epoch": bool(result["stopped_at_max_steps"]),
-                "checkpoint_kind": "partial_inference_snapshot",
-                "resume_supported": False,
-                "resume_policy": "inference_only",
-            },
-            tokenizer_metadata=checkpoint_metadata,
-        )
+    checkpoint_saved_by_trainer = bool(result.get("checkpoint_written", False))
+    if not checkpoint_saved_by_trainer or not output_path.is_file():
+        raise RuntimeError("native training core did not write a checkpoint for this run")
+    checkpoint_saved_by_epoch_trainer = result.get("checkpoint_kind") == "epoch_boundary"
     checkpoint_sha = hashlib.sha256(output_path.read_bytes()).hexdigest()
     report = {
         "schema": "adgi-native-retrieval-sft-report-v1",
@@ -164,11 +137,17 @@ def main() -> int:
             "history": result["history"],
             "status": "stopped_at_max_steps" if result["stopped_at_max_steps"] else "completed",
             "partial_epoch_checkpoint": bool(result["stopped_at_max_steps"]),
-            "resume_supported": checkpoint_saved_by_epoch_trainer,
+            "resume_supported": bool(result.get("resume_supported", False)),
+            "checkpoint_kind": result.get("checkpoint_kind"),
+            "checkpoint_saved_by_training_core": checkpoint_saved_by_trainer,
             "checkpoint_saved_by_epoch_trainer": checkpoint_saved_by_epoch_trainer,
         },
         "sealed_test": sealed,
-        "capability_claim": "training_run_completed; retrieval_planning_quality_not_established_without_task_metrics",
+        "capability_claim": (
+            "training_run_stopped_at_max_steps; retrieval_planning_quality_not_established_without_task_metrics"
+            if result["stopped_at_max_steps"]
+            else "training_run_completed; retrieval_planning_quality_not_established_without_task_metrics"
+        ),
     }
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
