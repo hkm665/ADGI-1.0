@@ -12,7 +12,8 @@ except ImportError:
     raise unittest.SkipTest("native pretraining CLI contracts require PyTorch")
 
 from adgi.native_pretrain import _build_model_config, _training_identity, build_parser, main
-from adgi.native_transformer import NativeTransformerConfig
+from adgi.native_training import load_native_checkpoint
+from adgi.native_transformer import NativeTransformerConfig, build_model
 
 
 def _args(profile, **overrides):
@@ -88,6 +89,24 @@ class NativePretrainCliTests(unittest.TestCase):
             self.assertEqual(state["global_step"], 1)
             self.assertEqual(state["completed_epochs"], 0)
             self.assertIsNone(payload["optimizer_state"])
+
+            restored = build_model(NativeTransformerConfig(**payload["model_config"]))
+            metadata = load_native_checkpoint(checkpoint, restored)
+            self.assertEqual(
+                metadata["training_state"]["checkpoint_kind"],
+                "partial_inference_snapshot",
+            )
+            optimizer = torch.optim.AdamW(restored.parameters(), lr=1e-3)
+            before = {
+                name: value.detach().clone()
+                for name, value in restored.state_dict().items()
+            }
+            with self.assertRaisesRegex(ValueError, "inference-only partial snapshot"):
+                load_native_checkpoint(checkpoint, restored, optimizer=optimizer)
+            self.assertTrue(all(
+                torch.equal(value, restored.state_dict()[name])
+                for name, value in before.items()
+            ))
 
     def test_native_pretrain_cli_exposes_opt_in_safe_packing(self):
         args = build_parser().parse_args(["--data", "corpus.jsonl", "--output", "model.pt", "--packing"])
