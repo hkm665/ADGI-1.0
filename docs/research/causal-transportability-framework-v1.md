@@ -222,19 +222,21 @@ ATE_t = \mathbb{E}_{X\mid S=0}\left[
 
 “未发现显著差异”不等于“效应等价”。只有置信区间完全落在预先定义的等价区间内，才可在该 margin 下支持等价；区间过宽时必须输出 insufficient evidence。
 
-## 8. 迁移状态机
+## 8. 迁移结果状态：采用四轴契约，不使用单一状态机
 
-迁移结果至少包含以下互斥主状态：
+旧版把识别、估计、证据充分性与迁移结论混在一个互斥枚举中，已由配套OGM生命周期规格纠正。每个结果必须分别输出：
 
-- `TRANSPORTABLE`：目标量已识别，关键假设和支持域通过审查，估计精度满足预注册要求。
-- `CONDITIONALLY_TRANSPORTABLE`：只在明确列出的结构/敏感性假设范围内可迁移。
-- `NON_TRANSPORTABLE`：目标量可识别且证据支持目标效应超出预注册等价范围。
-- `UNIDENTIFIED`：现有图和数据不能唯一识别目标量。
-- `INSUFFICIENT_EVIDENCE`：原则上可识别，但样本、区间、支持域或测量证据不足。
-- `PARTIALLY_TRANSPORTABLE`：仅对特定子群、效应分量或机制关系可迁移。
-- `CONFLICTED`：多个来源、图假设或测量版本给出无法调和的证据。
+1. identification_status：POINT_IDENTIFIED / PARTIALLY_IDENTIFIED / UNIDENTIFIED / NOT_ASSESSED；
+2. estimation_status：NOT_ESTIMATED / ESTIMATED / PARTIALLY_ESTIMATED / ESTIMATION_FAILED；
+3. precision_status：ADEQUATE / INADEQUATE / NOT_ASSESSED；
+4. transport_assessment：TRANSPORTABLE / CONDITIONALLY_TRANSPORTABLE / NON_TRANSPORTABLE / PARTIALLY_TRANSPORTABLE / INSUFFICIENT_EVIDENCE / CONFLICTED / NOT_ASSESSED；
+5. operational_availability：ACTIVE / RESTRICTED / SUSPENDED / SUPERSEDED / ARCHIVED / FROZEN。
 
-状态不能只依赖单一分数；每个状态必须附带 reason codes、所需补充数据和允许使用范围。
+UNIDENTIFIED只属于identification_status，不得写成NON_TRANSPORTABLE；PARTIALLY_IDENTIFIED表示原estimand仅有识别集合，不等于某个子群已成功迁移。PARTIALLY_TRANSPORTABLE必须对应一个明确重定义的受限目标estimand，并保存derived_from_estimand_id、支持规则R(X)、目标覆盖质量q及未覆盖质量1-q。受限子群的ATE不得冒充原目标总体ATE。
+
+NON_TRANSPORTABLE只允许用于目标效应已识别、且相对于预先冻结的等价界限有充分证据表明不满足迁移要求的情形。估计区间太宽、支持/测量证据不足时应为INSUFFICIENT_EVIDENCE。
+
+具体字段、合法状态组合和OGM读取规则以同分支文档causal-transportability-evidence-lifecycle-ogm-governance-v1.md第6节为准。
 
 ## 9. ADGI 系统架构：Transportability Compiler
 
