@@ -73,11 +73,11 @@ The estimand must freeze its scale (risk difference, risk ratio, odds ratio, haz
 |---|---|---|---|
 | T0 | No target observations | Graph-based symbolic transportability; assumption audit; theoretical formula | Target covariate weights, empirical overlap, target calibration, target mechanism checks |
 | T1 | Unlabelled target X | Target standardization distribution; measured-covariate overlap/weight diagnostics | Target outcome mechanism, hidden effect modifiers, target causal effect absent valid transport assumptions |
-| T2 | Limited target labels, usually observational | Predictive calibration and some observed mechanism discrepancies; sensitivity analyses | Causal effect from labels alone where treatment confounding remains; unobserved mechanism shifts |
+| T2 | Target outcome labels Y, but no reliable treatment A information or insufficient treatment variation | Predictive calibration, outcome/measurement shift checks; limited outcome-mechanism diagnostics under a specified design | ATE or counterfactual effects from P(Y,X) alone |
 | T3 | Target observational (X,A,Y) | Target observational identification under sufficient confounding control; combine with source evidence | Hidden confounding, positivity failure, invalid measurement, treatment-version mismatch |
 | T4 | Target randomized/interventional data | Direct target effect estimation and source-target mechanism comparison for tested interventions | Finite-sample uncertainty, untested subgroups/interventions, interference, version/measurement mismatch |
 
-Tier describes available data, not evidence quality. T4 with tiny samples may be less precise than a well-powered T3 analysis under defensible assumptions. More target data does not automatically repair ill-defined estimands or incomparable measurements.
+Canonical tier rule: T0–T4 classify target-side information type only. Sample size, measurement quality, representativeness, missingness and statistical power are separate quality dimensions. Limited labels do not define a separate tier. The detailed contract is in causal-transportability-target-data-and-sensitivity-v1.md.
 
 ## 5. Identification and abstention protocol
 
