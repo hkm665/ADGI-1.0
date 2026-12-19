@@ -64,7 +64,8 @@ jobs:
           tar -xzf dist/*.tar.gz -C /tmp/adgi-sdist
           source_root="$(find /tmp/adgi-sdist -mindepth 1 -maxdepth 1 -type d -print -quit)"
           test -d "$source_root/scripts"
-          PYTHONPATH="$source_root" /tmp/adgi-clean-install/bin/python -m pytest --collect-only -q "$source_root/tests"
+          cd "$source_root"
+          PYTHONPATH="$source_root" /tmp/adgi-clean-install/bin/python -m pytest --collect-only -q tests
       - name: Validate installed package version and public import
         run: |
           /tmp/adgi-clean-install/bin/python - <<'PY'
