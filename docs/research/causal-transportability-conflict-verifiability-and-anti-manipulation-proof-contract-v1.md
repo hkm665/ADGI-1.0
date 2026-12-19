@@ -333,3 +333,9 @@ The [Cross-Verifier Semantic Consistency and Reproducible Validation Contract v1
 ## 21. Governance proof for normative profile changes
 
 The [Validation Specification Governance and Anti-Rollback Contract v1](causal-transportability-validation-specification-governance-and-anti-rollback-v1.md) defines NCP, typed C0–C5 change classes, role separation, test-corpus stewardship, approval-to-activation separation, anti-rollback and emergency containment. CREP may verify only the declared governance inventory and checkpoint boundary; transparency does not confer authority or semantic correctness.
+
+
+
+## Related research update — independent audit and monitor manipulation proof
+
+See [Continuous Assurance Governance, Monitor Integrity, Independent Audit and Accountability Contract v1](causal-transportability-continuous-assurance-governance-monitor-integrity-independent-audit-and-accountability-v1.md). CREP's SICP/ECP/SPP/DIP/RIP/LCP/RVP proof families are extended with MTP/MCR/MPR/MIR and AAP/AWP/AFR/RMR: prove monitor identity/runtime, coverage denominator and exclusions, detector calibration/ground truth, auditor mandate/independence, reproducible workpapers and remediation. A sampled audit cannot claim exhaustive closure; curated dashboards are not raw evidence; auditor agreement is not truth. Findings, dissent, challenge and appeals are append-only and bounded by declared scope. Audit output cannot issue ALLOW or clear an EFA barrier.
