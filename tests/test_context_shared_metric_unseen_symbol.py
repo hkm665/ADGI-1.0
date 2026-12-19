@@ -66,7 +66,7 @@ class SharedMetricUnseenSymbolTests(unittest.TestCase):
         )["hidden_states"][:, 3]
         contextual = 0.1 * hidden
         combined = embedding + contextual
-        self.assertEqual(audit["heldout_symbol_ids"], HELDOUT_IDS)
+        self.assertEqual(audit["heldout_symbol_ids"], list(HELDOUT_IDS))
         self.assertEqual(len(audit["context_to_combined_norm_ratio_by_symbol"]), len(HELDOUT_IDS))
         self.assertTrue(torch.allclose(
             torch.tensor(audit["context_to_combined_norm_ratio_by_symbol"]),
