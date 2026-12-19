@@ -611,6 +611,8 @@ class NativeTrainingTests(unittest.TestCase):
             state = payload["training_state"]
             self.assertEqual(state["checkpoint_kind"], "partial_inference_snapshot")
             self.assertFalse(state["resume_supported"])
+            self.assertEqual(state["resume_policy"], "inference_only")
+            self.assertIsNone(payload["optimizer_state"])
             self.assertEqual(state["completed_epochs"], 0)
             self.assertEqual(state["partial_epoch"], 1)
             self.assertTrue(state["history"][-1]["partial"])
@@ -623,7 +625,7 @@ class NativeTrainingTests(unittest.TestCase):
                 "partial_inference_snapshot",
             )
             resume_model = build_model(self.config())
-            with self.assertRaisesRegex(ValueError, "partial inference snapshot is not resumable"):
+            with self.assertRaisesRegex(ValueError, "inference-only partial snapshot is not resumable"):
                 train_native_transformer(
                     resume_model, self.batches(),
                     config=NativeTrainingConfig(epochs=1, learning_rate=1e-3),
