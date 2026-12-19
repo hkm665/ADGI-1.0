@@ -5,7 +5,7 @@
 **Code commit:** `83c1790589b9b03d438c5e0f6a91af1fcdae10dc`.  
 **Branch:** `chatgpt/causal-transportability-experiment-20261220`.  
 **Run:** 200 replicates per scenario; source n=6,000; target covariate n=6,000; independent target randomized oracle n=6,000; seed 20261221.  
-**Environment:** Python 3.13? (recorded by local runner at execution); NumPy; local execution only.  
+**Environment:** Python 3.13.5; NumPy 2.3.5; local execution only.  
 **Data:** Synthetic known-truth SCM; no production data or live interventions.
 
 ## 1. Experimental question
