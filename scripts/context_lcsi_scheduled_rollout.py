@@ -45,8 +45,8 @@ def teacher_forcing_probability(step: int, total_steps: int) -> float:
 
 
 def _address_hidden(model, lhs_ids):
-    """Embed the LHS address symbols exactly as the paired KV reader does."""
-    return model.token_embedding(lhs_ids)
+    """Use the exact same Transformer-backed address encoder as query inference."""
+    return _query_hidden(model, lhs_ids)
 
 
 def _target_for_address(program, address):
@@ -151,6 +151,8 @@ def _variant(program, kind):
             71_003 + int(program["query_variable"]) * 97 + int(program["depth"])
         ).sample(variables, len(variables))))
         result["query_variable"] = mapping[result["query_variable"]]
+        if "path" in result:
+            result["path"] = [mapping[address] for address in result["path"]]
         result["records"] = [
             (mapping[lhs], op, mapping[rhs] if rhs in mapping else rhs)
             for lhs, op, rhs in result["records"]
@@ -280,6 +282,29 @@ def run(steps=STEPS):
         "rollout_counterfactual_uses_changed_memory": all(
             row["metrics"]["counterfactual"]["scheduled_rollout"]["accuracy"] >= MIN_ACCURACY
             for seed_row in per_seed for row in seed_row["depth_results"]
+        ),
+        "rollout_all_depths_variants_exact_chain_success": all(
+            row["metrics"][variant]["scheduled_rollout"]["trace_metrics"]["exact_chain_success_rate"] >= MIN_ACCURACY
+            for seed_row in per_seed for row in seed_row["depth_results"]
+            for variant in ("original", "renaming", "counterfactual")
+        ),
+        "rollout_all_depths_variants_per_hop_execution_coverage": all(
+            hop["hop_execution_rate"] >= MIN_ACCURACY
+            for seed_row in per_seed for row in seed_row["depth_results"]
+            for variant in ("original", "renaming", "counterfactual")
+            for hop in row["metrics"][variant]["scheduled_rollout"]["trace_metrics"]["per_hop"]
+        ),
+        "rollout_all_depths_variants_per_hop_lhs_retrieval": all(
+            hop["lhs_retrieval_accuracy"] >= MIN_ACCURACY
+            for seed_row in per_seed for row in seed_row["depth_results"]
+            for variant in ("original", "renaming", "counterfactual")
+            for hop in row["metrics"][variant]["scheduled_rollout"]["trace_metrics"]["per_hop"]
+        ),
+        "rollout_all_depths_variants_per_hop_next_token": all(
+            hop["next_token_accuracy"] >= MIN_ACCURACY
+            for seed_row in per_seed for row in seed_row["depth_results"]
+            for variant in ("original", "renaming", "counterfactual")
+            for hop in row["metrics"][variant]["scheduled_rollout"]["trace_metrics"]["per_hop"]
         ),
     }
     return {
