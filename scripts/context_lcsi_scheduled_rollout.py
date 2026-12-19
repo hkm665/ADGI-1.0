@@ -89,7 +89,8 @@ def train_rollout_arm(seed, schedule):
         "examples_with_invalid_address": 0,
         "teacher_forced_transitions": 0,
         "self_conditioned_transitions": 0,
-        "early_constant_terminations": 0,\n        "incorrect_constant_terminations": 0,
+        "early_constant_terminations": 0,
+        "incorrect_constant_terminations": 0,
         "completed_at_expected_depth": 0,
         "max_hop_exhaustions": 0,
         "by_depth": {},
@@ -113,7 +114,8 @@ def train_rollout_arm(seed, schedule):
         for row in per_example:
             bucket = rollout_coverage["by_depth"].setdefault(str(row["depth"]), {
                 "examples": 0, "supervised_hops": 0, "completed": 0,
-                "invalid_address": 0, "cycle": 0, "early_constant": 0,\n                "incorrect_constant": 0,
+                "invalid_address": 0, "cycle": 0, "early_constant": 0,
+                "incorrect_constant": 0,
                 "max_hop_exhaustion": 0,
             })
             bucket["examples"] += 1
@@ -225,7 +227,8 @@ def train_rollout_arm(seed, schedule):
             "completion_rate": values["completed"] / values["examples"] if values["examples"] else 0.0,
             "invalid_address_rate": values["invalid_address"] / values["examples"] if values["examples"] else 0.0,
             "cycle_rate": values["cycle"] / values["examples"] if values["examples"] else 0.0,
-            "early_constant_rate": values["early_constant"] / values["examples"] if values["examples"] else 0.0,\n            "incorrect_constant_rate": values["incorrect_constant"] / values["examples"] if values["examples"] else 0.0,
+            "early_constant_rate": values["early_constant"] / values["examples"] if values["examples"] else 0.0,
+            "incorrect_constant_rate": values["incorrect_constant"] / values["examples"] if values["examples"] else 0.0,
             "mean_supervised_hops": values["supervised_hops"] / values["examples"] if values["examples"] else 0.0,
         }
         for depth, values in sorted(rollout_coverage["by_depth"].items(), key=lambda item: int(item[0]))
