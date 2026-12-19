@@ -161,21 +161,38 @@
 
 事件重复投递必须幂等；事件乱序必须按依赖版本比较；旧事件不能把新ACTIVE版本回滚成旧版本。
 
-## 6. 证据状态机：把计算状态和治理状态分开
+## 6. 证据状态模型：识别、估计、迁移判断、运行权限四轴分离
 
-建议不要把所有状态塞进单一枚举。使用两个正交状态轴。
+单一scientific_validity枚举会混淆逻辑识别、计算进度、证据充分性和迁移结论。它们必须拆开保存。
 
-### 6.1 Scientific validity
-- CANDIDATE：候选结果，尚未完整审查；
-- IDENTIFIED：图与公式层面识别通过；
-- ESTIMATED：已产生估计与不确定性；
-- CONDITIONALLY_VALID：在明示假设/敏感性范围内成立；
-- PARTIALLY_VALID：仅对指定子群、因子或区间成立；
-- UNIDENTIFIED：无法点识别；
-- CONFLICTED：可接受证据互相冲突；
-- INVALIDATED：既有结论的关键依据被推翻。
+### 6.1 identification_status（结构识别状态）
+- POINT_IDENTIFIED：在固定图/假设下目标量唯一识别；
+- PARTIALLY_IDENTIFIED：原目标量有非单点、但有证明依据的识别集合；
+- UNIDENTIFIED：当前图/数据/假设下没有可用的非平凡识别结果；
+- NOT_ASSESSED：尚未完成识别。
 
-### 6.2 Operational availability
+图集合不确定性另存graph_robust_identification_region；不能凭某一候选图点识别就把整体设为点识别。
+
+### 6.2 estimation_status（数值估计状态）
+- NOT_ESTIMATED：没有执行数值估计；
+- ESTIMATED：所有允许计算的公式项均已估计，并附估计器与抽样设计；
+- PARTIALLY_ESTIMATED：只估计了部分公式项/子群，且明确未估部分；
+- ESTIMATION_FAILED：估计程序失败或数据不满足计算契约。
+
+精度另存precision_status：ADEQUATE、INADEQUATE、NOT_ASSESSED，并附预注册精度门槛及区间依据。一个结果可以是ESTIMATED但precision_status=INADEQUATE。
+
+### 6.3 transport_assessment（迁移结论）
+- TRANSPORTABLE：原始estimand在声明scope内通过识别、支持、假设和预设证据/精度门槛；
+- CONDITIONALLY_TRANSPORTABLE：仅在明确列出的附加假设/敏感性范围内成立；
+- NON_TRANSPORTABLE：原始estimand可识别且有足够证据表明目标效应不满足预先定义的迁移等价标准；
+- PARTIALLY_TRANSPORTABLE：只对明确重定义的受限目标estimand成立，必须保存原始estimand与受限estimand的映射；
+- INSUFFICIENT_EVIDENCE：识别原则上可行，但估计精度、支持、测量或假设证据不足；
+- CONFLICTED：相同estimand/scope下的可接受证据互相冲突；
+- NOT_ASSESSED：尚未作迁移判断。
+
+UNIDENTIFIED属于identification_status，不是迁移assessment值。PARTIALLY_IDENTIFIED也不自动等于PARTIALLY_TRANSPORTABLE：前者是原estimand的识别集合，后者是对明确缩小scope后的新estimand作出的迁移结论。
+
+### 6.4 operational_availability（运行可用性）
 - ACTIVE：当前可按scope使用；
 - RESTRICTED：仅允许受限范围/用途；
 - SUSPENDED：等待重新审查，禁止高风险使用；
@@ -183,7 +200,33 @@
 - ARCHIVED：仅历史查询；
 - FROZEN：法律、治理或审计要求下不可变更。
 
-科学状态和运行状态不可混淆。例如一个claim可以是科学上CONDITIONALLY_VALID，但因ACL撤销而运行上SUSPENDED；也可以科学上INVALIDATED但保留ARCHIVED以供审计。
+四轴不可混淆。例如POINT_IDENTIFIED + ESTIMATED + INADEQUATE + INSUFFICIENT_EVIDENCE是合法组合；CONDITIONALLY_TRANSPORTABLE也可能因ACL撤销而运行上SUSPENDED。
+
+### 6.5 状态组合硬约束
+- 图集合并集不是单点时，整体不得标为POINT_IDENTIFIED。
+- PARTIALLY_IDENTIFIED必须附识别集合及其推导；不得用抽样置信区间充当识别集合。
+- ESTIMATED要求所有允许计算的公式项完整；否则只能标PARTIALLY_ESTIMATED。
+- TRANSPORTABLE至少要求POINT_IDENTIFIED、ESTIMATED、precision_status=ADEQUATE，以及强制假设和支持闸门通过。
+- CONDITIONALLY_TRANSPORTABLE必须绑定明确假设集和敏感性范围，不能只写“在合理假设下”。
+- NON_TRANSPORTABLE必须有可识别的目标效应及预先冻结的等价界限；没有界限或区间过宽时只能是INSUFFICIENT_EVIDENCE。
+- PARTIALLY_TRANSPORTABLE必须指向新受限estimand；不能因原公式中一个因子可估就给原始目标量贴此状态。
+- CONFLICTED必须先确认冲突双方的estimand、效应尺度、目标人群、时间窗和测量版本一致；不一致时是不同claim而非事实冲突。
+
+## 6.6 部分迁移与目标总体重定义契约
+必须区分三种结果：
+
+1. **原estimand的部分识别**：estimand不变，只返回其识别集合/区间；状态为PARTIALLY_IDENTIFIED，不代表某个子群已迁移。
+2. **受限目标总体上的新estimand**：来源仅覆盖目标总体子集时，定义支持指示函数R(X)=1，并显式建立：
+   ATE_T,R = E_T[Y(1)-Y(0) | R(X)=1]。
+   同时报告覆盖质量q=P_T(R(X)=1)、未覆盖质量1-q、R的可复现定义、纳入/排除规则及支持诊断。必须生成新的estimand_contract_id，记录derived_from_estimand_id、限制原因、创建时间和责任主体；不得把ATE_T,R冒充原始ATE_T。
+3. **原目标总体上的敏感性/界限分析**：未覆盖部分仍属于原目标总体时，只能在明确附加假设下给原estimand识别界限；不能静默删除无支持人群后仍报告全体目标ATE。
+
+若R由多维X支持域确定，必须保存阈值/算法/版本，并在目标数据变化后重新计算q。连续X中样本未观察到某区域不自动等于结构性零支持；必须区分有限样本稀疏、弱重叠和设计上结构性无支持。权重截断、trim或caliper改变分析目标/估计器时，必须另存具体规则及对应estimand，禁止事后选择有利子群。
+
+
+
+## 6.7 OGM状态字段映射
+每个revision至少保存：identification_status、identification_set_ref、graph_robust_identification_region_ref、estimation_status、precision_status、transport_assessment、operational_availability、estimand_contract_id、derived_from_estimand_id（若受限）、target_population_restriction_ref、support_coverage_q、uncovered_target_mass、equivalence_margin_ref及reason_codes。状态字段必须与公式、数据快照和proof certificate的精确版本绑定。
 
 ## 7. OGM实体模型建议
 
