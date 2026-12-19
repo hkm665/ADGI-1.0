@@ -31,11 +31,24 @@ def audit_one(seed: int, replicate: int, programs_per_draw: int) -> dict:
     # The draw stream is keyed by replicate and model seed but is disjoint from
     # the original training/evaluation program RNG stream.
     draw_seed = DRAW_SEED_OFFSET + replicate * 1_000_003 + seed * 97
-    rng = random.Random(draw_seed)
-    programs = [
-        base.make_program(rng, DEPTH, base.HELDOUT_IDS)
+    program_rng = random.Random(draw_seed)
+    code_rng = random.Random(draw_seed + 700_000_003)
+    raw_programs = [
+        base.make_program(program_rng, DEPTH, base.HELDOUT_IDS)
         for _ in range(programs_per_draw)
     ]
+    # Critical: reproduce PR261's per-program injective RHS codebook.
+    # Omitting this transform changes the task distribution and makes the
+    # baseline audit incomparable to the accepted matrix.
+    programs = [
+        experiment._injective_codebook(program, code_rng)
+        for program in raw_programs
+    ]
+    if not all(
+        len({int(row[2]) for row in p["records"]}) == len(p["records"])
+        for p in programs
+    ):
+        raise AssertionError("independent draw contains a non-injective RHS codebook")
     target_counts = collections.Counter(int(p["target"]) for p in programs)
     query_targets: dict[int, collections.Counter] = {}
     rhs_mode_hits = 0
@@ -56,6 +69,10 @@ def audit_one(seed: int, replicate: int, programs_per_draw: int) -> dict:
         "query_conditioned_target_mode_accuracy": query_mode_hits / programs_per_draw,
         "per_program_rhs_mode_accuracy": rhs_mode_hits / programs_per_draw,
         "query_group_count": len(query_targets),
+        "all_program_rhs_values_injective": all(
+            len({int(row[2]) for row in p["records"]}) == len(p["records"])
+            for p in programs
+        ),
     }
 
 
@@ -109,7 +126,9 @@ def run(replicates: int = 30, programs_per_draw: int = 384) -> dict:
             "programs_per_replicate": programs_per_draw,
             "total_program_draws": len(rows),
             "draw_seed_offset": DRAW_SEED_OFFSET,
-            "draw_stream": "replicate-keyed independent RNG; does not reuse the original model program RNG stream",
+            "draw_stream": "replicate-keyed independent program RNG plus independent codebook RNG; does not reuse original matrix RNG streams",
+            "rhs_transform": "same per-program injective randomized codebook as PR261 factor-channel matrix",
+            "codebook_injectivity_asserted": True,
             "frozen_baseline_maximum": BASELINE_MAX,
             "no_threshold_changes": True,
         },
