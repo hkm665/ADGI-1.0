@@ -31,6 +31,8 @@ class LCSIVsSharedTransformerAddressEncoderTests(unittest.TestCase):
         final_projection = model.cognitive_state_record_mlp[2]
         self.assertIsNotNone(final_projection.weight.grad)
         self.assertGreater(float(final_projection.weight.grad.abs().sum()), 0.0)
+        self.assertIsNotNone(model.context_type_embedding.weight.grad)
+        self.assertGreater(float(model.context_type_embedding.weight.grad.abs().sum()), 0.0)
 
     def test_legacy_lcsi_encoder_is_record_only(self):
         seed = experiment.SEEDS[0]
