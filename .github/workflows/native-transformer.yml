@@ -264,6 +264,16 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_native_transformer_factor_transfer.py
+      - name: Leakage-safe Native Transformer KV address transfer v2
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/context_native_kv_address_transfer_v2.py --steps 600 --output artifacts/context_native_kv_address_transfer_v2.json
+      - name: Leakage-safe Native Transformer KV v2 regression contracts
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_context_native_kv_address_transfer_v2.py
       - name: Verify required iterative KV evidence files
         if: always()
         run: |
@@ -285,6 +295,9 @@ jobs:
           test -f scripts/context_native_transformer_factor_transfer.py
           test -f tests/test_context_native_transformer_factor_transfer.py
           test -s artifacts/context_native_transformer_factor_transfer.json
+          test -f scripts/context_native_kv_address_transfer_v2.py
+          test -f tests/test_context_native_kv_address_transfer_v2.py
+          test -s artifacts/context_native_kv_address_transfer_v2.json
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -305,4 +318,5 @@ jobs:
             artifacts/context_identity_breaking_factor_transfer.json
             artifacts/context_identity_breaking_higher_order_transfer.json
             artifacts/context_native_transformer_factor_transfer.json
+            artifacts/context_native_kv_address_transfer_v2.json
           if-no-files-found: error
