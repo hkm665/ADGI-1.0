@@ -409,3 +409,8 @@ The [Asset Identity, SBOM/VEX/CSAF Correlation and Runtime Exposure Proof Contra
 ## Related research update — post-recovery continuous assurance
 
 See [Post-Recovery Continuous Assurance, Drift Detection and Re-Quarantine](causal-transportability-post-recovery-continuous-assurance-drift-detection-and-requarantine-v1.md). RAC is only a scoped activation-time decision; ongoing eligibility requires AP-bound PRAP/CAO/AER, drift classification, freshness/freeze detection, fleet adoption and monitor independence. Re-quarantine must use typed authority and EFA ordering; monitoring alerts and SLOs are not enforcement proofs.
+
+
+## Related research update — monitor and audit runtime conformance
+
+See [Continuous Assurance Governance, Monitor Integrity, Independent Audit and Accountability Contract v1](causal-transportability-continuous-assurance-governance-monitor-integrity-independent-audit-and-accountability-v1.md). Monitors, meta-monitors, audit agents, evidence-acquisition tools and remediation workers are themselves runtime subjects: bind their binary/build/dependencies, loaded MTP/PRAP, detector/corpus/policy, configuration, source path, privilege and execution node into RCT/RLR/VERX/FAP evidence. A signed deployment manifest does not prove active observation, complete inventory or independent audit. Include monitor silence, alert routing, queue consumers, audit jobs, stale workers and common KMS/IdP/cloud/time/build dependencies in fleet adoption and runtime coverage. No runtime conformance result authorizes policy or clears EFA barriers.
