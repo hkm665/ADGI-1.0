@@ -363,6 +363,7 @@ def classify_acceptance_gates(gates):
     required = {
         key: value for key, value in gates.items()
         if not key.startswith(diagnostic_prefixes)
+        or key == "fixed_identity_reader_frozen"
         or key.startswith("fixed_identity_symmetric_encoder_")
         or key.startswith("fixed_identity_raw_encoder_")
     }
