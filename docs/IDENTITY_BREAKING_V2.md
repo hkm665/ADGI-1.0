@@ -18,8 +18,8 @@ of unconstrained compositional reasoning or natural-language understanding.
 - Each entity pair has three relation rows. These share the same entity LHS but
   carry three distinct RHS values, so ignoring relation creates distractors.
 - Each seed independently permutes query-side A/B/relation token mappings and
-  record-side A/B/relation token mappings. Query and record token ranges are
-  disjoint.
+  record-side A/B/relation token mappings. Query and record role/factor token
+  namespaces are disjoint; BOS and SEP are intentionally shared delimiters.
 - A per-seed random bijection maps the 108 semantic (A,B,relation) keys to
   opaque RHS value IDs. Those IDs are copy targets, not model input tokens.
 - Training candidates contain only the 72 training keys. Held-out keys do not
