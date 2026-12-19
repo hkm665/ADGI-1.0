@@ -10,6 +10,10 @@ ADGI 是一个混合式研究系统：包含符号化控制、验证、权限、
 
 **Alpha.89 发布状态：** PR #133 仍为 Draft，未合并、未正式发布。已有可安装 wheel/sdist 的短期 GitHub Actions artifact，但它不是永久 GitHub Release 或 PyPI 发布。当前也没有随软件包交付的合格训练模型权重。
 
+**发行物边界：** runtime wheel 与 runtime sdist 面向安装和运行，不包含完整仓库的 tests、scripts 与开发 fixtures；它们通过干净安装、公开 API/import、CLI、运行时 package data 与 package-level regression 验收。完整研发测试使用独立 developer source bundle（由 Git 跟踪文件构建），其中包含 tests/scripts/examples/knowledge/benchmarks，可解包后分批运行完整测试。不要把 runtime sdist 当作完整开发仓库，也不要把开发语料无差别塞入运行库安装包。
+
+**长上下文执行边界：** `LongContextRuntime` 会把已通过整体请求预算检查的序列化输入切成 `chunk_tokens` 大小的模型执行窗口；但整体 prompt 仍必须先满足 `context_window_tokens - output_reserve_tokens` 的上下文预算。它不会把一个超出整体上下文窗口的 prompt 自动拆成多个独立请求来绕过预算，也不会静默截断内容。
+
 现有中文字符级 BIO 感知机仅是一个窄任务跨度标注器；它不是通用语义理解器。因果/结构模型是可检验假设，不应与神经模型混称。
 
 
