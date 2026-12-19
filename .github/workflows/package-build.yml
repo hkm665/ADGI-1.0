@@ -58,16 +58,32 @@ jobs:
           /tmp/adgi-clean-install/bin/python -m pip install "${wheel}[native]"
       - name: Validate installed dependency consistency
         run: /tmp/adgi-clean-install/bin/python -m pip check
+      - name: Validate sdist test collection is self-contained
+        run: |
+          mkdir -p /tmp/adgi-sdist
+          tar -xzf dist/*.tar.gz -C /tmp/adgi-sdist
+          source_root="$(find /tmp/adgi-sdist -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -d "$source_root/scripts"
+          PYTHONPATH="$source_root" /tmp/adgi-clean-install/bin/python -m pytest --collect-only -q "$source_root/tests"
       - name: Validate installed package version and public import
         run: |
           /tmp/adgi-clean-install/bin/python - <<'PY'
           import adgi
           from adgi._version import __version__
+          from importlib.metadata import version
+          from packaging.version import Version
           print(f"ADGI installed version: {__version__}")
           assert adgi.__version__ == __version__
+          assert Version(version("adgi")) == Version(__version__)
           PY
       - name: Validate installed native pretraining CLI
         run: /tmp/adgi-clean-install/bin/python -m adgi.native_pretrain --help
+      - name: Validate native CLI help without optional native dependencies
+        run: |
+          python -m venv /tmp/adgi-base-install
+          wheel="$(find dist -maxdepth 1 -name '*.whl' -print -quit)"
+          /tmp/adgi-base-install/bin/python -m pip install --no-deps "$wheel"
+          /tmp/adgi-base-install/bin/python -m adgi.native_pretrain --help
       - name: Preserve installable distribution artifacts
         uses: actions/upload-artifact@v4
         with:
