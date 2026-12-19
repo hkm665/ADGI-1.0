@@ -37,19 +37,21 @@ class IterativeKeyValueReader(nn.Module):
 
     def __init__(self, d_model: int):
         super().__init__()
-        self.query = nn.Linear(d_model, d_model, bias=False)
-        self.key = nn.Linear(d_model, d_model, bias=False)
+        self.address = nn.Linear(d_model, d_model, bias=False)
         self.value = nn.Linear(d_model, d_model, bias=False)
         self.log_temperature = nn.Parameter(torch.tensor(2.5))
-        # Identity initialization gives matching symbols a useful initial
-        # address prior; all projections remain trainable.
-        nn.init.eye_(self.query.weight)
-        nn.init.eye_(self.key.weight)
+        # Query and record addresses must inhabit the same representation
+        # space. A paired held-out-symbol experiment showed that contextual
+        # query encoding against raw record embeddings causes systematic
+        # unseen-symbol retrieval failures. Keep one shared identity map;
+        # the learned Transformer contextual encoder is applied symmetrically.
+        nn.init.eye_(self.address.weight)
+        self.address.weight.requires_grad_(False)
         nn.init.eye_(self.value.weight)
 
     def forward(self, query_state, lhs_embeddings, rhs_embeddings, record_mask):
-        q = F.normalize(self.query(query_state), dim=-1)
-        k = F.normalize(self.key(lhs_embeddings), dim=-1)
+        q = F.normalize(self.address(query_state), dim=-1)
+        k = F.normalize(self.address(lhs_embeddings), dim=-1)
         scores = torch.einsum("bd,brd->br", q, k)
         scores = scores * self.log_temperature.exp().clamp(max=100.0)
         scores = scores.masked_fill(~record_mask.bool(), torch.finfo(scores.dtype).min)
@@ -83,6 +85,13 @@ def _query_hidden(model, query_ids):
     # Retain a direct shared-embedding identity path while allowing the
     # Transformer contextual state to shape the query.
     return model.token_embedding(query_ids) + 0.1 * hidden
+
+
+def _address_hidden(model, token_ids):
+    """Apply the identical contextual address encoder to query and LHS IDs."""
+    original_shape = tuple(token_ids.shape)
+    encoded = _query_hidden(model, token_ids.reshape(-1))
+    return encoded.reshape(*original_shape, encoded.shape[-1])
 
 
 def _record_tensors(programs, device="cpu"):
@@ -134,7 +143,7 @@ def train_arm(seed, schedule, *, candidate: bool):
         optimizer.zero_grad(set_to_none=True)
         if candidate:
             lhs, rhs, mask = _record_tensors(programs)
-            lhs_emb = model.token_embedding(lhs)
+            lhs_emb = _address_hidden(model, lhs)
             rhs_emb = model.token_embedding(rhs)
             hop_losses = []
             max_depth = max(len(p["path"]) for p in programs)
@@ -220,7 +229,7 @@ def predict_candidate(model, reader, program):
     lhs = torch.tensor([[row[0] for row in program["records"]]], dtype=torch.long)
     rhs = torch.tensor([[row[2] for row in program["records"]]], dtype=torch.long)
     mask = torch.ones_like(lhs, dtype=torch.bool)
-    lhs_emb, rhs_emb = model.token_embedding(lhs), model.token_embedding(rhs)
+    lhs_emb, rhs_emb = _address_hidden(model, lhs), model.token_embedding(rhs)
     for _ in range(MAX_HOPS):
         qids = torch.tensor([current], dtype=torch.long)
         q = _query_hidden(model, qids)
