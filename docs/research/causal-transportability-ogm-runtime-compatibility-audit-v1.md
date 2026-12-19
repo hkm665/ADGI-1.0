@@ -333,3 +333,78 @@ ACL 撤销通常改变本次授权结果/运行可用性，不自动证明科学
 5. 现有SQLite CMR是单进程参考实现，不能仅凭其本地锁、事务和LRU行为推导出多进程/多节点保证。
 
 **本节结论：** 先定义权威边界和线性化点，再谈缓存和事件；Outbox解决数据库双写，不解决全系统原子性；handle不授予权限；撤权靠读取时权威闸门，不靠异步删缓存；任何无法证明版本一致的读取都不得伪装成当前有效因果证据。
+
+
+## 13. 撤权与模型请求发送之间的 TOCTOU 边界
+
+第10.1/10.3节把“请求发送前最后一次授权检查”列为注入闸门，但这还不足以定义严格的即时撤权：**最后一次检查与外部模型服务实际接收请求之间仍存在时间窗口**。如果撤权在检查后、请求发送前提交，单纯的二次读取仍可能出现竞态；如果请求已经被网关接纳或发送，外部服务也未必支持撤回已接收内容。
+
+### 13.1 必须区分三个时间点
+
+- **Authorization decision**：权威Policy服务对某个主体/用途/数据范围作出允许或拒绝的时点。
+- **Request admission**：受控Gateway把一个具体模型请求登记为已获准进入发送队列的时点。
+- **Provider receipt**：外部模型服务实际收到请求的时点。
+
+三者不是同一个线性化点。系统最多能在自身Gateway边界上严格排序授权与请求接纳；除非Provider提供可验证的接收侧撤权/取消协议，否则不能把Gateway的决定描述成Provider侧的原子授权。
+
+### 13.2 建议采用Admission Fence，而非只做双重ACL查询
+
+在每个授权范围（至少subject + tenant/domain + purpose + policy scope）维护单调递增的 `policy_epoch`。请求发送采用以下协议：
+
+1. Gateway创建PREPARED请求记录，固定claim/revision/view、payload hash、subject、purpose和当前epoch。
+2. Admission Gate在同一串行化边界内读取当前epoch并校验ACL、revision状态和dependency epoch。
+3. 若通过，原子地把请求记录改为ADMITTED并绑定epoch；这个状态转换是Gateway内部的请求接纳线性化点。
+4. 只有ADMITTED请求可以进入发送队列；发送worker再次确认请求未被取消/隔离，随后发送并记录SENT/PROVIDER_ACK等状态。
+5. 撤权操作必须先推进policy_epoch并关闭旧epoch的新接纳；之后才可返回“新请求已被撤权阻断”的确认。
+6. 对已ADMITTED但未SENT的请求，撤权策略必须明确是取消、等待发送完成，还是进入人工/系统隔离；默认高敏感数据应取消并清除尚未发送的payload。
+7. 对已SENT/Provider已接收的请求，记录为不可保证召回；禁止声称已从模型上下文删除。
+
+Admission Gate与撤权操作必须通过数据库行锁、可证明的compare-and-swap/条件更新，或等价的单一序列化器来排序。仅“先读epoch、再写请求记录”而无原子条件约束，仍然存在TOCTOU漏洞。
+
+### 13.3 线性化语义与可承诺范围
+
+推荐对外承诺的最强通用语义是：
+
+> 撤权操作在权威policy epoch推进并关闭旧epoch接纳后，任何尚未完成Admission Gate的新请求都必须被拒绝；在此之前已ADMITTED的请求按预先声明的in-flight策略处理，已发送给Provider的内容不保证可撤回。
+
+若业务要求“撤权返回成功时，旧epoch下所有尚未发送的请求都已取消”，撤权确认必须等待旧epoch的PREPARED/ADMITTED队列完成取消或进入不可发送的终态。若业务还要求等待已发送请求终止，则必须依赖Provider可验证的取消/删除接口；没有该接口就不能作此承诺。
+
+### 13.4 Request Admission Ledger
+
+每次模型注入至少保留一条最小化审计记录：
+- request_id、trace_id、session_run_id；
+- subject、tenant/domain、purpose、sensitivity view；
+- claim_id、revision_id、manifest_hash、dependency_epoch；
+- policy_epoch、payload_hash、model/provider route；
+- PREPARED / ADMITTED / CANCELLED / SENT / PROVIDER_ACK / COMPLETED / FAILED状态及单调事件序号；
+- admission_decision_id、撤权/取消原因、时间戳和必要的保留策略元数据。
+
+Ledger保存审计元数据，不应默认保存完整敏感payload；payload仍按最小化、加密、访问控制和保留期限处理。
+
+### 13.5 新增故障验收场景
+
+| 场景 | 必须满足的结果 |
+|---|---|
+| 最后一次ACL读取后、Admission Gate前发生撤权 | 请求不得ADMITTED |
+| 请求与撤权并发争用Admission Gate | 两者必须有唯一顺序；撤权先线性化则拒绝，请求先ADMITTED则按in-flight策略处理 |
+| 撤权推进epoch成功、Gateway确认前崩溃 | 重试撤权幂等；旧epoch不得重新开放 |
+| ADMITTED后、SENT前发生撤权 | 按已声明策略取消或隔离；不得无检查地发送 |
+| SENT后发生撤权 | 记录不可召回边界；阻止后续请求，不伪称删除已发送上下文 |
+| worker读取旧队列快照并尝试发送 | 必须检查请求状态/epoch fence，旧epoch取消请求不得发送 |
+| 两个Gateway节点并发接纳同一旧epoch请求 | 由权威条件写/序列化器裁决，不能依赖各节点本地缓存 |
+| Provider超时但可能已收到请求 | 状态标记为发送结果不确定；重试必须使用provider支持的幂等键或明确接受重复推理/数据披露风险 |
+
+### 13.6 对现有规格的修正裁决
+
+1. 第10.1节“模型上下文注入”的线性化点应精确定义为Gateway的**request admission**，而不是Provider receipt。
+2. 第10.3节最终授权闸门必须落到原子Admission Gate；简单的“发送前再查一次ACL”只能缩小窗口，不能消除窗口。
+3. 撤权确认语义必须区分“阻止新的request admission”“取消尚未发送请求”“Provider侧取消已发送请求”三个等级。
+4. 已进入模型上下文的内容不可由OGM句柄或缓存失效机制远程撤回；后续只可阻止新注入并执行Provider/数据保留政策允许的删除或隔离。
+5. Admission Ledger是审计和恢复依据，不是科学证据本身，也不能代替ACL权威源。
+
+### 13.7 参考资料与证据边界
+
+- Microsoft Learn, *Idempotent Consumer pattern*：消息可重复投递；去重标记与本地副作用应原子提交；顺序需额外机制。https://learn.microsoft.com/en-us/azure/architecture/patterns/idempotent-consumer
+- AWS Prescriptive Guidance, *Transactional outbox pattern*：业务更新和outbox事件应在同一事务内；消费者需要幂等处理重复事件，并明确通知顺序。https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html
+
+上述资料支持Outbox/Inbox与幂等消费边界，不直接证明本文Admission Fence的具体实现；Admission Fence是针对“授权检查—模型请求发送”竞态提出的ADGI设计约束，必须在未来通过并发故障注入验证。
