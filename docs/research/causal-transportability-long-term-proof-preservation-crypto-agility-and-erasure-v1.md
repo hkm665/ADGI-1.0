@@ -342,3 +342,8 @@ These sources are design inputs, not a claim that the proposed ADGI protocol is 
 ---
 
 **Freeze:** Research-only. No code, tests, CI, PR, merge or deployment.
+
+
+## 17. Cross-verifier semantic consistency
+
+The [Cross-Verifier Semantic Consistency and Reproducible Validation Contract v1](causal-transportability-cross-verifier-semantic-consistency-and-reproducible-validation-v1.md) defines VPM/VER/VRB/SMP/VDR objects for versioned interpretation, parser/canonicalization determinism, independent verifier analysis, replay vectors and typed disagreement handling. EPM/ARR/HVD preservation alone does not ensure semantic agreement; historic and current policy evaluation remain separate, and erased payloads cannot be reconstructed from commitments.
