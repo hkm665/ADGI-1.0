@@ -107,6 +107,10 @@ def exact_binomial_lower_tail(successes: int, trials: int) -> float:
     """Exact P[X <= successes] for X~Binomial(trials, 0.5), stable in log space."""
     if trials <= 0 or successes < 0 or successes > trials:
         raise ValueError("invalid binomial counts")
+    # The complete lower tail is the entire sample space; return the exact
+    # mathematical boundary instead of a floating-point approximation below 1.
+    if successes == trials:
+        return 1.0
     logs = [
         math.lgamma(trials + 1)
         - math.lgamma(k + 1)
