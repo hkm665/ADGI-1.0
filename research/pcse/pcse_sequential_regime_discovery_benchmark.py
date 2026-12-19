@@ -43,19 +43,21 @@ def evaluate(seed, noise, pattern, threshold):
     truth, observations, switch = stream(seed, noise, pattern)
     detector = make_detector(threshold)
     bocpd, forgetting = BOCPD(hazard=0.04), FixedForgetting(discount=0.90)
-    first_accept = None
-    recurrence_assignments = []
+    events = [
+        {"event_id": f"{seed}-{pattern}-{t}", "event_time": t,
+         "state": "s0", "action": "probe",
+         "next_state": "s0" if y == 0 else "s1"}
+        for t, y in enumerate(observations)
+    ]
+    d = detector.add_observations(events)
+    accepted_events = [
+        x["accepted_at_event"] for x in d["regimes"]
+        if x["state"] == "s0" and x["origin"] == "discovered"
+    ]
+    event_index = {e["event_id"]: i for i, e in enumerate(events)}
+    first_accept = min((event_index[x] for x in accepted_events), default=None)
     b_post, f_post = [], []
-    for t, y in enumerate(observations):
-        nxt = "s0" if y == 0 else "s1"
-        d = detector.add_observation(event_id=f"{seed}-{pattern}-{t}",
-                                     event_time=t, state="s0",
-                                     action="probe", next_state=nxt)
-        nreg = len([x for x in d["regimes"] if x["state"] == "s0"])
-        if nreg >= 2 and first_accept is None:
-            first_accept = t
-        if pattern == "A_B_A" and t >= 90:
-            recurrence_assignments.append(d["assignments"].get(f"{seed}-{pattern}-{t}"))
+    for y in observations:
         b_post.append(bocpd.update(y, noise))
         f_post.append(forgetting.update(y, noise))
 
@@ -71,6 +73,9 @@ def evaluate(seed, noise, pattern, threshold):
                     if b_post[t]["B"] >= .8), 60)
     f_delay = next((t-switch for t in range(switch, 90)
                     if f_post[t]["B"] >= .8), 60)
+    recurrence_assignments = [
+        d["assignments"].get(f"{seed}-{pattern}-{t}") for t in range(90, len(observations))
+    ]
     recurrence_rate = sum(x == 0 for x in recurrence_assignments) / len(recurrence_assignments)
     return {
         "seed": seed,
@@ -78,8 +83,7 @@ def evaluate(seed, noise, pattern, threshold):
         "bocpd_detection_delay": b_delay,
         "fixed_forgetting_detection_delay": f_delay,
         "sequential_A_recurrence_rate": recurrence_rate,
-        "sequential_regime_count": len([x for x in detector.diagnostics()["regimes"]
-                                        if x["state"] == "s0"])
+        "sequential_regime_count": len([x for x in d["regimes"] if x["state"] == "s0"])
     }
 
 
