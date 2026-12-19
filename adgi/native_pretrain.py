@@ -5,26 +5,7 @@ import argparse
 import hashlib
 import json
 import random
-
-import torch
-
-from .native_data import (
-    build_text_dataloaders,
-    load_text_documents,
-    split_text_documents,
-    round_source_corpus_fingerprint,
-)
-from .native_tokenizer import ByteBPETokenizer
-from .multi_round_extraction import LEDGER_SCHEMA, ledger_digest
-from .native_training import _validated_multi_round_metadata
-from .native_training import (
-    CHECKPOINT_SCHEMA,
-    NativeTrainingConfig,
-    train_native_transformer,
-)
-from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
-from .native_fingerprints import build_base_fingerprint_manifest
-
+import sys
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -55,6 +36,30 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--require-provenance", action="store_true", help="reject documents without explicit license status and license reference")
     parser.add_argument("--device", default="cpu")
     return parser
+
+
+if __name__ == "__main__" and "--help" in sys.argv:
+    build_parser().print_help()
+    raise SystemExit(0)
+
+import torch
+
+from .native_data import (
+    build_text_dataloaders,
+    load_text_documents,
+    split_text_documents,
+    round_source_corpus_fingerprint,
+)
+from .native_tokenizer import ByteBPETokenizer
+from .multi_round_extraction import LEDGER_SCHEMA, ledger_digest
+from .native_training import _validated_multi_round_metadata
+from .native_training import (
+    CHECKPOINT_SCHEMA,
+    NativeTrainingConfig,
+    train_native_transformer,
+)
+from .native_transformer import ByteTokenizer, NativeTransformerConfig, build_model
+from .native_fingerprints import build_base_fingerprint_manifest
 
 
 def _build_tokenizer_corpus(documents, *, include_context: bool, max_bytes: int):
