@@ -125,13 +125,14 @@ class UnseenSymbolKVBindingTests(unittest.TestCase):
         }
         trace = [{
             "query": expected_query, "top1_lhs": expected_query,
-            "predicted_next": CONSTANT_IDS[0],
+            "predicted_next": expected_next,
             "address_distribution_by_lhs": distribution,
             "top1_weight": 1.0 / len(program["records"]),
             "attention_entropy": 1.0,
         }]
+        wrong_final = next(value for value in CONSTANT_IDS if value != program["target"])
         with mock.patch("scripts.context_unseen_symbol_kv_binding.predict",
-                        return_value=(CONSTANT_IDS[0], trace)):
+                        return_value=(wrong_final, trace)):
             row = evaluate(None, None, [program])[0]
         self.assertEqual(row["hops_reached"], 1)
         self.assertEqual(row["per_hop_executed"], [True, False])
@@ -139,6 +140,8 @@ class UnseenSymbolKVBindingTests(unittest.TestCase):
         self.assertEqual(row["per_hop_lhs_hit"], [True, None])
         self.assertEqual(row["per_hop_retrieval_given_correct_query"], [True, None])
         self.assertEqual(row["per_hop_token_correct"], [True, None])
+        self.assertEqual(row["first_error_hop"], 2)
+        self.assertEqual(row["first_error_type"], "early_termination")
         self.assertAlmostEqual(
             _mean_present(row["per_hop_gold_record_attention_mass"]),
             1.0 / len(program["records"]),
