@@ -6,6 +6,7 @@ on:
       - chatgpt/kv-balanced-injective-negative-control-v2-20261219
     paths:
       - scripts/context_pr261_balanced_injective_kv_control.py
+      - tests/test_context_pr261_balanced_injective_kv_control.py
       - scripts/context_native_kv_hard_decoy_address_audit.py
       - scripts/context_factorized_disjoint_namespace_native_kv.py
       - scripts/context_shared_metric_unseen_symbol.py
@@ -34,20 +35,23 @@ jobs:
         run: |
           python -m compileall -q \
             scripts/context_pr261_balanced_injective_kv_control.py \
+            tests/test_context_pr261_balanced_injective_kv_control.py \
             scripts/context_native_kv_hard_decoy_address_audit.py \
             scripts/context_factorized_disjoint_namespace_native_kv.py \
             scripts/context_shared_metric_unseen_symbol.py \
             scripts/context_unseen_symbol_kv_binding.py \
             scripts/context_multihop_variable_binding_experiment.py
-      - name: Run balanced injective RHS v2
+      - name: Verify full-address mismatch invariants
+        run: python -m pytest -q tests/test_context_pr261_balanced_injective_kv_control.py
+      - name: Run balanced injective RHS v3
         run: |
           python scripts/context_pr261_balanced_injective_kv_control.py \
             --steps 600 \
             --programs-per-seed 96 \
-            --output artifacts/native_kv_balanced_injective_negative_control_v2.json
+            --output artifacts/native_kv_balanced_injective_negative_control_v3.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: native-kv-balanced-injective-negative-control-v2
+          name: native-kv-balanced-injective-negative-control-v3
           path: artifacts/native_kv_balanced_injective_negative_control_v2.json
           if-no-files-found: warn
