@@ -37,6 +37,14 @@ def test_native_transformer_factor_holdout_keeps_each_factor_value_seen():
         assert any(b == factor for _, b in TRAIN_PAIRS)
 
 
+def test_native_prompt_guard_rejects_opaque_symbol_namespace_ids():
+    import pytest
+    with pytest.raises(ValueError, match="symbol IDs are not accepted"):
+        _prompt_ids([(50_000, 0)], QUERY_ROLE_ID)
+    with pytest.raises(ValueError, match="symbol IDs are not accepted"):
+        _prompt_ids([(60_000, 0)], RECORD_ROLE_ID)
+
+
 def test_native_transformer_encodes_query_and_record_roles():
     model = build_model_for_seed(1729)
     query = _encode(model, [(0, 1), (2, 3)], QUERY_ROLE_ID)
@@ -52,7 +60,6 @@ def test_native_transformer_training_and_evaluation_contract():
     result = evaluate(model, reader)
     assert training["steps"] == 2
     assert 0.0 <= result["heldout_accuracy"] <= 1.0
-    assert 0.0 <= result["record_attribute_corruption_original_identity_accuracy"] <= 1.0
-    assert 0.0 <= result["record_relabeling_equivariance_accuracy"] <= 1.0
+    assert 0.0 <= result["record_relabeling_invariance_accuracy"] <= 1.0
     assert len(result["heldout_predictions"]) == len(HELDOUT_PAIRS)
-    assert len(result["relabel_equivariance_targets"]) == len(HELDOUT_PAIRS)
+    assert len(result["relabeling_targets"]) == len(HELDOUT_PAIRS)
