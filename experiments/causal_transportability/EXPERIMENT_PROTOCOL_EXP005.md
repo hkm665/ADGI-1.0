@@ -39,3 +39,8 @@ Bias, RMSE, empirical SD, mean estimated SE, normal-IF coverage, bootstrap perce
 
 ## Limitations
 Synthetic randomized source trial; oracle density ratios; one-dimensional Beta shift; polynomial nuisance degree six; fixed five folds; 60 bootstrap resamples; no learned selection model, treatment confounding, high-dimensional covariates, adaptive nuisance selection or real-world validation. This is not a production-readiness experiment.
+
+
+## Implementation correction before validated rerun (2026-12-20)
+
+The first cloud execution (run 50542040960) completed, but post-run code review found a bootstrap/cross-fitting implementation defect: a single original source observation could be sampled multiple times by the nonparametric bootstrap and its copies could be assigned to different folds, allowing duplicate-unit leakage between nuisance training and held-out residual evaluation. This violates the intended cross-fitting separation. The bootstrap coverage and interval results from that first run are therefore **invalidated and must not be used**. The runner is amended so all bootstrap copies of the same original source sampling unit share one fold; a focused unit test asserts this invariant. The original run and artifact remain retained for audit. The same frozen seed, replicate count and bootstrap count are rerun; this is a correctness repair, not a post-hoc estimator or threshold change. The corrected run supersedes the first run for all reported results.
