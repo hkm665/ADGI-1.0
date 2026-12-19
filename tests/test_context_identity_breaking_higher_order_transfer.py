@@ -28,6 +28,23 @@ def test_three_factor_holdout_seals_compositions_but_not_individual_values():
             assert any(value[position] == factor for value in TRAIN_TUPLES)
 
 
+def test_three_factor_encoder_rejects_namespace_ids_at_runtime():
+    model = HigherOrderFactorAddressModel(dimension=12)
+    with torch.no_grad():
+        try:
+            model.encode_query(torch.tensor([[30_000, 0, 0]], dtype=torch.long))
+        except ValueError as exc:
+            assert "symbol IDs are not accepted" in str(exc)
+        else:
+            raise AssertionError("query encoder accepted an opaque namespace ID")
+        try:
+            model.encode_records(torch.tensor([[40_000, 0, 0]], dtype=torch.long))
+        except ValueError as exc:
+            assert "symbol IDs are not accepted" in str(exc)
+        else:
+            raise AssertionError("record encoder accepted an opaque namespace ID")
+
+
 def test_three_factor_model_uses_factor_tuples_and_independent_encoders():
     model = HigherOrderFactorAddressModel(dimension=12)
     tuples = torch.tensor([[0, 1, 2], [3, 2, 1]], dtype=torch.long)
@@ -41,7 +58,7 @@ def test_three_factor_training_evaluator_reports_permutation_control():
     result = evaluate(model)
     assert training["steps"] == 5
     assert 0.0 <= result["heldout_accuracy"] <= 1.0
-    assert 0.0 <= result["record_attribute_corruption_original_identity_accuracy"] <= 1.0
-    assert 0.0 <= result["record_relabeling_equivariance_accuracy"] <= 1.0
+    assert 0.0 <= result["record_relabeling_invariance_accuracy"] <= 1.0
     assert len(result["heldout_predictions"]) == 72
     assert len(result["heldout_targets"]) == 72
+    assert len(result["relabeling_targets"]) == 72
