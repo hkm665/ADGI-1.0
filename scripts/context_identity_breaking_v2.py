@@ -402,7 +402,15 @@ def run(steps: int = 600) -> dict:
         ),
         "primary_candidate_order_invariance_all_seeds": all(value == 1.0 for value in order_invariance),
         "record_factor_shift_negative_control_all_seeds": all(value <= 0.50 for value in shifted),
+        "record_factor_shift_no_positive_margin_all_seeds": all(
+            row["positive_margin_rate"] <= 0.50
+            for row in [item["evaluation"]["record_factor_shift_negative_control"] for item in primary_rows]
+        ),
         "label_shuffle_negative_control_all_seeds": all(value <= 0.50 for value in shuffled_unseen),
+        "label_shuffle_no_positive_margin_all_seeds": all(
+            row["positive_margin_rate"] <= 0.50
+            for row in [item["unseen"] for item in label_shuffle_rows]
+        ),
     }
     result = {
         "experiment": "identity_breaking_factorized_address_retrieval_v2",
