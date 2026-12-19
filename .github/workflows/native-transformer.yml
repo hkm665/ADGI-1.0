@@ -235,12 +235,12 @@ jobs:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_shared_metric_unseen_symbol.py
       - name: Native Transformer identity-breaking factor transfer
-        if: always() && hashFiles('scripts/context_native_transformer_factor_transfer.py') != ''
+        if: always()
         env:
           PYTHONPATH: .
         run: python scripts/context_native_transformer_factor_transfer.py --output artifacts/context_native_transformer_factor_transfer.json
       - name: Native Transformer identity-breaking factor transfer regression contracts
-        if: always() && hashFiles('tests/test_context_native_transformer_factor_transfer.py') != ''
+        if: always()
         env:
           PYTHONPATH: .
         run: python -m pytest -q tests/test_context_native_transformer_factor_transfer.py
@@ -256,9 +256,9 @@ jobs:
           if [ -f scripts/context_shared_metric_unseen_symbol.py ]; then
             test -s artifacts/context_shared_metric_unseen_symbol.json
           fi
-          if [ -f scripts/context_native_transformer_factor_transfer.py ]; then
-            test -s artifacts/context_native_transformer_factor_transfer.json
-          fi
+          test -f scripts/context_native_transformer_factor_transfer.py
+          test -f tests/test_context_native_transformer_factor_transfer.py
+          test -s artifacts/context_native_transformer_factor_transfer.json
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
