@@ -59,13 +59,16 @@ class OnlineSensorAwareAttribution:
                 execution_report=event["execution_report"],
                 sensor_channels=channels,
             )
-            sensor.add_event(
-                event_id=event["event_id"], event_time=event["event_time"],
-                observed=event["observation"],
-                anchor_true=event["anchor_true"],
-                anchor_confidence=event["anchor_confidence"],
-                anchor_source=event["anchor_source"],
-            )
+            # Missing observations still contribute an attribution event with
+            # neutral emission likelihood, but cannot calibrate a sensor channel.
+            if event["observation"] is not None:
+                sensor.add_event(
+                    event_id=event["event_id"], event_time=event["event_time"],
+                    observed=event["observation"],
+                    anchor_true=event["anchor_true"],
+                    anchor_confidence=event["anchor_confidence"],
+                    anchor_source=event["anchor_source"],
+                )
         self.sensor_model = sensor
         self.attribution = attribution
         self.replay_count += 1
