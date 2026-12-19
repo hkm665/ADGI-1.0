@@ -231,6 +231,8 @@ def _train_one(seed: int, mode: str, steps: int, *, shuffle_labels: bool = False
         "mode": mode,
         "steps": steps,
         "shuffle_labels": shuffle_labels,
+        "label_map_is_identity": label_map == list(range(n)),
+        "label_map_sha256": _sha256(label_map),
         "train_key_count": n,
         "train_accuracy": train_accuracy,
         "schedule_sha256": schedule_digest.hexdigest(),
