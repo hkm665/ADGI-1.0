@@ -369,3 +369,8 @@ Key precedence:
 ## 20. Attestation evidence in clean-room reconstitution
 
 The [Remote Attestation Trust-Chain and Measurement-Coverage Contract v1](causal-transportability-remote-attestation-trust-chain-and-measurement-coverage-v1.md) requires imported RAE, Endorsements, Reference Value Packages, Appraisal Policies and Attestation Results from a compromised trust domain to remain quarantined until their lineage and dependency closure are reconciled. A clean verifier or destination does not make imported attestation evidence clean.
+
+
+## Related research update — evidence-chain incident recovery
+
+See [Evidence Chain Incident Containment, Reconstruction and Historical Re-Appraisal](causal-transportability-evidence-chain-incident-containment-reconstruction-and-historical-reappraisal-v1.md). Clean-room rebuild is only one recovery phase: imported objects remain quarantined, retain source lineage, and require per-object re-appraisal. CRR binds the clean environment and independent bootstrap; it does not certify imported evidence.
