@@ -405,3 +405,7 @@ The [Remote Attestation Trust-Chain and Measurement-Coverage Contract v1](causal
 ## 20. Asset identity and runtime exposure binding
 
 The [Asset Identity, SBOM/VEX/CSAF Correlation and Runtime Exposure Proof Contract v1](causal-transportability-asset-identity-sbom-vex-csaf-runtime-exposure-proof-v1.md) adds AIR asset-generation identity, inventory closure, immutable artifact/SBOM binding, runtime component observations, reachability and remediation proof. RCT/VERX/FAP evidence must bind to the exact asset generation and runtime execution context; fleet adoption or runtime attestation alone does not establish component applicability, vulnerable-code reachability or effective patch activation.
+
+## Related research update — post-recovery continuous assurance
+
+See [Post-Recovery Continuous Assurance, Drift Detection and Re-Quarantine](causal-transportability-post-recovery-continuous-assurance-drift-detection-and-requarantine-v1.md). RAC is only a scoped activation-time decision; ongoing eligibility requires AP-bound PRAP/CAO/AER, drift classification, freshness/freeze detection, fleet adoption and monitor independence. Re-quarantine must use typed authority and EFA ordering; monitoring alerts and SLOs are not enforcement proofs.
