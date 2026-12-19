@@ -35,6 +35,21 @@ class IterativeKVVariableBindingTests(unittest.TestCase):
         _, weights = reader(query, lhs, rhs, torch.ones(1, 12, dtype=torch.bool))
         self.assertEqual(int(weights.argmax(dim=-1).item()), selected)
 
+    def test_reader_uses_one_frozen_shared_address_projection(self):
+        reader = IterativeKeyValueReader(32)
+        self.assertFalse(hasattr(reader, "query"))
+        self.assertFalse(hasattr(reader, "key"))
+        self.assertFalse(reader.address.weight.requires_grad)
+        self.assertTrue(torch.equal(reader.address.weight, torch.eye(32)))
+
+    def test_contextual_address_encoder_is_symmetric_for_query_and_lhs(self):
+        from scripts.context_iterative_kv_variable_binding import _address_hidden
+        model = build_pair(SEEDS[0])[0][0]
+        ids = torch.tensor([[10, 11, 12, 13]], dtype=torch.long)
+        query_state = _address_hidden(model, ids[:, 0])
+        lhs_states = _address_hidden(model, ids)
+        self.assertTrue(torch.allclose(query_state, lhs_states[:, 0], atol=1e-7, rtol=1e-7))
+
     def test_paired_arms_have_identical_initialization(self):
         (control_model, control_reader), (candidate_model, candidate_reader) = build_pair(SEEDS[0])
         for left, right in (
