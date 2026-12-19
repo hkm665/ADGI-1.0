@@ -7,12 +7,53 @@ from torch import nn
 from scripts.context_shared_metric_unseen_symbol import (
     AddressReader, MODES, train_one, build_schedule, HELDOUT_IDS,
     _record_batch, _paired_address_equivariance, _digest, _tensor_bytes, _module_digest,
-    _classify_hop_error, _symmetric_address_state, step,
+    _classify_hop_error, _symmetric_address_state, step, evaluate,
+    _summarize_per_hop, _meets_accuracy,
 )
-from scripts.context_unseen_symbol_kv_binding import build_model, query_state
+from scripts.context_unseen_symbol_kv_binding import (
+    build_model, query_state, make_program, CONSTANT_IDS,
+)
 
 
 class SharedMetricUnseenSymbolTests(unittest.TestCase):
+    def test_unreached_hops_are_none_and_not_counted_as_failed_observations(self):
+        program = make_program(random.Random(702), 2, HELDOUT_IDS)
+        expected_query = program["path"][0]
+        expected_next = program["path"][1]
+        distribution = {
+            str(lhs): 1.0 / len(program["records"])
+            for lhs, _relation, _rhs in program["records"]
+        }
+        trace = [{
+            "query": expected_query,
+            "top1_lhs": expected_query,
+            "predicted_next": expected_next,
+            "address_distribution_by_lhs": distribution,
+            "top1_weight": 1.0 / len(program["records"]),
+        }]
+        wrong_final = next(value for value in CONSTANT_IDS if value != program["target"])
+        with mock.patch("scripts.context_shared_metric_unseen_symbol.predict",
+                        return_value=(wrong_final, trace)):
+            row = evaluate(None, None, [program])[0]
+        self.assertEqual(row["per_hop_query_identity"], [True, None])
+        self.assertEqual(row["per_hop_lhs_hit"], [True, None])
+        self.assertEqual(row["per_hop_token_correct"], [True, None])
+        self.assertEqual(row["per_hop_executed"], [True, False])
+        self.assertEqual(row["first_error_hop"], 2)
+        self.assertEqual(row["first_error_type"], "early_termination")
+        first = _summarize_per_hop([row], 0)
+        second = _summarize_per_hop([row], 1)
+        self.assertEqual(first["query_identity_accuracy"], 1.0)
+        self.assertEqual(first["hop_execution_rate"], 1.0)
+        self.assertIsNone(second["query_identity_accuracy"])
+        self.assertIsNone(second["retrieval_end_to_end_accuracy"])
+        self.assertIsNone(second["next_hop_token_accuracy"])
+        self.assertEqual(second["hops_reached"], 0)
+        self.assertEqual(second["hop_execution_rate"], 0.0)
+        self.assertFalse(_meets_accuracy(None))
+        self.assertTrue(_meets_accuracy(0.95))
+        self.assertFalse(_meets_accuracy(0.949))
+
     def test_error_attribution_separates_record_miss_from_chain_failure(self):
         self.assertEqual(_classify_hop_error(
             executed=True, query_ok=True, record_top1_ok=False, token_ok=True),
