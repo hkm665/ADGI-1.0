@@ -298,7 +298,21 @@ def run(steps: int = 600):
             mode_rows.append({"training": training, "splits": split_rows})
         per_seed.append({"seed": seed, "modes": mode_rows})
 
-    gates = {}
+    query_prompt_tokens = set(_prompt_ids(TRAIN_IDS + HELDOUT_IDS, "query").reshape(-1).tolist())
+    record_prompt_tokens = set(_prompt_ids(TRAIN_IDS + HELDOUT_IDS, "record").reshape(-1).tolist())
+    semantic_symbol_ids = set(TRAIN_IDS + HELDOUT_IDS)
+    gates = {
+        "all_factor_values_seen_in_training": (
+            all(any(a == value for a, _ in TRAIN_PAIRS) for value in range(FACTOR_A_VALUES)) and
+            all(any(b == value for _, b in TRAIN_PAIRS) for value in range(FACTOR_B_VALUES))
+        ),
+        "query_record_attribute_token_namespaces_disjoint": (
+            query_prompt_tokens - {BOS_ID, QUERY_ROLE_ID, SEP_ID}
+        ).isdisjoint(record_prompt_tokens - {BOS_ID, RECORD_ROLE_ID, SEP_ID}),
+        "semantic_symbol_ids_absent_from_actual_address_prompts": (
+            semantic_symbol_ids.isdisjoint(query_prompt_tokens | record_prompt_tokens)
+        ),
+    }
     for mi, mode in enumerate(MODES_UNDER_TEST):
         gates[f"{mode}_training_probe_accuracy_all_seeds"] = all(
             seed_row["modes"][mi]["training"]["training_probe_accuracy"] >= MIN_ACCURACY
