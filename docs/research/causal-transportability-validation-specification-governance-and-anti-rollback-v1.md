@@ -365,3 +365,8 @@ These references are design inputs only. They do not certify ADGI governance, es
 ---
 
 **Freeze:** Research-only. No code, tests, CI, PR, merge or deployment.
+
+
+## 19. Runtime adoption and execution conformance
+
+The [Verifier Runtime Conformance and Adoption Proof Contract v1](causal-transportability-verifier-runtime-conformance-and-adoption-proof-v1.md) defines RCT/RDM/RAE/RLR/VERX/FAP evidence for proving which approved profile tuple is actually loaded and executed by each verifier. Governance approval and registry publication do not prove runtime adoption; active status is bounded by attested node/partition coverage, freshness and inventory closure.
