@@ -198,6 +198,38 @@ def _factor_ambiguity(program, factor: str):
     return counts
 
 
+def _per_hop_diagnostics(programs, rows, depth: int):
+    diagnostics = []
+    for hop in range(depth):
+        reached = [
+            index for index, row in enumerate(rows)
+            if len(row["trace"]) > hop
+        ]
+        query_ok, lhs_ok, next_ok = [], [], []
+        for index in reached:
+            program = programs[index]
+            expected_query = int(program["path"][hop])
+            expected_next = (
+                int(program["path"][hop + 1])
+                if hop + 1 < len(program["path"])
+                else int(program["target"])
+            )
+            trace = rows[index]["trace"][hop]
+            query_ok.append(trace["query_variable"] == expected_query)
+            lhs_ok.append(trace["top1_lhs_variable"] == expected_query)
+            next_ok.append(trace["predicted_next"] == expected_next)
+        diagnostics.append({
+            "hop": hop + 1,
+            "hops_reached": len(reached),
+            "total_examples": len(programs),
+            "hop_execution_rate": len(reached) / max(len(programs), 1),
+            "query_identity_accuracy": statistics.mean(query_ok) if query_ok else None,
+            "record_lhs_accuracy": statistics.mean(lhs_ok) if lhs_ok else None,
+            "next_token_accuracy": statistics.mean(next_ok) if next_ok else None,
+        })
+    return diagnostics
+
+
 def _depth_diagnostic(model, reader, programs, factor: str):
     rows = _evaluate(model, reader, programs, condition=f"{factor}_only")
     ambiguity = [_factor_ambiguity(program, factor) for program in programs]
@@ -316,6 +348,7 @@ def run(*, steps: int = 600, draws: int = CORRUPTION_DRAWS):
                             correct_rows[index]["prediction"] == correct_rows[index + 1]["prediction"]
                             for index in range(0, len(correct_rows), 2)
                         ),
+                        "per_hop": _per_hop_diagnostics(programs, correct_logical, depth),
                         "per_program_per_a_b_derangement": {
                             "draw_count": draws,
                             "per_draw_accuracy": b_draw_accuracies,
@@ -364,6 +397,21 @@ def run(*, steps: int = 600, draws: int = CORRUPTION_DRAWS):
             gates[f"{mode}_{split}_correct_memory_accuracy_all_seed_depths"] = all(
                 row["correct_memory_accuracy"] >= base.MIN_ACCURACY
                 for _, row in depth_cells
+            )
+            gates[f"{mode}_{split}_correct_memory_order_invariance"] = all(
+                row["correct_memory_order_invariance"] for _, row in depth_cells
+            )
+            gates[f"{mode}_{split}_execution_coverage_all_seed_depths"] = all(
+                hop["hop_execution_rate"] >= base.MIN_ACCURACY
+                for _, row in depth_cells for hop in row["per_hop"]
+            )
+            gates[f"{mode}_{split}_per_hop_accuracy_all_seed_depths"] = all(
+                hop["hops_reached"] > 0
+                and hop["query_identity_accuracy"] is not None
+                and hop["query_identity_accuracy"] >= base.MIN_ACCURACY
+                and hop["record_lhs_accuracy"] >= base.MIN_ACCURACY
+                and hop["next_token_accuracy"] >= base.MIN_ACCURACY
+                for _, row in depth_cells for hop in row["per_hop"]
             )
             gates[f"{mode}_{split}_per_program_per_a_b_derangement_negative_control"] = all(
                 row["per_program_per_a_b_derangement"]["program_majority_accuracy"] <= 0.50
