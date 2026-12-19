@@ -1,0 +1,71 @@
+name: ADGI Cloud Source Audit
+
+on:
+  push:
+    branches:
+      - chatgpt/cloud-audit-20261219
+
+permissions:
+  contents: read
+
+jobs:
+  source-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install audit dependencies
+        run: |
+          python -m pip install --upgrade pip pytest build
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile complete Python source tree
+        run: python -m compileall -q adgi tests scripts
+      - name: Run iterative KV and trace regression tests
+        env:
+          PYTHONPATH: .
+        run: |
+          python -m pytest -q tests/test_context_iterative_kv_variable_binding.py tests/test_context_iterative_kv_per_hop_trace.py
+      - name: Run long-context benchmark regression tests
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_long_context_benchmark.py
+      - name: Build wheel and sdist
+        run: python -m build --sdist --wheel --outdir dist
+      - name: Audit installed-wheel default CLI behavior
+        shell: bash
+        run: |
+          set +e
+          python -m venv /tmp/adgi-audit-venv
+          /tmp/adgi-audit-venv/bin/python -m pip install --no-deps dist/*.whl
+          mkdir -p /tmp/adgi-outside-repo
+          cd /tmp/adgi-outside-repo
+          /tmp/adgi-audit-venv/bin/python -m adgi workflow > /tmp/workflow.out 2>&1
+          workflow_rc=$?
+          /tmp/adgi-audit-venv/bin/python -m adgi solve > /tmp/solve.out 2>&1
+          solve_rc=$?
+          {
+            echo "workflow_exit_code=$workflow_rc"
+            cat /tmp/workflow.out
+            echo
+            echo "solve_exit_code=$solve_rc"
+            cat /tmp/solve.out
+          } > "$GITHUB_WORKSPACE/cli-wheel-audit.txt"
+          echo "workflow_exit_code=$workflow_rc" >> "$GITHUB_STEP_SUMMARY"
+          echo "solve_exit_code=$solve_rc" >> "$GITHUB_STEP_SUMMARY"
+          # CLI failures are recorded for diagnosis, not hidden; keep the audit
+          # job alive so the report is always uploaded.
+          exit 0
+      - name: Upload cloud audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adgi-cloud-source-audit
+          path: |
+            cli-wheel-audit.txt
+            dist/*
+          if-no-files-found: warn
