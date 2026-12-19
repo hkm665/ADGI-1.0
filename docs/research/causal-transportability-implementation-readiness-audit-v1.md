@@ -362,3 +362,22 @@ See [Continuous Assurance Governance, Monitor Integrity, Independent Audit and A
 ## P0 readiness extension — incident response orchestration and degraded-mode control
 
 See [Continuous Assurance Incident Response, Orchestration and Degraded-Mode Control Contract v1](causal-transportability-continuous-assurance-incident-response-orchestration-and-degraded-mode-control-v1.md). Add P0 gates for: immutable source-event preservation and bounded correlation; alert-storm/backpressure/loss-range accounting; AP-scoped impact closure and duplicate-lineage detection; vector severity with separate action authority; role-based escalation and acknowledgement semantics; exact-digest human approval and invalidation; automation capability boundaries and shared human/automation ordering; per-partition EFA commit/pending/unknown/failed/unreachable outcomes; explicit partial containment and cross-partition atomicity-unavailable handling; stable idempotency domains and timeout reconciliation; controlled egress and stale-worker fencing; Provider SEND_UNKNOWN/status/cancellation/compensation; late evidence/reopen and closure-with-residuals; SLO denominator integrity; incident audit, privacy and challenge; adversarial drills for queue loss, alert storms, partial EFA outage, race conditions and common-anchor compromise. **Readiness remains NOT READY FOR IMPLEMENTATION FREEZE.** Research-only; no implementation or tests claimed.
+
+
+## Readiness audit update — exercise integrity, fault injection and replayable validation
+
+New normative research dependency: [Continuous Assurance Exercise Integrity, Fault Injection and Replayable Validation Contract v1](causal-transportability-continuous-assurance-exercise-integrity-fault-injection-and-replayable-validation-v1.md), commit 5f24b9dbb1988169218f578c4626ad93eb039851.
+
+Additional P0 blockers before implementation freeze:
+- No approved exercise/production identity and authority isolation design, nor independently verified EFA rejection of exercise principals/event types.
+- No canonical schemas and lifecycle/identity rules for EPM, SPM, TGM, ICR, OVR, RPR, EDR, ESR, ECR and AERX.
+- No bounded target inventory closure for autoscaling/ephemeral workers, nor per-target stop/cessation receipt protocol.
+- No independent kill-switch architecture, delayed-command cancellation contract or injector timeout/idempotency reconciliation.
+- No proven provenance firewall preventing synthetic/injected/replayed/masked records from silently entering production event streams, detector training, causal Claims or decision policies.
+- No replay engine/oracle governance, reproducibility profile, nondeterminism policy or independent reproduction protocol.
+- No fixed denominator/missingness/censoring/clock-uncertainty methodology for response and exercise metrics.
+- No integrated disaster-recovery exercise proving custody, tombstone, trust-root, EFA and Claim-specific re-appraisal restoration.
+- No independent audit access/coverage contract for raw, rejected, excluded and late records.
+- No production-drill authorization boundary, privacy controls or exercise-controller compromise recovery plan.
+
+These are specification gaps, not evidence that the components are implemented. The audit decision remains **NOT READY FOR IMPLEMENTATION FREEZE**. This update is document-level only; no tests, CI, production drill or security certification are claimed.
