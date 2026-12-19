@@ -135,6 +135,7 @@ jobs:
           for required in tests scripts examples knowledge benchmarks; do
             test -d "$source_root/$required" || { echo "developer source bundle missing $required"; exit 1; }
           done
+          test -s "$source_root/VERSION" || { echo "developer source bundle missing VERSION"; exit 1; }
           /tmp/adgi-clean-install/bin/python -m pip install pytest
           cd "$source_root"
           PYTHONPATH="$source_root" /tmp/adgi-clean-install/bin/python - <<'PY'
