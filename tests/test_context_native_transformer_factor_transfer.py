@@ -37,6 +37,12 @@ def test_native_transformer_factor_holdout_keeps_each_factor_value_seen():
         assert any(b == factor for _, b in TRAIN_PAIRS)
 
 
+def test_native_factor_order_is_encoded_positionally():
+    forward = _prompt_ids([(1, 2)], QUERY_ROLE_ID)
+    reversed_order = _prompt_ids([(2, 1)], QUERY_ROLE_ID)
+    assert not torch.equal(forward, reversed_order)
+
+
 def test_native_prompt_guard_rejects_opaque_symbol_namespace_ids():
     import pytest
     with pytest.raises(ValueError, match="symbol IDs are not accepted"):
