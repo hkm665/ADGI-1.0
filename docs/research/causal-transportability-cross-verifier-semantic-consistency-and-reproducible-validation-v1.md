@@ -356,3 +356,8 @@ These references are design inputs only. They do not certify ADGI verifiers, pro
 ## 17. Governance of normative validation profiles
 
 The [Validation Specification Governance and Anti-Rollback Contract v1](causal-transportability-validation-specification-governance-and-anti-rollback-v1.md) governs proposal, review, approval, release and activation of VPM/schema/canonicalization/test-corpus changes. A verifier must pin an approved active digest and anti-rollback checkpoint; version number or witness receipt alone does not establish semantic legitimacy. Historical VER/HVD outputs remain immutable across profile changes.
+
+
+## 18. Runtime execution binding
+
+The [Verifier Runtime Conformance and Adoption Proof Contract v1](causal-transportability-verifier-runtime-conformance-and-adoption-proof-v1.md) adds RCT and VERX to bind a validation result to the exact verifier artifact, VPM, schema, canonicalization, corpus, policy, configuration and measured runtime dependencies. Runtime attestation is bounded evidence, not proof of semantic correctness or scientific validity.
