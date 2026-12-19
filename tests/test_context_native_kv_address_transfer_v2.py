@@ -13,6 +13,7 @@ from scripts.context_native_kv_address_transfer_v2 import (
     _copy_distribution,
     _prompt_ids,
     _training_target_map,
+    _permuted_value_mapping,
     SharedAddressReader,
 )
 
@@ -85,3 +86,11 @@ def test_label_shuffle_changes_query_to_rhs_targets_without_new_values():
     original = {pair: mapping[pair] for pair in TRAIN_PAIRS}
     assert set(shuffled.values()) == set(original.values())
     assert shuffled != original
+
+
+def test_record_value_negative_control_is_a_random_derangement():
+    mapping = _build_value_mapping(42424)
+    permuted = _permuted_value_mapping(mapping, 42424)
+    assert set(permuted) == set(mapping)
+    assert set(permuted.values()) == set(mapping.values())
+    assert all(permuted[pair] != mapping[pair] for pair in ALL_PAIRS)
