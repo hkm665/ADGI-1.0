@@ -299,3 +299,7 @@ The [Long-Term Proof Preservation, Cryptographic Agility and Erasure Contract v1
 ## Related research update — custody receipts and cross-system evidence lineage
 
 The [End-to-End Evidence Custody, Receipts, Cross-System Consistency and Audit](causal-transportability-end-to-end-evidence-custody-receipts-cross-system-consistency-and-audit-v1.md) specification defines stage-level ETM/ESR/EHR, reconciliation CSRR, closure ECCP, audit checkpoints and custody exception records. Every transformation is a first-class derived object with exact parent EOIs, build/config/schema, loss semantics, output digest and residual unknowns. Custody continuity proves only the declared chain, not source truth or real-world inventory completeness.
+
+## Related research update — evidence-chain incident recovery
+
+See [Evidence Chain Incident Containment, Reconstruction and Historical Re-Appraisal](causal-transportability-evidence-chain-incident-containment-reconstruction-and-historical-reappraisal-v1.md). ECIM/EQD/RBM/ECRR/HERR/RAC specialize incident orchestration, scoped quarantine, reconstruction and historical re-appraisal. Typed lineage taint and Claim-specific recovery remain authoritative; original evidence and prior appraisal records are never overwritten.
