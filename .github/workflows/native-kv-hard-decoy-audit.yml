@@ -16,6 +16,10 @@ on:
       - "tests/test_context_native_kv_hard_decoy_address_audit.py"
       - ".github/workflows/native-kv-hard-decoy-audit.yml"
 
+concurrency:
+  group: native-kv-hard-decoy-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
