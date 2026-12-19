@@ -90,6 +90,10 @@ class MultiRegimeDiscovery:
             if probs[best] >= self.anomaly_threshold:
                 status[e["event_id"]] = "known_regime"
                 assignments[e["event_id"]] = best
+                # A known-regime observation breaks the anomaly run. Without
+                # this reset, sparse iid noise can accumulate across normal
+                # observations and later pass candidate train/validation.
+                pending[key] = []
                 continue
             status[e["event_id"]] = "candidate_pending"
             pending[key].append(e)
