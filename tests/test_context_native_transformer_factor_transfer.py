@@ -30,7 +30,9 @@ def test_native_transformer_query_and_record_symbol_namespaces_are_disjoint():
 
 def test_native_transformer_factor_holdout_keeps_each_factor_value_seen():
     assert set(TRAIN_PAIRS).isdisjoint(HELDOUT_PAIRS)
-    for factor in range(4):
+    assert len(HELDOUT_PAIRS) == 12
+    assert any(a != b for a, b in HELDOUT_PAIRS)
+    for factor in range(6):
         assert any(a == factor or b == factor for a, b in TRAIN_PAIRS)
 
 
@@ -49,5 +51,7 @@ def test_native_transformer_training_and_evaluation_contract():
     result = evaluate(model, reader)
     assert training["steps"] == 2
     assert 0.0 <= result["heldout_accuracy"] <= 1.0
-    assert 0.0 <= result["attribute_permutation_accuracy"] <= 1.0
+    assert 0.0 <= result["record_attribute_corruption_original_identity_accuracy"] <= 1.0
+    assert 0.0 <= result["record_relabeling_equivariance_accuracy"] <= 1.0
     assert len(result["heldout_predictions"]) == len(HELDOUT_PAIRS)
+    assert len(result["relabel_equivariance_targets"]) == len(HELDOUT_PAIRS)
