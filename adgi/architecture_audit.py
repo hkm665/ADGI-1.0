@@ -80,6 +80,7 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
     runtime_only = sorted(reachable - set(roots))
     legacy_entrypoints = [name for name in ("adgi.cognition_cli", "adgi.demo", "adgi.induce", "adgi.language_world_state") if name in known]
     low_level_library_modules = [name for name in ("adgi.kernel",) if name in known]
+    standalone_api_modules = [name for name in ("adgi.nlp_system",) if name in known]
     # Provider-backed conversational orchestration is an independently callable
     # subsystem, not a workflow handler and not an obsolete CLI entrypoint.
     standalone_subsystems = [name for name in ("adgi.nlp_system",) if name in known]
@@ -113,6 +114,10 @@ def audit_architecture(project_root: str | Path) -> dict[str, Any]:
             "adgi.language_world_state": "历史手写正则事件框架基线；已从默认 CLI/runtime 和包级导出中隔离，仅供回归对照。"
         },
         "low_level_library_modules": low_level_library_modules,
+        "standalone_api_modules": standalone_api_modules,
+        "standalone_api_notes": {
+            "adgi.nlp_system": "Provider-backed conversation orchestration API with durable ConversationStore adapters; intentionally callable as a standalone public API rather than imported by the bounded workflow runtime."
+        },
         "standalone_subsystems": standalone_subsystems,
         "standalone_subsystem_notes": {
             "adgi.nlp_system": "Provider-backed conversational orchestration API with its own conversation store; intentionally callable as a subsystem rather than implicitly registered as a workflow task."
