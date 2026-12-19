@@ -3,7 +3,7 @@ import unittest
 from scripts.context_multihop_variable_binding_experiment import SEEDS
 from scripts.context_iterative_kv_variable_binding import make_schedule
 from scripts.context_lcsi_scheduled_rollout import (
-    _target_for_address, teacher_forcing_probability, train_rollout_arm,
+    _classify_constant_termination, _target_for_address, teacher_forcing_probability, train_rollout_arm,
 )
 
 
@@ -20,6 +20,12 @@ class LCSIScheduledRolloutTests(unittest.TestCase):
             teacher_forcing_probability(5, 5)
         with self.assertRaises(ValueError):
             teacher_forcing_probability(0, 0)
+
+    def test_constant_termination_requires_the_correct_target_at_expected_depth(self):
+        self.assertEqual(_classify_constant_termination(33, 33, 3, 3), "correct")
+        self.assertEqual(_classify_constant_termination(34, 33, 3, 3), "incorrect")
+        self.assertEqual(_classify_constant_termination(33, 33, 2, 3), "early")
+        self.assertEqual(_classify_constant_termination(33, 12, 3, 3), "incorrect")
 
     def test_record_lookup_resolves_only_the_current_address(self):
         program = {
