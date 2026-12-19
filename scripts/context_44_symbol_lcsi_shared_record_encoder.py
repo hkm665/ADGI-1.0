@@ -22,7 +22,7 @@ from torch.nn import functional as F
 from adgi.native_transformer import NativeTransformerConfig, build_model
 from adgi.native_training import configure_native_lcsi_trainability
 from scripts.context_44_symbol_pointer_factorial import (
-    ALL_KEYS, TRAIN_KEYS, HELDOUT_KEYS, VOCAB_SIZE, DIMENSION,
+    ALL_KEYS, TRAIN_KEYS, HELDOUT_KEYS, EXCLUDED_PAIRS, VOCAB_SIZE, DIMENSION,
     build_seed_data, _prompt_ids, build_schedule, _sha, _tensor_digest,
     _derangement, _inventory_audit,
 )
@@ -74,8 +74,18 @@ def _build_model(seed: int):
     # This experiment fixes the reader mode to real cross-attention; pooled
     # reader parameters are not part of this comparison.
     for layer in model.layers:
-        layer.cognitive_state_proj.weight.requires_grad_(False)
+        for parameter in layer.cognitive_state_proj.parameters():
+            parameter.requires_grad_(False)
         layer.cognitive_state_gate.requires_grad_(False)
+    trainability["trainable_parameters"] = sum(
+        parameter.numel() for parameter in model.parameters() if parameter.requires_grad
+    )
+    trainability["frozen_parameters"] = sum(
+        parameter.numel() for parameter in model.parameters() if not parameter.requires_grad
+    )
+    trainability["shared_transformer_layer_parameters"] = sum(
+        parameter.numel() for parameter in model.layers.parameters() if parameter.requires_grad
+    )
     return model, trainability
 
 
@@ -151,6 +161,7 @@ def _query_states(model, query_ids, record_vectors, record_mask):
     return result["hidden_states"][:, -1, :]
 
 
+@torch.no_grad()
 def _evaluate(model, reader, query_keys, record_keys, record_rhs_ids,
               gold_rhs_map, data, encoder_mode):
     record_ids, type_ids, token_mask = _record_inputs(record_keys, data)
@@ -499,7 +510,7 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
                 model, reader, data, encoder_mode, heldout,
                 list(ALL_KEYS), [data["rhs_map"][key] for key in ALL_KEYS], seed,
             )
-            gates = {
+            performance_metrics = {
                 "heldout_address_accuracy_36_of_36": heldout["summary"]["address_top1_accuracy"] == 1.0,
                 "heldout_copy_accuracy_36_of_36": heldout["summary"]["copy_value_accuracy"] == 1.0,
                 "heldout_global_margin_positive_36_of_36": (
@@ -510,6 +521,8 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
                     heldout["summary"]["positive_same_lhs_margin_count"] == 36
                     and heldout["summary"]["minimum_same_lhs_slot_margin"] > 0
                 ),
+            }
+            integrity_gates = {
                 "candidate_row_permutation_invariant": controls["candidate_row_permutation"]["passed"],
                 "record_key_permutation_control_passes": controls["record_key_permutation"]["passed"],
                 "record_value_derangement_control_passes": controls["record_value_derangement"]["passed"],
@@ -525,8 +538,9 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
                 "heldout": _serialize_evaluation(heldout),
                 "seen": _serialize_evaluation(seen),
                 "controls": controls,
-                "acceptance_gates": gates,
-                "failed_acceptance_gates": [key for key, value in gates.items() if not value],
+                "performance_metrics": performance_metrics,
+                "integrity_gates": integrity_gates,
+                "failed_integrity_gates": [key for key, value in integrity_gates.items() if not value],
             })
             trained[encoder_mode] = (model, reader)
         negative = None
@@ -561,7 +575,7 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
             "seed": seed,
             "inventory_audit": inventory,
             "split": {
-                "excluded_pairs": [list(key) for key in data["all_keys"] if key not in set(ALL_KEYS)],
+                "excluded_pairs": [list(key) for key in EXCLUDED_PAIRS],
                 "train_keys": [list(key) for key in TRAIN_KEYS],
                 "heldout_keys": [list(key) for key in HELDOUT_KEYS],
                 "rhs_mapping": rhs_rows,
@@ -595,7 +609,7 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
                 _sha(row["training"]["schedule_step_sha256"]) for row in arm_rows
             }) == 1,
             "all_arm_gates": all(
-                all(row["acceptance_gates"].values()) for row in arm_rows
+                all(row["integrity_gates"].values()) for row in arm_rows
             ),
             "negative_control": (
                 negative is None or (
