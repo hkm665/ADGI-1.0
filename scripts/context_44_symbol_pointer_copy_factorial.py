@@ -368,7 +368,6 @@ def _evaluate(model, reader, data: dict, query_keys, candidate_keys, arm: str,
             "soft_copy_distribution_sum": float(pointer_distribution.sum().item()),
             "soft_copy_gold_mass": float(pointer_distribution[target_index].item()),
             "pointer_gold_record_mass": float(pointer_distribution[target_index].item()),
-            "soft_copy_distribution": soft_copy_distribution,
         }
         rows.append(row)
         global_margins.append(global_margin)
@@ -505,6 +504,12 @@ def run(steps: int = TRAIN_STEPS, *, seeds: Iterable[int] = SEEDS, arms: Iterabl
             seen = _evaluate(model, reader, data, TRAIN_KEYS, ALL_KEYS, arm)
             unseen = _evaluate(model, reader, data, HELDOUT_KEYS, ALL_KEYS, arm)
             controls = _evaluate_controls(model, reader, data, arm, unseen)
+            # Keep full score matrices transiently for invariance controls; the
+            # artifact stores per-query margins and copy mass, not all 132 weights.
+            seen.pop("score_matrix", None)
+            seen.pop("candidate_order", None)
+            unseen.pop("score_matrix", None)
+            unseen.pop("candidate_order", None)
             arm_rows.append({
                 "arm": arm,
                 "training": training,
@@ -521,6 +526,8 @@ def run(steps: int = TRAIN_STEPS, *, seeds: Iterable[int] = SEEDS, arms: Iterabl
             )
             hits = sum(bool(row["address_top1_correct"]) for row in negative_unseen["rows"])
             slot_hits = sum(bool(row["same_lhs_slot_top1_correct"]) for row in negative_unseen["rows"])
+            negative_unseen.pop("score_matrix", None)
+            negative_unseen.pop("candidate_order", None)
             label_shuffle_rows.append({
                 "seed": seed,
                 "training": negative_training,
