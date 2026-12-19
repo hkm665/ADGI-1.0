@@ -59,9 +59,17 @@ def add_output_preserving_distractors(program, *, count: int, seed: int):
     candidates = list(_near_neighbors(program["path"], existing))
     rng = random.Random(seed)
     rng.shuffle(candidates)
-    if len(candidates) < count:
-        raise ValueError(f"requested {count} unique hard decoys, only {len(candidates)} available")
-    selected = candidates[:count]
+    universe = [
+        int(x) for x in tuple(base.TRAIN_IDS) + tuple(base.HELDOUT_IDS)
+        if int(x) not in existing and int(x) not in set(candidates)
+    ]
+    rng.shuffle(universe)
+    near_count = min(count, len(candidates))
+    selected_near = candidates[:near_count]
+    selected_far = universe[:count - near_count]
+    selected = selected_near + selected_far
+    if len(selected) != count:
+        raise ValueError(f"requested {count} unique hard decoys, only {len(selected)} available")
     operator = original[0][1] if original else 0
     decoys = []
     for lhs in selected:
@@ -69,15 +77,18 @@ def add_output_preserving_distractors(program, *, count: int, seed: int):
             hop for hop, query in enumerate(program["path"])
             if _hamming_one(int(query), lhs)
         ]
-        if not adjacent_hops:
-            raise AssertionError("hard decoy must be a one-factor neighbor of a gold query")
-        hop = rng.choice(adjacent_hops)
+        # Every decoy echoes a gold next-token. Near neighbors echo the
+        # corresponding adjacent query; far fillers echo a randomly selected
+        # gold hop. This keeps output-preserving ambiguity while respecting
+        # the finite 44-address inventory at shallow depths.
+        hop = rng.choice(adjacent_hops) if adjacent_hops else rng.randrange(len(program["path"]))
         rhs = (
             int(program["path"][hop + 1])
             if hop + 1 < len(program["path"])
             else int(program["target"])
         )
         decoys.append((lhs, operator, rhs))
+    result["hard_decoy_near_neighbor_count"] = near_count
     result["records"] = original + decoys
     if len({row[0] for row in result["records"]}) != len(result["records"]):
         raise AssertionError("all LHS addresses must remain unique")
