@@ -255,30 +255,81 @@ def run(seed=42424, steps=600, programs_per_seed=96):
     }
 
 
+def run_matrix(seeds, steps=600, programs_per_seed=96):
+    results = [run(int(seed), steps, programs_per_seed) for seed in seeds]
+    failed = []
+    total_gates = 0
+    passed_gates = 0
+    seed_summaries = []
+    for result in results:
+        seed = result["protocol"]["seed"]
+        seed_gates = 0
+        seed_passed = 0
+        for mode in result["modes"]:
+            for name, passed in mode["acceptance_gates"].items():
+                total_gates += 1
+                seed_gates += 1
+                if passed:
+                    passed_gates += 1
+                    seed_passed += 1
+                else:
+                    failed.append({"seed": seed, "mode": mode["mode"], "gate": name})
+        seed_summaries.append({
+            "seed": seed,
+            "passed_gates": seed_passed,
+            "total_gates": seed_gates,
+            "modes": [
+                {
+                    "mode": mode["mode"],
+                    "clean": mode["conditions"][0]["paired_accuracy"],
+                    "query_side_negative": mode["conditions"][1]["paired_accuracy"],
+                    "record_side_negative": mode["conditions"][2]["paired_accuracy"],
+                    "failed_gates": mode["failed_gates"],
+                }
+                for mode in result["modes"]
+            ],
+        })
+    return {
+        "experiment": "pr261_factor_channel_reader_v2",
+        "scope": "five-seed targeted architecture experiment; synthetic depth-1 KV task only",
+        "protocol": {
+            "seeds": [int(seed) for seed in seeds],
+            "steps": steps,
+            "programs_per_seed": programs_per_seed,
+            "paired_rows_per_seed": programs_per_seed * 2,
+            "modes": ["factor_channel_fixed", "factor_channel_shared_learnable"],
+            "positive_minimum": experiment.POSITIVE_MIN,
+            "negative_maximum": experiment.NEGATIVE_MAX,
+            "baseline_maximum": experiment.BASELINE_MAX,
+            "mismatch_transform": "full-address injective A/B remapping from v3",
+        },
+        "aggregate": {
+            "passed_gates": passed_gates,
+            "total_gates": total_gates,
+            "failed_gates": failed,
+            "all_gates_passed": passed_gates == total_gates,
+        },
+        "per_seed": results,
+        "seed_summaries": seed_summaries,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--seed", type=int, default=42424)
+    parser.add_argument("--seeds", type=int, nargs="+", default=list(base.SEEDS))
     parser.add_argument("--steps", type=int, default=600)
     parser.add_argument("--programs-per-seed", type=int, default=96)
-    parser.add_argument("--output", default="artifacts/pr261_factor_channel_reader_v1.json")
+    parser.add_argument("--output", default="artifacts/pr261_factor_channel_reader_v2.json")
     args = parser.parse_args()
-    result = run(args.seed, args.steps, args.programs_per_seed)
+    result = run_matrix(args.seeds, args.steps, args.programs_per_seed)
     path = ROOT / args.output
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
     print(json.dumps({
         "experiment": result["experiment"],
         "protocol": result["protocol"],
-        "summary": [
-            {
-                "mode": m["mode"],
-                "clean": m["conditions"][0]["paired_accuracy"],
-                "query_side_negative": m["conditions"][1]["paired_accuracy"],
-                "record_side_negative": m["conditions"][2]["paired_accuracy"],
-                "failed_gates": m["failed_gates"],
-            }
-            for m in result["modes"]
-        ],
+        "aggregate": result["aggregate"],
+        "seed_summaries": result["seed_summaries"],
         "artifact": args.output,
     }, indent=2))
 
