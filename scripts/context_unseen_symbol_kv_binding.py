@@ -520,13 +520,16 @@ def run(output,steps):
             gates[f"{mode}_{split}_order_invariant"]=all(
                 d["order_invariance"]==1.0 for seed_depths in values for d in seed_depths)
             gates[f"{mode}_{split}_per_hop_query_identity"]=all(
-                h["query_identity_accuracy"] is None or h["query_identity_accuracy"]>=MIN_ACCURACY
+                h["hops_reached"] > 0 and h["query_identity_accuracy"] is not None
+                and h["query_identity_accuracy"]>=MIN_ACCURACY
                 for seed_depths in values for d in seed_depths for h in d["per_hop_diagnostics"])
             gates[f"{mode}_{split}_per_hop_retrieval_end_to_end"]=all(
-                h["retrieval_end_to_end_accuracy"] is None or h["retrieval_end_to_end_accuracy"]>=MIN_ACCURACY
+                h["hops_reached"] > 0 and h["retrieval_end_to_end_accuracy"] is not None
+                and h["retrieval_end_to_end_accuracy"]>=MIN_ACCURACY
                 for seed_depths in values for d in seed_depths for h in d["per_hop_diagnostics"])
             gates[f"{mode}_{split}_per_hop_next_token"]=all(
-                h["next_hop_token_accuracy"] is None or h["next_hop_token_accuracy"]>=MIN_ACCURACY
+                h["hops_reached"] > 0 and h["next_hop_token_accuracy"] is not None
+                and h["next_hop_token_accuracy"]>=MIN_ACCURACY
                 for seed_depths in values for d in seed_depths for h in d["per_hop_diagnostics"])
         gates[f"{mode}_all_training_updates"]=all(
             s["initializations"][mode_index]["training"]["changed_parameter_count"]>0 for s in per_seed)
