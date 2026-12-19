@@ -329,7 +329,11 @@ def evaluate(model, reader, query_keys, record_address_keys, record_rhs_ids,
             "pointer_top1_key": list(pointer_key),
             "pointer_top1_rhs_id": pointer_rhs,
             "soft_copy_distribution_sum": float(weights.sum().item()),
+            "pointer_gold_record_mass": float(weights[gold_index].item()),
             "soft_copy_gold_mass": float(soft_copy_gold_mass),
+            "soft_copy_gold_mass_equals_pointer_gold_record_mass": (
+                abs(float(soft_copy_gold_mass) - float(weights[gold_index].item())) <= 1e-7
+            ),
             "soft_copy_top1_rhs_id": int(soft_copy_top1),
             "gold_rhs_id": gold_rhs,
             "address_top1_correct": pointer_key == query_key,
@@ -338,7 +342,12 @@ def evaluate(model, reader, query_keys, record_address_keys, record_rhs_ids,
             "global_margin": global_margin,
             "same_lhs_slot_margin": same_lhs_margin,
         })
+    canonical_indices = sorted(
+        range(len(record_address_keys)), key=lambda i: record_address_keys[i]
+    )
+    canonical_scores = scores[:, canonical_indices].round(decimals=6)
     return {
+        "canonical_address_scores_sha256": _tensor_digest(canonical_scores),
         "address_top1_accuracy": statistics.mean(r["address_top1_correct"] for r in rows),
         "copy_value_accuracy": statistics.mean(r["copy_value_correct"] for r in rows),
         "end_to_end_accuracy": statistics.mean(r["end_to_end_correct"] for r in rows),
@@ -390,7 +399,11 @@ def _candidate_order_check(model, reader, data, arm, seed):
     right = {tuple(r["query_key"]): (tuple(r["pointer_top1_key"]), r["pointer_top1_rhs_id"])
              for r in reordered["rows"]}
     return {
-        "candidate_row_permutation_invariant": left == right,
+        "candidate_row_permutation_invariant": (
+            left == right
+            and base["canonical_address_scores_sha256"] ==
+                reordered["canonical_address_scores_sha256"]
+        ),
         "base": base, "reordered": reordered,
         "permutation_sha256": _sha(order),
     }
@@ -467,6 +480,7 @@ def _inventory_audit(data):
         "query_record_factor_slot_namespaces_disjoint": q_factor.isdisjoint(r_factor),
         "rhs_values_bijective": len(set(data["rhs_map"].values())) == 132,
         "all_rhs_absent_from_address_prompts": set(data["rhs_map"].values()).isdisjoint(q_tokens | r_tokens),
+        "copy_mapping_is_bijective": len(set(data["rhs_map"].values())) == len(ALL_KEYS),
     }
 
 
@@ -503,6 +517,10 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
                 ),
                 "candidate_row_permutation_invariant": evaluation["candidate_row_permutation_invariant"],
                 "per_step_train_only_audit": training["per_step_train_only_audit_all_pass"],
+                "soft_copy_gold_mass_matches_pointer_gold_mass": all(
+                    row["soft_copy_gold_mass_equals_pointer_gold_record_mass"]
+                    for row in base["rows"]
+                ),
                 "value_derangement_preserves_address_margins": (
                     controls["record_value_derangement"]["address_margin_invariant"]
                     and all(abs(a["global_margin"] - b["global_margin"]) <= 1e-7
