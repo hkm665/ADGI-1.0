@@ -188,3 +188,8 @@ These sources motivate controls and threat assumptions; none certifies ADGI's pr
 
 ---
 **Freeze:** Research-only. No code, tests, CI, merge, PR or deployment.
+
+
+## 12. Conflict review and inventory independence
+
+The [Conflict Verifiability and Anti-Manipulation Proof Contract v1](causal-transportability-conflict-verifiability-and-anti-manipulation-proof-contract-v1.md) applies typed dependency cut-set analysis beyond recovery signers and witnesses to source inventory authorities, query operators, conflict reviewers, statistical validators and legal-review roles. Role labels, distinct keys or distinct organizations do not establish independence when actors share IdP, KMS, cloud administration, build, data-acquisition or governance dependencies.
