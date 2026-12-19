@@ -335,6 +335,7 @@ def evaluate(model, reader, query_keys, record_address_keys, record_rhs_ids,
                 abs(float(soft_copy_gold_mass) - float(weights[gold_index].item())) <= 1e-7
             ),
             "soft_copy_top1_rhs_id": int(soft_copy_top1),
+            "pointer_copy_top1_id_consistent": pointer_rhs == int(soft_copy_top1),
             "gold_rhs_id": gold_rhs,
             "address_top1_correct": pointer_key == query_key,
             "copy_value_correct": pointer_rhs == gold_rhs,
@@ -360,6 +361,18 @@ def evaluate(model, reader, query_keys, record_address_keys, record_rhs_ids,
         "address_score_matrix_sha256": _tensor_digest(scores),
         "soft_copy_distribution_sum_min": min(r["soft_copy_distribution_sum"] for r in rows),
         "soft_copy_distribution_sum_max": max(r["soft_copy_distribution_sum"] for r in rows),
+        "failed_address_query_keys": [
+            r["query_key"] for r in rows if not r["address_top1_correct"]
+        ],
+        "failed_copy_query_keys": [
+            r["query_key"] for r in rows if not r["copy_value_correct"]
+        ],
+        "nonpositive_global_margin_query_keys": [
+            r["query_key"] for r in rows if r["global_margin"] <= 0
+        ],
+        "nonpositive_same_lhs_margin_query_keys": [
+            r["query_key"] for r in rows if r["same_lhs_slot_margin"] <= 0
+        ],
         "rows": rows,
     }
 
@@ -531,6 +544,9 @@ def run(steps: int = STEPS, seeds=SEEDS, include_negative_control: bool = True) 
                 "soft_copy_gold_mass_matches_pointer_gold_mass": all(
                     row["soft_copy_gold_mass_equals_pointer_gold_record_mass"]
                     for row in base["rows"]
+                ),
+                "pointer_and_soft_copy_top1_are_same_bijective_value": all(
+                    row["pointer_copy_top1_id_consistent"] for row in base["rows"]
                 ),
                 "value_derangement_preserves_address_margins": (
                     controls["record_value_derangement"]["address_margin_invariant"]
