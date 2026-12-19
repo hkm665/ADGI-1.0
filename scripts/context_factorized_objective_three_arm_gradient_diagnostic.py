@@ -100,6 +100,42 @@ def _losses(model, x, labels, context_ids, context_types):
     return main, factor, consistency
 
 
+def _group_name(parameter_name):
+    if parameter_name.startswith("layers."):
+        return "transformer_layer_" + parameter_name.split(".", 2)[1]
+    if parameter_name.startswith(("token_embedding.", "context_type_embedding.")):
+        return "token_and_context_embeddings"
+    if parameter_name.startswith("cognitive_state_"):
+        return "lcsi_record_and_cross_attention"
+    if parameter_name.startswith(("lm_head.", "final_norm.")):
+        return "language_readout"
+    return "other_shared"
+
+
+def _group_gradient_metrics(named_params, main_grads, aux_grads):
+    grouped = {}
+    for (name, _), main_grad, aux_grad in zip(named_params, main_grads, aux_grads):
+        key = _group_name(name)
+        entry = grouped.setdefault(key, {"main": [], "aux": []})
+        entry["main"].append(main_grad)
+        entry["aux"].append(aux_grad)
+    return {
+        key: {
+            "main_gradient_norm": _norm(values["main"]),
+            "auxiliary_gradient_norm": _norm(values["aux"]),
+            "main_auxiliary_gradient_cosine": _cosine(values["main"], values["aux"]),
+        }
+        for key, values in grouped.items()
+    }
+
+
+def _group_parameter_norms(named_params):
+    grouped = {}
+    for name, parameter in named_params:
+        grouped.setdefault(_group_name(name), []).append(parameter.grad)
+    return {key: _norm(grads) for key, grads in grouped.items()}
+
+
 def train_arm(seed, heldout, arm, *, steps=STEPS, initial_state=None):
     if arm not in ARMS or steps < 2:
         raise ValueError("arm must be one of the registered arms and steps >= 2")
@@ -143,12 +179,15 @@ def train_arm(seed, heldout, arm, *, steps=STEPS, initial_state=None):
                 "shared_main_gradient_norm": _norm(g_main),
                 "shared_aux_gradient_norm": _norm(g_aux),
                 "shared_main_aux_gradient_cosine": _cosine(g_main, g_aux),
+                "shared_gradient_groups": _group_gradient_metrics(shared, g_main, g_aux),
             }
 
         total.backward()
         pre_clip = _norm([p.grad for p in shared_params])
+        pre_clip_groups = _group_parameter_norms(shared)
         all_pre_clip = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         post_clip = _norm([p.grad for p in shared_params])
+        post_clip_groups = _group_parameter_norms(shared)
         optimizer.step()
         if step in snapshot_steps:
             snapshots[str(step)].update({
@@ -156,6 +195,8 @@ def train_arm(seed, heldout, arm, *, steps=STEPS, initial_state=None):
                 "shared_gradient_norm_before_global_clip": pre_clip,
                 "shared_gradient_norm_after_global_clip": post_clip,
                 "shared_gradient_clip_scale": post_clip / pre_clip if pre_clip else 1.0,
+                "shared_gradient_groups_before_global_clip": pre_clip_groups,
+                "shared_gradient_groups_after_global_clip": post_clip_groups,
             })
 
     model.eval()
