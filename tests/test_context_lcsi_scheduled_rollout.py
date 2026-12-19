@@ -29,19 +29,21 @@ class LCSIScheduledRolloutTests(unittest.TestCase):
         self.assertEqual(_target_for_address(program, 11), 31)
         self.assertIsNone(_target_for_address(program, 99))
 
-    def test_rollout_training_does_not_require_oracle_path(self):
-        schedule, _ = make_schedule(SEEDS[0], steps=2)
-        stripped = []
-        for batch in schedule:
-            stripped.append([
-                {key: value for key, value in program.items() if key != "path"}
-                for program in batch
-            ])
+    def test_rollout_training_does_not_require_oracle_path_or_vocab_projection(self):
+        # Force the highest constant token ID (33). The reader's d_model is
+        # 32, so this catches accidental CE over the raw hidden vector instead
+        # of the model's vocabulary-projected logits.
+        stripped = [[{
+            "query_variable": 10,
+            "records": [(10, 6, 33)],
+            "target": 33,
+            "depth": 1,
+        }]]
         (model, reader), evidence = train_rollout_arm(SEEDS[0], stripped)
         self.assertGreater(evidence["changed_model_parameter_count"], 0)
         self.assertGreater(evidence["changed_reader_parameter_count"], 0)
         self.assertFalse(evidence["oracle_path_read_by_training_loop"])
-        self.assertEqual(evidence["teacher_forcing_probability_first"], 0.5)
+        self.assertEqual(evidence["teacher_forcing_probability_first"], 0.0)
         self.assertEqual(evidence["teacher_forcing_probability_last"], 0.0)
         self.assertTrue(model.training is False)
         self.assertTrue(reader.training is False)
