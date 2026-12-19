@@ -109,6 +109,9 @@ jobs:
           for module in causal_memory_runtime checkpoint_roundtrip_worker full_context_compute inter_chunk_exchange long_context_benchmark long_context_causal native_pretrain; do
             /tmp/adgi-base-install/bin/python -m "adgi.${module}" --help >/dev/null
           done
+          for module in checkpoint_roundtrip_worker long_context_benchmark native_pretrain; do
+            /tmp/adgi-base-install/bin/python -m "adgi.${module}" -h >/dev/null
+          done
       - name: Preserve installable distribution artifacts
         uses: actions/upload-artifact@v4
         with:
