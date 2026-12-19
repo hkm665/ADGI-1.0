@@ -35,6 +35,8 @@ class ActionAwarePCSE:
         for action in actions:
             dist={}
             for name,mass in self.posterior.items():
+                if mass <= 0:
+                    continue
                 nxt=self.models[name].step(self.state,action)
                 dist[nxt]=dist.get(nxt,0.)+mass
             result[action]=dist
