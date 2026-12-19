@@ -1,8 +1,8 @@
-name: PCSE sensor-aware attribution pull request validation
+name: PCSE v3 sensor-aware attribution and identifiability validation
 on:
   pull_request:
     branches:
-      - chatgpt/pcse-v2-ci-base-20261219
+      - chatgpt/pcse-v3-ci-base-20261219
     types: [opened, synchronize, reopened, edited]
     paths:
       - "research/pcse/pcse_time_varying_sensor_reliability.py"
@@ -15,6 +15,7 @@ on:
       - "research/pcse/pcse_sensor_identifiability.py"
       - "research/pcse/test_pcse_sensor_identifiability.py"
       - "research/pcse/pcse_sensor_identifiability_benchmark.py"
+      - "research/pcse/README.md"
       - ".github/workflows/pcse-v2-pr-validation.yml"
 permissions:
   contents: read
@@ -33,13 +34,13 @@ jobs:
         run: git rev-parse HEAD
       - name: Compile
         run: python -m compileall -q research/pcse/pcse_time_varying_sensor_reliability.py research/pcse/test_pcse_time_varying_sensor_reliability.py research/pcse/pcse_time_varying_sensor_reliability_benchmark.py research/pcse/pcse_temporal_attribution.py research/pcse/test_pcse_temporal_attribution.py research/pcse/pcse_online_sensor_attribution.py research/pcse/test_pcse_online_sensor_attribution.py research/pcse/pcse_sensor_identifiability.py research/pcse/test_pcse_sensor_identifiability.py research/pcse/pcse_sensor_identifiability_benchmark.py
-      - name: Focused tests
+      - name: Focused regression tests
         working-directory: research/pcse
         run: python -m unittest -v test_pcse_time_varying_sensor_reliability test_pcse_temporal_attribution test_pcse_online_sensor_attribution test_pcse_sensor_identifiability
-      - name: Synthetic benchmark
+      - name: Time-varying sensor reliability benchmark
         working-directory: research/pcse
         run: python pcse_time_varying_sensor_reliability_benchmark.py
-      - name: Unanchored identifiability benchmark
+      - name: Unanchored sensor/environment identifiability benchmark
         working-directory: research/pcse
         run: python pcse_sensor_identifiability_benchmark.py
       - name: Upload evidence
